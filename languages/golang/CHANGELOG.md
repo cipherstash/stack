@@ -306,10 +306,12 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   value to its row. A cipher with a binding cannot query. The note also
   keeps the `context_field` way. A `context_field` can query within one
   context. Before, the note offered only the `context_field`.
-- The `encrypt` README said that a sealed field cannot be a pointer. It can:
-  a field declared over a pointer, such as `*encrypt.Date`, stores an
-  optional value, and a nil pointer decrypts back to nil. The README now
-  says so, and links to "Optional fields" in the `stashgen` README.
+- (Documentation only.) The `encrypt` README said that a sealed field
+  cannot be a pointer. It has been able to since rc.2 (#1298). A field
+  declared over a pointer to one scalar, such as `*encrypt.Date`, stores an
+  optional value. A nil pointer decrypts back to nil. The
+  README now says so, says when the `null=` tag is needed, and links to
+  "Optional fields" in the `stashgen` README.
 
 ### Fixed
 
