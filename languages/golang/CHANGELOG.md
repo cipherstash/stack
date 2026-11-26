@@ -306,6 +306,15 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   value to its row. A cipher with a binding cannot query. The note also
   keeps the `context_field` way. A `context_field` can query within one
   context. Before, the note offered only the `context_field`.
+- Every exported name now has a doc comment: `auth.OIDCProviderFunc.Token`,
+  `stashgen.FieldError.Error`, and the `stashgen.Kind` constants.
+- The doc comments of `encrypt.Diagnostic` and `auth.Diagnostic` now list
+  the type's methods. `go doc` and pkg.go.dev cannot show them, because the
+  type is defined in an internal package.
+- Doc comments no longer name source files, unexported names, guest
+  exports, or internal packages.
+- Two typos in doc comments are fixed, and a curly quote that stood for an
+  empty string is now `""`.
 
 ### Fixed
 
