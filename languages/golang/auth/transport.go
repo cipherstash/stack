@@ -48,10 +48,10 @@ const maxAuthResponseBytes = 16 << 20
 // reaches the guest as a transport failure, with no status, and a guest
 // built before se_last_error gives no error at all. So without the status,
 // a refused exchange (the edge in front of CTS answering 403) could reach
-// the caller as a bare ErrTransport. The guest gets only a net error's
-// text, so without netErr a caller could not reach the *net.OpError with
-// errors.As. It lives on the call's context, so concurrent calls never see
-// each other's.
+// the caller as a bare ErrTransport. The guest gets the RoundTripper's error
+// text, never the error itself, so without netErr a caller could not reach
+// the *net.OpError with errors.As. It lives on the call's context, so
+// concurrent calls never see each other's.
 //
 // Only the Token call that performed a request sees its status. The
 // background refresh (see background.go) runs with no authExchange, so a
