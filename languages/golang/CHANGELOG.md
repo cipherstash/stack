@@ -345,6 +345,18 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   `-redact`. The warnings that stashgen prints still start with
   `stashgen:`.
 
+### Changed
+
+- The errors for a missing engine build now start with what a user can do:
+  require a tagged version of the module. A tagged version includes the
+  build. The build task for a checkout of the repository comes after that. The changed
+  errors are `encrypt.ErrGuestNotBuilt`, `encrypt.ErrEQLGuestNotBuilt`,
+  `auth.ErrGuestNotBuilt`, and the error from `encrypttest.NewClient` when a
+  test build is missing. Only the text changed: `errors.Is` matches the same
+  values as before.
+- The build steps, Rust names, and design records for people who change the
+  SDK moved from the user docs to `CONTRIBUTING.md`.
+
 ## [0.1.0-rc.7] - 2026-11-25
 
 ### Upgrading from rc.6
