@@ -306,6 +306,12 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   value to its row. A cipher with a binding cannot query. The note also
   keeps the `context_field` way. A `context_field` can query within one
   context. Before, the note offered only the `context_field`.
+- **The docs say which `auth` errors equal the `encrypt` errors.** They had said
+  that every `auth` error is the `encrypt` error of the same name.
+  `ErrEncoding`, `ErrState`, `ErrInternal`, and `ErrMemoryLock` are one value
+  in both packages. `ErrNotFound`, `ErrTransport`, and `ErrGuestNotBuilt` are
+  different values. The docs now say when a call returns an `auth` error
+  (#1858).
 
 ### Fixed
 
@@ -344,14 +350,6 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   another package. For a type in your own package, both still suggest
   `-redact`. The warnings that stashgen prints still start with
   `stashgen:`.
-
-### Documentation
-
-- The `auth` and `encrypt` docs no longer say that every `auth` error is the
-  `encrypt` error of the same name. `ErrEncoding`, `ErrState`, `ErrInternal`,
-  and `ErrMemoryLock` are one value in both packages. `ErrNotFound` and
-  `ErrTransport` are different values. The docs now say which package's
-  errors `NewClient` and the other calls return (#1858).
 
 ## [0.1.0-rc.7] - 2026-11-25
 
