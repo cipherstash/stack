@@ -13,7 +13,7 @@ import (
 	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
-// Cipher is a keyset with any extension of the context.
+// Cipher is a keyset with any scopes of the context.
 type Cipher struct{ _ struct{} }
 
 // Client decrypts under the keyset that sealed each value.
