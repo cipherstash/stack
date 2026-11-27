@@ -10,20 +10,22 @@ import (
 	"github.com/cipherstash/stack/languages/golang/internal/record"
 )
 
-// Kind is a field's wire type: the data form of the Rust chain's `::<F>`,
-// chosen by stashgen from the field's Go type. A kind decides the terms a
-// field derives. A field of every kind but JSON seals as vitaminc's tagged
-// leaf. A Rust field of the same kind opens that leaf, whether it is a bare
-// type such as u32 or String, or an OwnedFrame. To open a sealed null, the
-// Rust field must be an Option.
+// For contributors: Kind is the data form of the Rust chain's `::<F>`. A
+// field of every kind but JSON seals as vitaminc's tagged leaf. A Rust
+// field of the same kind opens that leaf, whether it is a bare type such as
+// u32 or String, or an OwnedFrame. To open a sealed null, the Rust field
+// must be an Option.
+
+// Kind is a field's wire type, chosen by stashgen from the field's Go type.
+// A kind decides the terms a field derives.
 //
 // A field of the JSON kind is a JSON document. Such a field names an EQL
 // type that stores one (encrypt_into=Json or encrypt_into=JsonSearch). Every
 // other sealed field has a scalar kind, because stashgen refuses a struct,
 // slice, or map outside an opaque struct or a JSON field. An opaque struct
-// seals as Bytes (one storage blob). Untyped names a field with no declared
-// type; generated code never writes it, and stack-encrypt refuses a plan
-// whose indexed field has no type.
+// seals as Bytes. Untyped names a field with no declared type; generated
+// code never writes it, and the engine refuses a plan whose indexed field
+// has no type.
 type Kind string
 
 // The kinds. Each Go integer type has the kind of its own width: int8 is
@@ -55,11 +57,10 @@ const (
 	Timestamp Kind = "timestamp"
 	String    Kind = "string"
 	Bytes     Kind = "bytes"
-	// UUID is the kind of a UUID field: sixteen bytes with the logical type
-	// uuid. The value of the field is an encrypt.UUID. The field also
-	// accepts a value of any type whose underlying type is [16]byte, such as
-	// github.com/google/uuid.UUID. Such a value is converted to an
-	// encrypt.UUID.
+	// UUID is the kind of a UUID field: sixteen bytes. The value of the
+	// field is an encrypt.UUID. The field also accepts a value of any type
+	// whose underlying type is [16]byte, such as github.com/google/uuid.UUID.
+	// Such a value is converted to an encrypt.UUID.
 	UUID Kind = "uuid"
 	// JSON is a field stored as a JSON document (the EQL types JSONSearch
 	// and JSON): it crosses as its JSON text, which the engine parses. A json.RawMessage is that
@@ -68,14 +69,16 @@ const (
 	JSON Kind = "json"
 )
 
+// For contributors: an opaque struct crosses to the engine as one storage
+// blob, in version 1 of the storage profile, because the engine seals a
+// composite value as a tree of leaves and an opaque struct must be one
+// column.
+
 // OpaqueField is the name of the one field of an opaque declaration. That
-// field is the whole struct, sealed as one value under <context>/value.
-//
-// The struct crosses to the engine as one storage blob, in version 1 of the
-// storage profile. The engine seals a composite value as a tree of leaves,
-// but an opaque struct must be one column. A struct, map, or slice can be
-// stored as one column in one other way. That way is a field that names an
-// EQL type for a JSON document.
+// field is the whole struct, sealed as one value under <context>/value and
+// stored in one column. A struct, map, or slice can be stored as one column
+// in one other way. That way is a field that names an EQL type for a JSON
+// document.
 //
 // A value that an earlier release sealed is a JSON document. [Opaque] still
 // reads such a value.
@@ -333,10 +336,11 @@ func (d Declaration) Err() error { return d.err }
 // Contexts asks the engine which contexts this declaration's fields are
 // sealed and indexed under, before any key is requested: one line per field,
 // then one indented line with its context, such as "email\n  context: users /
-// email\n". The text is [encrypt.Checker.Contexts]'s, and the same as a Rust
-// record's contexts() for the same declaration. A test pins it with
+// email\n". The text is [encrypt.Checker.Contexts]'s. A test pins it with
 // encrypttest.AssertContexts.
 func (d Declaration) Contexts(ctx context.Context, checker *encrypt.Checker) (string, error) {
+	// The text is the same as a Rust record's contexts() for the same
+	// declaration.
 	plan, err := d.plan()
 	if err != nil {
 		return "", err

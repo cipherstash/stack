@@ -7,28 +7,32 @@ import (
 	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
 )
 
-// Ciphertext is one sealed field as a database column holds it: the frozen
-// stack-encrypt leaf encoding (version, keyset id, IV, ZeroKMS tag,
-// ciphertext). A generated type holds one for each field sealed in separate
-// columns, beside that field's terms. It is a distinct type from vitaminc's
-// own leaf on purpose: a stack-encrypt leaf is not decryptable by
-// vitaminc-encrypt and must never scan or marshal where one belongs.
+// For contributors: a Ciphertext is the frozen stack-encrypt leaf encoding
+// (version, keyset id, IV, ZeroKMS tag, ciphertext). It is a distinct type
+// from vitaminc's own leaf on purpose: a stack-encrypt leaf is not
+// decryptable by vitaminc-encrypt and must never scan or marshal where one
+// belongs. A sealed field seals as vitaminc's tagged leaf. A Rust field of
+// the same kind opens the leaf, whether it is a bare type such as u32 or
+// String, or an OwnedFrame. To open a sealed null, the Rust field must be
+// an Option. An opaque struct crosses to the engine as one storage blob and
+// is one leaf. stack-encrypt would seal any other struct, slice, or map as a
+// tree of leaves.
+
+// Ciphertext is one sealed field as a database column holds it. The bytes
+// are a fixed encoding that later releases still read; treat them as
+// opaque. A generated type holds one for each field sealed in separate
+// columns, beside that field's terms.
 //
 // A sealed field is one scalar: a string, number, bool, or []byte, a type
-// defined over one, or a pointer to either. The field seals as vitaminc's
-// tagged leaf. A nil pointer is sealed as a null the same length as a sealed
-// value, or stored as SQL NULL.
-//
-// A Rust field of the same kind opens the leaf, whether it is a bare type
-// such as u32 or String, or an OwnedFrame. To open a sealed null, the Rust
-// field must be an Option.
+// defined over one, or a pointer to either. A nil pointer is sealed as a
+// null the same length as a sealed value, or stored as SQL NULL.
 //
 // A struct, slice, or map is not a Ciphertext field. Such a value seals in
-// one of two ways. As part of an opaque struct, it crosses as one storage
-// blob and is one leaf. In a field that names an EQL type for JSON
+// one of two ways. As part of an opaque struct, it is stored as one value
+// in one column. In a field that names an EQL type for JSON
 // (encrypt_into=Json or encrypt_into=JsonSearch), it seals as a JSON
-// document. Anywhere else, stashgen refuses it: stack-encrypt would seal it
-// as a tree of leaves, and a column stores one leaf.
+// document. Anywhere else, stashgen refuses it: the engine would seal it as
+// many values, and a column stores one.
 type Ciphertext []byte
 
 // Value implements driver.Valuer, binding the leaf as a byte column.
