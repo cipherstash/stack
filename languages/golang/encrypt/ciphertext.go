@@ -25,7 +25,9 @@ import (
 //
 // A sealed field is one scalar: a string, number, bool, or []byte, a type
 // defined over one, or a pointer to either. A nil pointer is sealed as a
-// null the same length as a sealed value, or stored as SQL NULL.
+// null the same length as a value. With the `null=sql` tag it is stored as
+// SQL NULL instead, and stashgen requires that tag for a type of variable
+// width or a field with an index other than equality.
 //
 // A struct, slice, or map is not a Ciphertext field. Such a value seals in
 // one of two ways. As part of an opaque struct, it is stored as one value
