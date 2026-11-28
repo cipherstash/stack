@@ -16,7 +16,8 @@ name: Tests (Go)
 #   go-lint     golangci-lint, Linux only.
 #   go-binding-cross
 #               the same Go tests on macOS and Windows, against the guests
-#               Linux built, after checking their sha256.
+#               Linux built, after checking their sha256. For now, a pull
+#               request into any branch but main runs macOS only (#2017).
 #   eql-postgres
 #               the Go module's PostgreSQL tests, against PostgreSQL 17 with
 #               the EQL v4 bundle built from this tree installed: rows the Go

@@ -1,5 +1,8 @@
 name: Mutants
 
+# For now this gate is off for every pull request, and runs only on a manual
+# dispatch: see the job's `if:` and #2017.
+#
 # Gates pull requests on mutation testing of the lines they change in
 # stack-auth, stack-encrypt, stack-encrypt-jsonpath (the path grammar, moved
 # out of stack-encrypt), and vitaminc-aead, recipher-frame and
@@ -83,9 +86,14 @@ jobs:
     #   if: github.event_name != 'pull_request' || !(github.head_ref == 'next' && github.base_ref == 'main')
     #
     # That condition skips only the release pull request (next into main).
-    # Every line of the release diff arrived through a pull request into
-    # next, and this gate already mutated it there. The release diff gives
-    # thousands of mutants and cannot finish inside the timeout.
+    # It is safe only when every line of the release diff was mutated on its
+    # way into next. The release diff gives thousands of mutants and cannot
+    # finish inside the timeout.
+    #
+    # While the gate is off, pull requests merge into next untested. So
+    # before the release pull request, dispatch this workflow on next to
+    # sweep each crate whole, and fix every mutant that survives. #2017
+    # lists that step.
     if: github.event_name != 'pull_request'
     runs-on: blacksmith-16vcpu-ubuntu-2204
     # A crate's sweep runs four mutants at a time; vitaminc-aead (about a

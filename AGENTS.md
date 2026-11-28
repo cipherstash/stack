@@ -811,7 +811,8 @@ which the plan schedules before the next `stack-encrypt` release.
 - **CI:** `tests-crates.yml` (fmt, clippy, nextest including the trybuild
   `tests/ui` binary, doctests, rustdoc, the node bindings and
   `stack-auth-wasm`), `tests-golang.yml` (WASI checks, the guests, the Go
-  module on Linux, macOS and Windows, its PostgreSQL tests against the EQL v4
+  module on Linux, macOS and Windows (macOS only, for now, on a pull request
+  into any branch but `main`: #2017), its PostgreSQL tests against the EQL v4
   bundle built from the tree — `mise run go:test:postgres` locally, which also
   runs the Rust and Go EQL/JSON conformance lane and so needs `psql` and the
   `MISE_ENV=test` cargo tools — and the live tests), `crap-crates.yml`,
@@ -904,7 +905,8 @@ The crates that opt in (stack-auth, stack-encrypt, stack-encrypt-jsonpath,
 vitaminc-aead, recipher-frame, vitaminc-aead-derive) are mutation-tested
 with cargo-mutants; config in `.cargo/mutants.toml`. CI (`mutants.yml`)
 gates every PR touching them with `--in-diff`: only the lines the PR changes are mutated, and
-a surviving mutant fails the job. A full sweep of every one of them is a
+a surviving mutant fails the job. For now the gate is off for every pull
+request, and only a manual dispatch runs it; #2017 turns it back on. A full sweep of every one of them is a
 manual dispatch of `mutants.yml`, one job per crate. stack-auth and
 stack-encrypt can also be swept locally:
 
