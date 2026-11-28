@@ -1,7 +1,7 @@
 name: Mutants
 
-# For now this gate is off for every pull request, and runs only on a manual
-# dispatch: see the job's `if:` and #2017.
+# For now this gate is off for every pull request except one into main, and
+# a manual dispatch sweeps each crate: see the job's `if:` and #2017.
 #
 # Gates pull requests on mutation testing of the lines they change in
 # stack-auth, stack-encrypt, stack-encrypt-jsonpath (the path grammar, moved
@@ -30,7 +30,8 @@ name: Mutants
 
 on:
   # No branch filter: a stacked PR (a feature branch as base) must run this
-  # gate too.
+  # gate too. For now, the job's `if:` skips it on every pull request whose
+  # base is not main (#2017).
   pull_request:
     paths:
       - packages/stack-auth/**
@@ -77,11 +78,15 @@ jobs:
   mutants:
     # One job on a pull request, mutating the diff across every crate; one
     # job per crate on a manual dispatch, which sweeps each crate whole.
-    # The pull request's check keeps the name "Mutants gate".
-    name: ${{ matrix.crate == 'all' && 'Mutants gate' || format('Mutants sweep ({0})', matrix.crate) }}
-    # Off for every pull request for now, to save runner time while the
-    # milestone's work lands in next. A manual dispatch still sweeps each
-    # crate whole. #2017 turns the gate back on by restoring this condition:
+    # The pull request's check keeps the name "Mutants gate". The name reads
+    # the event, not the matrix: a job the `if:` skips never expands its
+    # matrix, and its check would show this expression's text as its name.
+    name: ${{ github.event_name == 'pull_request' && 'Mutants gate' || format('Mutants sweep ({0})', matrix.crate) }}
+    # For now, off for every pull request except one into main, to save
+    # runner time while the milestone's work lands in next. The release
+    # pull request (next into main) stays skipped. A manual dispatch still
+    # sweeps each crate whole. #2017 turns the gate back on by restoring
+    # this condition:
     #
     #   if: github.event_name != 'pull_request' || !(github.head_ref == 'next' && github.base_ref == 'main')
     #
@@ -94,7 +99,7 @@ jobs:
     # before the release pull request, dispatch this workflow on next to
     # sweep each crate whole, and fix every mutant that survives. #2017
     # lists that step.
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || (github.base_ref == 'main' && github.head_ref != 'next')
     runs-on: blacksmith-16vcpu-ubuntu-2204
     # A crate's sweep runs four mutants at a time; vitaminc-aead (about a
     # thousand mutants) and stack-encrypt are the slowest.

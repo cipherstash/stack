@@ -413,6 +413,9 @@ jobs:
         # runner time while the milestone's work lands in next. A pull
         # request into main, a push, and a manual dispatch still run it. #2017
         # restores `os: [macos-latest, windows-latest]` for every event.
+        # The list is chosen when the run starts, and a change of base starts
+        # no run. So a pull request moved onto main needs a new push, or a
+        # rerun, before Windows runs for it.
         os: ${{ fromJSON((github.event_name != 'pull_request' || github.base_ref == 'main') && '["macos-latest","windows-latest"]' || '["macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
