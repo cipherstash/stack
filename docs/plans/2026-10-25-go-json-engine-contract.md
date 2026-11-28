@@ -182,6 +182,8 @@ scalar/empty container and NULL for absence or a sealed root. Treat the
 count as a database observation, not an authenticated cardinality.
 [Subtree expansion](https://github.com/cipherstash/stack/blob/ffeed7adb3f7d8739cda53261046147852bffc82/packages/stack-encrypt/src/json/derive.rs),
 [SQL signatures and semantics](https://github.com/cipherstash/stack/blob/ffeed7adb3f7d8739cda53261046147852bffc82/packages/eql/src/v3/json_tree/functions.sql).
+That file is under `src/v3/`. Its first line is
+`-- ONLY EQL VERSION: 4`, so only the EQL v4 bundle includes it.
 
 ## Remaining profile and context decisions
 

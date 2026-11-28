@@ -1,6 +1,6 @@
 # Go JSON: implementation status and remaining delivery plan
 
-Updated: 2026-10-27. Reviewed `next` at
+Created: 2026-10-24. Updated: 2026-10-27. Reviewed `next` at
 [`ffeed7adb3f7d8739cda53261046147852bffc82`](https://github.com/cipherstash/stack/commit/ffeed7adb3f7d8739cda53261046147852bffc82),
 against the previous `ebdb5de0a` baseline. This is the plan in
 [#1353](https://github.com/cipherstash/stack/pull/1353).
@@ -182,8 +182,10 @@ code, upgrade readers first if earlier writers were deployed, nil containers
 round-trip empty, nonfinite floats are allowed, and some formerly JSON-only
 opaque types are refused. No new migration system is requested here.
 
-Go currently pins Vitamin C at `06568ba93bd9` using pseudo-versions. Rust
-workspaces remain on crates.io Vitamin C 0.8.0. The final Go release guard
+As of `ffeed7ad`, Go pins Vitamin C at `06568ba93bd9` using
+pseudo-versions, and the Rust workspaces use crates.io Vitamin C 0.8.0.
+Both pins have moved since. Read `languages/golang/go.mod` and the root
+`Cargo.toml` for the current ones. The final Go release guard
 rejects the pseudo-version pins; a prerelease may carry them. Replace the
 Go module pins with released tags before a final release rather than blocking
 all JSON work on a Rust dependency move.
@@ -222,8 +224,8 @@ for verification; generic execution/provider bounds must account for both
    and shared conformance corpus; allocate versioning explicitly. Do not
    describe the earlier illustrative versioned envelope as already accepted
    by the runtime. General definition caches and Rust factories can follow.
-2. **Close narrow coverage gaps.** Add parent-bound child-scalar opening
-   to meet the comprehensive inventory requirement. SQL children
+2. **Close narrow coverage gaps.** Decide whether to add parent-bound
+   child-scalar opening for the comprehensive inventory requirement. SQL children
    and counts are present, but are not this opener. For all-match reads, use
    the existing subtree API; do not invent an unsafe selector-group shortcut.
    Confirm whether complex ordered-key declarations need a structured Go
@@ -233,8 +235,12 @@ for verification; generic execution/provider bounds must account for both
    pinned EQL match profile. Native Go `index=match` still refuses options
    (#1112); configurable tokenizers/filter pipelines are not thereby done.
    The implementation uses deterministic domain-separated word terms, not
-   random variants. This review records that fact without settling the
-   previously raised privacy concern or changing the uncommitted research.
+   random variants. This review records that fact. This plan does not
+   settle the privacy concern that #1397 states. A short-word token is
+   specific to its word. So someone who groups tokens across rows can tell
+   the rows that contain "Ng" from the rows that contain "Nguyen". #1326
+   tracks a lower-leakage alternative. The separate n-gram research is not
+   in this repository. This plan does not change that research.
 4. **Validate and freeze the candidate.** Use the existing Rust, guest, Go
    and PostgreSQL tests and runnable example; verify supported operations,
    numeric/null behavior, both root policies, bounds/fallback, tampering and
@@ -255,7 +261,9 @@ acceptance item rather than reopening the whole JSON feature.
 
 This refresh inspected the nine first-parent merges, current source,
 changelogs, tests and documentation, and checked the tracking issue states.
-No new runtime code was written. Markdown/link/JSON checks are run on the
-plan changes; runtime and database suites were not rerun for this review.
+No new runtime code was written. Four checks were run on these three plan
+files. The code fences pair up. Each `json` block parses. Each relative
+link names a file that exists. `git diff --check` reports nothing. Runtime
+and database suites were not rerun for this review.
 Merged PR verification reports and existing test files are evidence of
 coverage, not a fresh certification of the customer release build.
