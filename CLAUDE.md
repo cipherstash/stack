@@ -26,8 +26,8 @@ Use a multi-context layout rooted at `CONTEXT-MAP.md`, with package-specific
 
 `.claude/skills/plain-language` is the plain-language skill from
 https://github.com/auxesis/plain-language-skill, copied at commit `b001fa61`.
-Load it when you write or review prose for a person: a document, a plan, a pull
-request description, a commit message, or a code comment. It is an internal
+Load it when you write or review prose for people: documents, plans, pull
+request descriptions, commit messages, and code comments. It is an internal
 skill for agents working on this repository. It lives in `.claude/skills/`, not
 `skills/`, so it does not ship to customers.
 
@@ -39,6 +39,23 @@ The checker runs without any packages beyond Python's standard library:
 ```bash
 python3 .claude/skills/plain-language/scripts/check.py path/to/file.md
 ```
+
+The skill's text assumes the upstream hooks, so read it with these points in
+mind:
+
+- **No hooks run here.** `SKILL.md` and `core.md` say a Stop hook checks each
+  chat reply and a PostToolUse hook checks each file you write. Neither is
+  installed in this repository, so nothing checks your text for you. Run the
+  checker by hand on each prose file you write. For a pull request body, a
+  commit message, or a review reply, pipe the text in and add `--chat`.
+- **The `<!-- plain-language-check: off -->` marker does nothing here.** Only
+  the upstream file hook reads it. `check.py` still checks a file that has it.
+- **The skill applies to new prose.** Existing text in this repository does
+  not follow every rule. For example, `AGENTS.md` uses negative contractions.
+  Do not rewrite existing text only to pass the checker. Where `AGENTS.md` or
+  `meta-pr-creation` sets a stricter rule, that rule wins, as the skill says.
+- **`NOTICE` names upstream paths.** The `skills/plain-language/` folder that
+  `NOTICE` names is `.claude/skills/plain-language/` here.
 
 ## Before you finish
 
