@@ -296,15 +296,15 @@ func consumeUnresolved(creds Credentials) {
 	}
 }
 
-// keyHolder is a value that holds a ZeroKMS client key from the moment it
+// keyHolder is a value that stores a ZeroKMS client key from the moment it
 // is built. The client key is the secret that identifies the application
-// to ZeroKMS. It is not a token, a JWT, or an access key. Two values hold
-// one: the credentials from [NewCredentials], and a [ClientKeyFromValues]
-// source.
+// to ZeroKMS. It is not a token, a JWT, or an access key. Two kinds of
+// value store one: the credentials from [NewCredentials], and a
+// [ClientKeyFromValues] source.
 //
 // NewClient must wipe that key on every path, even one that never reads
 // it. A value that reads its key later, from the environment or the
-// profile, holds nothing until then and is not a keyHolder.
+// profile, has no key until then. It is not a keyHolder.
 type keyHolder interface {
 	// discard wipes the key and marks it used, unless a NewClient has
 	// taken the key already. That NewClient owns the key and wipes it.

@@ -17,11 +17,13 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 - **You choose where `OIDCFederation` gets its client key** (#1723). Call
   `WithClientKey` on the credentials with a `ClientKeySource`:
-  `ClientKeyFromEnv()` reads `CS_CLIENT_ID` and `CS_CLIENT_KEY`,
-  `ClientKeyFromProfile(crn)` reads the key `stash auth login` saved for the
-  workspace `crn` names, and `ClientKeyFromValues(clientID, key)` takes a key
-  your program loaded. Each source reads only its own place. `NewClient`
-  still owns the federation strategy, and `Client.Close` still releases it.
+  - `ClientKeyFromEnv()` reads `CS_CLIENT_ID` and `CS_CLIENT_KEY`.
+  - `ClientKeyFromProfile(crn)` reads the key `stash auth login` saved for
+    the workspace `crn` names.
+  - `ClientKeyFromValues(clientID, key)` takes a key your program loaded.
+
+  Each source reads only its own place. `NewClient` still creates the
+  federation strategy, and `Client.Close` still releases it.
   `NewClient` refuses a `ClientKeyFromProfile` source for another workspace
   than the federation CRN's with `auth.ErrConfig`.
 

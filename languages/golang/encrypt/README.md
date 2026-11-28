@@ -196,10 +196,11 @@ key is consumed by `NewClient` and wiped, whatever the outcome.
 `OIDCFederation` exchanges a token from an identity provider for a
 CipherStash token. Its client key comes from `CS_CLIENT_ID` and
 `CS_CLIENT_KEY` when both are set. Otherwise it is the key `stash auth login`
-saved for the workspace the CRN names. That is the workspace the tokens are
-for. ZeroKMS refuses a request whose token and client key come from
-different workspaces, so the key never comes from the CLI's current
-workspace in its place.
+saved for the workspace the CRN names. The tokens are for that workspace
+too. It is never the key of the CLI's current workspace instead.
+
+ZeroKMS refuses a request if the token and the client key are from
+different workspaces.
 
 To choose where the client key comes from, call `WithClientKey` with a
 `ClientKeySource`:
@@ -216,14 +217,14 @@ creds := encrypt.OIDCFederation(cfg.WorkspaceCRN, provider).
 client, err := encrypt.NewClient(ctx, encrypt.WithCredentials(creds))
 ```
 
-`NewClient` still owns the federation strategy, and `Client.Close` releases
-it. A key from `ClientKeyFromValues` is for one client, as a key given to
+`NewClient` still creates the federation strategy, and `Client.Close`
+releases it. A key from `ClientKeyFromValues` is for one client, as a key given to
 `NewCredentials` is. `ExampleOIDCFederationCredentials_WithClientKey` in the
 package tests is a complete program.
 
 `OIDCFederationWithDetectedWorkspace(provider)` does the same exchange without
 a CRN. The workspace is `CS_WORKSPACE_CRN` if it is set. Otherwise it is the
-CLI's current workspace, which needs `stash auth login`. Its client key comes
+CLI's current workspace, if you ran `stash auth login`. Its client key comes
 from `CS_CLIENT_ID` and `CS_CLIENT_KEY` when both are set. Otherwise it is the
 key of the CLI's current workspace, as for `AutoCredentials`.
 

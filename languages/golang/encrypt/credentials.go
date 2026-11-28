@@ -130,11 +130,11 @@ func NewCredentials(clientID string, key *ClientKey, strategy *auth.Strategy) Cr
 	return c
 }
 
-// ErrCredentialsConsumed is [NewCredentials], or credentials with a
-// [ClientKeyFromValues] source, given to a second NewClient: the first
-// consumed the key — whether it made a client or refused its config — so
-// there is nothing left to give. Build new credentials, with a new key, for
-// another client.
+// ErrCredentialsConsumed is the error from NewClient when an earlier
+// NewClient already used the credentials' client key. It applies to
+// [NewCredentials], and to credentials with a [ClientKeyFromValues] source.
+// The first NewClient uses up the key, whether it made a client or refused
+// its config. To make another client, build new credentials with a new key.
 var ErrCredentialsConsumed = errors.New("encrypt: the credentials' client key was already consumed by an earlier NewClient")
 
 // explicitCredentials is NewCredentials. token is the strategy; only this
