@@ -389,3 +389,102 @@ async fn a_refresh_made_before_the_task_wakes_is_not_repeated() {
         "the task refreshed again at its old time"
     );
 }
+
+/// A refresher whose every exchange fails with the error `fail` makes.
+struct FailingRefresher(fn() -> AuthError);
+
+impl Refresher for FailingRefresher {
+    type Credential = ();
+
+    fn save(&self, _: &Token) {}
+
+    fn try_credential(&self, _: Option<&mut Token>) -> Option<()> {
+        Some(())
+    }
+
+    fn restore(&self, _: &mut Token, _: ()) {}
+
+    async fn refresh(&self, _: &()) -> Result<Token, AuthError> {
+        Err((self.0)())
+    }
+}
+
+/// Errors a refresh can fail with, one of each kind that wraps more than
+/// a fixed message.
+fn refresh_failures() -> Vec<fn() -> AuthError> {
+    vec![
+        || crate::error::RequestError(Box::new(std::io::Error::other("connection refused"))).into(),
+        || crate::error::InternalError("poisoned".into()).into(),
+        || crate::error::InvalidToken("malformed".into()).into(),
+        || {
+            crate::error::StoreError(stack_profile::ProfileError::Io(std::io::Error::from(
+                std::io::ErrorKind::PermissionDenied,
+            )))
+            .into()
+        },
+        || {
+            crate::error::WorkspaceMismatch {
+                expected_workspace: "ZVATKW3VHMFG27DY".parse().unwrap(),
+                token_workspace: "AAAAAAAAAAAAAAAA".parse().unwrap(),
+            }
+            .into()
+        },
+    ]
+}
+
+fn assert_same_error(replayed: &AuthError, original: &AuthError) {
+    use miette::Diagnostic;
+    assert_eq!(replayed.error_code(), original.error_code(), "{replayed:?}");
+    assert_eq!(replayed.to_string(), original.to_string());
+    assert_eq!(
+        replayed.code().map(|c| c.to_string()),
+        original.code().map(|c| c.to_string())
+    );
+    assert_eq!(replayed.is_retryable(), original.is_retryable());
+}
+
+/// While a failed refresh backs off, a caller with an expired token gets
+/// that refresh's error again. The replay is the same kind of error: a
+/// transport failure stays one, so a caller that retries on it still does.
+#[tokio::test(start_paused = true)]
+async fn a_replayed_refresh_error_keeps_its_kind() {
+    for fail in refresh_failures() {
+        let clock = clock();
+        let now = clock.now_unix_secs();
+        let strategy = AutoRefresh::new(
+            FailingRefresher(fail),
+            NoStore,
+            Some(token("expired", now - 1)),
+            Arc::clone(&clock),
+        );
+        let original = fail();
+        let Err(AutoRefreshError::Auth(first)) = strategy.get_token().await else {
+            panic!("the first caller did not get the refresh's error");
+        };
+        assert_same_error(&first, &original);
+        let Err(AutoRefreshError::Auth(again)) = strategy.get_token().await else {
+            panic!("a caller during the backoff did not get the refresh's error");
+        };
+        assert_same_error(&again, &original);
+    }
+}
+
+/// `refresh_now` reports its own attempt's error, of the same kind, even
+/// when the cached token still works.
+#[tokio::test(start_paused = true)]
+async fn refresh_now_reports_its_own_error() {
+    for fail in refresh_failures() {
+        let clock = clock();
+        let now = clock.now_unix_secs();
+        let strategy = AutoRefresh::new(
+            FailingRefresher(fail),
+            NoStore,
+            Some(token("current", now + 600)),
+            Arc::clone(&clock),
+        );
+        let Err(AutoRefreshError::Auth(err)) = strategy.refresh_now().await else {
+            panic!("refresh_now did not report the failure");
+        };
+        assert_same_error(&err, &fail());
+    }
+}

@@ -165,44 +165,10 @@ struct State {
     /// sees the *same* outcome as whoever actually performed the refresh it
     /// was waiting on, instead of a generic `Expired` that discards why the
     /// wait ended in failure.
-    last_refresh_error: Option<LastRefreshError>,
+    last_refresh_error: Option<crate::AuthError>,
     /// When the token is refreshed ahead of its expiry, and the backoff
     /// after a failed refresh.
     schedule: RefreshSchedule,
-}
-
-/// A failed refresh's error, held so it can be handed to more than one
-/// caller. A server fault keeps its kind, so a caller that retries on one
-/// still does; any other error round-trips through its wire code, as
-/// [`StickyDenial`] does.
-struct LastRefreshError {
-    code: &'static str,
-    message: String,
-    server: bool,
-}
-
-impl LastRefreshError {
-    fn of(err: &crate::AuthError) -> Self {
-        match err {
-            crate::AuthError::Server(crate::error::ServerError(message)) => Self {
-                code: err.error_code(),
-                message: message.clone(),
-                server: true,
-            },
-            _ => Self {
-                code: err.error_code(),
-                message: err.to_string(),
-                server: false,
-            },
-        }
-    }
-
-    fn to_error(&self) -> crate::AuthError {
-        if self.server {
-            return crate::error::ServerError(self.message.clone()).into();
-        }
-        crate::AuthError::from_error_code(self.code, &self.message, &serde_json::Map::new())
-    }
 }
 
 /// A non-retryable refusal, held in a form that can be handed to more than one
@@ -241,6 +207,29 @@ impl StickyDenial {
 
     pub(crate) fn to_error(&self) -> crate::AuthError {
         crate::AuthError::from_error_code(self.code, &self.message, &serde_json::Map::new())
+    }
+}
+
+/// A refresh attempt that failed: its error, and the cached token when the
+/// caller may go on using it.
+struct Failed {
+    error: AutoRefreshError,
+    usable: Option<ServiceToken>,
+}
+
+impl Failed {
+    /// A failure with no token to fall back on.
+    fn with(error: impl Into<AutoRefreshError>) -> Self {
+        Self {
+            error: error.into(),
+            usable: None,
+        }
+    }
+
+    /// For a call to get a token: the cached token if it still works, else
+    /// the error.
+    fn into_token(self) -> Result<ServiceToken, AutoRefreshError> {
+        self.usable.ok_or(self.error)
     }
 }
 
@@ -322,16 +311,17 @@ impl State {
         if err.is_account_refusal() {
             self.denial = Some(StickyDenial::new(err, now));
         }
-        self.last_refresh_error = Some(LastRefreshError::of(err));
+        self.last_refresh_error = Some(err.replay());
         self.schedule.refresh_failed(err, now);
     }
 
     /// The error from the most recently completed refresh attempt, if it
-    /// failed and no success has happened since.
+    /// failed and no success has happened since: the same kind of error,
+    /// with the same code and message.
     fn last_refresh_error(&self) -> Option<crate::AuthError> {
         self.last_refresh_error
             .as_ref()
-            .map(LastRefreshError::to_error)
+            .map(crate::AuthError::replay)
     }
 
     /// The recorded refusal if it is still within its window, discarding it if
@@ -503,7 +493,10 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
             let Some(credential) = self.refresher.try_credential(None) else {
                 return Err(AutoRefreshError::NotFound);
             };
-            return self.start_refresh(state, credential).await;
+            return self
+                .start_refresh(state, credential)
+                .await
+                .or_else(Failed::into_token);
         }
 
         if !state.token.as_ref().is_some_and(|t| t.is_expired_at(now)) {
@@ -544,7 +537,9 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
             return state.require_usable_token(now);
         };
 
-        self.start_refresh(state, credential).await
+        self.start_refresh(state, credential)
+            .await
+            .or_else(Failed::into_token)
     }
 
     /// Refresh now, unless a refresh is in flight. Loads a stored token
@@ -577,11 +572,10 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
             state.schedule.cannot_refresh();
             return Ok(());
         };
-        let _refreshed = self.start_refresh(state, credential).await?;
-        match self.state.lock().await.last_refresh_error() {
-            Some(err) => Err(AutoRefreshError::Auth(err)),
-            None => Ok(()),
-        }
+        self.start_refresh(state, credential)
+            .await
+            .map(|_| ())
+            .map_err(|failed| failed.error)
     }
 
     /// Refresh if the plan says one is due: it may have moved on since the
@@ -671,7 +665,7 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         self: &Arc<Self>,
         mut state: OwnedMutexGuard<State>,
         credential: R::Credential,
-    ) -> Result<ServiceToken, AutoRefreshError> {
+    ) -> Result<ServiceToken, Failed> {
         state.schedule.attempt_started();
         self.refresh_in_progress.store(true, Ordering::Release);
         #[cfg(not(target_arch = "wasm32"))]
@@ -680,9 +674,9 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
             tokio::spawn(async move { shared.run_refresh(state, credential).await })
                 .await
                 .map_err(|_| {
-                    crate::AuthError::Internal(crate::error::InternalError(
+                    Failed::with(crate::AuthError::Internal(crate::error::InternalError(
                         "token refresh task terminated before completion".into(),
-                    ))
+                    )))
                 })?
         }
         // WASI hosts drive the export to completion with block_on; browser
@@ -695,7 +689,7 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         &self,
         mut state: OwnedMutexGuard<State>,
         credential: R::Credential,
-    ) -> Result<ServiceToken, AutoRefreshError> {
+    ) -> Result<ServiceToken, Failed> {
         if state
             .token
             .as_ref()
@@ -820,8 +814,8 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         &self,
         state: OwnedMutexGuard<State>,
         credential: R::Credential,
-    ) -> Result<ServiceToken, AutoRefreshError> {
-        let current_service_token = state.service_token()?;
+    ) -> Result<ServiceToken, Failed> {
+        let current_service_token = state.service_token().map_err(Failed::with)?;
         let current_expires_at = state.token.as_ref().map_or(0, Token::expires_at);
         drop(state);
 
@@ -869,15 +863,16 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
                 // refresh actually got (regardless of its class).
                 state.record_refusal(&err, self.clock.now_unix_secs());
                 guard.defuse();
-                // An ordinary failure leaves the cached token usable, so this
-                // call still succeeds. A consumed credential does not: the
-                // rotation happened upstream but was lost, and succeeding
-                // would hide that until the cached token expires.
-                if consumed || self.clock.now_unix_secs() >= current_expires_at {
-                    Err(AutoRefreshError::Auth(err))
-                } else {
-                    Ok(current_service_token)
-                }
+                // An ordinary failure leaves the cached token usable, so a
+                // call for a token still gets one. A consumed credential
+                // does not. The rotation happened upstream but was lost.
+                // Handing out the cached token would hide that until it
+                // expires.
+                let usable = !consumed && self.clock.now_unix_secs() < current_expires_at;
+                Err(Failed {
+                    error: AutoRefreshError::Auth(err),
+                    usable: usable.then_some(current_service_token),
+                })
             }
         };
 
@@ -891,7 +886,7 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         &self,
         state: &mut State,
         credential: R::Credential,
-    ) -> Result<ServiceToken, AutoRefreshError> {
+    ) -> Result<ServiceToken, Failed> {
         let mut guard = CancelGuard {
             in_progress: &self.refresh_in_progress,
             notify: &self.refresh_notify,
@@ -917,7 +912,7 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
                 // Propagate the refuser's own answer. Flattening to `Expired`
                 // here would tell a caller who is over their usage limit that
                 // their token expired, and send them round the same loop.
-                Err(AutoRefreshError::Auth(err))
+                Err(Failed::with(err))
             }
         }
     }
