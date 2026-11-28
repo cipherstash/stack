@@ -25,7 +25,7 @@ use serde::Deserialize;
 use stack_auth::Crn;
 use stack_auth::{
     AccessKey, AccessKeyStrategy, AuthStrategy, DeviceSessionStrategy, NextRefresh,
-    OidcFederationStrategy, RefreshDriver, RefreshSchedule, ServerError, Token,
+    OidcFederationStrategy, RefreshDriver, RefreshSchedule, Token,
 };
 use stack_profile::ProfileStore;
 use zeroize::Zeroizing;
@@ -96,38 +96,18 @@ struct DevicePlan {
     schedule: RefreshSchedule,
     /// Whether the host refreshes ahead of expiry.
     driven: bool,
-    last_error: Option<LastFailure>,
+    /// The error itself, so a replay reports the same status and detail.
+    last_error: Option<AuthError>,
 }
 
-/// A failed refresh's error, kept so it can be reported again. A server
-/// fault keeps its kind, so the host reads the same status for it.
-struct LastFailure {
-    code: &'static str,
-    message: String,
-    server: bool,
-}
-
-impl LastFailure {
-    fn of(error: &AuthError) -> Self {
-        match error {
-            AuthError::Server(ServerError(message)) => Self {
-                code: error.error_code(),
-                message: message.clone(),
-                server: true,
-            },
-            _ => Self {
-                code: error.error_code(),
-                message: error.to_string(),
-                server: false,
-            },
+impl DevicePlan {
+    /// Plan for the token in auth.json at `now`. A token with no refresh
+    /// token cannot be refreshed, so no refresh is due for it.
+    fn observe(&mut self, token: &Token, now: u64) {
+        self.schedule.observe(token, now);
+        if token.refresh_token().is_none() {
+            self.schedule.cannot_refresh();
         }
-    }
-
-    fn to_error(&self) -> AuthError {
-        if self.server {
-            return ServerError(self.message.clone()).into();
-        }
-        AuthError::from_error_code(self.code, &self.message, &serde_json::Map::new())
     }
 }
 
@@ -292,15 +272,15 @@ fn cached_device_token(
     let token = load_device_token(workspace_dir, base_url)?;
     let now = now_secs();
     let mut plan = plan.borrow_mut();
-    plan.schedule.observe(&token, now);
+    plan.observe(&token, now);
     let _ = plan.schedule.used();
     // Past its expiry nothing can use the token. While a failed refresh
     // backs off, the caller gets that refresh's error at once rather than
     // refreshing again itself.
     if !token.is_usable() {
         if plan.schedule.backing_off(now) {
-            if let Some(failure) = &plan.last_error {
-                return Err(fail_auth(&failure.to_error()));
+            if let Some(error) = &plan.last_error {
+                return Err(fail_auth(error));
             }
         }
         return Err(STATUS_AUTH_REFRESH_REQUIRED);
@@ -363,10 +343,13 @@ pub fn refresh(handle: &[u8]) -> Result<Operation, u32> {
             unreachable!("device_session accepted it");
         };
         plan.borrow_mut().schedule.attempt_started();
-        let result = session.get_token().await;
-        record_device_refresh(workspace_dir, plan, result.as_ref().err());
-        let token = result.map_err(|e| fail_auth(&e))?;
-        Ok(token.as_str().as_bytes().to_vec())
+        match session.get_token().await {
+            Ok(token) => {
+                device_refreshed(workspace_dir, plan);
+                Ok(token.as_str().as_bytes().to_vec())
+            }
+            Err(error) => Err(device_refresh_failed(plan, error)),
+        }
     }))
 }
 
@@ -390,27 +373,25 @@ fn device_session(strategy: &Strategy) -> Result<DeviceSessionStrategy, u32> {
     builder.build().map_err(|e| fail_auth(&e))
 }
 
-/// Record a device session refresh's outcome in its plan: a success plans
-/// for the token it saved, a failure starts or extends the backoff.
-fn record_device_refresh(
-    workspace_dir: &str,
-    plan: &RefCell<DevicePlan>,
-    error: Option<&AuthError>,
-) {
-    let now = now_secs();
+/// Record a device session refresh that succeeded: plan for the token it
+/// saved.
+fn device_refreshed(workspace_dir: &str, plan: &RefCell<DevicePlan>) {
     let mut plan = plan.borrow_mut();
-    match error {
-        None => {
-            plan.last_error = None;
-            if let Ok(token) = ProfileStore::new(workspace_dir).load_profile::<Token>() {
-                plan.schedule.observe(&token, now);
-            }
-        }
-        Some(error) => {
-            plan.schedule.refresh_failed(error, now);
-            plan.last_error = Some(LastFailure::of(error));
-        }
+    plan.last_error = None;
+    if let Ok(token) = ProfileStore::new(workspace_dir).load_profile::<Token>() {
+        plan.observe(&token, now_secs());
     }
+}
+
+/// Record a device session refresh that failed: start or extend the
+/// backoff, and keep the error to report again while it lasts. Returns
+/// the error's status.
+fn device_refresh_failed(plan: &RefCell<DevicePlan>, error: AuthError) -> u32 {
+    let status = fail_auth(&error);
+    let mut plan = plan.borrow_mut();
+    plan.schedule.refresh_failed(&error, now_secs());
+    plan.last_error = Some(error);
+    status
 }
 
 /// When the strategy's next refresh ahead of expiry is due, as a step
@@ -435,7 +416,7 @@ pub fn next_refresh(handle: &[u8]) -> Result<Operation, u32> {
                 // call reports why.
                 match load_device_token(workspace_dir, base_url) {
                     Ok(token) => {
-                        plan.schedule.observe(&token, now_secs());
+                        plan.observe(&token, now_secs());
                         plan.schedule.next()
                     }
                     Err(_) => {
@@ -480,7 +461,7 @@ pub fn refresh_ahead(handle: &[u8]) -> Result<Operation, u32> {
                 let token = load_device_token(workspace_dir, base_url)?;
                 let next = {
                     let mut plan = plan.borrow_mut();
-                    plan.schedule.observe(&token, now_secs());
+                    plan.observe(&token, now_secs());
                     plan.schedule.next()
                 };
                 if due(next) {
@@ -488,9 +469,10 @@ pub fn refresh_ahead(handle: &[u8]) -> Result<Operation, u32> {
                         unreachable!("built for a device session");
                     };
                     plan.borrow_mut().schedule.attempt_started();
-                    let result = session.refresh_now().await;
-                    record_device_refresh(workspace_dir, plan, result.as_ref().err());
-                    result.map_err(|e| fail_auth(&e))?;
+                    match session.refresh_now().await {
+                        Ok(()) => device_refreshed(workspace_dir, plan),
+                        Err(error) => return Err(device_refresh_failed(plan, error)),
+                    }
                 }
             }
         }

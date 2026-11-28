@@ -2,10 +2,13 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync/atomic"
 	"testing"
@@ -250,4 +253,68 @@ func TestNoRefreshLoopOutlivesItsStrategies(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "every refresh loop this test started ended", func() bool { return refreshLoops.Load() <= before })
+}
+
+// deviceSessionWith opens a profile whose workspace holds the session in
+// auth.json, and that workspace's device session strategy against
+// baseURL.
+func deviceSessionWith(t *testing.T, authJSON, baseURL string) *Strategy {
+	t.Helper()
+	guestOrSkip(t)
+	dir := t.TempDir()
+	workspaceDir := filepath.Join(dir, "workspaces", wsA)
+	if err := os.MkdirAll(workspaceDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(workspaceDir, "auth.json"), authJSON)
+	profile, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = profile.Close() })
+	ws, err := profile.WorkspaceStore(context.Background(), wsA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(baseURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = strategy.Close() })
+	return strategy
+}
+
+// While a device session's failed refresh backs off, a caller with an
+// expired token gets that refresh's error again. The status is the same:
+// a transport failure is still ErrTransport.
+func TestADeviceSessionsReplayedRefreshErrorKeepsItsKind(t *testing.T) {
+	unreachable := httptest.NewServer(http.NotFoundHandler())
+	unreachable.Close()
+	strategy := deviceSessionWith(t, fmt.Sprintf(
+		`{"access_token":"old","refresh_token":"refresh-1","token_type":"Bearer","expires_at":%d,"region":"ap-southeast-2.aws","client_id":"client-1"}`,
+		time.Now().Add(-time.Minute).Unix()), unreachable.URL)
+
+	// The first call refreshes and fails; the calls after it, during the
+	// backoff, get that failure again.
+	for i := range 10 {
+		if _, err := strategy.Token(context.Background()); !errors.Is(err, ErrTransport) {
+			t.Fatalf("call %d: %v, want ErrTransport", i, err)
+		}
+	}
+}
+
+// A device session token with no refresh token cannot be refreshed, so no
+// refresh is ever due for it. The refresh loop never takes the auth.json
+// lock for a refresh that cannot happen.
+func TestADeviceSessionWithNoRefreshTokenIsNeverDueARefresh(t *testing.T) {
+	strategy := deviceSessionWith(t, fmt.Sprintf(
+		`{"access_token":"only","token_type":"Bearer","expires_at":%d,"region":"ap-southeast-2.aws","client_id":"client-1"}`,
+		time.Now().Add(time.Hour).Unix()), "https://cts.invalid/")
+
+	if token, err := strategy.Token(context.Background()); err != nil || token != "only" {
+		t.Fatalf("Token: %q, %v", token, err)
+	}
+	if _, idle, err := strategy.nextRefresh(context.Background()); err != nil || !idle {
+		t.Fatalf("a refresh is due (idle %v, %v): the token has no refresh token", idle, err)
+	}
 }
