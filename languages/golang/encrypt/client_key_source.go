@@ -70,7 +70,9 @@ func (envKeySource) readClientKey(context.Context, *auth.ProfileStore, error) (s
 // place. It does not read the environment.
 //
 // An empty workspaceCRN is [ErrEncoding]. A workspaceCRN that is not a
-// workspace CRN is auth.ErrConfig.
+// workspace CRN is auth.ErrConfig. So is a workspaceCRN for another
+// workspace than the one that the OIDCFederation CRN names: ZeroKMS would
+// refuse every request of that client.
 func ClientKeyFromProfile(workspaceCRN string) ClientKeySource {
 	return profileKeySource{crn: workspaceCRN}
 }

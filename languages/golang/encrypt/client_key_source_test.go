@@ -120,6 +120,23 @@ func TestClientKeyFromProfileReadsOnlyTheNamedWorkspace(t *testing.T) {
 			}
 		}
 	})
+	t.Run("another workspace than the tokens' is refused", func(t *testing.T) {
+		// The other workspace has a key: the refusal is not a missing key.
+		dir := newProfile(t, loggedIn("profile-token"))
+		addWorkspaceKey(t, dir, testWorkspace, namedClientID)
+		cleanEnv(t, dir)
+		other := "crn:ap-southeast-2.aws:" + testWorkspace
+		resolved, err := resolveCreds(t, oidcWith(ClientKeyFromProfile(other)))
+		if err == nil {
+			t.Fatalf("resolved with ClientID %q, want a refusal", resolved.ClientID)
+		}
+		if !errors.Is(err, auth.ErrConfig) {
+			t.Errorf("error %v, want auth.ErrConfig", err)
+		}
+		if !strings.Contains(err.Error(), testWorkspace) || !strings.Contains(err.Error(), testCRNWorkspace) {
+			t.Errorf("error %q does not name both workspaces", err)
+		}
+	})
 	t.Run("a value that is not a CRN", func(t *testing.T) {
 		cleanEnv(t, newProfile(t, loggedIn("profile-token")))
 		_, err := resolveCreds(t, oidcWith(ClientKeyFromProfile(testCRNWorkspace)))

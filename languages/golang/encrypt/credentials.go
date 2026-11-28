@@ -348,12 +348,37 @@ func (c *OIDCFederationCredentials) resolve(ctx context.Context, opts resolveOpt
 		return nil, errNilOIDCFederation
 	}
 	return resolveWithStrategy(ctx, opts, c.clientKey(), func(ctx context.Context, profile *auth.ProfileStore, _ error) (*auth.Strategy, error) {
+		if source, ok := c.key.(profileKeySource); ok {
+			if err := sameWorkspace(ctx, profile, c.crn, source.crn); err != nil {
+				return nil, err
+			}
+		}
 		strategy, err := profile.OIDC(ctx, c.crn, c.provider, c.opts...)
 		if err != nil {
 			return nil, fmt.Errorf("encrypt: credentials: OIDC federation: %w", err)
 		}
 		return strategy, nil
 	})
+}
+
+// sameWorkspace refuses a client key from the profile of another workspace
+// than the one the tokens are for. ZeroKMS would refuse every request of
+// such a client, with an error that does not name the key's source.
+func sameWorkspace(ctx context.Context, profile *auth.ProfileStore, tokenCRN, keyCRN string) error {
+	tokens, err := profile.ParseCRN(ctx, tokenCRN)
+	if err != nil {
+		return fmt.Errorf("encrypt: credentials: OIDC federation: %w", err)
+	}
+	key, err := profile.ParseCRN(ctx, keyCRN)
+	if err != nil {
+		return fmt.Errorf("encrypt: credentials: the client key's workspace CRN %q: %w", keyCRN, err)
+	}
+	if key.WorkspaceID() != tokens.WorkspaceID() || key.Region() != tokens.Region() {
+		return fmt.Errorf("encrypt: credentials: %w: ClientKeyFromProfile reads the key of the workspace %s, "+
+			"but the tokens are for the workspace %s. ZeroKMS refuses a token and a client key from different workspaces",
+			auth.ErrConfig, key, tokens)
+	}
+	return nil
 }
 
 var errNilOIDCFederation = fmt.Errorf("%w: the credentials are a nil *OIDCFederationCredentials", ErrEncoding)

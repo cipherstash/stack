@@ -22,6 +22,8 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   workspace `crn` names, and `ClientKeyFromValues(clientID, key)` takes a key
   your program loaded. Each source reads only its own place. `NewClient`
   still owns the federation strategy, and `Client.Close` still releases it.
+  `NewClient` refuses a `ClientKeyFromProfile` source for another workspace
+  than the federation CRN's with `auth.ErrConfig`.
 
   ```go
   creds := encrypt.OIDCFederation(cfg.WorkspaceCRN, provider).
