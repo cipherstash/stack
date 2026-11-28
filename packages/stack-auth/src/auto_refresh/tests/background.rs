@@ -488,3 +488,45 @@ async fn refresh_now_reports_its_own_error() {
         assert_same_error(&err, &fail());
     }
 }
+
+/// A refresher that fails with a server fault after a second of
+/// (virtual) time.
+struct SlowFailingRefresher;
+
+impl Refresher for SlowFailingRefresher {
+    type Credential = ();
+
+    fn save(&self, _: &Token) {}
+
+    fn try_credential(&self, _: Option<&mut Token>) -> Option<()> {
+        Some(())
+    }
+
+    fn restore(&self, _: &mut Token, _: ()) {}
+
+    async fn refresh(&self, _: &()) -> Result<Token, AuthError> {
+        sleep(Duration::from_secs(1)).await;
+        Err(crate::error::ServerError("injected failure".into()).into())
+    }
+}
+
+/// A refresh that fails just as the cached token expires leaves the caller
+/// nothing to use: it gets the refresh's error, not the expired token.
+#[tokio::test(start_paused = true)]
+async fn a_refresh_that_fails_as_the_token_expires_reports_its_error() {
+    let clock = clock();
+    let now = clock.now_unix_secs();
+    let strategy = AutoRefresh::new(
+        SlowFailingRefresher,
+        NoStore,
+        Some(token("current", now + 1)),
+        Arc::clone(&clock),
+    )
+    .refreshed_by_calls();
+    let result = strategy.get_token().await;
+    assert!(
+        matches!(result, Err(AutoRefreshError::Auth(AuthError::Server(_)))),
+        "{:?}",
+        result.map(|token| token.as_str().to_owned())
+    );
+}
