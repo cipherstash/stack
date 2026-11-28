@@ -267,7 +267,7 @@ func checkCredentials(creds Credentials) error {
 			return errNilOIDCFederation
 		}
 		if c.key != nil {
-			return validateClientKeySource(c.key)
+			return c.key.validate()
 		}
 	}
 	return nil
@@ -296,11 +296,23 @@ func consumeUnresolved(creds Credentials) {
 	}
 }
 
-// keyHolder is credentials, or a client key source in them, that hold a
-// key from construction.
-type keyHolder interface{ discard() }
+// keyHolder is a value that holds a ZeroKMS client key from the moment it
+// is built. The client key is the secret that identifies the application
+// to ZeroKMS. It is not a token, a JWT, or an access key. Two values hold
+// one: the credentials from [NewCredentials], and a [ClientKeyFromValues]
+// source.
+//
+// NewClient must wipe that key on every path, even one that never reads
+// it. A value that reads its key later, from the environment or the
+// profile, holds nothing until then and is not a keyHolder.
+type keyHolder interface {
+	// discard wipes the key and marks it used, unless a NewClient has
+	// taken the key already. That NewClient owns the key and wipes it.
+	discard()
+}
 
-// heldKey is what in creds holds a key from construction, or nil.
+// heldKey is the keyHolder in creds: the credentials themselves, or their
+// client key source. It is nil when nothing in creds holds a key.
 func heldKey(creds Credentials) keyHolder {
 	switch c := creds.(type) {
 	case *explicitCredentials:
@@ -309,8 +321,8 @@ func heldKey(creds Credentials) keyHolder {
 		if c == nil {
 			return nil
 		}
-		if values, ok := c.key.(*valuesKeySource); ok {
-			return values
+		if holder, ok := c.key.(keyHolder); ok {
+			return holder
 		}
 	}
 	return nil

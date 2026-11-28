@@ -33,6 +33,9 @@ type ClientKeySource interface {
 	// profile. When no source in use reads it, the credential guest is
 	// opened with no directory mounted.
 	usesProfile() bool
+	// validate runs the checks that need nothing resolved. NewClient runs
+	// them before it loads a guest.
+	validate() error
 }
 
 // ClientKeyFromEnv is a [ClientKeySource] that reads CS_CLIENT_ID and
@@ -50,6 +53,8 @@ type envKeySource struct{}
 func (envKeySource) String() string { return "encrypt.ClientKeyFromEnv" }
 
 func (envKeySource) usesProfile() bool { return false }
+
+func (envKeySource) validate() error { return nil }
 
 func (envKeySource) readClientKey(context.Context, *auth.ProfileStore, error) (string, *ClientKey, error) {
 	clientID, key, err := clientKeyFromEnv()
@@ -171,6 +176,8 @@ type envThenProfileKeySource struct{ crn string }
 
 func (envThenProfileKeySource) usesProfile() bool { return true }
 
+func (envThenProfileKeySource) validate() error { return nil }
+
 func (k envThenProfileKeySource) readClientKey(ctx context.Context, profile *auth.ProfileStore, noProfile error) (string, *ClientKey, error) {
 	clientID, key, err := clientKeyFromEnv()
 	if err != nil || key != nil {
@@ -186,6 +193,8 @@ type autoKeySource struct{}
 
 func (autoKeySource) usesProfile() bool { return true }
 
+func (autoKeySource) validate() error { return nil }
+
 func (autoKeySource) readClientKey(ctx context.Context, profile *auth.ProfileStore, noProfile error) (string, *ClientKey, error) {
 	clientID, key, err := clientKeyFromEnv()
 	if err != nil || key != nil {
@@ -200,31 +209,19 @@ type missingKeySource struct{}
 
 func (missingKeySource) usesProfile() bool { return false }
 
+func (missingKeySource) validate() error { return errMissingClientKey }
+
 func (missingKeySource) readClientKey(context.Context, *auth.ProfileStore, error) (string, *ClientKey, error) {
 	return "", nil, errMissingClientKey
 }
 
 var errMissingClientKey = fmt.Errorf("%w: WithClientKey was given a nil ClientKeySource", ErrEncoding)
 
-// validateClientKeySource runs the checks a source needs nothing resolved
-// for. NewClient runs them host-side, before it loads a guest.
-func validateClientKeySource(key ClientKeySource) error {
-	switch k := key.(type) {
-	case missingKeySource:
-		return errMissingClientKey
-	case profileKeySource:
-		return k.validate()
-	case *valuesKeySource:
-		return k.validate()
-	}
-	return nil
-}
-
-// discardClientKey wipes key material a source holds from construction,
-// when NewClient does not reach the point of reading it.
-func discardClientKey(key ClientKeySource) {
-	if k, ok := key.(*valuesKeySource); ok {
-		k.discard()
+// discardClientKey wipes a key that source holds from construction, when
+// NewClient does not reach the point of reading it.
+func discardClientKey(source ClientKeySource) {
+	if holder, ok := source.(keyHolder); ok {
+		holder.discard()
 	}
 }
 
