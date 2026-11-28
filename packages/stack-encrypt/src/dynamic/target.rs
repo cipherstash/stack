@@ -9,8 +9,8 @@
 //! target field, and [`NoTargets`], the resolver of a build without EQL
 //! types, which refuses every name.
 //!
-//! The resolver runs the named type's own plan (its `EncryptFrom` /
-//! `DecryptInto`) and hands back the engine's [`Pending`], so a target field
+//! The resolver runs the named type's own declaration (its `EncryptTarget` /
+//! `DecryptSource`) and hands back the engine's [`Pending`], so a target field
 //! settles in the same ZeroKMS request as the rest of the record: the
 //! lowering zips it in. Nothing here derives a term or seals a byte; the
 //! resolver reaches the engine through the typed call, as any Rust caller
@@ -28,11 +28,12 @@
 use std::fmt;
 
 use super::query::target_operators;
-use super::{Op, ValueFrame, ValueKind};
+use super::{Op, ValueKind};
+use vitaminc_aead::frame::{Frame, OwnedFrame};
 
 use crate::json::JsonOptions;
 use crate::sem::MatchOptions;
-use crate::target::IndexSpec;
+use crate::target::{DeclaredContext, IndexSpec};
 use crate::{KeysetCipher, Label, Pending, StackCipher};
 
 /// One EQL type a plan may name as a target, as the host describes it.
@@ -123,6 +124,15 @@ pub struct TargetDescriptor {
     /// what `match` binds as. Not on the wire; a type that names none does
     /// not answer `match`.
     pub predicate_query_sql_domain: Option<String>,
+    /// Whether the query twin carries the term of every index the type
+    /// carries, whatever index answers the operator
+    /// ([`with_query_carrying_every_term`](Self::with_query_carrying_every_term)):
+    /// EQL v4's `query_text_ord_ore` requires its `hm` and its `ob`
+    /// together. A query on such a type derives every term, so it is
+    /// refused, before any term exists, for what any of those indexes
+    /// refuses, rather than for what the answering index refuses alone.
+    /// Not on the wire.
+    pub query_carries_every_term: bool,
 }
 
 /// The descriptor in its wire form: the object a guest's `se_targets`
@@ -193,6 +203,7 @@ impl TargetDescriptor {
             leaf_query_sql_domain: None,
             elements_query_sql_domain: None,
             predicate_query_sql_domain: None,
+            query_carries_every_term: false,
         }
     }
 
@@ -228,6 +239,19 @@ impl TargetDescriptor {
     #[must_use]
     pub fn with_match_options(mut self, options: MatchOptions) -> Self {
         self.match_options = Some(options);
+        self
+    }
+
+    /// The descriptor of a type whose query twin carries the term of every
+    /// index the type carries, whatever index answers the operator. A
+    /// query on it is refused for what any of the type's indexes refuses
+    /// for the value ([`check_query`](super::check_query),
+    /// [`query_term`](super::query_term())). Without it, a twin is taken to
+    /// carry the answering index's term alone, as EQL v4's
+    /// `query_text_search` does.
+    #[must_use]
+    pub fn with_query_carrying_every_term(mut self) -> Self {
+        self.query_carries_every_term = true;
         self
     }
 
@@ -332,21 +356,6 @@ pub enum TargetError {
     NoQuery {
         /// The type's name.
         name: String,
-    },
-    /// The plan extends every field's label by the caller's parts (a tenant,
-    /// a region), and an EQL value stores a table and a column only: there
-    /// is no column for the extended label. A plan with a target field is
-    /// not extended.
-    #[error(
-        "{name}: an EQL value is stored under a table and a column, so the label {label} \
-         cannot be extended by the caller's parts"
-    )]
-    #[diagnostic(code(stack_encrypt::target_extended))]
-    Extended {
-        /// The target field's name.
-        name: String,
-        /// The field's label, before the extension.
-        label: String,
     },
     /// The plan takes its context from a field of each record (the
     /// plan-level `"context_field"`), so a field's label is its identity
@@ -465,7 +474,6 @@ impl crate::ErrorPayload for TargetError {
             | Self::NoQuery { .. }
             | Self::Other(_) => serde_json::Map::new(),
             Self::Unproducible { reason, .. } => payload([("reason", reason.as_str().into())]),
-            Self::Extended { label, .. } => payload([("label", label.as_str().into())]),
             Self::ContextField { context_field, .. } => {
                 payload([("context_field", context_field.as_str().into())])
             }
@@ -511,8 +519,7 @@ impl crate::ErrorPayload for TargetError {
             | Self::Unproducible { name, .. } => {
                 let _ = fields.insert("target".to_owned(), name.as_str().into());
             }
-            Self::Extended { name, .. }
-            | Self::ContextField { name, .. }
+            Self::ContextField { name, .. }
             | Self::Kind { name, .. }
             | Self::Column { name, .. }
             | Self::Plaintext { name, .. }
@@ -532,16 +539,24 @@ impl crate::ErrorPayload for TargetError {
 ///
 /// A host installs one implementation: the guest build linked with the EQL
 /// types implements it over `eql-bindings`' by-name dispatch; the build
-/// without them installs [`NoTargets`]. The lowering
-/// ([`record::encrypt_with`](super::record::encrypt_with) and its siblings)
-/// calls it once per target field, with the field's label and value, and
-/// zips the returned [`Pending`] into the record's.
+/// without them installs [`NoTargets`]. The lowering of a
+/// [`Planned`](super::Planned) record, which
+/// [`record::encrypt_with`](super::record::encrypt_with) and its siblings
+/// build, calls it once per target field, with the field's label and
+/// value, and zips the returned [`Pending`] into the record's.
 ///
-/// The three operations take the field's **label** — the plan's context and
-/// the field's identity, `users/email` — and never an extension: an EQL
-/// value is stored under a table and a column, and
-/// [`record::Plan`](super::record::Plan) refuses a plan that both extends and
-/// names a target ([`TargetError::Extended`]).
+/// The three operations take the field's **label**, and the **parts** that
+/// come after it.
+///
+/// - The label is the plan's context and the field's identity,
+///   `users/email`. It is the column an EQL value stores.
+/// - The parts are the scopes and the bindings of the plan and of the call,
+///   such as a tenant or a row ID. An EQL value does not store them. A
+///   resolver runs the type under the label, then the parts
+///   (`parts.clone().under(label)`), as a field with outputs runs. So the
+///   terms derive under the label and the scopes, the value is sealed under
+///   the bindings too, and whoever reads the value supplies the parts
+///   again.
 pub trait TargetResolver {
     /// Every EQL type this build knows of, producible or not, in a fixed
     /// order: what `se_targets` lists.
@@ -580,7 +595,8 @@ pub trait TargetResolver {
     }
 
     /// Run the named type's own encryption plan over one value under
-    /// `label`, resolving to the EQL value's JSON bytes. `options` are the
+    /// `label`, then `parts`, resolving to the EQL value's JSON bytes. The
+    /// value stores `label`'s column, and not the parts. `options` are the
     /// ones the plan resolved for the field ([`TargetOptions`]): the JSON
     /// index's for a type that carries it, `None` for every other type.
     ///
@@ -596,13 +612,14 @@ pub trait TargetResolver {
         options: Option<&TargetOptions>,
         keyset: &'a KeysetCipher<'_, K>,
         label: &Label,
-        plaintext: ValueFrame,
+        parts: &DeclaredContext,
+        plaintext: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError>;
 
     /// Open a stored value of the named type back to its plaintext, checking
-    /// it was stored under `label`'s column. Opens through the client; the
-    /// lowering confines the pending to a keyset when the caller's scope is
-    /// one.
+    /// it was stored under `label`'s column. The value opens under `label`,
+    /// then `parts`. Opens through the client; the lowering confines the
+    /// pending to a keyset when the caller ran it through one.
     ///
     /// # Errors
     ///
@@ -614,11 +631,13 @@ pub trait TargetResolver {
         name: &str,
         cipher: &'a StackCipher<K>,
         label: &Label,
+        parts: &DeclaredContext,
         stored: &[u8],
-    ) -> Result<Pending<'a, ValueFrame, K>, TargetError>;
+    ) -> Result<Pending<'a, OwnedFrame, K>, TargetError>;
 
     /// Run the named type's query twin over one value: the operand that
-    /// matches stored values under `label`'s column, as JSON bytes.
+    /// matches stored values under `label`'s column and `scopes`, as JSON
+    /// bytes. `scopes` holds no binding: a binding is in no query context.
     ///
     /// `index` is the type's index that answers the query's operator, one of
     /// the descriptor's [`indexes`](TargetDescriptor::indexes):
@@ -639,7 +658,8 @@ pub trait TargetResolver {
         index: &IndexSpec,
         keyset: &'a KeysetCipher<'_, K>,
         label: &Label,
-        plaintext: ValueFrame,
+        scopes: &DeclaredContext,
+        plaintext: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError>;
 }
 
@@ -669,7 +689,8 @@ impl TargetResolver for NoTargets {
         _: Option<&TargetOptions>,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: ValueFrame,
+        _: &DeclaredContext,
+        _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         Self::refuse(name)
     }
@@ -679,8 +700,9 @@ impl TargetResolver for NoTargets {
         name: &str,
         _: &'a StackCipher<K>,
         _: &Label,
+        _: &DeclaredContext,
         _: &[u8],
-    ) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+    ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         Self::refuse(name)
     }
 
@@ -690,7 +712,8 @@ impl TargetResolver for NoTargets {
         _: &IndexSpec,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: ValueFrame,
+        _: &DeclaredContext,
+        _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         Self::refuse(name)
     }
@@ -760,7 +783,8 @@ mod tests {
             _: Option<&TargetOptions>,
             _: &'a KeysetCipher<'_, K>,
             _: &Label,
-            _: ValueFrame,
+            _: &DeclaredContext,
+            _: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             unreachable!("not run here")
         }
@@ -769,8 +793,9 @@ mod tests {
             _: &str,
             _: &'a StackCipher<K>,
             _: &Label,
+            _: &DeclaredContext,
             _: &[u8],
-        ) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+        ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
             unreachable!("not run here")
         }
         fn query<'a, K: 'static>(
@@ -779,7 +804,8 @@ mod tests {
             _: &IndexSpec,
             _: &'a KeysetCipher<'_, K>,
             _: &Label,
-            _: ValueFrame,
+            _: &DeclaredContext,
+            _: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             unreachable!("not run here")
         }
@@ -895,10 +921,5 @@ mod tests {
             error.to_string(),
             "email: TextEq is produced from a string plaintext, not a value with no kind"
         );
-        let error = TargetError::Extended {
-            name: "email".into(),
-            label: "users/email".into(),
-        };
-        assert!(error.to_string().contains("cannot be extended"), "{error}");
     }
 }

@@ -342,13 +342,12 @@
       "id": "bytes-binary",
       "kind": "bytes",
       "null": "",
-      "outputs": ["c", "eq", "ore"],
+      "outputs": ["c", "eq"],
       "input": {
         "type": "bytes",
         "text": "00ff10"
       },
-      "frame": "0b0300000000ff10",
-      "unanswered": ["ore"]
+      "frame": "0b0300000000ff10"
     },
     {
       "id": "string-nul",
@@ -508,9 +507,9 @@
       "outputs": ["c", "eq", "ope"],
       "input": {
         "type": "timestamp",
-        "text": "9999-12-31T23:59:59.999999999Z"
+        "text": "9999-12-30T22:00:00.999999999Z"
       },
-      "frame": "137f41f4ff3a000000ffc99a3b"
+      "frame": "13e0d3f2ff3a000000ffc99a3b"
     },
     {
       "id": "sealed-bool",
@@ -720,10 +719,9 @@
         "text": "1"
       },
       "frame": "0e0100",
-      "expected_error": {
-        "code": "stack_encrypt::dynamic_source",
-        "reason": "field_type",
-        "field": "value"
+      "stored": {
+        "type": "int8",
+        "text": "1"
       }
     },
     {
@@ -736,10 +734,9 @@
         "text": "1"
       },
       "frame": "0c01",
-      "expected_error": {
-        "code": "stack_encrypt::dynamic_source",
-        "reason": "field_type",
-        "field": "value"
+      "stored": {
+        "type": "uint8",
+        "text": "1"
       }
     },
     {
@@ -752,10 +749,9 @@
         "text": "1"
       },
       "frame": "050100000000000000",
-      "expected_error": {
-        "code": "stack_encrypt::dynamic_source",
-        "reason": "field_type",
-        "field": "value"
+      "stored": {
+        "type": "int128",
+        "text": "1"
       }
     },
     {
@@ -768,10 +764,9 @@
         "text": "1"
       },
       "frame": "070100000000000000",
-      "expected_error": {
-        "code": "stack_encrypt::dynamic_source",
-        "reason": "field_type",
-        "field": "value"
+      "stored": {
+        "type": "uint128",
+        "text": "1"
       }
     },
     {
@@ -784,10 +779,9 @@
         "text": "1.5"
       },
       "frame": "09000000000000f83f",
-      "expected_error": {
-        "code": "stack_encrypt::dynamic_source",
-        "reason": "field_type",
-        "field": "value"
+      "stored": {
+        "type": "float32",
+        "text": "1.5"
       }
     },
     {
@@ -883,6 +877,22 @@
       "expected_error": {
         "code": "stack_encrypt::dynamic_source",
         "reason": "field_type",
+        "field": "value"
+      }
+    },
+    {
+      "id": "int32-given-undefined",
+      "kind": "int32",
+      "null": "sql",
+      "outputs": ["c", "eq"],
+      "input": {
+        "type": "undefined",
+        "text": ""
+      },
+      "frame": "01",
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_source",
+        "reason": "undefined",
         "field": "value"
       }
     },

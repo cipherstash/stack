@@ -15,11 +15,12 @@ relates-to: ADR-0001; stack-encrypt ADR-0003, ADR-0007
 > keeps the steps; this document is the decision.
 >
 > **Amended 2026-10-18.** vitaminc 0.6 removed the shared value type rather
-> than renaming `FfiValue` to `Value` (vitaminc ADR 0001: a value describes
+> than renaming `FfiValue` to `Value` ([`vitaminc-aead`'s ADR 0001](../../packages/vitaminc-aead/docs/adr/0001-describe-plaintext-once-and-consume-it-with-sinks.md): a value describes
 > itself once, and sinks consume it). Stack Encrypt follows:
 >
 > - A plaintext whose type is known only at run time is held as its
->   transport frame (`dynamic::ValueFrame`) and walked into vitaminc's sinks.
+>   transport frame (`dynamic::frame::Frame`, or `OwnedFrame` where it is kept)
+>   and walked into vitaminc's sinks.
 > - `FfiValue` is removed. Each kind of control data a binding exchanges
 >   with the engine (a plan, a context, options, statistics, a configuration,
 >   the engine's answers) gets a type of its own, read from and written to a
@@ -141,11 +142,12 @@ bundle (see Consequences). Chosen.
   and `u128` get `Encrypt` and `Decrypt` impls.
 - ~~`FfiValue` is renamed `Value`, with `#[deprecated] pub type FfiValue = Value`
   for one release.~~ *Amended 2026-10-18:* vitaminc 0.6 has no shared value
-  type to rename it to. Its ADR 0001 has a value describe itself once
+  type to rename it to. Its [ADR 0001](../../packages/vitaminc-aead/docs/adr/0001-describe-plaintext-once-and-consume-it-with-sinks.md) has a value describe itself once
   (`Encrypt`) and every consumer be a sink: the encrypting sink, a term
   deriver, a frame writer. A host binding walks its transport frame straight
   into those sinks. So Stack Encrypt holds a dynamic plaintext as its frame,
-  `dynamic::ValueFrame`, in a wiped buffer, from the source a binding hands
+  read in place as a `dynamic::frame::Frame` or kept as an `OwnedFrame` in a
+  wiped buffer, from the source a binding hands
   over to the sealed leaves and from the opened leaves back to the frame it
   returns, with no value tree in between. `FfiValue` is removed rather than
   kept for control data: each control message gets its own type, read from
@@ -154,7 +156,9 @@ bundle (see Consequences). Chosen.
   exhaustive.
 - Every variant exists in every build. `Date`, `Timestamp` and `Decimal` use
   vitaminc's own representation (the payloads in the table below), with
-  conversions to and from chrono and rust_decimal behind those features. A
+  conversions to and from chrono and rust_decimal behind those features.
+  *Amended 2026-11-19:* vitaminc 0.10 converts dates and timestamps to and
+  from jiff, behind its `jiff` feature, in place of chrono. A
   variant that appeared only with a feature would break any exhaustive
   handling outside `vitaminc-aead-value`, because features unify across a
   build and a crate can check only its own.
@@ -171,8 +175,8 @@ bundle (see Consequences). Chosen.
   | `0x0C`, `0x0D` | `Int8`, `UInt8` | 1 byte; two's complement for `Int8` |
   | `0x0E`, `0x0F` | `Int16`, `UInt16` | 2 bytes, little-endian; two's complement for `Int16` |
   | `0x10`, `0x11` | `Int128`, `UInt128` | 16 bytes, little-endian; two's complement for `Int128` |
-  | `0x12` | `Date` | `i32`, little-endian: the day number in the proleptic Gregorian calendar with **0001-01-01 as day 1** (chrono's `num_days_from_ce`). 0001-01-01 is `01 00 00 00`, not zero |
-  | `0x13` | `Timestamp` | `i64` Unix seconds, then `u32` nanoseconds, both little-endian, UTC. Nanoseconds are below 1,000,000,000. *Amended 2026-10-18 (#1144):* vitaminc 0.6 refuses a leap second: nanoseconds of 1,000,000,000 or more (chrono's leap-second representation, which the pre-ADR-0001 `Value` codec accepted when the seconds modulo 60 were 59) are refused, because a leap second has no count in any unit. The instant must also lie within chrono's `NaiveDateTime` range (vitaminc's `MIN_TIMESTAMP_NANOS` to `MAX_TIMESTAMP_NANOS`, years -262143 to 262142). Anything else is refused |
+  | `0x12` | `Date` | `i32`, little-endian: the day number in the proleptic Gregorian calendar with **0001-01-01 as day 1** (chrono's `num_days_from_ce`). 0001-01-01 is `01 00 00 00`, not zero. *Amended 2026-11-19:* vitaminc 0.10 admits only dates from `-009999-01-01` to `9999-12-31`, jiff's range, in every binding; a stored date outside it no longer reads |
+  | `0x13` | `Timestamp` | `i64` Unix seconds, then `u32` nanoseconds, both little-endian, UTC. Nanoseconds are below 1,000,000,000. *Amended 2026-10-18 (#1144):* vitaminc 0.6 refuses a leap second: nanoseconds of 1,000,000,000 or more (chrono's leap-second representation, which the pre-ADR-0001 `Value` codec accepted when the seconds modulo 60 were 59) are refused, because a leap second has no count in any unit. The instant must also lie within chrono's `NaiveDateTime` range (vitaminc's `MIN_TIMESTAMP_NANOS` to `MAX_TIMESTAMP_NANOS`, years -262143 to 262142). Anything else is refused. *Amended 2026-11-19:* vitaminc 0.10 narrows the range to jiff's, `-009999-01-02T01:59:59Z` to `9999-12-30T22:00:00.999999999Z`, in every binding; a stored instant outside it no longer reads. The bytes of an instant in range are unchanged |
   | `0x14` | `Decimal` | 16 bytes: a little-endian `u32` of flags (sign in bit 31, scale in bits 16–23 and at most 28, every other bit zero), then the low, middle and high little-endian `u32` words of the 96-bit mantissa. This is rust_decimal's `serialize()` and keeps the scale. There is no NaN or infinity |
 
 - `transport` stays a module of `vitaminc-aead-value`.
@@ -344,7 +348,7 @@ equal under `Value` semantics produce equal terms in both.
 - `dynamic::Value` and `dynamic::term::Scalar` are deleted. `dynamic::term`
   takes any source that describes itself to vitaminc (amended 2026-10-17,
   #1232: there is no `vitaminc_aead_value::Value`; a binding's value arrives
-  as a transport frame and stays one, `dynamic::ValueFrame`). `admits` keeps
+  as a transport frame and stays one, `dynamic::frame::Frame`). `admits` keeps
   only the rules that belong to Stack Encrypt, such as `Match` taking text
   only.
 - Order terms go through `vitaminc-ore`. The index for an ORE or OPE column

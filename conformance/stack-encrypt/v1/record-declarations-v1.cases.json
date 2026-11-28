@@ -608,6 +608,34 @@
       }
     },
     {
+      "id": "sealed-null-uuid",
+      "input": {
+        "json": {
+          "value": {
+            "context": ["users", "value"],
+            "outputs": ["c", "eq"],
+            "type": "uuid",
+            "null": "sealed"
+          }
+        }
+      },
+      "accepted": true,
+      "normalized": {
+        "label": ["users"],
+        "context_field": null,
+        "extension": [],
+        "fields": [
+          {
+            "name": "value",
+            "label": ["users", "value"],
+            "type": "uuid",
+            "null": "sealed",
+            "outputs": ["c", "eq"]
+          }
+        ]
+      }
+    },
+    {
       "id": "sql-null-untyped",
       "input": {
         "json": {
@@ -1916,7 +1944,11 @@
           }
         }
       },
-      "accepted": true
+      "accepted": false,
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_plan",
+        "fields": { "reason": "index_not_admitted", "field": "value" }
+      }
     },
     {
       "id": "type-bytes-ope",
@@ -1929,7 +1961,11 @@
           }
         }
       },
-      "accepted": true
+      "accepted": false,
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_plan",
+        "fields": { "reason": "index_not_admitted", "field": "value" }
+      }
     },
     {
       "id": "type-bytes-ore_block",
@@ -1942,7 +1978,92 @@
           }
         }
       },
+      "accepted": false,
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_plan",
+        "fields": { "reason": "index_not_admitted", "field": "value" }
+      }
+    },
+    {
+      "id": "type-uuid-eq",
+      "input": {
+        "json": {
+          "value": {
+            "context": ["users", "value"],
+            "outputs": ["c", "eq"],
+            "type": "uuid"
+          }
+        }
+      },
       "accepted": true
+    },
+    {
+      "id": "type-uuid-match",
+      "input": {
+        "json": {
+          "value": {
+            "context": ["users", "value"],
+            "outputs": ["c", "match"],
+            "type": "uuid"
+          }
+        }
+      },
+      "accepted": false,
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_plan",
+        "fields": { "reason": "index_not_admitted", "field": "value" }
+      }
+    },
+    {
+      "id": "type-uuid-ore",
+      "input": {
+        "json": {
+          "value": {
+            "context": ["users", "value"],
+            "outputs": ["c", "ore"],
+            "type": "uuid"
+          }
+        }
+      },
+      "accepted": false,
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_plan",
+        "fields": { "reason": "index_not_admitted", "field": "value" }
+      }
+    },
+    {
+      "id": "type-uuid-ope",
+      "input": {
+        "json": {
+          "value": {
+            "context": ["users", "value"],
+            "outputs": ["c", "ope"],
+            "type": "uuid"
+          }
+        }
+      },
+      "accepted": false,
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_plan",
+        "fields": { "reason": "index_not_admitted", "field": "value" }
+      }
+    },
+    {
+      "id": "type-uuid-ore_block",
+      "input": {
+        "json": {
+          "value": {
+            "context": ["users", "value"],
+            "outputs": ["c", "ore_block"],
+            "type": "uuid"
+          }
+        }
+      },
+      "accepted": false,
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_plan",
+        "fields": { "reason": "index_not_admitted", "field": "value" }
+      }
     },
     {
       "id": "type-array-eq",
@@ -2205,7 +2326,7 @@
       "accepted": false,
       "expected_error": {
         "code": "stack_encrypt::dynamic_plan",
-        "fields": { "reason": "not_an_object" }
+        "fields": { "reason": "not_an_object", "found": "null" }
       }
     },
     {
@@ -2214,7 +2335,7 @@
       "accepted": false,
       "expected_error": {
         "code": "stack_encrypt::dynamic_plan",
-        "fields": { "reason": "not_an_object" }
+        "fields": { "reason": "not_an_object", "found": "array" }
       }
     },
     {
@@ -2232,7 +2353,11 @@
       "accepted": false,
       "expected_error": {
         "code": "stack_encrypt::dynamic_plan",
-        "fields": { "reason": "not_an_object", "field": "value" }
+        "fields": {
+          "reason": "not_an_object",
+          "field": "value",
+          "found": "string"
+        }
       }
     },
     {
@@ -2241,7 +2366,11 @@
       "accepted": false,
       "expected_error": {
         "code": "stack_encrypt::dynamic_plan",
-        "fields": { "reason": "not_an_object", "field": "value" }
+        "fields": {
+          "reason": "not_an_object",
+          "field": "value",
+          "found": "null"
+        }
       }
     },
     {
@@ -2441,7 +2570,7 @@
           "value": {
             "context": ["users", "value"],
             "outputs": ["c"],
-            "type": "uuid"
+            "type": "guid"
           }
         }
       },
@@ -3243,7 +3372,7 @@
       "accepted": false,
       "expected_error": {
         "code": "stack_encrypt::dynamic_plan",
-        "fields": { "reason": "not_an_object" }
+        "fields": { "reason": "not_a_frame" }
       },
       "boundary_error": {
         "code": "stack_guest_abi::malformed_input",
@@ -3256,7 +3385,7 @@
       "accepted": false,
       "expected_error": {
         "code": "stack_encrypt::dynamic_plan",
-        "fields": { "reason": "not_an_object" }
+        "fields": { "reason": "not_a_frame" }
       },
       "boundary_error": {
         "code": "stack_guest_abi::malformed_input",
@@ -3269,7 +3398,7 @@
       "accepted": false,
       "expected_error": {
         "code": "stack_encrypt::dynamic_plan",
-        "fields": { "reason": "not_an_object" }
+        "fields": { "reason": "not_a_frame" }
       },
       "boundary_error": {
         "code": "stack_guest_abi::malformed_input",
@@ -3284,7 +3413,7 @@
       "accepted": false,
       "expected_error": {
         "code": "stack_encrypt::dynamic_plan",
-        "fields": { "reason": "not_an_object" }
+        "fields": { "reason": "not_a_frame" }
       },
       "boundary_error": {
         "code": "stack_guest_abi::malformed_input",
@@ -3299,11 +3428,26 @@
       "accepted": false,
       "expected_error": {
         "code": "stack_encrypt::dynamic_plan",
-        "fields": { "reason": "not_an_object" }
+        "fields": { "reason": "not_a_frame" }
       },
       "boundary_error": {
         "code": "stack_guest_abi::malformed_input",
         "fields": {}
+      }
+    },
+    {
+      "id": "frame-typed-null-spec",
+      "input": {
+        "frame_hex": "f1010000000500000076616c75651506000000"
+      },
+      "accepted": false,
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_plan",
+        "fields": {
+          "reason": "not_an_object",
+          "field": "value",
+          "found": "null"
+        }
       }
     },
     {

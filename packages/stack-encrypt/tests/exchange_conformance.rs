@@ -16,7 +16,7 @@ use common::{hex, unhex};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
-use stack_encrypt::dynamic::{self, record, NoTargets, Op, Operand, ValueFrame};
+use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, NoTargets, Op, Operand};
 use stack_encrypt::{
     AsProtectedRef as _, CipherText, Ciphertext, KeysetCipher, Label, OpaqueBlob, PassthroughFrame,
     SealedValue, StackCipherText,
@@ -93,7 +93,7 @@ struct BlobCase {
 
 /// The blob's shape. The Go runner's struct carries the same field names
 /// as `vc` tags; a nil `tags` there reads back as an empty `Vec` here.
-#[derive(Serialize, Deserialize, Zeroize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Zeroize, Clone, PartialEq, Debug, Default)]
 #[serde(deny_unknown_fields)]
 struct Profile {
     name: String,
@@ -132,9 +132,9 @@ struct ValueCase {
     input: Input,
     frame: Option<String>,
     companion: Option<Input>,
+    /// The input as the field's kind, when it converts: what opens.
+    stored: Option<Input>,
     equal_query: Option<Input>,
-    #[serde(default)]
-    unanswered: Vec<String>,
     expected_error: Option<serde_json::Value>,
 }
 
@@ -219,7 +219,7 @@ impl Serialize for Declaration<'_> {
 
 fn plan_of(fields: &[(String, serde_json::Value)]) -> record::Plan {
     record::plan(
-        vitaminc_aead_frame::serde::to_vec(&Declaration(fields))
+        recipher_frame::serde::to_vec(&Declaration(fields))
             .unwrap()
             .as_protected_ref(),
     )
@@ -305,7 +305,7 @@ fn stored_of(tree: &StackCipherText, field: &str) -> Option<Stored> {
             ("c", _) => panic!("{field}: the ciphertext is not one leaf"),
             ("passthrough", _) => panic!("{field}: a passthrough is not a sealed field"),
             (index, CipherText::Passthrough(term)) => {
-                let bytes: &[u8] = vitaminc_aead_frame::serde::from_slice(&term.0).unwrap();
+                let bytes: &[u8] = recipher_frame::serde::from_slice(&term.0).unwrap();
                 stored.terms.insert(index.to_owned(), hex(bytes));
             }
             (key, _) => panic!("{field}: {key} is not a term"),
@@ -363,7 +363,7 @@ fn passthrough_node(input: &Input) -> StackCipherText {
     use vitaminc_protected::Controlled;
     CipherText::Map(vec![(
         "passthrough".to_owned(),
-        CipherText::Passthrough(PassthroughFrame(value(input).into_inner().risky_unwrap())),
+        CipherText::Passthrough(PassthroughFrame(value(input).into_buffer().risky_unwrap())),
     )])
 }
 
@@ -382,8 +382,6 @@ struct Terms<'a> {
     field: &'a str,
     /// The field's declared outputs, `c` first.
     declared: &'a [String],
-    /// Stored indexes no operator answers: present, and not queried.
-    unanswered: &'a [String],
     input: &'a Input,
     /// Another spelling whose equality query derives the same term.
     equal_query: Option<&'a Input>,
@@ -391,8 +389,7 @@ struct Terms<'a> {
 
 /// Every stored term is the term this runner's own query of the same value
 /// derives: the query semantics of the artifact, independent of who wrote
-/// it. An index the corpus lists as unanswered has no operator to compare
-/// with, so only its presence is checked.
+/// it.
 async fn check_terms(
     keyset: &KeysetCipher<'_, common::DeterministicSource>,
     terms: Terms<'_>,
@@ -403,9 +400,6 @@ async fn check_terms(
     let present: BTreeSet<_> = stored.terms.keys().map(String::as_str).collect();
     assert_eq!(present, declared, "{what}: stores every declared index");
     for (index, term) in &stored.terms {
-        if terms.unanswered.contains(index) {
-            continue;
-        }
         let mut probes = vec![terms.input];
         if index == "eq" {
             probes.extend(terms.equal_query);
@@ -512,7 +506,7 @@ async fn produce(
             if field.passthrough {
                 assert_eq!(
                     passthrough_of(&sealed, &field.name),
-                    value(input).risky_ref(),
+                    value(input).frame().as_bytes(),
                     "{}: {}: the passthrough is the input's frame",
                     row.id,
                     field.name
@@ -649,7 +643,6 @@ async fn consume(
                     plan: &plan,
                     field: &corpus.values.field,
                     declared: &case.outputs,
-                    unanswered: &case.unanswered,
                     input: &case.input,
                     equal_query: case.equal_query.as_ref(),
                 },
@@ -666,10 +659,11 @@ async fn consume(
             .unwrap()
             .await
             .unwrap();
-        let expected = object(vec![(corpus.values.field.as_str(), value(&case.input))]);
+        let opens_as = case.stored.as_ref().unwrap_or(&case.input);
+        let expected = object(vec![(corpus.values.field.as_str(), value(opens_as))]);
         assert_eq!(
-            opened.risky_ref(),
-            expected.risky_ref(),
+            opened.frame().as_bytes(),
+            expected.frame().as_bytes(),
             "{what}: opened value"
         );
     }
@@ -694,7 +688,6 @@ async fn consume(
                         plan: &plan,
                         field: &field.name,
                         declared: &field.outputs,
-                        unanswered: &[],
                         input,
                         equal_query: None,
                     },
@@ -742,8 +735,8 @@ async fn consume(
             .await
             .unwrap();
         assert_eq!(
-            opened.risky_ref(),
-            object(expected).risky_ref(),
+            opened.frame().as_bytes(),
+            object(expected).frame().as_bytes(),
             "{what}: opened record"
         );
     }
@@ -886,9 +879,9 @@ fn a_null_input_is_the_runtime_profile_null() {
         kind: "null".into(),
         text: String::new(),
     };
-    let expected: ValueFrame = frame(vitaminc_aead::plaintext::Raw(
+    let expected: OwnedFrame = frame(vitaminc_aead::plaintext::Raw(
         None,
         vitaminc_aead::plaintext::Physical::Null,
     ));
-    assert_eq!(value(&null).risky_ref(), expected.risky_ref());
+    assert_eq!(value(&null).frame().as_bytes(), expected.frame().as_bytes());
 }

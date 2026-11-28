@@ -21,13 +21,13 @@ use eql_bindings::v4::text::{
     TextSearchQuery,
 };
 use eql_bindings::Identifier;
-use stack_encrypt::dynamic::ValueFrame;
+use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::sem::TermError;
 use stack_encrypt::target::IndexSpec;
-use stack_encrypt::{Encrypt, Label, NonEmpty};
+use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, Label, NonEmpty};
 
-fn frame<T: Encrypt>(value: T) -> ValueFrame {
-    ValueFrame::of(value).unwrap()
+fn frame<T: Encrypt>(value: T) -> OwnedFrame {
+    OwnedFrame::of(value).unwrap()
 }
 
 fn column() -> NonEmpty<Identifier> {
@@ -45,11 +45,11 @@ fn index(key: &str) -> IndexSpec {
 
 /// The stored JSON the named type writes for `text`.
 async fn stored(
-    keyset: &stack_encrypt::KeysetCipher<'_, common::Observed>,
+    keyset: &stack_encrypt::KeysetCipher<'_, common::RecordingKeySource>,
     name: &str,
     text: &str,
 ) -> serde_json::Value {
-    let bytes = targets::encrypt(name, keyset, &label(), frame(text))
+    let bytes = targets::encrypt(name, keyset, &label(), frame(text).frame())
         .unwrap()
         .await
         .unwrap();
@@ -58,13 +58,19 @@ async fn stored(
 
 /// The `TextSearch` query for `text` through the index `key`.
 async fn query(
-    keyset: &stack_encrypt::KeysetCipher<'_, common::Observed>,
+    keyset: &stack_encrypt::KeysetCipher<'_, common::RecordingKeySource>,
     key: &str,
     text: &str,
 ) -> Result<serde_json::Value, stack_encrypt::Error> {
-    let bytes = targets::query("TextSearch", &index(key), keyset, &label(), frame(text))
-        .unwrap()
-        .await?;
+    let bytes = targets::query(
+        "TextSearch",
+        &index(key),
+        keyset,
+        &label(),
+        frame(text).frame(),
+    )
+    .unwrap()
+    .await?;
     Ok(serde_json::from_slice(&bytes).unwrap())
 }
 
@@ -104,7 +110,7 @@ async fn a_stored_value_carries_the_three_single_index_terms() {
     .unwrap()
     .await
     .unwrap();
-    assert_eq!(opened.risky_ref(), frame("Alice").risky_ref());
+    assert_eq!(opened.frame().as_bytes(), frame("Alice").frame().as_bytes());
 }
 
 /// Text that cuts no match token (one letter, or none) has no filter.
@@ -139,9 +145,13 @@ async fn short_text_stores_the_empty_filter_where_text_match_refuses_it() {
         .unwrap()
         .await
         .unwrap();
-        assert_eq!(opened.risky_ref(), frame(text).risky_ref(), "{text:?}");
+        assert_eq!(
+            opened.frame().as_bytes(),
+            frame(text).frame().as_bytes(),
+            "{text:?}"
+        );
 
-        let refused = targets::encrypt("TextMatch", &keyset, &label(), frame(text))
+        let refused = targets::encrypt("TextMatch", &keyset, &label(), frame(text).frame())
             .unwrap()
             .await
             .unwrap_err();
@@ -172,8 +182,13 @@ async fn a_query_carries_only_the_term_its_operator_reads() {
         assert_eq!(q["v"], 4);
     }
     // An index the type does not carry is refused before anything runs.
-    let Err(refused) = targets::query("TextSearch", &IndexSpec::Ore, &keyset, &label(), frame("x"))
-    else {
+    let Err(refused) = targets::query(
+        "TextSearch",
+        &IndexSpec::Ore,
+        &keyset,
+        &label(),
+        frame("x").frame(),
+    ) else {
         panic!("an ore query on TextSearch was dispatched");
     };
     assert!(
@@ -222,8 +237,16 @@ async fn the_typed_projections_are_what_the_dispatch_writes() {
     let (cipher, _) = common::cipher().await;
     let keyset = cipher.default_keyset();
     let text = "A".to_owned();
-    let eq: TextSearchEqualityQuery = keyset.encrypt_as(&text, column()).await.unwrap();
-    let ord: TextSearchOrderQuery = keyset.encrypt_as(&text, column()).await.unwrap();
+    let eq: TextSearchEqualityQuery = text
+        .clone()
+        .encrypt_into_with_context(&keyset, column())
+        .await
+        .unwrap();
+    let ord: TextSearchOrderQuery = text
+        .clone()
+        .encrypt_into_with_context(&keyset, column())
+        .await
+        .unwrap();
     for (typed, key) in [
         (TextSearchQuery::from(eq), "eq"),
         (TextSearchQuery::from(ord), "ope"),
@@ -234,8 +257,9 @@ async fn the_typed_projections_are_what_the_dispatch_writes() {
             "{key}"
         );
     }
-    let matched: TextSearchMatchQuery = keyset
-        .encrypt_as(&"Alice".to_owned(), column())
+    let matched: TextSearchMatchQuery = "Alice"
+        .to_owned()
+        .encrypt_into_with_context(&keyset, column())
         .await
         .unwrap();
     let matched = TextSearchQuery::from(matched);
@@ -253,21 +277,30 @@ async fn the_typed_projections_are_what_the_dispatch_writes() {
     assert!(bare.hm.is_none() && bare.op.is_none() && bare.bf.is_none());
 
     // The stored value round-trips through the typed path too.
-    let stored: TextSearch = keyset
-        .encrypt_as(&"Alice".to_owned(), column())
+    let stored: TextSearch = "Alice"
+        .to_owned()
+        .encrypt_into_with_context(&keyset, column())
         .await
         .unwrap();
-    let opened: String = cipher.decrypt_as(stored, column().into()).await.unwrap();
+    let opened = String::decrypt_from_with_context(stored, &cipher, column())
+        .await
+        .unwrap();
     assert_eq!(opened, "Alice");
     // And short text through the typed path stores the empty filter, as the
     // dispatch does.
-    let short: TextSearch = keyset.encrypt_as(&text, column()).await.unwrap();
+    let short: TextSearch = text
+        .clone()
+        .encrypt_into_with_context(&keyset, column())
+        .await
+        .unwrap();
     assert!(short.bf.0 .0.is_empty());
     assert_eq!(
         serde_json::to_value(&short.bf).unwrap(),
         serde_json::json!([])
     );
-    let opened: String = cipher.decrypt_as(short, column().into()).await.unwrap();
+    let opened = String::decrypt_from_with_context(short, &cipher, column())
+        .await
+        .unwrap();
     assert_eq!(opened, "A");
 }
 

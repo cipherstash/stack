@@ -52,11 +52,11 @@
 //!
 #![cfg_attr(
     feature = "targets",
-    doc = "A binding that holds no Rust type to name reaches the same plans by the type's *name* through [`targets`] (`targets` feature): the catalog-generated table of EQL types a data plan may name as a field target, and `encrypt` / `decrypt` / `query` dispatching on that name."
+    doc = "A binding that holds no Rust type to name runs the same encryption by the type's *name* through [`targets`] (`targets` feature): the catalog-generated table of EQL types a data plan may name as a field target, and `encrypt` / `decrypt` / `query` dispatching on that name."
 )]
 #![cfg_attr(
     not(feature = "targets"),
-    doc = "A binding that holds no Rust type to name reaches the same plans by the type's *name* through `targets`, with the `targets` feature: the catalog-generated table of EQL types a data plan may name as a field target, and `encrypt` / `decrypt` / `query` dispatching on that name."
+    doc = "A binding that holds no Rust type to name runs the same encryption by the type's *name* through `targets`, with the `targets` feature: the catalog-generated table of EQL types a data plan may name as a field target, and `encrypt` / `decrypt` / `query` dispatching on that name."
 )]
 //!
 //! Use the same table and column identifier for writes and queries.
@@ -113,18 +113,19 @@ use stack_encrypt::sem::{
 };
 use stack_encrypt::target::transcode::{Reader, Transcode, Visitor};
 use stack_encrypt::target::{
-    self, AeadContext, CallerContext, DecryptSource, EncryptTarget, IndexSpec, RequiredContext,
+    self, AeadContext, CallerContext, ContextFromField, DecryptSource, EncryptTarget, IndexSpec,
+    Owned, RequiredContext,
 };
 use stack_encrypt::{
-    CipherText, ContextPiece, Decrypt, DecryptField, DecryptInto, Decryptable, Decryption,
-    Describe, Description, Encrypt, EncryptFrom, Encryption, Error, IntoContext, MaybeEmpty,
-    NonEmpty, SealedValue, StackCipherText,
+    CipherText, ContextPiece, Decrypt, DecryptField, Decryptable, Decryption, Describe,
+    Description, Encrypt, EncryptRef, Encryption, Error, IntoContext, MaybeEmpty, NonEmpty,
+    SealedValue, StackCipherText,
 };
 use zeroize::Zeroize;
 
 use crate::{
     v3::terms::{BloomFilter, Ciphertext, Hmac256},
-    v4::terms::SearchBloomFilter,
+    v4::terms::{QueryBloomFilter, SearchBloomFilter},
     Identifier,
 };
 
@@ -152,7 +153,7 @@ impl Identifier {
     /// The column a two-segment label names, table then column, or `None`
     /// for a label of any other length. One reading of a label for the
     /// by-name dispatch (`targets::Identifier::from_label`) and the typed
-    /// query chain ([`query`]).
+    /// query of a field reference ([`query`]).
     pub(crate) fn column_of(label: &stack_encrypt::Label) -> Option<NonEmpty<Self>> {
         let mut segments = label.segments();
         let (Some(table), Some(column), None) = (segments.next(), segments.next(), segments.next())
@@ -200,6 +201,34 @@ impl<'a> IntoContext<'a> for &'a Identifier {
     }
 }
 
+/// An EQL type can be a field of a derived `struct = ..` record. The record
+/// gives the field a context of its own: the record's scope, then the
+/// field's name, such as `("members", "email")`. The EQL type stores that
+/// pair in `i` as its column: table `members`, column `email`.
+///
+/// `i` holds those two declared names, and nothing a caller supplies. A
+/// record can also list a scope or a binding, such as a tenant or a row ID.
+/// They come after the column, as they do for a field of any other type.
+/// The field's terms derive under the column and the scope. Its
+/// ciphertext is sealed under the column, the scope and the binding. None
+/// of that is stored in `i`, so the reader supplies the scope and the
+/// binding again. The names of a record that holds this one as a field
+/// come after the column as a scope does.
+///
+/// With no scope and no binding, the field writes the terms that the type
+/// writes on its own under `Identifier::for_column("members", "email")`.
+impl ContextFromField for Identifier {
+    fn from_field(own: &ContextPiece<'_>) -> Option<NonEmpty<Self>> {
+        let ContextPiece::List(parts) = own else {
+            return None;
+        };
+        let [ContextPiece::Text(table), ContextPiece::Text(column)] = parts.as_slice() else {
+            return None;
+        };
+        Self::for_column(table.as_ref(), column.as_ref()).ok()
+    }
+}
+
 /// Builds the final EQL ciphertext string from a native sealed leaf.
 #[doc(hidden)]
 pub struct CiphertextVisitor;
@@ -228,25 +257,26 @@ impl Reader for Ciphertext {
     }
 }
 
-impl<S: Encrypt + Clone> EncryptFrom<S> for Ciphertext {
-    type Context = AeadContext;
-    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::Context>
-    where
-        S: 's,
-    {
-        target::ciphertext().transcode()
-    }
-}
-// The owned declaration of the same leaf: the canonical ciphertext, read into
-// EQL's `c`. The declaration requires the AEAD (authenticated encryption)
-// half of the context, as Stack Encrypt's own `StackCipherText` does.
-impl<S: Encrypt + Clone + Zeroize> EncryptTarget<S> for Ciphertext {
+// The canonical ciphertext, read into EQL's `c`. The declaration requires the
+// AEAD (authenticated encryption) half of the context, as Stack Encrypt's own
+// `StackCipherText` does.
+//
+// The borrowed form reads the plaintext in place. The owned form is Stack
+// Encrypt's own owned form of `StackCipherText`: it moves the value into the
+// seal, and wipes it when the context is refused.
+impl<S: Encrypt + EncryptRef + Zeroize> EncryptTarget<S> for Ciphertext {
     type ContextInput = RequiredContext<AeadContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
     where
         S: 's,
     {
         target::ciphertext().accepting().transcode()
+    }
+    fn owned_encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput, Owned>
+    where
+        S: 's,
+    {
+        <StackCipherText as EncryptTarget<S>>::owned_encryption().transcode()
     }
 }
 
@@ -261,31 +291,25 @@ impl Visitor for NativeCiphertextVisitor {
         Ok(CipherText::Single(leaf))
     }
 }
-impl<P: Decrypt + Send + 'static> DecryptInto<P> for Ciphertext {
-    type Context = AeadContext;
-    fn decryption<K: 'static>(self, context: Self::Context) -> Decryption<P, K> {
-        match self.read(NativeCiphertextVisitor) {
-            Ok(native) => target::open(native, context),
-            Err(error) => Decryption::failed(error),
-        }
-    }
-}
 impl<P: Decrypt + Zeroize + Send + 'static> DecryptSource<P> for Ciphertext {
     type ContextInput = RequiredContext<AeadContext>;
     fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<P, K> {
-        DecryptInto::decryption(self, context.into_inner())
+        match self.read(NativeCiphertextVisitor) {
+            Ok(native) => target::open(native, context.into_inner()),
+            Err(error) => Decryption::failed(error),
+        }
     }
 }
 impl Decryptable for Ciphertext {
     const DECRYPTABLE: bool = true;
 }
-impl<P, Ctx> DecryptField<P, Ctx> for Ciphertext
+impl<P: Zeroize, Ctx> DecryptField<P, Ctx> for Ciphertext
 where
-    Self: DecryptInto<P>,
-    Ctx: Into<<Self as DecryptInto<P>>::Context>,
+    Self: DecryptSource<P>,
+    Ctx: Into<<Self as DecryptSource<P>>::ContextInput>,
 {
     fn decryption_field<K: 'static>(self, context: Ctx) -> Option<Decryption<P, K>> {
-        Some(DecryptInto::decryption(self, context.into()))
+        Some(DecryptSource::decryption(self, context.into()))
     }
 }
 
@@ -310,21 +334,7 @@ impl Transcode for Hmac256 {
         EqualityVisitor
     }
 }
-impl<S: Encrypt + Clone> EncryptFrom<S> for Hmac256 {
-    type Context = CallerContext;
-    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::Context>
-    where
-        S: 's,
-    {
-        target::equality().transcode()
-    }
-    /// The equality index: a plan for a type holding an `hm` answers
-    /// `op::Eq` through it.
-    fn indexes() -> Vec<IndexSpec> {
-        vec![IndexSpec::Equality]
-    }
-}
-impl<S: Encrypt + Clone + Zeroize> EncryptTarget<S> for Hmac256 {
+impl<S: Encrypt + EncryptRef + Zeroize> EncryptTarget<S> for Hmac256 {
     type ContextInput = RequiredContext<CallerContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
     where
@@ -332,8 +342,10 @@ impl<S: Encrypt + Clone + Zeroize> EncryptTarget<S> for Hmac256 {
     {
         target::equality().accepting().transcode()
     }
+    /// The equality index: a type holding an `hm` answers `op::Eq`
+    /// through it.
     fn indexes() -> Vec<IndexSpec> {
-        <Self as EncryptFrom<S>>::indexes()
+        vec![IndexSpec::Equality]
     }
 }
 impl Decryptable for Hmac256 {
@@ -353,15 +365,23 @@ impl<P, Ctx> DecryptField<P, Ctx> for Hmac256 {
 ///
 /// The short-word tokens are what make a two-letter surname searchable: "Ng"
 /// cuts no 3-gram, so without them it would be no `TextMatch` value at all,
-/// and the query "ng" would be refused. With them "Ng" stores one token, and
-/// `@@` with the query "ng" finds the rows holding the word "Ng" ("Ng",
-/// "Mike Ng", "Ng, Mike"), not "Nguyen". A query's two-letter words must be
-/// whole words of the row, so "Mike Ng" does not find "Mike Nguyen". What it
-/// reveals: one more token per two-letter word, under the same PRF (in a
-/// domain of its own), in the same filter, by the same containment rule, so
-/// no new class of leakage; the token is specific to the word, so someone who
-/// clusters tokens across rows can tell "Ng" from "Nguyen", where before only
-/// the boundary trigram `" ng"` they share was visible.
+/// and the query "ng" would be refused. With them, "Ng" stores one token.
+/// `@@` with the query "ng" finds the rows that contain the word "Ng", such
+/// as "Ng", "Mike Ng", and "Ng, Mike". The query does not find "Nguyen".
+///
+/// A query asks for its word token only when the whole query is one
+/// two-letter word. A query of three characters or more asks for its
+/// 3-grams alone ([`QueryBloomFilter`]). So "Mike Ng" finds "Mike Ng" and
+/// "Mike Nguyen", and "san fr" finds "San Francisco".
+///
+/// What it reveals: one more token per two-letter word, in every stored
+/// value that contains one. The token uses the same PRF in a domain of its
+/// own, the same filter, and the same containment rule. The token is unique
+/// to the word. Someone who clusters tokens across rows can tell "Ng" from
+/// "Nguyen". Without the word token, they see only the trigram `" ng"` that
+/// both share.
+///
+/// [`QueryBloomFilter`]: crate::v4::terms::QueryBloomFilter
 ///
 /// Pinned here rather than taken from Stack Encrypt's default, because it is
 /// part of the stored format: a stored filter and a query filter agree only
@@ -389,20 +409,23 @@ impl MatchConfig for EqlMatch {
 }
 
 /// Builds EQL's bloom filter, the set bit positions as `smallint`s, from the
-/// native match terms built under [`EqlMatch`]. Stored values and queries
-/// take it from the same type, so they always agree; matching
+/// native match terms built under [`EqlMatch`]: `TextMatch`'s stored
+/// filter. Every stored filter and every query filter is built under
+/// [`EqlMatch`], so they agree on every token a query keeps. A query can
+/// keep fewer tokens than the same text stores. A query's filter is a
+/// [`QueryBloomFilter`] ([`QueryMatchVisitor`]). Matching
 /// cipherstash-client's parameters is not a goal, because cipherstash-client
 /// never writes an `eql_v4` column.
 ///
 /// Text that cuts no token (empty, separator-only, or shorter than a 3-gram
 /// with no two-letter word, such as one letter) is refused with
-/// [`TermError::EmptyTermText`], stored or queried. Stack
-/// Encrypt stores such a value as the empty filter, but this type is the
-/// filter of every match query, and a query's filter must never be empty;
-/// it is also `TextMatch`'s stored filter, and a `TextMatch` value with an
-/// empty filter is a row no operator can find. A search domain's stored
-/// filter, which `=` and `<` find through its other terms, is
-/// [`SearchBloomFilter`] and takes the empty filter ([`SearchMatchVisitor`]).
+/// [`TermError::EmptyTermText`]. Stack Encrypt stores such a value as the
+/// empty filter, but a `TextMatch` value with an empty filter is a row no
+/// operator can find. A query's filter is refused for such text too,
+/// because it must never be empty. A search domain's stored filter is a
+/// [`SearchBloomFilter`]. That filter can be empty
+/// ([`SearchMatchVisitor`]), since `=` and `<` find the value through its
+/// other terms.
 #[doc(hidden)]
 pub struct MatchVisitor;
 impl Visitor for MatchVisitor {
@@ -438,35 +461,21 @@ impl Transcode for BloomFilter {
         MatchVisitor
     }
 }
-impl<S: AsRef<str>> EncryptFrom<S> for BloomFilter {
-    type Context = CallerContext;
-    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::Context>
-    where
-        S: 's,
-    {
-        // The type annotation names the match configuration. Inference fills
-        // in the other type parameters of `matching`.
-        let terms: Encryption<'s, S, MatchTerms<EqlMatch>, K, CallerContext> = target::matching();
-        terms.transcode()
-    }
-    /// The match index under [`EqlMatch`]: a plan for a type holding a
-    /// `bf` answers `op::Matches` through it.
-    fn indexes() -> Vec<IndexSpec> {
-        vec![IndexSpec::Match(EqlMatch::options())]
-    }
-}
 impl<S: AsRef<str> + Zeroize> EncryptTarget<S> for BloomFilter {
     type ContextInput = RequiredContext<CallerContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
     where
         S: 's,
     {
-        // The annotation names the match configuration, as for `BloomFilter`.
+        // The type annotation names the match configuration. Inference fills
+        // in the other type parameters of `matching`.
         let terms: Encryption<'s, S, MatchTerms<EqlMatch>, K, CallerContext> = target::matching();
         terms.accepting().transcode()
     }
+    /// The match index under [`EqlMatch`]: a type holding a `bf` answers
+    /// `op::Matches` through it.
     fn indexes() -> Vec<IndexSpec> {
-        <Self as EncryptFrom<S>>::indexes()
+        vec![IndexSpec::Match(EqlMatch::options())]
     }
 }
 impl Decryptable for BloomFilter {
@@ -498,17 +507,6 @@ impl Transcode for SearchBloomFilter {
         SearchMatchVisitor
     }
 }
-impl<S: AsRef<str>> EncryptFrom<S> for SearchBloomFilter {
-    type Context = CallerContext;
-    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::Context>
-    where
-        S: 's,
-    {
-        // The annotation names the match configuration, as for `BloomFilter`.
-        let terms: Encryption<'s, S, MatchTerms<EqlMatch>, K, CallerContext> = target::matching();
-        terms.transcode()
-    }
-}
 impl<S: AsRef<str> + Zeroize> EncryptTarget<S> for SearchBloomFilter {
     type ContextInput = RequiredContext<CallerContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
@@ -524,6 +522,51 @@ impl Decryptable for SearchBloomFilter {
     const DECRYPTABLE: bool = false;
 }
 impl<P, Ctx> DecryptField<P, Ctx> for SearchBloomFilter {
+    fn decryption_field<K: 'static>(self, _: Ctx) -> Option<Decryption<P, K>> {
+        None
+    }
+}
+
+/// Builds a query's filter from the tokens the query keeps (see
+/// [`QueryBloomFilter`]). The filter is [`MatchVisitor`]'s, so text with no
+/// token is refused.
+#[doc(hidden)]
+pub struct QueryMatchVisitor;
+impl Visitor for QueryMatchVisitor {
+    type Value = QueryBloomFilter;
+    fn matching<O: MatchConfig>(self, terms: MatchTerms<O>) -> Result<Self::Value, Error> {
+        MatchVisitor.matching(terms).map(QueryBloomFilter)
+    }
+}
+impl Transcode for QueryBloomFilter {
+    type Visitor = QueryMatchVisitor;
+    fn visitor() -> Self::Visitor {
+        QueryMatchVisitor
+    }
+}
+impl<S: AsRef<str> + Zeroize> EncryptTarget<S> for QueryBloomFilter {
+    type ContextInput = RequiredContext<CallerContext>;
+    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
+    where
+        S: 's,
+    {
+        // A query's tokens: its two-letter words only when the whole query is
+        // one two-letter word. The annotation names the match configuration,
+        // as for `BloomFilter`.
+        let terms: Encryption<'s, S, MatchTerms<EqlMatch>, K, CallerContext> =
+            target::matching_query();
+        terms.accepting().transcode()
+    }
+    /// The match index under [`EqlMatch`], as for [`BloomFilter`]. A query
+    /// twin with a `bf` is a query of that index.
+    fn indexes() -> Vec<IndexSpec> {
+        vec![IndexSpec::Match(EqlMatch::options())]
+    }
+}
+impl Decryptable for QueryBloomFilter {
+    const DECRYPTABLE: bool = false;
+}
+impl<P, Ctx> DecryptField<P, Ctx> for QueryBloomFilter {
     fn decryption_field<K: 'static>(self, _: Ctx) -> Option<Decryption<P, K>> {
         None
     }

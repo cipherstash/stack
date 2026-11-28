@@ -12,7 +12,7 @@
 //! Go caller can distinguish a bad token from a tampered ciphertext without
 //! parsing strings; 11 is a term-derivation failure (a caller-input
 //! condition, e.g. match text that yields no tokens); 12 is a keyset-scoped
-//! open refusing a leaf whose keyset id is not the scope's — a host's own
+//! open refusing a leaf whose keyset id is not the caller's — a host's own
 //! constraint, checked before the leaf is authenticated and so not a
 //! statement about tampering.
 //!
@@ -155,18 +155,25 @@ pub fn status_for_error(error: &stack_encrypt::Error) -> u32 {
         // children asked for as a scalar, or an altered entry. The client
         // cannot tell which, so neither STATUS_AUTH nor a claim of either.
         stack_encrypt::Error::JsonNotALeaf => STATUS_ENCODING,
+        // A refusal of the caller's input, reported through the crate's
+        // error by a path whose failure can only be that: the dynamic
+        // refusal it holds is classified as the dynamic path classifies it.
+        stack_encrypt::Error::Input(refusal) => status_for_dynamic(refusal),
         _ => STATUS_INTERNAL,
     }
 }
 
 /// A dynamic-path error as a status code.
 ///
-/// The split the library draws is the one the ABI needs: `Context`, `Term`,
-/// `Plan`, `UntypedIndex`, `Source`, `Record` and `Predicate` are each a
-/// statement about the caller's input, decided before any key is minted or
-/// retrieved, so they are
-/// [`STATUS_ENCODING`] — named one by one, because that verdict is the
-/// host's to act on and must be given deliberately. `Cipher` defers to
+/// The library separates errors about the caller's input from every other
+/// error, and the ABI needs the same separation. `Context`, `Term`, `Plan`,
+/// `UntypedIndex`, `Source`, `SourceFailed`, `Record`, and `Predicate` are
+/// each about the caller's input. The library decides each one before any
+/// key is minted or retrieved. So each one is [`STATUS_ENCODING`]. The
+/// match names them one by one, because the host acts on that status, so
+/// the choice must be deliberate.
+///
+/// `Cipher` defers to
 /// [`status_for_error`]; `Internal` is the library's own invariant failing
 /// — a slot count that did not line up, a re-proof that could not fail —
 /// and is [`STATUS_INTERNAL`], never a verdict on the input.
@@ -185,6 +192,7 @@ pub fn status_for_dynamic(error: &stack_encrypt::dynamic::Error) -> u32 {
         | Error::Plan { .. }
         | Error::UntypedIndex { .. }
         | Error::Source { .. }
+        | Error::SourceFailed { .. }
         | Error::Record { .. }
         // A `match` predicate refused at an offset in its text: a construct
         // the grammar does not read or the index cannot answer, a variable
@@ -192,9 +200,10 @@ pub fn status_for_dynamic(error: &stack_encrypt::dynamic::Error) -> u32 {
         | Error::Predicate { .. } => STATUS_ENCODING,
         Error::Cipher(e) => status_for_error(e),
         // A target refusal is a statement about the plan, the label or the
-        // value (an unknown or unproducible type, an extended plan, a value
-        // of another kind, stored bytes that are not the type) — malformed
-        // input, like the rest — save the resolver's own failure.
+        // value (an unknown or unproducible type, a label that is not a
+        // column, a value of another kind, stored bytes that are not the
+        // type) — malformed input, like the rest — save the resolver's own
+        // failure.
         Error::Target(stack_encrypt::dynamic::TargetError::Other(_)) => STATUS_INTERNAL,
         Error::Target(_) => STATUS_ENCODING,
         Error::Internal => STATUS_INTERNAL,
@@ -415,8 +424,25 @@ mod tests {
     fn a_plan_refusal_is_the_callers_input() {
         assert_eq!(
             status_for_error(&stack_encrypt::Error::Plan(
-                stack_encrypt::PlanError::NoContext
+                stack_encrypt::PlanError::BindInQuery
             )),
+            STATUS_ENCODING
+        );
+    }
+
+    /// A refusal of the caller's input that arrives in the crate's error is
+    /// classified as the dynamic path classifies it.
+    #[test]
+    fn an_input_refusal_is_the_callers_input() {
+        use stack_encrypt::refusal::{Error, Reason};
+        let refused = Error::Source {
+            field: None,
+            row: None,
+            reason: Reason::JsonPathNoWildcard,
+            found: None,
+        };
+        assert_eq!(
+            status_for_error(&stack_encrypt::Error::Input(Box::new(refused))),
             STATUS_ENCODING
         );
     }
@@ -470,10 +496,6 @@ mod tests {
             TargetError::Unproducible {
                 name: "DateOrdOre".into(),
                 reason: "no kind for this family".into(),
-            },
-            TargetError::Extended {
-                name: "email".into(),
-                label: "users/email".into(),
             },
             TargetError::ContextField {
                 name: "email".into(),
@@ -546,6 +568,7 @@ mod tests {
                 Error::Plan {
                     field: age(),
                     reason: Reason::DuplicateOutput,
+                    found: None,
                 },
             ),
             (
@@ -558,14 +581,26 @@ mod tests {
                 "a bad source",
                 Error::Source {
                     field: age(),
+                    row: None,
                     reason: Reason::FieldMissing,
+                    found: None,
+                },
+            ),
+            (
+                "a source that failed while it was read",
+                Error::SourceFailed {
+                    field: age(),
+                    row: Some(2),
+                    cause: stack_encrypt::dynamic::plaintext::SourceError::msg("getter threw"),
                 },
             ),
             (
                 "a bad record",
                 Error::Record {
                     field: age(),
+                    row: None,
                     reason: Reason::NoCiphertextNode,
+                    found: None,
                 },
             ),
             (

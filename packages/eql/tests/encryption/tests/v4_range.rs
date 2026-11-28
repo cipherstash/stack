@@ -21,9 +21,8 @@ mod common;
 use eql_bindings::encryption::targets;
 use eql_bindings::v4::{self, integer, text, DomainType};
 use serde_json::{json, Value};
-use stack_encrypt::dynamic::ValueFrame;
+use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::target::IndexSpec;
-use stack_encrypt::value::{Date, Decimal, Timestamp};
 use stack_encrypt::{Encrypt, KeysetCipher, Label};
 
 fn identifier() -> Value {
@@ -34,19 +33,19 @@ fn label() -> Label {
     Label::new(["users", "age"]).unwrap()
 }
 
-fn frame<T: Encrypt>(value: T) -> ValueFrame {
-    ValueFrame::of(value).unwrap()
+fn frame<T: Encrypt>(value: T) -> OwnedFrame {
+    OwnedFrame::of(value).unwrap()
 }
 
 /// The value the engine seals for `value` as the EQL type `name`, as the
 /// JSON text a driver binds: its order term (`ob` or `op`) is what `between`
 /// compares a bound against.
 async fn stored(
-    keyset: &KeysetCipher<'_, common::Observed>,
+    keyset: &KeysetCipher<'_, common::RecordingKeySource>,
     name: &str,
-    value: ValueFrame,
+    value: OwnedFrame,
 ) -> String {
-    let bytes = targets::encrypt(name, keyset, &label(), value)
+    let bytes = targets::encrypt(name, keyset, &label(), value.frame())
         .unwrap()
         .await
         .unwrap();
@@ -58,13 +57,13 @@ async fn stored(
 /// CLLW OPE one): what a range holds under `lo` and `hi`, the same value the
 /// single-bound query domain holds under `ob` or `op`.
 async fn bound(
-    keyset: &KeysetCipher<'_, common::Observed>,
+    keyset: &KeysetCipher<'_, common::RecordingKeySource>,
     name: &str,
     index: &str,
-    value: ValueFrame,
+    value: OwnedFrame,
 ) -> Value {
     let spec = IndexSpec::parse(index).unwrap();
-    let bytes = targets::query(name, &spec, keyset, &label(), value)
+    let bytes = targets::query(name, &spec, keyset, &label(), value.frame())
         .unwrap()
         .await
         .unwrap();
@@ -697,7 +696,7 @@ fn ascending(family: &str) -> Option<[Value; 5]> {
 }
 
 /// `value` as the plaintext `family`'s types seal.
-fn frame_of(family: &str, value: &Value) -> ValueFrame {
+fn frame_of(family: &str, value: &Value) -> OwnedFrame {
     match family {
         "integer" => frame(i32::try_from(value.as_i64().unwrap()).unwrap()),
         "smallint" => frame(i16::try_from(value.as_i64().unwrap()).unwrap()),
@@ -705,9 +704,9 @@ fn frame_of(family: &str, value: &Value) -> ValueFrame {
         "real" => frame(value.as_f64().unwrap() as f32),
         "double" => frame(value.as_f64().unwrap()),
         "text" => frame(value.as_str().unwrap().to_owned()),
-        "date" => frame(Date::from_days_since_epoch(value.as_i64().unwrap() as i32).unwrap()),
-        "timestamp" => frame(Timestamp::new(value.as_i64().unwrap(), 0).unwrap()),
-        "numeric" => frame(Decimal::new(i128::from(value.as_i64().unwrap()), 2).unwrap()),
+        "date" => frame(common::date_of_days(value.as_i64().unwrap() as i32)),
+        "timestamp" => frame(common::timestamp_of(value.as_i64().unwrap(), 0)),
+        "numeric" => frame(common::decimal_of(i128::from(value.as_i64().unwrap()), 2)),
         other => panic!("no plaintext for the ordered family {other:?}"),
     }
 }

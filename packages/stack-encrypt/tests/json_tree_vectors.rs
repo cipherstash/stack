@@ -36,6 +36,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use serde_json::{json, Value};
+use stack_encrypt::eql_simulator;
 use stack_encrypt::json::{JsonDocument, JsonOptions, JsonPath};
 use stack_encrypt::nonempty;
 use stack_encrypt::target::CallerContext;
@@ -124,8 +125,7 @@ async fn vectors(options: &JsonOptions) -> Value {
             )
             .await
             .unwrap();
-        let (j, _) = doc
-            .find(&key.token_bytes()[0])
+        let (j, _) = eql_simulator::find_by_token(&doc, &key.token_bytes()[0])
             .expect("every node is stored");
         order[j] = json!(path);
     }
@@ -166,7 +166,7 @@ say so in the changeset.";
 #[tokio::test]
 async fn the_derivations_are_pinned_under_the_deterministic_source() {
     let actual = json!({
-        "_comment": "The JSON index's s, x and p per entry in the stored order, the path stored at each slot (the permutation the seeded generator drew), the selector multiset, q as sets, and the tokens a read sends, under the deterministic key source. Read by tests/json_tree_vectors.rs; regenerate with STACK_ENCRYPT_UPDATE_JSON_TREE_VECTORS=1 only for an intended break. Do not edit by hand.",
+        "_comment": "The JSON index's s, x and p per entry in the stored order, the path stored at each slot (the permutation the seeded generator drew), the selector multiset, q as sets, and the tokens a read sends, under the deterministic key source. Read by tests/json_tree_vectors.rs; regenerate with STACK_ENCRYPT_UPDATE_JSON_TREE_VECTORS=1 only for an intended break. Do not edit by hand. After regenerating, run pnpm run code:fix.",
         "document": document(),
         "sealed_root": vectors(&JsonOptions::default()).await,
         "open_root": vectors(&JsonOptions { sealed_root: false, ..JsonOptions::new() }).await,

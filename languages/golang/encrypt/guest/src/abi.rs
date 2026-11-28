@@ -100,7 +100,7 @@ use stack_guest_abi::step::{self, Operation, Step};
 
 use crate::io;
 use crate::ops::{self, Bytes};
-use crate::options::{parse_options, parse_selector, scope_for, KeysetSelector, Side};
+use crate::options::{cipher_ref_for, parse_options, parse_selector, Export, KeysetSelector};
 #[cfg(not(feature = "deterministic-kms"))]
 use crate::status::STATUS_INTERNAL;
 #[cfg(not(feature = "deterministic-kms"))]
@@ -155,6 +155,14 @@ fn deliver(step: Result<Step, u32>) -> Result<Vec<u8>, u32> {
             })?;
             step::set_pending(encoded);
             Err(STATUS_NEEDS_IO)
+        }
+        // Every operation here starts with `step::start`, which never parks:
+        // a stalled one is already STATUS_INTERNAL.
+        Step::Parked { handle } => {
+            let _ = step::abort(handle);
+            Err(last_error::internal(
+                "an operation parked, which this guest never starts",
+            ))
         }
     }
 }
@@ -211,6 +219,13 @@ fn parse_init(bytes: &[u8]) -> Result<InitConfig, u32> {
     InitConfig::parse(bytes)
 }
 
+/// How many ZeroKMS requests one batch may have in flight at a time: 3
+/// requests of 500 keys cover a page of 100 rows of 14 columns in one
+/// round trip. The Go host performs up to 8 of a step's requests at once
+/// (`maxParallelRequests` in `encrypt/step.go`), so it never limits this.
+#[cfg(not(feature = "deterministic-kms"))]
+const MAX_CONCURRENT_REQS: usize = 3;
+
 #[cfg(not(feature = "deterministic-kms"))]
 fn cipher_init(config: InitConfig) -> Result<Vec<u8>, u32> {
     use crate::host::{HostTokenStrategy, WasiHostConnection};
@@ -221,19 +236,23 @@ fn cipher_init(config: InitConfig) -> Result<Vec<u8>, u32> {
         return Err(init_out_of_order());
     }
 
-    // One request at a time: a step hands the host one request, and the
-    // first version of the step loop keeps it that way. Raising it later
-    // changes no ABI: a step's request list can hold several.
+    // Up to `MAX_CONCURRENT_REQS` requests at a time. `Client::send_chunked`
+    // splits a batch into requests of at most `max_keys_per_req` keys, and
+    // sends up to this many of them in one step, which the host performs at
+    // the same time. The guest never runs while a request is in
+    // flight, so without this a batch waits one round trip per request:
+    // sending them together roughly halves the wall time of a 1,400-value
+    // decrypt.
     //
     // `max_keys_per_req` stays at the client default (500). That is what
     // bounds "one ZeroKMS call": a batch is assembled once, then
-    // `Client::send_chunked` splits it into sequential requests of at most
-    // that many keys — so a 1200-leaf record batch is three calls, not one.
-    // Raising it here would trade a documented, server-friendly request size
-    // for a claim the server need not honour, so the bound is kept and the
-    // docs say 500 rather than "one".
+    // `Client::send_chunked` splits it into requests of at most that many
+    // keys — so a 1200-leaf record batch is three calls, not one. Raising it
+    // here would trade a documented, server-friendly request size for a
+    // claim the server need not honour, so the bound is kept and the docs
+    // say 500 rather than "one".
     let opts = ClientOpts::new(config.endpoint)
-        .with_max_concurrent_reqs(1)
+        .with_max_concurrent_reqs(MAX_CONCURRENT_REQS)
         .map_err(|e| last_error::record(&e, e.payload(), STATUS_INTERNAL))?;
     let kms = StackKms::<HostTokenStrategy, WasiHostConnection>::connect(
         opts,
@@ -256,12 +275,12 @@ fn cipher_init(config: InitConfig) -> Result<Vec<u8>, u32> {
     let initialising = Initialising::begin();
     run(Box::pin(async move {
         let _initialising = initialising;
-        install(
-            builder
-                .init()
-                .await
-                .map_err(|e| crate::status::fail_error(&e))?,
-        )
+        let cipher = builder
+            .init()
+            .await
+            .map_err(|e| crate::status::fail_error(&e))?;
+        let default = default_keyset_id(&cipher).await?;
+        install(cipher, default)
     }))
 }
 
@@ -278,12 +297,12 @@ fn cipher_init(seed: InitConfig) -> Result<Vec<u8>, u32> {
     let initialising = Initialising::begin();
     run(Box::pin(async move {
         let _initialising = initialising;
-        install(
-            builder
-                .init()
-                .await
-                .map_err(|e| crate::status::fail_error(&e))?,
-        )
+        let cipher = builder
+            .init()
+            .await
+            .map_err(|e| crate::status::fail_error(&e))?;
+        let default = default_keyset_id(&cipher).await?;
+        install(cipher, default)
     }))
 }
 
@@ -318,14 +337,24 @@ fn init_out_of_order() -> u32 {
     out_of_order("the cipher is already initialised or initialising, or the instance is shut down")
 }
 
-/// Install the built cipher as the instance's and return its default
-/// keyset's id.
-fn install(cipher: GuestCipher) -> Result<Vec<u8>, u32> {
+/// The id of the cipher's default keyset. `init` loaded that keyset, so
+/// this makes no request.
+async fn default_keyset_id(cipher: &GuestCipher) -> Result<Vec<u8>, u32> {
+    let id = cipher
+        .default_keyset()
+        .keyset_id()
+        .await
+        .map_err(|e| crate::status::fail_error(&e))?;
+    Ok(id.as_bytes().to_vec())
+}
+
+/// Install the built cipher as the instance's and return `default`, its
+/// default keyset's id.
+fn install(cipher: GuestCipher, default: Vec<u8>) -> Result<Vec<u8>, u32> {
     // A shutdown that overtook a paused init installs nothing.
     if SHUT_DOWN.with(Cell::get) {
         return Err(init_out_of_order());
     }
-    let default = cipher.default_keyset().keyset_id().as_bytes().to_vec();
     CIPHER.with(|c| *c.borrow_mut() = Some(Rc::new(cipher)));
     Ok(default)
 }
@@ -377,7 +406,11 @@ pub unsafe extern "C" fn se_keyset(sel_ptr: *const u8, sel_len: u32) -> u64 {
         let cipher = cipher()?;
         run(Box::pin(async move {
             let keyset = selector.resolve(&cipher).await?;
-            Ok(keyset.keyset_id().as_bytes().to_vec())
+            let id = keyset
+                .keyset_id()
+                .await
+                .map_err(|e| crate::status::fail_error(&e))?;
+            Ok(id.as_bytes().to_vec())
         }))
     })
 }
@@ -421,7 +454,7 @@ pub unsafe extern "C" fn se_term(
         let context = Bytes::new(unsafe { input(ctx_ptr, ctx_len)? }.to_vec());
         let opts = unsafe { input(opt_ptr, opt_len)? };
         ops::validate::term(&value, &context, kind)?;
-        let options = parse_options(opts, Side::Mint)?;
+        let options = parse_options(opts, Export::Term)?;
         let cipher = cipher()?;
         run(Box::pin(async move {
             let keyset = options.keyset.resolve(&cipher).await?;
@@ -431,11 +464,14 @@ pub unsafe extern "C" fn se_term(
 }
 
 /// Encrypt a record (or a batch) per a plan under the keyset `opts` selects
-/// — the runtime form of `#[derive(EncryptFrom)]`; see
+/// — the runtime form of `#[derive(EncryptTarget)]`; see
 /// [`ops::encrypt_record`] for the source, plan, and result encodings. All
 /// rows and fields seal from **one** batched key request regardless of row
 /// count — dispatched as one `generate-data-key` call per 500 keyed leaves,
-/// sequentially — and terms derive under the same keyset's index key.
+/// up to `MAX_CONCURRENT_REQS` (3) at a time — and terms derive under the
+/// same keyset's index key.
+/// `opts` may carry `audit`, the audit metadata the engine sends with each
+/// of those key requests ([`crate::options`]).
 ///
 /// # Safety
 ///
@@ -456,11 +492,11 @@ pub unsafe extern "C" fn se_encrypt_record(
         let plan = Bytes::new(unsafe { input(plan_ptr, plan_len)? }.to_vec());
         let opts = unsafe { input(opt_ptr, opt_len)? };
         ops::validate::record(&source, &plan)?;
-        let options = parse_options(opts, Side::Mint)?;
+        let options = parse_options(opts, Export::EncryptRecord)?;
         let cipher = cipher()?;
         run(Box::pin(async move {
             let keyset = options.keyset.resolve(&cipher).await?;
-            ops::encrypt_record(&keyset, &source, &plan).await
+            ops::encrypt_record(&keyset, &source, &plan, options.audit).await
         }))
     })
 }
@@ -475,6 +511,8 @@ pub unsafe extern "C" fn se_encrypt_record(
 /// `opts` may also carry `context`, the context the host expects each
 /// record's context field to hold ([`crate::options`]); a record storing
 /// another is `STATUS_CONTEXT_MISMATCH`, before any key is retrieved.
+/// `opts` may carry `audit` too, the audit metadata the engine sends with
+/// each key request.
 /// The output buffer contains **plaintext**: the host copies it out and
 /// immediately `se_dealloc`s it (which wipes it).
 ///
@@ -496,12 +534,12 @@ pub unsafe extern "C" fn se_decrypt_record(
         let record = unsafe { input(rec_ptr, rec_len)? }.to_vec();
         let plan = Bytes::new(unsafe { input(plan_ptr, plan_len)? }.to_vec());
         let opts = unsafe { input(opt_ptr, opt_len)? };
-        let options = parse_options(opts, Side::Open)?;
+        let options = parse_options(opts, Export::DecryptRecord)?;
         ops::validate::record_tree(&record, &plan, options.context.as_ref())?;
         let cipher = cipher()?;
         run(Box::pin(async move {
-            let scope = scope_for(&cipher, &options.keyset).await?;
-            ops::decrypt_record(scope, &record, &plan, options.context).await
+            let cipher_ref = cipher_ref_for(&cipher, &options.keyset).await?;
+            ops::decrypt_record(cipher_ref, &record, &plan, options.context, options.audit).await
         }))
     })
 }
@@ -562,7 +600,7 @@ pub unsafe extern "C" fn se_query_term(
         let operator = unsafe { input(op_ptr, op_len)? }.to_vec();
         let opts = unsafe { input(opt_ptr, opt_len)? };
         ops::validate::query_term(&value, &plan, &field, &operator)?;
-        let options = parse_options(opts, Side::Mint)?;
+        let options = parse_options(opts, Export::QueryTerm)?;
         let cipher = cipher()?;
         run(Box::pin(async move {
             let keyset = options.keyset.resolve(&cipher).await?;
@@ -578,7 +616,9 @@ pub unsafe extern "C" fn se_query_term(
 /// was prepared under); a codec-encoded list per row of JSON texts out. The
 /// output buffer contains **plaintext**: the host copies it out and
 /// immediately `se_dealloc`s it (which wipes it). The rows and the request
-/// hold no plaintext and are left untouched.
+/// hold no plaintext and are left untouched. `opts` may carry `audit`, the
+/// audit metadata the engine sends with the read's key request
+/// ([`crate::options`]).
 ///
 /// # Safety
 ///
@@ -605,11 +645,11 @@ pub unsafe extern "C" fn se_json_open(
         let request = Bytes::new(unsafe { input(req_ptr, req_len)? }.to_vec());
         let opts = unsafe { input(opt_ptr, opt_len)? };
         ops::validate::json_open(&rows, &plan, &field, &request)?;
-        let options = parse_options(opts, Side::Mint)?;
+        let options = parse_options(opts, Export::JsonOpen)?;
         let cipher = cipher()?;
         run(Box::pin(async move {
             let keyset = options.keyset.resolve(&cipher).await?;
-            ops::json_open(&keyset, &rows, &plan, &field, &request).await
+            ops::json_open(&keyset, &rows, &plan, &field, &request, options.audit).await
         }))
     })
 }

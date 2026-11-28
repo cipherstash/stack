@@ -4,11 +4,16 @@
 //!
 //! - **Round trip.** "Ng" stored is found by the query "Ng"; "Mike Ng" is
 //!   found by "Ng" and by "Mike Ng"; "Nguyen" is not found by "Ng".
-//! - **Identity.** The option is part of the index: a query asked under
-//!   other options than the field declares is refused, and options the
-//!   index cannot use are refused on both sides.
-//! - **Containment.** For random text, the stored filter holds the filter of
-//!   any run of its whole words.
+//! - **Queries.** A query keeps its short words only when its whole text is
+//!   shorter than one n-gram. "Ng" is its word token. "Mike Ng" is its
+//!   trigrams alone, so it finds "Mike Nguyen", as it does with the option
+//!   off. The filter and `verify` agree.
+//! - **Identity.** The option is part of the index, which is the field's
+//!   type: a field is stored and queried under the options its type
+//!   declares, and options the index cannot use are refused on both sides.
+//! - **Containment.** For random text, the stored filter contains the filter
+//!   of any run of its whole words. The stored filter also contains the
+//!   filter of any run of its characters that has an n-gram.
 //! - **Calibration.** A one-word query sets as many bits as a one-trigram
 //!   query, and a row's chance of matching either falsely is the same.
 
@@ -19,14 +24,11 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, RngAlgorithm, RngSeed, TestRng, TestRunner};
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::op::{self, Probabilistic};
-use stack_encrypt::plan::{Field, FieldSchema, Fields, Indexed, PlanError, ValuePlan};
+use stack_encrypt::op::Probabilistic;
 use stack_encrypt::sem::{MatchConfig, MatchOptions, MatchQuery, MatchTerms, TermError, Tokenizer};
-use stack_encrypt::target::{Encrypted, IndexSpec};
-use stack_encrypt::{nonempty, Error, Match, Plan, StackCipher};
-
-/// A one-value plan of text under one match index of the configuration `C`.
-type MatchPlan<C> = ValuePlan<String, Indexed<Match<C>>>;
+use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::{nonempty, EncryptInto, Encrypted, Error, KeysetCipher};
+use zeroize::Zeroize;
 
 /// 3-grams, downcased, with short-word tokens: the default index with the
 /// option on.
@@ -53,46 +55,32 @@ impl MatchConfig for StandardShortWords {
     }
 }
 
-type Cipher = StackCipher<FakeDataKeySource>;
+type Keyset<'a> = KeysetCipher<'a, FakeDataKeySource>;
 
-fn plan() -> MatchPlan<ShortWords> {
-    Plan::context("people/name")
-        .with::<String, _>(Match::<ShortWords>::new())
-        .build()
-        .expect("a valid plan")
+#[derive(Clone, Zeroize)]
+struct Person {
+    name: String,
 }
 
-async fn store(
-    cipher: &Cipher,
-    plan: &MatchPlan<ShortWords>,
-    text: &str,
-) -> MatchTerms<ShortWords> {
-    let stored: Encrypted<MatchTerms<ShortWords>> = cipher
-        .encrypt(&text.to_owned())
-        .using(plan)
+/// A person whose name is under the short-word match index.
+#[derive(EncryptTarget)]
+#[stash(struct = Person, scope = "people")]
+struct EncryptedPerson {
+    name: Encrypted<MatchTerms<ShortWords>>,
+}
+
+/// The stored filter of `text` as a person's name.
+async fn store(keyset: &Keyset<'_>, text: &str) -> MatchTerms<ShortWords> {
+    let stored: EncryptedPerson = Person { name: text.into() }
+        .encrypt_into(keyset)
         .await
         .unwrap_or_else(|error| panic!("{text:?} stores: {error}"));
-    stored.terms
+    stored.name.terms
 }
 
-async fn query(
-    cipher: &Cipher,
-    plan: &MatchPlan<ShortWords>,
-    text: &str,
-) -> Result<MatchQuery<ShortWords>, Error> {
-    cipher
-        .query(op::Matches, text)
-        .via(Match::<ShortWords>::new())
-        .on(plan)
-        .await
-}
-
-fn plan_error<T>(result: Result<T, Error>) -> PlanError {
-    match result {
-        Err(Error::Plan(error)) => error,
-        Err(other) => panic!("expected a plan error, got {other:?}"),
-        Ok(_) => panic!("expected a plan error, got a value"),
-    }
+/// A match query of `text` on a person's name, from the field reference.
+async fn query(keyset: &Keyset<'_>, text: &str) -> Result<MatchQuery<ShortWords>, Error> {
+    EncryptedPerson::NAME.matches(text).encrypt(keyset).await
 }
 
 mod given_short_words {
@@ -101,15 +89,13 @@ mod given_short_words {
     #[tokio::test]
     async fn a_two_letter_value_stores_one_token_and_the_two_letter_query_finds_it() {
         let cipher = stack_cipher().await;
-        let plan = plan();
-        let stored = store(&cipher, &plan, "Ng").await;
+        let keyset = cipher.default_keyset();
+        let stored = store(&keyset, "Ng").await;
         assert!(
             !stored.positions().is_empty(),
             "\"Ng\" stores a token, not the empty filter"
         );
-        let ng = query(&cipher, &plan, "Ng")
-            .await
-            .expect("\"Ng\" is a query");
+        let ng = query(&keyset, "Ng").await.expect("\"Ng\" is a query");
         assert!(stored.matches(&ng), "the query \"Ng\" finds \"Ng\"");
         assert!(ng.verify("Ng"), "and the row verifies");
         assert_eq!(
@@ -122,8 +108,8 @@ mod given_short_words {
     #[tokio::test]
     async fn a_two_letter_query_finds_the_word_and_not_a_longer_word_it_begins() {
         let cipher = stack_cipher().await;
-        let plan = plan();
-        let ng = query(&cipher, &plan, "ng").await.expect("a query");
+        let keyset = cipher.default_keyset();
+        let ng = query(&keyset, "ng").await.expect("a query");
         for (text, found) in [
             ("Ng", true),
             ("Mike Ng", true),
@@ -133,7 +119,7 @@ mod given_short_words {
             ("Mike Nguyen", false),
             ("Long", false),
         ] {
-            let stored = store(&cipher, &plan, text).await;
+            let stored = store(&keyset, text).await;
             // The filter alone: a row without the word could hold its bits
             // by chance, but under the test key and these rows none does,
             // so a stored side that set the word's bits for a longer word
@@ -151,147 +137,268 @@ mod given_short_words {
         }
     }
 
+    /// A query with an n-gram asks for its n-grams alone. So a short word in
+    /// it need not be a whole word of the row. A name typed in part finds
+    /// its row, as it does with the option off. A query of one short
+    /// word is that word, whole. The filter and `verify` agree on every row.
     #[tokio::test]
-    async fn a_query_of_words_and_ngrams_needs_every_short_word_whole() {
+    async fn a_query_keeps_its_short_words_only_when_it_cuts_no_ngram() {
         let cipher = stack_cipher().await;
-        let plan = plan();
-        let mike_ng = query(&cipher, &plan, "Mike Ng").await.expect("a query");
-        let stored = store(&cipher, &plan, "Mike Ng").await;
-        assert!(stored.matches(&mike_ng), "\"Mike Ng\" finds itself");
-        assert!(mike_ng.verify("mike ng"), "case folded");
-        let longer = store(&cipher, &plan, "Mike Nguyen").await;
-        assert!(
-            !mike_ng.verify("Mike Nguyen"),
-            "the query's short word must be a whole word of the row"
+        let keyset = cipher.default_keyset();
+        for (asked, text, found) in [
+            ("Ng", "Ng", true),
+            ("Ng", "Mike Ng", true),
+            ("Ng", "Mike Nguyen", false),
+            ("Mike Ng", "Mike Ng", true),
+            ("Mike Ng", "mike ng", true),
+            ("Mike Ng", "Mike Nguyen", true),
+            ("Mike Ng", "Mike Ngo", true),
+            ("Mike Ng", "Ng", false),
+            ("Mike Ng", "Mike Smith", false),
+            ("ke Ng", "Mike Ng", true),
+            ("san fr", "San Francisco", true),
+            ("Li Wu", "Li Wu", true),
+            ("Li Wu", "Li Wuhan", true),
+            ("Li Wu", "Wu Li", false),
+        ] {
+            let query = query(&keyset, asked)
+                .await
+                .unwrap_or_else(|error| panic!("{asked:?} is a query: {error}"));
+            let stored = store(&keyset, text).await;
+            // The filter alone. A row without the tokens could have their
+            // bits by chance. Under the test key and these rows, none does.
+            assert_eq!(
+                stored.matches(&query),
+                found,
+                "the filter of {asked:?} on {text:?}"
+            );
+            assert_eq!(
+                query.verify(text),
+                found,
+                "verify agrees with the filter of {asked:?} on {text:?}"
+            );
+        }
+    }
+
+    /// A person whose name is under the default match index, under the
+    /// same label as [`EncryptedPerson`]'s.
+    #[derive(EncryptTarget)]
+    #[stash(struct = Person, scope = "people")]
+    struct PlainPerson {
+        name: Encrypted<MatchTerms>,
+    }
+
+    /// A query with an n-gram sends the filter that the index stores for the
+    /// same text without the option: its n-grams, and no word.
+    #[tokio::test]
+    async fn a_query_of_ngrams_is_the_filter_the_index_without_the_option_stores() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let asked = query(&keyset, "Mike Ng").await.expect("a query");
+        let plain: PlainPerson = Person {
+            name: "Mike Ng".into(),
+        }
+        .encrypt_into(&keyset)
+        .await
+        .expect("stores");
+        let trigrams = plain.name.terms;
+        assert_eq!(
+            asked.positions(),
+            trigrams.positions(),
+            "\"Mike Ng\" sends its trigrams alone"
         );
-        assert!(
-            !longer.matches(&mike_ng),
-            "and the filter says so: \"Mike Nguyen\" has no word token ng"
-        );
-        let mike = query(&cipher, &plan, "Mike").await.expect("a query");
-        assert!(
-            longer.matches(&mike) && stored.matches(&mike),
-            "a query of trigrams alone finds both"
+        assert_ne!(
+            asked.positions(),
+            store(&keyset, "Mike Ng").await.positions(),
+            "not the stored filter, which holds the word token too"
         );
     }
 
     #[tokio::test]
     async fn a_query_that_cuts_nothing_is_still_refused() {
         let cipher = stack_cipher().await;
-        let plan = plan();
+        let keyset = cipher.default_keyset();
         for text in ["N", "", "  ", "n "] {
-            let refused = query(&cipher, &plan, text).await;
+            let refused = query(&keyset, text).await;
             assert!(
                 matches!(refused, Err(Error::Term(TermError::EmptyTermText))),
                 "{text:?}: {refused:?}"
             );
         }
-        let stored = store(&cipher, &plan, "N").await;
+        let stored = store(&keyset, "N").await;
         assert!(
             stored.positions().is_empty(),
             "a one-letter value is still the empty filter"
         );
     }
 
-    /// A person with one name under each index: the short-word index on
-    /// `name`, the default on `alias`.
-    struct Person {
-        name: String,
-        alias: String,
-    }
-    impl Fields for Person {
-        fn field_names(&self) -> Vec<&str> {
-            vec!["name", "alias"]
+    /// `matching_query` run on its own, as a binding or an index defined
+    /// elsewhere runs it. `matching_query` refuses text with no token, as a
+    /// field query does, because the empty filter would match every row.
+    /// `matching` stores such text as the empty filter.
+    mod given_the_query_cut_alone {
+        use super::*;
+        use stack_encrypt::sem::DefaultMatch;
+        use stack_encrypt::target::{matching, matching_query, Borrowed, CallerContext};
+
+        fn caller() -> CallerContext {
+            CallerContext::from(nonempty!("people/name"))
         }
-        fn schema() -> Option<Vec<FieldSchema>> {
-            Some(vec![
-                FieldSchema::of::<String>("name"),
-                FieldSchema::of::<String>("alias"),
-            ])
+
+        async fn derive_query<O: MatchConfig>(
+            keyset: &Keyset<'_>,
+            text: &str,
+        ) -> Result<MatchTerms<O>, Error> {
+            keyset
+                .run(
+                    matching_query::<_, _, Borrowed, O>(),
+                    &text.to_owned(),
+                    caller(),
+                )
+                .await
         }
-    }
-    impl Field<String> for Person {
-        fn field(&self, name: &str) -> Option<&String> {
-            match name {
-                "name" => Some(&self.name),
-                "alias" => Some(&self.alias),
-                _ => None,
+
+        #[tokio::test]
+        async fn text_that_cuts_no_token_is_refused() {
+            let cipher = stack_cipher().await;
+            let keyset = cipher.default_keyset();
+            for text in ["", "a", "Ng", "  "] {
+                assertions::refused_as_empty(
+                    text,
+                    derive_query::<DefaultMatch>(&keyset, text).await,
+                );
+            }
+            for text in ["", "N", "n "] {
+                assertions::refused_as_empty(text, derive_query::<ShortWords>(&keyset, text).await);
+            }
+        }
+
+        #[tokio::test]
+        async fn the_stored_cut_of_that_text_is_the_empty_filter() {
+            let cipher = stack_cipher().await;
+            let keyset = cipher.default_keyset();
+            let stored: MatchTerms = keyset
+                .run(
+                    matching::<_, _, Borrowed, DefaultMatch>(),
+                    &"Ng".to_owned(),
+                    caller(),
+                )
+                .await
+                .expect("a stored value of short text derives");
+            assert!(
+                stored.positions().is_empty(),
+                "\"Ng\" stores the empty filter under the default index: {:?}",
+                stored.positions()
+            );
+        }
+
+        #[tokio::test]
+        async fn text_that_cuts_a_token_derives_its_filter() {
+            let cipher = stack_cipher().await;
+            let keyset = cipher.default_keyset();
+            let queried = derive_query::<ShortWords>(&keyset, "Ng")
+                .await
+                .expect("a short word is a token of the short-word index");
+            assert!(
+                !queried.positions().is_empty(),
+                "the word token sets positions"
+            );
+        }
+
+        mod assertions {
+            use super::*;
+
+            pub(super) fn refused_as_empty<O: MatchConfig>(
+                text: &str,
+                derived: Result<MatchTerms<O>, Error>,
+            ) {
+                assert!(
+                    matches!(derived, Err(Error::Term(TermError::EmptyTermText))),
+                    "{text:?} cuts no token, and its query is refused: {:?}",
+                    derived.map(|terms| terms.positions().to_vec())
+                );
             }
         }
     }
 
-    /// The option is part of the index: asking a field for a match index
-    /// under the other setting is refused, as a mismatched `k` is.
+    /// A person with one name under each index: the short-word index on
+    /// `name`, the default on `alias`.
+    #[derive(Clone, Zeroize)]
+    struct Aliased {
+        name: String,
+        alias: String,
+    }
+
+    #[derive(EncryptTarget)]
+    #[stash(struct = Aliased, scope = "aliased")]
+    struct EncryptedAliased {
+        name: Encrypted<MatchTerms<ShortWords>>,
+        alias: Encrypted<MatchTerms>,
+    }
+
+    /// The option is part of the index, and a field's index is its type:
+    /// each field is stored and queried under its own setting. The
+    /// two-letter word is a token of the short-word field, and cuts nothing
+    /// under the default field.
     #[tokio::test]
-    async fn a_query_under_other_options_than_the_field_declares_is_refused() {
+    async fn a_field_is_queried_under_the_options_its_type_declares() {
         let cipher = stack_cipher().await;
-        let plan: Plan<Person, FakeDataKeySource> = Plan::context("people")
-            .fields()
-            .encrypt_index::<String>("name", Match::<ShortWords>::new())
-            .encrypt_index::<String>("alias", Match)
-            .build()
-            .expect("a valid plan");
-        let name = plan.field("name").expect("declared");
-        let alias = plan.field("alias").expect("declared");
-        assert_eq!(
-            plan_error(cipher.query(op::Matches, "Mike").on(&name).await),
-            PlanError::IndexOptions {
-                field: "name".into(),
-                declared: IndexSpec::Match(ShortWords::options()),
-                asked: IndexSpec::Match(MatchOptions::default()),
-            },
-            "the default index is not the field's"
-        );
-        assert_eq!(
-            plan_error(
-                cipher
-                    .query(op::Matches, "Mike")
-                    .via(Match::<ShortWords>::new())
-                    .on(&alias)
-                    .await
-            ),
-            PlanError::IndexOptions {
-                field: "alias".into(),
-                declared: IndexSpec::Match(MatchOptions::default()),
-                asked: IndexSpec::Match(ShortWords::options()),
-            },
-            "nor is the short-word index a default field's"
-        );
-        let found: MatchQuery<ShortWords> = cipher
-            .query(op::Matches, "Ng")
-            .via(Match::<ShortWords>::new())
-            .on(&name)
+        let keyset = cipher.default_keyset();
+        let stored: EncryptedAliased = Aliased {
+            name: "Mike Ng".into(),
+            alias: "Mike Ng".into(),
+        }
+        .encrypt_into(&keyset)
+        .await
+        .expect("stores");
+
+        let found: MatchQuery<ShortWords> = EncryptedAliased::NAME
+            .matches("Ng")
+            .encrypt(&keyset)
             .await
             .expect("the field's own options answer");
-        let mut row = cipher
-            .encrypt(&Person {
-                name: "Mike Ng".into(),
-                alias: "Mike Ng".into(),
-            })
-            .using(&plan)
+        assert!(stored.name.terms.matches(&found), "and find the row");
+
+        let refused = EncryptedAliased::ALIAS.matches("Ng").encrypt(&keyset).await;
+        assert!(
+            matches!(refused, Err(Error::Term(TermError::EmptyTermText))),
+            "the default index has no token for a two-letter word: {refused:?}"
+        );
+        let mike: MatchQuery = EncryptedAliased::ALIAS
+            .matches("Mike")
+            .encrypt(&keyset)
             .await
-            .expect("stores");
-        let stored: Encrypted<MatchTerms<ShortWords>> = row.take("name").expect("a name");
-        assert!(stored.terms.matches(&found), "and find the row");
+            .expect("a trigram query");
+        assert!(stored.alias.terms.matches(&mike));
+        assert!(
+            mike.verify("Mike Ng") && !mike.verify("Ng"),
+            "the default index verifies by trigrams alone"
+        );
+    }
+
+    /// A person whose name is under options the match index cannot use.
+    #[derive(EncryptTarget)]
+    #[stash(struct = Person, scope = "people")]
+    #[allow(dead_code)]
+    struct Unusable {
+        name: Encrypted<MatchTerms<StandardShortWords>>,
     }
 
     #[tokio::test]
     async fn options_the_index_cannot_use_are_refused_stored_and_queried() {
         let cipher = stack_cipher().await;
-        let plan: MatchPlan<StandardShortWords> = Plan::context("people/name")
-            .with::<String, _>(Match::<StandardShortWords>::new())
-            .build()
-            .expect("the plan does not read the options");
-        let stored = cipher.encrypt(&"Mike Ng".to_owned()).using(&plan).await;
+        let keyset = cipher.default_keyset();
+        let stored: Result<Unusable, Error> = Person {
+            name: "Mike Ng".into(),
+        }
+        .encrypt_into(&keyset)
+        .await;
         assert!(
             matches!(stored, Err(Error::Term(TermError::InvalidOptions(_)))),
-            "stored: {stored:?}"
+            "stored: {:?}",
+            stored.err()
         );
-        let queried = cipher
-            .query(op::Matches, "Mike Ng")
-            .via(Match::<StandardShortWords>::new())
-            .on(&plan)
-            .await;
+        let queried = Unusable::NAME.matches("Mike Ng").encrypt(&keyset).await;
         assert!(
             matches!(queried, Err(Error::Term(TermError::InvalidOptions(_)))),
             "queried: {queried:?}"
@@ -368,9 +475,9 @@ mod given_random_text {
 
             runtime().block_on(async {
                 let cipher = stack_cipher().await;
-                let plan = plan();
-                let stored = store(&cipher, &plan, &text).await;
-                match query(&cipher, &plan, asked).await {
+                let keyset = cipher.default_keyset();
+                let stored = store(&keyset, &text).await;
+                match query(&keyset, asked).await {
                     Ok(query) => {
                         prop_assert!(
                             stored.matches(&query),
@@ -387,6 +494,44 @@ mod given_random_text {
                     }
                     Err(error) => prop_assert!(false, "{asked:?}: {error}"),
                 }
+                Ok(())
+            })?;
+        }
+
+        /// A query of any run of a text's characters that has an n-gram
+        /// finds the text, by filter and by `verify`. The run can start or
+        /// end inside a word. So with short words on, a query typed in part
+        /// finds its row, as does a partial name.
+        #[test]
+        fn a_run_of_characters_that_cuts_an_ngram_finds_its_text(
+            words in prop::collection::vec(word(), 1..8),
+            separators in prop::collection::vec(separator(), 8),
+            run in (0usize..40, 0usize..40),
+        ) {
+            let mut text = String::new();
+            for (i, word) in words.iter().enumerate() {
+                if i > 0 {
+                    text.push(separators[i - 1]);
+                }
+                text.push_str(word);
+            }
+            let chars: Vec<char> = text.chars().collect();
+            let (first, last) = (run.0 % chars.len(), run.1 % chars.len());
+            let asked: String = chars[first.min(last)..=first.max(last)].iter().collect();
+            prop_assume!(asked.chars().count() >= 3, "a run too short for a trigram");
+
+            runtime().block_on(async {
+                let cipher = stack_cipher().await;
+                let keyset = cipher.default_keyset();
+                let stored = store(&keyset, &text).await;
+                let query = query(&keyset, &asked)
+                    .await
+                    .map_err(|error| TestCaseError::fail(format!("{asked:?}: {error}")))?;
+                prop_assert!(
+                    stored.matches(&query),
+                    "{text:?} holds the filter of {asked:?}"
+                );
+                prop_assert!(query.verify(&text), "{text:?} verifies {asked:?}");
                 Ok(())
             })?;
         }
@@ -442,11 +587,15 @@ mod calibration {
             Config::default(),
             TestRng::from_seed(RngAlgorithm::ChaCha, &[7; 32]),
         );
+        // The stored filter of the text, for the rows and the queries
+        // alike: a one-word or one-trigram query's filter is its stored
+        // filter, and the control's stored filter keeps its two words.
         let derive = |text: String| {
             let keyset = &keyset;
             async move {
-                let filter = keyset
-                    .match_terms::<ShortWords>(&text, nonempty!("people/name"))
+                let filter: MatchTerms<ShortWords> = text
+                    .clone()
+                    .encrypt_into_with_context(keyset, nonempty!("people/name"))
                     .await
                     .expect("derives");
                 (text, filter)

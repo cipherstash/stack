@@ -44,6 +44,7 @@ const (
 	Timestamp Kind = "timestamp"
 	String    Kind = "string"
 	Bytes     Kind = "bytes"
+	UUID      Kind = "uuid"
 	JSON      Kind = "json"
 )
 
@@ -254,6 +255,11 @@ func JSONSelect[E ~[]byte, T any](context.Context, Field[T], *encrypt.Cipher, st
 // JSONSubtree prepares a subtree read at a path on a JSON field.
 func JSONSubtree[E ~[]byte, T any](context.Context, Field[T], *encrypt.Cipher, string, encrypt.JSONReadOptions) (encrypt.JSONRead[E], error) {
 	return encrypt.JSONRead[E]{}, nil
+}
+
+// JSONChildren prepares json_tree_children at a path on a JSON field.
+func JSONChildren[E ~[]byte, T any](context.Context, Field[T], *encrypt.Cipher, string) (encrypt.JSONChildren[E], error) {
+	return encrypt.JSONChildren[E]{}, nil
 }
 
 // JSONNodeToken derives the token of the node at a path.

@@ -31,6 +31,45 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 - **`auth.ProfileStore.WorkspaceStoreForCRN`** returns the store of the
   workspace a CRN names, whichever workspace is current.
 
+- `gensupport.UUID`, the kind `"uuid"`: a field the engine seals and
+  opens as a UUID, sixteen bytes under vitaminc's UUID logical type. It
+  takes an equality index and no order or match index. Its value is a
+  `vcvalue.UUID`, or a value of any type whose underlying type is
+  `[16]byte` (`github.com/google/uuid.UUID`, say), which is converted to
+  one. `stashgen` does not yet map a Go type to it.
+
+- `Diagnostic.Row` and `Diagnostic.Found` (#1985). The two accessors give
+  more detail for an error about a plan, a record, or a stored row that is
+  not an object:
+  - `Found` is the kind of value that the engine got, such as `"null"`,
+    `"array"`, `"string"`, `"passthrough"`, or `"sealed"`. `Found` never
+    contains the value.
+  - `Row` is the position of the row in a batch, counted from 0. The
+    message names the row too, as in `row 2 of the records to decrypt is
+    a passthrough value, not an object of stored fields`.
+  - `Found` names a kind only for a value that the program sent, or for a
+    node in the unencrypted structure of a stored row. An error about a
+    decrypted value never names the kind that the value decrypted to.
+
+### Breaking
+
+- **`OIDCFederation` returns `*encrypt.OIDCFederationCredentials`, not
+  `encrypt.Credentials`.** The new type implements `Credentials`, so
+  `encrypt.WithCredentials(encrypt.OIDCFederation(...))` still builds. Code
+  that assigns the result to a variable and later assigns other credentials
+  to that variable stops building. Declare the variable as
+  `encrypt.Credentials`.
+
+- **`Match` refuses `vars` that are not a JSON object with the reason
+  `json_vars_not_object`, not `json_input`** (#1987). If your program
+  compares `Reason()` with `json_input` for this case, change it to the
+  new name. The error also has more detail:
+  - `Found` is the kind of value that the vars are, such as `"array"`,
+    `"uint64"`, or `"null"`.
+  - `Field` names the field.
+  - The message for vars that are null is `the vars of the match are
+    null, not a JSON object`. The field follows.
+
 ### Changed
 
 - **`OIDCFederation` reads the client key of the workspace its CRN names.**
@@ -42,14 +81,438 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   workspace is the one the CRN names, nothing changes. `AutoCredentials` is
   unchanged.
 
+- **A decrypt error names the field and the Go type that the field
+  needs, and never the kind that the value decrypted to** (#1987). The Go
+  type, the kind, and the length of a decrypted value were inside the
+  ciphertext, so an error message leaves them out.
+  - A map field has the type `map[string]V`, `Values`, or
+    `map[string]any`. The stored value of a map field can decrypt to
+    something that is not an object. The message is then `decrypt: field
+    "tags": ... the decrypted value is not an object, and map[string]any
+    needs an object`. Before, the message said `opened as []interface {},
+    not an object`.
+  - The message for every other mismatch says `the decrypted value is not
+    of type`, then the type that the field needs. Those mismatches are:
+    - a value of another type
+    - a null for a type that does not take a null
+    - a list or an array of another length
+    - a document that is not its JSON text
+    - an opaque value that is not bytes
+
+- **An error about a guest answer that this module cannot read says that
+  the fault is internal** (#1987). A guest is a WebAssembly module that
+  this module embeds. An answer is the value that an exported function of
+  a guest returns. This module cannot read an answer that does not decode,
+  or that does not have the format that the function writes. The error for
+  such an answer is still `ErrInternal`. The message of the error now has
+  more detail:
+  - The message names the exported function, as in `cannot read the
+    guest's answer from se_query_term`.
+  - The message says that the cause is a bug, or a guest that does not
+    match the version of this module. The cause is not the program's
+    input.
+  - When the answer is not plaintext, the message names the kind of value
+    that the answer is.
+
+  The change covers the answers of `se_query_term`, `se_targets`,
+  `se_operators`, `se_contexts`, `se_verify`, `se_target_limit`,
+  `se_json_open`, `se_encrypt_record`, `se_decrypt_record`, `se_io`,
+  `sa_token`, `sa_secret_key`, `sa_device_identity`,
+  `sa_list_workspaces`, `sa_auth_runnable`, and `sa_auth_io`. The encrypt
+  guest also returns steps. A step is a request for the host to do I/O.
+  The error for a step that this module cannot read is now `ErrInternal`
+  too.
+
+- **A record field converts a number of another width or kind, as a
+  query does.** A value sealed through `Cipher.Seal` for a field that
+  declares a type is read as that type when the conversion is exact: an
+  `int16` 1 for an `int8` field, an `int64` for an `int128`, a `float64`
+  34 for an `int32`, an `int32` for a `float64` or a `decimal`, a
+  `float64` 1.5 for a `float32`. It is stored as the same number sent at
+  the declared width, so the stored bytes and terms do not change. A
+  conversion that would lose something is still refused with
+  `ErrEncoding`, reason `field_type`: a fraction or an out-of-range number
+  for an integer, a number a float type would round, a float for a
+  `decimal`. Text, a date, a timestamp or a UUID never converts to or
+  from a number. Generated code already sends each value at its field's
+  width, so it does not change.
+
+### Fixed
+
+- **Other calls no longer wait behind a token refresh** (#1958). An
+  `auth.Strategy` is shared by every encrypt and decrypt in a process, and
+  about once every 15 minutes its token is refreshed with the token
+  service. That request held the strategy until the service answered, so
+  every other call that needed a token waited for it too, for as long as
+  the request took: a new connection each time, and about a second when the
+  service was slow. Now a refresh holds up only the call that started it,
+  for every strategy: an access key, OIDC and a device session. Other calls
+  get the current token at once while it still works. A call that finds no
+  usable token, at startup or after the token has expired, waits for the
+  exchange already in flight rather than starting a second one.
+  - `ProfileStore.Close` waits for a token request already sent, so a
+    device session's refresh in flight saves the rotated refresh token
+    before the profile closes. Token calls waiting behind it fail with
+    `ErrState`.
+  - A device session's refresh still held up at the 30-second backstop now
+    fails as a transport failure, and the profile stays open. Before, the
+    backstop closed the profile.
+
+## [0.1.0-rc.7] - 2026-11-25
+
+### Upgrading from rc.6
+
+Update the SDK, and `encrypttest` if your program imports it. The two
+modules are released at the same version:
+
+```sh
+go get github.com/cipherstash/stack/languages/golang@v0.1.0-rc.7
+go get github.com/cipherstash/stack/languages/golang/encrypt/encrypttest@v0.1.0-rc.7
+```
+
+If a `[]byte` field has an order index (`index=ore` or `index=ope`),
+remove the index from its tag and run `go generate ./...` again. rc.7
+refuses that index, and the calls that fail until the type is generated
+again are listed under Breaking.
+
+Code generated by rc.6 otherwise still compiles and runs. Generating again
+also gives `Children` its new return type,
+`encrypt.JSONChildren[eql.JSONEntry]`, which opens the children. Code that
+keeps the result as an `encrypt.JSONToken` then takes `.Token()`.
+
+Before you upgrade, check that no value you have stored is outside the new
+range: an `encrypt.Date` from `-9999-01-01` to `9999-12-31`, and a
+`time.Time` from `-009999-01-02T01:59:59Z` to
+`9999-12-30T22:00:00.999999999Z`. A stored value outside it no longer
+decrypts, and is reported as `ErrAuthentication`. The Breaking section
+says how to check.
+
+The EQL SQL has not changed since rc.6. The `eql-v4-install.sql` attached
+to this release differs from rc.6's only in its version stamp. If you
+installed rc.6's bundle, you do not need to run it again.
+
+### Added
+
+- **Read one child of a JSON node** (#1677). Your app can now read one
+  level of a `JsonSearch` document without fetching the parent's whole
+  subtree. The read takes three steps.
+  1. Your app calls `Children(ctx, c, path)` on the field. `Children` now
+     returns an `encrypt.JSONChildren[eql.JSONEntry]`.
+  2. The database (EQL) runs `eql_v4.json_tree_children(col, $1::text)`,
+     with `Token()` as `$1`. The database returns the parent's direct
+     children as encrypted entries.
+  3. Your app passes the entries to `Open(ctx, entries)`. `Open` checks
+     each entry, then decrypts it.
+
+  More detail:
+
+  - Each entry opens to an `encrypt.JSONChildValue`. `Key()` gives a
+    member's key, and `Index()` gives an element's index. `JSON` is the
+    child's value as JSON text, or `{}` or `[]` for an empty object or
+    array.
+  - The key or index is encrypted with the value, and authenticated. The
+    database returns an object's members in a random order. So the key is
+    how your app tells the members apart.
+  - `Open` checks each entry against the node at `path`. The entry's
+    selector must be that path extended by its key or index. The entry's
+    self tag must be the one that key or index gives under the parent's
+    token.
+  - An entry that is not a child of that node is `ErrEncoding`, with code
+    `stack_encrypt::json_wrong_entry`.
+  - `Open` does not check that the database returned every child, or which
+    row an entry came from.
+  - Within an array, the tags are not authenticated, and the database has
+    the parent's token, so it can compute them. A database that forges them
+    can return the children of `$.items[0]` for a read of `$.items[1]`, and
+    `Open` accepts them. See the EQL `json_tree` leakage reference.
+  - A child that is an object or an array with members does not open
+    alone. `Open` refuses it as `ErrEncoding`, with code
+    `stack_encrypt::json_not_a_leaf`. Read such a child with `Subtree` at
+    its own path.
+  - No guest export is added. `se_json_open` takes the operation
+    `"children"`, and returns each child's key or index with its value.
+    `Cipher.JSONOpen` refuses that operation. Open a children read with
+    `JSONChildren.Open`.
+  - `JSONChildren` prints and logs with the path and the token redacted,
+    as `JSONSelection` and `JSONRead` do. `JSONChildValue` prints and logs
+    redacted, since a key can be a customer's data.
+
+- **Audit metadata for the ZeroKMS audit log** (#1067). ZeroKMS logs every
+  data-key request with the identity that made it. `encrypt.AuditMetadata`
+  adds facts about the call to that log, such as its purpose or a request
+  ID. `cipher.Audit(metadata)` returns a cipher that sends the facts with
+  every data-key request. `client.Audit(metadata)` returns a `Decrypter`
+  that does the same for rows from any keyset.
+  - Build the metadata with `encrypt.NewAuditMetadata()` and one method for
+    each fact: `Text`, `Bool`, `Int`, `Int64`, `Float`, `Time`, `Null`,
+    `TextList`, `List`, and `Map`. The parameter type of each method is the
+    type of its value, so the compiler refuses a value of another type.
+    There is no method for a `[]byte` or a `uint64`: send each one as text.
+  - Every `Encrypt` and `Decrypt` through the cipher sends the facts. So
+    does every read of an encrypted JSON document. A query asks ZeroKMS for
+    no data key, so a query sends none. Refused metadata fails a query too.
+  - `Audit` adds to the facts the cipher has. A fact replaces one that has
+    the same key.
+  - A time is sent as RFC 3339 text in UTC. A time outside the years 0 to
+    9999 is refused with `ErrEncoding`. So is a key or a text that is not
+    valid UTF-8, and maps and lists nested more than 32 levels deep. A
+    float that is not finite is sent as null.
+  - Printing an `AuditMetadata` shows its keys, quoted, and never a value.
+  - ZeroKMS does not verify the facts, and a decrypt does not need them.
+    ZeroKMS writes them to its logs. Do not send plaintext, anything
+    derived from plaintext, or secrets.
+
+- `encrypt.OIDCFederationWithDetectedWorkspace(provider, opts...)` and
+  `auth.ProfileStore.OIDCWithDetectedWorkspace(ctx, provider, opts...)` use
+  OIDC federation without naming the workspace. The workspace is
+  `CS_WORKSPACE_CRN` if it is set. Otherwise it is the workspace of the
+  session `stash auth login` saved for the CLI's current workspace. A
+  `CS_WORKSPACE_CRN` that is not a CRN is an error, and the profile is not
+  read. With neither, the error says to set `CS_WORKSPACE_CRN` or run
+  `stash auth login`. `OIDCFederation` and `OIDC` with a named CRN work as
+  before. (#1724)
+
 ### Breaking
 
-- **`OIDCFederation` returns `*encrypt.OIDCFederationCredentials`, not
-  `encrypt.Credentials`.** The new type implements `Credentials`, so
-  `encrypt.WithCredentials(encrypt.OIDCFederation(...))` still builds. Code
-  that assigns the result to a variable and later assigns other credentials
-  to that variable stops building. Declare the variable as
-  `encrypt.Credentials`.
+- **Dates and timestamps must be in years -9999 to 9999.** The range was
+  years -262143 to 262142. The engine now uses vitaminc 0.10, whose range
+  is the `jiff` crate's. Every language's binding uses the same range, so
+  every binding can decrypt a value any binding encrypts. The exact limits:
+  - an `encrypt.Date` from `-9999-01-01` to `9999-12-31`;
+  - a `time.Time` from `-009999-01-02T01:59:59Z` to
+    `9999-12-30T22:00:00.999999999Z`.
+
+  A date or instant outside the range is refused with `ErrEncoding`,
+  naming the field, when it is encrypted or queried. The stored format is
+  unchanged: a value in range has the same ciphertext and the same terms as
+  before.
+
+  A row stored earlier with a date or instant outside the range still
+  passes authentication, but no longer decrypts. It is reported as
+  `ErrAuthentication`, the error for a damaged ciphertext, because the
+  engine reads its value as malformed. cipherstash/vitaminc#630 tracks a
+  clearer error. PostgreSQL's `date` and `timestamptz` allow years after
+  9999. If you might have stored one, check before you upgrade. Decrypt
+  the column with the release you run now, or check its plaintext source.
+
+- **An order index on bytes is refused** (#1577). A `[]byte` field tagged
+  `index=ore` or `index=ope` is now a field error from `stashgen`. A plan
+  built by hand with an `ore`, `ope` or `ore_block` output on a `bytes`
+  field is refused by the guest (`index_not_admitted`) before any key is
+  requested. No ordering operator
+  is answered over bytes, so the field stored an order term that anyone
+  who read the column could compare and that no query could use.
+  `stashgen`'s notice for an index no generated method queries is gone
+  with the case it described.
+  - Code that rc.6 or earlier generated for such a field still compiles,
+    but the guest refuses its plan when it is parsed. Until the tag is
+    edited and `stashgen` is run again, `Encrypt` and `Decrypt` of that
+    record type fail with `index_not_admitted`, as does its bytes field's
+    `Field.Encrypt`. That includes rows that were stored correctly.
+  - To upgrade, remove the index from the tag and generate again. Once the
+    code is generated again, rows stored with the term still open: opening
+    ignores a stored term the plan does not declare. The stored terms stay
+    in the database until the row is written again or the column is
+    dropped.
+
+- **`Children` returns `encrypt.JSONChildren[E]`, not `encrypt.JSONToken`**
+  (#1677). `stashgen` writes `encrypt.JSONChildren[eql.JSONEntry]`. The new type contains the token and opens the children.
+  Regenerate with `stashgen` to get it.
+  - Code that passes the result to a query keeps working, because
+    `JSONChildren` binds as its token.
+  - Code that keeps the result as a `JSONToken` takes `.Token()`.
+  - `ChildCount` still returns a `JSONToken`.
+  - A `*_stash.go` file generated before this release still compiles and
+    runs. Its `Children` returns a `JSONToken`, and a cipher with a binding
+    still refuses it.
+
+### Changed
+
+- **Against rc.6, a decrypt uses 13 times less CPU and 5 times less wall
+  time.** The benches in cipherstash/benches#31 ran both releases as
+  tagged, in alternating rounds. They ran on one Apple silicon laptop
+  against ZeroKMS, with the CPU clock held steady. Each figure is the
+  median of all 54 calls (6 rounds of 9) for 100 rows of 14 columns
+  (1,400 values). "Native Rust" is the same engine, stack-encrypt, called
+  from Rust with no WebAssembly.
+  - Decrypt: 29 ms of CPU, against 390 ms in rc.6. Wall time: 114 ms,
+    against 624 ms. Native Rust: 10 ms of CPU, 97 ms of wall time.
+  - Decrypt a page of 100 rows from a 1M-row table: 29 ms of CPU, against
+    400 ms. Wall time: 116 ms, against 641 ms.
+  - Encrypt: 33 ms of CPU, against 444 ms. Wall time: 99 ms, against
+    618 ms. Native Rust takes 97 ms, about the same wall time as rc.7.
+
+  The items below each measure one change against the guest just before
+  it, in a run of their own. Their figures are not comparable with these,
+  or with each other.
+- **Dropping a wazero option and building the guest for speed cut decrypt
+  CPU to about a tenth.** The guest's runtime was built with wazero's
+  `WithCloseOnContextDone`. That option
+  puts a call back into Go at the top of every loop the guest runs, and the
+  guest's cryptography is almost all loops. The runtime no longer sets the
+  option, and the guest is now built at `opt-level = 3` rather than for
+  size. These figures are medians of 9 calls on one Apple silicon laptop,
+  with its CPU clock held steady.
+  - 100 rows of 14 columns, against ZeroKMS: about 400 ms of CPU before,
+    about 39 ms now. Wall time falls from about 660 ms to 280.
+  - 100 rows of one 2 KB text or JSON column: 90 to 105 ms of CPU before,
+    about 8 ms now.
+  - The EQL build of the guest is about 1.9 MB larger: 6.8 MB, against
+    4.9 MB.
+  - The option's calls into Go were also the points where the Go
+    scheduler could stop a running guest call. A garbage collector
+    stop-the-world pause waits for the guest call in progress. So the
+    guest now yields to the host every 64 data keys while it derives keys
+    or opens or seals a batch (#1762). Decrypting 1,410 values against
+    ZeroKMS, its longest step falls from 42 ms to 11 ms, and most steps
+    take 1 to 2 ms. The step that decodes each ZeroKMS response is still
+    long. The step that built a batch was long too (36 ms to encrypt 1,410
+    values, which derives every search term): see the next item.
+- **Building a batch no longer holds the guest in one long step**
+  (#1768). The first step of an encrypt or a decrypt built every row of
+  the batch before it paused, and for an encrypt that derives every search
+  term. The guest now builds a batch's rows 64 data keys' worth at a time,
+  and yields to the host between two chunks, as it does while it seals or
+  opens them. So a batch yields about twice as often as before. A call
+  that succeeds returns the same output. Fields with an EQL type (the
+  types in `encrypt/eql`) are not built in chunks yet: the first step
+  still prepares every such field of every row before it yields, and for
+  an encrypt that derives all of their search terms. A decrypt of a batch
+  with more than one row refused before any request to ZeroKMS now
+  reports the first of those rows in row order, with the rows that leave
+  out the same optional fields taken together, in the order the first of
+  them appears. Before, within one such group of rows, a row whose stored
+  context field was refused (not a context, or not the context the cipher
+  names) was reported ahead of an earlier row whose context was refused as
+  it was opened. Across groups the order does not change. A row whose
+  stored fields do not fit the type is still refused first, before any row
+  is built. The error now comes after the steps that build the rows before
+  it, still with no request to ZeroKMS. Figures against a fake ZeroKMS
+  that answers after 40 ms, for 3,334 rows of 3 sealed fields (10,002
+  values):
+  - Encrypt: the first step takes about 27 ms, against about 450 ms
+    before. Each chunk takes about 3 ms.
+  - Decrypt: the first step takes about 20 ms, against about 49 ms.
+  - The first step still decodes and checks every row, and the last step
+    writes the whole result (about 22 ms to encrypt, 10 ms to decrypt).
+    Those two are now the longest steps.
+- **A batch waits for ZeroKMS once per 1,500 keys, not once per 500.** The
+  guest split a batch into requests of 500 keys and sent them one after
+  another. The guest now sends up to 3 at the same time, and the client
+  performs them in parallel. Decrypting 100 rows of 14 columns (1,400
+  values) takes 134 ms of wall time, against 290 ms before the change.
+  Encrypting them takes 115 ms, against 224 ms before. Each figure is the median of 6 rounds of 9 calls against
+  ZeroKMS (3 rounds to encrypt). The rounds alternate with the previous
+  guest, and the CPU clock was held steady. CPU time does not change, and the guest still yields
+  every 64 keys. The guest holds at most 1,500 keys' wrapped material from
+  ZeroKMS at a time.
+- **Deriving a data key uses wasm SIMD** (#1779). The guest now depends on
+  `zerokms-keyset` 0.3.4, in place of `recipher` 0.3.1. It builds that
+  crate with SIMD: instructions that work on several values at once.
+  Re-encrypting key material is the costly part of deriving a data key.
+  Under wazero, 20,000 derivations take 65 ms with SIMD, against 315 ms
+  without, and give the same keys. Decrypting 100 rows of 14 columns
+  against ZeroKMS took about 38 ms of CPU without SIMD, in an earlier run
+  of the same benches, and takes about 29 ms in rc.7
+  (cipherstash/benches#31). That drop of 24% is close to the 23% that SIMD
+  saved in a test of key derivation alone, but SIMD was not measured on
+  its own in rc.7. wazero runs SIMD by default, so your app needs
+  no change.
+- **A stuck call is no longer interrupted.** A call that runs on 30 seconds
+  after its context ended is a bug. The option that interrupted it is gone,
+  so it now runs on.
+  - The stuck call's own caller now waits until the call returns. Before,
+    it got an error about 30 seconds after its context ended.
+  - The client still closes. The calls queued behind the stuck call, and
+    every later call, return `ErrState` at once. That includes a call
+    waiting for one of the 64 slots for calls that reach ZeroKMS, or
+    for its token.
+  - `Close` releases the credentials and returns `ErrState` without
+    waiting for the stuck call. If the call returns, the guest's memory
+    is wiped and released.
+- An `eq` query on a `TextOrdOre` field of text that ends in NUL, or is too
+  long for block ORE, is refused before any key is requested, as an
+  ordering of the same text is (#1668). It was refused with the same error
+  after the keyset's index key was loaded.
+- `Children` through a cipher with a binding now prepares the read, as
+  `Selector` and `Subtree` do (#1677). Before, the cipher refused it. The
+  token derives under the cipher's scopes alone. The children open under
+  the scopes and the binding. A cipher with a binding still refuses
+  `ChildCount`, since a count opens nothing.
+
+- `vcffi` and `vcvalue` move to vitaminc `f1fc9ae74`, the commit vitaminc
+  0.10.0 was released from. The host now checks the same date and
+  timestamp range as the guests.
+
+### Fixed
+
+- **`Matches` on `TextMatch`, `TextSearch`, and `TextSearchOre` finds a
+  name typed in part again** (#1398). Before this fix, "Mike Ng" did not
+  find "Mike Nguyen". A stored value contains its 3-grams, and each
+  two-letter word as a whole word. A 3-gram is a run of three characters,
+  such as "mik" in "Mike". A query also asked for each of its two-letter
+  words as a whole word. "Nguyen" contains "ng" only inside a longer word,
+  so the query missed it.
+
+  Now a query asks for its two-letter words only when the whole query is
+  one two-letter word. A query of three characters or more asks for its
+  3-grams alone.
+  - "Mike Ng" finds "Mike Ng" and "Mike Nguyen".
+  - "ke Ng" finds "Mike Ng".
+  - "Ng" still asks for the whole word. The query finds "Ng" and "Mike
+    Ng", and not "Nguyen".
+
+  `Verify` keeps the same rows that the filter selects. Stored values do
+  not change, so nothing needs re-encrypting.
+
+- **A client goes on working after its RoundTripper panics during a
+  ZeroKMS request** (#1780). A panic in the `http.RoundTripper` given to
+  `WithTransport`, while it sends a ZeroKMS request, reaches the caller,
+  which can recover it, as `net/http` does in each handler. But the
+  operation that sent the request stayed paused in the guest.
+  - A panic in `NewClient`, while it loaded the default keyset, left the
+    client it was building open, with its guest memory and credentials.
+    The caller never got that client, so could not close it.
+  - Each panic during an encrypt or decrypt held one of the 64 slots for
+    calls that reach ZeroKMS. Once enough were held, calls failed with "too
+    many operations are paused". After 64, every such call failed.
+  - The paused operation kept its plaintext and keys in the guest's
+    memory until the client closed.
+
+  The operation is now dropped, and its memory wiped, before the panic
+  reaches the caller. `NewClient` also closes the client it was building.
+
+- **ZeroKMS requests no longer fail when ZeroKMS closes an HTTP/2
+  connection** (#1781). ZeroKMS closes each connection after a fixed number
+  of requests, and tells the client which requests it did not process. Go
+  sends those again on a new connection, but only when it can read the
+  request body again, and the SDK gave it no way to. So a long-lived
+  client saw an occasional encrypt or decrypt fail with `ErrTransport`:
+  6 to 13 of 10,000 one-value decrypts, 16 at a time, in rc.6. The request
+  now gives Go a fresh copy of its body each time it asks, and each copy is
+  wiped when it is closed.
+
+- **A panic or a hang in the application's code during a token request no
+  longer closes the auth profile** (#1793, #1795). The `auth` package calls
+  the application's own code during a call to its profile: the
+  `http.RoundTripper` given to `auth.WithRoundTripper` (or to
+  `encrypt.WithTransport`, which passes it on), and an `OIDCProvider`.
+  - A panic there was recovered by wazero as a guest trap. That closed the
+    profile for good, and the caller never saw the panic. Every later call
+    that needed a token failed until the application opened the profile
+    again. Now the panic reaches the caller, which can recover it, as
+    `net/http` does in each handler, and the profile stays open.
+  - A RoundTripper or provider that ignored its context held the profile's
+    lock until it returned, so every caller that needed a token waited
+    behind it. After 30 seconds the stuck-call backstop closed the profile.
+    Now the call returns at its caller's deadline, other callers go on, and
+    what the hung code returns later is discarded. At most 4 such calls are
+    left running per profile; past that a call fails at once, with
+    `ErrTransport`, until one returns. A device session's refresh is the
+    exception: it is waited for until the backstop, so a rotated refresh
+    token that comes back late is still kept.
+  - Either way, the request body, which carries the access key or the
+    refresh grant, is wiped.
 
 ## [0.1.0-rc.6] - 2026-11-18
 
@@ -257,6 +720,32 @@ sends queries:
   frees them** (#1643). The copies were in the match index's lowercasing,
   the decoding of JSON paths and predicates, and the opening of a sealed
   JSON document. Stored values and query terms do not change.
+
+### Changed
+
+- **An `encrypt_into` field takes a scope and a binding.** A cipher with a
+  scope or a binding refused a struct with a field that names an EQL type,
+  as `ErrEncoding`. It now seals the field as it seals any other. The scope
+  and the binding come after the column in the field's context: the search
+  terms derive under the column and the scope, and the value is sealed
+  under the binding too. The EQL value stores the table and the column
+  alone, in `i`. Open it through a cipher with the same scope and binding,
+  and query it through a cipher with the same scope. `Plan.Validate` takes
+  a plan with `Extension` or `Bind` and a target field. Values stored
+  through a cipher with no scope and no binding do not change.
+  - A `JsonSearch` document is found and read in the same way. A query,
+    and a read prepared with `Selector` or `Subtree`, derive under the
+    column and the scope.
+  - `Cipher.JSONOpen` opens a read's rows through a cipher with a binding,
+    where it refused one. Every row of one call opens under that binding.
+  - `Selector` and `Subtree` take a cipher with a binding, where they
+    refused one as `ErrEncoding`. The selector or the tokens derive under
+    the cipher's scopes alone, so they are the ones a cipher with the same
+    scopes and no binding derives. The entries open under the scopes and
+    the binding. So a read through a cipher with a binding reads that
+    binding's row. `Cipher.QueryTerm` takes a binding for the `selector`
+    and `subtree` operators for this. A query still refuses a binding,
+    and so do `Children` and `ChildCount`, whose tokens open nothing.
 
 ## [0.1.0-rc.4] - 2026-11-13
 

@@ -12,17 +12,28 @@ license-file = "LICENSE"
 # Published to crates.io by release-plz.yml; release-plz.toml puts it in the
 # `stack-encrypt` version group.
 
+# `serde_derive` is named only to turn on a feature of the derive every
+# crate in the build shares (see the dependency), so no code names it and
+# `cargo-udeps` reports it as unused. Ignore it.
+[package.metadata.cargo-udeps.ignore]
+normal = ["serde_derive"]
+
 [dependencies]
 # `profile` (native only; stack-kms gates it off wasm32 itself) lets
-# `StackCipher::new()` fall back to the client key `stash auth login` writes
-# to the profile directory (`secretkey.json`) when CS_CLIENT_ID /
-# CS_CLIENT_KEY are not set — the same place `AutoStrategy` finds the token.
+# `StackCipher::with_detected_credentials()` fall back to the client key
+# `stash auth login` writes to the profile directory (`secretkey.json`) when
+# CS_CLIENT_ID / CS_CLIENT_KEY are not set — the same place `AutoStrategy`
+# finds the token.
 stack-kms = { path = "../stack-kms", version = "0.2.0", default-features = false, features = ["profile"] }
-# `StackCipher::new()` builds a ZeroKMS client from the environment, so its
-# return type names the auto-detected auth strategy. Only needed with `http`.
+# `StackCipher::with_detected_credentials()` builds a ZeroKMS client from the
+# environment, so its return type names the auto-detected auth strategy. Only
+# needed with `http`.
 stack-auth = { workspace = true, optional = true }
-# `#[derive(EncryptFrom)]` / `#[derive(DecryptInto)]`, re-exported from `target`.
+# `#[derive(EncryptTarget)]` / `#[derive(DecryptSource)]`, re-exported from `target`.
 stack-encrypt-derive = { path = "../stack-encrypt-derive", version = "0.3.0" }
+# The JSONPath grammar the JSON index addresses, re-exported at
+# `stack_encrypt::json`. The derive reads declared paths with the same crate.
+stack-encrypt-jsonpath = { path = "../stack-encrypt-jsonpath", version = "0.3.0", features = ["diagnostics"] }
 
 # The workspace vitaminc: one canonical context encoding shared by
 # the AEAD and PRF derivations (`IntoContext`, cipherstash/vitaminc#339),
@@ -52,14 +63,26 @@ vitaminc = { workspace = true }
 rand = { version = "0.10.1", default-features = false }
 # `future::join` and `join_all`: a pending's dispatch loads the keysets its
 # JSON documents need beside the data-key retrieval, in one await.
-futures = { version = "0.3.25", default-features = false }
+# `lock::Mutex` (behind `std`): a deferred cipher holds it while the first
+# credential loads the default keyset, so callers arriving together make
+# one load between them.
+futures = { version = "0.3.25", default-features = false, features = ["std"] }
 # Two things: the storage profile (`storage`, behind `serde`) that
 # `OpaqueBlob<T>` encodes a whole value with before sealing it as one leaf,
 # the same versioned bytes the Go SDK writes through `vcffi.MarshalStorage`;
 # and, for `dynamic`, serde over the transport frame, which reads a binding's
 # control data (statistics, options, a plan) into typed messages.
-vitaminc-aead-frame = { workspace = true, features = ["serde"] }
+recipher-frame = { workspace = true, features = ["serde"] }
 serde = { workspace = true }
+# `deserialize_in_place`: `#[derive(Deserialize)]` also writes
+# `Deserialize::deserialize_in_place` for most structs, which reads each field
+# straight into a value the caller already holds. A decrypted
+# `OpaqueBlob<T>` is read that way into a `T::default()` it wipes, so a
+# field read before a later one is refused is wiped with it, rather than
+# dropped as serde's local. Cargo unifies a crate's features across the
+# build, so every derive in a build with stack-encrypt writes the method;
+# `Deserialize::deserialize` is unchanged.
+serde_derive = { workspace = true, features = ["deserialize_in_place"] }
 # The order terms' serde: lowercase hex in JSON, raw bytes in a binary
 # format, through serdect's constant-time hex.
 serdect = { workspace = true }
@@ -97,30 +120,40 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror = { workspace = true }
 uuid = { workspace = true }
 zeroize = { workspace = true }
-# `value::{Date, Timestamp}` to and from chrono's types (the `chrono`
-# feature), and `value::Decimal` to and from rust_decimal's (`rust_decimal`).
-chrono = { version = "0.4.44", optional = true, default-features = false }
-rust_decimal = { version = "1", optional = true, default-features = false }
 
 [features]
-default = ["http"]
-# `StackCipher::new()` / `StackCipher::builder().init()` from the environment:
-# the default HTTP transport in stack-kms and the auto-detected auth strategy
-# in stack-auth. Off, a cipher is built over an explicit `DataKeySource`
-# (`StackCipher::builder().kms(..)`) and no HTTP client or TLS stack is in
-# the dependency graph — the shape the WASI/wazero guest builds against.
+default = ["http", "jiff", "rust_decimal", "uuid"]
+# A cipher over ZeroKMS: `StackCipher::with_detected_credentials()`, or
+# `StackCipher::builder().auth_strategy(..)`. It brings the default HTTP
+# transport in stack-kms and the auth strategies in stack-auth. Off, a cipher
+# is built over an explicit `DataKeySource` (`StackCipher::builder().kms(..)`)
+# and no HTTP client or TLS stack is in the dependency graph — the shape the
+# WASI/wazero guest builds against.
 http = ["dep:stack-auth", "stack-auth/http", "stack-kms/http"]
 # `stack_encrypt::dynamic`: encrypt and decrypt values whose types are known
 # only at runtime, as an FFI binding's are. Off by default — it is only of
 # use to a binding author. Its transport frames are vitaminc-aead's own, and
 # the crate they come from is always built (the storage profile `OpaqueBlob`
-# uses lives there), so the feature adds no dependency.
-dynamic = []
-# Conversions between chrono's `NaiveDate` / `DateTime<Utc>` and
-# `value::Date` / `value::Timestamp`.
-chrono = ["dep:chrono", "vitaminc-aead/chrono"]
-# Conversions between rust_decimal's `Decimal` and `value::Decimal`.
-rust_decimal = ["dep:rust_decimal", "vitaminc-aead/rust_decimal"]
+# uses lives there).
+#
+# It turns on `jiff` and `rust_decimal`: a binding is handed every kind of
+# value, and an order term over a date, a timestamp or a decimal is derived
+# from vitaminc's type for it.
+dynamic = ["jiff", "rust_decimal"]
+# `value::Date` and `value::Timestamp`: vitaminc's wipeable date and UTC
+# instant, built from jiff's `civil::Date` and `Timestamp`, and their order
+# terms. On by default.
+jiff = ["vitaminc-aead/jiff", "vitaminc-ore/jiff"]
+# `value::Decimal`: vitaminc's wipeable decimal, built from rust_decimal's
+# `Decimal`, and its order terms. On by default.
+rust_decimal = ["vitaminc-aead/rust_decimal", "vitaminc-ore/rust_decimal"]
+# `value::Uuid`: vitaminc's wipeable uuid, built from the uuid crate's
+# `Uuid`, sealed as one leaf with an equality term. On by default. It turns
+# on no order term: an order index takes no uuid, so `vitaminc-ore/uuid`
+# stays off. `dynamic` does not need this feature. The dynamic path
+# accepts a uuid (`ValueKind::Uuid`), and encrypts and indexes it, with the
+# feature off. The feature adds only the type `value::Uuid`.
+uuid = ["vitaminc-aead/uuid"]
 # `stack_encrypt::kms::FakeDataKeySource`: the in-memory key source for tests
 # with no ZeroKMS, so a caller's dev-dependency on stack-encrypt is enough and
 # no direct stack-kms dependency has to agree with this crate's.
@@ -129,8 +162,23 @@ test-support = ["stack-kms/test-support"]
 # declaration or a call in a test. No dependency; a dev-dependency on this
 # crate with the feature on is enough.
 testing = []
+# `stack_encrypt::eql_simulator`: Rust copies of what the database (EQL)
+# does to read a stored JSON document, so tests and examples run without
+# PostgreSQL. Production code does not use it. No dependency; turn it on in
+# a dev-dependency.
+eql-simulator = []
 
 [dev-dependencies]
+# This crate's own tests and doc examples read stored JSON documents through
+# `eql_simulator`. A dev-dependency on the crate itself turns the feature on
+# for them under every feature set, and adds nothing else:
+# `default-features = false` keeps `--no-default-features` builds free of
+# `http`. A path-only dev-dependency is dropped when the crate is published.
+stack-encrypt = { path = ".", default-features = false, features = ["eql-simulator"] }
+# The types `value::{Date, Timestamp, Decimal}` are built from, for the
+# tests and doc examples that build one.
+jiff = { version = "1.0.0", default-features = false }
+rust_decimal = { version = "1", default-features = false }
 # Preserve JSON number spellings for the shared declaration projection.
 serde_json = { workspace = true, features = ["raw_value"] }
 # `default-features = false` here too: dev-dependency features unify into the
@@ -144,6 +192,11 @@ stack-kms = { path = "../stack-kms", default-features = false, features = ["test
 # the no-HTTP graph through stack-kms; it has no features of its own.
 zerokms-protocol = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }
+# Sets and restores the `CS_*` variables in the tests of the credentials each
+# `init` uses. `temp_env` runs those tests one at a time, as it does in
+# stack-auth's tests, because plain `cargo test` runs every test in one
+# process.
+temp-env = { workspace = true }
 # Compile-fail tests for the derive diagnostics (`tests/ui`).
 trybuild = "1"
 # Property tests of the JSON index's derivations and reads
@@ -161,7 +214,7 @@ rmp-serde = "1.3"
 # The derive diagnostics are recorded with every feature on, as `test:unit`
 # and CI run them. They cannot be relied on to hold under both feature sets
 # — rustc lists a trait's other implementors in its help, and the `dynamic`
-# feature adds implementors (`ValueFrame`) that can join such a list — so
+# feature adds implementors (`OwnedFrame`) that can join such a list — so
 # the test is only built with that feature rather than skipped at runtime.
 [[test]]
 name = "ui"

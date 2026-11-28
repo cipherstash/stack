@@ -107,6 +107,10 @@
 // records; the [Client] opens records from any of its keysets. Both are a
 // [Decrypter], which the generated Decrypt functions take.
 //
+// [Cipher.Audit] gives a cipher audit metadata: facts about the calls made
+// through it, which ZeroKMS writes to its audit log with each data-key
+// request. See [AuditMetadata].
+//
 // # Declarations
 //
 // A struct's stash tags declare how each field is encrypted: the context of
@@ -240,7 +244,23 @@
 // the query.
 //
 // A selection or a subtree read opens values as JSON text ([JSONValue],
-// [JSONRead.Open]). [DecodeJSON] reads one into a Go type.
+// [JSONRead.Open]). [DecodeJSON] reads JSON text into a Go type.
+//
+// A children read ([JSONChildren]) reads one level of a document. Your app
+// derives the parent's token. The database (EQL) returns the parent's
+// direct children as encrypted entries. Your app then opens each entry to
+// the child's key or index and its JSON text ([JSONChildValue]).
+//
+// A document sealed through a cipher with a binding ([Cipher.Bind]) is read
+// through a cipher with the same scopes and binding. Selector, Subtree, and
+// Children take such a cipher. The selector or the tokens derive under its
+// scopes alone, as a query's term does. The entries open under the scopes
+// and the binding.
+//
+// Every row of one Open call opens under that binding, so a read through a
+// cipher with a binding reads that binding's row. A query
+// (Contains, EqAt, Match and the rest) opens nothing, so it takes no
+// binding, and a query through a cipher with one is refused.
 //
 // The SQL side of every JSON query, including extraction by selector,
 // ordered comparison at a path, subtree reads, and children, is documented
@@ -305,10 +325,13 @@
 // answer would leave the strategy unable to refresh.
 //
 // A Client closes itself, and every later call returns [ErrState], only
-// when the guest's state is unknown: the guest trapped, or a call ran on
-// for 30 seconds after its context ended, which means a bug, not a caller
-// that gave up. A service that sees ErrState from a client it did not
-// close builds a new one.
+// when the guest's state is unknown. Either the guest trapped, or a call
+// ran on for 30 seconds after its context ended, which means a bug, not a
+// caller that gave up. Nothing can interrupt such a call, so its own
+// caller waits until it returns. Every other call returns ErrState at
+// once, and Close returns it without waiting for the stuck call. A
+// service that sees ErrState from a client it did not close builds a new
+// one.
 //
 // # Transport and auth
 //
@@ -318,9 +341,10 @@
 // which sends it with any [net/http.RoundTripper] and resumes the operation
 // with the response. What crosses per ZeroKMS call is what would cross TLS
 // anyway; derived key material never leaves the guest. Under
-// [AutoCredentials], [AccessKeyCredentials], and [OIDCFederation] the same
-// RoundTripper also carries the authentication requests to CTS, so one
-// scoped to the ZeroKMS host alone is not enough. Under [NewCredentials]
+// [AutoCredentials], [AccessKeyCredentials], [OIDCFederation], and
+// [OIDCFederationWithDetectedWorkspace] the same RoundTripper also carries
+// the authentication requests to CTS, so one scoped to the ZeroKMS host
+// alone is not enough. Under [NewCredentials]
 // those requests go through the store the caller opened the strategy from.
 //
 // # Credentials
@@ -344,6 +368,8 @@
 // [OIDCFederationCredentials.WithClientKey] chooses another
 // [ClientKeySource]: [ClientKeyFromEnv], [ClientKeyFromProfile] for a named
 // workspace, or [ClientKeyFromValues] for a key the program loaded.
+// [OIDCFederationWithDetectedWorkspace] does the same for the workspace
+// CS_WORKSPACE_CRN names, else the CLI's current workspace.
 //
 // None takes a raw token: a token is always a strategy's, since a raw one
 // cannot be refreshed when it expires. Credentials that cannot be resolved

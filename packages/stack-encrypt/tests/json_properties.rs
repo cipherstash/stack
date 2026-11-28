@@ -1,7 +1,8 @@
 //! Properties of the JSON index's reads over random documents, with no
 //! database: the rows the server's read returns are modelled by
-//! `JsonDocument::subtree`, the Rust twin of `json_tree_subtree`, and
-//! opened through the key, as a caller opens what PostgreSQL returns.
+//! `eql_simulator::json_tree_subtree`, the Rust copy of
+//! `eql_v4.json_tree_subtree`, and opened through the key, as a caller opens
+//! what PostgreSQL returns.
 //!
 //! - **Metamorphic.** A read of `$.a` with `.b` applied on the client is the
 //!   read of `$.a.b`; a read of `$` (the open root walked, the sealed root
@@ -29,11 +30,12 @@ use common::stack_cipher;
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 use serde_json::{json, Map, Value};
+use stack_encrypt::eql_simulator;
 use stack_encrypt::json::{
-    JsonDocument, JsonExtracted, JsonNode, JsonOptions, JsonPath, JsonSubtree, Segment,
+    JsonDocument, JsonNode, JsonOptions, JsonPath, JsonPlaintext, JsonSubtree, Segment,
 };
 use stack_encrypt::target::{AeadContext, CallerContext};
-use stack_encrypt::{nonempty, Error, StackCipher};
+use stack_encrypt::{nonempty, DecryptFrom, Error, StackCipher};
 use stack_kms::FakeDataKeySource;
 
 type Cipher = StackCipher<FakeDataKeySource>;
@@ -88,19 +90,40 @@ async fn key(
 
 /// The rows the server's read returns for `key`, in full.
 fn rows(doc: &JsonDocument, key: &stack_encrypt::json::JsonSubtreeKey) -> Vec<JsonNode> {
-    doc.subtree(&key.token_bytes())
+    eql_simulator::json_tree_subtree(doc, &key.token_bytes())
         .iter()
         .map(|(j, _, d)| with_depth(doc, *j, *d))
         .collect()
 }
 
 fn with_depth(doc: &JsonDocument, j: usize, d: u32) -> JsonNode {
-    let mut wire = serde_json::to_value(doc.node(j).unwrap()).unwrap();
+    let mut wire = serde_json::to_value(eql_simulator::entry_row(doc, j).unwrap()).unwrap();
     wire["d"] = json!(d);
     serde_json::from_value(wire).unwrap()
 }
 
-/// The read of `path` in `doc`, as `Option<Value>`.
+/// The document a plaintext holds. An opened plaintext is wiped when it is
+/// dropped and is not compared directly, so the helpers below hand a
+/// property the document itself.
+fn held(opened: JsonPlaintext) -> Value {
+    opened.value().clone()
+}
+
+/// The rows of a read opened as one node or none.
+async fn open_option(cipher: &Cipher, rows: JsonSubtree) -> Result<Option<Value>, Error> {
+    Option::<JsonPlaintext>::decrypt_from_with_context(rows, cipher, aead())
+        .await
+        .map(|opened| opened.map(held))
+}
+
+/// The rows of a read opened as a list, one value per node the path names.
+async fn open_list(cipher: &Cipher, rows: JsonSubtree) -> Result<Vec<Value>, Error> {
+    Vec::<JsonPlaintext>::decrypt_from_with_context(rows, cipher, aead())
+        .await
+        .map(|opened| opened.into_iter().map(held).collect())
+}
+
+/// The read of `path` in `doc`, as one node or none.
 async fn read(
     cipher: &Cipher,
     doc: &JsonDocument,
@@ -108,8 +131,7 @@ async fn read(
     options: &JsonOptions,
 ) -> Option<Value> {
     let key = key(cipher, path, options, 4).await;
-    cipher
-        .decrypt_as::<Option<Value>, JsonSubtree>(key.open(rows(doc, &key)), aead())
+    open_option(cipher, key.open(rows(doc, &key)))
         .await
         .unwrap_or_else(|error| panic!("{path}: {error}"))
 }
@@ -148,7 +170,7 @@ async fn slot(
     options: &JsonOptions,
 ) -> Option<usize> {
     let k = key(cipher, path, options, 0).await;
-    doc.find(&k.token_bytes()[0]).map(|(j, _)| j)
+    eql_simulator::find_by_token(doc, &k.token_bytes()[0]).map(|(j, _)| j)
 }
 
 /// `items` in the order a Fisher–Yates shuffle driven by `seed` puts them:
@@ -316,7 +338,7 @@ proptest! {
             for path in node_paths(&value) {
                 let node = path.select(&value)[0].clone();
                 let k = key(&cipher, &path, &options, 4).await;
-                let children = doc.children(&k.token_bytes()[0]).len();
+                let children = eql_simulator::json_tree_children(&doc, &k.token_bytes()[0]).len();
                 let count = match &node {
                     Value::Object(m) => m.len(),
                     Value::Array(a) => a.len(),
@@ -333,9 +355,10 @@ proptest! {
                     .await
                     .unwrap();
                 let j = doc.entries().iter().position(|e| e.selector() == selector.as_bytes()).unwrap();
-                let arrow = cipher
-                    .decrypt_as::<Value, JsonExtracted>(selector.open(doc.node(j).unwrap()), aead())
+                let entry = selector.open(eql_simulator::entry_row(&doc, j).unwrap());
+                let arrow = JsonPlaintext::decrypt_from_with_context(entry, &cipher, aead())
                     .await
+                    .map(held)
                     .unwrap();
                 prop_assert_eq!(Some(arrow), read(&cipher, &doc, &path, &options).await, "{}", path);
             }
@@ -435,8 +458,7 @@ proptest! {
             let path = &paths[pick.index(paths.len())];
             let k = key(&cipher, path, &options, 4).await;
             let shuffled = permuted(rows(&doc, &k), seed);
-            let opened = cipher
-                .decrypt_as::<Option<Value>, JsonSubtree>(k.open(shuffled), aead())
+            let opened = open_option(&cipher, k.open(shuffled))
                 .await
                 .unwrap_or_else(|error| panic!("{path}: {error}"));
             prop_assert_eq!(opened, path.select(&value).first().cloned().cloned(), "{}", path);
@@ -504,9 +526,7 @@ proptest! {
                     "a row at the depth the chain gives it"
                 }
             };
-            let opened = cipher
-                .decrypt_as::<Option<Value>, JsonSubtree>(k.open(rows), aead())
-                .await;
+            let opened = open_option(&cipher, k.open(rows)).await;
             match (expected, opened) {
                 ("aead", Err(Error::Aead)) | ("none", Ok(None)) => {}
                 (expected, Err(Error::JsonWrongEntry { expected: got })) if got == expected => {}
@@ -538,7 +558,7 @@ proptest! {
             let mut found = Vec::new();
             for siblings in [&left, &right] {
                 let doc = seal(&cipher, &row(siblings), &options(true)).await;
-                let (j, entry) = doc.find(&k.token_bytes()[0]).expect("found by its token");
+                let (j, entry) = eql_simulator::find_by_token(&doc, &k.token_bytes()[0]).expect("found by its token");
                 found.push(*entry.selector());
                 prop_assert_eq!(read(&cipher, &doc, &path, &options(true)).await, Some(json!(1)));
                 prop_assert!(j > 0);
@@ -607,7 +627,7 @@ proptest! {
             let found: Vec<usize> = k
                 .token_bytes()
                 .iter()
-                .map(|t| doc.find(t).map(|(j, _)| j).expect("every token names a node of the witness"))
+                .map(|t| eql_simulator::find_by_token(&doc, t).map(|(j, _)| j).expect("every token names a node of the witness"))
                 .collect();
             // Where each node of the witness is stored, by its own path's
             // key: the slots are random, so the read's tokens are checked
@@ -647,9 +667,7 @@ async fn a_wildcard_read_fails_past_its_bound_and_only_there() {
             let doc = seal(&cipher, &value, &options(true)).await;
             let root = with_depth(&doc, 0, 0);
             for rows in [rows(&doc, &k), vec![root]] {
-                let opened = cipher
-                    .decrypt_as::<Vec<Value>, JsonSubtree>(k.open(rows), aead())
-                    .await;
+                let opened = open_list(&cipher, k.open(rows)).await;
                 if len > bound as usize {
                     assert!(
                         matches!(opened, Err(Error::JsonWildcardTruncated { bound: b }) if b == bound),
@@ -724,7 +742,7 @@ async fn every_seal_draws_its_own_member_ordinals() {
     let mut orders = BTreeSet::new();
     for _ in 0..10 {
         let doc = seal(&cipher, &value, &options).await;
-        let children = doc.children(&root.token_bytes()[0]);
+        let children = eql_simulator::json_tree_children(&doc, &root.token_bytes()[0]);
         assert_eq!(children.len(), 6, "every member at an ordinal from 0 to 5");
         let order: Vec<Vec<u8>> = children
             .iter()

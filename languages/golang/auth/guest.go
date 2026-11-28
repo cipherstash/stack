@@ -71,8 +71,10 @@ type instance struct {
 	shutdown                                                     api.Function
 	currentWorkspace, setCurrentWorkspace, clearCurrentWorkspace api.Function
 	listWorkspaces, workspaceDir, lockPath                       api.Function
-	secretKey, token, hasToken, deviceIdentity                   api.Function
+	secretKey, token, hasToken, sessionCRN, deviceIdentity       api.Function
 	authNew, authValidateCRN, authToken, authRefresh, authFree   api.Function
+	// The step exports of the token operations (see step.go).
+	authIO, authResume, authAbort, authRunnable api.Function
 }
 
 // guestModuleConfig is the module configuration every guest instance runs
@@ -166,12 +168,17 @@ func newInstance(ctx context.Context, wasm []byte, hostDir string, policy guest.
 		"sa_secret_key":              &inst.secretKey,
 		"sa_token":                   &inst.token,
 		"sa_has_token":               &inst.hasToken,
+		"sa_session_crn":             &inst.sessionCRN,
 		"sa_device_identity":         &inst.deviceIdentity,
 		"sa_auth_new":                &inst.authNew,
 		"sa_auth_validate_crn":       &inst.authValidateCRN,
 		"sa_auth_token":              &inst.authToken,
 		"sa_auth_refresh":            &inst.authRefresh,
 		"sa_auth_free":               &inst.authFree,
+		"sa_auth_io":                 &inst.authIO,
+		"sa_auth_resume":             &inst.authResume,
+		"sa_auth_abort":              &inst.authAbort,
+		"sa_auth_runnable":           &inst.authRunnable,
 	}
 	for name, slot := range exports {
 		if *slot = module.ExportedFunction(name); *slot == nil {

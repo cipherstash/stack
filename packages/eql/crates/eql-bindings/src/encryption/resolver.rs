@@ -4,11 +4,15 @@
 //! This module is private. Readers of the published docs only read the
 //! documentation on `EqlTargets`.
 
-use stack_encrypt::dynamic::{self, TargetDescriptor, TargetOptions, TargetResolver, ValueFrame};
-use stack_encrypt::target::IndexSpec;
+use stack_encrypt::dynamic::{
+    self,
+    frame::{Frame, OwnedFrame},
+    TargetDescriptor, TargetOptions, TargetResolver,
+};
+use stack_encrypt::target::{DeclaredContext, IndexSpec};
 use stack_encrypt::{KeysetCipher, Label, Pending, StackCipher};
 
-use super::targets::{self, decrypt, encrypt_with, query, Target, TargetError};
+use super::targets::{self, decrypt_under, encrypt_under, query_under, Target, TargetError};
 
 /// Gives Stack Encrypt every EQL type that this crate defines.
 ///
@@ -19,8 +23,12 @@ use super::targets::{self, decrypt, encrypt_with, query, Target, TargetError};
 /// is that resolver.
 ///
 /// `EqlTargets` lists every type in [`targets`](super::targets::targets).
-/// For a type that a plan names, `EqlTargets` calls [`encrypt_with`],
-/// [`decrypt`], or [`query`].
+/// For a type that a plan names, `EqlTargets` runs the type as
+/// [`encrypt_with`](super::targets::encrypt_with),
+/// [`decrypt`](super::targets::decrypt) and
+/// [`query`](super::targets::query) do, under the field's label and then
+/// the scopes and the bindings of the plan. The EQL value stores the
+/// label's column alone.
 ///
 /// Pass `&EqlTargets` wherever the dynamic interface accepts a resolver,
 /// such as `stack_encrypt::dynamic::record::plan_with`.
@@ -55,9 +63,12 @@ impl TargetResolver for EqlTargets {
         options: Option<&TargetOptions>,
         keyset: &'a KeysetCipher<'_, K>,
         label: &Label,
-        plaintext: ValueFrame,
+        parts: &DeclaredContext,
+        plaintext: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, dynamic::TargetError> {
-        Ok(encrypt_with(name, options, keyset, label, plaintext)?)
+        Ok(encrypt_under(
+            name, options, keyset, label, parts, plaintext,
+        )?)
     }
 
     fn decrypt<'a, K: 'static>(
@@ -65,9 +76,10 @@ impl TargetResolver for EqlTargets {
         name: &str,
         cipher: &'a StackCipher<K>,
         label: &Label,
+        parts: &DeclaredContext,
         stored: &[u8],
-    ) -> Result<Pending<'a, ValueFrame, K>, dynamic::TargetError> {
-        Ok(decrypt(name, cipher, label, stored)?)
+    ) -> Result<Pending<'a, OwnedFrame, K>, dynamic::TargetError> {
+        Ok(decrypt_under(name, cipher, label, parts, stored)?)
     }
 
     fn query<'a, K: 'static>(
@@ -76,16 +88,17 @@ impl TargetResolver for EqlTargets {
         index: &IndexSpec,
         keyset: &'a KeysetCipher<'_, K>,
         label: &Label,
-        plaintext: ValueFrame,
+        scopes: &DeclaredContext,
+        plaintext: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, dynamic::TargetError> {
-        Ok(query(name, index, keyset, label, plaintext)?)
+        Ok(query_under(name, index, keyset, label, scopes, plaintext)?)
     }
 }
 
 /// Converts a row of the target table to the descriptor that Stack
 /// Encrypt uses. The row and the descriptor have the same wire format.
 ///
-/// The descriptor also contains two things that Stack Encrypt needs and
+/// The descriptor also contains three things that Stack Encrypt needs and
 /// the wire format leaves out:
 ///
 /// - The match options, for a type with a match index. Stack Encrypt runs
@@ -93,13 +106,16 @@ impl TargetResolver for EqlTargets {
 /// - The three query domains, for a type that stores a JSON document. An
 ///   ordering at a path uses the leaf domain. `element_match` uses the
 ///   elements domain. `match` uses the predicate domain.
+/// - Whether the query twin carries the term of every index the type
+///   carries. Stack Encrypt then refuses a query for what any of those
+///   indexes refuses, before any term is derived.
 impl From<&Target> for TargetDescriptor {
     fn from(target: &Target) -> Self {
         let mut descriptor = TargetDescriptor::new(
             target.name,
             target.family,
             target.suffix,
-            target.plaintext_kind(),
+            target.plaintext,
             target.sql_domain,
             target.indexes.iter().map(|key| (*key).to_owned()).collect(),
             target.query.map(str::to_owned),
@@ -118,6 +134,9 @@ impl From<&Target> for TargetDescriptor {
         }
         if let Some(domain) = target.predicate_query_sql_domain() {
             descriptor = descriptor.with_predicate_query_sql_domain(domain);
+        }
+        if target.query_carries_every_term() {
+            descriptor = descriptor.with_query_carrying_every_term();
         }
         descriptor
     }
@@ -214,7 +233,7 @@ mod tests {
     #[test]
     fn a_descriptor_has_its_rows_values() {
         for (row, descriptor) in targets::targets().iter().zip(EqlTargets.targets()) {
-            assert_eq!(descriptor.plaintext, row.plaintext_kind(), "{}", row.name);
+            assert_eq!(descriptor.plaintext, row.plaintext, "{}", row.name);
             assert_eq!(descriptor.producible, row.producible, "{}", row.name);
             assert_eq!(
                 descriptor.match_options.is_some(),
@@ -333,7 +352,8 @@ mod tests {
         ));
         // A value that is not a document keeps the engine's code, and no
         // byte of the value.
-        let Err(source) = dynamic::read_json(&ValueFrame::of(r#"{"secret": "#).unwrap()) else {
+        let Err(source) = dynamic::read_json(OwnedFrame::of(r#"{"secret": "#).unwrap().frame())
+        else {
             panic!("the text is not a JSON document");
         };
         let code = source.code();

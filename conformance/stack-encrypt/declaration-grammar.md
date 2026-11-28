@@ -91,7 +91,7 @@ ValueKind = "bool"
           | "int8" | "int16" | "int32" | "int64" | "int128"
           | "uint8" | "uint16" | "uint32" | "uint64" | "uint128"
           | "float32" | "float64" | "decimal" | "date" | "timestamp"
-          | "string" | "bytes" | "array" | "object" | "json"
+          | "string" | "bytes" | "array" | "object" | "uuid" | "json"
 ```
 
 `outputs` and `target` are exclusive and one must be present. Present optional
@@ -149,7 +149,8 @@ With `bind`:
   part, a list inside the list, is refused (`bind`).
 - Every field's stored context is its label, extended, then the parts in
   order. No query context includes them, so a query on the plan is refused
-  (`bind_in_query`). No target field is admitted.
+  (`bind_in_query`). A target field is bound as any other field is: its
+  EQL value stores the label's column, and not the parts.
 - The key is reserved, like `context_field`: a field named `bind` is refused
   (`bind`).
 
@@ -175,10 +176,16 @@ select a different leaf encoding.
 | Other integer widths | Admitted | Refused | Admitted |
 | float32, float64, decimal, date, timestamp | Admitted | Refused | Admitted |
 | string | Admitted | Admitted | Admitted |
-| bytes | Admitted | Refused | Admitted |
+| bytes | Admitted | Refused | Refused |
+| uuid | Admitted | Refused | Refused |
 | array, object, json | Refused | Refused | Refused |
 
-The corpus explicitly tests all 21 kinds against all five scalar indexes.
+An index is admitted only over a kind one of its operators answers. Bytes
+and UUIDs have no order term: no ordering operator compares them, so a term
+would be stored and never queried. The order indexes are refused on bytes
+and UUIDs as `index_not_admitted`.
+
+The corpus explicitly tests all 22 kinds against all five scalar indexes.
 `array` and `object` may still be sealed without indexes. A `json` field requires
 a document target. A raw `json` output has a recognized syntax but is refused as
 `json_index_pending`; it is not an alternative to a document target.
@@ -203,7 +210,7 @@ an untyped value's ability to represent null is not an implicit nullable column.
 | Policy | Declaration requirements | Runtime meaning |
 |---|---|---|
 | `sql` | Any non-passthrough field | Missing/null source leaves no encrypted field output; the host stores SQL NULL |
-| `sealed` | A fixed-width bool, number, decimal, date or timestamp; only equality indexes, if any | Missing/null source is sealed with type-appropriate padding; equality uses the field's null term |
+| `sealed` | A fixed-width bool, number, decimal, date, timestamp or UUID; only equality indexes, if any | Missing/null source is sealed with type-appropriate padding; equality uses the field's null term |
 
 Text, bytes and composite kinds cannot request sealed null. Passthrough cannot
 request either policy. These cases check declaration admissibility only; runtime
@@ -223,7 +230,9 @@ must never silently turn into a ciphertext-only field.
 
 For a resolver that supplies EQL types, additional existing rules apply: the
 target must be producible, its column label has exactly two segments, and the
-plan has neither extensions nor a context field. An explicit kind matches the
+plan has no context field. Extensions and `bind` parts come after a target
+field's label, as they do for any other field; the EQL value stores the
+label's column alone. An explicit kind matches the
 target's plaintext kind; otherwise that kind is inferred. Only a document target
 accepts JSON options. Sealed-null rules include the target's own indexes.
 Those resolver-dependent outcomes and normalization need an EQL profile; this
@@ -268,7 +277,7 @@ native engine diagnostic code and structured payload. Accepted cases may include
 `normalized`. Runners reject unknown corpus keys and contradictory outcomes.
 
 A malformed transport frame also has `boundary_error`. The native parser reports
-`stack_encrypt::dynamic_plan` with `not_an_object`; the WASI frame check reports
+`stack_encrypt::dynamic_plan` with `not_a_frame`; the WASI frame check reports
 `stack_guest_abi::malformed_input` before reaching that parser. Both runners verify
 the frame really is malformed. Valid-frame declaration errors must agree exactly
 on code and payload; Go also requires `ErrEncoding`. Error prose is not contractual.

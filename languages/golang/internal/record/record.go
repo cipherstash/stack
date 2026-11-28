@@ -10,7 +10,7 @@
 // "ore_block" and "passthrough", and the type names "bool", "int8", "int16", "int32",
 // "int64", "int128", "uint8", "uint16", "uint32", "uint64", "uint128",
 // "float32", "float64", "decimal", "date", "timestamp", "string",
-// "bytes" and "json". A field's context is
+// "bytes", "uuid" and "json". A field's context is
 // its label — the plan's context segments and the field's identity — nested
 // to the left under each part the caller extends it by.
 //
@@ -62,6 +62,9 @@ const (
 	Timestamp Kind = "timestamp"
 	String    Kind = "string"
 	Bytes     Kind = "bytes"
+	// UUID is a UUID: sixteen bytes under vitaminc's uuid logical type. It
+	// takes an equality index, and no order or match index.
+	UUID Kind = "uuid"
 	// JSON is a JSON document, which crosses the binding as its UTF-8 JSON
 	// text in a bytes value and opens back to its text. The engine parses
 	// the text by one set of rules (numbers, repeated members, Unicode);
@@ -436,18 +439,17 @@ func (p *Plan) Validate() error {
 			if len(f.Outputs) != 0 {
 				return fmt.Errorf("record: field %q names the EQL type %s and outputs; a field has one or the other", f.Name, f.Target)
 			}
-			// An EQL value is stored under a table and a column: the
-			// context is the table, the identity the column. The engine
-			// refuses anything else when the plan is built; saying it here
-			// names the field before the guest is asked.
+			// An EQL value stores a table and a column: the context is the
+			// table, the identity the column. The engine refuses any other
+			// context when the plan is built; saying it here names the
+			// field before the guest is asked.
+			//
+			// The plan's scopes (Extension) and bindings (Bind) come after
+			// the column, as they do for a field with outputs. The EQL
+			// value does not store them, so whoever reads it supplies them
+			// again.
 			if len(p.Context) != 1 {
 				return fmt.Errorf("record: field %q names the EQL type %s, and an EQL column is a table and a column: the context %q has %d segments, not one", f.Name, f.Target, strings.Join(p.Context, "/"), len(p.Context))
-			}
-			if len(p.Extension) != 0 {
-				return fmt.Errorf("record: field %q names the EQL type %s, and an EQL column is a table and a column: an extended context has no column", f.Name, f.Target)
-			}
-			if len(p.Bind) != 0 {
-				return fmt.Errorf("record: field %q names the EQL type %s, and an EQL column is a table and a column: a bound context has no column", f.Name, f.Target)
 			}
 			continue
 		}
@@ -479,7 +481,7 @@ func (p *Plan) Validate() error {
 func (k Kind) Known() bool {
 	switch k {
 	case Untyped, Bool, Int8, Int16, Int32, Int64, Int128, Uint8, Uint16, Uint32, Uint64, Uint128,
-		Float32, Float64, Decimal, Date, Timestamp, String, Bytes, JSON:
+		Float32, Float64, Decimal, Date, Timestamp, String, Bytes, UUID, JSON:
 		return true
 	}
 	return false
@@ -664,6 +666,30 @@ const (
 	// the false positives.
 	Probabilistic Fidelity = "probabilistic"
 )
+
+// The operators of a JSON document field that derive a node's selector or
+// token. The spellings are wire format: stack-encrypt's dynamic::Op.
+//
+// The first three prepare a read. A read's operand derives under a cipher's
+// scopes alone. se_json_open takes the operator's name as the "operation"
+// of the read it opens. JSONChildCount derives the same token as
+// JSONChildren, but for a query. A query opens nothing.
+const (
+	JSONSelector   = "selector"
+	JSONSubtree    = "subtree"
+	JSONChildren   = "children"
+	JSONChildCount = "child_count"
+)
+
+// IsJSONRead reports whether operator prepares a read of a JSON document:
+// [JSONSelector], [JSONSubtree] or [JSONChildren].
+func IsJSONRead(operator string) bool {
+	switch operator {
+	case JSONSelector, JSONSubtree, JSONChildren:
+		return true
+	}
+	return false
+}
 
 // Operator is one operator the engine answers for a field: for an EQL type,
 // as se_targets lists it, and for any field of a plan, as se_operators

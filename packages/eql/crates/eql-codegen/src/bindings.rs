@@ -12,6 +12,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use eql_domains::{Domain, DomainFamily, Term, CATALOG, ENVELOPE_KEYS, RANGE_BOUND_KEYS};
+use vitaminc_aead::plaintext::ValueKind;
 
 use crate::consts::RUST_GENERATED_MARKER;
 use crate::context::v4_optional_query_terms;
@@ -310,7 +311,7 @@ fn render_query_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) 
     fields.extend(quote! { #context pub i: Identifier, });
     for term in Term::payload_terms(domain.terms) {
         let fid = format_ident!("{}", term.json_key());
-        let ty = term_type(eql, family, term, term.binding_newtype());
+        let ty = term_type(eql, family, term, query_term_newtype(eql, term));
         let attrs = term_field_attrs(eql, term, optional);
         fields.extend(if optional {
             quote! {
@@ -452,11 +453,26 @@ fn render_range_query_struct(family: &DomainFamily, term: Term) -> TokenStream {
 /// `SearchBloomFilter`, the same JSON as `BloomFilter`, into which Stack
 /// Encrypt derives the empty filter for text too short for a 3-gram instead
 /// of refusing it. Such a value is still found by `=` and `<` through its
-/// other terms; a query, and `TextMatch`, which has no other term, keep
-/// `BloomFilter` and keep refusing that text.
+/// other terms. `TextMatch` has no other term, so it keeps `BloomFilter`
+/// and keeps refusing that text. A query's filter is `QueryBloomFilter`
+/// ([`query_term_newtype`]). `QueryBloomFilter` refuses that text too.
 pub fn stored_term_newtype(eql: EqlVersion, domain: &Domain, term: Term) -> &'static str {
     if eql == EqlVersion::V4 && term == Term::Bloom && v4_optional_query_terms(domain) {
         "SearchBloomFilter"
+    } else {
+        term.binding_newtype()
+    }
+}
+
+/// The newtype of a query struct's `term` field: the term's own
+/// ([`Term::binding_newtype`]). The exception is an EQL v4 match term, whose
+/// newtype is `QueryBloomFilter`, with the same JSON as `BloomFilter`. Stack
+/// Encrypt derives into it the filter of the tokens a query keeps. A query
+/// keeps its two-letter words only when the whole query is one two-letter
+/// word. A stored value's filter contains them all.
+pub fn query_term_newtype(eql: EqlVersion, term: Term) -> &'static str {
+    if eql == EqlVersion::V4 && term == Term::Bloom {
+        "QueryBloomFilter"
     } else {
         term.binding_newtype()
     }
@@ -514,7 +530,7 @@ fn term_field_attrs(eql: EqlVersion, term: Term, optional: bool) -> TokenStream 
 /// What a family module imports for its terms, in first-use order: the
 /// names it takes from its version's `terms` module, `Ciphertext` first
 /// (each stored struct's newtype, [`stored_term_newtype`], each query
-/// struct's, [`Term::binding_newtype`], and a v4 order term's JSON shape),
+/// struct's, [`query_term_newtype`], and a v4 order term's JSON shape),
 /// and the Stack Encrypt term types it names (`OreBlockTerm`, `OpeTerm`).
 struct FamilyTerms {
     terms: Vec<&'static str>,
@@ -540,7 +556,7 @@ fn family_terms<'d>(eql: EqlVersion, domains: impl Iterator<Item = &'d Domain>) 
                 }
                 _ => {
                     add(&mut used.terms, stored_term_newtype(eql, d, term));
-                    add(&mut used.terms, term.binding_newtype());
+                    add(&mut used.terms, query_term_newtype(eql, term));
                 }
             }
         }
@@ -591,7 +607,7 @@ fn render_query_projections(
         .map(|&term| {
             let ident = format_ident!("{}", query_projection_ident(family, domain, term));
             let fid = format_ident!("{}", term.json_key());
-            let tid = term_type(eql, family, term, term.binding_newtype());
+            let tid = term_type(eql, family, term, query_term_newtype(eql, term));
             let ops = Term::operators_for_terms(domain.terms)
                 .into_iter()
                 .filter(|op| Term::extractor_for_operator(domain.terms, op) == Some(term.extractor()))
@@ -716,29 +732,29 @@ pub const V3_ENCRYPTION_GAP: &str =
     "Stack Encrypt produces EQL v4 only: its output is not byte-for-byte compatible with \
      cipherstash-client's, which writes the eql_v3 domains";
 
-/// The plaintext a family's v4 domains are produced from: the vitaminc
-/// `ValueKind` name a plan field's `"type"` key spells, and the Rust type the
-/// derive and the by-name dispatch name. `None` for a family eql-bindings
+/// The plaintext a family's v4 domains are produced from: its
+/// [`ValueKind`], whose name a plan field's `"type"` key spells, and the
+/// Rust type the derive and the by-name dispatch name. `None` for a family eql-bindings
 /// names no Rust plaintext type for yet. A date, a timestamp and a decimal
 /// are Stack Encrypt's own types (`stack_encrypt::value`, re-exported as
-/// `v4::plaintext`), which can be wiped where chrono's and rust_decimal's
+/// `v4::plaintext`), which can be wiped where jiff's and rust_decimal's
 /// cannot.
 /// A JSON document is Stack Encrypt's `JsonPlaintext`, re-exported
 /// there too: it can be wiped where a `serde_json::Value` cannot, and it
 /// seals as one leaf, the document's JSON text.
-pub fn plaintext_of(family: &str) -> Option<(&'static str, &'static str)> {
+pub fn plaintext_of(family: &str) -> Option<(ValueKind, &'static str)> {
     Some(match family {
-        "text" => ("string", "String"),
-        "smallint" => ("int16", "i16"),
-        "integer" => ("int32", "i32"),
-        "bigint" => ("int64", "i64"),
-        "boolean" => ("bool", "bool"),
-        "real" => ("float32", "f32"),
-        "double" => ("float64", "f64"),
-        "date" => ("date", "crate::v4::plaintext::Date"),
-        "timestamp" => ("timestamp", "crate::v4::plaintext::Timestamp"),
-        "numeric" => ("decimal", "crate::v4::plaintext::Decimal"),
-        "json" => ("json", "crate::v4::plaintext::JsonPlaintext"),
+        "text" => (ValueKind::String, "String"),
+        "smallint" => (ValueKind::Int16, "i16"),
+        "integer" => (ValueKind::Int32, "i32"),
+        "bigint" => (ValueKind::Int64, "i64"),
+        "boolean" => (ValueKind::Bool, "bool"),
+        "real" => (ValueKind::Float32, "f32"),
+        "double" => (ValueKind::Float64, "f64"),
+        "date" => (ValueKind::Date, "crate::v4::plaintext::Date"),
+        "timestamp" => (ValueKind::Timestamp, "crate::v4::plaintext::Timestamp"),
+        "numeric" => (ValueKind::Decimal, "crate::v4::plaintext::Decimal"),
+        "json" => (ValueKind::Json, "crate::v4::plaintext::JsonPlaintext"),
         _ => return None,
     })
 }
@@ -844,7 +860,13 @@ fn encryption_attrs(
             (main, None)
         }
     };
-    let (plaintext, null) = plaintext_doc(&format!("[`{shown}`]({rust})"));
+    // rustdoc refuses an explicit target that names the label's own path.
+    let link = if shown == rust {
+        format!("[`{shown}`]")
+    } else {
+        format!("[`{shown}`]({rust})")
+    };
+    let (plaintext, null) = plaintext_doc(&link);
     let null = null.map(|null| {
         quote! {
             #[doc = ""]
@@ -864,7 +886,7 @@ fn encryption_attrs(
             .collect::<Vec<_>>()
             .join(", ");
         let built = format!(
-            " Plaintext input: [`{shown}`]({rust}), through one projection per index: \
+            " Plaintext input: {link}, through one projection per index: \
              {projections}. Each projection implements `EncryptTarget<{shown}>` and `Into<Self>`. \
              A query contains only the term of the index for its operator. Query operands do not \
              decrypt."
@@ -1537,7 +1559,7 @@ fn render_bindings(dir: &Path) -> Vec<(PathBuf, String)> {
 /// mixed family's scalar domains under its own name, since v4 has no
 /// hand-written SteVec module to sit beside), and the Stack Encrypt target
 /// table and dispatch (`targets.rs`, declared under the `targets` feature in
-/// the hand-written `v4/mod.rs`), and the typed query chain's impls
+/// the hand-written `v4/mod.rs`), and a typed query's impls
 /// (`answers.rs`, `stack-encrypt` alone). Stack Encrypt produces v4 only, so the
 /// target table lives here.
 fn render_v4_bindings(dir: &Path) -> Vec<(PathBuf, String)> {
@@ -1855,9 +1877,10 @@ mod tests {
         );
     }
 
-    /// A v4 search domain's stored filter is `SearchBloomFilter`, which takes
-    /// the empty filter of text too short for a 3-gram; `TextMatch` and every
-    /// query keep `BloomFilter`, which refuses that text. v3 is untouched.
+    /// A v4 search domain's stored filter is `SearchBloomFilter`. That type
+    /// takes the empty filter of text too short for a 3-gram. `TextMatch` keeps
+    /// `BloomFilter`, and so refuses that text. Every query's filter is
+    /// `QueryBloomFilter`, built by the query rule. v3 is untouched.
     #[test]
     fn a_v4_search_domain_stores_a_filter_that_may_be_empty() {
         let v4 = render_family_bindings(EqlVersion::V4, family("text"));
@@ -1885,18 +1908,23 @@ mod tests {
         );
         assert_eq!(
             field(&v4, "TextMatchQuery").as_deref(),
-            Some("pub bf: BloomFilter,")
+            Some("pub bf: QueryBloomFilter,")
         );
         assert_eq!(
             field(&v4, "TextSearchMatchQuery").as_deref(),
-            Some("pub bf: BloomFilter,")
+            Some("pub bf: QueryBloomFilter,")
+        );
+        assert_eq!(
+            field(&v4, "TextSearchOreMatchQuery").as_deref(),
+            Some("pub bf: QueryBloomFilter,")
         );
         assert_eq!(
             field(&v4, "TextSearchQuery").as_deref(),
-            Some("pub bf: Option<BloomFilter>,")
+            Some("pub bf: Option<QueryBloomFilter>,")
         );
         let v3 = render_family_bindings(EqlVersion::V3, family("text"));
         assert!(!v3.contains("SearchBloomFilter"));
+        assert!(!v3.contains("QueryBloomFilter"));
     }
 
     #[test]

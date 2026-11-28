@@ -17,12 +17,11 @@ mod common;
 use eql_bindings::encryption::targets::{self as targets};
 use eql_bindings::v4::{bigint, double, integer, real, text};
 use eql_bindings::Identifier;
-use stack_encrypt::dynamic::ValueFrame;
-use stack_encrypt::value::{Date, Decimal, Timestamp};
-use stack_encrypt::{Encrypt, Label, NonEmpty};
+use stack_encrypt::dynamic::frame::OwnedFrame;
+use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, Label, NonEmpty};
 
-fn frame<T: Encrypt>(value: T) -> ValueFrame {
-    ValueFrame::of(value).unwrap()
+fn frame<T: Encrypt>(value: T) -> OwnedFrame {
+    OwnedFrame::of(value).unwrap()
 }
 
 fn column() -> NonEmpty<Identifier> {
@@ -58,11 +57,11 @@ const ORDERED: &[&str] = &[
 /// The stored JSON the named type writes for `value`, through the by-name
 /// dispatch a Go plan reaches.
 async fn stored(
-    keyset: &stack_encrypt::KeysetCipher<'_, common::Observed>,
+    keyset: &stack_encrypt::KeysetCipher<'_, common::RecordingKeySource>,
     name: &str,
-    value: ValueFrame,
+    value: OwnedFrame,
 ) -> serde_json::Value {
-    let bytes = targets::encrypt(name, keyset, &label(), value)
+    let bytes = targets::encrypt(name, keyset, &label(), value.frame())
         .unwrap()
         .await
         .unwrap();
@@ -71,14 +70,20 @@ async fn stored(
 
 /// The query operand the named type's twin derives for `value`.
 async fn query(
-    keyset: &stack_encrypt::KeysetCipher<'_, common::Observed>,
+    keyset: &stack_encrypt::KeysetCipher<'_, common::RecordingKeySource>,
     name: &str,
-    value: ValueFrame,
+    value: OwnedFrame,
 ) -> serde_json::Value {
-    let bytes = targets::query(name, &common::index_of(name), keyset, &label(), value)
-        .unwrap()
-        .await
-        .unwrap();
+    let bytes = targets::query(
+        name,
+        &common::index_of(name),
+        keyset,
+        &label(),
+        value.frame(),
+    )
+    .unwrap()
+    .await
+    .unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
@@ -132,15 +137,15 @@ async fn each_ordered_type_stores_its_catalog_terms() {
         } else if name.starts_with("Real") {
             frame::<f32>(7.0)
         } else if name.starts_with("Date") {
-            frame(Date::from_days_since_epoch(7).unwrap())
+            frame(common::date_of_days(7))
         } else if name.starts_with("Timestamp") {
-            frame(Timestamp::new(7, 8).unwrap())
+            frame(common::timestamp_of(7, 8))
         } else if name.starts_with("Numeric") {
-            frame(Decimal::new(750, 2).unwrap())
+            frame(common::decimal_of(750, 2))
         } else {
             frame::<f64>(7.0)
         };
-        let json = stored(&keyset, name, value.clone()).await;
+        let json = stored(&keyset, name, again(&value)).await;
         let mut keys: Vec<&str> = json
             .as_object()
             .unwrap()
@@ -156,7 +161,7 @@ async fn each_ordered_type_stores_its_catalog_terms() {
         assert_eq!(keys, expected, "{name}");
         assert_eq!(json["v"], 4, "{name}");
 
-        let q = query(&keyset, name, value.clone()).await;
+        let q = query(&keyset, name, again(&value)).await;
         assert!(
             q.get("c").is_none(),
             "{name}: a query carries no ciphertext"
@@ -168,7 +173,11 @@ async fn each_ordered_type_stores_its_catalog_terms() {
             .unwrap()
             .await
             .unwrap();
-        assert_eq!(opened.risky_ref(), value.risky_ref(), "{name}: opens back");
+        assert_eq!(
+            opened.frame().as_bytes(),
+            value.frame().as_bytes(),
+            "{name}: opens back"
+        );
     }
 }
 
@@ -176,9 +185,9 @@ async fn each_ordered_type_stores_its_catalog_terms() {
 /// says: each entry's group is its rank, so equal groups must store one
 /// term and a lower group a lower term.
 async fn sorts_as(
-    keyset: &stack_encrypt::KeysetCipher<'_, common::Observed>,
+    keyset: &stack_encrypt::KeysetCipher<'_, common::RecordingKeySource>,
     name: &str,
-    values: Vec<(usize, ValueFrame, &str)>,
+    values: Vec<(usize, OwnedFrame, &str)>,
 ) {
     let mut terms = Vec::new();
     for (group, value, shown) in values {
@@ -238,7 +247,7 @@ async fn integer_terms_order_by_value() {
 async fn date_timestamp_and_decimal_terms_order_by_value() {
     let (cipher, _) = common::cipher().await;
     let keyset = cipher.default_keyset();
-    let day = |days| frame(Date::from_days_since_epoch(days).unwrap());
+    let day = |days| frame(common::date_of_days(days));
     for name in ["DateOrd", "DateOrdOpe"] {
         let values = vec![
             (0, day(-719_162), "0001-01-01"),
@@ -248,7 +257,7 @@ async fn date_timestamp_and_decimal_terms_order_by_value() {
         ];
         sorts_as(&keyset, name, values).await;
     }
-    let at = |seconds, nanos| frame(Timestamp::new(seconds, nanos).unwrap());
+    let at = |seconds, nanos| frame(common::timestamp_of(seconds, nanos));
     for name in ["TimestampOrd", "TimestampOrdOpe"] {
         let values = vec![
             (0, at(-1, 999_999_000), "-1us"),
@@ -260,7 +269,7 @@ async fn date_timestamp_and_decimal_terms_order_by_value() {
         ];
         sorts_as(&keyset, name, values).await;
     }
-    let number = |mantissa, scale| frame(Decimal::new(mantissa, scale).unwrap());
+    let number = |mantissa, scale| frame(common::decimal_of(mantissa, scale));
     for name in ["NumericOrd", "NumericOrdOpe"] {
         let values = vec![
             (0, number(-1_000, 0), "-1000"),
@@ -382,7 +391,7 @@ async fn ord_and_ord_ope_store_one_term() {
         ("TextOrd", "TextOrdOpe", frame("Zoë")),
     ];
     for (ord, ope, value) in pairs {
-        let a = stored(&keyset, ord, value.clone()).await;
+        let a = stored(&keyset, ord, again(&value)).await;
         let b = stored(&keyset, ope, value).await;
         assert_eq!(op(&a), op(&b), "{ord} and {ope}");
     }
@@ -396,7 +405,7 @@ async fn text_with_no_fold_is_refused() {
     let keyset = cipher.default_keyset();
     let unassigned = "a\u{0378}b";
     for name in ["TextOrd", "TextOrdOpe"] {
-        let stored = match targets::encrypt(name, &keyset, &label(), frame(unassigned)) {
+        let stored = match targets::encrypt(name, &keyset, &label(), frame(unassigned).frame()) {
             Ok(pending) => pending.await,
             Err(error) => panic!("{name}: refused before the plan ran: {error}"),
         };
@@ -406,14 +415,17 @@ async fn text_with_no_fold_is_refused() {
             &common::index_of(name),
             &keyset,
             &label(),
-            frame(unassigned),
+            frame(unassigned).frame(),
         ) {
             Ok(pending) => pending.await,
             Err(error) => panic!("{name}: refused before the plan ran: {error}"),
         };
         assert!(queried.is_err(), "{name}: queried text with no fold");
     }
-    let typed: Result<text::TextOrd, _> = keyset.encrypt_as(&unassigned.to_owned(), column()).await;
+    let typed: Result<text::TextOrd, _> = unassigned
+        .to_owned()
+        .encrypt_into_with_context(&keyset, column())
+        .await;
     assert!(typed.is_err(), "the typed entry point refuses it too");
 }
 
@@ -424,36 +436,53 @@ async fn the_typed_entry_point_stores_the_dispatchs_terms() {
     let (cipher, _) = common::cipher().await;
     let keyset = cipher.default_keyset();
 
-    let typed: integer::IntegerOrd = keyset.encrypt_as(&-9i32, column()).await.unwrap();
+    let typed: integer::IntegerOrd = (-9i32)
+        .encrypt_into_with_context(&keyset, column())
+        .await
+        .unwrap();
     let named = stored(&keyset, "IntegerOrd", frame(-9i32)).await;
     assert_eq!(serde_json::to_value(&typed.op).unwrap(), named["op"]);
-    let opened: i32 = cipher.decrypt_as(typed, column().into()).await.unwrap();
+    let opened = i32::decrypt_from_with_context(typed, &cipher, column())
+        .await
+        .unwrap();
     assert_eq!(opened, -9);
 
-    let typed: bigint::BigintOrdOpeQuery = keyset.encrypt_as(&7i64, column()).await.unwrap();
+    let typed: bigint::BigintOrdOpeQuery = 7i64
+        .encrypt_into_with_context(&keyset, column())
+        .await
+        .unwrap();
     let named = query(&keyset, "BigintOrdOpe", frame(7i64)).await;
     assert_eq!(serde_json::to_value(&typed.op).unwrap(), named["op"]);
 
-    let typed: real::RealOrd = keyset.encrypt_as(&-0.0f32, column()).await.unwrap();
+    let typed: real::RealOrd = (-0.0f32)
+        .encrypt_into_with_context(&keyset, column())
+        .await
+        .unwrap();
     let named = stored(&keyset, "RealOrd", frame(0.0f32)).await;
     assert_eq!(
         serde_json::to_value(&typed.op).unwrap(),
         named["op"],
         "-0.0 ties 0.0 in the term"
     );
-    let opened: f32 = cipher.decrypt_as(typed, column().into()).await.unwrap();
+    let opened = f32::decrypt_from_with_context(typed, &cipher, column())
+        .await
+        .unwrap();
     assert_eq!(
         opened.to_bits(),
         (-0.0f32).to_bits(),
         "and keeps its sign in c"
     );
 
-    let typed: double::DoubleOrdOpe = keyset.encrypt_as(&f64::NAN, column()).await.unwrap();
+    let typed: double::DoubleOrdOpe = f64::NAN
+        .encrypt_into_with_context(&keyset, column())
+        .await
+        .unwrap();
     let named = stored(&keyset, "DoubleOrdOpe", frame(f64::NAN)).await;
     assert_eq!(serde_json::to_value(&typed.op).unwrap(), named["op"]);
 
-    let typed: text::TextOrdQuery = keyset
-        .encrypt_as(&"Café".to_owned(), column())
+    let typed: text::TextOrdQuery = "Café"
+        .to_owned()
+        .encrypt_into_with_context(&keyset, column())
         .await
         .unwrap();
     let named = query(&keyset, "TextOrd", frame("Café")).await;
@@ -469,19 +498,20 @@ async fn the_typed_entry_point_stores_the_dispatchs_terms() {
 async fn the_ordered_query_fixture_is_what_the_dispatch_derives() {
     let (cipher, _) = common::cipher().await;
     let keyset = cipher.default_keyset();
-    let query = |name: &'static str, column: &'static str, value: ValueFrame| {
+    let query = |name: &'static str, column: &'static str, value: OwnedFrame| {
         let keyset = &keyset;
         async move {
             let label = Label::new(["rankings", column]).unwrap();
-            let bytes = targets::query(name, &common::index_of(name), keyset, &label, value)
-                .unwrap()
-                .await
-                .unwrap();
+            let bytes =
+                targets::query(name, &common::index_of(name), keyset, &label, value.frame())
+                    .unwrap()
+                    .await
+                    .unwrap();
             String::from_utf8(bytes).unwrap()
         }
     };
     let fixture = serde_json::json!({
-        "_comment": "The v4 query operands eql-bindings derives for one plaintext of each OPE-ordered type under FakeDataKeySource's index key (keyset nil), read by the Go SDK's hermetic test; regenerate with EQL_UPDATE_FIXTURES=1, do not edit.",
+        "_comment": "The v4 query operands eql-bindings derives for one plaintext of each OPE-ordered type under FakeDataKeySource's index key (keyset nil), read by the Go SDK's hermetic test; regenerate with EQL_UPDATE_FIXTURES=1, do not edit. After regenerating, run pnpm run code:fix.",
         "table": "rankings",
         "level": {"plaintext": 10, "query": query("IntegerOrd", "level", frame::<i32>(10)).await},
         "floor": {"plaintext": -3, "query": query("IntegerOrdOpe", "floor", frame::<i32>(-3)).await},
@@ -500,10 +530,14 @@ async fn the_ordered_query_fixture_is_what_the_dispatch_derives() {
     if std::env::var_os("EQL_UPDATE_FIXTURES").is_some() {
         std::fs::write(&path, &rendered).unwrap();
     }
-    let committed = std::fs::read_to_string(&path)
-        .expect("fixtures/v4_ordered_queries.json is committed; EQL_UPDATE_FIXTURES=1 writes it");
+    // Parsed, not as text: the file is committed as Biome formats it.
+    let committed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect(
+            "fixtures/v4_ordered_queries.json is committed; EQL_UPDATE_FIXTURES=1 writes it",
+        ))
+        .expect("the fixture is JSON");
     assert_eq!(
-        committed, rendered,
+        committed, fixture,
         "the committed fixture is what the dispatch derives today"
     );
 }
@@ -579,11 +613,13 @@ mod go_rows {
         let p = &row.plaintext;
         macro_rules! open {
             ($ty:ty, $plain:ty, $column:literal) => {{
-                let opened: $plain = cipher
-                    .decrypt_as(parsed::<$ty>(row, $column), column($column).into())
-                    .await
-                    .unwrap();
-                opened
+                <$plain>::decrypt_from_with_context(
+                    parsed::<$ty>(row, $column),
+                    cipher,
+                    column($column),
+                )
+                .await
+                .unwrap()
             }};
         }
         assert_eq!(open!(integer::IntegerOrd, i32, "level"), p.level);
@@ -715,7 +751,7 @@ fn postgres_compares_and_orders_ope_rows() {
         (4, Plain(7, 1 << 40, 2.5, 1e300, "carol")),
         (5, Plain(i32::MAX, i64::MAX, f32::NAN, f64::NAN, "Zoe")),
     ];
-    let frames = |p: &Plain| -> Vec<(&'static str, ValueFrame)> {
+    let frames = |p: &Plain| -> Vec<(&'static str, OwnedFrame)> {
         vec![
             ("IntegerOrd", frame(p.0)),
             ("IntegerOrdOpe", frame(p.0)),
@@ -734,7 +770,7 @@ fn postgres_compares_and_orders_ope_rows() {
         let stored: Vec<String> = runtime.block_on(async {
             let mut stored = Vec::new();
             for ((column, _, _), (name, value)) in COLUMNS.iter().zip(frames(plain)) {
-                let bytes = targets::encrypt(name, &keyset, &under(column), value)
+                let bytes = targets::encrypt(name, &keyset, &under(column), value.frame())
                     .unwrap()
                     .await
                     .unwrap();
@@ -754,7 +790,7 @@ fn postgres_compares_and_orders_ope_rows() {
                 &common::index_of(name),
                 &keyset,
                 &under(column),
-                value,
+                value.frame(),
             )
             .unwrap()
             .await
@@ -809,14 +845,14 @@ fn postgres_compares_and_orders_ope_rows() {
         .query_one("SELECT eql_v4.max(level)::text FROM v4_ordered", &[])
         .map(|r| r.get(0))
         .unwrap_or_else(|e| panic!("max(level): {e}"));
-    let opened: i32 = runtime
+    let opened = runtime
         .block_on(async {
-            cipher
-                .decrypt_as(
-                    serde_json::from_str::<integer::IntegerOrd>(&back).unwrap(),
-                    column().into(),
-                )
-                .await
+            i32::decrypt_from_with_context(
+                serde_json::from_str::<integer::IntegerOrd>(&back).unwrap(),
+                &cipher,
+                column(),
+            )
+            .await
         })
         .unwrap();
     assert_eq!(opened, i32::MAX);
@@ -956,4 +992,11 @@ fn postgres_compares_rows_the_go_sdk_sealed() {
             "ORDER BY ord_term over Go-sealed {column}"
         );
     }
+}
+
+/// A second frame of the same bytes. A frame is not `Clone`.
+fn again(frame: &OwnedFrame) -> OwnedFrame {
+    let mut buffer = stack_encrypt::Buffer::new();
+    buffer.extend_from_slice(frame.frame().as_bytes());
+    OwnedFrame::from_buffer(buffer).unwrap()
 }

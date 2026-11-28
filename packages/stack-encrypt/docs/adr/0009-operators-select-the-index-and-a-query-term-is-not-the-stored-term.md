@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-10-13
-amended: 2026-11-10
+amended: 2026-11-23
 supersedes: ADR-0004 (decision 5)
 extends: ADR-0003, ADR-0007
 ---
@@ -248,6 +248,10 @@ pub trait DefaultIndex<S>: Operator {
     type Via: Supports<Self, S> + Default;
 }
 ```
+
+*Amended 2026-11-23:* `DefaultIndex` and `.via` are removed. A field's
+target type answers through `Answers`, and a plan that is data through
+`dynamic::Op::answered_by`. See [Amended 2026-11-23](#amended-2026-11-23-1671).
 
 ### 4. A query term is one of three things, and the trait it implements is its fidelity
 
@@ -599,7 +603,7 @@ their canonical encoding), which belongs to the ORE crates. One call
 derives both bounds, under one
 context, so a caller cannot pair a bound from one column with a bound from
 another. The ordering operators are answered over the integer types, the
-floats and text (`op::Ordered`), by the ORE index by default and by OPE
+floats and text (`op::Ordered`; amended below), by the ORE index by default and by OPE
 through `.via(Ope)`. Each term is cllw-ore's encryption of the value's
 ADR-0002 order key at its type's target, so a float orders as Postgres's
 `float8` does (`-0.0` ties `0.0`, NaN sorts last), and an `f32` is ordered
@@ -1219,7 +1223,7 @@ the plan enforces.
 
 **Every operator is declared once.** The `op` module has one list of the
 operators, with each one's type, arity and wire name. The dynamic enum
-`Op` (`OpSpec` until now, which stays as a deprecated alias), each type's
+`Op` (`OpSpec` until now; the old name is removed), each type's
 `Operator::OP`, and `Op::name` are generated from it. So `op::Eq`, `Op::Eq`
 and `"eq"` are three faces of one operator, and a test holds them together.
 Rust is the superset: an operator with no wire form, such as one defined in
@@ -1273,3 +1277,112 @@ who read the column how its values order, for nothing.
 The ADR-0004 decision 5 history above is unchanged. ADR-0007's rule, one
 executor and never a second, is nearer: the dynamic path still has its
 own term derivation, which the API plan's step 4 moves onto the typed one.
+
+## Amended 2026-11-22 (#1737)
+
+`op::Ordered` is removed, and so is `sem::Orderable`. ADR 0014 decision 5
+bounds every order index, order term, and ordering operator on
+vitaminc-ore's `Orderable`, which `stack_encrypt::Orderable` re-exports.
+That trait covers the integers of 16 bits and wider, the floats, text,
+dates, timestamps, and decimals. It does not cover bytes or an 8-bit
+integer. Where this ADR names `op::Ordered`, read `Orderable`.
+
+## Amended 2026-11-23 (#1671)
+
+`DefaultIndex` and `.via(index)` are removed (#1666, with the plan builder
+they belonged to). Nothing replaced them with a new choice: each field
+declares at most one index per operator (amended 2026-11-10), so a query
+has nothing to choose.
+
+- **A typed field answers through its target type.** A query starts from
+  the field's reference, which carries the field's target type. That type
+  implements `Answers<Op, In>`, whose `Via` is the index that answers `Op`:
+  `EqualityTerm` answers `Eq` through `Equality`, `MatchTerms<O>` answers
+  `Matches` through `Match<O>`, and a tuple of terms answers through the
+  one term that answers the operator. So a field declared with a match
+  index under configuration `O` is queried under `O`: the query cannot
+  name another index or other options. A field whose type has no
+  `Answers` impl for an operator has no method for it, and the query does
+  not compile.
+- **A plan that is data answers through `dynamic::Op::answered_by`.** A
+  field of a data plan lists its indexes as `IndexSpec` values.
+  `dynamic::Op::answered_by(kind, indexes)` returns the one that answers
+  the operator for the field's kind, from each index's own declaration of
+  its operators (`IndexSpec::answers`). The query derives its term under
+  that index's options, which are the options the stored term was derived
+  under. `Plan::query` refuses an operator no index answers before any key
+  is requested.
+
+Neither path takes an index from the caller, so the refusals that guarded a
+caller's choice are removed with it: `PlanError::IndexNotDeclared` (an index
+the field does not declare) and `PlanError::IndexOptions` (a match index
+under other options). Five more variants that only removed code raised go
+with them: `IdentityWithoutField`, `NoContext`, `PassthroughIndexed` and
+`TargetWithVerbs`, which the plan builder raised, and `MixedCiphers`, which
+`plan::all` raised. A data plan that declares a passthrough field with
+outputs, or a field with both outputs and a target, is still refused, by
+the parser, as `passthrough_with_outputs` and `outputs_with_target`.
+
+Where decision 1 and decision 7 write `.via(Ore)` and `.via(Ope)`, read: the
+index the field declares for the operator.
+
+## Amended 2026-11-23 (#1398)
+
+A match query no longer asks for every token of the stored value of the
+same text. So each index now states the term a query sends, beside the
+term a value stores. This section uses three terms:
+
+- An **n-gram** is a run of n characters in a row. Under trigrams, "Mike"
+  gives "mik" and "ike".
+- A **short word** is a word shorter than one n-gram, such as "Ng" under
+  trigrams.
+- A **token** is one item a match filter records: an n-gram, or a short
+  word as a whole word.
+
+The changes:
+
+- **A query keeps its short words only when its whole text is shorter than
+  one n-gram.** With `MatchOptions::short_words` on, a stored value
+  contains every n-gram and each short word as a whole word. If a query
+  also asked for its short words, a row would need each one as a whole
+  word. "Mike Ng" would then miss "Mike Nguyen". "Nguyen" contains "ng"
+  only inside a longer word. So a query with an n-gram asks for its
+  n-grams alone. A query shorter than one n-gram asks for its short words:
+  "Ng" under trigrams, or "Ng Wu" under 6-grams.
+
+  The stored value does not change. The rule is in one place, the
+  tokenizer. Every query path goes through it: the typed verifier, the
+  field query, and the `dynamic` query, term, and verify paths. The
+  leakage is one token per short word in every stored value that contains
+  one.
+- **`Index` has two required methods: `operation` and `query_operation`.**
+  `operation` derives the term a value stores. `query_operation` derives
+  the term a query sends, and a field query calls it. Most indexes return
+  the same description from both. `Match<O>` returns
+  `target::matching_query`, the filter of the tokens a query keeps.
+
+  Neither method has a default. A default of `operation` would let an
+  index that wraps another forward only `operation`. That index would
+  compile, send the stored value's tokens as its query, and miss rows. So
+  an index that wraps another forwards both methods. An example is
+  eql-bindings' `TwinIndex`.
+- **`Indexes` has a required `query_operations` beside `operations`.** The
+  method derives each index's `query_operation` in one batch, as
+  `operations` derives each `operation`. One index, a tuple, and a `Vec`
+  implement it.
+- **`target::matching_query` builds a query's filter on its own.** The
+  function refuses text that keeps no token, with
+  `TermError::EmptyTermText`, because an empty filter would match every
+  row. So a caller outside a field query gets the same refusal as a field
+  query's `prepare`. `target::matching` stores such text as the empty
+  filter.
+- **`KeysetCipher::match_terms` builds a stored value's filter.** With
+  short words on, it is not a way to build a query. ADR-0004's #1760
+  amendment removes the method from the public API.
+- **EQL v4's query twins carry `QueryBloomFilter`.** A query twin is the
+  eql-bindings struct that contains a query's terms, such as
+  `TextMatchQuery`. `QueryBloomFilter` has `BloomFilter`'s JSON and JSON
+  Schema. The `EncryptTarget` of `QueryBloomFilter` derives the filter
+  through `matching_query`. So every way of building a query twin follows
+  the one rule: directly, from a field reference, or through the by-name
+  query dispatch.

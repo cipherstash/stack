@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -295,11 +296,31 @@ func TestAnAbortedInitLeavesNoKeyInGuestMemory(t *testing.T) {
 	}
 }
 
-// A step the host cannot decode is refused, never performed.
+// A yield is a step with an empty list of requests: the host resumes it
+// with none.
+func TestAYieldStepDecodesWithNoRequests(t *testing.T) {
+	step, err := decodeStep(marshalStep(t, map[string]any{"handle": uint64(7), "requests": []any{}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step.handle != 7 || len(step.requests) != 0 {
+		t.Fatalf("decoded %+v, want handle 7 and no requests", step)
+	}
+}
+
+// A step the host cannot decode is refused, never performed. The error is
+// ErrInternal. The error names se_io, and says that the cause is a bug or a
+// guest of another version.
 func TestAMalformedStepIsRefused(t *testing.T) {
 	for _, raw := range [][]byte{nil, {0xff}, marshalStep(t, map[string]any{"handle": uint64(1)})} {
-		if _, err := decodeStep(raw); !errors.Is(err, errMalformedStep) {
-			t.Errorf("decodeStep(%x): %v, want errMalformedStep", raw, err)
+		_, err := decodeStep(raw)
+		if !errors.Is(err, errStepMalformed) || !errors.Is(err, ErrInternal) {
+			t.Errorf("decodeStep(%x): %v, want ErrInternal for a malformed step", raw, err)
+			continue
+		}
+		if !strings.Contains(err.Error(), "cannot read the guest's answer from se_io: the step is malformed") ||
+			!strings.Contains(err.Error(), "does not match the version of this module") {
+			t.Errorf("decodeStep(%x): %v", raw, err)
 		}
 	}
 }

@@ -53,10 +53,16 @@ const WORKSPACES = [
     expects: 'crates/protect-ffi',
   },
   {
+    // The Rust half of `@cipherstash/recipher`. Nothing in it is published.
+    root: 'languages/typescript/packages/recipher-js',
+    publishable: new Set(),
+    expects: 'value-napi',
+  },
+  {
     // The root workspace. The stack-* crates' release-plz step publishes
-    // exactly these five: stack-auth and stack-profile, and stack-kms,
-    // stack-encrypt and stack-encrypt-derive (which `eql-bindings`'
-    // `stack-encrypt` feature depends on from crates.io). stack-guest-abi is
+    // exactly these six: stack-auth and stack-profile, and stack-kms,
+    // stack-encrypt, stack-encrypt-derive and stack-encrypt-jsonpath (which
+    // `eql-bindings`' `stack-encrypt` feature depends on from crates.io). stack-guest-abi is
     // the Go guests' internal ABI and stays unpublished.
     root: '.',
     publishable: new Set([
@@ -65,6 +71,7 @@ const WORKSPACES = [
       'packages/stack-kms',
       'packages/stack-encrypt',
       'packages/stack-encrypt-derive',
+      'packages/stack-encrypt-jsonpath',
     ]),
     expects: 'packages/stack-auth',
   },
@@ -76,6 +83,7 @@ const WORKSPACES = [
     'packages/stack-encrypt/fuzz',
     'languages/golang/encrypt/guest',
     'languages/golang/auth/guest',
+    'languages/typescript/packages/recipher-js/value-napi/tests/addon',
   ].map((root) => ({ root, publishable: new Set(), expects: '.' })),
 ]
 

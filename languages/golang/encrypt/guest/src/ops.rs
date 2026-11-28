@@ -5,7 +5,7 @@
 //! here knows about linear memory.
 //!
 //! Values cross the boundary as vitaminc transport frames, and ciphertext
-//! trees in vitaminc's ciphertext codec (`vitaminc_aead_frame`) — the same
+//! trees in vitaminc's ciphertext codec (`recipher_frame`) — the same
 //! encodings the vitaminc guest uses, so the Go side carries exactly one
 //! codec. A ciphertext tree's
 //! leaves are re-encoded through [`SealedValue::to_bytes`] /
@@ -39,21 +39,21 @@
 //! Plaintext is never decoded into a value tree. A term's value is parsed and
 //! walked in place to the scalar it holds, the way vitaminc's own guest walks
 //! a frame into encryption. A record's source, a query's input and a page of
-//! values to verify are read as [`ValueFrame`]s: the frame is checked against
-//! the engine's value model, and the engine walks it, splitting a source into
-//! one frame per field as it goes. A record opens into one frame, which is
-//! the output. Control data (a plan, a context, an options object, query
+//! values to verify are read as [`Frame`]s borrowed from the export's
+//! buffer: the frame is checked against the engine's value model, and the
+//! engine walks it, splitting a source into one frame per field as it goes.
+//! A record opens into one [`OwnedFrame`], which is the output. Control data (a plan, a context, an options object, query
 //! statistics) carries no secret and is read from its frame with serde.
 
 use stack_encrypt::dynamic::frame::{decode_ciphertext, encode_ciphertext, Frame};
-use stack_encrypt::dynamic::{self, ValueFrame};
+use stack_encrypt::dynamic::{self, frame::OwnedFrame};
 use stack_encrypt::sem::MatchOptions;
 use stack_encrypt::target::IndexSpec;
 use stack_encrypt::CipherRef;
 use stack_encrypt::ErrorPayload;
 use stack_encrypt::{
-    AsProtectedRef, CipherText, Controlled, KeysetCipher, Label, Node, Protected, ProtectedRef,
-    SealedValue, StackCipherText,
+    AsProtectedRef, AuditMetadata, CipherText, Controlled, KeysetCipher, Label, Node, Protected,
+    ProtectedRef, SealedValue, StackCipherText,
 };
 use stack_kms::{DataKeySource, IndexKeySource};
 
@@ -170,31 +170,36 @@ fn parse_term(value: Frame<'_>, kind: u32) -> Result<IndexSpec, u32> {
 /// result is a codec-encoded ciphertext tree — per record a map of
 /// `field → { output-key → node }`.
 ///
-/// The plan is lowered into the engine's plan builder and run there
+/// The plan is lowered into the engine's combinators and run there
 /// (ADR-0007): [`dynamic::record::encrypt`] hands back the plan's `Pending`
 /// with every key request queued and nothing sent, and awaiting it here is
 /// the one batched `generate_keys` for all rows and fields. That batch
 /// reaches ZeroKMS as one request per
 /// [`ClientOpts::max_keys_per_req`](stack_kms::ClientOpts::with_max_keys_per_req)
-/// keyed leaves (500 by default, sent sequentially: the guest pins
-/// `max_concurrent_reqs` to 1), so "one call" is exact up to 500 leaves and
-/// "one call per 500" past it. Everything else about the shape — the plan
+/// keyed leaves (500 by default, up to 3 of them sent at the same time:
+/// the guest's `MAX_CONCURRENT_REQS`), so "one call" is exact up to 500
+/// leaves and "one call per 500" past it. Everything else about the shape — the plan
 /// grammar, the one-context rule, why terms ride as passthrough — is
 /// [`dynamic::record`]'s to state.
+///
+/// `audit` is the audit metadata from the options object's `audit` key
+/// (see [`crate::options`]). The engine sends it with every
+/// `generate_keys` request of the call. Empty metadata sends nothing.
 pub async fn encrypt_record<K>(
     cipher: &KeysetCipher<'_, K>,
     source: &Bytes,
     plan: &Bytes,
+    audit: AuditMetadata,
 ) -> Result<Vec<u8>, u32>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {
     let plan = parse_plan(plan)?;
-    let tree =
-        dynamic::record::encrypt_with(cipher, checked_plaintext(source)?, &plan, &resolver())
-            .map_err(|e| fail_dynamic(&e))?
-            .await
-            .map_err(|e| fail_error(&e))?;
+    let tree = dynamic::record::encrypt_with(cipher, parse_frame(source)?, &plan, &resolver())
+        .map_err(|e| fail_dynamic(&e))?
+        .audit(audit)
+        .await
+        .map_err(|e| fail_error(&e))?;
     encode_tree(tree)
 }
 
@@ -215,21 +220,32 @@ where
 /// per 500 keyed leaves and, through a client reference, per keyset the leaves
 /// were sealed under. The output buffer contains plaintext — the ABI layer's
 /// ownership rules govern its wiping.
+///
+/// `audit` is the audit metadata from the options object's `audit` key
+/// (see [`crate::options`]). The engine sends it with every
+/// `retrieve_keys` request of the call. Empty metadata sends nothing.
 pub async fn decrypt_record<'a, K>(
-    scope: impl Into<CipherRef<'a, K>>,
+    cipher_ref: impl Into<CipherRef<'a, K>>,
     record: &[u8],
     plan: &Bytes,
     expected: Option<Label>,
+    audit: AuditMetadata,
 ) -> Result<Vec<u8>, u32>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {
     let plan = parse_plan(plan)?;
-    let value =
-        dynamic::record::decrypt_with(scope, decode_tree(record)?, &plan, expected, &resolver())
-            .map_err(|e| fail_dynamic(&e))?
-            .await
-            .map_err(|e| fail_error(&e))?;
+    let value = dynamic::record::decrypt_with(
+        cipher_ref,
+        decode_tree(record)?,
+        &plan,
+        expected,
+        &resolver(),
+    )
+    .map_err(|e| fail_dynamic(&e))?
+    .audit(audit)
+    .await
+    .map_err(|e| fail_error(&e))?;
     encode_frame(value)
 }
 
@@ -276,7 +292,7 @@ where
         &plan,
         field,
         operator,
-        checked_plaintext(input)?,
+        parse_frame(input)?,
         &resolver(),
     )
     .map_err(|e| fail_dynamic(&e))?
@@ -286,22 +302,29 @@ where
 }
 
 /// Open the rows a read of a document field returned
-/// ([`dynamic::json_open`]): a codec-encoded list per database row of the
+/// ([`dynamic::json_open`]). In: a codec-encoded list of groups of the
 /// entries the SQL returned (`public.eql_v4_json_entry` JSON, text or
 /// bytes), the plan, the field's name and the codec-encoded read request
-/// (`{"operation": "selector" | "subtree", "path", "wildcard_bound"?}`) in;
-/// a codec-encoded list per row of JSON texts (bytes) out, which is
-/// **plaintext**. The selector or the read key is derived again from the
-/// request under `keyset`, which the host names as it named it to prepare
-/// the read, and the rows open through that keyset only: a document sealed
-/// under another is refused before any key is retrieved. One batched key
-/// request for every row.
+/// (`{"operation": "selector" | "subtree" | "children", "path",
+/// "wildcard_bound"?}`). Out: a codec-encoded list per group. The list is
+/// **plaintext**. For `selector` and `subtree`, each list contains JSON
+/// texts (bytes). For `children`, each list contains one map per child,
+/// `{"key" | "index", "json"}`.
+///
+/// The selector or the read key is derived again from the request under
+/// `keyset`. The host names `keyset` as it named it to prepare the read.
+/// The rows open through that keyset only, so a document sealed under another
+/// is refused before any key is retrieved. One batched key request serves
+/// every group, sent with `audit`: the audit metadata from the options
+/// object's `audit` key (see [`crate::options`]). Empty metadata sends
+/// nothing.
 pub async fn json_open<K>(
     keyset: &KeysetCipher<'_, K>,
     rows: &Bytes,
     plan: &Bytes,
     field: &[u8],
     request: &Bytes,
+    audit: AuditMetadata,
 ) -> Result<Vec<u8>, u32>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
@@ -316,6 +339,7 @@ where
         &resolver(),
     )
     .map_err(|e| fail_dynamic(&e))?
+    .audit(audit)
     .await
     .map_err(|e| fail_error(&e))?;
     encode_frame(opened)
@@ -336,18 +360,16 @@ pub fn verify(
     operator: &[u8],
 ) -> Result<Vec<u8>, u32> {
     let (plan, field, operator) = parse_query(plan, field, operator)?;
-    // Each value becomes a frame of its own (wiped on drop): vitaminc's
-    // `Frame` walks a sequence but does not hand out its elements' frames,
-    // and reading them out of the frame layout here would duplicate
-    // vitaminc's parser.
-    let values = decode_plaintext(values)?
+    // Each value is a frame borrowed from the list's, walked in place: the
+    // bytes stay in the export's buffer, which wipes them when it drops.
+    let values = parse_frame(values)?
         .elements()
         .ok_or_else(|| last_error::malformed("the values to verify are not a list"))?;
     let verified = dynamic::verify(
         &plan,
         field,
         operator,
-        checked_plaintext(input)?,
+        parse_frame(input)?,
         values,
         &resolver(),
     )
@@ -406,7 +428,9 @@ fn parse_query<'f>(
         .ok_or_else(|| {
             fail_dynamic(&dynamic::Error::Source {
                 field: Some(field.to_owned()),
+                row: None,
                 reason: dynamic::Reason::UnknownOperator,
+                found: None,
             })
         })?;
     Ok((plan, field, operator))
@@ -550,8 +574,7 @@ pub mod validate {
     /// against its field's outputs).
     pub fn record(source: &Bytes, plan: &Bytes) -> Result<(), u32> {
         let plan = parse_plan(plan)?;
-        dynamic::record::check_source(checked_plaintext(source)?, &plan)
-            .map_err(|e| fail_dynamic(&e))
+        dynamic::record::check_source(parse_frame(source)?, &plan).map_err(|e| fail_dynamic(&e))
     }
 
     /// A query's inputs, as [`query_term`](super::query_term) takes them:
@@ -566,14 +589,8 @@ pub mod validate {
         operator: &[u8],
     ) -> Result<(), u32> {
         let (plan, field, operator) = parse_query(plan, field, operator)?;
-        dynamic::check_query(
-            &plan,
-            field,
-            operator,
-            checked_plaintext(input)?,
-            &resolver(),
-        )
-        .map_err(|e| fail_dynamic(&e))
+        dynamic::check_query(&plan, field, operator, parse_frame(input)?, &resolver())
+            .map_err(|e| fail_dynamic(&e))
     }
 
     /// A read's inputs, as [`json_open`](super::json_open) takes them: the
@@ -607,38 +624,28 @@ pub mod validate {
 // Codec glue
 // =============================================================================
 
-/// Plaintext from a frame: checked against the engine's value model and
-/// held as the frame, in a buffer wiped when it drops. The same frames are
-/// refused as control data's, so a malformed input fails the same way on
-/// every path.
-fn decode_plaintext(bytes: &Bytes) -> Result<ValueFrame, u32> {
-    ValueFrame::from_bytes(lend(bytes)).map_err(|_| not_a_frame())
-}
-
-/// Plaintext checked as [`decode_plaintext`] checks it, and walked in place
-/// from the buffer the export took it into: for a source or an input that
-/// is walked once, where a frame of its own would be one more copy of the
-/// plaintext. The record split copies each field into its own wiped frame,
-/// and a query's input is read straight into its term.
-fn checked_plaintext(bytes: &Bytes) -> Result<Frame<'_>, u32> {
-    ValueFrame::check(lend(bytes)).map_err(|_| not_a_frame())
-}
-
 /// An opened value as the output buffer: its frame, copied into a buffer
 /// whose capacity is exactly its length (see [`encode_tree`]); the frame
 /// is wiped when it drops.
-fn encode_frame(frame: ValueFrame) -> Result<Vec<u8>, u32> {
-    let mut out = exact_buffer(Some(frame.risky_ref().len()))?;
-    out.extend_from_slice(frame.risky_ref());
+fn encode_frame(frame: OwnedFrame) -> Result<Vec<u8>, u32> {
+    let bytes = frame.frame().as_bytes();
+    let mut out = exact_buffer(Some(bytes.len()))?;
+    out.extend_from_slice(bytes);
     Ok(out)
 }
 
-/// One frame, parsed and checked but not decoded: what a term's value is
-/// walked from, in place.
+/// One input as a frame, parsed and checked but not decoded: a value is
+/// walked from it in place, from the buffer the export took it into, which
+/// wipes it when it drops. Nothing is copied here.
 ///
-/// This is the one place the guest reads an input's bytes itself:
-/// vitaminc's frame parser takes a slice. Everywhere else an input is lent
-/// to a reader ([`lend`]).
+/// The parse is not a second check of what the engine checks. The engine's
+/// value readers take a [`Frame`], and [`Frame::parse`] is the only way to
+/// make one from bytes. It also refuses bytes that are not one well-formed
+/// frame, before any key is requested and before that input's own grammar
+/// is read, so the Go SDK reports "not a frame" for a malformed plan,
+/// context or value alike. Query statistics, the options and the keyset
+/// selector are not read through it: their own readers refuse malformed
+/// bytes with errors of their own.
 fn parse_frame(bytes: &Bytes) -> Result<Frame<'_>, u32> {
     Frame::parse(bytes.risky_ref()).map_err(|_| not_a_frame())
 }
@@ -949,8 +956,13 @@ mod tests {
             ("notes", text("likes cats")),
         ]));
         validate::record(&protect(&source), &protect(&plan)).expect("the source fits");
-        let sealed =
-            block_on(encrypt_record(&keyset, &protect(&source), &protect(&plan))).expect("seals");
+        let sealed = block_on(encrypt_record(
+            &keyset,
+            &protect(&source),
+            &protect(&plan),
+            AuditMetadata::new(),
+        ))
+        .expect("seals");
 
         // The stored tree carries the EQL JSON under "eql": the v4 envelope
         // with the column as its i and a stack-encrypt ciphertext.
@@ -981,8 +993,14 @@ mod tests {
 
         // Opens back through the EQL type's own decryption.
         validate::record_tree(&sealed, &protect(&plan), None).expect("the tree fits");
-        let opened =
-            block_on(decrypt_record(&cipher, &sealed, &protect(&plan), None)).expect("opens");
+        let opened = block_on(decrypt_record(
+            &cipher,
+            &sealed,
+            &protect(&plan),
+            None,
+            AuditMetadata::new(),
+        ))
+        .expect("opens");
         let Tree::Object(values) = Tree::from_frame(&opened).expect("a value") else {
             panic!("an object")
         };

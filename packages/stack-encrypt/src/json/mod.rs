@@ -53,7 +53,7 @@
 //! selectors, tokens and grouping), which a query is built from. Sealing is
 //! a separate operation, [`json_document`](crate::target::json_document),
 //! whose output is the stored [`JsonDocument`]; `JsonDocument` is itself an
-//! [`EncryptFrom<Value>`](crate::EncryptFrom) target, so a plan or a record
+//! [`EncryptTarget<JsonPlaintext>`](crate::EncryptTarget), so a record
 //! names it by type. The query terms are [`JsonQuery`] (containment and
 //! `AtPath<Eq>`), [`JsonLeafQuery`] (ordering at a path), and the two
 //! extraction keys a caller derives through the keyset cipher,
@@ -68,6 +68,12 @@
 //! the node itself is checked against the path the client derived, since
 //! nothing above it is read. The entries are stored in a random order, root
 //! first, and no check reads a slot as a position in the document.
+//!
+//! Your app can also read one level of a document. It passes each entry
+//! `json_tree_children` returns to [`JsonSubtreeKey::open_child`], with the
+//! parent's key. The [`JsonChild`] it gets back decrypts to the child's
+//! value ([`JsonPlaintext`]). The child can also decrypt to its value with
+//! its key or index ([`JsonChildPlaintext`]).
 //!
 //! # A document with no index
 //!
@@ -129,23 +135,34 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vitaminc_protected::OpaqueDebug;
 
-use crate::target::{DecryptField, DecryptInto, Decryptable, Decryption};
+use crate::target::{DecryptField, DecryptSource, Decryptable, Decryption};
 
 mod cascade;
-mod derive;
+pub(crate) mod derive;
+pub(crate) mod inputs;
 mod path;
 mod plain;
 mod plaintext;
+pub(crate) mod predicate;
 mod query;
 mod shuffle;
+mod target;
 mod text;
 
 pub use derive::JsonTerms;
+pub(crate) use path::IndexPath;
 pub use path::{JsonPath, JsonPathError, Segment};
-pub use plaintext::JsonPlaintext;
+#[cfg(feature = "dynamic")]
+pub(crate) use plaintext::ChildLabel;
+pub use plaintext::{JsonChildPlaintext, JsonPlaintext};
+pub(crate) use query::JsonElementsMember;
 pub use query::{
-    AtPathTerms, JsonLeafQuery, JsonQuery, JsonSelector, JsonSelectorSet, JsonSubtreeKey,
+    JsonElementsQuery, JsonLeafQuery, JsonPredicateQuery, JsonQuery, JsonSelector, JsonSelectorSet,
+    JsonSubtreeKey,
 };
+#[doc(hidden)]
+pub use target::{seal_field, seal_field_owned, FieldOptions};
+pub use target::{JsonQueries, JsonTarget};
 pub use text::{parse_text, to_text, JsonTextError};
 
 /// Wipe a JSON value's plaintext in place: every string (object keys too)
@@ -161,12 +178,10 @@ pub fn wipe_value(value: &mut serde_json::Value) {
 
 /// The deepest a document nests: the data plan refuses a path with more
 /// steps, which names no node.
-#[cfg(feature = "dynamic")]
 pub(crate) use derive::MAX_DEPTH;
 pub(crate) use derive::{seal_pending, terms_pending};
 pub(crate) use plain::PlainJson;
 pub(crate) use shuffle::Randomness;
-pub(crate) use text::{string_end, string_text};
 
 /// A sixteen-byte tag: a selector or a token.
 pub type Tag = [u8; 16];
@@ -201,7 +216,8 @@ pub struct JsonOptions {
     /// whole document from the root's token.
     pub sealed_root: bool,
     /// The paths whose number and string leaves carry an ordering term
-    /// `op`, and so answer `op::AtPath(op::Lt)` and the other orderings.
+    /// `op`, and so answer a field reference's `at().age().lt(v)` and the other
+    /// orderings, and the dynamic interface's `lt_at` and the rest.
     /// None by default: an ordering term reveals the order of the leaf
     /// across every row that holds one, and costs about eighty bytes a
     /// leaf, so a path pays for it only when asked. A wildcard step covers
@@ -458,8 +474,13 @@ impl JsonEntry {
 /// A stored JSON document: its [`JsonHeader`] and its entries, one per
 /// node, in a random order drawn for the document when it was sealed, with
 /// the root first. What
-/// [`json_document`](crate::target::json_document) produces and
-/// [`DecryptInto<Value>`](crate::DecryptInto) opens.
+/// [`json_document`](crate::target::json_document) produces.
+///
+/// A [`JsonPlaintext`] encrypts into a document
+/// ([`EncryptTarget<JsonPlaintext>`](crate::EncryptTarget)), and the
+/// document decrypts to one
+/// ([`DecryptSource<JsonPlaintext>`](crate::DecryptSource)). A
+/// `JsonPlaintext` is wiped when it is dropped.
 ///
 /// Serializes to the wire form the EQL domain stores: `{"h": "…", "sv":
 /// [{"s": "…", "c": "…", …}, …], "q": {"sv": [{"s", "vs"}, …], "el":
@@ -481,8 +502,8 @@ impl JsonDocument {
 
     /// The entries, in their stored order: the root first, the rest in a
     /// uniformly random order drawn when the document was sealed, which says
-    /// nothing of the tree. A node's children are found by the chain
-    /// ([`children`](Self::children)), not by position.
+    /// nothing of the tree. The database finds a node's children through
+    /// the chain, not by position.
     pub fn entries(&self) -> &[JsonEntry] {
         &self.entries
     }
@@ -496,116 +517,20 @@ impl JsonDocument {
         &self.selectors
     }
 
-    /// The entry whose self tag is `token`'s, as the server finds the node
-    /// a token names: its ordinal and the entry. `None` for a token that
-    /// names no node of this document.
-    ///
-    /// Where several entries carry the tag, which no sealing produces, the
-    /// last of them, as the server's index keeps it
-    /// (`eql_v4_internal.json_tree_index` builds it with
-    /// `jsonb_object_agg`, which keeps the last value of a repeated key).
-    pub fn find(&self, token: &Tag) -> Option<(usize, &JsonEntry)> {
+    /// The entry whose self tag matches `token`, with the slot it is stored
+    /// at. Decrypting a whole document uses it to check that the root's
+    /// token enters the document's chain. `eql_simulator::find_by_token`
+    /// is the public form, and its docs say which entry this returns.
+    pub(crate) fn find(&self, token: &Tag) -> Option<(usize, &JsonEntry)> {
         let x = derive::self_tag(&self.header.iv, token);
+        // The last entry with the tag. `eql_v4_internal.json_tree_index`
+        // builds its index with `jsonb_object_agg`. That function keeps the
+        // last value of a repeated key.
         self.entries
             .iter()
             .enumerate()
             .rev()
             .find(|(_, e)| e.x == x)
-    }
-
-    /// The children of the node whose token is `token`, as the server
-    /// enumerates them: the entries at the ordinals `0, 1, 2, …` under it,
-    /// probed until the first miss, each with the token the server derives
-    /// for it, by the member rule or the element rule, whichever the entry's
-    /// self tag matches, and `None` when it matches neither. A token that
-    /// names no node yields nothing.
-    ///
-    /// What `json_tree_children(doc, token)` returns; one level of the
-    /// walk [`subtree`](Self::subtree) runs to the bottom.
-    pub fn children(&self, token: &Tag) -> Vec<(usize, &JsonEntry, Option<Tag>)> {
-        let iv = &self.header.iv;
-        let mut out = Vec::new();
-        if self.find(token).is_none() {
-            return out;
-        }
-        // A node has at most as many children as the document has entries,
-        // so the probe loop is bounded whatever the entries say.
-        let most = u32::try_from(self.entries.len()).unwrap_or(u32::MAX);
-        for o in 0..most {
-            let tag = derive::parent_tag(iv, token, o);
-            // The last entry carrying the tag, as the server's index keeps
-            // it ([`find`](Self::find)).
-            let Some((j, entry)) = self
-                .entries
-                .iter()
-                .enumerate()
-                .rev()
-                .find(|(_, e)| e.p.as_ref() == Some(&tag))
-            else {
-                break;
-            };
-            out.push((j, entry, derive::hit_token(iv, token, entry, o)));
-        }
-        out
-    }
-
-    /// The rows the server's read returns for `tokens` with no budget:
-    /// for each token in order, the node it names at depth `0` and every
-    /// entry beneath it with its depth below that node, each node followed
-    /// by its children in ordinal order. (The SQL returns the rows of a
-    /// token by slot instead, which the client does not rely on.)
-    /// A token that names no node yields nothing. What
-    /// `json_tree_subtree(doc, tokens, 0)` returns.
-    ///
-    /// A stored document is untrusted, and its tags need not form a tree:
-    /// whoever holds a token can write a chain deeper than any document the
-    /// index seals, or a cycle. Each token's walk stops descending below the
-    /// deepest level a sealed document has, and stops once it has returned
-    /// as many entries as the document holds, which a tree never exceeds,
-    /// so it ends, and in bounded stack, on any document.
-    pub fn subtree(&self, tokens: &[Tag]) -> Vec<(usize, &JsonEntry, u32)> {
-        let mut out = Vec::new();
-        for token in tokens {
-            let Some((j, entry)) = self.find(token) else {
-                continue;
-            };
-            let mut rows = vec![(j, entry, 0)];
-            self.walk(token, 1, &mut rows);
-            out.extend(rows);
-        }
-        out
-    }
-
-    fn walk<'a>(&'a self, token: &Tag, depth: u32, out: &mut Vec<(usize, &'a JsonEntry, u32)>) {
-        // A walk finds each entry at most once, so a document whose tags do
-        // not form a tree (which no sealing produces) ends the walk once it
-        // has returned as many entries as the document holds, instead of
-        // looping; and no sealed document nests deeper than MAX_DEPTH, so a
-        // chain of tags longer than that stops there, in bounded stack.
-        if out.len() >= self.entries.len() || depth as usize > derive::MAX_DEPTH {
-            return;
-        }
-        for (j, entry, child) in self.children(token) {
-            if out.len() >= self.entries.len() {
-                return;
-            }
-            out.push((j, entry, depth));
-            if let Some(child) = child {
-                self.walk(&child, depth + 1, out);
-            }
-        }
-    }
-
-    /// The node stored at `slot` as an extraction returns it: the entry
-    /// with the header beside it. A scalar or an empty container opens on
-    /// its own; a container with children opens only with its subtree.
-    pub fn node(&self, slot: usize) -> Option<JsonNode> {
-        self.entries.get(slot).map(|entry| JsonNode {
-            entry: entry.clone(),
-            header: self.header.clone(),
-            slot: slot as u64,
-            depth: None,
-        })
     }
 
     pub(crate) fn new(
@@ -624,10 +549,10 @@ impl JsonDocument {
 impl Decryptable for JsonDocument {
     const DECRYPTABLE: bool = true;
 }
-impl<P: 'static, Ctx> DecryptField<P, Ctx> for JsonDocument
+impl<P: zeroize::Zeroize + 'static, Ctx> DecryptField<P, Ctx> for JsonDocument
 where
-    Self: crate::DecryptInto<P>,
-    Ctx: Into<<Self as crate::DecryptInto<P>>::Context>,
+    Self: DecryptSource<P>,
+    Ctx: Into<<Self as DecryptSource<P>>::ContextInput>,
 {
     fn decryption_field<K: 'static>(self, context: Ctx) -> Option<Decryption<P, K>> {
         Some(self.decryption(context.into()))
@@ -675,15 +600,28 @@ impl JsonNode {
     pub fn depth(&self) -> Option<u32> {
         self.depth
     }
+
+    /// The row for `entry`, stored at `slot`, with no depth.
+    #[cfg(any(test, feature = "eql-simulator"))]
+    pub(crate) fn new(entry: JsonEntry, header: JsonHeader, slot: u64) -> Self {
+        Self {
+            entry,
+            header,
+            slot,
+            depth: None,
+        }
+    }
 }
 
 /// The entry `->` returned, with the selector the client asked for: what
-/// [`DecryptInto<Value>`](crate::DecryptInto) opens to the node's scalar,
-/// or to the whole document for a sealed root asked for at `$`. Built only
+/// [`DecryptSource<JsonPlaintext>`](crate::DecryptSource) opens to the
+/// node's scalar, or to the whole document for a sealed root asked for at
+/// `$`. The value is wiped when it is dropped. Built only
 /// by [`JsonSelector::open`], so it always carries the selector the entry
 /// is checked against; an entry carrying another is refused with
 /// [`Error::JsonWrongEntry`](crate::Error::JsonWrongEntry) before any key
 /// is retrieved.
+///
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JsonExtracted {
     node: JsonNode,
@@ -713,21 +651,56 @@ impl JsonExtracted {
 impl Decryptable for JsonExtracted {
     const DECRYPTABLE: bool = true;
 }
-impl<P: 'static, Ctx> DecryptField<P, Ctx> for JsonExtracted
+impl<P: zeroize::Zeroize + 'static, Ctx> DecryptField<P, Ctx> for JsonExtracted
 where
-    Self: crate::DecryptInto<P>,
-    Ctx: Into<<Self as crate::DecryptInto<P>>::Context>,
+    Self: DecryptSource<P>,
+    Ctx: Into<<Self as DecryptSource<P>>::ContextInput>,
 {
     fn decryption_field<K: 'static>(self, context: Ctx) -> Option<Decryption<P, K>> {
         Some(self.decryption(context.into()))
     }
 }
 
+/// One entry that `eql_v4.json_tree_children` returned, paired with the key
+/// of its parent node. Decrypt it into a [`JsonPlaintext`] for the child's
+/// value. Decrypt it into a [`JsonChildPlaintext`] for its key or index too.
+///
+/// [`JsonSubtreeKey::open_child`] is the only way to build one, so a
+/// `JsonChild` always contains the parent's key. That method shows the
+/// whole read, step by step. It also lists what decrypting checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JsonChild {
+    node: JsonNode,
+    parent: JsonSubtreeKey,
+}
+
+impl JsonChild {
+    pub(crate) fn keyed(node: JsonNode, parent: JsonSubtreeKey) -> Self {
+        Self { node, parent }
+    }
+
+    /// The entry, as the database returned it.
+    pub fn node(&self) -> &JsonNode {
+        &self.node
+    }
+
+    /// The path of the parent node that decrypting checks the entry
+    /// against.
+    pub fn parent_path(&self) -> &JsonPath {
+        &self.parent.path
+    }
+
+    pub(crate) fn into_parts(self) -> (JsonNode, JsonSubtreeKey) {
+        (self.node, self.parent)
+    }
+}
+
 /// The entries the server returned for one subtree read, ready to open:
 /// what `json_tree_subtree(doc, key.tokens(), budget)` yields, collected,
-/// and what [`DecryptInto<Value>`](crate::DecryptInto),
-/// `DecryptInto<Option<Value>>` and `DecryptInto<Vec<Value>>` open into the
-/// value at the read's path. Built only by the key that keyed the read
+/// and what [`DecryptSource`] opens into the value at
+/// the read's path: a [`JsonPlaintext`], an `Option<JsonPlaintext>` or a
+/// `Vec<JsonPlaintext>`, each wiped when it is dropped. Built only by the
+/// key that keyed the read
 /// ([`JsonSubtreeKey::open`]), so it always carries the key, and what
 /// checks every row against it when the rows are opened (see
 /// [`JsonSubtreeKey::open`] for the checks).
@@ -784,10 +757,10 @@ impl JsonSubtree {
 impl Decryptable for JsonSubtree {
     const DECRYPTABLE: bool = true;
 }
-impl<P: 'static, Ctx> DecryptField<P, Ctx> for JsonSubtree
+impl<P: zeroize::Zeroize + 'static, Ctx> DecryptField<P, Ctx> for JsonSubtree
 where
-    Self: crate::DecryptInto<P>,
-    Ctx: Into<<Self as crate::DecryptInto<P>>::Context>,
+    Self: DecryptSource<P>,
+    Ctx: Into<<Self as DecryptSource<P>>::ContextInput>,
 {
     fn decryption_field<K: 'static>(self, context: Ctx) -> Option<Decryption<P, K>> {
         Some(self.decryption(context.into()))
@@ -1089,7 +1062,7 @@ mod tests {
             entries,
             JsonSelectorSet::default(),
         );
-        let walked = chain.subtree(&[token]);
+        let walked = crate::eql_simulator::json_tree_subtree(&chain, &[token]);
         assert_eq!(
             walked.len(),
             derive::MAX_DEPTH + 1,

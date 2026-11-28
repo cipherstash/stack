@@ -85,14 +85,16 @@ Every npm package except EQL lives under `languages/typescript/`: packages in `l
 - `languages/typescript/packages/utils`: Shared config (`utils/config`) and logger (`utils/logger`)
 - `languages/typescript/packages/bench`: Performance / index-engagement benchmarks (private, not published)
 - `languages/typescript/packages/protect-ffi`: Native FFI bindings to the CipherStash Client SDK (`@cipherstash/protect-ffi`) — the Rust core that `languages/typescript/packages/stack` encrypts and decrypts through, absorbed from `cipherstash/protectjs-ffi`. Contains a **nested Cargo workspace** (`crates/`) and six per-platform binary packages under `platforms/*`, each published as `@cipherstash/protect-ffi-<platform>` and linked here via `workspace:*`. Also holds the repo's live FFI integration suite at `integration-tests/` — a private workspace member (`@cipherstash/ffi-integration-tests`) enrolled by its own literal entry in `pnpm-workspace.yaml`, needing Docker and credentials, and deliberately carrying **no `test` script** so `pnpm test` cannot reach it. See the "Working on protect-ffi" notes below before touching it — its default `test` and `build` are deliberately Rust-free.
-- `packages/eql`: The Encrypt Query Language subtree — the SQL bundle that stores and queries encrypted payloads — absorbed from `cipherstash/encrypt-query-language`. **The directory is the subtree root, not the package.** It was imported at a *verbatim prefix* so its repo-root-relative paths (mise tasks, `Doxyfile`, `sync-generated.mjs`) keep resolving, which puts the npm package `@cipherstash/eql` two levels down at `packages/eql/packages/eql` — the same shape as `languages/typescript/packages/protect-ffi/platforms/*`, and enrolled the same way, by an explicit `packages/eql/packages/*` glob in `pnpm-workspace.yaml`. The subtree root deliberately carries no `package.json`. Also contains a **nested Cargo workspace** at `packages/eql/crates/` (`eql-bindings`, published in lockstep with the npm package, plus `eql-domains` / `eql-codegen` / `eql-tests-macros`, which are not), a SQLx test crate at `packages/eql/tests/sqlx`, an unpublished encryption test crate at `packages/eql/tests/encryption` (real encryption with a fake key source, the executable Rustdoc example at `packages/eql/crates/eql-bindings/src/encryption/example.rs`, plus optional PostgreSQL coverage), an ~900-line `mise.toml` task surface, its own `AGENTS.md`, and `docs/`. See the "Working on EQL" notes below before touching it.
+- `packages/eql`: The Encrypt Query Language subtree — the SQL bundle that stores and queries encrypted payloads — absorbed from `cipherstash/encrypt-query-language`. **The directory is the subtree root, not the package.** It was imported at a *verbatim prefix* so its repo-root-relative paths (mise tasks, `Doxyfile`, `sync-generated.mjs`) keep resolving, which puts the npm package `@cipherstash/eql` two levels down at `packages/eql/packages/eql` — the same shape as `languages/typescript/packages/protect-ffi/platforms/*`, and enrolled the same way, by an explicit `packages/eql/packages/*` glob in `pnpm-workspace.yaml`. The subtree root deliberately carries no `package.json`. Also contains a **nested Cargo workspace** at `packages/eql/crates/` (`eql-bindings`, published in lockstep with the npm package, plus `eql-domains` / `eql-codegen` / `eql-tests-macros`, which are not), a SQLx test crate at `packages/eql/tests/sqlx`, an unpublished encryption test crate at `packages/eql/tests/encryption` (real encryption with a fake key source, the executable Rustdoc example at `packages/eql/crates/eql-bindings/src/encryption/example.rs`, the Rust examples of `packages/eql/crates/eql-bindings/README.md` run as doctests, plus optional PostgreSQL coverage), an ~900-line `mise.toml` task surface, its own `AGENTS.md`, and `docs/`. See the "Working on EQL" notes below before touching it.
   **Repository ownership:** EQL now lives in `cipherstash/stack`. File and update
   EQL issues in this repository, never in the historical
   `cipherstash/encrypt-query-language` repository. Old upstream issue and PR
   links are provenance only.
-- `packages/stack-auth`, `packages/stack-profile`, `packages/stack-kms`, `packages/stack-encrypt`, `packages/stack-encrypt-derive`, `packages/stack-guest-abi`: The Rust crates imported from `cipherstash/cipherstash-suite` with their history — `stack-auth` and `stack-profile` (published to crates.io, one version group), `stack-kms` (published to crates.io from 0.1.0, its own version group, re-exported by `stack-encrypt` as `stack_encrypt::kms`), `stack-encrypt` and `stack-encrypt-derive` (published to crates.io from 0.1.0, one version group; `eql-bindings`' `stack-encrypt` feature depends on them from the registry), and `stack-guest-abi` (`publish = false`). They are the members of the **root Cargo workspace**, with the three node binding crates below. See "Working on the Rust crates".
+- `packages/stack-auth`, `packages/stack-profile`, `packages/stack-kms`, `packages/stack-encrypt`, `packages/stack-encrypt-derive`, `packages/stack-encrypt-jsonpath`, `packages/stack-guest-abi`: The Rust crates imported from `cipherstash/cipherstash-suite` with their history, and one added here — `stack-auth` and `stack-profile` (published to crates.io, one version group), `stack-kms` (published to crates.io from 0.1.0, its own version group, re-exported by `stack-encrypt` as `stack_encrypt::kms`), `stack-encrypt` and `stack-encrypt-derive` (published to crates.io from 0.1.0, one version group; `eql-bindings`' `stack-encrypt` feature depends on them from the registry), `stack-encrypt-jsonpath` (the JSONPath grammar of the JSON index and the SQL/JSON path predicate grammar its `match` operator reads, moved out of `stack-encrypt` so the derive can check a field's declared paths, and `predicate!` a predicate's text, at compile time; in the `stack-encrypt` version group, re-exported at `stack_encrypt::json`; its first version is published by hand, as the others' were, before Trusted Publishing can take it), and `stack-guest-abi` (`publish = false`). They are the members of the **root Cargo workspace**, with the three AEAD crates and the three node binding crates below. See "Working on the Rust crates".
+- `packages/vitaminc-aead`, `packages/recipher-frame`, `packages/vitaminc-aead-derive`: vitaminc's AEAD crates, imported from `cipherstash/vitaminc` with their history at the code of their crates.io 0.10.0 release (`docs/plans/2026-11-14-move-vitaminc-aead-into-the-stack.md`). They define the value types Stack Encrypt seals, the transport frame and storage profile (`recipher-frame`, whose storage corpus is `testdata/storage-v1.json`), and the derive macros. `vitaminc-aead` and `vitaminc-aead-derive` keep their crates.io names, because vitaminc crates that stay on crates.io depend on `vitaminc-aead`; the frame crate was `vitaminc-aead-frame` and is now `recipher-frame`, since only crates here depend on it. All three keep the MIT licence, are members of the root workspace, and are `publish = false` with `release = false` in `release-plz.toml`: crates.io's 0.10.0 was published from vitaminc, and they publish from here only before the next `stack-encrypt` release. Every Cargo workspace that resolves `vitaminc-aead` carries a `[patch.crates-io]` table pointing at these copies (see "Working on the Rust crates"). The cross-language value conformance corpus their tests read is `conformance/vitaminc-aead/value-conformance.json`. vitaminc's checks on them run here: the storage corpus append-only check (`storage-corpus.yml`), the Kani proofs of the storage reader (`kani.yml`), `cargo deny` and `cargo vet` over their dependency graph only (`supply-chain-vitaminc-aead.yml`, config in `supply-chain/vitaminc-aead/`; the rest of the workspace is #1842), and mutation testing (`mutants.yml`). See "Working on the Rust crates".
 - `languages/typescript/packages/auth`, `languages/typescript/packages/profile`, `languages/typescript/packages/stack-auth-wasm`: The node bindings of those crates. `@cipherstash/auth` (napi-rs v2) and its six `platforms/*` packages are published to npm from this repository by `release.yml` (`auth-artifacts`, `publish-auth`); a change to what it ships, the `stack-auth` crate included, needs an `@cipherstash/auth` changeset (`require-auth-npm-changeset.yml`). `@cipherstash/profile` and its platforms are private and never published; `@cipherstash/stack-auth-wasm` is private and builds the wasm that `@cipherstash/auth` ships. Their `build` and `test` scripts never invoke cargo; `build:native`, `build:debug` and `test:cargo` do. `@cipherstash/auth` also ships two pure-JS framework adapters over the wasm `OidcFederationStrategy`: `./next` (Next.js App Router, hands the token to the render on a request header) and `./start` (TanStack Start: `csFederateCurrent` is called inside a function middleware the app declares itself, which hands the token to the server function through `next({ context })`; `@tanstack/react-start` is an optional peer loaded only by that entry).
-- `languages/golang`: The Go module — the SDK `encrypt` with its generated-code support `encrypt/gensupport`, its test package `encrypt/encrypttest` (context assertions, and `NewClient`: an offline client over the deterministic test builds, for an application's tests; a **nested Go module** of its own, so only a program that imports it downloads those builds, requiring the SDK at the zero pseudo-version with `replace ../..` in the tree, and `NewClient` fails when the two are at different versions) and the policy packages `encrypt/policy` and `encrypt/policy/protosource`; the credential package `auth`; the generator `stashgen` and its command `cmd/stashgen`; and `internal` (the shared guest plumbing and the `record` wire model). A wazero host with no cgo. Its two WASI guests (`encrypt/guest`, `auth/guest`) are detached Cargo workspaces built by `mise run wasm:guest:build` and `mise run wasm:auth-guest:build`; `mise run wasm:guest:build:deterministic` and `wasm:guest:build:eql:deterministic` build the seeded TEST builds into `encrypt/encrypttest/wasm`, which `encrypttest` embeds and the hermetic Go tests read; the `.wasm` files are gitignored. The stack-encrypt guest has a second build with the EQL types (`mise run wasm:guest:build:eql`, cargo feature `eql`, linking `eql-bindings` by path; `wasm:guest:build:eql:deterministic` is its test build), embedded by `encrypt/eql` and registered on import, so a program whose generated code names an EQL type runs it (ADR-0007, amended). `encrypt/eql`'s types and `Types` table are generated from the EQL catalog by `eql-codegen` (`eql_gen.go`, written by `mise run types:generate` in `packages/eql` and drift-gated by `types:check` and `cargo test -p eql-codegen`). Generated `*_stash.go` files are committed and CI fails when `go generate ./...` changes one. Releases are cut by hand with `.github/workflows/release-golang.yml` (`gh workflow run release-golang.yml -f version=X.Y.Z[-pre] --ref <branch>`): because the guests are gitignored on main and Go fetches a version as the files committed at its tag, the workflow builds them, commits them on a release-only commit no branch points at, with `encrypt/encrypttest/go.mod` pinned to the SDK version by `scripts/go-release-pin-encrypttest.sh` (run in `build` and in `publish`), tags it `languages/golang/vX.Y.Z` and `languages/golang/encrypt/encrypttest/vX.Y.Z` (the workflow's `MODULES`) and pushes the tags alone, then attaches the EQL v4 SQL bundle to the GitHub release. The ref must carry the EQL v4 bundle, or the build stops at "Build the EQL SQL bundles". `scripts/go-release-version.mjs` refuses, before anything is built, every version Go would refuse (non-canonical semver, `+build` metadata, a v2+ major on a module path with no `/vN` suffix, a version shaped like a pseudo-version), a final version dispatched from anywhere but `main`, and a final version while `languages/golang/go.mod` pins a `github.com/cipherstash/vitaminc/…` module at a pseudo-version (vitaminc's Go bindings have no tags, and a TEMPORARY pin on an unreleased commit must be gone before the module is tagged); a pre-release may come from a branch and may carry such a pin. The build job also refuses a version the Go proxy already lists in `@v/list`, which catches a tag deleted after the proxy fetched it; it never asks the proxy for the version itself before the tag exists, because the proxy would cache "not found" for up to 30 minutes and `verify` would fail after the push. The build checks the `Cargo.lock` of the EQL workspace and both guest workspaces with `--locked` first, since none of those builds passes it. It runs in a job with no write token and hands the guests to a `publish` job that holds `contents: write` and runs only git and gh. `publish` fetches the commit with plain unauthenticated git rather than `actions/checkout`, whose `token` input defaults to the job's writable token, and refuses a release commit whose tree is not the one the build tested. `publish` takes the paths it commits from the workflow's fixed `GUESTS` list, never from the artifact, and refuses a `guests.sha256` that is not exactly one SHA-256 line for each of those five guests (the three production guests and the two test builds `encrypttest` embeds): the build job runs third-party code after writing that manifest, so a path read from it could put any file on the tag (`scripts/__tests__/go-release-artifact.test.mjs`). A version is immutable once the Go proxy has fetched it, so a tag is never moved or deleted: if `publish` or `verify` fails after the tag is pushed, use "Re-run failed jobs" on the same run, which keeps a tag that run pushed and creates or completes the release; a new dispatch of the same version is refused. Never tag a main commit by hand: `go get` would fetch a module with no guests. `encrypt/example` is a third nested module, never tagged: it requires both modules as an application does. `./...` stops at a nested module, so `scripts/go-binding-test.sh`, `go:lint` and the generated-code check find each `go.mod` and run in its directory.
+- `languages/typescript/packages/recipher-js`: `@cipherstash/recipher`, the TypeScript SDK on the Stack Encrypt engine (design: `docs/plans/2026-11-22-recipher-typescript-sdk.md`). **Private and unpublished**: it has no platform packages and no release job yet, so it must stay `"private": true` (a public manifest would be published by `changeset publish` on merge) and takes no changeset. Its Rust is **two crates** in a **detached Cargo workspace** with its own `Cargo.lock`. The root workspace names its members, so it needs no `exclude` entry there; leave the root `Cargo.toml` alone, because a change to it starts every stack-* crate workflow. The two crates: `crate/` (crate `recipher-js`, napi-rs 3), which defines the `Cipher`, `Keyset` and `Ciphertext` classes the package exports, runs every operation through the engine, and reads and builds JavaScript values only through the value bridge beside it, `value-napi/` (crate `recipher-value-napi`, a copy of vitaminc's `vitaminc-aead-napi` 0.10.0, unpublished, with a detached test addon workspace of its own at `value-napi/tests/addon` and vitaminc's value conformance corpus at `value-napi/tests/testdata`; Biome does not check that directory). A test fails if it links `eql-bindings` or reaches the engine's `test-support` with its default features. `@napi-rs/cli` v3 builds it (`build:debug`, `build:native`) and writes its generated TypeScript declarations to the committed `native.d.ts`; CI fails when the build changes that file. Each native method returns the package's `Result` itself, and its public signature is written in Rust (napi-rs's `ts_type`, `ts_args_type` and `ts_return_type` attributes, with `native-header.d.ts` as the generated file's header), so `native.d.ts` is the public type: never add a TypeScript wrapper or hand-written interface over a native class. The TypeScript (`src/`) holds only `Result`, `RecipherError`, the loader (`src/binding.ts`, which hands the addon the `Ok`, `Err` and `RecipherError` classes) and stand-in classes for a build that did not load. A method called without its object throws a `TypeError` (#1801); every other call returns or resolves to a `Result`. Its `build` (tsup) and `test` (the suites in `__tests__/unit` and `tsc` over `src`, the tests and `type-tests`) never run cargo; `build:debug` (the addon with the deterministic test cipher behind `@cipherstash/recipher/testing`), `build:native`, `test:addon` (the suites that load `recipher.node`) and `test:cargo` do. `.github/workflows/tests-recipher-js.yml` runs all four, and fmt and clippy over the value bridge's test addon by its manifest: `tests.yml`'s live jobs skip a change that touches only this package, so apart from that file's ungated lint and repo checks it is the only workflow such a change runs. One Dependabot cargo entry covers both lockfiles, and `scripts/__tests__/recipher-js-lock-parity.test.mjs` fails when they resolve different napi or vitaminc crates.
+- `languages/golang`: The Go module — the SDK `encrypt` with its generated-code support `encrypt/gensupport`, its test package `encrypt/encrypttest` (context assertions, and `NewClient`: an offline client over the deterministic test builds, for an application's tests; a **nested Go module** of its own, so only a program that imports it downloads those builds, requiring the SDK at the zero pseudo-version with `replace ../..` in the tree, and `NewClient` fails when the two are at different versions) and the policy packages `encrypt/policy` and `encrypt/policy/protosource`; the credential package `auth`; the generator `stashgen` and its command `cmd/stashgen`; and `internal` (the shared guest plumbing, the `record` wire model, and `wasmtestrun`, the wazero runner that `wasm:auth-guest:test` runs the auth guest's wasm32 tests under). A wazero host with no cgo. Its two WASI guests (`encrypt/guest`, `auth/guest`) are detached Cargo workspaces built by `mise run wasm:guest:build` and `mise run wasm:auth-guest:build`; `mise run wasm:guest:build:deterministic` and `wasm:guest:build:eql:deterministic` build the seeded TEST builds into `encrypt/encrypttest/wasm`, which `encrypttest` embeds and the hermetic Go tests read; the `.wasm` files are gitignored. The stack-encrypt guest has a second build with the EQL types (`mise run wasm:guest:build:eql`, cargo feature `eql`, linking `eql-bindings` by path; `wasm:guest:build:eql:deterministic` is its test build), embedded by `encrypt/eql` and registered on import, so a program whose generated code names an EQL type runs it (ADR-0007, amended). `encrypt/eql`'s types and `Types` table are generated from the EQL catalog by `eql-codegen` (`eql_gen.go`, written by `mise run types:generate` in `packages/eql` and drift-gated by `types:check` and `cargo test -p eql-codegen`). Generated `*_stash.go` files are committed and CI fails when `go generate ./...` changes one. Releases are cut by hand with `.github/workflows/release-golang.yml` (`gh workflow run release-golang.yml -f version=X.Y.Z[-pre] --ref <branch>`): because the guests are gitignored on main and Go fetches a version as the files committed at its tag, the workflow builds them, commits them on a release-only commit no branch points at, with `encrypt/encrypttest/go.mod` pinned to the SDK version by `scripts/go-release-pin-encrypttest.sh` (run in `build` and in `publish`), tags it `languages/golang/vX.Y.Z` and `languages/golang/encrypt/encrypttest/vX.Y.Z` (the workflow's `MODULES`) and pushes the tags alone, then attaches the EQL v4 SQL bundle to the GitHub release. The ref must carry the EQL v4 bundle, or the build stops at "Build the EQL SQL bundles". `scripts/go-release-version.mjs` refuses, before anything is built, every version Go would refuse (non-canonical semver, `+build` metadata, a v2+ major on a module path with no `/vN` suffix, a version shaped like a pseudo-version), a final version dispatched from anywhere but `main`, and a final version while `languages/golang/go.mod` pins a `github.com/cipherstash/vitaminc/…` module at a pseudo-version (vitaminc's Go bindings have no tags, and a TEMPORARY pin on an unreleased commit must be gone before the module is tagged); a pre-release may come from a branch and may carry such a pin. The build job also refuses a version the Go proxy already lists in `@v/list`, which catches a tag deleted after the proxy fetched it; it never asks the proxy for the version itself before the tag exists, because the proxy would cache "not found" for up to 30 minutes and `verify` would fail after the push. The build checks the `Cargo.lock` of the EQL workspace and both guest workspaces with `--locked` first, since none of those builds passes it. It runs in a job with no write token and hands the guests to a `publish` job that holds `contents: write` and runs only git and gh. `publish` fetches the commit with plain unauthenticated git rather than `actions/checkout`, whose `token` input defaults to the job's writable token, and refuses a release commit whose tree is not the one the build tested. `publish` takes the paths it commits from the workflow's fixed `GUESTS` list, never from the artifact, and refuses a `guests.sha256` that is not exactly one SHA-256 line for each of those five guests (the three production guests and the two test builds `encrypttest` embeds): the build job runs third-party code after writing that manifest, so a path read from it could put any file on the tag (`scripts/__tests__/go-release-artifact.test.mjs`). The release page's notes are the version's `## [X.Y.Z]` section of `languages/golang/CHANGELOG.md`, taken by `scripts/go-release-notes.mjs` in a `notes` job that runs no third-party code and that `build` waits for: a version with no section, or an empty one, is refused before anything is built, so write the section before dispatching. A version is immutable once the Go proxy has fetched it, so a tag is never moved or deleted: if `publish` or `verify` fails after the tag is pushed, use "Re-run failed jobs" on the same run, which keeps a tag that run pushed and creates or completes the release; a new dispatch of the same version is refused. Never tag a main commit by hand: `go get` would fetch a module with no guests. `encrypt/example` is a third nested module, never tagged: it requires both modules as an application does. `./...` stops at a nested module, so `scripts/go-binding-test.sh`, `go:lint` and the generated-code check find each `go.mod` and run in its directory.
 - `e2e/*`: Cross-package end-to-end tests (package managers, supply chain, Prisma example README)
 - `e2e/migration-guide`: Unpublished, separately installed npm examples for the Protect/EQL v2 to Stack/EQL v3 guide. See its README before running; Postgres requires a disposable database and DynamoDB persistence is in memory.
 - `languages/typescript/examples/*`: Working apps (basic, prisma, supabase-worker)
@@ -647,6 +649,26 @@ monorepo, which is where the silent failures are.
   tracked files the wrapper publishes, so a reformat does not ride along with
   an auth release.
 
+  **A minor of `@cipherstash/auth` needs `scripts/with-lockstep-peers-hidden.mjs`
+  to come out as a minor.** The wrapper pins its six platform packages as
+  exact-version optional `peerDependencies` (`workspace:*`). They are peers
+  and not `optionalDependencies` on purpose: Deno's resolver, and Supabase
+  Edge Runtime with it, treats a missing optional platform package as a fatal
+  graph error. Changesets gives a dependent a MAJOR bump when a peer leaves
+  its range on a minor, and reads `workspace:*` as "exactly the current
+  version", so a `minor` changeset planned 0.44.1 -> 1.0.0 for all seven
+  packages with no changeset asking for a major. A patch is exempt from that
+  rule, which is how 0.44.1 went out unnoticed. Inside a fixed group the rule
+  is a false positive, because the range and the version move together, so
+  the root `version` script runs `changeset version` through that wrapper: it
+  takes a fixed group's own `workspace:` peers out of the manifest while
+  Changesets plans, and puts them back. The committed and published manifests
+  are unchanged. `scripts/__tests__/with-lockstep-peers-hidden.test.mjs`
+  drives the real CLI both ways. `changeset status`, and so anything that
+  reads its plan, is NOT wrapped and still reports the major; the Version
+  Packages PR is what shows the real number, so read the auth version there
+  before merging it.
+
   **Check 3 is the one worth understanding before you touch a frozen package.**
   For a package this repo publishes, in-tree bytes differing from npm is an
   unreleased change — every pull request. For a frozen one it is a
@@ -692,6 +714,14 @@ monorepo, which is where the silent failures are.
   `jsonb @>` over the plaintexts, is `packages/eql/tests/encryption/tests/json_tree.rs`,
   run by `mise run test:encryption:postgres`. The design and its
   implementation notes are `docs/plans/2026-10-17-json-tree-index.md`.
+  Tests that read a stored document without PostgreSQL use
+  `stack_encrypt::eql_simulator`, Rust copies of the EQL read functions
+  (`json_tree_children`, `json_tree_subtree`). Production code never calls
+  them. The functions are behind the `eql-simulator` feature.
+  stack-encrypt's own tests turn it on with a dev-dependency on the crate
+  itself. The EQL encryption test crate turns it on in its `Cargo.toml`. A
+  change to how a read finds or walks entries changes the SQL and the
+  simulator together.
   In v4 it carries v3's names for the searchable JSON document: the target
   `JsonSearch` stores `public.eql_v4_json_search`, queried with
   `eql_v4.query_json` and `eql_v4.query_json_leaf`, with entries
@@ -707,18 +737,47 @@ monorepo, which is where the silent failures are.
 ## Working on the Rust crates
 
 The stack-* crates came from `cipherstash/cipherstash-suite`, which still owns
-`cipherstash-client`, `cts-common`, `zerokms-protocol` and `recipher`. Here
-those come from crates.io, and `Cargo.lock` holds their exact versions. In the
-root `Cargo.toml`, `recipher` is pinned with `=`, and so are the order
+`cipherstash-client`, `cts-common`, `zerokms-protocol` and `zerokms-keyset`
+(published as `recipher` up to 0.3.3). Here those come from crates.io, and
+`Cargo.lock` holds their exact versions. In the root `Cargo.toml`,
+`zerokms-keyset` is pinned with `=`, and so are the order
 schemes `clww-ore` (formerly `cllw-ore`) and `ore-rs`, which live in
 `cipherstash/ore.rs`: a new release of either can change every stored order
 term. `cts-common` and `zerokms-protocol` take caret
 requirements, because the published `stack-auth` inherits them, and an
 exact pin would stop the suite sharing one `cts-common` with it.
 
-- **Three Cargo workspaces, not one.** The root workspace (the six stack-*
-  crates and the three node binding crates), protect-ffi's and EQL's. The root
-  `Cargo.toml` excludes the other two, and they pin their own vitaminc. The
+vitaminc's AEAD crates (`vitaminc-aead`, `recipher-frame`,
+`vitaminc-aead-derive`) live here, in `packages/`, and are not published from
+here yet. The other vitaminc crates come from crates.io at 0.10, and four of
+them depend on `vitaminc-aead`: `vitaminc-normalize`, `vitaminc-prf`,
+`vitaminc-ore` and `vitaminc-encrypt`, with the `vitaminc` umbrella crate,
+`clww-ore` and `ore-rs` above them. So every Cargo workspace that resolves
+`vitaminc-aead` 0.10 carries a `[patch.crates-io]` table, with relative paths,
+that makes those crates build against the copies here. A workspace must have
+exactly one `vitaminc-aead` 0.10, and it must be the path crate: check with
+`cargo tree -i vitaminc-aead@0.10.0`. A new workspace that resolves it needs the
+same table. The patch covers the 0.10 line only, so the `vitaminc-aead` 0.5.1
+that `cts-common` reaches through `vitaminc` 0.5.1 still comes from crates.io,
+and a change to these crates must keep their version on 0.10 until they are
+published from here.
+
+`cargo publish` drops `[patch]` tables, so a crate published from here
+(`stack-encrypt`, `stack-kms`, `stack-auth`) depends on crates.io's
+`vitaminc-aead` 0.10.x, not on the copies. A change made in the copies
+reaches a published crate only once the copies are published from here,
+which the plan schedules before the next `stack-encrypt` release.
+
+- **Three Cargo workspaces, not one.** The root workspace (the seven stack-*
+  crates, the three AEAD crates and the three node binding crates),
+  protect-ffi's and EQL's. The root `Cargo.toml` excludes the other two. EQL's
+  patches `vitaminc-aead` to the copies here, as the root does; protect-ffi's
+  resolves no `vitaminc-aead` 0.10. The
+  TypeScript SDK's crates (`languages/typescript/packages/recipher-js`, napi-rs 3:
+  the addon `crate` and the value bridge `value-napi`) are a detached workspace
+  too, with its own `Cargo.lock`, depending on stack-encrypt by path. The value
+  bridge's test addon (`value-napi/tests/addon`) is one more, built by that
+  crate's own `tests/node.rs`. The
   three fuzz crates, the two Go guests and the EQL v4 block ORE timing
   harness's ciphertext generator
   (`packages/eql/tests/timing/ore_block_v2/ctgen`) are detached workspaces
@@ -732,7 +791,7 @@ exact pin would stop the suite sharing one `cts-common` with it.
   `mise.toml` overrides the Rust pin in its folder.
   protect-ffi's does not pin Rust, so the root pin applies there.
 - **The cargo tools are pinned in `mise.test.toml`, not `mise.toml`:**
-  nextest, llvm-cov, crap, mutants, fuzz and udeps. EQL and protect-ffi
+  nextest, llvm-cov, crap, mutants, fuzz, udeps, deny and vet. EQL and protect-ffi
   inherit the root `mise.toml`, so a cargo tool there would be built in their
   jobs too. Reach them with `mise x --env test -- …`, as the tasks do; CI jobs
   that use them set `MISE_ENV: test`.
@@ -756,9 +815,11 @@ exact pin would stop the suite sharing one `cts-common` with it.
   bundle built from the tree — `mise run go:test:postgres` locally, which also
   runs the Rust and Go EQL/JSON conformance lane and so needs `psql` and the
   `MISE_ENV=test` cargo tools — and the live tests), `crap-crates.yml`,
-  `mutants.yml`, `fuzz.yml`, `miri.yml` and `udeps.yml`.
+  `mutants.yml`, `fuzz.yml`, `miri.yml`, `udeps.yml`, and for the three
+  AEAD crates `kani.yml`, `supply-chain-vitaminc-aead.yml` and
+  `storage-corpus.yml`.
   `scripts/__tests__/crates-ci.test.mjs` fails when a mise task in the root
-  `mise.toml` or the five crate `tasks.toml` files loses its last CI caller.
+  `mise.toml` or the crate `tasks.toml` files it includes loses its last CI caller.
 - **Auth refresh cancellation soak:** `tests-auth-refresh.yml` runs a short,
   seeded, virtual-time soak on every PR and the long run on auth changes and
   Version Packages PRs. `release-plz.yml` also requires the long run before
@@ -779,6 +840,15 @@ mise run fuzz:access-key -- -runs=0           # replay seed corpus only (CI regr
 
 CI is split into a blocking per-PR regression replay and a nightly,
 non-blocking bug-finding campaign (`.github/workflows/fuzz.yml`).
+The guests' ABI (the `(ptr, len)` checks, which compile only for wasm32) is
+fuzzed from Go instead: `Fuzz*` targets in `languages/golang/encrypt` and
+`languages/golang/auth` call the real guests through wazero, `go test`
+replays their seeds, and `mise run go:fuzz` fuzzes them (nightly in
+`fuzz.yml`'s `go-fuzz-campaign`, one matrix row per target).
+The AEAD crates have no fuzz targets of their own. stack-encrypt's targets
+(`check_record`, `term_decode`) reach parts of them, and `fuzz.yml` replays
+those when the AEAD crates change. vitaminc fuzzed the frame codec from Go (`vcffi`), and
+those targets move with that package.
 Full walkthrough — layout, adding a target, the CI split — in
 [`docs/fuzzing.md`](docs/fuzzing.md). For cargo-fuzz mechanics (sanitizers,
 corpus, crash triage) use the Trail of Bits `cargo-fuzz` skill rather than a
@@ -794,22 +864,54 @@ buffers from them. Its unit tests run under Miri with strict provenance:
 mise run miri:stack-guest-abi           # nightly + the miri component
 ```
 
-Only the native half (the buffer registry, headers, status table) is
-interpretable; the wasm32-only `abi` and `transport` modules read the wasm
-`memory_size` intrinsic, so their hostile-input behaviour is pinned from the
-Go side (`mise run go:test`).
+That covers the code that turns a host `(ptr, len)` pair into a slice
+(`memory.rs`, run over a buffer the test owns), the buffer registry, and the
+reclaim of the transport's response buffers, as well as the headers and the
+status table. Miri cannot run wasm, so the `memory_size` intrinsic and the
+host imports stay outside it. The code that calls them (`abi.rs`,
+`transport::send`, and the guests' own `abi.rs` and `host.rs`) reads through
+no host pointer itself: it hands each one, or each address the host wrote into
+an out-slot, to the checked code (`memory`, the buffer registry, or the
+transport's response reclaim). Its hostile-input behaviour is pinned from the
+Go side (`mise run go:test`). Keep new pointer handling in
+`stack-guest-abi`, where Miri reaches it, not in a guest.
+
+Miri and the sanitizers do not run on the AEAD crates. All three
+`#![deny(unsafe_code)]`, and vitaminc ran neither on them: it ran both on
+`vitaminc-protected`, which has the `unsafe` and stays in vitaminc. A crate
+that adds `unsafe` needs both.
+
+### Kani
+
+`recipher-frame`'s storage reader parses bytes that may be corrupt or
+tampered with. Its proof harnesses (`src/storage/proofs.rs`, built only
+under `cfg(kani)`) prove the pieces it is built from: the header, counts,
+scalar and key reads, the depth bound and map-key identity.
+
+```bash
+cargo install --locked kani-verifier --version 0.67.0 && cargo kani setup
+cargo kani -p recipher-frame --features serde -j 2   # ~10 min
+```
+
+`kani.yml` runs them on a pull request that changes the reader or its
+proofs, and nightly when anything they compile from changed in the last day.
+Kani installs its own nightly and CBMC; the version pin is in `kani.yml`,
+not `mise.test.toml`, so no other job installs it.
 
 ### Mutation testing
 
-The stack crates that opt in (stack-auth, stack-encrypt) are mutation-tested
+The crates that opt in (stack-auth, stack-encrypt, stack-encrypt-jsonpath,
+vitaminc-aead, recipher-frame, vitaminc-aead-derive) are mutation-tested
 with cargo-mutants; config in `.cargo/mutants.toml`. CI (`mutants.yml`)
 gates every PR touching them with `--in-diff`: only the lines the PR changes are mutated, and
-a surviving mutant fails the job. A full sweep is slow and is run locally:
+a surviving mutant fails the job. A full sweep of every one of them is a
+manual dispatch of `mutants.yml`, one job per crate. stack-auth and
+stack-encrypt can also be swept locally:
 
 ```bash
 mise run mutants:stack-auth         # ~15 min
 mise run mutants:stack-encrypt      # ~60 min
-mise run mutants                    # every crate with a mutants:<crate> task
+mise run mutants                    # both of the above
 ```
 
 A non-equivalent surviving mutant means the test suite does not distinguish
@@ -1070,7 +1172,8 @@ change seems to need one reversed, say so and link the ADR.
   `Error::OpenedType`, not tampering, `Error::Aead`. Stricter authentication
   will be opt-in, through named types. See
   `packages/stack-encrypt/docs/adr/0010-what-a-stored-value-authenticates.md`
-  and vitaminc's ADR 0002.
+  and `vitaminc-aead`'s ADR 0002,
+  `packages/vitaminc-aead/docs/adr/0002-leaves-are-authenticated-container-membership-and-order-are-not.md`.
 - **A passthrough field is not authenticated.** It is stored in the clear,
   by definition, and comes back as the store holds it. A plan's context
   field is the exception: every other field is sealed under it, so a change

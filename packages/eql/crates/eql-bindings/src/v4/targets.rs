@@ -8,10 +8,10 @@ use crate::v4::plaintext::Date;
 use crate::v4::plaintext::Decimal;
 use crate::v4::plaintext::JsonPlaintext;
 use crate::v4::plaintext::Timestamp;
-use crate::Identifier;
-use stack_encrypt::dynamic::ValueFrame;
-use stack_encrypt::target::IndexSpec;
-use stack_encrypt::{KeysetCipher, NonEmpty, Pending};
+use stack_encrypt::dynamic::frame::{Frame, OwnedFrame};
+use stack_encrypt::dynamic::ValueKind;
+use stack_encrypt::target::{CallerContext, IndexSpec};
+use stack_encrypt::{KeysetCipher, Pending};
 /// Every EQL type a plan may name as a target, in
 /// `eql-domains::CATALOG` order: one per stored scalar domain, then
 /// one per document family's stored type
@@ -22,7 +22,7 @@ pub const TARGETS: &[Target] = &[
         name: "Integer",
         family: "integer",
         suffix: "",
-        plaintext: Some("int32"),
+        plaintext: Some(ValueKind::Int32),
         sql_domain: "public.eql_v4_integer",
         indexes: &[],
         query: None,
@@ -34,7 +34,7 @@ pub const TARGETS: &[Target] = &[
         name: "IntegerEq",
         family: "integer",
         suffix: "Eq",
-        plaintext: Some("int32"),
+        plaintext: Some(ValueKind::Int32),
         sql_domain: "public.eql_v4_integer_eq",
         indexes: &["eq"],
         query: Some("IntegerEqQuery"),
@@ -46,7 +46,7 @@ pub const TARGETS: &[Target] = &[
         name: "IntegerOrdOre",
         family: "integer",
         suffix: "OrdOre",
-        plaintext: Some("int32"),
+        plaintext: Some(ValueKind::Int32),
         sql_domain: "public.eql_v4_integer_ord_ore",
         indexes: &["ore_block"],
         query: Some("IntegerOrdOreQuery"),
@@ -58,7 +58,7 @@ pub const TARGETS: &[Target] = &[
         name: "IntegerOrd",
         family: "integer",
         suffix: "Ord",
-        plaintext: Some("int32"),
+        plaintext: Some(ValueKind::Int32),
         sql_domain: "public.eql_v4_integer_ord",
         indexes: &["ope"],
         query: Some("IntegerOrdQuery"),
@@ -70,7 +70,7 @@ pub const TARGETS: &[Target] = &[
         name: "IntegerOrdOpe",
         family: "integer",
         suffix: "OrdOpe",
-        plaintext: Some("int32"),
+        plaintext: Some(ValueKind::Int32),
         sql_domain: "public.eql_v4_integer_ord_ope",
         indexes: &["ope"],
         query: Some("IntegerOrdOpeQuery"),
@@ -82,7 +82,7 @@ pub const TARGETS: &[Target] = &[
         name: "Smallint",
         family: "smallint",
         suffix: "",
-        plaintext: Some("int16"),
+        plaintext: Some(ValueKind::Int16),
         sql_domain: "public.eql_v4_smallint",
         indexes: &[],
         query: None,
@@ -94,7 +94,7 @@ pub const TARGETS: &[Target] = &[
         name: "SmallintEq",
         family: "smallint",
         suffix: "Eq",
-        plaintext: Some("int16"),
+        plaintext: Some(ValueKind::Int16),
         sql_domain: "public.eql_v4_smallint_eq",
         indexes: &["eq"],
         query: Some("SmallintEqQuery"),
@@ -106,7 +106,7 @@ pub const TARGETS: &[Target] = &[
         name: "SmallintOrdOre",
         family: "smallint",
         suffix: "OrdOre",
-        plaintext: Some("int16"),
+        plaintext: Some(ValueKind::Int16),
         sql_domain: "public.eql_v4_smallint_ord_ore",
         indexes: &["ore_block"],
         query: Some("SmallintOrdOreQuery"),
@@ -118,7 +118,7 @@ pub const TARGETS: &[Target] = &[
         name: "SmallintOrd",
         family: "smallint",
         suffix: "Ord",
-        plaintext: Some("int16"),
+        plaintext: Some(ValueKind::Int16),
         sql_domain: "public.eql_v4_smallint_ord",
         indexes: &["ope"],
         query: Some("SmallintOrdQuery"),
@@ -130,7 +130,7 @@ pub const TARGETS: &[Target] = &[
         name: "SmallintOrdOpe",
         family: "smallint",
         suffix: "OrdOpe",
-        plaintext: Some("int16"),
+        plaintext: Some(ValueKind::Int16),
         sql_domain: "public.eql_v4_smallint_ord_ope",
         indexes: &["ope"],
         query: Some("SmallintOrdOpeQuery"),
@@ -142,7 +142,7 @@ pub const TARGETS: &[Target] = &[
         name: "Bigint",
         family: "bigint",
         suffix: "",
-        plaintext: Some("int64"),
+        plaintext: Some(ValueKind::Int64),
         sql_domain: "public.eql_v4_bigint",
         indexes: &[],
         query: None,
@@ -154,7 +154,7 @@ pub const TARGETS: &[Target] = &[
         name: "BigintEq",
         family: "bigint",
         suffix: "Eq",
-        plaintext: Some("int64"),
+        plaintext: Some(ValueKind::Int64),
         sql_domain: "public.eql_v4_bigint_eq",
         indexes: &["eq"],
         query: Some("BigintEqQuery"),
@@ -166,7 +166,7 @@ pub const TARGETS: &[Target] = &[
         name: "BigintOrdOre",
         family: "bigint",
         suffix: "OrdOre",
-        plaintext: Some("int64"),
+        plaintext: Some(ValueKind::Int64),
         sql_domain: "public.eql_v4_bigint_ord_ore",
         indexes: &["ore_block"],
         query: Some("BigintOrdOreQuery"),
@@ -178,7 +178,7 @@ pub const TARGETS: &[Target] = &[
         name: "BigintOrd",
         family: "bigint",
         suffix: "Ord",
-        plaintext: Some("int64"),
+        plaintext: Some(ValueKind::Int64),
         sql_domain: "public.eql_v4_bigint_ord",
         indexes: &["ope"],
         query: Some("BigintOrdQuery"),
@@ -190,7 +190,7 @@ pub const TARGETS: &[Target] = &[
         name: "BigintOrdOpe",
         family: "bigint",
         suffix: "OrdOpe",
-        plaintext: Some("int64"),
+        plaintext: Some(ValueKind::Int64),
         sql_domain: "public.eql_v4_bigint_ord_ope",
         indexes: &["ope"],
         query: Some("BigintOrdOpeQuery"),
@@ -202,7 +202,7 @@ pub const TARGETS: &[Target] = &[
         name: "Date",
         family: "date",
         suffix: "",
-        plaintext: Some("date"),
+        plaintext: Some(ValueKind::Date),
         sql_domain: "public.eql_v4_date",
         indexes: &[],
         query: None,
@@ -214,7 +214,7 @@ pub const TARGETS: &[Target] = &[
         name: "DateEq",
         family: "date",
         suffix: "Eq",
-        plaintext: Some("date"),
+        plaintext: Some(ValueKind::Date),
         sql_domain: "public.eql_v4_date_eq",
         indexes: &["eq"],
         query: Some("DateEqQuery"),
@@ -226,7 +226,7 @@ pub const TARGETS: &[Target] = &[
         name: "DateOrdOre",
         family: "date",
         suffix: "OrdOre",
-        plaintext: Some("date"),
+        plaintext: Some(ValueKind::Date),
         sql_domain: "public.eql_v4_date_ord_ore",
         indexes: &["ore_block"],
         query: Some("DateOrdOreQuery"),
@@ -238,7 +238,7 @@ pub const TARGETS: &[Target] = &[
         name: "DateOrd",
         family: "date",
         suffix: "Ord",
-        plaintext: Some("date"),
+        plaintext: Some(ValueKind::Date),
         sql_domain: "public.eql_v4_date_ord",
         indexes: &["ope"],
         query: Some("DateOrdQuery"),
@@ -250,7 +250,7 @@ pub const TARGETS: &[Target] = &[
         name: "DateOrdOpe",
         family: "date",
         suffix: "OrdOpe",
-        plaintext: Some("date"),
+        plaintext: Some(ValueKind::Date),
         sql_domain: "public.eql_v4_date_ord_ope",
         indexes: &["ope"],
         query: Some("DateOrdOpeQuery"),
@@ -262,7 +262,7 @@ pub const TARGETS: &[Target] = &[
         name: "Timestamp",
         family: "timestamp",
         suffix: "",
-        plaintext: Some("timestamp"),
+        plaintext: Some(ValueKind::Timestamp),
         sql_domain: "public.eql_v4_timestamp",
         indexes: &[],
         query: None,
@@ -274,7 +274,7 @@ pub const TARGETS: &[Target] = &[
         name: "TimestampEq",
         family: "timestamp",
         suffix: "Eq",
-        plaintext: Some("timestamp"),
+        plaintext: Some(ValueKind::Timestamp),
         sql_domain: "public.eql_v4_timestamp_eq",
         indexes: &["eq"],
         query: Some("TimestampEqQuery"),
@@ -286,7 +286,7 @@ pub const TARGETS: &[Target] = &[
         name: "TimestampOrdOre",
         family: "timestamp",
         suffix: "OrdOre",
-        plaintext: Some("timestamp"),
+        plaintext: Some(ValueKind::Timestamp),
         sql_domain: "public.eql_v4_timestamp_ord_ore",
         indexes: &["ore_block"],
         query: Some("TimestampOrdOreQuery"),
@@ -298,7 +298,7 @@ pub const TARGETS: &[Target] = &[
         name: "TimestampOrd",
         family: "timestamp",
         suffix: "Ord",
-        plaintext: Some("timestamp"),
+        plaintext: Some(ValueKind::Timestamp),
         sql_domain: "public.eql_v4_timestamp_ord",
         indexes: &["ope"],
         query: Some("TimestampOrdQuery"),
@@ -310,7 +310,7 @@ pub const TARGETS: &[Target] = &[
         name: "TimestampOrdOpe",
         family: "timestamp",
         suffix: "OrdOpe",
-        plaintext: Some("timestamp"),
+        plaintext: Some(ValueKind::Timestamp),
         sql_domain: "public.eql_v4_timestamp_ord_ope",
         indexes: &["ope"],
         query: Some("TimestampOrdOpeQuery"),
@@ -322,7 +322,7 @@ pub const TARGETS: &[Target] = &[
         name: "Numeric",
         family: "numeric",
         suffix: "",
-        plaintext: Some("decimal"),
+        plaintext: Some(ValueKind::Decimal),
         sql_domain: "public.eql_v4_numeric",
         indexes: &[],
         query: None,
@@ -334,7 +334,7 @@ pub const TARGETS: &[Target] = &[
         name: "NumericEq",
         family: "numeric",
         suffix: "Eq",
-        plaintext: Some("decimal"),
+        plaintext: Some(ValueKind::Decimal),
         sql_domain: "public.eql_v4_numeric_eq",
         indexes: &["eq"],
         query: Some("NumericEqQuery"),
@@ -346,7 +346,7 @@ pub const TARGETS: &[Target] = &[
         name: "NumericOrdOre",
         family: "numeric",
         suffix: "OrdOre",
-        plaintext: Some("decimal"),
+        plaintext: Some(ValueKind::Decimal),
         sql_domain: "public.eql_v4_numeric_ord_ore",
         indexes: &["ore_block"],
         query: Some("NumericOrdOreQuery"),
@@ -358,7 +358,7 @@ pub const TARGETS: &[Target] = &[
         name: "NumericOrd",
         family: "numeric",
         suffix: "Ord",
-        plaintext: Some("decimal"),
+        plaintext: Some(ValueKind::Decimal),
         sql_domain: "public.eql_v4_numeric_ord",
         indexes: &["ope"],
         query: Some("NumericOrdQuery"),
@@ -370,7 +370,7 @@ pub const TARGETS: &[Target] = &[
         name: "NumericOrdOpe",
         family: "numeric",
         suffix: "OrdOpe",
-        plaintext: Some("decimal"),
+        plaintext: Some(ValueKind::Decimal),
         sql_domain: "public.eql_v4_numeric_ord_ope",
         indexes: &["ope"],
         query: Some("NumericOrdOpeQuery"),
@@ -382,7 +382,7 @@ pub const TARGETS: &[Target] = &[
         name: "Text",
         family: "text",
         suffix: "",
-        plaintext: Some("string"),
+        plaintext: Some(ValueKind::String),
         sql_domain: "public.eql_v4_text",
         indexes: &[],
         query: None,
@@ -394,7 +394,7 @@ pub const TARGETS: &[Target] = &[
         name: "TextEq",
         family: "text",
         suffix: "Eq",
-        plaintext: Some("string"),
+        plaintext: Some(ValueKind::String),
         sql_domain: "public.eql_v4_text_eq",
         indexes: &["eq"],
         query: Some("TextEqQuery"),
@@ -406,7 +406,7 @@ pub const TARGETS: &[Target] = &[
         name: "TextMatch",
         family: "text",
         suffix: "Match",
-        plaintext: Some("string"),
+        plaintext: Some(ValueKind::String),
         sql_domain: "public.eql_v4_text_match",
         indexes: &["match"],
         query: Some("TextMatchQuery"),
@@ -418,7 +418,7 @@ pub const TARGETS: &[Target] = &[
         name: "TextOrdOre",
         family: "text",
         suffix: "OrdOre",
-        plaintext: Some("string"),
+        plaintext: Some(ValueKind::String),
         sql_domain: "public.eql_v4_text_ord_ore",
         indexes: &["eq", "ore_block"],
         query: Some("TextOrdOreQuery"),
@@ -430,7 +430,7 @@ pub const TARGETS: &[Target] = &[
         name: "TextOrd",
         family: "text",
         suffix: "Ord",
-        plaintext: Some("string"),
+        plaintext: Some(ValueKind::String),
         sql_domain: "public.eql_v4_text_ord",
         indexes: &["eq", "ope"],
         query: Some("TextOrdQuery"),
@@ -442,7 +442,7 @@ pub const TARGETS: &[Target] = &[
         name: "TextOrdOpe",
         family: "text",
         suffix: "OrdOpe",
-        plaintext: Some("string"),
+        plaintext: Some(ValueKind::String),
         sql_domain: "public.eql_v4_text_ord_ope",
         indexes: &["eq", "ope"],
         query: Some("TextOrdOpeQuery"),
@@ -454,7 +454,7 @@ pub const TARGETS: &[Target] = &[
         name: "TextSearchOre",
         family: "text",
         suffix: "SearchOre",
-        plaintext: Some("string"),
+        plaintext: Some(ValueKind::String),
         sql_domain: "public.eql_v4_text_search_ore",
         indexes: &["eq", "ore_block", "match"],
         query: Some("TextSearchOreQuery"),
@@ -466,7 +466,7 @@ pub const TARGETS: &[Target] = &[
         name: "TextSearch",
         family: "text",
         suffix: "Search",
-        plaintext: Some("string"),
+        plaintext: Some(ValueKind::String),
         sql_domain: "public.eql_v4_text_search",
         indexes: &["eq", "ope", "match"],
         query: Some("TextSearchQuery"),
@@ -478,7 +478,7 @@ pub const TARGETS: &[Target] = &[
         name: "Boolean",
         family: "boolean",
         suffix: "",
-        plaintext: Some("bool"),
+        plaintext: Some(ValueKind::Bool),
         sql_domain: "public.eql_v4_boolean",
         indexes: &[],
         query: None,
@@ -490,7 +490,7 @@ pub const TARGETS: &[Target] = &[
         name: "Real",
         family: "real",
         suffix: "",
-        plaintext: Some("float32"),
+        plaintext: Some(ValueKind::Float32),
         sql_domain: "public.eql_v4_real",
         indexes: &[],
         query: None,
@@ -502,7 +502,7 @@ pub const TARGETS: &[Target] = &[
         name: "RealEq",
         family: "real",
         suffix: "Eq",
-        plaintext: Some("float32"),
+        plaintext: Some(ValueKind::Float32),
         sql_domain: "public.eql_v4_real_eq",
         indexes: &["eq"],
         query: Some("RealEqQuery"),
@@ -514,7 +514,7 @@ pub const TARGETS: &[Target] = &[
         name: "RealOrdOre",
         family: "real",
         suffix: "OrdOre",
-        plaintext: Some("float32"),
+        plaintext: Some(ValueKind::Float32),
         sql_domain: "public.eql_v4_real_ord_ore",
         indexes: &["ore_block"],
         query: Some("RealOrdOreQuery"),
@@ -526,7 +526,7 @@ pub const TARGETS: &[Target] = &[
         name: "RealOrd",
         family: "real",
         suffix: "Ord",
-        plaintext: Some("float32"),
+        plaintext: Some(ValueKind::Float32),
         sql_domain: "public.eql_v4_real_ord",
         indexes: &["ope"],
         query: Some("RealOrdQuery"),
@@ -538,7 +538,7 @@ pub const TARGETS: &[Target] = &[
         name: "RealOrdOpe",
         family: "real",
         suffix: "OrdOpe",
-        plaintext: Some("float32"),
+        plaintext: Some(ValueKind::Float32),
         sql_domain: "public.eql_v4_real_ord_ope",
         indexes: &["ope"],
         query: Some("RealOrdOpeQuery"),
@@ -550,7 +550,7 @@ pub const TARGETS: &[Target] = &[
         name: "Double",
         family: "double",
         suffix: "",
-        plaintext: Some("float64"),
+        plaintext: Some(ValueKind::Float64),
         sql_domain: "public.eql_v4_double",
         indexes: &[],
         query: None,
@@ -562,7 +562,7 @@ pub const TARGETS: &[Target] = &[
         name: "DoubleEq",
         family: "double",
         suffix: "Eq",
-        plaintext: Some("float64"),
+        plaintext: Some(ValueKind::Float64),
         sql_domain: "public.eql_v4_double_eq",
         indexes: &["eq"],
         query: Some("DoubleEqQuery"),
@@ -574,7 +574,7 @@ pub const TARGETS: &[Target] = &[
         name: "DoubleOrdOre",
         family: "double",
         suffix: "OrdOre",
-        plaintext: Some("float64"),
+        plaintext: Some(ValueKind::Float64),
         sql_domain: "public.eql_v4_double_ord_ore",
         indexes: &["ore_block"],
         query: Some("DoubleOrdOreQuery"),
@@ -586,7 +586,7 @@ pub const TARGETS: &[Target] = &[
         name: "DoubleOrd",
         family: "double",
         suffix: "Ord",
-        plaintext: Some("float64"),
+        plaintext: Some(ValueKind::Float64),
         sql_domain: "public.eql_v4_double_ord",
         indexes: &["ope"],
         query: Some("DoubleOrdQuery"),
@@ -598,7 +598,7 @@ pub const TARGETS: &[Target] = &[
         name: "DoubleOrdOpe",
         family: "double",
         suffix: "OrdOpe",
-        plaintext: Some("float64"),
+        plaintext: Some(ValueKind::Float64),
         sql_domain: "public.eql_v4_double_ord_ope",
         indexes: &["ope"],
         query: Some("DoubleOrdOpeQuery"),
@@ -610,7 +610,7 @@ pub const TARGETS: &[Target] = &[
         name: "Json",
         family: "json",
         suffix: "",
-        plaintext: Some("json"),
+        plaintext: Some(ValueKind::Json),
         sql_domain: "public.eql_v4_json",
         indexes: &[],
         query: None,
@@ -622,7 +622,7 @@ pub const TARGETS: &[Target] = &[
         name: "JsonSearch",
         family: "json_tree",
         suffix: "",
-        plaintext: Some("json"),
+        plaintext: Some(ValueKind::Json),
         sql_domain: "public.eql_v4_json_search",
         indexes: &["json"],
         query: Some("JsonSearchQuery"),
@@ -638,238 +638,239 @@ pub const TARGETS: &[Target] = &[
 pub(crate) const DOCUMENT_FAMILIES: &[&str] = &["json_tree"];
 /// Run the named type's own encryption plan for one field, or refuse
 /// the name: the type is not producible (`TargetError::Unproducible`)
-/// or does not exist (`TargetError::Unknown`).
+/// or does not exist (`TargetError::Unknown`). `context` is the
+/// field's context: its column, then the scopes and the bindings.
 pub(crate) fn encrypt_named<'a, K: 'static>(
     name: &str,
     keyset: &'a KeysetCipher<'_, K>,
-    column: NonEmpty<Identifier>,
-    plaintext: ValueFrame,
+    context: CallerContext,
+    plaintext: Frame<'_>,
 ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
     match name {
         "Integer" => run_target::<super::integer::Integer, Option<i32>, K>(
-            "Integer", keyset, column, plaintext,
+            "Integer", keyset, context, plaintext,
         ),
         "IntegerEq" => run_target::<super::integer::IntegerEq, Option<i32>, K>(
             "IntegerEq",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "IntegerOrdOre" => run_target::<super::integer::IntegerOrdOre, i32, K>(
             "IntegerOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "IntegerOrd" => run_target::<super::integer::IntegerOrd, i32, K>(
             "IntegerOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "IntegerOrdOpe" => run_target::<super::integer::IntegerOrdOpe, i32, K>(
             "IntegerOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "Smallint" => run_target::<super::smallint::Smallint, Option<i16>, K>(
-            "Smallint", keyset, column, plaintext,
+            "Smallint", keyset, context, plaintext,
         ),
         "SmallintEq" => run_target::<super::smallint::SmallintEq, Option<i16>, K>(
             "SmallintEq",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "SmallintOrdOre" => run_target::<super::smallint::SmallintOrdOre, i16, K>(
             "SmallintOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "SmallintOrd" => run_target::<super::smallint::SmallintOrd, i16, K>(
             "SmallintOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "SmallintOrdOpe" => run_target::<super::smallint::SmallintOrdOpe, i16, K>(
             "SmallintOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
-        "Bigint" => {
-            run_target::<super::bigint::Bigint, Option<i64>, K>("Bigint", keyset, column, plaintext)
-        }
+        "Bigint" => run_target::<super::bigint::Bigint, Option<i64>, K>(
+            "Bigint", keyset, context, plaintext,
+        ),
         "BigintEq" => run_target::<super::bigint::BigintEq, Option<i64>, K>(
-            "BigintEq", keyset, column, plaintext,
+            "BigintEq", keyset, context, plaintext,
         ),
         "BigintOrdOre" => run_target::<super::bigint::BigintOrdOre, i64, K>(
             "BigintOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "BigintOrd" => {
-            run_target::<super::bigint::BigintOrd, i64, K>("BigintOrd", keyset, column, plaintext)
+            run_target::<super::bigint::BigintOrd, i64, K>("BigintOrd", keyset, context, plaintext)
         }
         "BigintOrdOpe" => run_target::<super::bigint::BigintOrdOpe, i64, K>(
             "BigintOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "Date" => {
-            run_target::<super::date::Date, Option<Date>, K>("Date", keyset, column, plaintext)
+            run_target::<super::date::Date, Option<Date>, K>("Date", keyset, context, plaintext)
         }
         "DateEq" => {
-            run_target::<super::date::DateEq, Option<Date>, K>("DateEq", keyset, column, plaintext)
+            run_target::<super::date::DateEq, Option<Date>, K>("DateEq", keyset, context, plaintext)
         }
         "DateOrdOre" => {
-            run_target::<super::date::DateOrdOre, Date, K>("DateOrdOre", keyset, column, plaintext)
+            run_target::<super::date::DateOrdOre, Date, K>("DateOrdOre", keyset, context, plaintext)
         }
         "DateOrd" => {
-            run_target::<super::date::DateOrd, Date, K>("DateOrd", keyset, column, plaintext)
+            run_target::<super::date::DateOrd, Date, K>("DateOrd", keyset, context, plaintext)
         }
         "DateOrdOpe" => {
-            run_target::<super::date::DateOrdOpe, Date, K>("DateOrdOpe", keyset, column, plaintext)
+            run_target::<super::date::DateOrdOpe, Date, K>("DateOrdOpe", keyset, context, plaintext)
         }
         "Timestamp" => run_target::<super::timestamp::Timestamp, Option<Timestamp>, K>(
             "Timestamp",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TimestampEq" => run_target::<super::timestamp::TimestampEq, Option<Timestamp>, K>(
             "TimestampEq",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TimestampOrdOre" => run_target::<super::timestamp::TimestampOrdOre, Timestamp, K>(
             "TimestampOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TimestampOrd" => run_target::<super::timestamp::TimestampOrd, Timestamp, K>(
             "TimestampOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TimestampOrdOpe" => run_target::<super::timestamp::TimestampOrdOpe, Timestamp, K>(
             "TimestampOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "Numeric" => run_target::<super::numeric::Numeric, Option<Decimal>, K>(
-            "Numeric", keyset, column, plaintext,
+            "Numeric", keyset, context, plaintext,
         ),
         "NumericEq" => run_target::<super::numeric::NumericEq, Option<Decimal>, K>(
             "NumericEq",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "NumericOrdOre" => run_target::<super::numeric::NumericOrdOre, Decimal, K>(
             "NumericOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "NumericOrd" => run_target::<super::numeric::NumericOrd, Decimal, K>(
             "NumericOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "NumericOrdOpe" => run_target::<super::numeric::NumericOrdOpe, Decimal, K>(
             "NumericOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "Text" => {
-            run_target::<super::text::Text, Option<String>, K>("Text", keyset, column, plaintext)
+            run_target::<super::text::Text, Option<String>, K>("Text", keyset, context, plaintext)
         }
         "TextEq" => run_target::<super::text::TextEq, Option<String>, K>(
-            "TextEq", keyset, column, plaintext,
+            "TextEq", keyset, context, plaintext,
         ),
         "TextMatch" => {
-            run_target::<super::text::TextMatch, String, K>("TextMatch", keyset, column, plaintext)
+            run_target::<super::text::TextMatch, String, K>("TextMatch", keyset, context, plaintext)
         }
         "TextOrdOre" => run_target::<super::text::TextOrdOre, String, K>(
             "TextOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TextOrd" => {
-            run_target::<super::text::TextOrd, String, K>("TextOrd", keyset, column, plaintext)
+            run_target::<super::text::TextOrd, String, K>("TextOrd", keyset, context, plaintext)
         }
         "TextOrdOpe" => run_target::<super::text::TextOrdOpe, String, K>(
             "TextOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TextSearchOre" => run_target::<super::text::TextSearchOre, String, K>(
             "TextSearchOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TextSearch" => run_target::<super::text::TextSearch, String, K>(
             "TextSearch",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "Boolean" => run_target::<super::boolean::Boolean, Option<bool>, K>(
-            "Boolean", keyset, column, plaintext,
+            "Boolean", keyset, context, plaintext,
         ),
         "Real" => {
-            run_target::<super::real::Real, Option<f32>, K>("Real", keyset, column, plaintext)
+            run_target::<super::real::Real, Option<f32>, K>("Real", keyset, context, plaintext)
         }
         "RealEq" => {
-            run_target::<super::real::RealEq, Option<f32>, K>("RealEq", keyset, column, plaintext)
+            run_target::<super::real::RealEq, Option<f32>, K>("RealEq", keyset, context, plaintext)
         }
         "RealOrdOre" => {
-            run_target::<super::real::RealOrdOre, f32, K>("RealOrdOre", keyset, column, plaintext)
+            run_target::<super::real::RealOrdOre, f32, K>("RealOrdOre", keyset, context, plaintext)
         }
         "RealOrd" => {
-            run_target::<super::real::RealOrd, f32, K>("RealOrd", keyset, column, plaintext)
+            run_target::<super::real::RealOrd, f32, K>("RealOrd", keyset, context, plaintext)
         }
         "RealOrdOpe" => {
-            run_target::<super::real::RealOrdOpe, f32, K>("RealOrdOpe", keyset, column, plaintext)
+            run_target::<super::real::RealOrdOpe, f32, K>("RealOrdOpe", keyset, context, plaintext)
         }
-        "Double" => {
-            run_target::<super::double::Double, Option<f64>, K>("Double", keyset, column, plaintext)
-        }
+        "Double" => run_target::<super::double::Double, Option<f64>, K>(
+            "Double", keyset, context, plaintext,
+        ),
         "DoubleEq" => run_target::<super::double::DoubleEq, Option<f64>, K>(
-            "DoubleEq", keyset, column, plaintext,
+            "DoubleEq", keyset, context, plaintext,
         ),
         "DoubleOrdOre" => run_target::<super::double::DoubleOrdOre, f64, K>(
             "DoubleOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "DoubleOrd" => {
-            run_target::<super::double::DoubleOrd, f64, K>("DoubleOrd", keyset, column, plaintext)
+            run_target::<super::double::DoubleOrd, f64, K>("DoubleOrd", keyset, context, plaintext)
         }
         "DoubleOrdOpe" => run_target::<super::double::DoubleOrdOpe, f64, K>(
             "DoubleOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "Json" => run_target::<super::json::Json, Option<JsonPlaintext>, K>(
-            "Json", keyset, column, plaintext,
+            "Json", keyset, context, plaintext,
         ),
         _ => Err(refuse(name)),
     }
@@ -879,216 +880,220 @@ pub(crate) fn encrypt_named<'a, K: 'static>(
 pub(crate) fn decrypt_named<'a, K: 'static>(
     name: &str,
     opener: Opener<'a, K>,
-    column: NonEmpty<Identifier>,
+    context: CallerContext,
     stored: &[u8],
-) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
     match name {
         "Integer" => open_target::<super::integer::Integer, Option<i32>, K>(
-            "Integer", opener, column, stored,
+            "Integer", opener, context, stored,
         ),
         "IntegerEq" => open_target::<super::integer::IntegerEq, Option<i32>, K>(
             "IntegerEq",
             opener,
-            column,
+            context,
             stored,
         ),
         "IntegerOrdOre" => open_target::<super::integer::IntegerOrdOre, i32, K>(
             "IntegerOrdOre",
             opener,
-            column,
+            context,
             stored,
         ),
         "IntegerOrd" => {
-            open_target::<super::integer::IntegerOrd, i32, K>("IntegerOrd", opener, column, stored)
+            open_target::<super::integer::IntegerOrd, i32, K>("IntegerOrd", opener, context, stored)
         }
         "IntegerOrdOpe" => open_target::<super::integer::IntegerOrdOpe, i32, K>(
             "IntegerOrdOpe",
             opener,
-            column,
+            context,
             stored,
         ),
         "Smallint" => open_target::<super::smallint::Smallint, Option<i16>, K>(
-            "Smallint", opener, column, stored,
+            "Smallint", opener, context, stored,
         ),
         "SmallintEq" => open_target::<super::smallint::SmallintEq, Option<i16>, K>(
             "SmallintEq",
             opener,
-            column,
+            context,
             stored,
         ),
         "SmallintOrdOre" => open_target::<super::smallint::SmallintOrdOre, i16, K>(
             "SmallintOrdOre",
             opener,
-            column,
+            context,
             stored,
         ),
         "SmallintOrd" => open_target::<super::smallint::SmallintOrd, i16, K>(
             "SmallintOrd",
             opener,
-            column,
+            context,
             stored,
         ),
         "SmallintOrdOpe" => open_target::<super::smallint::SmallintOrdOpe, i16, K>(
             "SmallintOrdOpe",
             opener,
-            column,
+            context,
             stored,
         ),
         "Bigint" => {
-            open_target::<super::bigint::Bigint, Option<i64>, K>("Bigint", opener, column, stored)
+            open_target::<super::bigint::Bigint, Option<i64>, K>("Bigint", opener, context, stored)
         }
         "BigintEq" => open_target::<super::bigint::BigintEq, Option<i64>, K>(
-            "BigintEq", opener, column, stored,
+            "BigintEq", opener, context, stored,
         ),
         "BigintOrdOre" => open_target::<super::bigint::BigintOrdOre, i64, K>(
             "BigintOrdOre",
             opener,
-            column,
+            context,
             stored,
         ),
         "BigintOrd" => {
-            open_target::<super::bigint::BigintOrd, i64, K>("BigintOrd", opener, column, stored)
+            open_target::<super::bigint::BigintOrd, i64, K>("BigintOrd", opener, context, stored)
         }
         "BigintOrdOpe" => open_target::<super::bigint::BigintOrdOpe, i64, K>(
             "BigintOrdOpe",
             opener,
-            column,
+            context,
             stored,
         ),
-        "Date" => open_target::<super::date::Date, Option<Date>, K>("Date", opener, column, stored),
+        "Date" => {
+            open_target::<super::date::Date, Option<Date>, K>("Date", opener, context, stored)
+        }
         "DateEq" => {
-            open_target::<super::date::DateEq, Option<Date>, K>("DateEq", opener, column, stored)
+            open_target::<super::date::DateEq, Option<Date>, K>("DateEq", opener, context, stored)
         }
         "DateOrdOre" => {
-            open_target::<super::date::DateOrdOre, Date, K>("DateOrdOre", opener, column, stored)
+            open_target::<super::date::DateOrdOre, Date, K>("DateOrdOre", opener, context, stored)
         }
         "DateOrd" => {
-            open_target::<super::date::DateOrd, Date, K>("DateOrd", opener, column, stored)
+            open_target::<super::date::DateOrd, Date, K>("DateOrd", opener, context, stored)
         }
         "DateOrdOpe" => {
-            open_target::<super::date::DateOrdOpe, Date, K>("DateOrdOpe", opener, column, stored)
+            open_target::<super::date::DateOrdOpe, Date, K>("DateOrdOpe", opener, context, stored)
         }
         "Timestamp" => open_target::<super::timestamp::Timestamp, Option<Timestamp>, K>(
             "Timestamp",
             opener,
-            column,
+            context,
             stored,
         ),
         "TimestampEq" => open_target::<super::timestamp::TimestampEq, Option<Timestamp>, K>(
             "TimestampEq",
             opener,
-            column,
+            context,
             stored,
         ),
         "TimestampOrdOre" => open_target::<super::timestamp::TimestampOrdOre, Timestamp, K>(
             "TimestampOrdOre",
             opener,
-            column,
+            context,
             stored,
         ),
         "TimestampOrd" => open_target::<super::timestamp::TimestampOrd, Timestamp, K>(
             "TimestampOrd",
             opener,
-            column,
+            context,
             stored,
         ),
         "TimestampOrdOpe" => open_target::<super::timestamp::TimestampOrdOpe, Timestamp, K>(
             "TimestampOrdOpe",
             opener,
-            column,
+            context,
             stored,
         ),
         "Numeric" => open_target::<super::numeric::Numeric, Option<Decimal>, K>(
-            "Numeric", opener, column, stored,
+            "Numeric", opener, context, stored,
         ),
         "NumericEq" => open_target::<super::numeric::NumericEq, Option<Decimal>, K>(
             "NumericEq",
             opener,
-            column,
+            context,
             stored,
         ),
         "NumericOrdOre" => open_target::<super::numeric::NumericOrdOre, Decimal, K>(
             "NumericOrdOre",
             opener,
-            column,
+            context,
             stored,
         ),
         "NumericOrd" => open_target::<super::numeric::NumericOrd, Decimal, K>(
             "NumericOrd",
             opener,
-            column,
+            context,
             stored,
         ),
         "NumericOrdOpe" => open_target::<super::numeric::NumericOrdOpe, Decimal, K>(
             "NumericOrdOpe",
             opener,
-            column,
+            context,
             stored,
         ),
         "Text" => {
-            open_target::<super::text::Text, Option<String>, K>("Text", opener, column, stored)
+            open_target::<super::text::Text, Option<String>, K>("Text", opener, context, stored)
         }
         "TextEq" => {
-            open_target::<super::text::TextEq, Option<String>, K>("TextEq", opener, column, stored)
+            open_target::<super::text::TextEq, Option<String>, K>("TextEq", opener, context, stored)
         }
         "TextMatch" => {
-            open_target::<super::text::TextMatch, String, K>("TextMatch", opener, column, stored)
+            open_target::<super::text::TextMatch, String, K>("TextMatch", opener, context, stored)
         }
         "TextOrdOre" => {
-            open_target::<super::text::TextOrdOre, String, K>("TextOrdOre", opener, column, stored)
+            open_target::<super::text::TextOrdOre, String, K>("TextOrdOre", opener, context, stored)
         }
         "TextOrd" => {
-            open_target::<super::text::TextOrd, String, K>("TextOrd", opener, column, stored)
+            open_target::<super::text::TextOrd, String, K>("TextOrd", opener, context, stored)
         }
         "TextOrdOpe" => {
-            open_target::<super::text::TextOrdOpe, String, K>("TextOrdOpe", opener, column, stored)
+            open_target::<super::text::TextOrdOpe, String, K>("TextOrdOpe", opener, context, stored)
         }
         "TextSearchOre" => open_target::<super::text::TextSearchOre, String, K>(
             "TextSearchOre",
             opener,
-            column,
+            context,
             stored,
         ),
         "TextSearch" => {
-            open_target::<super::text::TextSearch, String, K>("TextSearch", opener, column, stored)
+            open_target::<super::text::TextSearch, String, K>("TextSearch", opener, context, stored)
         }
         "Boolean" => open_target::<super::boolean::Boolean, Option<bool>, K>(
-            "Boolean", opener, column, stored,
+            "Boolean", opener, context, stored,
         ),
-        "Real" => open_target::<super::real::Real, Option<f32>, K>("Real", opener, column, stored),
+        "Real" => open_target::<super::real::Real, Option<f32>, K>("Real", opener, context, stored),
         "RealEq" => {
-            open_target::<super::real::RealEq, Option<f32>, K>("RealEq", opener, column, stored)
+            open_target::<super::real::RealEq, Option<f32>, K>("RealEq", opener, context, stored)
         }
         "RealOrdOre" => {
-            open_target::<super::real::RealOrdOre, f32, K>("RealOrdOre", opener, column, stored)
+            open_target::<super::real::RealOrdOre, f32, K>("RealOrdOre", opener, context, stored)
         }
-        "RealOrd" => open_target::<super::real::RealOrd, f32, K>("RealOrd", opener, column, stored),
+        "RealOrd" => {
+            open_target::<super::real::RealOrd, f32, K>("RealOrd", opener, context, stored)
+        }
         "RealOrdOpe" => {
-            open_target::<super::real::RealOrdOpe, f32, K>("RealOrdOpe", opener, column, stored)
+            open_target::<super::real::RealOrdOpe, f32, K>("RealOrdOpe", opener, context, stored)
         }
         "Double" => {
-            open_target::<super::double::Double, Option<f64>, K>("Double", opener, column, stored)
+            open_target::<super::double::Double, Option<f64>, K>("Double", opener, context, stored)
         }
         "DoubleEq" => open_target::<super::double::DoubleEq, Option<f64>, K>(
-            "DoubleEq", opener, column, stored,
+            "DoubleEq", opener, context, stored,
         ),
         "DoubleOrdOre" => open_target::<super::double::DoubleOrdOre, f64, K>(
             "DoubleOrdOre",
             opener,
-            column,
+            context,
             stored,
         ),
         "DoubleOrd" => {
-            open_target::<super::double::DoubleOrd, f64, K>("DoubleOrd", opener, column, stored)
+            open_target::<super::double::DoubleOrd, f64, K>("DoubleOrd", opener, context, stored)
         }
         "DoubleOrdOpe" => open_target::<super::double::DoubleOrdOpe, f64, K>(
             "DoubleOrdOpe",
             opener,
-            column,
+            context,
             stored,
         ),
         "Json" => open_target::<super::json::Json, Option<JsonPlaintext>, K>(
-            "Json", opener, column, stored,
+            "Json", opener, context, stored,
         ),
         _ => Err(refuse(name)),
     }
@@ -1102,167 +1107,167 @@ pub(crate) fn query_named<'a, K: 'static>(
     name: &str,
     index: &IndexSpec,
     keyset: &'a KeysetCipher<'_, K>,
-    column: NonEmpty<Identifier>,
-    plaintext: ValueFrame,
+    context: CallerContext,
+    plaintext: Frame<'_>,
 ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
     match name {
         "IntegerEq" => run_target::<super::integer::IntegerEqQuery, Option<i32>, K>(
             "IntegerEq",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "IntegerOrdOre" => run_target::<super::integer::IntegerOrdOreQuery, i32, K>(
             "IntegerOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "IntegerOrd" => run_target::<super::integer::IntegerOrdQuery, i32, K>(
             "IntegerOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "IntegerOrdOpe" => run_target::<super::integer::IntegerOrdOpeQuery, i32, K>(
             "IntegerOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "SmallintEq" => run_target::<super::smallint::SmallintEqQuery, Option<i16>, K>(
             "SmallintEq",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "SmallintOrdOre" => run_target::<super::smallint::SmallintOrdOreQuery, i16, K>(
             "SmallintOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "SmallintOrd" => run_target::<super::smallint::SmallintOrdQuery, i16, K>(
             "SmallintOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "SmallintOrdOpe" => run_target::<super::smallint::SmallintOrdOpeQuery, i16, K>(
             "SmallintOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "BigintEq" => run_target::<super::bigint::BigintEqQuery, Option<i64>, K>(
-            "BigintEq", keyset, column, plaintext,
+            "BigintEq", keyset, context, plaintext,
         ),
         "BigintOrdOre" => run_target::<super::bigint::BigintOrdOreQuery, i64, K>(
             "BigintOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "BigintOrd" => run_target::<super::bigint::BigintOrdQuery, i64, K>(
             "BigintOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "BigintOrdOpe" => run_target::<super::bigint::BigintOrdOpeQuery, i64, K>(
             "BigintOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "DateEq" => run_target::<super::date::DateEqQuery, Option<Date>, K>(
-            "DateEq", keyset, column, plaintext,
+            "DateEq", keyset, context, plaintext,
         ),
         "DateOrdOre" => run_target::<super::date::DateOrdOreQuery, Date, K>(
             "DateOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "DateOrd" => {
-            run_target::<super::date::DateOrdQuery, Date, K>("DateOrd", keyset, column, plaintext)
+            run_target::<super::date::DateOrdQuery, Date, K>("DateOrd", keyset, context, plaintext)
         }
         "DateOrdOpe" => run_target::<super::date::DateOrdOpeQuery, Date, K>(
             "DateOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TimestampEq" => run_target::<super::timestamp::TimestampEqQuery, Option<Timestamp>, K>(
             "TimestampEq",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TimestampOrdOre" => run_target::<super::timestamp::TimestampOrdOreQuery, Timestamp, K>(
             "TimestampOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TimestampOrd" => run_target::<super::timestamp::TimestampOrdQuery, Timestamp, K>(
             "TimestampOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TimestampOrdOpe" => run_target::<super::timestamp::TimestampOrdOpeQuery, Timestamp, K>(
             "TimestampOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "NumericEq" => run_target::<super::numeric::NumericEqQuery, Option<Decimal>, K>(
             "NumericEq",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "NumericOrdOre" => run_target::<super::numeric::NumericOrdOreQuery, Decimal, K>(
             "NumericOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "NumericOrd" => run_target::<super::numeric::NumericOrdQuery, Decimal, K>(
             "NumericOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "NumericOrdOpe" => run_target::<super::numeric::NumericOrdOpeQuery, Decimal, K>(
             "NumericOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TextEq" => run_target::<super::text::TextEqQuery, Option<String>, K>(
-            "TextEq", keyset, column, plaintext,
+            "TextEq", keyset, context, plaintext,
         ),
         "TextMatch" => run_target::<super::text::TextMatchQuery, String, K>(
             "TextMatch",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TextOrdOre" => run_target::<super::text::TextOrdOreQuery, String, K>(
             "TextOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
-        "TextOrd" => {
-            run_target::<super::text::TextOrdQuery, String, K>("TextOrd", keyset, column, plaintext)
-        }
+        "TextOrd" => run_target::<super::text::TextOrdQuery, String, K>(
+            "TextOrd", keyset, context, plaintext,
+        ),
         "TextOrdOpe" => run_target::<super::text::TextOrdOpeQuery, String, K>(
             "TextOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "TextSearchOre" => match index.key() {
@@ -1271,19 +1276,19 @@ pub(crate) fn query_named<'a, K: 'static>(
                 super::text::TextSearchOreQuery,
                 String,
                 K,
-            >("TextSearchOre", keyset, column, plaintext),
+            >("TextSearchOre", keyset, context, plaintext),
             "ore_block" => run_projected::<
                 super::text::TextSearchOreOrderQuery,
                 super::text::TextSearchOreQuery,
                 String,
                 K,
-            >("TextSearchOre", keyset, column, plaintext),
+            >("TextSearchOre", keyset, context, plaintext),
             "match" => run_projected::<
                 super::text::TextSearchOreMatchQuery,
                 super::text::TextSearchOreQuery,
                 String,
                 K,
-            >("TextSearchOre", keyset, column, plaintext),
+            >("TextSearchOre", keyset, context, plaintext),
             _ => Err(no_index("TextSearchOre", index)),
         },
         "TextSearch" => match index.key() {
@@ -1292,58 +1297,58 @@ pub(crate) fn query_named<'a, K: 'static>(
                 super::text::TextSearchQuery,
                 String,
                 K,
-            >("TextSearch", keyset, column, plaintext),
+            >("TextSearch", keyset, context, plaintext),
             "ope" => run_projected::<
                 super::text::TextSearchOrderQuery,
                 super::text::TextSearchQuery,
                 String,
                 K,
-            >("TextSearch", keyset, column, plaintext),
+            >("TextSearch", keyset, context, plaintext),
             "match" => run_projected::<
                 super::text::TextSearchMatchQuery,
                 super::text::TextSearchQuery,
                 String,
                 K,
-            >("TextSearch", keyset, column, plaintext),
+            >("TextSearch", keyset, context, plaintext),
             _ => Err(no_index("TextSearch", index)),
         },
         "RealEq" => run_target::<super::real::RealEqQuery, Option<f32>, K>(
-            "RealEq", keyset, column, plaintext,
+            "RealEq", keyset, context, plaintext,
         ),
         "RealOrdOre" => run_target::<super::real::RealOrdOreQuery, f32, K>(
             "RealOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "RealOrd" => {
-            run_target::<super::real::RealOrdQuery, f32, K>("RealOrd", keyset, column, plaintext)
+            run_target::<super::real::RealOrdQuery, f32, K>("RealOrd", keyset, context, plaintext)
         }
         "RealOrdOpe" => run_target::<super::real::RealOrdOpeQuery, f32, K>(
             "RealOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "DoubleEq" => run_target::<super::double::DoubleEqQuery, Option<f64>, K>(
-            "DoubleEq", keyset, column, plaintext,
+            "DoubleEq", keyset, context, plaintext,
         ),
         "DoubleOrdOre" => run_target::<super::double::DoubleOrdOreQuery, f64, K>(
             "DoubleOrdOre",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "DoubleOrd" => run_target::<super::double::DoubleOrdQuery, f64, K>(
             "DoubleOrd",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         "DoubleOrdOpe" => run_target::<super::double::DoubleOrdOpeQuery, f64, K>(
             "DoubleOrdOpe",
             keyset,
-            column,
+            context,
             plaintext,
         ),
         _ => Err(refuse_query(name)),

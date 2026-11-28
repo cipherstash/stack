@@ -5,7 +5,7 @@ use crate::connection::HttpConnectionOpts;
 use crate::endpoint::{InvalidEndpoint, ZeroKmsEndpoint};
 use crate::key::ClientKey;
 use crate::key_provider::{KeyProvider, KeyProviderError};
-use stack_auth::{AuthStrategy, AuthStrategyBounds};
+use stack_auth::AuthStrategyBounds;
 use thiserror::Error;
 
 /// Error type for [`StackKmsBuilder`] operations.
@@ -70,7 +70,7 @@ impl stack_auth::ErrorPayload for StackKmsBuilderError {
 /// A [`ClientKey`] is **required** — key generation and retrieval can't happen
 /// without one — so the terminal [`build`](Self::build) only exists once a key
 /// (via [`with_client_key`](Self::with_client_key)) or a
-/// [`KeyProvider`](crate::KeyProvider) (via
+/// [`KeyProvider`] (via
 /// [`with_key_provider`](Self::with_key_provider)) has been supplied.
 ///
 /// The ZeroKMS endpoint is resolved in this order:
@@ -125,7 +125,6 @@ impl StackKmsBuilder<stack_auth::AutoStrategy, ()> {
 impl<C> StackKmsBuilder<C, ()>
 where
     C: AuthStrategyBounds,
-    for<'a> &'a C: AuthStrategy,
 {
     /// Create a new [`StackKmsBuilder`].
     ///
@@ -264,7 +263,6 @@ impl<C, S> StackKmsBuilder<C, S> {
 impl<C> StackKmsBuilder<C, ClientKey>
 where
     C: AuthStrategyBounds,
-    for<'a> &'a C: AuthStrategy,
 {
     /// Build a [`StackKms`] client.
     pub fn build(self) -> Result<StackKms<C>, StackKmsBuilderError> {
@@ -282,7 +280,6 @@ pub struct WithKeyProvider<K: KeyProvider>(K);
 impl<C, K> StackKmsBuilder<C, WithKeyProvider<K>>
 where
     C: AuthStrategyBounds,
-    for<'a> &'a C: AuthStrategy,
     K: KeyProvider,
 {
     /// Build a [`StackKms`] client by loading the key from the provider.
@@ -313,7 +310,7 @@ mod tests {
     }
 
     fn random_client_key() -> ClientKey {
-        use recipher::keyset::{EncryptionKeySet, ProxyKeySet};
+        use zerokms_keyset::keyset::{EncryptionKeySet, ProxyKeySet};
         let ek_a = EncryptionKeySet::generate().unwrap();
         let ek_b = EncryptionKeySet::generate().unwrap();
         ClientKey::new_v1(uuid::Uuid::new_v4(), ProxyKeySet::generate(&ek_a, &ek_b))

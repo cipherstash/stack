@@ -5,7 +5,7 @@
 //!
 //! This is the walk a binding's decrypt runs before any key is requested:
 //! it decides whether a stored tree fits its plan, and it is the only thing
-//! standing between a tree an attacker rewrote and `decrypt_as`, which
+//! standing between a tree an attacker rewrote and the decrypt, which
 //! opens no AEAD for a passthrough and would hand forged plaintext back as
 //! a successful decrypt. So the input is not bytes but a *structure*: an
 //! `Arbitrary`-derived mirror of a plan value and of a ciphertext tree,
@@ -33,7 +33,8 @@ use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
 use stack_encrypt::dynamic::record::{check_record, plan_with, Plan};
 use stack_encrypt::dynamic::{
-    Output, TargetDescriptor, TargetError, TargetOptions, TargetResolver, ValueFrame, ValueKind,
+    frame::{Frame, OwnedFrame},
+    Output, TargetDescriptor, TargetError, TargetOptions, TargetResolver, ValueKind,
 };
 use stack_encrypt::{
     Encrypt, KeysetCipher, Label, PassthroughFrame, Pending, SealedValue, StackCipher,
@@ -46,16 +47,16 @@ use vitaminc_protected::{AsProtectedRef as _, Controlled};
 /// A value as a binding sends it: its frame. `None` for a value no frame
 /// carries (an object with a key given twice, or one nested too deep),
 /// which a binding could not send either.
-fn frame<T: Encrypt>(value: T) -> Option<ValueFrame> {
-    ValueFrame::of(value).ok()
+fn frame<T: Encrypt>(value: T) -> Option<OwnedFrame> {
+    OwnedFrame::of(value).ok()
 }
 
 /// An object of `entries`, in order.
-fn object(entries: Vec<(&'static str, ValueFrame)>) -> Option<ValueFrame> {
+fn object(entries: Vec<(&'static str, OwnedFrame)>) -> Option<OwnedFrame> {
     frame(Object(entries))
 }
 
-struct Object(Vec<(&'static str, ValueFrame)>);
+struct Object(Vec<(&'static str, OwnedFrame)>);
 
 impl Encrypt for Object {
     fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -89,7 +90,8 @@ impl TargetResolver for Fixed {
         _: Option<&TargetOptions>,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: ValueFrame,
+        _: &stack_encrypt::target::DeclaredContext,
+        _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("check_record runs no cipher")
     }
@@ -98,8 +100,9 @@ impl TargetResolver for Fixed {
         _: &str,
         _: &'a StackCipher<K>,
         _: &Label,
+        _: &stack_encrypt::target::DeclaredContext,
         _: &[u8],
-    ) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+    ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         unreachable!("check_record runs no cipher")
     }
     fn query<'a, K: 'static>(
@@ -108,7 +111,8 @@ impl TargetResolver for Fixed {
         _: &stack_encrypt::target::IndexSpec,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: ValueFrame,
+        _: &stack_encrypt::target::DeclaredContext,
+        _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("check_record runs no cipher")
     }
@@ -166,7 +170,7 @@ enum Ctx {
 }
 
 impl Ctx {
-    fn into_value(self) -> Option<ValueFrame> {
+    fn into_value(self) -> Option<OwnedFrame> {
         match self {
             Ctx::Label(a, b) => frame(vec![a.as_str(), b.as_str()]),
             Ctx::Extended(a, b, part) => {
@@ -242,7 +246,7 @@ impl Kind {
 }
 
 impl SpecEntry {
-    fn into_entry(self) -> Option<(&'static str, ValueFrame)> {
+    fn into_entry(self) -> Option<(&'static str, OwnedFrame)> {
         Some(match self {
             SpecEntry::Context(ctx) => ("context", ctx.into_value()?),
             SpecEntry::Outputs(names) => (
@@ -266,7 +270,7 @@ struct PlanSpec {
 }
 
 impl PlanSpec {
-    fn into_value(self) -> Option<ValueFrame> {
+    fn into_value(self) -> Option<OwnedFrame> {
         let fields = self
             .fields
             .into_iter()
@@ -310,7 +314,7 @@ fn leaf() -> SealedValue {
 /// A value as a passthrough node: its frame, in the clear.
 fn passthrough<T: Encrypt>(value: T) -> StackCipherText {
     let frame = frame(value).expect("a scalar frames");
-    StackCipherText::Passthrough(PassthroughFrame(frame.into_inner().risky_unwrap()))
+    StackCipherText::Passthrough(PassthroughFrame(frame.into_buffer().risky_unwrap()))
 }
 
 impl Tree {
@@ -428,6 +432,7 @@ fuzz_target!(|case: Case| {
     let Some(frame) = spec.into_value() else {
         return;
     };
+    let frame = frame.into_buffer();
     let Ok(plan) = plan_with(frame.as_protected_ref(), &Fixed) else {
         if trace {
             eprintln!("verdict: plan refused");

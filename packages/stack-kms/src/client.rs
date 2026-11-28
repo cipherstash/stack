@@ -1,3 +1,4 @@
+use futures::StreamExt;
 use std::borrow::Cow;
 use uuid::Uuid;
 use zerokms_protocol::{
@@ -6,15 +7,15 @@ use zerokms_protocol::{
     RetrievedKey, UnverifiedContext, ViturRequest, ViturRequestError,
 };
 
-use recipher::key::Iv;
-use stack_auth::{AuthStrategy, AuthStrategyBounds};
+use stack_auth::{AuthStrategy, AuthStrategyBounds, CredentialAuthStrategy, SecretToken};
 use vitaminc::random::{Generatable, SafeRand};
+use zerokms_keyset::key::Iv;
 
 #[cfg(feature = "http")]
 use crate::connection::HttpConnection;
 use crate::connection::ZeroKMSConnection;
 use crate::errors::{Error, GenerateKeyError, LoadKeysetError, RetrieveKeyError};
-use crate::futures::map_async_chunked;
+use crate::futures::{map_chunks_buffered, yield_now, YIELD_EVERY};
 use crate::key::{ClientKey, DataKey, DataKeyWithTag, IndexKey};
 use crate::payload::{GenerateKeyPayload, RetrieveKeyPayload};
 
@@ -154,6 +155,21 @@ impl<C: ZeroKMSConnection + Send + Sync> Client<C> {
     /// per spec, and zip the entries back onto their specs — in order — with
     /// `map_key`.
     ///
+    /// The keys are derived outside the requests' futures, one response at a
+    /// time and in order, yielding to the runtime every [`YIELD_EVERY`] keys
+    /// however many requests are in flight. (Inside the futures, `buffered`
+    /// would poll every ready future before it passed a yield on, so a step
+    /// would derive `YIELD_EVERY` keys for each response that had arrived.)
+    /// The next request goes out once a response's keys are derived, while
+    /// the others are still in flight, so at most `max_concurrent_reqs`
+    /// responses' wrapped material is held at a time.
+    ///
+    /// A wasm guest's host performs every request of a step before it
+    /// resumes the guest. So every response is in hand when the batch
+    /// resumes, and `buffered` hands them over without polling the next
+    /// requests' futures; those go out together, in one step, once the keys
+    /// are derived. The `window_tests` pin this.
+    ///
     /// `operation` is recorded as a field on the per-chunk trace lines, so
     /// operators can filter by operation (`retrieve_keys`,
     /// `retrieve_keys_fallible`, `generate_keys`). It is a field rather than a
@@ -175,34 +191,45 @@ impl<C: ZeroKMSConnection + Send + Sync> Client<C> {
         Req: ViturRequest,
         E: From<ViturRequestError> + std::fmt::Display,
     {
-        let result = map_async_chunked(
-            specs,
-            |chunk| async {
-                tracing::trace!(target: "stack_kms::client", operation, "sending request with {} keys", chunk.len());
+        let result: Result<Vec<Out>, E> = async {
+            let mut out = Vec::with_capacity(specs.len());
+            let mut responses = std::pin::pin!(map_chunks_buffered(
+                specs,
+                |chunk| async {
+                    tracing::trace!(target: "stack_kms::client", operation, "sending request with {} keys", chunk.len());
 
-                let keys = self
-                    .connection
-                    .send(make_request(chunk), access_token)
-                    .await
-                    .map(&response_keys)
-                    .map_err(E::from)?;
+                    let keys = self
+                        .connection
+                        .send(make_request(chunk), access_token)
+                        .await
+                        .map(&response_keys)
+                        .map_err(E::from)?;
 
-                // This should never happen with ZeroKMS but check just to be sure.
-                if keys.len() != chunk.len() {
-                    return Err(count_mismatch(chunk.len(), keys.len()));
-                }
+                    // This should never happen with ZeroKMS but check just to be sure.
+                    if keys.len() != chunk.len() {
+                        return Err(count_mismatch(chunk.len(), keys.len()));
+                    }
+                    Ok(keys)
+                },
+                self.max_keys_per_req,
+                self.max_concurrent_reqs,
+            ));
 
+            while let Some((chunk, keys)) = responses.next().await {
+                let keys = keys?;
                 tracing::trace!(target: "stack_kms::client", operation, "received {} keys - creating data keys", keys.len());
 
-                chunk
-                    .iter()
-                    .zip(keys)
-                    .map(|(spec, item)| map_key(spec, item))
-                    .collect::<Result<Vec<_>, E>>()
-            },
-            self.max_keys_per_req,
-            self.max_concurrent_reqs,
-        )
+                for (spec, item) in chunk.iter().zip(keys) {
+                    // `out.len()` counts across responses, so the yields keep
+                    // their spacing.
+                    if !out.is_empty() && out.len() % YIELD_EVERY == 0 {
+                        yield_now().await;
+                    }
+                    out.push(map_key(spec, item)?);
+                }
+            }
+            Ok(out)
+        }
         .await;
 
         match &result {
@@ -426,7 +453,6 @@ pub struct StackKms<C, Conn> {
 impl<C, Conn> StackKms<C, Conn>
 where
     C: AuthStrategyBounds,
-    for<'a> &'a C: AuthStrategy,
     Conn: ZeroKMSConnection + Send + Sync,
 {
     /// Build a client over an explicit transport.
@@ -456,11 +482,10 @@ where
         })
     }
 
-    /// Fetch a token from the credentials provider and ensure the ZeroKMS base
-    /// URL has been resolved on the connection (from the token's `services`
-    /// claim). The URL is only resolved once; subsequent calls skip resolution.
-    async fn get_token(&self) -> Result<stack_auth::ServiceToken, Error> {
-        let token = (&self.credentials).get_token().await?;
+    /// Ensure the ZeroKMS base URL has been resolved on the connection, from
+    /// `token`'s `services` claim. Resolved once: every token of a workspace
+    /// names the same endpoint, whichever caller it was issued for.
+    fn resolve_endpoint(&self, token: &stack_auth::ServiceToken) -> Result<(), Error> {
         if !self.client.connection().has_base_url() {
             let endpoint = crate::endpoint::ZeroKmsEndpoint::try_from(token.zerokms_url()?)?;
             tracing::debug!(
@@ -470,12 +495,37 @@ where
             );
             self.client.connection().ensure_base_url(endpoint);
         }
-        Ok(token)
+        Ok(())
     }
 
     /// The [`ClientKey`] this client uses to derive data keys.
     pub fn client_key(&self) -> &ClientKey {
         &self.client_key
+    }
+}
+
+/// Key requests made as the auth strategy's own identity
+/// ([`AuthStrategy`]): an access key, a saved login, or the caller that an
+/// [`OidcFederationStrategy`]'s provider names.
+///
+/// A client over a strategy that takes a credential with each call has none
+/// of these methods, so a request cannot be made without one. It has the
+/// `_with_credential` methods instead.
+///
+/// [`OidcFederationStrategy`]: stack_auth::OidcFederationStrategy
+impl<C, Conn> StackKms<C, Conn>
+where
+    C: AuthStrategyBounds,
+    for<'a> &'a C: AuthStrategy,
+    Conn: ZeroKMSConnection + Send + Sync,
+{
+    /// Fetch a token from the credentials provider and ensure the ZeroKMS base
+    /// URL has been resolved on the connection (from the token's `services`
+    /// claim). The URL is only resolved once; subsequent calls skip resolution.
+    async fn get_token(&self) -> Result<stack_auth::ServiceToken, Error> {
+        let token = (&self.credentials).get_token().await?;
+        self.resolve_endpoint(&token)?;
+        Ok(token)
     }
 
     /// Generate multiple data keys for an iterator of [`GenerateKeyPayload`].
@@ -564,6 +614,102 @@ where
     }
 }
 
+/// Key requests made with a credential that comes with the call, for an auth
+/// strategy that issues a token per credential
+/// ([`CredentialAuthStrategy`]): an [`OidcFederationStrategy`] built with
+/// `credential_per_call`, whose credential is the JWT of an end user. Each
+/// method is its plain counterpart with one difference: the access token is
+/// the one the strategy issues for `credential`, so ZeroKMS serves and logs
+/// the request as that caller.
+///
+/// A client whose strategy has an identity of its own has none of these
+/// methods, so a credential is never dropped on the way to a request.
+///
+/// [`OidcFederationStrategy`]: stack_auth::OidcFederationStrategy
+impl<C, Conn> StackKms<C, Conn>
+where
+    C: AuthStrategyBounds,
+    for<'a> &'a C: CredentialAuthStrategy,
+    Conn: ZeroKMSConnection + Send + Sync,
+{
+    /// The access token the strategy issues for `credential`, with the
+    /// ZeroKMS endpoint resolved from it on first use.
+    async fn get_token_with_credential(
+        &self,
+        credential: &SecretToken,
+    ) -> Result<stack_auth::ServiceToken, Error> {
+        // The strategy takes the credential by value, and keys its cache on
+        // it. The copy wipes itself when the strategy drops it.
+        let token = (&self.credentials)
+            .get_token_with_credential(credential.clone())
+            .await?;
+        self.resolve_endpoint(&token)?;
+        Ok(token)
+    }
+
+    /// [`generate_keys`](Self::generate_keys), made with `credential`.
+    pub async fn generate_keys_with_credential<'a>(
+        &self,
+        credential: &SecretToken,
+        payloads: impl IntoIterator<Item = GenerateKeyPayload<'_>>,
+        keyset_id: Option<Uuid>,
+        unverified_context: Option<Cow<'a, UnverifiedContext>>,
+    ) -> Result<Vec<DataKeyWithTag>, Error> {
+        let token = self.get_token_with_credential(credential).await?;
+
+        self.client
+            .generate_keys(
+                payloads,
+                &self.client_key,
+                keyset_id,
+                token.as_str(),
+                unverified_context,
+            )
+            .await
+            .map_err(Error::from)
+    }
+
+    /// [`retrieve_keys`](Self::retrieve_keys), made with `credential`.
+    pub async fn retrieve_keys_with_credential(
+        &self,
+        credential: &SecretToken,
+        payloads: impl IntoIterator<Item = RetrieveKeyPayload<'_>>,
+        keyset_id: Option<Uuid>,
+        unverified_context: Option<&UnverifiedContext>,
+    ) -> Result<Vec<DataKey>, Error> {
+        let token = self.get_token_with_credential(credential).await?;
+
+        self.client
+            .retrieve_keys(
+                payloads,
+                &self.client_key,
+                keyset_id,
+                token.as_str(),
+                unverified_context,
+            )
+            .await
+            .map_err(Error::from)
+    }
+
+    /// [`load_keyset`](Self::load_keyset), made with `credential`.
+    pub async fn load_keyset_with_credential(
+        &self,
+        credential: &SecretToken,
+        keyset_id: Option<IdentifiedBy>,
+    ) -> Result<(Keyset, IndexKey), Error> {
+        let token = self.get_token_with_credential(credential).await?;
+
+        let (keyset, index_key) = self
+            .client
+            .load_keyset(&self.client_key, keyset_id, token.as_str())
+            .await?;
+
+        tracing::debug!(target: "stack_kms::load_keyset", "loaded keyset: [{}]({})", keyset.id, keyset.name);
+
+        Ok((keyset, index_key))
+    }
+}
+
 #[cfg(test)]
 mod test_connection;
 
@@ -572,9 +718,9 @@ mod tests {
     use super::test_connection::*;
     use super::*;
     use crate::key::V1KeySet;
-    use recipher::keyset::{EncryptionKeySet, ProxyKeySet};
     use std::borrow::Cow;
     use uuid::uuid;
+    use zerokms_keyset::keyset::{EncryptionKeySet, ProxyKeySet};
     use zerokms_protocol::{
         GenerateKeyResponse, GeneratedKey, RetrieveKeyResponse, RetrievedKey, ViturKeyMaterial,
     };
@@ -603,7 +749,7 @@ mod tests {
     }
 
     // 528 bytes is the size of the key material returned by ZeroKMS for the
-    // recipher proxy re-encryption scheme.
+    // zerokms-keyset proxy re-encryption scheme.
     fn key_material() -> ViturKeyMaterial {
         ViturKeyMaterial::from(vec![7u8; 528])
     }
@@ -705,6 +851,169 @@ mod tests {
             assert_eq!(keys.len(), 2);
             assert_eq!(keys[0].tag, vec![1]);
             assert_eq!(keys[1].tag, vec![2]);
+        }
+    }
+
+    /// Key requests that carry a credential: the access token on each
+    /// request is the one the strategy issued for that request's credential.
+    mod with_credential {
+        use super::*;
+        use crate::key_source::CredentialKeySource;
+        use stack_auth::{
+            AuthError, CredentialAuthStrategy, CredentialPerCall, SecretToken, ServiceToken,
+            StrategyKind,
+        };
+        use std::sync::Mutex;
+
+        /// A strategy with no identity of its own. It issues a token that
+        /// names the credential it was handed, and records each credential.
+        #[derive(Default)]
+        struct PerCredential {
+            asked_for: Mutex<Vec<String>>,
+        }
+
+        impl PerCredential {
+            fn asked_for(&self) -> Vec<String> {
+                self.asked_for.lock().unwrap().clone()
+            }
+        }
+
+        impl StrategyKind for &PerCredential {
+            type Kind = CredentialPerCall;
+        }
+
+        impl CredentialAuthStrategy for &PerCredential {
+            async fn get_token_with_credential(
+                self,
+                credential: SecretToken,
+            ) -> Result<ServiceToken, AuthError> {
+                self.asked_for
+                    .lock()
+                    .unwrap()
+                    .push(credential.as_str().to_string());
+                Ok(ServiceToken::new(SecretToken::new(format!(
+                    "token-for-{}",
+                    credential.as_str()
+                ))))
+            }
+        }
+
+        fn load_keyset_response() -> LoadKeysetResponse {
+            LoadKeysetResponse {
+                partial_index_key: RetrievedKey {
+                    key_material: key_material(),
+                },
+                keyset: Keyset {
+                    id: uuid!("11111111-1111-1111-1111-111111111111"),
+                    name: "default".to_string(),
+                    description: String::new(),
+                    is_disabled: false,
+                    is_default: true,
+                },
+            }
+        }
+
+        fn kms(builder: TestConnectionBuilder) -> StackKms<PerCredential, TestConnection> {
+            StackKms::connect(
+                ClientOpts::new(builder),
+                PerCredential::default(),
+                random_client_key(),
+            )
+            .expect("connect over a test connection")
+        }
+
+        fn credential(name: &str) -> SecretToken {
+            SecretToken::new(name)
+        }
+
+        /// Two callers interleaved on one client. Every kind of key request
+        /// goes out under the token of the credential it was made with.
+        #[tokio::test]
+        async fn each_request_is_sent_with_the_token_of_its_own_credential() {
+            let kms = kms(TestConnectionBuilder::new()
+                .add_success_response::<LoadKeysetRequest>(load_keyset_response())
+                .add_success_response::<GenerateKeyRequest>(GenerateKeyResponse {
+                    keys: vec![generated_key(vec![1])],
+                })
+                .add_success_response::<RetrieveKeyRequest>(RetrieveKeyResponse {
+                    keys: vec![RetrievedKey {
+                        key_material: key_material(),
+                    }],
+                })
+                .add_success_response::<GenerateKeyRequest>(GenerateKeyResponse {
+                    keys: vec![generated_key(vec![2])],
+                })
+                .add_success_response::<RetrieveKeyRequest>(RetrieveKeyResponse {
+                    keys: vec![RetrievedKey {
+                        key_material: key_material(),
+                    }],
+                }));
+            let (alice, bob) = (credential("alice"), credential("bob"));
+            let generate = || vec![GenerateKeyPayload::new("a", Cow::Owned(vec![]))];
+            let retrieve = || vec![RetrieveKeyPayload::new(Iv::default(), "a", &[1])];
+
+            // Through the trait, as Stack Encrypt calls it.
+            let _ = kms
+                .load_index_key_with_credential(&alice, None)
+                .await
+                .expect("alice loads the keyset");
+            let _ = CredentialKeySource::generate_keys_with_credential(
+                &kms,
+                &bob,
+                generate(),
+                None,
+                None,
+            )
+            .await
+            .expect("bob generates");
+            let _ = CredentialKeySource::retrieve_keys_with_credential(
+                &kms,
+                &alice,
+                retrieve(),
+                None,
+                None,
+            )
+            .await
+            .expect("alice retrieves");
+            let _ = CredentialKeySource::generate_keys_with_credential(
+                &kms,
+                &alice,
+                generate(),
+                None,
+                None,
+            )
+            .await
+            .expect("alice generates");
+            let _ = CredentialKeySource::retrieve_keys_with_credential(
+                &kms,
+                &bob,
+                retrieve(),
+                None,
+                None,
+            )
+            .await
+            .expect("bob retrieves");
+
+            let sent = kms.client.connection().sent().await;
+            let sent: Vec<(&str, &str)> = sent
+                .iter()
+                .map(|(endpoint, token)| (endpoint.as_str(), token.as_str()))
+                .collect();
+            assert_eq!(
+                sent,
+                vec![
+                    (LoadKeysetRequest::ENDPOINT, "token-for-alice"),
+                    (GenerateKeyRequest::ENDPOINT, "token-for-bob"),
+                    (RetrieveKeyRequest::ENDPOINT, "token-for-alice"),
+                    (GenerateKeyRequest::ENDPOINT, "token-for-alice"),
+                    (RetrieveKeyRequest::ENDPOINT, "token-for-bob"),
+                ]
+            );
+            assert_eq!(
+                kms.credentials.asked_for(),
+                ["alice", "bob", "alice", "alice", "bob"],
+                "the strategy is asked once per request, for that request's credential"
+            );
         }
     }
 
@@ -1142,5 +1451,352 @@ mod tests {
             "a per-key failure must be surfaced as FailedRetrieval, got: {:?}",
             keys[1]
         );
+    }
+}
+
+/// How [`Client::send_chunked`] sends a batch and when it yields, polled one
+/// step at a time, as a wasm guest polls it: each poll that returns pending
+/// is one step, and either sends requests or yields.
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+    use crate::connection::ZeroKMSConnectionInit;
+    use crate::key::V1KeySet;
+    use std::future::Future;
+    use std::pin::pin;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll, Wake, Waker};
+    use zerokms_keyset::keyset::{EncryptionKeySet, ProxyKeySet};
+    use zerokms_protocol::{RetrieveKeyResponse, ViturKeyMaterial};
+
+    /// Every request sent so far: how many keys it asked for, and whether
+    /// the test has released it.
+    #[derive(Default)]
+    struct Sent {
+        keys: Vec<usize>,
+        released: Vec<bool>,
+        wakers: Vec<Option<Waker>>,
+    }
+
+    /// A connection whose requests stay pending until the test releases
+    /// them, then answer with [`material`] of the request's index for every
+    /// key asked for.
+    #[derive(Clone, Default)]
+    struct Held(Arc<Mutex<Sent>>);
+
+    impl Held {
+        fn sent(&self) -> Vec<usize> {
+            self.0.lock().unwrap().keys.clone()
+        }
+
+        /// The requests not yet released, oldest first.
+        fn in_flight(&self) -> Vec<usize> {
+            let sent = self.0.lock().unwrap();
+            (0..sent.released.len())
+                .filter(|&i| !sent.released[i])
+                .collect()
+        }
+
+        fn release(&self, i: usize) {
+            let mut sent = self.0.lock().unwrap();
+            sent.released[i] = true;
+            if let Some(waker) = sent.wakers[i].take() {
+                waker.wake();
+            }
+        }
+    }
+
+    /// The key material in the response to the `i`th request: different for
+    /// every request, so a key derived from another request's response
+    /// is a different key.
+    fn material(i: usize) -> ViturKeyMaterial {
+        ViturKeyMaterial::from(
+            (0..528)
+                .map(|b| (b as u8).wrapping_mul(31).wrapping_add(i as u8))
+                .collect::<Vec<u8>>(),
+        )
+    }
+
+    impl ZeroKMSConnectionInit for Held {
+        type ConnectionOpts = Held;
+        type Error = std::convert::Infallible;
+
+        fn init(held: Self) -> Result<Self, Self::Error> {
+            Ok(held)
+        }
+    }
+
+    impl ZeroKMSConnection for Held {
+        async fn send<Request: ViturRequest>(
+            &self,
+            request: Request,
+            _access_token: &str,
+        ) -> Result<Request::Response, ViturRequestError> {
+            let keys = serde_json::to_value(&request).unwrap()["keys"]
+                .as_array()
+                .expect("a request for keys")
+                .len();
+            let i = {
+                let mut sent = self.0.lock().unwrap();
+                sent.keys.push(keys);
+                sent.released.push(false);
+                sent.wakers.push(None);
+                sent.keys.len() - 1
+            };
+            std::future::poll_fn(|cx| {
+                let mut sent = self.0.lock().unwrap();
+                if sent.released[i] {
+                    Poll::Ready(())
+                } else {
+                    sent.wakers[i] = Some(cx.waker().clone());
+                    Poll::Pending
+                }
+            })
+            .await;
+            let response = RetrieveKeyResponse {
+                keys: (0..keys)
+                    .map(|_| RetrievedKey {
+                        key_material: material(i),
+                    })
+                    .collect(),
+            };
+            Ok(serde_json::from_value(serde_json::to_value(response).unwrap()).unwrap())
+        }
+    }
+
+    struct Woken(AtomicBool);
+
+    impl Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// One poll of the batch that returned pending.
+    #[derive(Debug, PartialEq)]
+    enum Step {
+        /// The poll sent requests for these numbers of keys.
+        Requests(Vec<usize>),
+        /// The poll sent nothing and woke itself.
+        Yield,
+        /// The poll sent nothing and waits for a response.
+        Wait,
+    }
+
+    /// When the test answers the requests in flight.
+    #[derive(Clone, Copy)]
+    enum Answer {
+        /// As a wasm guest's host does: every request a step sent, at once,
+        /// before the next poll.
+        EachStepAtOnce,
+        /// Every request a step sent, before the next poll, but newest
+        /// first, one at a time with a poll after each, so they finish in
+        /// reverse order.
+        EachStepsNewestFirst,
+        /// As a network might: whenever the batch waits, the oldest request
+        /// in flight.
+        OldestWhenWaiting,
+        /// Whenever the batch waits, the newest request in flight.
+        NewestWhenWaiting,
+    }
+
+    fn iv(i: usize) -> Iv {
+        let mut iv = Iv::default();
+        iv[..8].copy_from_slice(&(i as u64).to_le_bytes());
+        iv
+    }
+
+    /// Retrieve `keys` keys, polling one step at a time and answering
+    /// requests as `answer` says. Returns the steps, and whether each key is
+    /// the one derived from its own request's response.
+    fn retrieve(
+        answer: Answer,
+        keys_per_req: usize,
+        concurrent_reqs: usize,
+        keys: usize,
+    ) -> (Vec<Step>, Vec<bool>) {
+        let held = Held::default();
+        let opts = ClientOpts::new(held.clone())
+            .with_max_keys_per_req(keys_per_req)
+            .unwrap()
+            .with_max_concurrent_reqs(concurrent_reqs)
+            .unwrap();
+        let client = Client::<Held>::init_opts(opts).unwrap();
+        let client_key = ClientKey {
+            key_id: Uuid::nil(),
+            keyset: V1KeySet(ProxyKeySet::generate(
+                &EncryptionKeySet::generate().unwrap(),
+                &EncryptionKeySet::generate().unwrap(),
+            )),
+        };
+        let payloads = (0..keys).map(|i| RetrieveKeyPayload::new(iv(i), "a", &[1, 2, 3]));
+
+        let mut call = pin!(client.retrieve_keys(payloads, &client_key, None, "token", None));
+        let woken = Arc::new(Woken(AtomicBool::new(false)));
+        let waker = Waker::from(woken.clone());
+        let mut cx = Context::from_waker(&waker);
+        let mut steps = Vec::new();
+        let mut seen = 0;
+        let result = loop {
+            woken.0.store(false, Ordering::SeqCst);
+            if let Poll::Ready(result) = call.as_mut().poll(&mut cx) {
+                break result;
+            }
+            // As a guest's step loop does: a poll that sent requests waits
+            // for them; one that sent nothing yields if it woke itself.
+            let sent = held.sent();
+            let new = seen..sent.len();
+            seen = sent.len();
+            if !new.is_empty() {
+                steps.push(Step::Requests(sent[new.clone()].to_vec()));
+            } else if woken.0.load(Ordering::SeqCst) {
+                steps.push(Step::Yield);
+                continue;
+            } else {
+                steps.push(Step::Wait);
+            }
+            let in_flight = held.in_flight();
+            match answer {
+                Answer::EachStepAtOnce => {
+                    assert!(
+                        !new.is_empty(),
+                        "a step that waits but sent nothing would never be resumed"
+                    );
+                    for i in new {
+                        held.release(i);
+                    }
+                }
+                Answer::EachStepsNewestFirst => {
+                    assert!(
+                        !new.is_empty(),
+                        "a step that waits but sent nothing would never be resumed"
+                    );
+                    for i in new.clone().rev() {
+                        held.release(i);
+                        if i > new.start {
+                            // An earlier request is still in flight, so the
+                            // batch waits for it.
+                            woken.0.store(false, Ordering::SeqCst);
+                            assert!(call.as_mut().poll(&mut cx).is_pending());
+                            assert!(!woken.0.load(Ordering::SeqCst), "nothing derived");
+                            assert_eq!(held.sent().len(), seen, "nothing sent");
+                        }
+                    }
+                }
+                Answer::OldestWhenWaiting => held.release(in_flight[0]),
+                Answer::NewestWhenWaiting => held.release(in_flight[in_flight.len() - 1]),
+            }
+        };
+        let matches = result
+            .expect("retrieve_keys succeeds")
+            .iter()
+            .enumerate()
+            .map(|(k, key)| {
+                let own =
+                    DataKey::from_key_material(&client_key, iv(k), &material(k / keys_per_req))
+                        .unwrap();
+                *key == own
+            })
+            .collect();
+        (steps, matches)
+    }
+
+    /// The requests of each step that sent any.
+    fn requests(steps: &[Step]) -> Vec<&[usize]> {
+        steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Requests(r) => Some(&r[..]),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn yields(steps: &[Step]) -> usize {
+        steps.iter().filter(|s| **s == Step::Yield).count()
+    }
+
+    #[test]
+    fn a_window_of_requests_goes_out_in_one_step() {
+        // A guest's host answers a step's requests before resuming it. Then
+        // 1,000 keys in requests of 100, 3 at a time, go out in windows of
+        // 3, 3, 3 and 1 requests, each sent in one step, and each window's
+        // keys are derived, yielding, before the next window is sent.
+        for answer in [Answer::EachStepAtOnce, Answer::EachStepsNewestFirst] {
+            let (steps, _) = retrieve(answer, 100, 3, 1000);
+            assert_eq!(
+                requests(&steps),
+                [&[100; 3][..], &[100; 3], &[100; 3], &[100]]
+            );
+            let sends: Vec<usize> = steps
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| matches!(s, Step::Requests(_)))
+                .map(|(i, _)| i)
+                .collect();
+            for pair in sends.windows(2) {
+                assert!(
+                    steps[pair[0] + 1..pair[1]]
+                        .iter()
+                        .all(|s| *s == Step::Yield)
+                        && pair[1] > pair[0] + 1,
+                    "a window's keys are derived, yielding, before the next window is sent: {steps:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn otherwise_the_next_request_goes_out_once_a_responses_keys_are_derived() {
+        // Natively, responses arrive one at a time. Then 1,000 keys in
+        // requests of 100, 3 at a time, go out as 3 requests, then one more
+        // as each response's keys are derived, while the other two are
+        // still in flight.
+        let (steps, _) = retrieve(Answer::OldestWhenWaiting, 100, 3, 1000);
+        let mut expected = vec![&[100; 3][..]];
+        expected.extend([&[100][..]; 7]);
+        assert_eq!(requests(&steps), expected);
+    }
+
+    #[test]
+    fn yields_every_yield_every_keys_however_many_requests_are_in_flight() {
+        // A yield after every YIELD_EVERY keys derived, so 15 for 1,000
+        // keys, whether one request is in flight or several.
+        let keys = 1000;
+        for concurrent_reqs in [1, 3, 5] {
+            for steps in [
+                retrieve(Answer::EachStepAtOnce, 100, concurrent_reqs, keys).0,
+                retrieve(Answer::EachStepsNewestFirst, 100, concurrent_reqs, keys).0,
+                retrieve(Answer::OldestWhenWaiting, 100, concurrent_reqs, keys).0,
+                retrieve(Answer::NewestWhenWaiting, 100, concurrent_reqs, keys).0,
+            ] {
+                assert_eq!(
+                    yields(&steps),
+                    (keys - 1) / YIELD_EVERY,
+                    "{concurrent_reqs} requests in flight: {steps:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn each_key_comes_from_its_own_response_when_responses_arrive_in_reverse() {
+        // Each response has its own key material, so a response paired with
+        // another request's specs gives different keys.
+        for (_, matches) in [
+            retrieve(Answer::EachStepsNewestFirst, 100, 3, 1000),
+            retrieve(Answer::NewestWhenWaiting, 100, 3, 1000),
+        ] {
+            assert_eq!(matches.len(), 1000);
+            assert!(matches.iter().all(|m| *m), "{matches:?}");
+        }
+    }
+
+    #[test]
+    fn a_batch_smaller_than_one_request_is_one_step() {
+        let (steps, matches) = retrieve(Answer::EachStepAtOnce, 500, 3, 10);
+        assert_eq!(steps, [Step::Requests(vec![10])]);
+        assert_eq!(matches.len(), 10);
     }
 }

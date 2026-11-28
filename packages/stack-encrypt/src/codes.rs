@@ -9,8 +9,7 @@ mod tests {
     use uuid::Uuid;
 
     use crate::diagnostic::is_code_of;
-    use crate::sem::{MatchOptions, TermBytesError, TermError};
-    use crate::target::IndexSpec;
+    use crate::sem::{TermBytesError, TermError};
     use crate::{BlobError, Descriptor, Error, LabelError, LeafBytesError, PlanError};
 
     /// One row per variant of an enum, written `pattern => value`. The
@@ -41,8 +40,8 @@ mod tests {
 
     /// A storage profile error, from reading `bytes` as a `u32`: the
     /// profile's errors have no public constructor, so one is provoked.
-    fn storage_error(bytes: &[u8]) -> vitaminc_aead_frame::storage::Error {
-        vitaminc_aead_frame::storage::from_slice::<u32>(bytes).unwrap_err()
+    fn storage_error(bytes: &[u8]) -> recipher_frame::storage::Error {
+        recipher_frame::storage::from_slice::<u32>(bytes).unwrap_err()
     }
 
     /// One of every variant of every error type here.
@@ -68,6 +67,11 @@ mod tests {
             Error::Config(_) => Error::Config(cause()),
             Error::Term(_) => Error::Term(TermError::EmptyTermText),
             Error::Other(_) => Error::Other(cause()),
+            // The same refusal as the dynamic `Error::Source` row, whose
+            // code it shows through.
+            Error::Input(_) => Error::Input(Box::new(crate::refusal::Error::bad_source(
+                crate::refusal::Reason::FieldMissing,
+            ))),
             Error::UnsupportedShape => Error::UnsupportedShape,
             Error::ContextMismatch { .. } => Error::ContextMismatch {
                 stored: Descriptor::of("users"),
@@ -84,7 +88,7 @@ mod tests {
             },
             Error::NoKeyset => Error::NoKeyset,
             Error::NotOpened => Error::NotOpened,
-            Error::Plan(_) => Error::Plan(PlanError::NoContext),
+            Error::Plan(_) => Error::Plan(PlanError::BindInQuery),
             Error::Blob(_) => Error::Blob(BlobError::NotABlob),
         ]));
         errors.extend(boxed(variants![
@@ -123,6 +127,7 @@ mod tests {
             TermError::JsonPathNotOrdered => TermError::JsonPathNotOrdered,
             TermError::JsonOrderingAtPosition => TermError::JsonOrderingAtPosition,
             TermError::JsonValueNotScalar => TermError::JsonValueNotScalar,
+            TermError::JsonNumberNotFinite => TermError::JsonNumberNotFinite,
         ]));
         errors.extend(boxed(variants![
             TermBytesError::WrongEqualityTermLength(_) => {
@@ -159,15 +164,11 @@ mod tests {
                 field: field(),
                 source: LabelError::Empty,
             },
-            PlanError::IdentityWithoutField => PlanError::IdentityWithoutField,
             PlanError::DuplicateField { .. } => PlanError::DuplicateField { field: field() },
             PlanError::SharedIdentity { .. } => PlanError::SharedIdentity {
                 identity: "age".into(),
                 first: "age".into(),
                 second: "years".into(),
-            },
-            PlanError::PassthroughIndexed { .. } => {
-                PlanError::PassthroughIndexed { field: field() }
             },
             PlanError::DuplicateIndex { .. } => PlanError::DuplicateIndex {
                 at: field(),
@@ -175,6 +176,9 @@ mod tests {
             },
             PlanError::EmptyIndexes => PlanError::EmptyIndexes,
             PlanError::EmptyPart => PlanError::EmptyPart,
+            PlanError::ContextNotStorable { .. } => PlanError::ContextNotStorable {
+                field: "users/email".into(),
+            },
             PlanError::NotInPlan { .. } => PlanError::NotInPlan { field: field() },
             PlanError::NotInValue { .. } => PlanError::NotInValue { field: field() },
             PlanError::FieldType { .. } => PlanError::FieldType {
@@ -182,19 +186,6 @@ mod tests {
                 expected: "int64",
             },
             PlanError::NoSuchField { .. } => PlanError::NoSuchField { field: field() },
-            PlanError::MixedCiphers => PlanError::MixedCiphers,
-            PlanError::IndexNotDeclared { .. } => PlanError::IndexNotDeclared {
-                field: field(),
-                index: "ore",
-            },
-            PlanError::IndexOptions { .. } => PlanError::IndexOptions {
-                field: field(),
-                declared: IndexSpec::Match(MatchOptions::default()),
-                asked: IndexSpec::Match(MatchOptions {
-                    downcase: false,
-                    ..MatchOptions::default()
-                }),
-            },
             PlanError::IndexOverlap { .. } => PlanError::IndexOverlap {
                 at: field(),
                 first: "ore",
@@ -205,9 +196,7 @@ mod tests {
                 first: "the plan",
                 second: "the call",
             },
-            PlanError::NoContext => PlanError::NoContext,
             PlanError::BindInQuery => PlanError::BindInQuery,
-            PlanError::TargetWithVerbs { .. } => PlanError::TargetWithVerbs { field: field() },
         ]));
         #[cfg(feature = "dynamic")]
         errors.extend(dynamic_variants());
@@ -217,6 +206,7 @@ mod tests {
     #[cfg(feature = "dynamic")]
     fn dynamic_variants() -> Vec<Row> {
         use crate::dynamic::{Error, Reason, TargetError, ValueKind};
+        use crate::target::IndexSpec;
         let name = || "email".to_string();
         let target = || "TextEq".to_string();
         let mut errors = Vec::new();
@@ -229,6 +219,11 @@ mod tests {
             Error::Plan { .. } => Error::bad_plan(Reason::NoFields),
             Error::UntypedIndex { .. } => Error::UntypedIndex { field: name() },
             Error::Source { .. } => Error::bad_source(Reason::FieldMissing),
+            Error::SourceFailed { .. } => Error::SourceFailed {
+                field: Some(name()),
+                row: None,
+                cause: vitaminc_aead::plaintext::SourceError::msg("getter threw"),
+            },
             Error::Record { .. } => Error::bad_record(Reason::NoCiphertextNode),
             Error::Predicate { .. } => Error::Predicate {
                 field: Some(name()),
@@ -248,10 +243,6 @@ mod tests {
                 reason: "block ORE".into(),
             },
             TargetError::NoQuery { .. } => TargetError::NoQuery { name: target() },
-            TargetError::Extended { .. } => TargetError::Extended {
-                name: name(),
-                label: "users/email".into(),
-            },
             TargetError::ContextField { .. } => TargetError::ContextField {
                 name: name(),
                 context_field: "tenant".into(),
@@ -379,11 +370,6 @@ mod tests {
     fn every_payload() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
         use serde_json::json;
         let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let declared = IndexSpec::Match(MatchOptions::default());
-        let asked = IndexSpec::Match(MatchOptions {
-            downcase: false,
-            ..MatchOptions::default()
-        });
         let payloads: Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> = vec![
             (
                 Box::new(Error::Kms(crate::kms::Error::GenerateKey(
@@ -405,6 +391,15 @@ mod tests {
                     field: "age".into(),
                 })),
                 json!({ "field": "age" }),
+            ),
+            (
+                Box::new(Error::Input(Box::new(crate::refusal::Error::Predicate {
+                    field: None,
+                    reason: crate::refusal::Reason::JsonPredicateSyntax,
+                    construct: "a path",
+                    at: 3,
+                }))),
+                json!({ "reason": "json_predicate_syntax", "construct": "a path", "at": 3 }),
             ),
             (
                 Box::new(Error::KeyCountMismatch {
@@ -535,33 +530,13 @@ mod tests {
                 json!({ "field": "age", "expected": "int64" }),
             ),
             (
-                Box::new(PlanError::IndexNotDeclared {
-                    field: "age".into(),
-                    index: "ore",
-                }),
-                json!({ "field": "age", "index": "ore" }),
-            ),
-            (
-                Box::new(PlanError::IndexOptions {
-                    field: "age".into(),
-                    declared: declared.clone(),
-                    asked: asked.clone(),
-                }),
-                json!({
-                    "field": "age",
-                    "index": "match",
-                    "declared": { "match": { "tokenizer": { "ngram": 3 }, "downcase": true, "k": 3, "m": 256 } },
-                    "asked": { "match": { "tokenizer": { "ngram": 3 }, "downcase": false, "k": 3, "m": 256 } },
-                }),
-            ),
-            (
                 Box::new(PlanError::TwoContextSources {
                     first: "the plan",
                     second: "the call",
                 }),
                 json!({ "first": "the plan", "second": "the call" }),
             ),
-            (Box::new(PlanError::NoContext), json!({})),
+            (Box::new(PlanError::BindInQuery), json!({})),
         ];
         // The builder error's fields come through the box.
         #[cfg(feature = "http")]
@@ -586,6 +561,7 @@ mod tests {
     #[cfg(feature = "dynamic")]
     fn dynamic_payloads() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
         use crate::dynamic::{Error, Reason, TargetError, ValueKind};
+        use crate::target::IndexSpec;
         use serde_json::json;
         let name = || "email".to_string();
         let target = || "TextEq".to_string();
@@ -615,6 +591,23 @@ mod tests {
             (
                 Box::new(Error::bad_record(Reason::NoCiphertextNode)),
                 json!({ "reason": "no_ciphertext_node" }),
+            ),
+            (
+                Box::new(Error::Record {
+                    field: None,
+                    row: Some(2),
+                    reason: Reason::NotAnObject,
+                    found: Some(crate::dynamic::Found::Sealed),
+                }),
+                json!({ "reason": "not_an_object", "row": 2, "found": "sealed" }),
+            ),
+            (
+                Box::new(Error::SourceFailed {
+                    field: Some(name()),
+                    row: Some(0),
+                    cause: vitaminc_aead::plaintext::SourceError::msg("getter threw"),
+                }),
+                json!({ "field": "email", "reason": "source_failed", "row": 0 }),
             ),
             (
                 Box::new(Error::UntypedIndex { field: name() }),
@@ -650,19 +643,19 @@ mod tests {
                 json!({ "target": "TextEq", "reason": "block ORE" }),
             ),
             (
-                Box::new(TargetError::Extended {
+                Box::new(TargetError::ContextField {
                     name: name(),
-                    label: "users/email".into(),
+                    context_field: "tenant".into(),
                 }),
-                json!({ "field": "email", "label": "users/email" }),
+                json!({ "field": "email", "context_field": "tenant" }),
             ),
             // Before the lowering names the field, there is none to give.
             (
-                Box::new(TargetError::Extended {
+                Box::new(TargetError::ContextField {
                     name: String::new(),
-                    label: "users/email".into(),
+                    context_field: "tenant".into(),
                 }),
-                json!({ "label": "users/email" }),
+                json!({ "context_field": "tenant" }),
             ),
             (
                 Box::new(TargetError::Kind {

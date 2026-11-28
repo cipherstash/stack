@@ -1,17 +1,18 @@
 //! EQL types as plan field targets, by name.
 //!
-//! A Rust caller names an EQL type as a type: `encrypt_as::<TextEq>` runs the
-//! plan `TextEq`'s own `EncryptFrom` describes. A binding has no type to
-//! name — its plan arrives as data, and a field of that plan names its target
-//! as a string, `"TextEq"`. This module is where that string meets the type:
-//! a catalog-generated table of every EQL type a plan may name
+//! A Rust caller names an EQL type as a type:
+//! `value.encrypt_into_with_context::<TextEq, _>(&keyset, column)` runs the
+//! encryption `TextEq`'s own `EncryptTarget` declares. A binding has no type
+//! to name — its plan arrives as data, and a field of that plan names its
+//! target as a string, `"TextEq"`. This module is where that string meets
+//! the type: a catalog-generated table of every EQL type a plan may name
 //! ([`targets`], [`Target`]) and three entry points ([`encrypt`],
-//! [`decrypt`], [`query`]) that dispatch on the name and run *the same plan*
-//! the typed call runs. Nothing here derives a term or seals a byte itself
-//! (ADR-0007: one engine, entered through a plan); the dispatch is generated
-//! from `eql-domains::CATALOG` by `eql-codegen` into
-//! [`crate::v4::targets`], beside the v4 family modules, so a type cannot be in the
-//! catalog and missing from the table.
+//! [`decrypt`], [`query`]) that dispatch on the name and run *the same
+//! declaration* the typed call runs. Nothing here derives a term or seals a
+//! byte itself (ADR-0007: one engine, entered through a plan); the dispatch
+//! is generated from `eql-domains::CATALOG` by `eql-codegen` into
+//! [`crate::v4::targets`], beside the v4 family modules, so a type cannot be
+//! in the catalog and missing from the table.
 //!
 //! This module needs the `targets` feature, which also turns on Stack
 //! Encrypt's `dynamic` feature. The `stack-encrypt` feature alone gives only
@@ -48,7 +49,7 @@
 //! | `name` | The type's name, one across Rust, TypeScript and Go: the catalog struct identifier. The data plan's target form names this. (Go spells the `Json` family's types `JSON`; that rename is the Go generator's.) |
 //! | `family` | The catalog family, lower case: `text`, `integer`, `json`, … |
 //! | `suffix` | What a query can do, as the plan's table of suffixes spells it: `""` (stored and read only), `Eq`, `Ord`, `OrdOpe`, `OrdOre`, `Match`, `Search`, `SearchOre`; `""` too for a document family's stored type, whose queries are the JSON index's operators. |
-//! | `plaintext` | The vitaminc [`ValueKind`] name the type is produced from — the same names a plan field's `"type"` key uses — or `null` while the family's plaintext encoding for the stack-encrypt producer profile is unspecified. |
+//! | `plaintext` | The name of the [`ValueKind`] the type is produced from — the same names a plan field's `"type"` key uses — or `null` while the family's plaintext encoding for the stack-encrypt producer profile is unspecified. |
 //! | `sql_domain` | The schema-qualified PostgreSQL domain the stored value inhabits. |
 //! | `indexes` | The indexes the type carries, by the engine's `IndexSpec::key()` names: `eq`, `match`, `ore`, `ope`, and `json` for a document family's stored type. A query may ask a field typed with this target for exactly these. |
 //! | `query` | The query twin's type name (`TextEqQuery`, `JsonSearchQuery`), or `null` for a storage-only type, which answers no query. |
@@ -81,21 +82,31 @@
 //! label has two segments ([`Identifier::from_label`]): `users/email` is
 //! `{"t": "users", "c": "email"}`, sealed under the same AAD, bound to the
 //! same ZeroKMS descriptor and deriving the same equality term as the typed
-//! `encrypt_as::<TextEq>` call with `Identifier::for_column("users",
+//! `encrypt_into::<TextEq>` call with `Identifier::for_column("users",
 //! "email")`. A label of any other length is refused: there is no column to
 //! store it in.
+//!
+//! A data plan can also carry scopes and bindings, such as a tenant or a
+//! row ID. Stack Encrypt hands them to [`EqlTargets`](super::EqlTargets)
+//! beside the label, and the type runs under the label, then those parts,
+//! as a field of a derived record does. The EQL value stores the column
+//! alone, so whoever reads it supplies the parts again. The functions here
+//! take the label alone: they run a type with no scope and no binding.
 
 use std::fmt;
 
 use serde::{de::DeserializeOwned, Serialize};
-use stack_encrypt::dynamic::{TargetOptions, ValueFrame, ValueKind};
+use stack_encrypt::dynamic::{
+    frame::{Frame, OwnedFrame},
+    TargetOptions, ValueKind,
+};
 use stack_encrypt::json::JsonOptions;
 use stack_encrypt::kms::MaybeSend;
-use stack_encrypt::target::{ExpectedContext, IndexSpec};
-use stack_encrypt::{
-    Decrypt, DecryptInto, Encrypt, EncryptFrom, Error, KeysetCipher, Label, NonEmpty, Pending,
-    StackCipher,
+use stack_encrypt::target::{
+    CallerContext, DeclaredContext, DecryptSource, EncryptTarget, ExpectedContext, IndexSpec,
+    StoredContext,
 };
+use stack_encrypt::{Decrypt, Encrypt, Error, KeysetCipher, Label, NonEmpty, Pending, StackCipher};
 
 use crate::v4::targets::{decrypt_named, encrypt_named, query_named, TARGETS};
 use crate::Identifier;
@@ -115,10 +126,10 @@ pub struct Target {
     pub family: &'static str,
     /// The query-capability suffix: `Eq`; empty for a storage-only type.
     pub suffix: &'static str,
-    /// The [`ValueKind`] name of the plaintext this type is produced from,
-    /// or `None` while the family's encoding is unspecified. See
-    /// [`plaintext_kind`](Self::plaintext_kind) for the parsed kind.
-    pub plaintext: Option<&'static str>,
+    /// The kind of plaintext this type is produced from, or `None` while the
+    /// family's encoding is unspecified. On the wire it is the kind's name.
+    #[serde(serialize_with = "kind_name")]
+    pub plaintext: Option<ValueKind>,
     /// The stored value's PostgreSQL domain: `public.eql_v4_text_eq`.
     pub sql_domain: &'static str,
     /// The indexes the type carries, by `IndexSpec::key()` name.
@@ -133,15 +144,16 @@ pub struct Target {
     pub reason: Option<&'static str>,
 }
 
-impl Target {
-    /// The plaintext kind, parsed. `None` when the table records none; the
-    /// table is generated from names vitaminc freezes, so a recorded name
-    /// always parses, and a `None` here means the same as a `None` in
-    /// [`plaintext`](Self::plaintext).
-    pub fn plaintext_kind(&self) -> Option<ValueKind> {
-        self.plaintext.and_then(|name| name.parse().ok())
-    }
+/// Writes a plaintext kind as its name, the name a plan field's `"type"`
+/// key spells, or `null` when there is none.
+fn kind_name<S: serde::Serializer>(
+    kind: &Option<ValueKind>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    kind.map(ValueKind::name).serialize(serializer)
+}
 
+impl Target {
     /// The PostgreSQL domain of the type's ordering operand at a path, for
     /// a type that stores a JSON document (`JsonSearch`:
     /// `eql_v4.query_json_leaf`); `None` for every other type. Stack
@@ -187,6 +199,20 @@ impl Target {
         self.indexes
             .contains(&"match")
             .then(super::EqlMatch::options)
+    }
+
+    /// Whether the type's query twin carries the term of every index the
+    /// type carries, whatever index answers the operator: true for every
+    /// type with a query twin but the text search types, whose query terms
+    /// are optional in EQL v4 (a match index beside another), so their
+    /// twin carries the answering index's term alone. `TextOrd`'s twin
+    /// carries its `hm` and its `op` for `=` and `<` alike. Stack Encrypt
+    /// refuses a query on such a type for what any of its indexes refuses
+    /// (`TargetDescriptor::with_query_carrying_every_term`), as the typed
+    /// query does.
+    pub fn query_carries_every_term(&self) -> bool {
+        let optional_terms = self.indexes.len() > 1 && self.indexes.contains(&"match");
+        self.query.is_some() && !optional_terms
     }
 }
 
@@ -376,7 +402,7 @@ pub fn encrypt<'a, K: 'static>(
     name: &str,
     keyset: &'a KeysetCipher<'_, K>,
     context: &Label,
-    plaintext: ValueFrame,
+    plaintext: Frame<'_>,
 ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
     encrypt_with(name, None, keyset, context, plaintext)
 }
@@ -396,10 +422,47 @@ pub fn encrypt_with<'a, K: 'static>(
     options: Option<&TargetOptions>,
     keyset: &'a KeysetCipher<'_, K>,
     context: &Label,
-    plaintext: ValueFrame,
+    plaintext: Frame<'_>,
+) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
+    encrypt_under(
+        name,
+        options,
+        keyset,
+        context,
+        &DeclaredContext::default(),
+        plaintext,
+    )
+}
+
+/// The context of a plan field that names an EQL type: the field's label,
+/// which must name a column, then `parts`, the scopes and the bindings of
+/// the plan and of the call.
+///
+/// The EQL value stores the column alone. The terms derive under the
+/// column and the scopes, and the value is sealed under the bindings too,
+/// as a field of a derived record is.
+///
+/// # Errors
+///
+/// [`TargetError::Context`] for a label that is not a column.
+fn field_context(label: &Label, parts: &DeclaredContext) -> Result<CallerContext, TargetError> {
+    let _ = Identifier::from_label(label)?;
+    Ok(parts.clone().under(NonEmpty::from(label.clone())))
+}
+
+/// [`encrypt_with`], with the scopes and the bindings that come after the
+/// field's label: what [`EqlTargets`](super::EqlTargets) runs for Stack
+/// Encrypt's data plan.
+pub(crate) fn encrypt_under<'a, K: 'static>(
+    name: &str,
+    options: Option<&TargetOptions>,
+    keyset: &'a KeysetCipher<'_, K>,
+    label: &Label,
+    parts: &DeclaredContext,
+    plaintext: Frame<'_>,
 ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
     producible(name)?;
-    let column = Identifier::from_label(context)?;
+    let context = field_context(label, parts)?;
     if let Some(document) = document(name) {
         let options = match options {
             None => JsonOptions::default(),
@@ -407,12 +470,12 @@ pub fn encrypt_with<'a, K: 'static>(
                 name: document.name,
             })?,
         };
-        return encrypt_document(document.name, &options, keyset, column, &plaintext);
+        return encrypt_document(document.name, &options, keyset, context, plaintext);
     }
     if let Some(target) = options.and(target(name)) {
         return Err(TargetError::Options { name: target.name });
     }
-    encrypt_named(name, keyset, column, plaintext)
+    encrypt_named(name, keyset, context, plaintext)
 }
 
 /// Open a stored value of the named type back to its plaintext, checking
@@ -430,13 +493,26 @@ pub fn decrypt<'a, K: 'static>(
     opener: impl Into<Opener<'a, K>>,
     context: &Label,
     stored: &[u8],
-) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
+    decrypt_under(name, opener, context, &DeclaredContext::default(), stored)
+}
+
+/// [`decrypt`], with the scopes and the bindings that come after the
+/// field's label. The stored column must be the label's, and the value
+/// opens under the label, then `parts`.
+pub(crate) fn decrypt_under<'a, K: 'static>(
+    name: &str,
+    opener: impl Into<Opener<'a, K>>,
+    label: &Label,
+    parts: &DeclaredContext,
+    stored: &[u8],
+) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
     producible(name)?;
-    let column = Identifier::from_label(context)?;
+    let context = field_context(label, parts)?;
     if let Some(document) = document(name) {
-        return decrypt_document(document.name, opener.into(), column, stored);
+        return decrypt_document(document.name, opener.into(), context, stored);
     }
-    decrypt_named(name, opener.into(), column, stored)
+    decrypt_named(name, opener.into(), context, stored)
 }
 
 /// The stored domain of a document family (`eql-domains`'
@@ -448,14 +524,15 @@ fn document(name: &str) -> Option<&'static Target> {
 
 /// Seal one `JsonSearch` value: the document the field's text holds,
 /// parsed by the engine's rules, laid out by the JSON index under
-/// `options`, under the column. The parsed document is wiped when this
-/// returns; the pending has taken what it seals.
+/// `options`, under the field's context. The document stores the column
+/// alone. The parsed document is moved into the seal, with no copy, and is
+/// wiped when it has been sealed or the context is refused.
 fn encrypt_document<'a, K: 'static>(
     name: &'static str,
     options: &JsonOptions,
     keyset: &'a KeysetCipher<'_, K>,
-    column: NonEmpty<Identifier>,
-    plaintext: &ValueFrame,
+    context: CallerContext,
+    plaintext: Frame<'_>,
 ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
     let document =
         stack_encrypt::dynamic::read_json(plaintext).map_err(|source| TargetError::Json {
@@ -464,43 +541,36 @@ fn encrypt_document<'a, K: 'static>(
         })?;
     Ok(keyset
         .run(
-            stack_encrypt::target::Layout::<serde_json::Value>::encryption::<K>(
-                &crate::v4::json_tree::JsonTree::new(options.clone()),
-            ),
-            document.value(),
-            column,
+            crate::v4::json_tree::JsonTree::new(options.clone()).owned_sealing(),
+            document,
+            StoredContext::from(context),
         )
         .try_map(|value| serde_json::to_vec(&value).map_err(|error| Error::Other(Box::new(error)))))
 }
 
 /// Open one stored `JsonSearch` value to the document's text, checking
-/// it was stored under the column.
+/// it was stored under the field's column.
 fn decrypt_document<'a, K: 'static>(
     name: &'static str,
     opener: Opener<'a, K>,
-    column: NonEmpty<Identifier>,
+    context: CallerContext,
     stored: &[u8],
-) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
     use crate::v4::json_tree::JsonTreeDocument;
+    use stack_encrypt::json::JsonPlaintext;
     let value: JsonTreeDocument =
         serde_json::from_slice(stored).map_err(|source| TargetError::Stored {
             target: name,
             source,
         })?;
-    let expected: ExpectedContext<Identifier> = column.into();
+    let expected: ExpectedContext<Identifier> = context.into();
+    let opening = DecryptSource::<JsonPlaintext>::decryption(value, expected);
     Ok(match opener {
-        Opener::Client(cipher) => {
-            cipher.decrypt_as::<serde_json::Value, JsonTreeDocument>(value, expected)
-        }
-        Opener::Keyset(keyset) => {
-            keyset.decrypt_as::<serde_json::Value, JsonTreeDocument>(value, expected)
-        }
+        Opener::Client(cipher) => cipher.run_decryption(opening),
+        Opener::Keyset(keyset) => keyset.run_decryption(opening),
     }
-    .try_map(|mut document| {
-        let frame = stack_encrypt::dynamic::json_frame(&document);
-        stack_encrypt::json::wipe_value(&mut document);
-        frame
-    }))
+    // The document is wiped when it is dropped, once its frame is written.
+    .try_map(|document| stack_encrypt::dynamic::json_frame(document.value())))
 }
 
 /// Run the named type's query twin for one plaintext: the operand that
@@ -523,7 +593,28 @@ pub fn query<'a, K: 'static>(
     index: &IndexSpec,
     keyset: &'a KeysetCipher<'_, K>,
     context: &Label,
-    plaintext: ValueFrame,
+    plaintext: Frame<'_>,
+) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
+    query_under(
+        name,
+        index,
+        keyset,
+        context,
+        &DeclaredContext::default(),
+        plaintext,
+    )
+}
+
+/// [`query`], with the scopes that come after the field's label. The term
+/// is derived under the label, then `scopes`, and the query value stores
+/// the column alone.
+pub(crate) fn query_under<'a, K: 'static>(
+    name: &str,
+    index: &IndexSpec,
+    keyset: &'a KeysetCipher<'_, K>,
+    label: &Label,
+    scopes: &DeclaredContext,
+    plaintext: Frame<'_>,
 ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
     producible(name)?;
     let Some(target) = target(name) else {
@@ -536,8 +627,8 @@ pub fn query<'a, K: 'static>(
     if document(name).is_some() {
         return Err(TargetError::DocumentQuery { name: target.name });
     }
-    let column = Identifier::from_label(context)?;
-    query_named(name, index, keyset, column, plaintext)
+    let context = field_context(label, scopes)?;
+    query_named(name, index, keyset, context, plaintext)
 }
 
 /// Refuse a query through an index the type does not carry.
@@ -631,13 +722,13 @@ mod sealed {
 }
 
 /// A Rust plaintext an EQL type is produced from, read out of and written
-/// back into the engine's runtime plaintext, a [`ValueFrame`]. Sealed: the
+/// back into the engine's runtime plaintext, an [`OwnedFrame`]. Sealed: the
 /// implementations are exactly the plaintext types the catalog's producible
 /// families name, and the generated dispatch picks one per type.
 /// `Zeroize`, because [`from_frame`](Self::from_frame) copies the plaintext
-/// out of the frame's `Protected` buffer and the copy is wiped when it is
-/// dropped (`run_target` holds it in [`zeroize::Zeroizing`]), as the frame
-/// is.
+/// out of the frame's `Protected` buffer, and that copy must be wiped, as
+/// the frame is. `run_target` hands it to the type's owned form, which
+/// wipes it.
 pub trait Plaintext:
     sealed::Sealed + Decrypt + Sized + MaybeSend + zeroize::Zeroize + 'static
 {
@@ -647,7 +738,7 @@ pub trait Plaintext:
     /// Read the value as this plaintext, refusing any other kind: the frame
     /// is walked into this type's own decrypt sink once its kind is checked,
     /// so nothing is narrowed or widened.
-    fn from_frame(target: &'static str, value: &ValueFrame) -> Result<Self, TargetError> {
+    fn from_frame(target: &'static str, value: Frame<'_>) -> Result<Self, TargetError> {
         let refused = || TargetError::Plaintext {
             target,
             expected: Self::KIND,
@@ -665,12 +756,12 @@ pub trait Plaintext:
     ///
     /// None for the plaintexts here, every one of which is in the engine's
     /// value model; the `Result` is the frame writer's.
-    fn into_frame(self) -> Result<ValueFrame, Error>;
+    fn into_frame(self) -> Result<OwnedFrame, Error>;
 }
 
 /// The frame of a plaintext, or the error a value vitaminc cannot write is.
-fn frame_of(value: impl Encrypt) -> Result<ValueFrame, Error> {
-    ValueFrame::of(value).map_err(|error| Error::Other(Box::new(error)))
+fn frame_of(value: impl Encrypt) -> Result<OwnedFrame, Error> {
+    OwnedFrame::of(value).map_err(|error| Error::Other(Box::new(error)))
 }
 
 impl Plaintext for String {
@@ -680,7 +771,7 @@ impl Plaintext for String {
     /// returns: the frame writer copies the text into its own `Protected`
     /// buffer, and the opened `String` would otherwise go back to the
     /// allocator with the plaintext still in it.
-    fn into_frame(self) -> Result<ValueFrame, Error> {
+    fn into_frame(self) -> Result<OwnedFrame, Error> {
         let text = zeroize::Zeroizing::new(self);
         frame_of(text.as_str())
     }
@@ -694,7 +785,7 @@ macro_rules! scalar_plaintext {
         impl Plaintext for $ty {
             const KIND: ValueKind = ValueKind::$variant;
 
-            fn into_frame(self) -> Result<ValueFrame, Error> {
+            fn into_frame(self) -> Result<OwnedFrame, Error> {
                 frame_of(self)
             }
         }
@@ -736,12 +827,12 @@ impl Plaintext for crate::v4::plaintext::JsonPlaintext {
     /// [`TargetError::Json`] for a value that is not text or bytes, or
     /// whose text is not a document. It carries a code, and never any of
     /// the text.
-    fn from_frame(target: &'static str, value: &ValueFrame) -> Result<Self, TargetError> {
+    fn from_frame(target: &'static str, value: Frame<'_>) -> Result<Self, TargetError> {
         stack_encrypt::dynamic::read_json(value)
             .map_err(|source| TargetError::Json { target, source })
     }
 
-    fn into_frame(self) -> Result<ValueFrame, Error> {
+    fn into_frame(self) -> Result<OwnedFrame, Error> {
         stack_encrypt::dynamic::json_frame(self.value())
     }
 }
@@ -759,59 +850,82 @@ impl Plaintext for crate::v4::plaintext::JsonPlaintext {
 impl<S: Plaintext> Plaintext for Option<S> {
     const KIND: ValueKind = S::KIND;
 
-    fn from_frame(target: &'static str, value: &ValueFrame) -> Result<Self, TargetError> {
+    fn from_frame(target: &'static str, value: Frame<'_>) -> Result<Self, TargetError> {
         if value.kind().is_some() {
             return S::from_frame(target, value).map(Some);
         }
-        // No kind: a null, which reads as `None`, or something no plaintext
-        // is (an `undefined`, a passthrough), refused as `S` refuses it.
-        match value.visit(Self::sink()) {
-            Ok(None) => Ok(None),
-            _ => Err(TargetError::Plaintext {
-                target,
-                expected: Self::KIND,
-                found: None,
-            }),
+        // A null, plain or typed, reads as `None`, which seals padded to
+        // this plaintext's own type: a host's typed null of another type
+        // does not decide the padding. Anything else with no kind (an
+        // `undefined`, a passthrough) is no plaintext.
+        if value.is_null() {
+            return Ok(None);
         }
+        Err(TargetError::Plaintext {
+            target,
+            expected: Self::KIND,
+            found: None,
+        })
     }
 
-    fn into_frame(self) -> Result<ValueFrame, Error> {
+    fn into_frame(self) -> Result<OwnedFrame, Error> {
         match self {
             Some(value) => value.into_frame(),
-            None => {
-                let null =
-                    stack_encrypt::Protected::new([stack_encrypt::dynamic::frame::tags::NULL]);
-                ValueFrame::from_bytes(
-                    stack_encrypt::AsProtectedRef::as_protected_ref(&null).as_ref_of(),
-                )
-                .map_err(|error| Error::Other(Box::new(error)))
-            }
+            None => Ok(OwnedFrame::null()),
         }
     }
 }
 
 /// Run a target's own plan over one runtime value and resolve to the EQL
 /// value's JSON bytes. The generated dispatch calls this with the type and
-/// its plaintext; it is the one place the typed `encrypt_as` is reached from
-/// a name.
+/// its plaintext; it is the one place the type's own declaration is reached
+/// from a name.
+///
+/// `context` is the field's context: its column, then the scopes and the
+/// bindings. The type stores the column, as it does as a field of a derived
+/// record ([`StoredContext`]).
 pub(crate) fn run_target<'a, T, S, K>(
     name: &'static str,
     keyset: &'a KeysetCipher<'_, K>,
-    column: NonEmpty<Identifier>,
-    plaintext: ValueFrame,
+    context: CallerContext,
+    plaintext: Frame<'_>,
 ) -> Result<Pending<'a, Vec<u8>, K>, TargetError>
 where
-    T: EncryptFrom<S, Context = NonEmpty<Identifier>> + Serialize,
-    S: Plaintext,
+    T: EncryptTarget<S, ContextInput = StoredContext<Identifier>> + Serialize,
+    S: Plaintext + zeroize::Zeroize,
     K: 'static,
 {
-    // The copy lives only until `encrypt_as` has cloned what it seals, and
-    // is wiped when this returns: the frame kept its bytes in `Protected`,
-    // and the copy is held to the same rule.
-    let plaintext = zeroize::Zeroizing::new(S::from_frame(name, &plaintext)?);
-    Ok(keyset
-        .encrypt_as::<S, T>(&plaintext, column)
+    let pending = run_owned::<T, S, K>(name, keyset, context, plaintext)?;
+    Ok(pending
         .try_map(|value| serde_json::to_vec(&value).map_err(|error| Error::Other(Box::new(error)))))
+}
+
+/// Read the plaintext out of the frame and run `T`'s owned form over it.
+///
+/// The frame kept its bytes in `Protected`, and the plaintext read out of it
+/// is held to the same rule. The owned form takes the value: a type that
+/// seals it alone, such as a storage-only type, moves it into the seal with
+/// no copy. A type that derives terms too guards it, as the default owned
+/// form does. Either way it is wiped. Until the owned form exists it is held
+/// in `Protected`, because building the form can panic.
+fn run_owned<'a, T, S, K>(
+    name: &'static str,
+    keyset: &'a KeysetCipher<'_, K>,
+    context: CallerContext,
+    plaintext: Frame<'_>,
+) -> Result<Pending<'a, T, K>, TargetError>
+where
+    T: EncryptTarget<S, ContextInput = StoredContext<Identifier>>,
+    S: Plaintext + zeroize::Zeroize,
+    K: 'static,
+{
+    let plaintext = stack_encrypt::Protected::new(S::from_frame(name, plaintext)?);
+    let description = T::owned_encryption();
+    Ok(keyset.run(
+        description,
+        stack_encrypt::Controlled::risky_unwrap(plaintext),
+        StoredContext::from(context),
+    ))
 }
 
 /// Run the plan of `P`, a projection of the query twin `Q` that carries one
@@ -821,49 +935,47 @@ where
 pub(crate) fn run_projected<'a, P, Q, S, K>(
     name: &'static str,
     keyset: &'a KeysetCipher<'_, K>,
-    column: NonEmpty<Identifier>,
-    plaintext: ValueFrame,
+    context: CallerContext,
+    plaintext: Frame<'_>,
 ) -> Result<Pending<'a, Vec<u8>, K>, TargetError>
 where
-    P: EncryptFrom<S, Context = NonEmpty<Identifier>> + Into<Q>,
+    P: EncryptTarget<S, ContextInput = StoredContext<Identifier>> + Into<Q>,
     Q: Serialize,
-    S: Plaintext,
+    S: Plaintext + zeroize::Zeroize,
     K: 'static,
 {
-    // Wiped when this returns, as in `run_target`.
-    let plaintext = zeroize::Zeroizing::new(S::from_frame(name, &plaintext)?);
-    Ok(keyset
-        .encrypt_as::<S, P>(&plaintext, column)
-        .try_map(|value| {
-            let query: Q = value.into();
-            serde_json::to_vec(&query).map_err(|error| Error::Other(Box::new(error)))
-        }))
+    // Wiped by the owned form, as in `run_target`.
+    let pending = run_owned::<P, S, K>(name, keyset, context, plaintext)?;
+    Ok(pending.try_map(|value| {
+        let query: Q = value.into();
+        serde_json::to_vec(&query).map_err(|error| Error::Other(Box::new(error)))
+    }))
 }
 
 /// Parse a stored EQL value as the target and describe opening it through
-/// the target's own `DecryptInto`, under the column the caller expects.
+/// the target's own `DecryptSource`. The stored column must be the field's,
+/// and the value opens under the field's context: its column, then the
+/// scopes and the bindings.
 pub(crate) fn open_target<'a, T, S, K>(
     name: &'static str,
     opener: Opener<'a, K>,
-    column: NonEmpty<Identifier>,
+    context: CallerContext,
     stored: &[u8],
-) -> Result<Pending<'a, ValueFrame, K>, TargetError>
+) -> Result<Pending<'a, OwnedFrame, K>, TargetError>
 where
-    T: DeserializeOwned + DecryptInto<S, Context = ExpectedContext<Identifier>> + 'static,
-    S: Plaintext,
+    T: DeserializeOwned + DecryptSource<S, ContextInput = ExpectedContext<Identifier>> + 'static,
+    S: Plaintext + zeroize::Zeroize,
     K: 'static,
 {
     let value: T = serde_json::from_slice(stored).map_err(|source| TargetError::Stored {
         target: name,
         source,
     })?;
-    // `decrypt_as`, not `run_decryption`: this crate compiles against the
-    // crates.io stack-encrypt its manifest names (0.2.0), which has the
-    // typed call and not the by-value runner. Same plan, same pending.
-    let expected: ExpectedContext<Identifier> = column.into();
+    let expected: ExpectedContext<Identifier> = context.into();
+    let opening = value.decryption(expected);
     Ok(match opener {
-        Opener::Client(cipher) => cipher.decrypt_as::<S, T>(value, expected),
-        Opener::Keyset(keyset) => keyset.decrypt_as::<S, T>(value, expected),
+        Opener::Client(cipher) => cipher.run_decryption(opening),
+        Opener::Keyset(keyset) => keyset.run_decryption(opening),
     }
     .try_map(S::into_frame))
 }
@@ -932,12 +1044,6 @@ mod tests {
                 "{}: a reason exactly when not producible",
                 t.name
             );
-            assert_eq!(
-                t.plaintext_kind().is_some(),
-                t.plaintext.is_some(),
-                "{}: a recorded plaintext name is a vitaminc kind",
-                t.name
-            );
         }
     }
 
@@ -987,7 +1093,6 @@ mod tests {
                 "reason": "its encoding is not decided"
             })
         );
-        assert_eq!(WAITING.plaintext_kind(), None);
     }
 
     #[test]
@@ -1039,31 +1144,63 @@ mod tests {
         assert!(producible("DateOrdOre").is_ok());
     }
 
-    fn frame<T: Encrypt>(value: T) -> ValueFrame {
-        ValueFrame::of(value).unwrap()
+    fn frame<T: Encrypt>(value: T) -> OwnedFrame {
+        OwnedFrame::of(value).unwrap()
     }
 
     #[test]
     fn a_string_plaintext_is_read_exactly_and_nothing_else_is_converted() {
-        let text = String::from_frame("TextEq", &frame("café")).unwrap();
+        let text = String::from_frame("TextEq", frame("café").frame()).unwrap();
         assert_eq!(text, "café");
         assert!(matches!(
-            String::from_frame("TextEq", &frame(34u64)),
+            String::from_frame("TextEq", frame(34u64).frame()),
             Err(TargetError::Plaintext {
                 target: "TextEq",
                 expected: ValueKind::String,
                 found: Some(ValueKind::UInt64)
             })
         ));
-        let error = String::from_frame("TextEq", &frame(None::<i32>)).unwrap_err();
+        let error = String::from_frame("TextEq", frame(None::<i32>).frame()).unwrap_err();
         assert!(matches!(error, TargetError::Plaintext { found: None, .. }));
         assert_eq!(
             error.to_string(),
             "TextEq is produced from a string plaintext, not a value with no kind"
         );
         assert_eq!(
-            String::from("x").into_frame().unwrap().risky_ref(),
-            frame("x").risky_ref()
+            String::from("x").into_frame().unwrap().frame().as_bytes(),
+            frame("x").frame().as_bytes()
+        );
+    }
+
+    /// A plaintext that may be absent reads any null as `None`: the plain
+    /// null, and a host's typed null of its own type or of another, which
+    /// then seals padded to the plaintext's own type. Anything else with no
+    /// kind is refused.
+    #[test]
+    fn an_optional_plaintext_reads_any_null_as_absent() {
+        use stack_encrypt::dynamic::frame::{tags, Frame};
+        // A typed null as a host writes it: its tag, the type's header, zeros.
+        let int32 = [tags::TYPED_NULL, tags::INT32, 0, 0, 0];
+        let int64 = [tags::TYPED_NULL, tags::INT64, 0, 0, 0, 0, 0, 0, 0];
+        for null in [&[tags::NULL][..], &int32, &int64] {
+            let null = Frame::parse(null).unwrap();
+            assert!(null.is_null());
+            assert_eq!(Option::<i32>::from_frame("IntegerEq", null).unwrap(), None);
+        }
+        assert_eq!(
+            Option::<i32>::from_frame("IntegerEq", frame(5i32).frame()).unwrap(),
+            Some(5)
+        );
+        let undefined = Frame::parse(&[tags::UNDEFINED]).unwrap();
+        assert!(!undefined.is_null());
+        assert!(matches!(
+            Option::<i32>::from_frame("IntegerEq", undefined),
+            Err(TargetError::Plaintext { found: None, .. })
+        ));
+        // `None` opens back as the plain null.
+        assert_eq!(
+            None::<i32>.into_frame().unwrap().frame().as_bytes(),
+            [tags::NULL]
         );
     }
 
@@ -1071,18 +1208,18 @@ mod tests {
     /// frame of the value it holds.
     #[test]
     fn a_scalar_plaintext_is_read_at_its_own_width() {
-        let read = i32::from_frame("IntegerEq", &frame(-7i32)).unwrap();
+        let read = i32::from_frame("IntegerEq", frame(-7i32).frame()).unwrap();
         assert_eq!(read, -7);
         assert!(matches!(
-            i32::from_frame("IntegerEq", &frame(-7i64)),
+            i32::from_frame("IntegerEq", frame(-7i64).frame()),
             Err(TargetError::Plaintext {
                 found: Some(ValueKind::Int64),
                 ..
             })
         ));
         assert_eq!(
-            9i64.into_frame().unwrap().risky_ref(),
-            frame(9i64).risky_ref()
+            9i64.into_frame().unwrap().frame().as_bytes(),
+            frame(9i64).frame().as_bytes()
         );
     }
 }

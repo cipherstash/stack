@@ -270,6 +270,8 @@ func kindConst(k record.Kind) string {
 		return "String"
 	case record.Bytes:
 		return "Bytes"
+	case record.UUID:
+		return "UUID"
 	case record.JSON:
 		return "JSON"
 	}
@@ -795,61 +797,32 @@ func planQueries(f *genFile) error {
 			}
 			g.queries = append(g.queries, q)
 		}
-		unqueried, err := indexesAnswer(g)
-		if err != nil {
+		if err := verifiable(g); err != nil {
 			return fieldErr(f.typeName, g.GoName, "%v", err)
-		}
-		for _, n := range unqueried {
-			f.notices = append(f.notices, g.GoName+": "+n)
-			f.unqueried = append(f.unqueried, fmt.Sprintf("stashgen: %s.%s: %s", f.typeName, g.GoName, n))
 		}
 	}
 	return nil
 }
 
-// indexesAnswer checks a field's indexes against the operators the engine
-// answers on it.
+// verifiable refuses a probabilistic query on a field that only stores an
+// index. The caller checks the rows of such a query by decrypting them
+// with Verify. A field that only stores an index has no ciphertext, so
+// Verify would never pass. The caller would discard every real match.
 //
-// It refuses a probabilistic query on an index-only field: the query's rows
-// are checked by decrypting them with Verify, and an index-only field
-// stores no ciphertext, so Verify could never pass and every real match
-// would be thrown away.
-//
-// It returns a notice for each index the engine answers no operator
-// through on the field: the index stores a term no generated method can
-// query. That is an ore or ope index on bytes: the engine stores it and
-// answers the orderings over integers, floats, text, decimals, dates and
-// timestamps only. Storing it is allowed, since a program may compare the
-// stored terms itself, but an order term tells anyone who reads the column
-// how its values order, so the generator says so. A second order index
-// beside the first is no longer a notice: the engine refuses a field that
-// declares two indexes for one operator (overlapping_outputs), before any
-// code is written.
-func indexesAnswer(g *genField) ([]string, error) {
-	if g.Verb != VerbEncryptIndex && g.Verb != VerbIndex {
-		return nil, nil
+// The engine only accepts an index on a field if one of the index's
+// operators accepts the field's type. A generated method can therefore
+// query every stored index. The engine refuses the one index that no
+// method could query: an order index on bytes.
+func verifiable(g *genField) error {
+	if g.Verb != VerbIndex {
+		return nil
 	}
-	answers := map[IndexName]string{}
 	for _, op := range g.operators {
-		if op.Probabilistic && g.Verb == VerbIndex {
-			return nil, fmt.Errorf("the %s index answers %s, whose rows are checked by decrypting them with Verify, and an index-only field stores no ciphertext to decrypt; seal it as well (encrypt,index=%s)", op.Index, op.Name, op.Index)
-		}
-		if _, ok := answers[op.Index]; !ok {
-			answers[op.Index] = op.Name
+		if op.Probabilistic {
+			return fmt.Errorf("the %s index answers %s, whose rows are checked by decrypting them with Verify, and an index-only field stores no ciphertext to decrypt; seal it as well (encrypt,index=%s)", op.Index, op.Name, op.Index)
 		}
 	}
-	var notices []string
-	for _, ix := range g.Indexes {
-		if _, ok := answers[ix.Name]; ok {
-			continue
-		}
-		why := ""
-		if ix.Name == IndexOre || ix.Name == IndexOpe {
-			why = ": the orderings are answered over integers, floats, text, decimals, dates and timestamps only"
-		}
-		notices = append(notices, fmt.Sprintf("stores %s terms that no generated method queries: the engine answers no query through the %s index on this field (%s)%s. Drop the index unless your own code compares the stored terms.", ix.Name, ix.Name, g.valueExpr, why))
-	}
-	return notices, nil
+	return nil
 }
 
 func queryFor(g *genField, op Operator) (queryMethod, error) {
@@ -1431,9 +1404,9 @@ func (w *writer) jsonEntry(g genField, pathsVar string) {
 	}
 	if answered["children"] {
 		w.nl()
-		w.b.WriteString(wrapComment("Children derives the token of the node at path, a path with no wildcard, which eql_v4.json_tree_children(col, $1::text) takes. Its rows are encrypted entries one level down.", 80))
-		w.p("%sChildren(ctx context.Context, c *encrypt.Cipher, path string) (encrypt.JSONToken, error) {", recv)
-		w.p("\treturn gensupport.JSONNodeToken(ctx, f.field, c, \"children\", path)")
+		w.b.WriteString(wrapComment("Children prepares a read of the children of the node at path, a path with no wildcard. Bind Token() as $1 in eql_v4.json_tree_children(col, $1::text). Pass the entries the database returns to Open. Open decrypts each one to the child's key or index and its value. encrypt.DecodeJSON reads a value into a Go type. A child with members of its own does not decrypt alone: read it with Subtree.", 80))
+		w.p("%sChildren(ctx context.Context, c *encrypt.Cipher, path string) (encrypt.JSONChildren[%s], error) {", recv, entry)
+		w.p("\treturn gensupport.JSONChildren[%s](ctx, f.field, c, path)", entry)
 		w.p("}")
 	}
 	if answered["child_count"] {

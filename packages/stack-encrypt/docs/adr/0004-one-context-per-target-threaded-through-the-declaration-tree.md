@@ -208,6 +208,52 @@ cannot tell which they are producing.
 > differs from the stored term, and ADR-0009 makes the operator, not the
 > index, the thing a caller names.
 
+> **Amended 2026-11-23 (#1398).** Do not use `KeysetCipher::match_terms`
+> to build a match query when the field's match index has
+> `MatchOptions::short_words` on. Build the query from the field's
+> reference, or with `target::matching_query`.
+>
+> With short words on, `match_terms` returns what a stored value holds:
+> every n-gram, plus each short word as a whole word. A query must not ask
+> for the whole word. A query for "Mike Ng" built with `match_terms` asks
+> for the word "ng", so it does not find "Mike Nguyen". A query keeps its
+> short words only when its whole text is shorter than one n-gram, such as
+> "Ng" on its own.
+>
+> This amendment changes decision 5 above. `match_terms` is no longer the
+> query path for a match index. ADR-0009's amendment of the same date gives
+> the full rule.
+
+> **Amended 2026-11-23 (#1760).** The four methods, and `ore_block_term`,
+> are no longer public. Each copied its target's code. A query built with
+> one of them was not tied to the field it searched.
+>
+> The rule that matters is that a query is built in the same domain as
+> the stored term it searches. Not all query terms are the same as the
+> stored terms: a match query is a different filter from the stored one.
+> A field reference builds its query under the field's own context and
+> options, so it meets the rule.
+>
+> A term does not have to share its ciphertext's context. This changes
+> the reason decision 5 gives. A type that needs the two under one
+> context ties them together. An EQL type does it with its one context
+> field. `Encrypted<(…)>`, the output of `target::indexed`, does it too.
+> The bare term targets `EqualityTerm`, `MatchTerms<O>`,
+> `OreTerm<T>`, `OpeTerm<T>`, and `OreBlockTerm<T>` stay public, for a
+> type that needs a term on its own.
+>
+> Outside the crate, build each term this way:
+>
+> - **To store a value**, encrypt it into its type. That is a derived
+>   record with a field of the term type, the output of
+>   `target::indexed`, or the bare term type.
+> - **To query**, use the field reference's operator method
+>   (`EncryptedUser::EMAIL.eq(..)`, `EncryptedUser::NAME.matches(..)`).
+>   A query target run on its own, such as `target::matching_query`, also
+>   builds a query. It takes its context from the caller, so pass the
+>   stored term's context. A bare `MatchTerms<O>` with
+>   `MatchOptions::short_words` on is a stored filter, not a query.
+
 ### 6. Targets declare their sources; `FfiValue` is not one
 
 A target names the plaintext it accepts (`TextEq` from `Protected<String>`), and
@@ -499,6 +545,9 @@ keeps every ciphertext openable and orphans every stored term. Moving a row
 ID from a scope to a binding, or a tenant the other way, is a search-index
 migration.
 
-An EQL type refuses a binding, as it refuses an extension: its stored
-context is its table and column, and nothing else.
+An EQL type takes a scope and a binding, as any other field type does.
+Its `i` stores its table and column, and nothing a caller supplies: the
+scope and the binding come after the column in its context, and are not
+stored. An earlier version of this record said that an EQL type refuses
+both. That refusal was removed on 15 November 2026.
 

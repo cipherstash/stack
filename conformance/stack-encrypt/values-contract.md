@@ -35,6 +35,7 @@ extended to every kind:
 | `timestamp` | RFC 3339 in UTC, `YYYY-MM-DDTHH:MM:SS[.fraction]Z`, at most nine fraction digits |
 | `decimal` | fixed-point text keeping every trailing zero; the scale is the number of fraction digits |
 | `null` | empty |
+| `undefined` | empty: JavaScript's `undefined`, which only a refused case uses |
 
 A float's canonical spelling is built from the shortest decimal digits
 that parse back to the value at its width. Spelled positionally (Rust's
@@ -93,28 +94,41 @@ requirements 1 to 4: it stores no record, so no data key is generated, no
 term exists to compare and no ciphertext is opened; its row reads back as
 null.
 
-`unanswered` lists stored indexes no query operator answers for the kind. A
-query of such an index is refused as `operator_not_answered` in both
-runners. Today that is the order index on `bytes`: the declaration admits
-it and the engine stores an order term, but no dynamic operator reads it.
+Every index a case declares is one a query operator answers for the kind,
+because a declaration admits no other. An order index on `bytes` is the
+case that shows it: bytes have no order term, because no ordering operator
+compares them. A stored term would let anyone who holds two rows compare
+them without a key, and no query could use it.
+Both paths refuse it. The typed Rust path bounds an order index on
+vitaminc-ore's `Orderable`, which does not cover `Vec<u8>`, so the
+declaration does not compile. The dynamic path, which both runners
+use, refuses the declaration as `index_not_admitted`
+(`v1/record-declarations-v1.cases.json`, cases `type-bytes-ore`,
+`type-bytes-ope` and `type-bytes-ore_block`).
 
-This is a leak, not only a gap. Anyone who holds the stored rows can
-compare the order terms without a key. No query uses them.
+A row stored under an earlier declaration of such an index still opens
+once the index is removed from the plan: opening ignores a stored term the
+plan does not declare.
 
-The typed Rust path has the same fault. An order index needs only
-`Orderable`, but its operators need `Ordered`, and `Vec<u8>` is not
-`Ordered`. The fix is to refuse an order index on `bytes` when it is
-declared, at compile time on the typed path. Data that Go rc.3 stored must
-stay readable. Until then, this entry keeps the behaviour visible.
+A write reads each value as its field's type, by the rules a query reads
+its input by. A case whose input is of another type and converts exactly
+has `stored`: the input converted to the field's type, in the same
+`{type, text}` form. Its runners seal `stored` as a second row and check
+that the input's row stores the same terms and a ciphertext of the same
+length, and that both rows open to `stored`. The cases are an `int16` for
+an `int8` field, an `int8` for a `uint8`, an `int64` for an `int128`, a
+`uint64` for a `uint128` and a `float64` 1.5 for a `float32`.
 
 `expected_error` cases are refused before any pending operation, with the
 structured diagnostic `code`, `reason` and `field`, and no key call. They
-cover a value of another width or kind for every new kind (an `int16` for
-an `int8` field, an `int64` for an `int128` field, a `float64` for a
-`decimal` or `float32` field, an `int32` for a `date`, text for `bytes`,
-bytes for `string`, an integer for `bool`) and a null for a required
-`bool`, `bytes` or `decimal`. A losslessly convertible value of another
-width is still refused on the write path, as the runtime profile says.
+cover a value of another kind that does not convert (a `float64` for a
+`decimal` field, an `int32` for a `date`, an `int64` for a `timestamp`,
+text for `bytes`, bytes for `string`, an integer for `bool`), a null for a
+required `bool`, `bytes` or `decimal`, and JavaScript's `undefined` for an
+`int32` field, which is refused with the reason `undefined` even though the
+field takes a SQL null. The input type `undefined` has an empty `text` and
+the frame `01`. Go has no value that writes it, so the Go runner checks the
+case's shape and skips it; the native runner runs it.
 
 ## Unsupported host conversions
 

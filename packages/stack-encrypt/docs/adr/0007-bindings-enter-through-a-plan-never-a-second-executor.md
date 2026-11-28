@@ -231,7 +231,7 @@ high. The engine reads the input as the field's declared type first
 (`dynamic::read`), so a host's float `34.0` queries a `uint64` field as the
 `u64` the field stored. It then finds the index that answers the operator by
 the table the typed path's `DefaultIndex` impls state, written over a type
-and the indexes a field declares (`dynamic::OpSpec::answered_by`): `eq`
+and the indexes a field declares (`dynamic::Op::answered_by`): `eq`
 through an equality index, `matches` through a match index over text, the
 orderings through an ORE index over an integer, or OPE when the field
 declares no ORE. A field that does not answer the operator is refused with
@@ -375,7 +375,7 @@ point is added for it.
 `FieldRef`, the typed verbs, `Runs`, and `Opens`.
 
 The data side stays: the parsed `Plan` and its parser in
-`dynamic::record`, `FieldValues`, `ValueFrame`, the target resolver, and
+`dynamic::record`, `FieldValues`, `OwnedFrame`, the target resolver, and
 the field index list. The functions in `dynamic::record` that the guest
 calls become thin wrappers. Each parses a frame and builds a `Planned`.
 The first pull request for #1488 did the lowering: `compose` and
@@ -384,12 +384,15 @@ plan, and `encrypt_with`, `decrypt_with` and `contexts()` run them.
 `check_source` and `check_record` run no combinator: they state the same
 rules through `check_values`, `check_stored` and `opening_base`, which
 the lowering shares. The builder is no longer in the dynamic path.
-The inversion is still to come: those functions run `compose` and
-`opening` themselves rather than building a `Planned`, so `Planned` and
-the record functions are two callers of one lowering until then.
+#1669 inverted the call: `encrypt_with` and `decrypt_with` build a
+`Planned` and run its lowering, so a record is encrypted and opened
+through `Planned` alone, and only `contexts()` composes the plan beside
+it, to read the contexts. The check of a context field against the
+context the guest expects, which only `decrypt_with` takes, runs inside
+that lowering too, as an argument private to `dynamic`, not public API.
 
 **The derive emits no plan.** `encryption_plan()` is not added. A typed
-query starts from a field marker. The marker has the field's context and
+query starts from a field reference. The field reference has the field's context and
 indexes at compile time. The query lowers to the term combinator under
 that context, with no plan in between.
 
@@ -409,8 +412,8 @@ type's plan. The equivalence suite uses data plans written by hand.
 2. **The builder's typed surface had one Rust author.** In the engine's
    own source, nothing outside `plan/` and `dynamic/` builds a plan. The
    one real use is a typed query, `cipher.query(op, value).on(&plan)`.
-   That use existed only because field markers were not built; they
-   are, since #1486's markers pull request.
+   That use existed only because field references were not built; they
+   are, since #1486's field references pull request.
    `eql-bindings` and the tests are the other users. A plan is the
    dynamic interface's declaration. A Rust program that learns its
    declaration at run time uses the dynamic interface through `Planned`,
