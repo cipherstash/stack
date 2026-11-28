@@ -152,10 +152,13 @@ func (k *valuesKeySource) readClientKey(context.Context, *auth.ProfileStore, err
 	return k.clientID, k.key, nil
 }
 
-// discard wipes a key that was never handed out, and marks it consumed.
+// discard wipes the key and marks it consumed, unless readClientKey has
+// handed it out already. The NewClient that took the key owns it then, and
+// wipes it itself.
 func (k *valuesKeySource) discard() {
-	k.consumed.Store(true)
-	k.key.Wipe()
+	if k.consumed.CompareAndSwap(false, true) {
+		k.key.Wipe()
+	}
 }
 
 // envThenProfileKeySource is OIDCFederation's default: CS_CLIENT_ID and

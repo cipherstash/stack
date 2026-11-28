@@ -298,6 +298,62 @@ func TestClientKeyFromValuesIsConsumedOnEveryPath(t *testing.T) {
 	})
 }
 
+// A NewClient that refuses its config leaves alone a key that an earlier
+// NewClient has already taken from the same credentials. The earlier call
+// owns that key: it may still be encoding the key, and it wipes the key
+// itself. The refused call is told the key was consumed.
+func TestARefusedNewClientLeavesATakenKey(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		// take takes the key, as the first NewClient's resolve does, and
+		// returns the credentials that hold it.
+		take func(t *testing.T, key *ClientKey) Credentials
+	}{
+		{"NewCredentials", func(t *testing.T, key *ClientKey) Credentials {
+			creds := newTestCredentials(testClientID, key, staticToken("token"))
+			if _, err := creds.resolve(ctx, resolveOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			return creds
+		}},
+		{"ClientKeyFromValues", func(t *testing.T, key *ClientKey) Credentials {
+			source := ClientKeyFromValues(testClientID, key)
+			if _, _, err := source.readClientKey(ctx, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			return oidcWith(source)
+		}},
+	} {
+		t.Run(tc.name+": a refused config", func(t *testing.T) {
+			cleanEnv(t, t.TempDir())
+			key := NewClientKey([]byte(testClientKey))
+			creds := tc.take(t, key)
+			if _, err := NewClient(ctx, WithCredentials(creds), WithKeysetCacheSize(-1)); !errors.Is(err, ErrEncoding) {
+				t.Fatalf("NewClient: %v, want ErrEncoding", err)
+			}
+			if key.IsZero() {
+				t.Error("the refused NewClient wiped a key another NewClient had taken")
+			}
+			if _, err := NewClient(ctx, WithCredentials(creds)); !errors.Is(err, ErrCredentialsConsumed) {
+				t.Fatalf("NewClient: %v, want ErrCredentialsConsumed", err)
+			}
+			if key.IsZero() {
+				t.Error("the second NewClient wiped a key another NewClient had taken")
+			}
+		})
+		t.Run(tc.name+": replaced by a later WithCredentials", func(t *testing.T) {
+			cleanEnv(t, t.TempDir())
+			key := NewClientKey([]byte(testClientKey))
+			creds := tc.take(t, key)
+			_, _ = NewClient(ctx, WithCredentials(creds), WithCredentials(AutoCredentials()), WithKeysetCacheSize(-1))
+			if key.IsZero() {
+				t.Error("replacing the credentials wiped a key another NewClient had taken")
+			}
+		})
+	}
+}
+
 // OIDCFederation with a key the program loaded makes a client: the token is
 // the federated one, the key is the one given, and NewClient wipes it.
 func TestOIDCFederationWithClientKeyFromValuesMakesAClient(t *testing.T) {

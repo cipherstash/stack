@@ -166,10 +166,13 @@ func (c *explicitCredentials) resolve(context.Context, resolveOptions) (*resolve
 	return resolved, nil
 }
 
-// discard wipes the key unused, and marks the credentials consumed.
+// discard wipes the key and marks the credentials consumed, unless resolve
+// has handed the key out already. The NewClient that took the key owns it
+// then, and wipes it itself.
 func (c *explicitCredentials) discard() {
-	c.consumed.Store(true)
-	c.key.Wipe()
+	if c.consumed.CompareAndSwap(false, true) {
+		c.key.Wipe()
+	}
 }
 
 // String names the credentials' kind and client id; the key prints a
