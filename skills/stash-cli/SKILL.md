@@ -122,9 +122,9 @@ the user to install Node there or to run `stash auth login` in that
 environment themselves.
 
 **Choose the region; do not guess it.** With `--json`, without a terminal, or
-with `CI` set, `auth login` needs `--region` (or `STASH_REGION`), and exits
-with "Cannot resolve a region without a prompt" if it has neither. A workspace
-lives in one region:
+with `CI=true` (or `CI=1`), `auth login` needs `--region` (or
+`STASH_REGION`). Without either, it exits with "Cannot resolve a region
+without a prompt". A workspace lives in one region:
 
 - If a `CS_WORKSPACE_CRN` is in view, use the region it names
   (`crn:<region>.<provider>:<workspace-id>`).
