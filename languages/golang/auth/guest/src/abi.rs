@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sa_auth_new(ptr: *const u8, len: u32) -> u64 {
 }
 
 /// Validate a workspace CRN using the same Rust parser as AutoStrategy, and
-/// return the id of the workspace it names.
+/// return its parts: the region, the workspace id, and the service name.
 /// # Safety
 /// The input pair is validated against guest linear memory.
 #[no_mangle]

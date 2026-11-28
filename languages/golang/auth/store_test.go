@@ -245,6 +245,49 @@ func TestWorkspaceStoresAreScopedAndShareTheGuest(t *testing.T) {
 	}
 }
 
+// ParseCRN gives the parts of a workspace CRN, as the guest's parser reads
+// them, and refuses text that is not one with ErrConfig, with or without a
+// profile.
+func TestParseCRNGivesTheParts(t *testing.T) {
+	ctx := context.Background()
+	_, s := profile(t)
+	bare, err := OpenWithoutProfile(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bare.Close()
+	for _, store := range []*ProfileStore{s, bare} {
+		crn, err := store.ParseCRN(ctx, "crn:ap-southeast-2.aws:"+wsB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if crn.Region() != "ap-southeast-2.aws" || crn.WorkspaceID() != wsB || crn.ServiceName() != "" {
+			t.Fatalf("ParseCRN = region %q, workspace %q, service %q", crn.Region(), crn.WorkspaceID(), crn.ServiceName())
+		}
+		if got, want := crn.String(), "crn:ap-southeast-2.aws:"+wsB; got != want {
+			t.Fatalf("String = %q, want %q", got, want)
+		}
+		withService, err := store.ParseCRN(ctx, "crn:ap-southeast-2.aws:"+wsB+":zerokms")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if withService.ServiceName() != "zerokms" || withService.WorkspaceID() != wsB {
+			t.Fatalf("ParseCRN with a service = workspace %q, service %q", withService.WorkspaceID(), withService.ServiceName())
+		}
+		if got, want := withService.String(), "crn:ap-southeast-2.aws:"+wsB+":zerokms"; got != want {
+			t.Fatalf("String = %q, want %q", got, want)
+		}
+		for _, text := range []string{"", wsB, "crn:nowhere:" + wsB} {
+			if crn, err := store.ParseCRN(ctx, text); !errors.Is(err, ErrConfig) || !crn.IsZero() {
+				t.Errorf("ParseCRN(%q) = %v, %v, want the zero CRN and ErrConfig", text, crn, err)
+			}
+		}
+	}
+	if (CRN{}).String() != "" {
+		t.Fatal("the zero CRN's text is not empty")
+	}
+}
+
 // WorkspaceStoreForCRN is the store of the workspace the CRN names, never
 // the current workspace's in its place, even when the named one has no
 // profile data on this machine.
@@ -254,7 +297,11 @@ func TestWorkspaceStoreForCRNIsTheNamedWorkspace(t *testing.T) {
 	if err := s.SetCurrentWorkspace(ctx, wsA); err != nil {
 		t.Fatal(err)
 	}
-	ws, err := s.WorkspaceStoreForCRN(ctx, "crn:ap-southeast-2.aws:"+wsB)
+	crn, err := s.ParseCRN(ctx, "crn:ap-southeast-2.aws:"+wsB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := s.WorkspaceStoreForCRN(ctx, crn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,23 +311,17 @@ func TestWorkspaceStoreForCRNIsTheNamedWorkspace(t *testing.T) {
 	if _, _, err := ws.SecretKey(ctx); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("SecretKey of the named workspace, which has none: %v, want ErrNotFound", err)
 	}
-	for _, crn := range []string{"", wsB, "crn:nowhere:" + wsB} {
-		if _, err := s.WorkspaceStoreForCRN(ctx, crn); !errors.Is(err, ErrConfig) {
-			t.Errorf("WorkspaceStoreForCRN(%q): %v, want ErrConfig", crn, err)
-		}
+	if _, err := s.WorkspaceStoreForCRN(ctx, CRN{}); !errors.Is(err, ErrConfig) {
+		t.Fatalf("WorkspaceStoreForCRN of the zero CRN: %v, want ErrConfig", err)
 	}
-	// No profile mounted: a CRN is checked first, and a valid one has no
-	// store to name.
+	// No profile mounted: there is no store to name.
 	bare, err := OpenWithoutProfile(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer bare.Close()
-	if _, err := bare.WorkspaceStoreForCRN(ctx, "crn:ap-southeast-2.aws:"+wsA); !errors.Is(err, ErrNoProfile) {
+	if _, err := bare.WorkspaceStoreForCRN(ctx, crn); !errors.Is(err, ErrNoProfile) {
 		t.Fatalf("WorkspaceStoreForCRN with no profile: %v, want ErrNoProfile", err)
-	}
-	if _, err := bare.WorkspaceStoreForCRN(ctx, wsA); !errors.Is(err, ErrConfig) {
-		t.Fatalf("WorkspaceStoreForCRN of a bad CRN with no profile: %v, want ErrConfig", err)
 	}
 }
 

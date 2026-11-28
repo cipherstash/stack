@@ -144,3 +144,35 @@ func mustMarshalAuth(t *testing.T, v any) []byte {
 	}
 	return out
 }
+
+// The answer of sa_auth_validate_crn is an object of the CRN's parts. An
+// answer of another shape is ErrInternal, and the error names the export
+// and the field.
+func TestCRNAnswerNamesTheExportAndTheField(t *testing.T) {
+	marshal := func(v any) []byte {
+		out, err := vcffi.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		answer []byte
+		want   string
+	}{
+		{[]byte{0xff}, "cannot read the guest's answer from sa_auth_validate_crn: "},
+		{marshal("crn"), "from sa_auth_validate_crn: it is a string, not an object"},
+		{marshal(vcvalue.Object{{Key: "workspace_id", Value: "ws"}}), "from sa_auth_validate_crn: it has no region"},
+		{marshal(vcvalue.Object{{Key: "region", Value: "r"}, {Key: "workspace_id", Value: int64(1)}}), "from sa_auth_validate_crn: workspace_id is a number, not a string"},
+		{marshal(vcvalue.Object{{Key: "region", Value: ""}, {Key: "workspace_id", Value: "ws"}}), "from sa_auth_validate_crn: it has an empty region or workspace id"},
+	} {
+		crn, err := crnParts(tc.answer)
+		if !errors.Is(err, ErrInternal) || !strings.Contains(err.Error(), tc.want) || !crn.IsZero() {
+			t.Errorf("%v, %v, want %q", crn, err, tc.want)
+		}
+	}
+	crn, err := crnParts(marshal(vcvalue.Object{{Key: "region", Value: "r"}, {Key: "workspace_id", Value: "ws"}, {Key: "service_name", Value: nil}}))
+	if err != nil || crn.String() != "crn:r:ws" {
+		t.Errorf("a good answer: %v, %v", crn, err)
+	}
+}

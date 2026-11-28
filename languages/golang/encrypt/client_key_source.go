@@ -232,24 +232,13 @@ func clientKeyFromWorkspace(ctx context.Context, profile *auth.ProfileStore, noP
 	notConfigured := func(err error) error {
 		return fmt.Errorf("%w: no client key: %s: %w", ErrNoCredentials, hint, err)
 	}
-	workspace, err := profile.WorkspaceStoreForCRN(ctx, crn)
-	if errors.Is(err, auth.ErrNoProfile) && noProfile != nil {
-		err = noProfile
-	}
+	parsed, err := profile.ParseCRN(ctx, crn)
 	switch {
-	case errors.Is(err, auth.ErrNoProfile):
-		return "", nil, notConfigured(err)
 	case errors.Is(err, auth.ErrConfig):
 		return "", nil, fmt.Errorf("encrypt: credentials: the client key's workspace CRN %q: %w", crn, err)
 	case err != nil:
 		return "", nil, fmt.Errorf("encrypt: credentials: %w", err)
 	}
-	clientID, key, err := workspace.SecretKey(ctx)
-	if errors.Is(err, auth.ErrNotFound) {
-		return "", nil, notConfigured(err)
-	}
-	if err != nil {
-		return "", nil, fmt.Errorf("encrypt: credentials: reading the client key: %w", err)
-	}
-	return clientID, key, nil
+	workspace, err := profile.WorkspaceStoreForCRN(ctx, parsed)
+	return secretKeyOf(ctx, workspace, err, noProfile, notConfigured)
 }

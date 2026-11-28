@@ -28,8 +28,12 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
       WithClientKey(encrypt.ClientKeyFromValues(cfg.ClientID, encrypt.NewClientKey([]byte(cfg.ClientKey))))
   ```
 
+- **`auth.CRN`, a parsed workspace CRN.** `auth.ProfileStore.ParseCRN`
+  parses text with the parser the Rust strategies use. The `CRN` gives the
+  region, the workspace id, and the service name, if there is one. Text
+  that is not a workspace CRN is `auth.ErrConfig`.
 - **`auth.ProfileStore.WorkspaceStoreForCRN`** returns the store of the
-  workspace a CRN names, whichever workspace is current.
+  workspace a `CRN` names, whichever workspace is current.
 
 - `gensupport.UUID`, the kind `"uuid"`: a field the engine seals and
   opens as a UUID, sixteen bytes under vitaminc's UUID logical type. It

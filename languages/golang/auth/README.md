@@ -75,11 +75,14 @@ the cross-process lock a device-session refresh holds with the `stash` CLI
 (the IdP revokes a whole refresh-token chain when one is used twice).
 `workspace.Token(ctx)` still reads the stored token, for inspection.
 
+`profile.ParseCRN(ctx, text)` parses a workspace CRN into an `auth.CRN`,
+with the parser the Rust strategies use. The `CRN` gives the region, the
+workspace id, and the service name, if there is one.
 `profile.WorkspaceStoreForCRN(ctx, crn)` is the store of the workspace a
-CRN names, whichever workspace is current. Read the client key there when
+`CRN` names, whichever workspace is current. Read the client key there when
 the tokens are for that workspace, as an OIDC strategy's are. An `encrypt`
-client reads the same key with `encrypt.ClientKeyFromProfile(crn)`, and
-then the client owns the profile and the strategy.
+client reads the same key with `encrypt.ClientKeyFromProfile(crn)`. The
+client then owns the profile and the strategy.
 
 With no profile directory at all (CI, a container, a server authenticating
 by federation), `auth.OpenWithoutProfile(ctx)` runs the guest with

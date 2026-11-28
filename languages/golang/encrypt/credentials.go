@@ -693,14 +693,25 @@ func clientKeyFromProfile(ctx context.Context, profile *auth.ProfileStore, noPro
 			ErrNoCredentials, envClientID, envClientKey, err)
 	}
 	workspace, err := profile.CurrentWorkspaceStore(ctx)
-	if errors.Is(err, auth.ErrNoProfile) && noProfile != nil {
-		err = noProfile
-	}
-	if errors.Is(err, auth.ErrNoProfile) || errors.Is(err, auth.ErrNoCurrentWorkspace) {
+	if errors.Is(err, auth.ErrNoCurrentWorkspace) {
 		return "", nil, notConfigured(err)
 	}
-	if err != nil {
-		return "", nil, fmt.Errorf("encrypt: credentials: %w", err)
+	return secretKeyOf(ctx, workspace, err, noProfile, notConfigured)
+}
+
+// secretKeyOf reads secretkey.json from workspace, the store that opening
+// it returned with openErr. No profile and no file are notConfigured's
+// error. When there is no profile, noProfile, if not nil, says why. Any
+// other failure keeps its own error.
+func secretKeyOf(ctx context.Context, workspace *auth.ProfileStore, openErr, noProfile error, notConfigured func(error) error) (string, *ClientKey, error) {
+	if errors.Is(openErr, auth.ErrNoProfile) && noProfile != nil {
+		openErr = noProfile
+	}
+	switch {
+	case errors.Is(openErr, auth.ErrNoProfile):
+		return "", nil, notConfigured(openErr)
+	case openErr != nil:
+		return "", nil, fmt.Errorf("encrypt: credentials: %w", openErr)
 	}
 	clientID, key, err := workspace.SecretKey(ctx)
 	if errors.Is(err, auth.ErrNotFound) {

@@ -89,12 +89,32 @@ fn parse_base_url(value: Option<String>) -> Result<Option<url::Url>, u32> {
         .transpose()
 }
 
-/// Parses a workspace CRN with the parser `AutoStrategy` uses, and returns
-/// the id of the workspace it names, as UTF-8 text.
+/// Parses a workspace CRN with the parser `AutoStrategy` uses. The output is
+/// a codec object of the CRN's parts:
+/// `{"region": text, "workspace_id": text, "service_name": text or null}`.
 pub fn validate_crn(bytes: &[u8]) -> Result<Vec<u8>, u32> {
     let text = std::str::from_utf8(bytes).map_err(|_| malformed("the CRN is not UTF-8"))?;
     let crn: Crn = text.parse().map_err(|e| fail_auth(&AuthError::from(e)))?;
-    Ok(crn.workspace_id.to_string().into_bytes())
+    crn_parts(&crn)
+        .encode()
+        .map_err(|_| internal("a CRN's parts could not be encoded"))
+}
+
+/// The parts of `crn`, as `validate_crn` returns them.
+fn crn_parts(crn: &Crn) -> HostValue {
+    HostValue::Map(vec![
+        ("region".to_owned(), HostValue::text(crn.region.to_string())),
+        (
+            "workspace_id".to_owned(),
+            HostValue::text(crn.workspace_id.to_string()),
+        ),
+        (
+            "service_name".to_owned(),
+            crn.service_name
+                .as_deref()
+                .map_or(HostValue::Null, HostValue::text),
+        ),
+    ])
 }
 
 // A CRN or access key that does not parse is a configuration error, the
