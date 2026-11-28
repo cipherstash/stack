@@ -865,24 +865,20 @@ impl AuthError {
     ///   file, and a profile file contains a token.
     pub(crate) fn replay(&self) -> Self {
         match self {
+            // Variants with a fixed message, and `Custom`, rebuild exactly
+            // from their code and message.
+            Self::AccessDenied(_)
+            | Self::InvalidGrant(_)
+            | Self::InvalidClient(_)
+            | Self::MissingWorkspaceCrn(_)
+            | Self::NotAuthenticated(_)
+            | Self::TokenExpired(_)
+            | Self::AlreadyConsumed(_)
+            | Self::Custom(_) => self.replay_by_code(),
             Self::Request(e) => RequestError(replay_transport_error(&*e.0)).into(),
-            Self::AccessDenied(_) => AccessDenied.into(),
-            Self::InvalidGrant(_) => InvalidGrant.into(),
-            Self::InvalidClient(_) => InvalidClient.into(),
             Self::InvalidUrl(InvalidUrl(e)) => InvalidUrl(*e).into(),
             Self::Region(UnsupportedRegion(e)) => UnsupportedRegion(replay_region(e)).into(),
-            Self::InvalidCrn(InvalidCrn(e)) => match e {
-                cts_common::InvalidCrn::InvalidFormat(input) => {
-                    InvalidCrn(cts_common::InvalidCrn::InvalidFormat(input.clone())).into()
-                }
-                cts_common::InvalidCrn::InvalidRegion(e) => {
-                    InvalidCrn(cts_common::InvalidCrn::InvalidRegion(replay_region(e))).into()
-                }
-                cts_common::InvalidCrn::InvalidWorkspaceId(e) => match replay_workspace_id(e) {
-                    Some(e) => InvalidCrn(cts_common::InvalidCrn::InvalidWorkspaceId(e)).into(),
-                    None => self.replay_by_code(),
-                },
-            },
+            Self::InvalidCrn(InvalidCrn(e)) => self.replay_crn(e),
             Self::WorkspaceMismatch(e) => WorkspaceMismatch {
                 expected_workspace: e.expected_workspace,
                 token_workspace: e.token_workspace,
@@ -892,18 +888,8 @@ impl AuthError {
                 Some(e) => InvalidWorkspaceId(e).into(),
                 None => self.replay_by_code(),
             },
-            Self::MissingWorkspaceCrn(_) => MissingWorkspaceCrn.into(),
-            Self::NotAuthenticated(_) => NotAuthenticated.into(),
-            Self::TokenExpired(_) => TokenExpired.into(),
             Self::InvalidAccessKey(InvalidAccessKeyError(e)) => {
-                use access_key::InvalidAccessKey as K;
-                InvalidAccessKeyError(match e {
-                    K::MissingPrefix => K::MissingPrefix,
-                    K::MissingDot => K::MissingDot,
-                    K::EmptyKeyId => K::EmptyKeyId,
-                    K::EmptySecret => K::EmptySecret,
-                })
-                .into()
+                InvalidAccessKeyError(replay_access_key(e)).into()
             }
             Self::InvalidToken(InvalidToken(message)) => InvalidToken(message.clone()).into(),
             Self::UsageLimitExceeded(UsageLimitExceeded(message)) => {
@@ -913,11 +899,22 @@ impl AuthError {
                 OrgNotProvisioned(message.clone()).into()
             }
             Self::Server(ServerError(message)) => ServerError(message.clone()).into(),
-            Self::AlreadyConsumed(_) => AlreadyConsumed.into(),
             Self::Internal(InternalError(message)) => InternalError(message.clone()).into(),
-            Self::Custom(CustomError(message)) => CustomError(message.clone()).into(),
             Self::Store(StoreError(e)) => match replay_profile_error(e) {
                 Some(e) => StoreError(e).into(),
+                None => self.replay_by_code(),
+            },
+        }
+    }
+
+    /// [`replay`](Self::replay) for an `InvalidCrn` error, which wraps `e`.
+    fn replay_crn(&self, e: &cts_common::InvalidCrn) -> Self {
+        use cts_common::InvalidCrn as C;
+        match e {
+            C::InvalidFormat(input) => InvalidCrn(C::InvalidFormat(input.clone())).into(),
+            C::InvalidRegion(e) => InvalidCrn(C::InvalidRegion(replay_region(e))).into(),
+            C::InvalidWorkspaceId(e) => match replay_workspace_id(e) {
+                Some(e) => InvalidCrn(C::InvalidWorkspaceId(e)).into(),
                 None => self.replay_by_code(),
             },
         }
@@ -981,6 +978,16 @@ fn replay_transport_error(
     })
 }
 
+fn replay_access_key(error: &access_key::InvalidAccessKey) -> access_key::InvalidAccessKey {
+    use access_key::InvalidAccessKey as K;
+    match error {
+        K::MissingPrefix => K::MissingPrefix,
+        K::MissingDot => K::MissingDot,
+        K::EmptyKeyId => K::EmptyKeyId,
+        K::EmptySecret => K::EmptySecret,
+    }
+}
+
 fn replay_region(error: &cts_common::RegionError) -> cts_common::RegionError {
     match error {
         cts_common::RegionError::InvalidRegion(input) => {
@@ -1014,23 +1021,7 @@ fn replay_profile_error(
             Some(code) => std::io::Error::from_raw_os_error(code),
             None => std::io::Error::from(e.kind()),
         }),
-        P::Json(e) => {
-            let replayed: serde_json::Error = match e.classify() {
-                serde_json::error::Category::Io => {
-                    serde_json::Error::io(std::io::Error::other("replayed"))
-                }
-                serde_json::error::Category::Syntax => {
-                    serde_json::from_str::<serde_json::Value>("!").err()?
-                }
-                serde_json::error::Category::Eof => {
-                    serde_json::from_str::<serde_json::Value>("").err()?
-                }
-                serde_json::error::Category::Data => {
-                    <serde_json::Error as serde::de::Error>::custom("replayed")
-                }
-            };
-            P::Json(replayed)
-        }
+        P::Json(e) => P::Json(replay_json_error(e)?),
         P::HomeDirNotFound => P::HomeDirNotFound,
         P::NotFound { path } => P::NotFound { path: path.clone() },
         P::InvalidFilename(name) => P::InvalidFilename(name.clone()),
@@ -1038,6 +1029,18 @@ fn replay_profile_error(
         P::InvalidWorkspaceId(id) => P::InvalidWorkspaceId(id.clone()),
         P::WorkspaceNotFound(id) => P::WorkspaceNotFound(id.clone()),
         _ => return None,
+    })
+}
+
+/// A JSON error of the same kind as `error`, at no particular position.
+/// `None` only if serde_json stops refusing the two inputs below.
+fn replay_json_error(error: &serde_json::Error) -> Option<serde_json::Error> {
+    use serde_json::error::Category;
+    Some(match error.classify() {
+        Category::Io => serde_json::Error::io(std::io::Error::other("replayed")),
+        Category::Syntax => serde_json::from_str::<serde_json::Value>("!").err()?,
+        Category::Eof => serde_json::from_str::<serde_json::Value>("").err()?,
+        Category::Data => <serde_json::Error as serde::de::Error>::custom("replayed"),
     })
 }
 
@@ -1886,17 +1889,29 @@ mod tests {
             ]
             .map(AuthError::from),
         );
-        errors.push(
-            "crn:ap-southeast-2.aws:short"
-                .parse::<crate::Crn>()
-                .unwrap_err()
-                .into(),
-        );
-        errors.push(
-            "crn:nowhere:ZVATKW3VHMFG27DY"
-                .parse::<crate::Crn>()
-                .unwrap_err()
-                .into(),
+        let region = |host: bool| {
+            let input = "nowhere".to_string();
+            if host {
+                cts_common::RegionError::InvalidHostFqdn(input)
+            } else {
+                cts_common::RegionError::InvalidRegion(input)
+            }
+        };
+        let workspace_id = || "short".parse::<cts_common::WorkspaceId>().unwrap_err();
+        for host in [false, true] {
+            errors.push(UnsupportedRegion(region(host)).into());
+            errors.push(InvalidCrn(cts_common::InvalidCrn::InvalidRegion(region(host))).into());
+        }
+        errors.push(InvalidCrn(cts_common::InvalidCrn::InvalidFormat("x".into())).into());
+        errors.push(InvalidCrn(cts_common::InvalidCrn::InvalidWorkspaceId(workspace_id())).into());
+        errors.extend(
+            [
+                access_key::InvalidAccessKey::MissingPrefix,
+                access_key::InvalidAccessKey::MissingDot,
+                access_key::InvalidAccessKey::EmptyKeyId,
+                access_key::InvalidAccessKey::EmptySecret,
+            ]
+            .map(|e| AuthError::from(InvalidAccessKeyError(e))),
         );
         for error in errors {
             assert_eq!(readable(&error.replay()), readable(&error), "{error:?}");
@@ -1954,9 +1969,11 @@ mod tests {
     #[test]
     fn a_replayed_json_error_keeps_its_kind() {
         use miette::Diagnostic;
-        for input in ["{", "!", "[1]"] {
-            let json =
-                serde_json::from_str::<std::collections::BTreeMap<String, u8>>(input).unwrap_err();
+        let parse = |input: &str| {
+            serde_json::from_str::<std::collections::BTreeMap<String, u8>>(input).unwrap_err()
+        };
+        let read_failure = serde_json::Error::io(std::io::Error::other("unreadable"));
+        for json in [parse("{"), parse("!"), parse("[1]"), read_failure] {
             let category = json.classify();
             let error = AuthError::from(stack_profile::ProfileError::Json(json));
             let replayed = error.replay();
