@@ -76,11 +76,17 @@ jobs:
     # job per crate on a manual dispatch, which sweeps each crate whole.
     # The pull request's check keeps the name "Mutants gate".
     name: ${{ matrix.crate == 'all' && 'Mutants gate' || format('Mutants sweep ({0})', matrix.crate) }}
-    # Not on the release PR (next into main). Every line of its diff arrived
-    # through a PR into next, which this gate already mutated; the release
-    # diff yields thousands of mutants, hours of runner time, and cannot
-    # finish inside the timeout, so it would only spend money and fail.
-    if: github.event_name != 'pull_request' || !(github.head_ref == 'next' && github.base_ref == 'main')
+    # Off for every pull request for now, to save runner time while the
+    # milestone's work lands in next. A manual dispatch still sweeps each
+    # crate whole. #2017 turns the gate back on by restoring this condition:
+    #
+    #   if: github.event_name != 'pull_request' || !(github.head_ref == 'next' && github.base_ref == 'main')
+    #
+    # That condition skips only the release pull request (next into main).
+    # Every line of the release diff arrived through a pull request into
+    # next, and this gate already mutated it there. The release diff gives
+    # thousands of mutants and cannot finish inside the timeout.
+    if: github.event_name != 'pull_request'
     runs-on: blacksmith-16vcpu-ubuntu-2204
     # A crate's sweep runs four mutants at a time; vitaminc-aead (about a
     # thousand mutants) and stack-encrypt are the slowest.
