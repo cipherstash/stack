@@ -216,6 +216,8 @@ func TestOnlyAProfileSourceMountsTheProfile(t *testing.T) {
 func TestOIDCFederationClientKeyIsCheckedBeforeResolving(t *testing.T) {
 	var nilCreds *OIDCFederationCredentials
 	wiped := NewClientKey([]byte(testClientKey))
+	nilCredsKey := NewClientKey([]byte(testClientKey))
+	nilCredsSource := ClientKeyFromValues(testClientID, nilCredsKey)
 	consumed := ClientKeyFromValues(testClientID, NewClientKey([]byte(testClientKey)))
 	consumed.(*valuesKeySource).discard()
 	for _, tc := range []struct {
@@ -231,6 +233,7 @@ func TestOIDCFederationClientKeyIsCheckedBeforeResolving(t *testing.T) {
 		{"values already consumed", oidcWith(consumed), ErrCredentialsConsumed, "consumed"},
 		{"nil credentials", nilCreds, ErrEncoding, "nil *OIDCFederationCredentials"},
 		{"nil credentials given a source", nilCreds.WithClientKey(ClientKeyFromEnv()), ErrEncoding, "nil *OIDCFederationCredentials"},
+		{"nil credentials given a key", nilCreds.WithClientKey(nilCredsSource), ErrEncoding, "nil *OIDCFederationCredentials"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cleanEnv(t, t.TempDir())
@@ -242,6 +245,12 @@ func TestOIDCFederationClientKeyIsCheckedBeforeResolving(t *testing.T) {
 	}
 	if !wiped.IsZero() {
 		t.Error("the key of a refused ClientKeyFromValues still holds material")
+	}
+	if !nilCredsKey.IsZero() {
+		t.Error("the key given to nil credentials still holds material")
+	}
+	if _, err := NewClient(context.Background(), WithCredentials(oidcWith(nilCredsSource))); !errors.Is(err, ErrCredentialsConsumed) {
+		t.Errorf("the source given to nil credentials, used again: %v, want ErrCredentialsConsumed", err)
 	}
 }
 

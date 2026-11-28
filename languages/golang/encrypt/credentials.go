@@ -294,22 +294,27 @@ type OIDCFederationCredentials struct {
 }
 
 // WithClientKey returns a copy of the credentials that reads the client
-// id and client key from key, and from nowhere else. The token still comes
-// from the identity provider through CTS.
+// id and client key from source, and from nowhere else. The token still
+// comes from the identity provider through CTS.
 //
-// Read the key of the workspace that the tokens are for: ZeroKMS refuses a
-// request whose token and client key come from different workspaces. A nil
-// key is refused by NewClient with [ErrEncoding].
-func (c *OIDCFederationCredentials) WithClientKey(key ClientKeySource) *OIDCFederationCredentials {
+// Read the key of the workspace that the tokens are for. ZeroKMS refuses a
+// request if the token and the client key are from different workspaces.
+// NewClient refuses a nil source with [ErrEncoding].
+//
+// On nil credentials, WithClientKey returns nil, which NewClient refuses.
+// It wipes a key that source holds, as NewClient would.
+func (c *OIDCFederationCredentials) WithClientKey(source ClientKeySource) *OIDCFederationCredentials {
 	if c == nil {
-		// NewClient refuses a nil *OIDCFederationCredentials.
+		// No NewClient can reach source through nil credentials, so its
+		// key is wiped here.
+		discardClientKey(source)
 		return nil
 	}
-	if key == nil {
-		key = missingKeySource{}
+	if source == nil {
+		source = missingKeySource{}
 	}
 	out := *c
-	out.key = key
+	out.key = source
 	return &out
 }
 
