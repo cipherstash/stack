@@ -482,14 +482,16 @@ client-side strategy model applies to apps behind the Proxy.
    or export the four `CS_*` variables. An agent starts the login itself:
 
    - Run `npx stash auth login --json --region <slug>` in the background.
-     Show the user the `verificationUriComplete` URL it prints, and wait for
-     `device_bound`.
+     Show the user the `verificationUriComplete` URL and the `userCode` it
+     prints, and wait for `device_bound`. The code lets the user check that
+     the approval page is the one you started.
    - Do not guess the region. Take it from `CS_WORKSPACE_CRN`
      (`crn:<region>.<provider>:<workspace-id>`) when one is set. Otherwise
      ask the user, offering the slugs from `npx stash auth regions --json`.
    - The login gives a key for the workspace the user approves in the
      browser. Tell them which one to approve: the one the error names, or
-     the one in `CS_WORKSPACE_CRN`.
+     the one in `CS_WORKSPACE_CRN`. If neither names a workspace, ask the
+     user which workspace the project uses before they approve.
    - After `device_bound`, run the failing command again to confirm it
      works.
 
