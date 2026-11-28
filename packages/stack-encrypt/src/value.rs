@@ -116,7 +116,7 @@ pub use vitaminc_aead::Decimal;
 /// cannot be wiped. Hold a UUID you encrypt as this type.
 ///
 /// The dynamic path a language binding uses (`stack_encrypt::dynamic`)
-/// does not take a UUID yet: it refuses one as a value outside its value
-/// model.
+/// takes a UUID as `ValueKind::Uuid`, and encrypts and indexes it. It does
+/// not need this type or the `uuid` feature.
 #[cfg(feature = "uuid")]
 pub use vitaminc_aead::Uuid;
