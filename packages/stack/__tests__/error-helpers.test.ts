@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { EncryptionErrorTypes, getErrorMessage } from '@/errors'
+import {
+  EncryptionErrorTypes,
+  getErrorMessage,
+  toEncryptionError,
+} from '@/errors'
 
 describe('error helpers', () => {
   // -------------------------------------------------------
@@ -72,6 +76,16 @@ describe('error helpers', () => {
       expect(result).toBe('[object Object]')
     })
 
+    it('reads a string message from a plain object', () => {
+      expect(getErrorMessage({ message: 'thrown as an object' })).toBe(
+        'thrown as an object',
+      )
+    })
+
+    it('ignores a message that is not a string', () => {
+      expect(getErrorMessage({ message: 42 })).toBe('[object Object]')
+    })
+
     it('converts null to string', () => {
       expect(getErrorMessage(null)).toBe('null')
     })
@@ -93,6 +107,29 @@ describe('error helpers', () => {
     it('handles Error with empty message', () => {
       const error = new Error('')
       expect(getErrorMessage(error)).toBe('')
+    })
+  })
+
+  // -------------------------------------------------------
+  // toEncryptionError
+  // -------------------------------------------------------
+  describe('toEncryptionError', () => {
+    it('keeps an Error as the originating error', () => {
+      const error = new Error('boom')
+      const failure = toEncryptionError(
+        EncryptionErrorTypes.EncryptionError,
+        error,
+      )
+      expect(failure.error).toBe(error)
+      expect(failure.message).toBe('boom')
+    })
+
+    it('takes the message from a thrown plain object', () => {
+      const failure = toEncryptionError(EncryptionErrorTypes.DecryptionError, {
+        message: 'thrown as an object',
+      })
+      expect(failure.error).toBeInstanceOf(Error)
+      expect(failure.message).toBe('thrown as an object')
     })
   })
 })

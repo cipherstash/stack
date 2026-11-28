@@ -48,32 +48,40 @@ export interface EncryptionError {
 export interface ClientInitError {
   type: typeof EncryptionErrorTypes.ClientInitError
   message: string
+  error: Error
 }
 
 export interface EncryptionOperationError {
   type: typeof EncryptionErrorTypes.EncryptionError
   message: string
   code?: ProtectErrorCode
+  error: Error
 }
 
 export interface DecryptionOperationError {
   type: typeof EncryptionErrorTypes.DecryptionError
   message: string
   code?: ProtectErrorCode
+  error: Error
 }
 
 export interface LockContextError {
   type: typeof EncryptionErrorTypes.LockContextError
   message: string
+  error: Error
 }
 
 export interface CtsTokenError {
   type: typeof EncryptionErrorTypes.CtsTokenError
   message: string
+  error: Error
 }
 
 /**
  * Discriminated union of all specific error types.
+ *
+ * Every member carries the originating `error`, as {@link EncryptionError}
+ * does, so a failure returned by an operation fits this union.
  *
  * Use `StackError` when you need exhaustive error handling via `switch` on the `type` field.
  *
@@ -113,11 +121,20 @@ export type StackError =
 
 /**
  * Safely extract an error message from an unknown thrown value.
- * Unlike `(error as Error).message`, this handles non-Error values gracefully.
+ * Unlike `(error as Error).message`, this handles non-Error values gracefully,
+ * including a plain object with a string `message` property.
  */
 export function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof error.message === 'string'
+  ) {
+    return error.message
+  }
   return String(error)
 }
 
