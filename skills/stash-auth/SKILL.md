@@ -485,6 +485,10 @@ client-side strategy model applies to apps behind the Proxy.
      Show the user the `verificationUriComplete` URL and the `userCode` it
      prints, and wait for `device_bound`. The code lets the user check that
      the approval page is the one you started.
+   - The code expires after about 15 minutes. If the process prints
+     `{ "status": "error", ... }` or exits without `device_bound`, show the
+     user its `message` and `hint`. Then start the login again, with a new
+     code.
    - Do not guess the region. Take it from `CS_WORKSPACE_CRN`
      (`crn:<region>.<provider>:<workspace-id>`) when one is set. Otherwise
      ask the user, offering the slugs from `npx stash auth regions --json`.
