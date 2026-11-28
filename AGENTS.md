@@ -873,16 +873,42 @@ section says which commit it was copied from, and how to update it.
 ### vitaminc
 
 Read `.claude/skills/vitaminc/SKILL.md` before you write or review Rust that
-holds a key, a token, a plaintext or another secret. That covers the stack-*
-crates, the Go guests and every language binding crate. The skill maps each
-task to the vitaminc type for it, such as `Protected<T>` in place of a
-`String`, and `RECIPES.md` beside it has working code. It is a copy from
+has a key, a token, a plaintext, or another secret. That covers the stack-*
+crates, the Go guests, and every language binding crate. The skill maps each
+task to its vitaminc type, such as `Protected<T>` in place of a `String`.
+`RECIPES.md` beside it has working code. The skill is a copy from
 `cipherstash/vitaminc`, and its first section says how to update it.
+
+The recipes are written for vitaminc 0.10 and its individual crates. Two
+places in this repository differ:
+
+- **protect-ffi** pins `vitaminc = "=0.1.0-pre4.2"`, in
+  `languages/typescript/packages/protect-ffi/crates/protect-ffi/Cargo.toml`.
+  Some recipes use items that version does not have, such as
+  `SafeRand::next_below`. Do not copy a recipe into protect-ffi until that
+  pin moves to 0.10.
+- **The Go encrypt guest** (`languages/golang/encrypt/guest`) has no vitaminc
+  dependency of its own. The guest takes vitaminc through `stack-encrypt`'s
+  re-exports, so it cannot build against a second vitaminc. Do not add one.
+
+In the root Cargo workspace, a recipe needs these changes before it compiles:
+
+- The workspace has the `vitaminc` facade crate but no direct
+  `vitaminc-random` or `vitaminc-password`. Write `vitaminc::random::X` for
+  `vitaminc_random::X`.
+- The password recipe needs the facade's `password` feature. The workspace
+  does not turn it on. Adding it is a dependency change to review.
+- `#[derive(Generatable)]` needs `vitaminc-random` as a direct dependency,
+  because the code it generates names that crate.
+- `futures::executor::block_on` needs the `executor` feature of `futures`.
+  `stack-encrypt` and `stack-guest-abi` build `futures` without it.
+- The "Compare secrets" and "Keyed hash" recipes end with statements outside
+  any function. Put those lines in a function or a `#[test]`.
 
 Two rules the skill does not state yet:
 
-- A type that holds a secret derives `OpaqueDebug` (`vitaminc-protected`),
-  as `ValueFrame` in `packages/stack-encrypt/src/dynamic/value_frame.rs`
+- A type with a secret in it derives `OpaqueDebug` (`vitaminc-protected`),
+  as `JsonChildPlaintext` in `packages/stack-encrypt/src/json/plaintext.rs`
   does. Do not write `impl Debug` by hand to hide a value.
 - Use a type the engine or vitaminc already has before you wrap it in a new
   one.

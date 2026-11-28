@@ -7,7 +7,7 @@ description: Misuse-resistant API design for cryptography and sensitive data. Us
 
 Internal skill. It lives in `.claude/skills/` on purpose: `skills/` ships to customers inside the `stash` tarball, and this skill must not.
 
-This skill is a copy. The source is `.claude/skills/misuse-resistance/` in [cipherstash/vitaminc](https://github.com/cipherstash/vitaminc), at commit `06861c1b9` on `main` (17 November 2026). `RUST.md` and `EVIDENCE.md` are unchanged. `SKILL.md` differs in this note and in its last section. To update the copy, copy the three files again, then restore this note and the last section. Propose a change to a rule in vitaminc, not here, so the two copies stay the same.
+This skill is a copy. The source is `.claude/skills/misuse-resistance/` in [cipherstash/vitaminc](https://github.com/cipherstash/vitaminc), at commit `5dbbafaa1` on `main` (24 November 2026). `RUST.md` and `EVIDENCE.md` are unchanged. `SKILL.md` differs in this note only. To update the copy, copy the three files again, then restore this note. Propose a change to a rule in vitaminc, not here, so the two copies stay the same.
 
 A **footgun** is an API whose obvious use is insecure. Most cryptographic failures are footguns fired at the call site: in one study, 83% of crypto CVEs were applications misusing correct libraries. That count covers only CVEs tagged as cryptographic, so library bugs filed under other tags, such as Heartbleed, are outside it. The people firing them, developers and coding agents alike, optimise for code that works, copy examples verbatim, and rate their insecure code as secure. Security therefore has to come from the API itself: the shortest path that works must be the secure path.
 
@@ -70,4 +70,4 @@ Done when every public item in scope has been checked against every rule, with i
 
 For Rust techniques at each rung (newtypes, typestate, sealed traits, const generics, withheld traits, compile-fail tests, the assumptions behind "if it compiles, it is secure"), read [RUST.md](RUST.md).
 
-In Rust, the vitaminc crates provide ready-made types for rules 3, 4 and 5: secret wrappers, randomness, encryption, key wrapping and keyed hashing. Reach for them before writing your own. The `vitaminc` skill shows how to use them. It is installed here, at `.claude/skills/vitaminc/`.
+In Rust, the `vitaminc` skill provides ready-made types for rules 3, 4 and 5: secret wrappers, randomness, encryption, key wrapping and keyed hashing. Reach for them before writing your own.
