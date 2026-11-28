@@ -164,11 +164,7 @@ func (s *Strategy) refreshAhead(ctx context.Context) {
 		return
 	}
 	defer s.refreshing.Unlock()
-	path, err := s.store.LockPath(ctx, "auth.json")
-	if err != nil {
-		return
-	}
 	// The one request that rotates a credential runs on after Close
 	// cancels the loop, for the grace (see refreshGrace).
-	_ = withRefreshLock(ctx, path, func() error { return refresh(withRefresh(ctx)) })
+	_ = s.refreshDeviceSession(ctx, refresh)
 }

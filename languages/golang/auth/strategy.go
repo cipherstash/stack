@@ -414,22 +414,29 @@ func (s *Strategy) token(ctx context.Context) (string, error) {
 		}
 	}
 	defer s.refreshing.Unlock()
-	path, err := s.store.LockPath(ctx, "auth.json")
-	if err != nil {
-		return "", err
-	}
-	// The lock is held across every step of the refresh. A refresh that
-	// waited here behind another finds the token that one saved: the
-	// guest re-reads auth.json before it asks the service.
+	// A refresh that waited for the lock behind another finds the token
+	// that one saved: the guest re-reads auth.json before it asks the
+	// service.
 	var token string
-	err = withRefreshLock(ctx, path, func() error {
+	err = s.refreshDeviceSession(ctx, func(ctx context.Context) error {
 		var err error
-		// The one request that rotates a credential: it runs on after its
-		// caller leaves (see refreshGrace).
-		token, err = text(run(withRefresh(ctx), func(i *instance) api.Function { return i.authRefresh }))
+		token, err = text(run(ctx, func(i *instance) api.Function { return i.authRefresh }))
 		return err
 	})
 	return token, err
+}
+
+// refreshDeviceSession runs refresh, a device session's refresh through
+// the guest, holding the workspace's auth.json lock across every step of
+// it. The caller holds s.refreshing. The context given to refresh marks
+// the one request that rotates a credential. That request runs on after
+// its caller leaves (see refreshGrace).
+func (s *Strategy) refreshDeviceSession(ctx context.Context, refresh func(context.Context) error) error {
+	path, err := s.store.LockPath(ctx, "auth.json")
+	if err != nil {
+		return err
+	}
+	return withRefreshLock(ctx, path, func() error { return refresh(withRefresh(ctx)) })
 }
 
 // decodeDeviceToken reads a device session's token read:
