@@ -3725,7 +3725,6 @@ dependencies = [
  "futures",
  "lazy_static",
  "miette",
- "opaque-debug",
  "proptest",
  "reqwest",
  "rustls",

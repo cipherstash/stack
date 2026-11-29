@@ -1697,6 +1697,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The `Debug` text of `OpaqueBlob<T>` and `JsonPlaintext` has changed.**
+  Both types now derive vitaminc's `OpaqueDebug`, as the crate's other
+  secret types do. The text starts with the type's full path and masks the
+  value with `"***"`: `stack_encrypt::json::plaintext::JsonPlaintext("***")`,
+  for example. The text was `OpaqueBlob(***)` and
+  `JsonPlaintext(<redacted>)`. Neither text shows the value.
+
 - **A write converts a value to its field's type, as a query does.** A
   data plan's typed field now reads each value it seals by the rules
   `dynamic::read` reads a query's input by. A number of another width or

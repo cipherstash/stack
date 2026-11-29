@@ -757,6 +757,7 @@ mod deterministic {
 
     use sha2::{Digest, Sha256};
     use uuid::Uuid;
+    use vitaminc::protected::OpaqueDebug;
     use zerokms_protocol::{
         IdentifiedBy, UnverifiedContext, ViturRequestError, ViturRequestErrorKind,
     };
@@ -787,14 +788,14 @@ mod deterministic {
     ///
     /// A test double, not a cipher: the derivation is SHA-256 over
     /// concatenated parts and models nothing of ZeroKMS beyond determinism.
+    ///
+    /// `Debug` shows none of the fields: the seed derives every key.
+    #[derive(OpaqueDebug)]
     pub struct DeterministicSource {
         seed: [u8; 32],
         counter: AtomicU64,
         index: FakeDataKeySource,
     }
-
-    // Debug without the seed, which derives every key.
-    opaque_debug::implement!(DeterministicSource);
 
     impl DeterministicSource {
         /// A source over `seed`.
@@ -999,6 +1000,16 @@ mod tests {
     /// descriptor the way ZeroKMS does, as a forbidden request, so the Go
     /// hermetic suite and the live suite assert one error for a wrong
     /// context.
+    #[test]
+    fn deterministic_source_debug_shows_no_field() {
+        let src = DeterministicSource::new([7u8; 32]);
+        let shown = format!("{src:?}");
+        assert_eq!(
+            shown,
+            r#"stack_kms::key_source::deterministic::DeterministicSource { seed: "***", counter: "***", index: "***" }"#
+        );
+    }
+
     #[tokio::test]
     async fn deterministic_wrong_descriptor_is_forbidden_not_missing() {
         use zerokms_protocol::ViturRequestErrorKind;
