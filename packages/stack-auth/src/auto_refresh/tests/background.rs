@@ -654,9 +654,7 @@ async fn a_call_under_the_floor_waits_for_the_refresh_in_flight() {
         async move { strategy.get_token().await.unwrap() }
     });
     // Let the first call start its refresh.
-    while !strategy.shared.refresh_in_progress.load(Ordering::Acquire) {
-        sleep(Duration::from_millis(10)).await;
-    }
+    refresh_started(&strategy).await;
     let second = tokio::spawn({
         let strategy = Arc::clone(&strategy);
         async move { strategy.get_token().await.unwrap() }
@@ -722,9 +720,7 @@ async fn the_floor_does_not_change_an_engine_refreshed_by_calls() {
         let strategy = Arc::clone(&strategy);
         async move { strategy.get_token().await.unwrap() }
     });
-    while !strategy.shared.refresh_in_progress.load(Ordering::Acquire) {
-        sleep(Duration::from_millis(10)).await;
-    }
+    refresh_started(&strategy).await;
     clock_forward_to(&clock, now + 50).await;
     let second = timeout(Duration::from_secs(1), strategy.get_token())
         .await
@@ -739,4 +735,42 @@ async fn the_floor_does_not_change_an_engine_refreshed_by_calls() {
 async fn clock_forward_to(clock: &SharedClock, at: u64) {
     let now = clock.now_unix_secs();
     sleep(Duration::from_secs(at.saturating_sub(now))).await;
+}
+
+/// Wait until a refresh of `strategy` is in flight. Fail after a second of
+/// virtual time if none starts: a test whose call never refreshes then
+/// fails rather than hangs.
+async fn refresh_started<R, S>(strategy: &AutoRefresh<R, S>) {
+    timeout(Duration::from_secs(1), async {
+        while !strategy.shared.refresh_in_progress.load(Ordering::Acquire) {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("no refresh started");
+}
+
+/// A token with exactly the floor left is still above it: the call gets it
+/// at once. One second less, and the call refreshes it.
+#[tokio::test(start_paused = true)]
+async fn a_token_exactly_at_the_floor_is_handed_out() {
+    let clock = clock();
+    let now = clock.now_unix_secs();
+    let floor = crate::REFRESH_FLOOR_SECS;
+
+    let issuer = Issuer::new(0, true);
+    let at = strategy(&issuer, &clock, Some(token("current", now + floor)));
+    let got = timeout(Duration::from_secs(1), at.get_token())
+        .await
+        .expect("the caller waited with exactly the floor left")
+        .unwrap();
+    assert_eq!(got.as_str(), "current");
+
+    let issuer = Issuer::new(0, false);
+    let under = strategy(&issuer, &clock, Some(token("current", now + floor - 1)));
+    let got = timeout(Duration::from_secs(1), under.get_token())
+        .await
+        .expect("the refresh did not finish")
+        .unwrap();
+    assert_eq!(got.as_str(), "issued-1");
 }
