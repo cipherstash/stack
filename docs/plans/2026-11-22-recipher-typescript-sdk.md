@@ -590,7 +590,7 @@ So no JSON text of a row crosses the boundary.
 | `VcTimestamp("2026-11-23T01:02:03.000000001Z")` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `VcTimestamp` |
 | `VcDate("2026-11-23")` | a calendar date | `VcDate` |
 | `VcDecimal("1.50")` | a decimal, with its scale | `VcDecimal` |
-| `VcUuid("..")` | a universally unique identifier (UUID), from #1996. Before #1996, refused with `recipher_js::uuid` | `VcUuid` |
+| `VcUuid("..")` | a universally unique identifier (UUID), from #1996, as a value or a record field. Before #1996, refused with `recipher_js::uuid` | `VcUuid` |
 | `null` | null | `null`. In a record, only where the field declares `null` |
 
 - **Integers are a `bigint`.** A `number` is a float, and `5` does not
@@ -600,11 +600,11 @@ So no JSON text of a row crosses the boundary.
   widths, so `5n` here matches an `int64` 5 from Go.
 - **A UUID is a `VcUuid`.** The engine's dynamic value model has a UUID
   kind, `ValueKind::Uuid` (#1929). A UUID field takes an equality index
-  only. #1996 makes the SDK encrypt a `VcUuid` as that kind. A record
-  field declares it as `kinds.uuid`. A decrypted `VcUuid` contains
-  lowercase hyphenated hex. A string that contains a UUID is encrypted as
-  text. Until #1996 merges, the SDK refuses a `VcUuid` with
-  `recipher_js::uuid`.
+  only. #1996 makes the SDK encrypt a `VcUuid` as that kind, as a value
+  on its own or in a record field declared `kinds.uuid`. A decrypted
+  `VcUuid` contains lowercase hyphenated hex. A string that contains a
+  UUID is encrypted as text. Until #1996 merges, the SDK refuses a
+  `VcUuid` with `recipher_js::uuid`.
 - **No precision is lost.** A timestamp finer than a millisecond opens as
   a `VcTimestamp`, never as a rounded `Date`.
 - **The wrapper classes are the bridge's.** Each holds its text, such as
@@ -614,12 +614,21 @@ So no JSON text of a row crosses the boundary.
   own enumerable string keys. A `Map`, a `Set`, a class instance, a sparse
   array and a string with an unpaired surrogate are refused. A polluted
   prototype cannot add a key or see a decrypted value.
-- **Nesting has two limits.** A value inside arrays and objects of values
-  can be at most 128 levels below the top value. That is the frame's limit.
-  A JSON document can nest at most 127 levels. Each array or object is a
-  level, so `[1]` is one level. The engine's JSON parser reads no deeper.
-  #1775 checks this limit when `json(..)` reads the document, so the
-  refusal is `recipher_js::too_deep`.
+- **Nesting has two limits.** Both count levels the same way. The top
+  value is level 0, and each array or object puts its items one level
+  further down. So in `[[1]]`, the `1` is two levels down.
+  - The bridge reads no value more than 128 levels down. That is the
+    frame's limit.
+  - A JSON document has no array or object more than 126 levels down,
+    counted from the document's own top. So at most 127 arrays and
+    objects nest inside one another, and a scalar can be 127 levels
+    down. The engine's JSON parser reads no deeper. #1775 checks this
+    limit when `json(..)` reads the document, and refuses a deeper one
+    with `recipher_js::too_deep`.
+  - A `Json` never sits inside a value tree. In #1775, `encrypt` takes a
+    `Json` as one value, or as one item of an array of values. Each item
+    is read from level 0. A `Json` anywhere deeper is refused. So only
+    the document's own limit applies to a document.
 - **A failed conversion is an `Err`.** The bridge reports which rule a
   value broke as a typed refusal, a diagnostic with a `recipher_js::` code,
   such as `recipher_js::not_plain` or `recipher_js::too_deep`. A scalar out of
@@ -633,12 +642,16 @@ each kind is the one in the table, so an integer field is a `bigint`, at
 every width. A `number` in an integer field does not compile.
 
 **Integers in an adapter.** An ORM such as Drizzle gives an integer column
-as a `number`. The adapter converts, because it knows the column's type: a
-`number` that is a safe integer becomes a `bigint` on the way in, and a
-`bigint` becomes a `number` on the way out. An integer outside the safe
-range is refused, in both directions. An integer column has no float for
-a larger `number`, so this rule differs from the one for JSON documents
-below.
+as a `number`. The adapter converts, because the adapter has the column's
+type. The column's TypeScript type is `number | bigint`.
+
+- On the way in, a `number` that is a safe integer becomes a `bigint`. A
+  `bigint` is accepted as it is. A whole `number` outside the safe range
+  is refused, because it may have lost digits.
+- On the way out, an integer within 2^53 - 1 of zero becomes a `number`.
+  A larger integer comes back as a `bigint`. So the adapter can read every
+  stored row, such as an `int64` above 2^53 that Go wrote.
+
 The core has one mapping, and it is the bridge's.
 
 **The wasm build.** The value bridge is for Node addons only. The wasm
@@ -656,12 +669,17 @@ integer a JSON document can. So an integer outside the safe range is a
 
 - A whole `number` within 2^53 - 1 of zero is an integer.
 - A whole `number` from 2^53 up to 2^64, on either side of zero, is
-  refused. A `number` that large may have lost digits, so an integer
-  that large must be a `bigint`.
-- A whole `number` of 2^64 or more is a float, as is any `number` with a
-  fraction.
+  refused. A `number` that large may have lost digits.
+- A whole `number` of 2^64 or more, on either side of zero, is a float.
+  So `1e20` and `-1e20` are floats. Any `number` with a fraction is a
+  float too.
 - A `bigint` is written as its digits, from -2^63 to 2^64 - 1. A
   `bigint` outside that range is refused.
+
+So a positive integer from 2^53 up to 2^64 - 1 must be a `bigint`. So
+must a negative integer from -2^53 down to -2^63. A negative integer below
+-2^63 and above -2^64 has no form in a document. The `number` and the
+`bigint` are both refused.
 
 On decrypt, an integer outside the safe range comes back as a `bigint`.
 The conversion is in Rust, and the engine's one parser reads the result.
@@ -996,12 +1014,14 @@ The core, with no EQL:
    `string` value on Node, with no context. CI builds it on Linux. Proves that the engine's futures run on
    napi-rs's runtime. Adds the test that the crate links no
    `eql-bindings`.
-2. **Values.** The value bridge for every type in the table above,
-   the wrapper classes, an array of values,
-   `bytes` for a file, the value profile and the fuzz target. `opaque`
-   for a whole object follows the storage-blob converter (#1822). The
-   UUID follows step 3, because a UUID field needs records: #1996 adds
-   it, over the engine's UUID kind (#1929).
+2. **Values.** The value bridge for every type in the table above
+   except `VcUuid`. The wrapper classes, an array of values, `bytes` for
+   a file, the value profile, and the fuzz target. `opaque` for a whole
+   object follows the storage-blob converter (#1822). #1996 adds
+   `VcUuid` after step 3, over the engine's UUID kind (#1929). A
+   `VcUuid` then encrypts as a value on its own, with no record. The
+   pull request comes after step 3 so that its tests can also store a
+   UUID record field.
 3. **Records.** `record`, `encrypt`, `passthrough`, nulls, the stored row
    type, `encryptField` and `decryptField`, the type tests, and the
    declaration, runtime and read profiles. This step is the first to call
