@@ -30,7 +30,7 @@ on:
       - packages/stack-kms/**
       - packages/stack-encrypt/**
       - packages/vitaminc-aead/**
-      - packages/vitaminc-aead-frame/**
+      - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
       - Cargo.toml
       - Cargo.lock
@@ -75,7 +75,7 @@ jobs:
   # so a lockfile that goes stale on the default branch still fails a run.
   fuzz-lockfiles:
     name: fuzz lockfiles are current
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -109,7 +109,7 @@ jobs:
     # Not on the nightly schedule, which is the campaign's. A manual dispatch
     # runs both jobs.
     if: github.event_name != 'schedule'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -158,7 +158,7 @@ jobs:
   fuzz-campaign:
     name: fuzz campaign (${{ matrix.slug }})
     if: github.event_name != 'pull_request'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -253,7 +253,7 @@ jobs:
   go-fuzz-campaign:
     name: go fuzz campaign (${{ matrix.slug }})
     if: github.event_name != 'pull_request'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 30
     strategy:
       fail-fast: false

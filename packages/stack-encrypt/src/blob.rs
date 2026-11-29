@@ -82,7 +82,7 @@
 //! # The stored format
 //!
 //! The value is encoded with version 1 of Vitamin C's **storage profile**
-//! (`vitaminc_aead_frame::storage`). The encoded bytes are sealed as one
+//! (`recipher_frame::storage`). The encoded bytes are sealed as one
 //! **bytes leaf** of the ordinary [`SealedValue`] v1 envelope. A blob adds
 //! no second envelope, no new kind of key request and no new AAD. The
 //! ciphertext is the same as sealing a `Vec<u8>` that contains the encoded
@@ -97,7 +97,7 @@
 //! - map keys that keep their kind
 //! - a promise that a version's bytes never change meaning
 //!
-//! The specification is `STORAGE.md` in the `vitaminc-aead-frame` crate.
+//! The specification is `STORAGE.md` in the `recipher-frame` crate.
 //! Every implementation must pass its golden corpus of test vectors. The Go
 //! SDK writes and reads the same profile through `vcffi`, so a Go opaque
 //! struct and a Rust `OpaqueBlob<T>` are one stored format. See [Go](#go)
@@ -384,13 +384,11 @@
 //! [`Ciphertext`]: crate::Ciphertext
 //! [`SealedValue`]: crate::SealedValue
 
-use std::fmt;
-
+use recipher_frame::serde::PathSegment;
+use recipher_frame::storage::{self, ErrorKind};
 use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};
-use vitaminc_aead_frame::serde::PathSegment;
-use vitaminc_aead_frame::storage::{self, ErrorKind};
-use vitaminc_protected::{AsProtectedRef, Buffer, Controlled, Protected};
+use vitaminc_protected::{AsProtectedRef, Buffer, Controlled, OpaqueDebug, Protected};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::scalar::sealed;
@@ -423,7 +421,7 @@ pub const VERSION: u8 = storage::VERSION;
 /// so that a blob is never written by accident where a `T` was meant.
 ///
 /// [`into_inner`]: OpaqueBlob::into_inner
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default, OpaqueDebug)]
 pub struct OpaqueBlob<T: Zeroize>(Zeroizing<T>);
 
 impl<T: Zeroize> OpaqueBlob<T> {
@@ -452,12 +450,6 @@ impl<T: Zeroize> OpaqueBlob<T> {
 impl<T: Zeroize> From<T> for OpaqueBlob<T> {
     fn from(value: T) -> Self {
         Self::new(value)
-    }
-}
-
-impl<T: Zeroize> fmt::Debug for OpaqueBlob<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("OpaqueBlob(***)")
     }
 }
 
@@ -760,7 +752,12 @@ mod tests {
             left: "secret".into(),
             right: 7,
         });
-        assert_eq!(format!("{blob:?}"), "OpaqueBlob(***)");
+        let shown = format!("{blob:?}");
+        assert_eq!(
+            shown,
+            format!("{}(\"***\")", std::any::type_name::<OpaqueBlob<Pair>>())
+        );
+        assert!(!shown.contains("secret"), "{shown}");
     }
 
     #[test]

@@ -9,6 +9,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Encrypt and decrypt one value whose type is known only at run time**
+  (#2009). `dynamic::value` has two functions for a value in a frame. The
+  two functions are the run-time counterparts of the typed `keyset.encrypt`
+  and `keyset.decrypt`. A frame is one value written as bytes. A language
+  SDK has each value as a frame. The kind of the value is only known when
+  the code runs.
+  - `dynamic::value::encrypt(&keyset, frame, kind)` takes a borrowed
+    `Frame` and an optional declared `ValueKind`. The call returns a
+    `Ciphertext` that `keyset.decrypt::<T>` decrypts. So each language can
+    decrypt what another language encrypted.
+  - `dynamic::value::decrypt(cipher, ciphertext, kind)` decrypts a
+    ciphertext into an `OwnedFrame` of one scalar. Pass `&keyset` to
+    decrypt only the ciphertexts of that keyset. Pass `&cipher` to decrypt
+    a ciphertext of any keyset.
+  - Each function has a form with a context: `encrypt_with_context` and
+    `decrypt_with_context`.
+  - There is no batch call. Each call returns a `Pending`. A `Pending` does
+    not send its key request until it is awaited. To encrypt or decrypt
+    many values, make one call for each value. Then merge the calls with
+    `Pending::all`. Awaiting the merged call makes one key request, and
+    returns the results in order.
+  - Each value keeps its own declared kind, so one merged call can contain
+    values of different kinds.
+  - On encrypt, a declared kind converts a number of another width or kind
+    when the conversion is exact. The rules are those of a typed field of a
+    record. With no declared kind, the scalar is stored as it arrived.
+  - On decrypt, a declared kind is the kind that the value must have been
+    stored as. Nothing is converted. A value of another kind is
+    `Error::OpenedType`. That error names the kind that was expected, and
+    never says what kind the value had.
+  - The kind `json` takes a document as its JSON text, as a text value or a
+    bytes value. The engine checks the text, and stores the document as it
+    stores a `JsonPlaintext`. On decrypt, `json` returns the text of the
+    document as a bytes value. A `json` field of a record decrypts to the
+    same form.
+  - `json` is a declared kind and not a stored kind. The engine stores a
+    document as text, as it stores a string. So a check of the stored kind
+    cannot distinguish them. An encrypted document decrypts as `string`. An
+    encrypted string whose text is a JSON document decrypts as `json`.
+  - Decrypt as `json` checks that the text parses, and returns the document
+    as the engine writes it.
+  - A ciphertext contains one scalar. `encrypt` refuses an array, an
+    object, a passthrough, and a null before it requests any key. The null
+    can be plain or typed. `encrypt` also refuses JavaScript's `undefined`,
+    with a declared kind and with none. An `undefined` value is most often
+    a misspelt property name. No typed call could read it back.
+  - The refusal is a new variant, `dynamic::Error::Value`, with the code
+    `stack_encrypt::dynamic_value`. The error names no field, and its
+    message is about one value.
+  - The reason of each of those refusals is the new `Reason::NotAScalar`
+    (`not_a_scalar`). A value of another kind is `Reason::FieldType`.
+  - Every `Error::Value` names the kind of the value to encrypt as a
+    `dynamic::Found`. The kind is in `Error::found()`, in the payload field
+    `found`, and in the message, such as
+    `the value to encrypt is an array, not a scalar`. The error never
+    contains the value, and a refused decrypt never names the kind of the
+    decrypted value.
+  - Two ciphertexts of one value never have the same bytes, because each
+    encrypted scalar has a random nonce. The two interfaces agree on every
+    other part: the keyset, the data key, the length, and the plaintext of
+    the encrypted scalar. `tests/single_value.rs` tests that for every
+    kind.
+  - The conformance profile `single-value-v1` has the shared cases. The
+    contract of the profile is
+    `conformance/stack-encrypt/single-value-contract.md`.
+  - `ScalarTarget` is re-exported from Vitamin C at the crate root.
+
 - **Encrypt a UUID as a UUID** (#1833). `value::Uuid` is vitaminc's
   wipeable UUID, built from the uuid crate's `Uuid` with `Uuid::new`. It
   seals as one leaf, and an `Option<Uuid>`'s `None` seals as a null as long
@@ -74,7 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IntegerEq` through encrypt, query and decrypt, with the bytes from the
   committed fixtures, and ends with a checklist built on
   `conformance/stack-encrypt`. The frame format stays in
-  `vitaminc-aead-frame`'s documentation and is linked, not restated.
+  `recipher-frame`'s documentation and is linked, not restated.
 - **A credential with each call** (#1708). A server that decrypts as the end
   user who signed in had to build its cipher inside the first request,
   because `init` needs a token and a server starting up has no user. It also
@@ -503,6 +570,198 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   apply when the pending is awaited, not when the term is described.
 
 ### Breaking
+
+- **A `Ciphertext` decrypts only into a type that is built from one scalar**
+  (#2009). `OpaqueDecode` was implemented for every `Decrypt` type that is
+  `Zeroize`. So `keyset.decrypt::<Vec<String>>(ciphertext)` compiled,
+  requested a key, decrypted, and only then failed with
+  `Error::OpenedType`. That call could never succeed, because a ciphertext
+  contains one scalar. `OpaqueDecode` is now bounded on Vitamin C's
+  `ScalarTarget`, so such a call does not compile.
+  - The bound applies to `keyset.decrypt`, `keyset.decrypt_with_context`,
+    `T::decrypt_from(ciphertext, ..)`, and a `Ciphertext` field of a derived
+    record.
+  - Still accepted:
+    - every scalar: `bool`, the fixed-width integers other than `u8`, the
+      floats, `String`, `Vec<u8>`, `[u8; N]`, `value::Date`,
+      `value::Timestamp`, `value::Decimal`, and `value::Uuid`
+    - `JsonPlaintext`
+    - a `Protected` or an `Option` of a scalar
+    - `OwnedFrame`
+    - a newtype that derives `Decrypt` over a scalar, such as
+      `struct Email(String)`
+    - any type of your own that implements `FromScalar`
+    - `OpaqueBlob<T>`, through its own impl
+  - No longer accepted:
+    - a `Vec` of anything but bytes
+    - a `HashMap` or a `BTreeMap`
+    - a struct that derives `Decrypt` with named fields
+    - a newtype, a `Protected`, or an `Option` of one of those
+  - A type of your own is accepted when it is built from one scalar. The
+    type must also implement `Zeroize` and `Send`, and be `'static`. A
+    `'static` type borrows no data.
+  - You cannot implement `ScalarTarget` directly. A type is a
+    `ScalarTarget` when it is built from one scalar. The compiler derives
+    that from how the type decrypts.
+  - The compile error names the type that you wrote, such as
+    `Vec<String>`. The error says what one `Ciphertext` decrypts into, and
+    what to use for the other types.
+  - A sequence, a map, or a struct is stored as a tree of encrypted
+    scalars: a `StackCipherText`. Decrypt one with `keyset.decrypt_tree`.
+  - A column of ciphertexts is a `Vec<Ciphertext>`. A `Vec<Ciphertext>`
+    still decrypts into a `Vec` with `Vec::<T>::decrypt_from`.
+  - No stored byte changes. Every ciphertext that decrypted before still
+    decrypts into the same type.
+
+- **An error about input that is not an object names the kind of value
+  and the row** (#1985). The input is a plan, a field spec, a record to
+  encrypt, or a stored record. A field spec is the entry in a plan that
+  describes one field. Before, the engine refused each one with the reason
+  `not_an_object` and no more detail. Most of those errors named no field
+  and no row.
+
+  To upgrade, add `..` to a match that names every field of `Error::Plan`,
+  `Error::Source`, or `Error::Record`. `Error::Plan` has a new `found`
+  field. `Error::Source` and `Error::Record` have new `row` and `found`
+  fields. The existing reason codes keep their names. The two new codes
+  are `not_a_frame` and `source_failed`.
+
+  The changes are:
+  - The error names the kind of value that the engine got, and never
+    includes the value. The kind is in `Error::found()`, in the payload
+    field `found`, and in the message. The message is one sentence, such
+    as `row 2 of the records to encrypt is null, not an object of fields`.
+    The new `dynamic::Found` lists the kinds, such as `"null"`, `"array"`,
+    `"string"`, `"uint32"`, `"passthrough"`, and `"sealed"`. The message
+    says `an encrypted value` for the kind `"sealed"`.
+  - An error names a kind only when the engine can read the kind without
+    decrypting anything. That is the kind of a value the caller sent, or
+    the kind of a node in the unencrypted structure of a stored record.
+    An example of the second is a row that is a passthrough or an
+    encrypted value, and not a map. An error about a decrypted value never
+    names the kind that the value decrypted to.
+  - An error about a row of a batch names the row by its position, counted
+    from 0. The position is in `Error::row()`, in the payload field `row`,
+    and in the message. The message also says whether the record was to
+    encrypt or to decrypt. An error names the row in any of these cases:
+    - The row is not an object.
+    - A value in the row returns an error of its own while the engine
+      reads it.
+    - The engine cannot copy a value in the row. The cause is a value
+      that repeats a map key, does not fit its logical type, is nested too
+      deep, or is too long.
+  - An error from comparing a field with the plan names the field and not
+    the row. Examples are a missing field, a field that the plan does not
+    name, and a value of another type.
+  - A source can start a row of a batch and never write it. The engine
+    refuses that batch with the reason `unframeable`, and the error names
+    the row. The engine does not move the later rows up one position.
+  - Bytes given as a plan that are not one transport frame get the new
+    reason `not_a_frame`. A transport frame is the binary encoding of one
+    value. The bytes are empty, are cut short, are JSON text, repeat a
+    key, or continue after the value ends. A frame that is not an object
+    of field specs keeps the reason `not_an_object`, and the error names
+    the kind of value in the frame.
+  - An error about a field spec that is a typed null names the field.
+    Before, the error named no field. A typed null is a null that records
+    a type.
+  - A value that returns an error of its own while the engine reads it
+    gets the new `Error::SourceFailed`. An example is a JSON document that
+    is nested too deep. The code is `stack_encrypt::dynamic_source_failed`.
+    The reason is `source_failed`. Before, the reason was `not_an_object`,
+    and the error named no field.
+    - The error names the row that the engine was reading, and the field
+      whose value the engine was writing. An error between two fields
+      names no field. An error between two rows names no field and no row.
+    - The value's error is the cause, and `source()` returns it. The
+      message leaves the cause out, and `Debug` prints the cause as
+      `SourceError(..)`, because the text of the caller's error can
+      include the value.
+  - The message of an `Error::Source` names the input that the reason is
+    about. Before, every such message started with `record source does not
+    fit the plan`. Now the message starts with one of these:
+    - `the query input does not match the field`, when only the input of a
+      query can cause the reason. Those reasons are about an operator, a
+      range, a term, statistics, a null query, or the input of a JSON
+      operator.
+    - `the record to encrypt or the query input does not match the plan`,
+      for a value of another type and for an `undefined` value, when the
+      error names no row. A record and a query can both cause those
+      reasons.
+    - `the record to encrypt does not match the plan`, for every other
+      reason.
+  - The message of an `Error::Record` starts with `the record to decrypt
+    does not match the plan`. Before, that message started with `stored
+    record does not fit the plan`.
+  - The message of an `Error::SourceFailed` starts with `a value in the
+    record to encrypt returned an error while it was read`. The row and
+    the field follow. For an error that names no field, the message starts
+    with `the record to encrypt`.
+
+- **The `vars` of a `match` query that are not a JSON object get the new
+  reason `json_vars_not_object`** (#1987). Before, the reason was
+  `json_input`. The error had no more detail. `json_input` is the reason
+  for any input that a JSON operator does not take. To upgrade, change
+  code that compares the reason with `json_input` for this case.
+  - The error names the field.
+  - The payload field `found` is the kind of value that the vars are,
+    such as `"array"`, `"uint64"`, or `"null"`.
+  - The message for vars that are null is
+    `the vars of the match are null, not a JSON object`. The field
+    follows.
+  - The engine refuses the vars before it reads the predicate.
+  - Only the dynamic path can get vars that are not an object. A field
+    reference always builds an object.
+
+- **`dynamic::ValueFrame` is removed. The engine reads a plaintext as a
+  borrowed `Frame` and keeps one as vitaminc's `OwnedFrame`** (#1955).
+  `dynamic::frame` re-exports both from vitaminc. A `Frame` is one value's
+  transport frame, checked and borrowed from bytes the caller keeps. An
+  `OwnedFrame` is a buffer, wiped when it drops, that holds exactly one
+  frame: what a record or a target opens into, and a value an async call
+  holds. What changes for a caller:
+  - Replace `dynamic::ValueFrame` with `dynamic::frame::OwnedFrame` where a
+    value is kept, and read bytes a host hands over with
+    `dynamic::frame::Frame::parse(&bytes)`, which borrows them with no
+    copy. `ValueFrame::from_bytes` and `ValueFrame::check` are gone:
+    `Frame::parse` accepts and refuses the same frames, and
+    `OwnedFrame::from_buffer` keeps a `Buffer` that holds one.
+  - `OwnedFrame::of` writes any source, `frame()` lends the frame, and
+    `into_buffer()` hands back the `Buffer`. `kind`, `is_null` and
+    `elements` are on `Frame` (`owned.frame().kind()`); `elements` lends
+    each element as a `Frame` with no copy. `risky_ref` and `into_inner`
+    are gone: read the bytes with `frame().as_bytes()`.
+  - An `OwnedFrame` has no `==`. Compare `a.frame() == b.frame()`, in
+    constant time.
+  - `TargetResolver::encrypt` and `TargetResolver::query` take the
+    plaintext as `Frame<'_>`; `decrypt` still resolves to an `OwnedFrame`.
+    An implementation reads `plaintext.kind()` and walks `plaintext` as
+    before.
+  - `dynamic::read_json` takes a `Frame<'_>`. `IntoLabel` is implemented
+    for `Frame<'_>` and `&OwnedFrame`.
+  - `FieldHandle`'s operator methods take a `dynamic::QueryValue`: an
+    `OwnedFrame`, a `&OwnedFrame` or a borrowed `Frame`. The trait is
+    sealed, because a query holds its value until the term is derived, so
+    only a value whose bytes are wiped is accepted. Write any other value
+    into a frame first with `OwnedFrame::of`. `DynamicQuery` takes the
+    value as a third type parameter, `V`, which defaults to `OwnedFrame`.
+    A borrowed `Frame` is queried with no copy.
+  - `Planned` is a target over an `OwnedFrame` or a borrowed `Frame`: a
+    record under a plan encrypts to the stored row, and a query value to
+    its term, from either. `Planned` is `Zeroize` for those two values
+    alone: an owned frame is wiped, and a borrowed one is its owner's to
+    wipe. Before, `Planned` was `Zeroize` for any value that is `Zeroize`,
+    so a bound such as `Planned<P, V, R>: Zeroize` with another `V` no
+    longer holds.
+  - `ValueFrame::from_bytes` returned `FromFrameError::Frame`;
+    `dynamic::FromFrameError` is removed.
+  - `dynamic::Modeled`, `dynamic::Opening` and `dynamic::Children`, the
+    sinks behind `ValueFrame`, are removed. `OwnedFrame::sink()` (from
+    `Decrypt`) is the sink a ciphertext opens into, and it writes the
+    whole value into one buffer.
+  - A zeroized `OwnedFrame` holds the plain null. It used to hold no bytes
+    and walk as an error.
+  - No stored byte, frame byte or wire name changes.
 
 - **The engine no longer keeps its own list of the value types it
   accepts; each index says which kinds it takes** (#1918). What changes:
@@ -1439,7 +1698,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `keyset.decrypt::<OpaqueBlob<T>>(ct)`, for any
   `DeserializeOwned + Default + Zeroize` type, then call `into_inner()`.
   - The value is encoded with version 1 of Vitamin C's storage profile
-    (`vitaminc_aead_frame::storage`). The encoded bytes start with a `VCS`
+    (`recipher_frame::storage`). The encoded bytes start with a `VCS`
     header and a version byte, inside the plaintext. The profile has a
     frozen specification and a golden corpus of test vectors.
   - The encoded bytes are sealed as one bytes leaf of the `SealedValue` v1
@@ -1546,6 +1805,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was built.
 
 ### Changed
+
+- **The `Debug` text of `OpaqueBlob<T>` and `JsonPlaintext` has changed.**
+  Both types now derive vitaminc's `OpaqueDebug`, as the crate's other
+  secret types do. The text starts with the type's full path and masks the
+  value with `"***"`: `stack_encrypt::json::plaintext::JsonPlaintext("***")`,
+  for example. The text was `OpaqueBlob(***)` and
+  `JsonPlaintext(<redacted>)`. Neither text shows the value.
+
+- **A write converts a value to its field's type, as a query does.** A
+  data plan's typed field now reads each value it seals by the rules
+  `dynamic::read` reads a query's input by. A number of another width or
+  kind converts when the conversion is exact: an `int64` 34, a `float64`
+  34.0 or a JavaScript `bigint` 34n written to an `int32` field is stored
+  as the `int32` 34. A conversion that would lose something stays refused
+  with `field_type`: a fraction or an out-of-range number for an integer,
+  a number a float type would round, a NaN to the other float type, a
+  float to a decimal. Nothing converts between a number and a value that
+  is not a number, to or from a date, a timestamp or a UUID, or from text.
+  A container is taken as it is, and nothing in it converts. The value is
+  sealed at the declared width, so stored bytes and terms are the ones
+  the same value sent at that width gives. This covers `record::encrypt`,
+  `encrypt_with`, `check_source`, `dynamic::Planned` and a target field's
+  `record::query`. A binding no longer needs to know a field's type to
+  write to it.
+- **`undefined` on a typed field is refused with a reason of its own.**
+  JavaScript's `undefined` written to a field that declares a type is
+  refused with the new `Reason::Undefined` (`"undefined"`), where it was
+  refused with `field_type`. It is not stored as a null, even on a field
+  with `"null": "sql"` or `"sealed"`: that would hide a property name spelt
+  wrong. A query of `undefined` is refused the same way. In a field that
+  declares no type, and inside a container, `undefined` is kept as it is.
 
 - **`dynamic::ValueKind` is defined in `vitaminc-aead`** (#1907). It is
   re-exported at the same path, with the same 21 variants and names, so
@@ -1663,7 +1953,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `KeysetCipher::decrypt_tree`, `StackCipher::decrypt`,
   `PendingStackCipherText::plan`, `seal`, and `into_pending`. A positional
   call does not change. The stored format does not change.
-- `vitaminc-aead-frame` is now always built, with its `serde` feature.
+- `recipher-frame` is now always built, with its `serde` feature.
   Before, it was built only with the `dynamic` feature. The `dynamic`
   feature now adds no dependency.
 - The rustdoc of `stack-encrypt` and `stack-encrypt-derive` states each

@@ -44,6 +44,8 @@ these rules.
 | `record-values-v1.cases.json` | cases | `tests/value_conformance.rs` | `value_conformance_test.go` |
 | `record-query-refusals-v1.cases.json` | cases | `tests/query_refusal_conformance.rs` | `query_refusal_conformance_test.go` |
 | `record-raw-frames-v1.cases.json` | cases | `tests/raw_frame_conformance.rs` | `raw_frame_conformance_test.go` |
+| `single-value-v1.cases.json` | cases | `tests/single_value_conformance.rs` | — (pending, issue #2010) |
+| `single-value-v1.expected.rust-native.json` | expected | `tests/single_value_conformance.rs` (writes it) | — (pending, issue #2010) |
 | `artifact-exchange-v1.cases.json` | cases | `tests/exchange_conformance.rs`, run by `scripts/stack-exchange-conformance.mjs` | `exchange_conformance_test.go`, run by `scripts/stack-exchange-conformance.mjs` |
 | `eql-json-v1.cases.json` | cases | `tests/json_operators.rs`; EQL's `tests/encryption/tests/json_tree_data_plan.rs` | `json_conformance_test.go` |
 | `eql-json-v1.enrollment.json` | enrollment | `scripts/stack-eql-conformance.mjs` runs the tests it names | `scripts/stack-eql-conformance.mjs` runs the tests it names |
@@ -52,6 +54,16 @@ these rules.
 
 Rust readers are under `packages/stack-encrypt/`; Go readers are under
 `languages/golang/encrypt/`; EQL's are under `packages/eql/`.
+
+### Other readers
+
+These files read or copy cases, and are not runners:
+
+| File | Profile | What it reads |
+|---|---|---|
+| `languages/typescript/packages/recipher-js/value-napi/tests/testdata/corpus-frames.json` | `record-values-v1` | The frames of the corpus cases that the TypeScript value bridge must write. `tests/frames.cjs` regenerates it with `RECIPHER_UPDATE_FIXTURES=1`, and `scripts/__tests__/recipher-js-frame-parity.test.mjs` holds it to the corpus. |
+| `scripts/__tests__/stack-exchange-conformance.test.mjs` | `record-values-v1` | The IDs of the positive cases, to build test artifacts. |
+| `scripts/__tests__/stack-eql-conformance.test.mjs` | `eql-json-v1` | The documents and the reasons of `invalid_documents`. |
 `fixture-enrollment.json` is the one file not named after a profile: it maps
 requirement IDs of several profiles onto existing fixtures and tests (see
 [the fixture contract](fixture-contract.md)), and
@@ -79,6 +91,9 @@ enrolls the existing value-kind, context-field and query-operator
 fixtures described below. It ends with the fresh artifact exchange in both
 directions (`test:conformance:exchange`, which also needs the deterministic
 EQL guest). Set no fixture-update variables when checking conformance.
+
+The task runs the single-value cases in native Rust only, because the Go
+runner of that profile is pending.
 
 The Rust runner is `packages/stack-encrypt/tests/conformance.rs`; the Go runner
 is `languages/golang/encrypt/conformance_test.go`. Go calls the record interface
@@ -149,7 +164,8 @@ EQL/JSON profiles are described below.
 Three profiles close the gaps the representative profiles left. The
 [value contract](values-contract.md) defines `record-values-v1` in
 `v1/record-values-v1.cases.json`: every kind at its edges, sealed and SQL nulls for the
-fixed-width kinds, write refusals between kinds, frozen typed frames, and
+fixed-width kinds, exact write conversions between widths, write
+refusals between kinds, `undefined` on a typed field, frozen typed frames, and
 the Go-only host conversions the host refuses before the engine. The
 [query-refusal contract](query-refusals-contract.md) defines
 `record-query-refusals-v1` in `v1/record-query-refusals-v1.cases.json`: one plan, every
@@ -165,6 +181,31 @@ invalid declaration, unsupported host conversion). The runners are
 in the Rust crate and `TestValueConformance`, `TestQueryRefusalConformance`
 and `TestRawFrameConformance` in the Go module; `test:conformance` runs all
 six.
+
+## Single values
+
+The [single-value contract](single-value-contract.md) defines
+`single-value-v1` in `v1/single-value-v1.cases.json`, and the terms used here.
+The profile encrypts one value as one ciphertext through the run-time
+interface of the engine, and decrypts it again. Each case gives a value, the
+kind declared for it, and a context. The cases cover:
+
+- every scalar kind
+- the exact conversions that a declared kind makes
+- JSON documents
+- the one stored form of a string and a document
+- batches of single-value calls merged into one key request
+- the refusals of an array, an object, a passthrough, a null, `undefined`,
+  and a value of another kind
+
+`v1/single-value-v1.expected.rust-native.json` freezes three things for each
+case: the frame of the input, the plaintext that the leaf is sealed with, and
+a ciphertext that every runner must open.
+
+The native runner is `single_value_conformance` in the Rust crate.
+`test:conformance` runs it. The runner also compares the run-time interface
+with the typed interface. The Go runner is pending. The Go runner will be
+written with the single-value calls of the Go SDK (issue #2010).
 
 ## `record-reads-v1` contract
 
@@ -269,10 +310,25 @@ mise run test:conformance
 ```
 
 Review the case and artifact diff together. Never regenerate artifacts merely
-to make a regression pass. Existing IDs retain their meaning; incompatible
-expectations require a new profile. Corpus version 1 is a test format, not a
-production wire version. Ciphertext/storage versions remain owned by their
-existing codecs.
+to make a regression pass.
+
+A case ID names one input and one operation. Today every reader of every
+profile is in this repository. Until that changes, an engine change may change
+what a case expects in place, for example from refused to accepted. It may
+also rename or remove a case. The pull request that does so updates every
+reader and lists each case it changed, renamed or removed.
+
+Once code outside this repository reads a profile, its case IDs and
+expectations are fixed. A change to them then needs a new profile.
+
+The readers of a profile are the files in the table under [Files](#files), and
+the [other readers](#other-readers) below it. To check that none is missed,
+search the repository for the profile ID, such as
+`git grep -l record-values-v1`. That also finds a test that copies part of a
+case.
+
+Corpus version 1 is a test format, not a production wire version.
+Ciphertext/storage versions remain owned by their existing codecs.
 
 Both runners currently share the Rust engine. This checks host value conversion,
 native/WASI interoperability and regressions against frozen evidence; it cannot

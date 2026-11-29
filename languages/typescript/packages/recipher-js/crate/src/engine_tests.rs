@@ -2,12 +2,11 @@
 //! Rust API. Each side decrypts the other's ciphertexts. So the tests show
 //! that the crate writes the engine's bytes.
 
-use stack_encrypt::dynamic::ValueFrame;
+use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::kms::DeterministicSource;
 use stack_encrypt::StackCipher;
 
 use crate::cipher::{open_in, seal, unseal, Confined, Engine};
-use crate::value::OneValue;
 
 const SEED: [u8; 32] = [7; 32];
 
@@ -19,12 +18,12 @@ async fn engine() -> StackCipher<DeterministicSource> {
         .unwrap()
 }
 
-fn one(text: &str) -> OneValue {
-    OneValue::new(ValueFrame::of(text).unwrap()).unwrap()
+fn one(text: &str) -> OwnedFrame {
+    OwnedFrame::of(text).unwrap()
 }
 
 /// Encrypts `values` through the crate, with the test keys.
-async fn sdk_seal(values: Vec<OneValue>) -> Vec<stack_encrypt::Ciphertext> {
+async fn sdk_seal(values: Vec<OwnedFrame>) -> Vec<stack_encrypt::Ciphertext> {
     seal(&engine().await.default_keyset(), values)
         .await
         .unwrap()
@@ -52,7 +51,10 @@ async fn the_sdk_opens_what_the_engine_sealed() {
         .await
         .unwrap();
     let opened = unseal(&cipher, vec![sealed]).await.unwrap().remove(0);
-    assert_eq!(opened, ValueFrame::of("from the engine").unwrap());
+    assert_eq!(
+        opened.frame(),
+        OwnedFrame::of("from the engine").unwrap().frame()
+    );
 }
 
 #[tokio::test]
@@ -97,5 +99,8 @@ async fn a_keyset_refuses_another_keysets_ciphertext_and_the_cipher_opens_it() {
         .await
         .unwrap()
         .remove(0);
-    assert_eq!(opened, ValueFrame::of("in another keyset").unwrap());
+    assert_eq!(
+        opened.frame(),
+        OwnedFrame::of("in another keyset").unwrap().frame()
+    );
 }

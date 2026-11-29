@@ -16,6 +16,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `ScalarTarget` (also `typed::ScalarTarget`): a trait for a decrypt target that is built from one scalar.
+  `ScalarTarget` is the decrypt-side counterpart of `Scalar`.
+  Code that decrypts exactly one leaf bounds its target on `ScalarTarget`, so a target that needs a sequence or a map does not compile.
+  No one can implement `ScalarTarget` directly: a target has it when its sink implements `TakesScalar`.
+  So every `FromScalar` type is a `ScalarTarget`, and a fieldless enum that derives `Decrypt` is one too.
+  An `Option` of a `ScalarTarget`, a newtype that derives `Decrypt` over one, and `OwnedFrame` are also `ScalarTarget`s.
+  So is a `Protected` of a scalar, or of an `Option` of a scalar.
+  A `Vec<T>` other than `Vec<u8>`, a map, a derived struct with named fields, and a newtype of one of those are not `ScalarTarget`s.
+  The compile error for a target that is not a `ScalarTarget` names the target, and says what a scalar target is.
+  Nothing in this crate bounds on `ScalarTarget`, so no existing code changes.
+- `TakesScalar` (also `typed::TakesScalar`): a trait for a sink that builds its value from one scalar.
+  `ScalarSink`, `ScalarProtected`, and `OwnedFrameSink` implement it.
+  `Optional`, `ProtectedOptional`, `Wrapped`, and `Wrap` implement it over a sink that implements it.
+  A hand-written sink opts in with an empty impl.
+  That impl makes the target of the sink a `ScalarTarget`.
 - `plaintext::ValueKind`: what a value is, without the value, with the text name a schema spells it with (`"int32"`, `"timestamp"`, `"object"`, `"json"`, …).
   It covers every scalar, an array, an object and a JSON document.
   `ValueKind::Uuid` (`"uuid"`) is a UUID: `Logical::Uuid` over sixteen bytes. Its zero is sixteen zero bytes, its null is a typed null as long as a UUID leaf, and it holds only a UUID.
@@ -26,6 +41,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `ValueKind::sealed_null` says how an absent value of the kind is sealed (`SealedNull`), so that it is as long as a present one.
   `ParseValueKindError` is the error from parsing a name.
 - `leaf::sealed_null_type`, the type a typed null is sealed as.
+- `frame::OwnedFrame` (also at the crate root): a `Buffer` that holds exactly one frame, wiped when it drops.
+  It is for a value kept past the call that wrote it, and for what a ciphertext opens into.
+  A value read only within a call is borrowed as a `Frame` instead.
+  `OwnedFrame::of` writes any source as `to_frame` does, `from_buffer` keeps a `Buffer` a `FrameWriter` filled once `Frame::parse` accepts it, with no copy, and `null` and `typed_null` make a null.
+  `frame` lends the frame as a `Frame`, and `into_buffer` hands the `Buffer` back.
+  It is a source (`Encrypt`) that walks its bytes in place, and a decrypt target (`Decrypt`, through `frame::OwnedFrameSink`): a ciphertext opens into one buffer, its containers' children written in place, with no copy of any child.
+  It has no `==`: compare two with `Frame`'s, which runs in constant time. `Debug` masks the bytes.
+  `zeroize` wipes the bytes and leaves the plain null, so a zeroized frame is still one frame.
+  No frame or sealed byte changes: an `OwnedFrame` holds the bytes `to_frame` writes.
+- `Frame::kind`, `Frame::is_null` and `Frame::has_passthrough` read a frame in place, and `Frame::elements` lends a sequence's elements as `Frame`s, in order, through `frame::Elements`, with no copy.
+  An element keeps the bytes it has in the sequence, so a typed null stays a typed null.
+- `FrameWriter`, `FrameSeq` and `FrameMap` take a second type parameter, the error they report, which defaults to `FrameWriteError`.
+  Code that names `FrameWriter<'_>` is unchanged.
+  The decrypt sink of `OwnedFrame` writes through them, reporting `DecodeError`.
+- `DecodeError` implements `From<FrameWriteError>`: a scalar its logical type does not admit is `DecodeError::Expected`, a source's failure is `DecodeError::Source`, and any other refusal is `DecodeError::Source` with the writer's error as its source.
+
+### Security
+
+- `plaintext::SourceError` prints `SourceError(..)` in `Debug`, and none of the error it wraps.
+  The wrapped error comes from the caller's code, and its text can include the value that failed.
+  Before, `Debug` printed that text, so `{:?}`, a log line, or a panic from `unwrap` could print the value.
+  The errors that contain a `SourceError` now print the same placeholder in `Debug`: `EncryptError::Source`, `DecodeError::Source`, and `FrameWriteError::Source`.
+  `Display`, `inner`, and `source()` are unchanged, so a caller that needs the text still gets it.
 
 ## [0.10.0] - 2026-11-19
 

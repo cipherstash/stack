@@ -42,12 +42,13 @@ by `.github/workflows/release-golang.yml` as `languages/golang/vX.Y.Z` and
 for security reports on the same terms as the npm packages above.
 
 It also carries the source of three Rust crates moved from
-`cipherstash/vitaminc`: **`vitaminc-aead`**, **`vitaminc-aead-frame`** and
+`cipherstash/vitaminc`: **`vitaminc-aead`**, **`recipher-frame`** and
 **`vitaminc-aead-derive`** (`packages/vitaminc-aead`,
-`packages/vitaminc-aead-frame`, `packages/vitaminc-aead-derive`). They define
+`packages/recipher-frame`, `packages/vitaminc-aead-derive`). They define
 the value types Stack Encrypt seals, how each is encoded, and how a value is
 sealed. Their crates.io releases up to 0.10.0 were published from
-`cipherstash/vitaminc`, and they are not published from this repository yet.
+`cipherstash/vitaminc`, the frame crate's under its old name
+`vitaminc-aead-frame`, and they are not published from this repository yet.
 Every build that uses `vitaminc-aead` 0.10 uses the copies here; the 0.5.1
 and 0.2.0-pre that some builds still reach come from crates.io. The three
 crates are licensed under MIT, and are in scope for security reports on the
@@ -229,14 +230,8 @@ against their union in a single equality; the separate lists feed separate
 predicates (only publishers' workflows have their sibling jobs held read-only).
 The jobs that may write to the repository are a reviewed allowlist that includes
 every OIDC holder. The distinction matters because OIDC is a transport, not itself a
-publishing capability: `claude-review.yml` exchanges its token with Anthropic
-for an inference-only API credential, while the registry-bound release
-workflows exchange theirs with npm or crates.io. `claude-review.yml` passes the
-job's own `GITHUB_TOKEN` to the action as `github_token`. Without that input
-the action makes a second exchange, for a Claude GitHub App installation token
-with write access to contents, pull requests and issues, which the job's
-`permissions:` block does not limit. With it, the job's `contents: read` and
-`pull-requests: write` are what a review can do on GitHub. Every grant remains
+publishing capability, so a job that exchanges it for anything other than a
+registry credential is listed apart from the publishers. Every grant remains
 per job, never at workflow level, and any new holder or writer must be
 justified in the same diff.
 

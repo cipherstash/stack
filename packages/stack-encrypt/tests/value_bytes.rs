@@ -28,32 +28,24 @@
 
 mod common;
 
-use std::borrow::Cow;
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use common::conformance::{value, Input};
 use common::frames::{frame, object};
-use common::{hex, DeterministicSource};
+use common::hex;
+use common::leaves::{kept_cipher, reveal, Kept, KeptKeys};
 use serde_json::{json, Map, Value as Json};
-use stack_encrypt::dynamic::{self, record, ValueFrame};
+use stack_encrypt::dynamic::{self, frame::OwnedFrame, record};
 use stack_encrypt::json::JsonPlaintext;
 use stack_encrypt::sem::EqualityTerm;
 use stack_encrypt::target::{equality, Borrowed, CallerContext};
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid as UuidValue};
-use stack_encrypt::{AsProtectedRef as _, CipherText, SealedValue, StackCipher, StackCipherText};
-use stack_kms::{
-    DataKey, DataKeySource, DataKeyWithTag, GenerateKeyPayload, IdentifiedBy, IndexKey,
-    IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
-};
+use stack_encrypt::{AsProtectedRef as _, CipherText, StackCipher};
 use uuid::Uuid;
 use vitaminc_aead::plaintext::{FixedType, Float, Int, Logical, Physical, Raw, TimeUnit, Width};
-use vitaminc_aead::seal::Cipher;
-use vitaminc_aead::{Context, Encrypt, FrameWriter, IntoContext, LocalCipherText, Unspecified};
-use vitaminc_encrypt::{Aes256Cipher, Key as AesKey};
-use vitaminc_protected::{Buffer, Controlled as _, Protected};
+use vitaminc_aead::{Encrypt, Frame};
+use vitaminc_protected::{Buffer, Controlled as _};
 
 const SEED: [u8; 32] = *b"stack-encrypt value bytes v1    ";
 
@@ -64,142 +56,9 @@ fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/value_bytes_v1.json")
 }
 
-// =============================================================================
-// Opening a sealed leaf to the plaintext sealed in it
-// =============================================================================
-
-/// [`DeterministicSource`], keeping each data key it generates by its IV,
-/// so a test can open the leaves sealed under them without the engine.
-struct KeptKeys {
-    inner: DeterministicSource,
-    keys: Arc<Mutex<HashMap<Vec<u8>, [u8; 32]>>>,
-}
-
-impl stack_kms::KeySourceKind for KeptKeys {
-    type Kind = stack_kms::OwnIdentity;
-}
-
-impl DataKeySource for KeptKeys {
-    async fn generate_keys(
-        &self,
-        payloads: Vec<GenerateKeyPayload<'_>>,
-        keyset_id: Option<Uuid>,
-        unverified_context: Option<Cow<'_, UnverifiedContext>>,
-    ) -> Result<Vec<DataKeyWithTag>, stack_kms::Error> {
-        let keys = self
-            .inner
-            .generate_keys(payloads, keyset_id, unverified_context)
-            .await?;
-        let mut kept = self.keys.lock().unwrap();
-        for key in &keys {
-            let _ = kept.insert(key.key.iv.to_vec(), *key.key.key());
-        }
-        Ok(keys)
-    }
-
-    async fn retrieve_keys(
-        &self,
-        payloads: Vec<RetrieveKeyPayload<'_>>,
-        keyset_id: Option<Uuid>,
-        unverified_context: Option<&UnverifiedContext>,
-    ) -> Result<Vec<DataKey>, stack_kms::Error> {
-        self.inner
-            .retrieve_keys(payloads, keyset_id, unverified_context)
-            .await
-    }
-}
-
-impl IndexKeySource for KeptKeys {
-    async fn load_index_key(
-        &self,
-        keyset_id: Option<IdentifiedBy>,
-    ) -> Result<(Uuid, IndexKey), stack_kms::Error> {
-        self.inner.load_index_key(keyset_id).await
-    }
-}
-
-/// A cipher over the kept keys, and the keys.
-async fn cipher() -> (
-    StackCipher<KeptKeys>,
-    Arc<Mutex<HashMap<Vec<u8>, [u8; 32]>>>,
-) {
-    let keys = Arc::default();
-    let cipher = StackCipher::builder()
-        .kms(KeptKeys {
-            inner: DeterministicSource::new(SEED),
-            keys: Arc::clone(&keys),
-        })
-        .init()
-        .await
-        .expect("build cipher");
-    (cipher, keys)
-}
-
-/// A vitaminc cipher that opens a stored leaf with its kept key, under the
-/// AAD the engine binds a leaf to (`stack-encrypt/leaf`, the format version,
-/// the keyset, the AAD of the leaf's place and the key tag, as a PAE), and
-/// keeps each plaintext it opened, in walk order.
-struct Reveal<'k> {
-    keys: &'k HashMap<Vec<u8>, [u8; 32]>,
-    opened: RefCell<Vec<String>>,
-}
-
-impl Cipher for Reveal<'_> {
-    type Leaf = SealedValue;
-    type Error = Unspecified;
-
-    fn seal(&self, _: Protected<Vec<u8>>, _: &Context<'_>) -> Result<SealedValue, Unspecified> {
-        Err(Unspecified)
-    }
-
-    fn open(
-        &self,
-        leaf: SealedValue,
-        aad: &Context<'_>,
-    ) -> Result<Protected<Vec<u8>>, Unspecified> {
-        let (keyset_id, iv, tag, ciphertext) = leaf.into_parts();
-        let key = self.keys.get(iv.as_slice()).ok_or(Unspecified)?;
-        let aad = Context::pae(&[
-            b"stack-encrypt/leaf",
-            &[SealedValue::FORMAT_VERSION],
-            keyset_id.as_bytes(),
-            aad.as_bytes(),
-            &tag,
-        ]);
-        let cipher = Aes256Cipher::new(&AesKey::from(*key))?;
-        let plaintext = cipher.open(LocalCipherText::from(ciphertext), &aad)?;
-        self.opened.borrow_mut().push(hex(plaintext.risky_ref()));
-        Ok(plaintext)
-    }
-}
-
-/// The plaintext of every leaf of `tree`, sealed under `context`, in walk
-/// order: a scalar's tagged bytes, a typed null's padded bytes, and an empty
-/// container's marker as the empty string.
-fn reveal<'c>(
-    keys: &Mutex<HashMap<Vec<u8>, [u8; 32]>>,
-    tree: StackCipherText,
-    context: impl IntoContext<'c>,
-) -> Vec<String> {
-    let keys = keys.lock().unwrap();
-    let reveal = Reveal {
-        keys: &keys,
-        opened: RefCell::default(),
-    };
-    let mut out = Buffer::default();
-    vitaminc_aead::decrypt_into(
-        &reveal,
-        tree,
-        context.into_context(),
-        FrameWriter::new(&mut out),
-    )
-    .unwrap_or_else(|_| {
-        panic!(
-            "the leaves open under their kept keys: if every case fails here, \
-             the AAD `Reveal` builds no longer mirrors `leaf_aad` in src/cipher.rs"
-        )
-    });
-    reveal.opened.into_inner()
+/// A cipher over the kept keys of [`SEED`], and the keys.
+async fn cipher() -> (StackCipher<KeptKeys>, Arc<Kept>) {
+    kept_cipher(SEED).await
 }
 
 fn context_label() -> String {
@@ -214,7 +73,7 @@ fn context_label() -> String {
 /// the leaf `encrypt_tree` seals it as.
 async fn typed<T: Encrypt>(
     cipher: &StackCipher<KeptKeys>,
-    keys: &Mutex<HashMap<Vec<u8>, [u8; 32]>>,
+    keys: &Kept,
     frame_of: T,
     sealed: T,
 ) -> Json {
@@ -260,7 +119,7 @@ async fn uuid_equality(cipher: &StackCipher<KeptKeys>) -> Json {
     let ctx = || {
         CallerContext::from(
             dynamic::context(
-                vitaminc_aead_frame::serde::to_vec(&CONTEXT)
+                recipher_frame::serde::to_vec(&CONTEXT)
                     .unwrap()
                     .as_protected_ref(),
             )
@@ -288,10 +147,7 @@ fn document() -> JsonPlaintext {
     JsonPlaintext::from(json!({"a": [1, "x"], "b": null}))
 }
 
-async fn typed_section(
-    cipher: &StackCipher<KeptKeys>,
-    keys: &Mutex<HashMap<Vec<u8>, [u8; 32]>>,
-) -> Json {
+async fn typed_section(cipher: &StackCipher<KeptKeys>, keys: &Kept) -> Json {
     let mut out = Map::new();
     macro_rules! pin {
         ($name:literal, $value:expr) => {
@@ -355,7 +211,7 @@ fn plan(spec: &Json) -> Result<record::Plan, dynamic::Error> {
     let mut spec = spec.clone();
     spec["context"] = json!(CONTEXT);
     record::plan(
-        vitaminc_aead_frame::serde::to_vec(&json!({ "value": spec }))
+        recipher_frame::serde::to_vec(&json!({ "value": spec }))
             .unwrap()
             .as_protected_ref(),
     )
@@ -366,7 +222,7 @@ fn plan(spec: &Json) -> Result<record::Plan, dynamic::Error> {
 /// refusal's code and reason.
 async fn seal_row(
     cipher: &StackCipher<KeptKeys>,
-    keys: &Mutex<HashMap<Vec<u8>, [u8; 32]>>,
+    keys: &Kept,
     spec: Json,
     row: impl Encrypt,
 ) -> Json {
@@ -438,15 +294,12 @@ const KINDS: &[(&str, &str)] = &[
     ("bytes", "00ff10"),
 ];
 
-async fn dynamic_section(
-    cipher: &StackCipher<KeptKeys>,
-    keys: &Mutex<HashMap<Vec<u8>, [u8; 32]>>,
-) -> Json {
+async fn dynamic_section(cipher: &StackCipher<KeptKeys>, keys: &Kept) -> Json {
     let mut out = Map::new();
     for (kind, text) in KINDS {
         let value = value(&input(kind, text));
-        let frame = hex(value.risky_ref());
-        let row = |value: ValueFrame| object(vec![("value", value)]);
+        let frame = hex(value.frame().as_bytes());
+        let row = |value: OwnedFrame| object(vec![("value", value)]);
         let mut entry = Map::new();
         let _ = entry.insert("text".into(), json!(text));
         let _ = entry.insert("frame".into(), json!(frame));
@@ -487,13 +340,13 @@ async fn dynamic_section(
     let untyped = json!({"outputs": ["c"]});
     let nested = object(vec![
         ("list", frame(vec![frame(1i32), frame(String::from("x"))])),
-        ("empty_list", frame(Vec::<ValueFrame>::new())),
-        ("empty_map", object(Vec::<(&str, ValueFrame)>::new())),
+        ("empty_list", frame(Vec::<OwnedFrame>::new())),
+        ("empty_map", object(Vec::<(&str, OwnedFrame)>::new())),
     ]);
     let _ = out.insert(
         "untyped_object".into(),
         json!({
-            "frame": hex(nested.risky_ref()),
+            "frame": hex(nested.frame().as_bytes()),
             "value": seal_row(cipher, keys, untyped.clone(), object(vec![("value", nested)])).await,
         }),
     );
@@ -506,7 +359,7 @@ async fn dynamic_section(
     Json::Object(out)
 }
 
-fn value_of_null() -> ValueFrame {
+fn value_of_null() -> OwnedFrame {
     value(&input("null", ""))
 }
 
@@ -515,13 +368,13 @@ fn value_of_null() -> ValueFrame {
 // =============================================================================
 
 /// Frame bytes as a host writes them, read the way the Go guest reads a
-/// record: checked with [`ValueFrame::check`] and walked in place.
+/// record: checked with [`Frame::parse`] and walked in place.
 fn host_row(field_frame: &[u8]) -> Vec<u8> {
     // An object of one entry, `value`, whose frame is spliced in after the
     // key: the frame writer would drop a typed null, so the bytes are built
     // around a placeholder instead.
     let placeholder = object(vec![("value", frame(true))]);
-    let bytes = placeholder.risky_ref();
+    let bytes = placeholder.frame().as_bytes();
     assert_eq!(bytes.last(), Some(&vitaminc_aead::tags::BOOL_TRUE));
     let mut row = bytes[..bytes.len() - 1].to_vec();
     row.extend_from_slice(field_frame);
@@ -538,13 +391,13 @@ fn typed_null(ty: FixedType) -> Vec<u8> {
 
 async fn host_row_outcome(
     cipher: &StackCipher<KeptKeys>,
-    keys: &Mutex<HashMap<Vec<u8>, [u8; 32]>>,
+    keys: &Kept,
     spec: Json,
     field_frame: &[u8],
 ) -> Json {
     let row = host_row(field_frame);
     let row = protected(&row);
-    match ValueFrame::check(row.as_protected_ref()) {
+    match Frame::parse(row.risky_ref()) {
         Ok(checked) => seal_row(cipher, keys, spec, checked).await,
         Err(_) => json!({ "frame_refused": true }),
     }
@@ -557,13 +410,15 @@ fn protected(bytes: &[u8]) -> Buffer {
     buffer
 }
 
-/// A host frame read on its own: what [`ValueFrame::from_bytes`] keeps of it,
-/// or that it refuses it.
+/// A host frame as a field of a record: what the engine keeps of it when
+/// it splits the record into one frame per field, written by the frame
+/// writer (a typed null as the plain null), or that it refuses it.
+/// `OwnedFrame::from_buffer` keeps a frame as it is instead, which
+/// vitaminc's own tests pin.
 fn engine_frame(host: &[u8]) -> Json {
-    let host = protected(host);
-    match ValueFrame::from_bytes(host.as_protected_ref()) {
-        Ok(value) => json!(hex(value.risky_ref())),
-        Err(_) => json!({ "refused": true }),
+    match Frame::parse(host).map(OwnedFrame::of) {
+        Ok(Ok(value)) => json!(hex(value.frame().as_bytes())),
+        _ => json!({ "refused": true }),
     }
 }
 
@@ -577,10 +432,7 @@ fn envelope(logical: u8, parameter: u8, int64: &[u8; 8]) -> Vec<u8> {
     out
 }
 
-async fn host_section(
-    cipher: &StackCipher<KeptKeys>,
-    keys: &Mutex<HashMap<Vec<u8>, [u8; 32]>>,
-) -> Json {
+async fn host_section(cipher: &StackCipher<KeptKeys>, keys: &Kept) -> Json {
     let to = |raw: Raw<'_>| {
         vitaminc_aead::to_frame(raw)
             .expect("a host frame")
@@ -676,10 +528,7 @@ async fn host_section(
 /// A typed null a host sends (Go's `vcvalue.TypedNull`, or a nil pointer to
 /// a fixed-width type), against each null policy of a typed field, an
 /// untyped field, and inside an untyped value.
-async fn typed_null_section(
-    cipher: &StackCipher<KeptKeys>,
-    keys: &Mutex<HashMap<Vec<u8>, [u8; 32]>>,
-) -> Json {
+async fn typed_null_section(cipher: &StackCipher<KeptKeys>, keys: &Kept) -> Json {
     let int32 = typed_null(FixedType::new(None, Width::I32).expect("a fixed type"));
     let int64 = typed_null(FixedType::new(None, Width::I64).expect("a fixed type"));
     let mut out = Map::new();
@@ -741,22 +590,19 @@ async fn typed_null_section(
 // A JSON document
 // =============================================================================
 
-async fn json_section(
-    cipher: &StackCipher<KeptKeys>,
-    keys: &Mutex<HashMap<Vec<u8>, [u8; 32]>>,
-) -> Json {
+async fn json_section(cipher: &StackCipher<KeptKeys>, keys: &Kept) -> Json {
     let text = r#"{"a":[1,"x"],"b":null}"#;
     let opened = dynamic::json_frame(&json!({"a": [1, "x"], "b": null})).expect("a document");
     let as_text = frame(String::from(text));
     let as_bytes = frame(text.as_bytes().to_vec());
     // A `json` field reads a text frame and a bytes frame as one document.
     for value in [&as_text, &as_bytes, &opened] {
-        let document = dynamic::read_json(value).expect("a document");
+        let document = dynamic::read_json(value.frame()).expect("a document");
         assert_eq!(document.value(), document_value(), "one document");
     }
     json!({
         "typed_leaf": typed(cipher, keys, document(), document()).await,
-        "opened_frame": hex(opened.risky_ref()),
+        "opened_frame": hex(opened.frame().as_bytes()),
         "record_without_target": seal_row(
             cipher,
             keys,
@@ -826,6 +672,12 @@ async fn value_bytes_are_the_pinned_bytes() {
     for (key, section) in actual.as_object().unwrap() {
         document[key] = section.clone();
     }
+    // A value of another type that converts exactly seals to the leaf of
+    // the same value sent at the declared width: no stored byte moves.
+    assert_eq!(
+        document["host"]["float64_for_float32"]["value"], document["dynamic"]["float32"]["value"],
+        "an f64 1.5 for a float32 field seals as the float32 1.5"
+    );
     let path = fixture_path();
     if update {
         std::fs::write(
@@ -858,7 +710,7 @@ async fn value_bytes_are_the_pinned_bytes() {
 async fn a_timestamp_in_any_unit_seals_to_the_nanosecond_leaf() {
     let (cipher, keys) = cipher().await;
     let spec = || json!({"outputs": ["c"], "type": "timestamp"});
-    let leaves = |field: ValueFrame| {
+    let leaves = |field: OwnedFrame| {
         let row = object(vec![("value", field)]);
         seal_row(&cipher, &keys, spec(), row)
     };
@@ -873,7 +725,7 @@ async fn a_timestamp_in_any_unit_seals_to_the_nanosecond_leaf() {
             Physical::Int(Int::I64(count)),
         ));
         assert_eq!(
-            host.risky_ref()[0],
+            host.frame().as_bytes()[0],
             vitaminc_aead::tags::LOGICAL,
             "{unit:?}: the host's unit is kept in the frame"
         );
@@ -882,7 +734,10 @@ async fn a_timestamp_in_any_unit_seals_to_the_nanosecond_leaf() {
             Physical::Int(Int::I128(nanos)),
         ));
         let sealed = leaves(host).await;
-        assert_eq!(sealed, json!({ "leaves": [hex(expected.risky_ref())] }));
+        assert_eq!(
+            sealed,
+            json!({ "leaves": [hex(expected.frame().as_bytes())] })
+        );
         assert_eq!(sealed, leaves(expected).await, "{unit:?}");
     }
 }
@@ -893,7 +748,7 @@ async fn a_timestamp_in_any_unit_seals_to_the_nanosecond_leaf() {
 async fn a_passthrough_timestamp_keeps_the_hosts_bytes() {
     let (cipher, _) = cipher().await;
     let plan = record::plan(
-        vitaminc_aead_frame::serde::to_vec(&json!({
+        recipher_frame::serde::to_vec(&json!({
             "sealed": { "context": ["conformance", "sealed"], "outputs": ["c"], "type": "int32" },
             "value": { "context": ["conformance", "value"], "outputs": ["passthrough"], "type": "timestamp" },
         }))
@@ -919,10 +774,10 @@ async fn a_passthrough_timestamp_keeps_the_hosts_bytes() {
             ("sealed", frame(7i32)),
             (
                 "value",
-                ValueFrame::from_bytes(protected(&host).as_protected_ref()).expect("in the model"),
+                OwnedFrame::from_buffer(protected(&host)).expect("in the model"),
             ),
         ]);
-        let sent = row.risky_ref().to_vec();
+        let sent = row.frame().as_bytes().to_vec();
         assert!(
             sent.ends_with(&host),
             "{unit:?}: the row carries the host's bytes"
@@ -955,7 +810,7 @@ async fn a_passthrough_timestamp_keeps_the_hosts_bytes() {
             .await
             .expect("opens");
         assert_eq!(
-            opened.risky_ref(),
+            opened.frame().as_bytes(),
             sent,
             "{unit:?}: opens to the host's bytes"
         );
