@@ -163,8 +163,11 @@ pub(crate) enum Error {
     /// A field's null mode that the engine does not have. A null mode says
     /// how the engine stores a field's null.
     #[error("`{mode}` is not a null mode")]
-    #[diagnostic(code(recipher_js::null), help("A null mode is `sealed` or `sql`."))]
-    Null { mode: String },
+    #[diagnostic(
+        code(recipher_js::null_mode),
+        help("A null mode is `sealed` or `sql`.")
+    )]
+    NullMode { mode: String },
     /// A field path that could not be written as a context.
     ///
     /// A context is a value that a ciphertext is bound to, and decrypting
@@ -655,7 +658,7 @@ mod tests {
             Error::ReservedField,
             Error::Kind { name: name() },
             Error::Index { name: name() },
-            Error::Null { mode: name() },
+            Error::NullMode { mode: name() },
             Error::Context,
             Error::RecordName,
             Error::NoField,
@@ -691,7 +694,7 @@ mod tests {
                 | Error::ReservedField
                 | Error::Kind { .. }
                 | Error::Index { .. }
-                | Error::Null { .. }
+                | Error::NullMode { .. }
                 | Error::Context
                 | Error::RecordName
                 | Error::NoField
@@ -733,7 +736,7 @@ mod tests {
             }
             Error::NotARecord => Some("Declare a record with `record(..)`."),
             Error::ReservedField => Some("Give the field another name."),
-            Error::Null { .. } => Some("A null mode is `sealed` or `sql`."),
+            Error::NullMode { .. } => Some("A null mode is `sealed` or `sql`."),
             Error::RecordName => Some(
                 "Use a record name that is not empty and contains no character that the engine refuses in a field path, such as `/`.",
             ),

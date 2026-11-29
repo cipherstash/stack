@@ -306,7 +306,7 @@ fn field_of(
             [NullMode::Sealed, NullMode::Sql]
                 .into_iter()
                 .find(|known| known.name() == mode)
-                .ok_or_else(|| at(Error::Null { mode }))?,
+                .ok_or_else(|| at(Error::NullMode { mode }))?,
         ),
     };
     let outputs = if passthrough {
