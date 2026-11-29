@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `DataKey`, `DataKeyWithTag`, and the test-support `DeterministicSource`
+  now derive vitaminc's `OpaqueDebug`. The `Debug` text names each field
+  and masks its value with `"***"`, such as
+  `stack_kms::key::DataKey { iv: "***", key: "***" }`. It was
+  `DataKey { ... }`. The crate no longer depends on `opaque-debug`.
 - A batch now yields to the async runtime every 64 keys while it derives
   data keys. On tokio, the yield reschedules the task. In a wasm guest, it
   hands control back to the host. The host cannot preempt the guest.
