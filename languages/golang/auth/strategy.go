@@ -180,6 +180,24 @@ func (s *ProfileStore) OIDCWithDetectedWorkspace(ctx context.Context, provider O
 	return s.OIDC(ctx, crn, provider, opts...)
 }
 
+// DetectWorkspaceCRN is the workspace that [ProfileStore.OIDCWithDetectedWorkspace]
+// uses: CS_WORKSPACE_CRN if that variable is set, else the workspace of the
+// CLI's saved session. Use it to read other data of the same workspace,
+// such as its client key with [ProfileStore.WorkspaceStoreForCRN].
+//
+// s must be the profile root. The errors are those of
+// OIDCWithDetectedWorkspace.
+func (s *ProfileStore) DetectWorkspaceCRN(ctx context.Context) (CRN, error) {
+	if s.dir != guestRoot {
+		return CRN{}, ErrConfig
+	}
+	text, err := s.detectWorkspaceCRN(ctx)
+	if err != nil {
+		return CRN{}, err
+	}
+	return s.ParseCRN(ctx, text)
+}
+
 // detectWorkspaceCRN is the workspace a strategy takes when its caller names
 // none, in stack-auth's order: CS_WORKSPACE_CRN, checked by the guest's CRN
 // parser, else the CRN of the current workspace's saved session. The

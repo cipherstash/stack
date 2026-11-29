@@ -315,3 +315,33 @@ func TestOIDCWithDetectedWorkspaceRefusesAWorkspaceStore(t *testing.T) {
 		}
 	}
 }
+
+// DetectWorkspaceCRN is the workspace OIDCWithDetectedWorkspace federates
+// into: the variable when it is set, else the saved session's. A workspace
+// store has no current workspace to detect from.
+func TestDetectWorkspaceCRNIsTheFederationWorkspace(t *testing.T) {
+	guestOrSkip(t)
+	ctx := context.Background()
+	profile := openProfile(t, loggedInProfile(t, sessionJSON(t, "ap-southeast-2.aws")))
+	unsetEnv(t, "CS_WORKSPACE_CRN")
+	crn, err := profile.DetectWorkspaceCRN(ctx)
+	if err != nil || crn.String() != testSessionCRN || crn.WorkspaceID() != wsA {
+		t.Fatalf("from the session: %v, %v; want %s", crn, err, testSessionCRN)
+	}
+	t.Setenv("CS_WORKSPACE_CRN", testCRN)
+	crn, err = profile.DetectWorkspaceCRN(ctx)
+	if err != nil || crn.String() != testCRN {
+		t.Fatalf("from the variable: %v, %v; want %s", crn, err, testCRN)
+	}
+	t.Setenv("CS_WORKSPACE_CRN", "not-a-crn")
+	if crn, err := profile.DetectWorkspaceCRN(ctx); !errors.Is(err, ErrConfig) || !crn.IsZero() {
+		t.Fatalf("a bad variable: %v, %v; want ErrConfig", crn, err)
+	}
+	ws, err := profile.WorkspaceStore(ctx, wsA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.DetectWorkspaceCRN(ctx); !errors.Is(err, ErrConfig) {
+		t.Fatalf("on a workspace store: %v, want ErrConfig", err)
+	}
+}
