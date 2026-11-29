@@ -8,8 +8,8 @@ language binding only reads it.
 
 Status: in progress. Steps 1 and 2 of the build order are built, in #1774
 and #1775. Step 3 and the UUID are in open pull requests: #1776 and #1996.
-The record pull request is being reworked to follow
-[A record](#a-record).
+The record pull request is reworked to follow [A record](#a-record), after
+#2029 and #2028 change Stack Encrypt.
 
 This plan says how to build the TypeScript SDK on Stack Encrypt
 (`packages/stack-encrypt`). It is one new npm package and an addition to
@@ -1147,11 +1147,13 @@ The core, with no EQL:
    pull request comes after step 3 so that its tests can also store a
    UUID record field.
 3. **Records.** `record`, `encrypt`, `passthrough`, nulls, the encrypted
-   row's type, the type tests, and the declaration, runtime, and read
-   profiles. This step is the first to call `dynamic::record::plan` and
-   `Planned`. One field with `{ record, field }` comes later, when Stack
-   Encrypt has a call for it (#2028). The pending result (#2026) follows
-   the records, and changes every async call before search terms add more.
+   row's type, the type tests, the declaration, runtime, and read
+   profiles, and one field with `{ record, field }`. This step is the
+   first to call `dynamic::record::plan` and `Planned`. It waits for two
+   changes to Stack Encrypt: a conversion of the encrypted tree (#2029),
+   and a call for one field of a plan (#2028). The pending result (#2026)
+   follows the records. It changes every async call before search terms
+   add more.
 4. **Search terms.** The indexes, `query`, every operator, match `verify`
    and `targetLimit` with the default match options, and the scalar and
    query-refusal profiles.
