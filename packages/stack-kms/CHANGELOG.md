@@ -60,7 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   needs its own dependency on `zerokms-protocol`.
 - `DeterministicSource` (behind `test-support`), a key source whose keys are
   a function of a seed and the descriptor, for fixtures that hold real sealed
-  bytes. It refuses a wrong context as ZeroKMS does, as `Forbidden`.
+  bytes. It refuses a wrong context as ZeroKMS does, as `Forbidden`. The
+  `Debug` text masks every field with `"***"`.
 - `CredentialKeySource`, a key source that makes each request with a
   credential handed in with the call: `generate_keys_with_credential`,
   `retrieve_keys_with_credential` and `load_index_key_with_credential`.
@@ -97,6 +98,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrapped material of at most `max_concurrent_reqs` responses at a time.
 - The HTTP client refuses TLS chains carrying the compromised eMudhra CA
   keys, through stack-auth's `tls::client_config`.
+
+### Refactoring
+
+- `DataKey` and `DataKeyWithTag` now derive vitaminc's `OpaqueDebug`. The
+  `Debug` text names each field and masks its value with `"***"`, such as
+  `stack_kms::key::DataKey { iv: "***", key: "***" }`. It was
+  `DataKey { ... }`. The crate no longer depends on `opaque-debug`.
 
 ## [0.1.0] - 2026-10-04
 

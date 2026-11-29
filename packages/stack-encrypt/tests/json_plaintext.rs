@@ -374,7 +374,10 @@ mod given_a_plaintext_to_clean_up {
     #[test]
     fn debug_shows_none_of_the_document() {
         let shown = format!("{:?}", JsonPlaintext::from(profile()));
-        assert_eq!(shown, "JsonPlaintext(<redacted>)");
+        assert_eq!(
+            shown,
+            r#"stack_encrypt::json::plaintext::JsonPlaintext("***")"#
+        );
     }
 }
 

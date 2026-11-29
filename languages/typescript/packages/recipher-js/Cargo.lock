@@ -2510,7 +2510,6 @@ dependencies = [
  "tokio",
  "vitaminc-aead 0.10.0",
  "vitaminc-protected 0.10.0",
- "zeroize",
 ]
 
 [[package]]
@@ -3080,6 +3079,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "cts-common",
+ "form_urlencoded",
  "jsonwebtoken",
  "miette",
  "open",
@@ -3170,7 +3170,6 @@ dependencies = [
  "futures",
  "lazy_static",
  "miette",
- "opaque-debug",
  "reqwest",
  "rustls",
  "serde",
