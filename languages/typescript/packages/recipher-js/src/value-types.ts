@@ -9,7 +9,7 @@
 
 declare const wrapper: unique symbol
 
-/** A calendar date, such as `new RcDate('2026-11-23')`. */
+/** A calendar date, such as `RcDate.from('2026-11-23')`. */
 export interface RcDate {
   /** The date as `YYYY-MM-DD`. */
   readonly value: string
@@ -25,7 +25,7 @@ export interface RcTimestamp {
   readonly [wrapper]: 'RcTimestamp'
 }
 
-/** A decimal with its scale, such as `new RcDecimal('1.50')`. */
+/** A decimal with its scale, such as `RcDecimal.from('1.50')`. */
 export interface RcDecimal {
   /** The decimal as text, with its scale. */
   readonly value: string
@@ -49,9 +49,10 @@ export interface RcUuid {
  * A value that is one scalar: a single value, not a JSON document.
  *
  * `null` is not a scalar. A ciphertext contains one value, and `null` is
- * the absence of one. `encrypt` takes `null` only with a fixed-width kind
- * declared. Until the engine encrypts a typed null as one value, `encrypt`
- * refuses that `null` when it runs.
+ * the absence of one. `encrypt` takes `null` only with `nullable(..)` of a
+ * fixed-width kind declared, such as `nullable(kinds.int64)`. Until the
+ * engine encrypts a typed null as one value, `encrypt` refuses that `null`
+ * when it runs.
  */
 export type Scalar =
   | string

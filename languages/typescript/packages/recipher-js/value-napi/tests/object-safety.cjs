@@ -142,11 +142,21 @@ for (const view of [
 // The binding keeps the wrapper classes in its own registry, so an addon
 // that uses the environment's instance data for itself loses nothing.
 addon.claimInstanceData()
-assert.equal(roundTrip(new addon.RcDecimal('2.50')).value, '2.50')
+assert.equal(roundTrip(addon.makeWrapper('RcDecimal', '2.50')).value, '2.50')
 assert.deepEqual(roundTrip({ k: 'v' }), { k: 'v' })
 
+// The addon exports the classes, and not the script's `make` and `install`,
+// which take the constructor's token and set the factory `from` calls.
+for (const name of ['make', 'install', 'isPlain']) {
+  assert.equal(addon[name], undefined, name)
+}
+// The factory is set once: a second one is not installed, and `from` keeps
+// the first.
+assert.equal(addon.installSecondFactory(), false)
+assert.equal(addon.RcDate.from('2026-10-09').value.value, '2026-10-09')
+
 // A wrapper instance is built by its constructor, so it is a real instance.
-const date = roundTrip(new addon.RcDate('2026-10-09'))
+const date = roundTrip(addon.makeWrapper('RcDate', '2026-10-09'))
 assert.ok(date instanceof addon.RcDate)
 assert.equal(date.value, '2026-10-09')
 // The classes, their prototypes and their instances are frozen, and the
@@ -162,7 +172,7 @@ assert.ok(
 Object.prototype.writable = true
 Object.prototype.get = () => 'polluted'
 try {
-  const decimal = new addon.RcDecimal('1.50')
+  const decimal = addon.makeWrapper('RcDecimal', '1.50')
   assert.throws(() => {
     'use strict'
     decimal.value = '999.99'
@@ -200,7 +210,7 @@ const ct = {
       v: [
         { t: 'eseq', v: leaf },
         { t: 'pt', v: 5n },
-        { t: 'pt', v: { a: [new addon.RcDecimal('1.50')] } },
+        { t: 'pt', v: { a: [addon.makeWrapper('RcDecimal', '1.50')] } },
       ],
     },
     e: { t: 'eseq', v: leaf },
@@ -280,7 +290,7 @@ for (const wrap of [
 // A leap second has no count since the epoch, so it is refused rather than
 // shown as a Date (ADR 0001 section 3).
 assert.throws(
-  () => addon.encode(new addon.RcTimestamp('2016-12-31T23:59:60Z')),
+  () => addon.encode(addon.makeWrapper('RcTimestamp', '2016-12-31T23:59:60Z')),
   { code: 'ERR_INVALID_TIMESTAMP' },
 )
 
@@ -562,7 +572,7 @@ assert.throws(() => addon.ciphertextWithPayload(60, HUGE), /nested too deeply/)
   const { Worker } = require('node:worker_threads')
   const script = `
     const addon = require(${JSON.stringify(path.resolve(process.argv[2]))});
-    const date = addon.decode(addon.encode(new addon.RcDate('2024-02-29')));
+    const date = addon.decode(addon.encode(addon.makeWrapper('RcDate', '2024-02-29')));
     require('node:worker_threads').parentPort.postMessage(date instanceof addon.RcDate ? date.value : 'not a wrapper');
   `
   const reply = await new Promise((resolve, reject) => {
@@ -575,7 +585,10 @@ assert.throws(() => addon.ciphertextWithPayload(60, HUGE), /nested too deeply/)
     )
   })
   assert.equal(reply, '2024-02-29')
-  assert.equal(roundTrip(new addon.RcDate('2024-02-29')).value, '2024-02-29')
+  assert.equal(
+    roundTrip(addon.makeWrapper('RcDate', '2024-02-29')).value,
+    '2024-02-29',
+  )
 
   // A value the binding refuses is not kept alive by the refusal: once
   // nothing in JavaScript holds it, a collection frees it.

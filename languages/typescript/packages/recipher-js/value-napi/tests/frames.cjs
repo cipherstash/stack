@@ -21,7 +21,6 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const addon = require(path.resolve(process.argv[2]))
-const { RcDate, RcTimestamp, RcDecimal, RcUuid } = addon
 
 const golden = path.join(__dirname, 'testdata/js-frames.json')
 const vendored = path.join(__dirname, 'testdata/corpus-frames.json')
@@ -152,71 +151,74 @@ const inputs = [
   ['Date -1', () => new Date(-1)],
   [
     'RcDate 1970-01-01',
-    () => new RcDate('1970-01-01'),
+    () => addon.makeWrapper('RcDate', '1970-01-01'),
     'record-values-v1/date-epoch',
   ],
   [
     'RcDate 1969-12-31',
-    () => new RcDate('1969-12-31'),
+    () => addon.makeWrapper('RcDate', '1969-12-31'),
     'record-values-v1/date-before-epoch',
   ],
   [
     'RcDate 0001-01-01',
-    () => new RcDate('0001-01-01'),
+    () => addon.makeWrapper('RcDate', '0001-01-01'),
     'record-values-v1/date-year-one',
   ],
   [
     'RcDate 9999-12-31',
-    () => new RcDate('9999-12-31'),
+    () => addon.makeWrapper('RcDate', '9999-12-31'),
     'record-values-v1/date-year-9999',
   ],
   [
     'RcTimestamp epoch',
-    () => new RcTimestamp('1970-01-01T00:00:00Z'),
+    () => addon.makeWrapper('RcTimestamp', '1970-01-01T00:00:00Z'),
     'record-values-v1/timestamp-epoch',
   ],
   [
     'RcTimestamp one nanosecond',
-    () => new RcTimestamp('2026-10-17T01:02:03.000000001Z'),
+    () => addon.makeWrapper('RcTimestamp', '2026-10-17T01:02:03.000000001Z'),
     'record-values-v1/timestamp-nanosecond',
   ],
   [
     'RcTimestamp before epoch',
-    () => new RcTimestamp('1969-12-31T23:59:59.999999999Z'),
+    () => addon.makeWrapper('RcTimestamp', '1969-12-31T23:59:59.999999999Z'),
     'record-values-v1/timestamp-before-epoch',
   ],
   [
     'RcTimestamp nanoseconds',
-    () => new RcTimestamp('2026-10-17T01:02:03.123456789Z'),
+    () => addon.makeWrapper('RcTimestamp', '2026-10-17T01:02:03.123456789Z'),
     'record-values-v1/timestamp-microsecond-query',
   ],
   [
     'RcTimestamp year 9999',
-    () => new RcTimestamp('9999-12-30T22:00:00.999999999Z'),
+    () => addon.makeWrapper('RcTimestamp', '9999-12-30T22:00:00.999999999Z'),
     'record-values-v1/timestamp-year-9999',
   ],
   [
     'RcDecimal 42',
-    () => new RcDecimal('42'),
+    () => addon.makeWrapper('RcDecimal', '42'),
     'record-values-v1/decimal-scale-0',
   ],
   [
     'RcDecimal scale 28',
-    () => new RcDecimal('0.0000000000000000000000000001'),
+    () => addon.makeWrapper('RcDecimal', '0.0000000000000000000000000001'),
     'record-values-v1/decimal-scale-28',
   ],
   [
     'RcDecimal -1234.5600',
-    () => new RcDecimal('-1234.5600'),
+    () => addon.makeWrapper('RcDecimal', '-1234.5600'),
     'record-values-v1/decimal-trailing-zeros',
   ],
   [
     'RcDecimal max mantissa',
-    () => new RcDecimal('79228162514264337593543950335'),
+    () => addon.makeWrapper('RcDecimal', '79228162514264337593543950335'),
     'record-values-v1/decimal-max-mantissa',
   ],
-  ['RcDecimal -0.00', () => new RcDecimal('-0.00')],
-  ['RcUuid', () => new RcUuid('123e4567-e89b-12d3-a456-426614174000')],
+  ['RcDecimal -0.00', () => addon.makeWrapper('RcDecimal', '-0.00')],
+  [
+    'RcUuid',
+    () => addon.makeWrapper('RcUuid', '123e4567-e89b-12d3-a456-426614174000'),
+  ],
   ['array empty', () => []],
   ['array of bigint and string', () => [1n, 'x']],
   ['array of null', () => [null]],

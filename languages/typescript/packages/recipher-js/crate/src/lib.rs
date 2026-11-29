@@ -26,8 +26,12 @@
 //! and throws a `TypeError` before any of the addon's code runs.
 //!
 //! The wrapper classes are `RcDate`, `RcTimestamp`, `RcDecimal`, and
-//! `RcUuid`. The value bridge defines them in JavaScript. A wrapper class's
-//! constructor throws a `TypeError` for an argument that is not a string.
+//! `RcUuid`. The value bridge defines them in JavaScript. An application
+//! makes an instance with the class's static `from(text)`, which returns a
+//! `Result` that the addon builds. A class that has no constructor in its
+//! type throws when `new` is called on it anyway: `Cipher`, `Keyset`,
+//! `Ciphertext`, and the wrapper classes. A wrapper class throws a
+//! `TypeError` that names `from`.
 //!
 //! The `ts_type`, `ts_args_type`, and `ts_return_type` attributes give each
 //! method the signature that the package exports. The build writes the
@@ -96,9 +100,9 @@ pub fn binding_interface() -> u32 {
 
 /// Exports the value bridge's wrapper classes: `RcDate`, `RcTimestamp`,
 /// `RcDecimal`, and `RcUuid`. Each class represents a type that JavaScript
-/// does not have. The addon exports the classes so that JavaScript can
-/// construct them. A decrypted value is then an instance of the same
-/// classes.
+/// does not have. The addon exports the classes so that JavaScript can make
+/// instances with their static `from(text)`. A decrypted value is then an
+/// instance of the same classes.
 // napi's module registration calls this function. `clippy --all-targets`
 // also builds the crate as a test, where nothing calls it.
 #[cfg_attr(test, allow(dead_code))]

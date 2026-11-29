@@ -68,7 +68,9 @@ export function encrypt<
   const I extends readonly Index[] = readonly [],
   N extends NullMode | undefined = undefined,
 >(
-  kind: K,
+  // A field says whether it takes a null with its null mode, not its kind,
+  // so `nullable(..)` of a kind does not compile here.
+  kind: K & { readonly nullable?: never },
   options: SealedOptions<I, N> = {},
   // `NoInfer`: TypeScript reads what a field declares from `options` only.
   // TypeScript never takes it from the type that the caller's code expects.

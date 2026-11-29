@@ -5,6 +5,7 @@ import {
   checkDeclarations,
   encrypt,
   kinds,
+  nullable,
   type Plaintext,
   passthrough,
   RcDate,
@@ -106,8 +107,8 @@ describe('a record', () => {
       small: 255n,
       big: -(2n ** 100n),
       real: 1.5,
-      price: new RcDecimal('1.50'),
-      day: new RcDate('2026-11-23'),
+      price: RcDecimal.from('1.50').unwrap(),
+      day: RcDate.from('2026-11-23').unwrap(),
       at: new Date('2026-11-23T01:02:03.456Z'),
       blob: new Uint8Array([1, 2, 3]),
     }
@@ -310,6 +311,16 @@ describe('refusals', () => {
       expect(checked.err()?.field).toBeUndefined()
       expect(checked.err()?.message).toContain('record name')
     }
+  })
+
+  it('a field of a nullable(..) kind, naming the field and the null modes', () => {
+    const checked = checkDeclarations([
+      // @ts-expect-error: a field's null mode says whether it takes a null.
+      record('r', { age: encrypt(nullable(kinds.int64)) }),
+    ])
+    expect(checked.err()?.code).toBe('recipher_js::nullable_field')
+    expect(checked.err()?.field).toBe('age')
+    expect(checked.err()?.help).toContain("null: 'sealed'")
   })
 
   it('a field name the engine reserves, naming the field', () => {
