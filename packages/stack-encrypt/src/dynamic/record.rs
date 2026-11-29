@@ -209,15 +209,20 @@
 //!
 //! ## Refusals
 //!
-//! Each refusal is [`Error::Record`], and names the field. The one
-//! exception is [`Error::Plan`], for a field that the plan does not have,
-//! given to a function for one field. The [`Reason`] says which output is
-//! at fault:
+//! A refusal of the caller's input is [`Error::Record`]. It names what is
+//! at fault, where there is one:
 //!
-//! - [`Reason::NotSealed`] and [`Reason::Passthrough`] are about `c`.
-//! - [`Reason::NotPassthrough`] is about an output in the clear.
-//! - [`Reason::UndeclaredOutput`] is about an output that the field does
-//!   not declare.
+//! - the field ([`Error::field`]),
+//! - the output, such as `c` or `eq` ([`Error::output`]), and
+//! - the row of a batch ([`Error::row`]).
+//!
+//! A refusal of a whole record or row names no field, such as a record
+//! that is not a map. Two errors are not [`Error::Record`]:
+//!
+//! - [`Error::Plan`], for a field that the plan does not have, given to a
+//!   function for one field.
+//! - [`Error::Internal`], for a defect in this crate, never the caller's
+//!   input.
 //!
 //! No refusal contains a value, or the text of a key inside a sealed node.
 //!
@@ -2086,6 +2091,7 @@ pub fn check_record(
                         reason,
                         found: None,
                         row: None,
+                        output: None,
                     }
                 }
             })
@@ -2665,6 +2671,7 @@ pub(super) fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<Rows<Sto
         row,
         reason: Reason::NotAnObject,
         found: Some(stored_kind(tree)),
+        output: None,
     };
     match tree {
         CipherText::Map(row) => Ok(Rows::One(record_row(row, plan)?)),

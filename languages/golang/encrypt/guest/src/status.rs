@@ -612,6 +612,7 @@ mod tests {
                     row: None,
                     reason: Reason::NoCiphertextNode,
                     found: None,
+                    output: None,
                 },
             ),
             (
@@ -640,6 +641,26 @@ mod tests {
             STATUS_AUTH,
             "a cipher failure keeps its own status"
         );
+    }
+
+    /// A stored record's refusal reaches the host with every field of its
+    /// payload, the output at fault among them.
+    #[test]
+    fn a_stored_record_refusal_carries_its_output_to_the_host() {
+        use stack_encrypt::dynamic::{Error, Reason};
+        let error = Error::Record {
+            field: Some("age".to_string()),
+            row: Some(1),
+            reason: Reason::NotSealed,
+            found: None,
+            output: Some("c".to_string()),
+        };
+        assert_eq!(fail_dynamic(&error), STATUS_ENCODING);
+        let recorded = stack_guest_abi::last_error::take().expect("an error is recorded");
+        let text = String::from_utf8_lossy(&recorded);
+        for part in ["output", "not_sealed", "field", "age", "row"] {
+            assert!(text.contains(part), "the recorded error carries {part}");
+        }
     }
 
     #[test]

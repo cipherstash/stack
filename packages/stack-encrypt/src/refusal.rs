@@ -92,7 +92,11 @@ use crate::target::IndexSpec;
 ///
 /// An error from comparing the fields of a row with the plan names the
 /// field and no row. Examples are a missing field, a field that the plan
-/// does not name, and a value of another type than the field declares.
+/// does not name, and a value of another type than the field declares. The
+/// one exception is a stored record converted to a frame or back
+/// ([`record::stored_frame`](crate::dynamic::record::stored_frame),
+/// [`record::read_stored`](crate::dynamic::record::read_stored)). In a
+/// batch, every refusal of those functions names the row.
 ///
 /// Not every variant has a [`Reason`]. These variants have one:
 /// [`Context`](Error::Context), [`Plan`](Error::Plan),
@@ -299,7 +303,7 @@ pub enum Error {
     /// fails with [`PlanError::FieldType`](crate::PlanError::FieldType)
     /// instead.
     #[error(
-        "{}",
+        "{}{}",
         misfit_text(
             "the record to decrypt does not match the plan",
             Subject::Record,
@@ -307,14 +311,19 @@ pub enum Error {
             *found,
             *row,
             field
-        )
+        ),
+        output_text(output)
     )]
     #[diagnostic(code(stack_encrypt::dynamic_record))]
     Record {
         /// The stored field at fault, if the fault is one field's.
         field: Option<String>,
         /// The position of the row in a batch, counted from 0. `Some` when
-        /// the row is not a map.
+        /// the row is not a map. The functions that convert a stored record
+        /// to a frame and back
+        /// ([`record::stored_frame`](crate::dynamic::record::stored_frame),
+        /// [`record::read_stored`](crate::dynamic::record::read_stored)) also
+        /// name the row for every other refusal in a batch.
         row: Option<usize>,
         /// What was wrong with the stored record.
         reason: Reason,
@@ -322,6 +331,11 @@ pub enum Error {
         /// is not a map of stored fields. `Some` only when `reason` is
         /// [`Reason::NotAnObject`].
         found: Option<Found>,
+        /// The key of the field's output at fault, such as `"c"` or `"eq"`,
+        /// when the fault is one output's. The functions that convert a
+        /// stored record to a frame and back set it. `decrypt` and
+        /// `check_record` leave it `None`.
+        output: Option<String>,
     },
 
     /// A `match` predicate is refused at a place in its text: text the
@@ -453,6 +467,15 @@ fn place_text(row: Option<usize>, field: &Option<String>) -> String {
         (Some(row), None) => format!(" (row {row})"),
         (None, _) => in_field_text(field),
     }
+}
+
+/// The end of the message of an [`Error::Record`] that names an output:
+/// ` (output "c")`, or an empty string when the error names none.
+fn output_text(output: &Option<String>) -> String {
+    output
+        .as_deref()
+        .map(|output| format!(" (output {output:?})"))
+        .unwrap_or_default()
 }
 
 /// The message of an [`Error::SourceFailed`].
@@ -649,6 +672,7 @@ impl Error {
             row: None,
             reason,
             found: None,
+            output: None,
         }
     }
 
@@ -730,6 +754,16 @@ impl Error {
         }
     }
 
+    /// The key of the field's output that a stored-record error is about,
+    /// such as `"c"` or `"eq"`. `None` for an error about a whole field, a
+    /// whole row, or a whole record. `None` for every other error.
+    pub fn output(&self) -> Option<&str> {
+        match self {
+            Self::Record { output, .. } => output.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The position of the row in a batch that the error is about, counted
     /// from 0.
     ///
@@ -739,6 +773,8 @@ impl Error {
     /// - A value in the row returned an error of its own
     ///   ([`SourceFailed`](Error::SourceFailed)).
     /// - The engine could not copy a value in the row of a record source.
+    /// - A stored record converted to a frame or back is refused, in a
+    ///   batch.
     ///
     /// `None` when the input is one record and not a batch, and for every
     /// other error.
@@ -794,6 +830,9 @@ impl crate::ErrorPayload for Error {
         }
         if let Some(row) = self.row() {
             let _ = fields.insert("row".to_owned(), (row as u64).into());
+        }
+        if let Some(output) = self.output() {
+            let _ = fields.insert("output".to_owned(), output.into());
         }
         if let Some(found) = self.found() {
             let _ = fields.insert("found".to_owned(), found.as_str().into());

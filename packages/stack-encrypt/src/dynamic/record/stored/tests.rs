@@ -499,7 +499,7 @@ mod given_a_batch {
 mod given_a_target_field {
     use super::*;
 
-    fn plan() -> Plan {
+    pub(super) fn plan() -> Plan {
         let declaration = obj(vec![
             (
                 "email",
@@ -712,6 +712,11 @@ const SECRET: &str = "forged-secret";
 
 fn assert_refused(error: &Error, field: Option<&str>, reason: Reason) {
     assert_eq!(error.field(), field, "{error}");
+    assert_eq!(
+        error.output().is_some(),
+        format!("{error}").contains("(output "),
+        "the message names the output when the error does: {error}"
+    );
     assert_eq!(error.reason(), Some(reason), "{error}");
     let message = error.to_string();
     assert!(!message.contains(SECRET), "{message}");
@@ -759,6 +764,7 @@ mod reading_a_frame_back {
     fn it_refuses_a_field_the_plan_does_not_name() {
         let error = refused(&obj(vec![("zzz", obj(vec![]))]));
         assert_refused(&error, Some("zzz"), Reason::UnknownField);
+        assert_eq!(error.output(), None);
     }
 
     #[test]
@@ -766,14 +772,16 @@ mod reading_a_frame_back {
         for value in [Tree::Bytes(vec![1]), Tree::Array(vec![]), s(SECRET)] {
             let error = refused(&obj(vec![("age", value)]));
             assert_refused(&error, Some("age"), Reason::OutputsNotMap);
+            assert_eq!(error.output(), None);
         }
     }
 
     #[test]
     fn it_refuses_an_output_the_field_does_not_declare() {
-        for key in ["ope", "passthrough", "eql", SECRET] {
+        for key in ["ope", "passthrough", "eql", "foo"] {
             let error = refused(&age(vec![(key, Tree::Bytes(vec![1]))]));
             assert_refused(&error, Some("age"), Reason::UndeclaredOutput);
+            assert_eq!(error.output(), Some(key), "the error names the key");
         }
     }
 
@@ -787,6 +795,7 @@ mod reading_a_frame_back {
         ] {
             let error = refused(&age(vec![("c", c)]));
             assert_refused(&error, Some("age"), Reason::Passthrough);
+            assert_eq!(error.output(), Some("c"));
         }
     }
 
@@ -809,7 +818,67 @@ mod reading_a_frame_back {
         ] {
             let error = refused(&age(vec![("c", c.clone())]));
             assert_refused(&error, Some("age"), Reason::NotSealed);
+            assert_eq!(error.output(), Some("c"));
         }
+    }
+
+    /// A term and an EQL value are bytes. A passthrough field's value is
+    /// any value, so it is not checked.
+    #[tokio::test]
+    async fn it_refuses_a_term_or_an_eql_value_that_is_not_bytes() {
+        let bytes = leaf_bytes(&cipher().await.default_keyset()).await;
+        for term in [s(SECRET), Tree::Null, obj(vec![]), Tree::UInt32(1)] {
+            for key in ["eq", "ore"] {
+                let error = refused(&age(vec![
+                    ("c", Tree::Bytes(bytes.clone())),
+                    (key, term.clone()),
+                ]));
+                assert_refused(&error, Some("age"), Reason::NotPassthrough);
+                assert_eq!(error.output(), Some(key));
+            }
+        }
+
+        let target = super::given_a_target_field::plan();
+        let frame = frame_of(&obj(vec![("email", obj(vec![("eql", s(SECRET))]))]));
+        let frame = Frame::parse(frame.risky_ref()).expect("a frame");
+        let error = read_stored(frame, &target).expect_err("refused");
+        assert_refused(&error, Some("email"), Reason::NotPassthrough);
+        assert_eq!(error.output(), Some("eql"));
+
+        let frame = frame_of(&obj(vec![(
+            "id",
+            obj(vec![("passthrough", s("any value"))]),
+        )]));
+        let frame = Frame::parse(frame.risky_ref()).expect("a frame");
+        assert!(read_stored(frame, &every_output()).is_ok());
+    }
+
+    /// In a batch, every refusal names the row, as well as the field and
+    /// the output.
+    #[tokio::test]
+    async fn it_names_the_row_of_a_refusal_in_a_batch() {
+        let cipher = cipher().await;
+        let plan = every_output();
+        let rows = Tree::Array(vec![every_output_row(), every_output_row()]);
+        let stored = seal(&cipher.default_keyset(), &rows, &plan).await;
+        let Tree::Array(mut rows) = tree(&stored_frame(&stored, &plan).expect("written")) else {
+            panic!("an array of records")
+        };
+        let Tree::Object(fields) = &mut rows[1] else {
+            panic!("an object of fields")
+        };
+        let Tree::Object(age) = &mut fields[0].1 else {
+            panic!("an object of outputs")
+        };
+        age.push(("foo".to_owned(), Tree::Bytes(vec![1])));
+        let error = refused(&Tree::Array(rows.clone()));
+        assert_refused(&error, Some("age"), Reason::UndeclaredOutput);
+        assert_eq!(error.row(), Some(1));
+        assert_eq!(error.output(), Some("foo"));
+
+        rows.swap(0, 1);
+        let error = refused(&Tree::Array(rows));
+        assert_eq!(error.row(), Some(0));
     }
 
     #[test]
@@ -897,13 +966,17 @@ mod writing_a_frame {
     #[tokio::test]
     async fn it_refuses_an_output_undeclared_or_given_twice() {
         let record =
-            with_age(|age| age.push((SECRET.to_owned(), clear(&Tree::Bytes(vec![1]))))).await;
-        assert_refused(&refused(&record), Some("age"), Reason::UndeclaredOutput);
+            with_age(|age| age.push(("foo".to_owned(), clear(&Tree::Bytes(vec![1]))))).await;
+        let error = refused(&record);
+        assert_refused(&error, Some("age"), Reason::UndeclaredOutput);
+        assert_eq!(error.output(), Some("foo"));
 
         let mut again = entries(take(&mut sealed_fields().await, "age"));
         let older = take(&mut again, "c");
         let record = with_age(|age| age.push(("c".to_owned(), older))).await;
-        assert_refused(&refused(&record), Some("age"), Reason::RepeatedKey);
+        let error = refused(&record);
+        assert_refused(&error, Some("age"), Reason::RepeatedKey);
+        assert_eq!(error.output(), Some("c"));
     }
 
     #[tokio::test]
@@ -920,7 +993,9 @@ mod writing_a_frame {
                 age.push(("c".to_owned(), c));
             })
             .await;
-            assert_refused(&refused(&record), Some("age"), Reason::Passthrough);
+            let error = refused(&record);
+            assert_refused(&error, Some("age"), Reason::Passthrough);
+            assert_eq!(error.output(), Some("c"));
         }
     }
 
@@ -962,6 +1037,28 @@ mod writing_a_frame {
         })
         .await;
         assert_refused(&refused(&record), Some("age"), Reason::NotPassthrough);
+
+        // A term is bytes: a passthrough of another kind under `eq` is not
+        // one.
+        let record = with_age(|age| {
+            let _ = take(age, "eq");
+            age.push(("eq".to_owned(), clear(&s(SECRET))));
+        })
+        .await;
+        let error = refused(&record);
+        assert_refused(&error, Some("age"), Reason::NotPassthrough);
+        assert_eq!(error.output(), Some("eq"));
+    }
+
+    /// In a batch, every refusal names the row.
+    #[tokio::test]
+    async fn it_names_the_row_of_a_refusal_in_a_batch() {
+        let good = CipherText::Map(sealed_fields().await);
+        let mut fields = sealed_fields().await;
+        fields.push(("zzz".to_owned(), CipherText::Map(vec![])));
+        let error = refused(&CipherText::Sequence(vec![good, CipherText::Map(fields)]));
+        assert_refused(&error, Some("zzz"), Reason::UnknownField);
+        assert_eq!(error.row(), Some(1));
     }
 
     #[tokio::test]
@@ -979,7 +1076,9 @@ mod writing_a_frame {
             age.push(("c".to_owned(), deep));
         })
         .await;
-        assert_refused(&refused(&record), Some("age"), Reason::Unframeable);
+        let error = refused(&record);
+        assert_refused(&error, Some("age"), Reason::Unframeable);
+        assert_eq!(error.output(), Some("c"));
     }
 
     #[tokio::test]

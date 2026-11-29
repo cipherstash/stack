@@ -28,10 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     same for one field's node, the map of its outputs.
   - The frame is a transport form, not a storage format. Store the bytes
     inside it.
-  - Each refusal is `Error::Record` and names the field. Two new reasons
-    say what was wrong. `undeclared_output` is for an output that the field
-    does not declare. `not_sealed` is for a node under `c` that is not in
-    the frame form.
+  - A refusal of the caller's input is `Error::Record`. It names the
+    field, the output, and the row of a batch, where there is one. Two new
+    reasons say what was wrong. `undeclared_output` is for an output that
+    the field does not declare. `not_sealed` is for a node under `c` that is
+    not in the frame form. A term or an EQL value that is not bytes is
+    `not_passthrough`.
+  - `Error::Record` has a new field, `output`: the key of the output at
+    fault, such as `c` or `eq`. `Error::output` returns it, and the payload
+    has it as `output`. The new functions set it. `decrypt` and
+    `check_record` leave it `None`, so their payloads do not change. Code
+    that builds an `Error::Record` must set the new field.
 - **Encrypt and decrypt one value whose type is known only at run time**
   (#2009). `dynamic::value` has two functions for a value in a frame. The
   two functions are the run-time counterparts of the typed `keyset.encrypt`

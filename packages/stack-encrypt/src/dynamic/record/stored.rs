@@ -24,8 +24,8 @@ const EMPTY_MAP: &str = "empty_map";
 ///
 /// `record` is what [`encrypt`](super::encrypt) returned under `plan`. The
 /// result has the frame form that the [module docs](super#the-frame-form)
-/// describe. The frame is in a buffer that is wiped when it is dropped,
-/// because a passthrough field's value is caller plaintext.
+/// describe. The frame is in a buffer that is wiped when it is dropped, as
+/// every frame that the engine returns is.
 ///
 /// # Examples
 ///
@@ -73,7 +73,8 @@ const EMPTY_MAP: &str = "empty_map";
 /// # Errors
 ///
 /// [`Error::Record`] when `plan` could not read the record back. The error
-/// names the field when there is one. The reasons are:
+/// names the field, the output, and the row of a batch, where there is
+/// one. The reasons are:
 ///
 /// - [`Reason::NotAnObject`]: the record is not a map, or not a sequence of
 ///   maps.
@@ -87,8 +88,12 @@ const EMPTY_MAP: &str = "empty_map";
 ///   `c` repeats a key.
 /// - [`Reason::Passthrough`]: a passthrough is under `c`.
 /// - [`Reason::NotPassthrough`]: an output in the clear is not a
-///   passthrough that contains one frame.
+///   passthrough that contains one frame, or a term or an EQL value is not
+///   bytes.
 /// - [`Reason::Unframeable`]: the frame would nest deeper than a frame can.
+///
+/// [`Error::Internal`] if the frame writer finishes without one frame. That
+/// is a defect in this crate, never the caller's input.
 ///
 /// The frame has one more level than the value, for each field's outputs.
 /// An empty list or map under `c` adds one more. So a value nested to the
@@ -99,13 +104,16 @@ pub fn stored_frame(record: &StackCipherText, plan: &Plan) -> Result<OwnedFrame,
     match record {
         CipherText::Map(fields) => write_record(writer, fields, plan)?,
         CipherText::Sequence(records) => {
-            let unframeable = |_| Error::bad_record(Reason::Unframeable);
+            let unframeable = |error| Error::bad_record(written(error));
             let mut batch = writer.seq(Some(records.len())).map_err(unframeable)?;
             for (at, record) in records.iter().enumerate() {
                 let CipherText::Map(fields) = record else {
                     return Err(not_an_object(Some(at), stored_kind(record)));
                 };
-                write_record(batch.element().map_err(unframeable)?, fields, plan)?;
+                let element = batch
+                    .element()
+                    .map_err(|error| in_row(unframeable(error), at))?;
+                write_record(element, fields, plan).map_err(|error| in_row(error, at))?;
             }
             batch.end().map_err(unframeable)?;
         }
@@ -125,13 +133,18 @@ pub fn stored_frame(record: &StackCipherText, plan: &Plan) -> Result<OwnedFrame,
 /// read from its bytes ([`SealedValue::from_bytes`]). Each output in the
 /// clear keeps its frame as it is.
 ///
+/// An output in the clear is copied into the record in memory that is not
+/// wiped, as [`encrypt`](super::encrypt) stores it. A passthrough is not
+/// secret by contract: a [`PassthroughFrame`] is never wiped. So a
+/// passthrough field must not hold a secret.
+///
 /// A field with `"null": "sql"` has no entry in the result when the frame
 /// leaves it out, or gives it as null. `decrypt` opens it as a null.
 ///
 /// # Errors
 ///
-/// [`Error::Record`]. The error names the field when there is one. The
-/// reasons are:
+/// [`Error::Record`]. The error names the field, the output, and the row of
+/// a batch, where there is one. The reasons are:
 ///
 /// - [`Reason::NotAnObject`]: the frame is not an object, or not an array
 ///   of objects. The error names the kind found, and the row in an array.
@@ -143,6 +156,7 @@ pub fn stored_frame(record: &StackCipherText, plan: &Plan) -> Result<OwnedFrame,
 ///   declare.
 /// - [`Reason::Passthrough`]: a node under `c` is a passthrough.
 /// - [`Reason::NotSealed`]: a node under `c` is not in the frame form.
+/// - [`Reason::NotPassthrough`]: a term or an EQL value is not bytes.
 ///
 /// `decrypt` makes every other check, such as the check for a missing `c`.
 pub fn read_stored(frame: Frame<'_>, plan: &Plan) -> Result<StackCipherText, Error> {
@@ -155,7 +169,9 @@ pub fn read_stored(frame: Frame<'_>, plan: &Plan) -> Result<StackCipherText, Err
     records
         .enumerate()
         .map(|(at, record)| match record.entries() {
-            Some(fields) => read_record(fields, plan).map(CipherText::Map),
+            Some(fields) => read_record(fields, plan)
+                .map(CipherText::Map)
+                .map_err(|error| in_row(error, at)),
             None => Err(not_an_object(Some(at), Found::of_frame(record))),
         })
         .collect::<Result<_, _>>()
@@ -207,16 +223,18 @@ pub fn read_stored_field(
 enum Content {
     /// A sealed node: `c`.
     Sealed,
-    /// A passthrough node: a term, a passthrough field's value, or an EQL
-    /// value.
-    Clear,
+    /// A passthrough node that contains bytes: a term or an EQL value.
+    Bytes,
+    /// A passthrough node that contains a passthrough field's value, of any
+    /// kind.
+    Value,
 }
 
 /// What the output under `key` contains. `None` if `field` declares no such
 /// output.
 fn content(field: &FieldPlan, key: &str) -> Option<Content> {
     if field.is_target() {
-        return (key == EQL_KEY).then_some(Content::Clear);
+        return (key == EQL_KEY).then_some(Content::Bytes);
     }
     field
         .outputs
@@ -224,7 +242,8 @@ fn content(field: &FieldPlan, key: &str) -> Option<Content> {
         .find(|output| output.key() == key)
         .map(|output| match output {
             Output::Ciphertext => Content::Sealed,
-            Output::Term(_) | Output::Passthrough => Content::Clear,
+            Output::Term(_) => Content::Bytes,
+            Output::Passthrough => Content::Value,
         })
 }
 
@@ -249,6 +268,18 @@ fn misfit(field: &str, reason: Reason) -> Error {
     Error::bad_record(reason).in_field(field)
 }
 
+/// A stored record that does not fit the plan, at the output `key` of
+/// `field`.
+fn output_misfit(field: &str, key: &str, reason: Reason) -> Error {
+    Error::Record {
+        field: Some(field.to_owned()),
+        row: None,
+        reason,
+        found: None,
+        output: Some(key.to_owned()),
+    }
+}
+
 /// A record, or the row `at` of a batch, that is `found` and not a map.
 fn not_an_object(row: Option<usize>, found: Found) -> Error {
     Error::Record {
@@ -256,7 +287,40 @@ fn not_an_object(row: Option<usize>, found: Found) -> Error {
         row,
         reason: Reason::NotAnObject,
         found: Some(found),
+        output: None,
     }
+}
+
+/// `error`, as a refusal of the row `at` of a batch.
+fn in_row(error: Error, at: usize) -> Error {
+    match error {
+        Error::Record {
+            field,
+            row: None,
+            reason,
+            found,
+            output,
+        } => Error::Record {
+            field,
+            row: Some(at),
+            reason,
+            found,
+            output,
+        },
+        other => other,
+    }
+}
+
+/// Whether a frame is bytes. A term and an EQL value are bytes.
+fn is_bytes(frame: Frame<'_>) -> bool {
+    frame
+        .visit(OneScalar::new(
+            |ty: Option<Logical>, value: Physical<'_>| match (ty, value) {
+                (None, Physical::Bytes(_)) => Ok(()),
+                _ => Err(None),
+            },
+        ))
+        .is_ok()
 }
 
 /// The reason for a frame writer's refusal of a node. A map that repeats a
@@ -311,23 +375,27 @@ fn write_outputs(
         .map_err(|error| at_fault(written(error)))?;
     let mut seen = HashSet::with_capacity(outputs.len());
     for (key, node) in outputs {
-        let content = content(field, key).ok_or_else(|| at_fault(Reason::UndeclaredOutput))?;
+        let in_output = |reason| output_misfit(&field.name, key, reason);
+        let content = content(field, key).ok_or_else(|| in_output(Reason::UndeclaredOutput))?;
         if !seen.insert(key.as_str()) {
-            return Err(at_fault(Reason::RepeatedKey));
+            return Err(in_output(Reason::RepeatedKey));
         }
-        let entry = map.entry(key).map_err(|error| at_fault(written(error)))?;
+        let entry = map.entry(key).map_err(|error| in_output(written(error)))?;
         match content {
-            Content::Sealed => write_sealed(entry, node).map_err(at_fault)?,
-            Content::Clear => {
+            Content::Sealed => write_sealed(entry, node).map_err(in_output)?,
+            Content::Bytes | Content::Value => {
                 let CipherText::Passthrough(payload) = node else {
-                    return Err(at_fault(Reason::NotPassthrough));
+                    return Err(in_output(Reason::NotPassthrough));
                 };
                 let value = payload
                     .parse()
-                    .map_err(|_| at_fault(Reason::NotPassthrough))?;
+                    .map_err(|_| in_output(Reason::NotPassthrough))?;
+                if content == Content::Bytes && !is_bytes(value) {
+                    return Err(in_output(Reason::NotPassthrough));
+                }
                 value
                     .visit(entry)
-                    .map_err(|error| at_fault(written(error)))?;
+                    .map_err(|error| in_output(written(error)))?;
             }
         }
     }
@@ -401,11 +469,18 @@ fn read_outputs(frame: Frame<'_>, field: &FieldPlan) -> Result<StackCipherText, 
         .ok_or_else(|| at_fault(Reason::OutputsNotMap))?;
     let mut outputs = Vec::with_capacity(entries.len());
     for (key, node) in entries {
-        let node = match content(field, key).ok_or_else(|| at_fault(Reason::UndeclaredOutput))? {
-            Content::Sealed => read_sealed(node).map_err(at_fault)?,
+        let in_output = |reason| output_misfit(&field.name, key, reason);
+        let content = content(field, key).ok_or_else(|| in_output(Reason::UndeclaredOutput))?;
+        if content == Content::Bytes && !is_bytes(node) {
+            return Err(in_output(Reason::NotPassthrough));
+        }
+        let node = match content {
+            Content::Sealed => read_sealed(node).map_err(in_output)?,
             // A passthrough is in the clear by contract. Its frame is kept
             // as it is, as `encrypt` keeps it.
-            Content::Clear => CipherText::Passthrough(PassthroughFrame(node.as_bytes().to_vec())),
+            Content::Bytes | Content::Value => {
+                CipherText::Passthrough(PassthroughFrame(node.as_bytes().to_vec()))
+            }
         };
         outputs.push((key.to_owned(), node));
     }

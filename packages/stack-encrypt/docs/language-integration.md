@@ -201,7 +201,7 @@ plan says which output is sealed.
 - The binding does not have to send the index terms. Decrypt reads only
   `c`, `passthrough`, and `eql`.
 - A field or output that the plan does not declare is refused. The error
-  names the field.
+  names the field, the output, and the row of a batch.
 
 [`crate::dynamic::record::read_stored_field`] reads one field's node.
 

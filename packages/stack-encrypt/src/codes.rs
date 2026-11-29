@@ -599,8 +599,19 @@ mod tests {
                     row: Some(2),
                     reason: Reason::NotAnObject,
                     found: Some(crate::dynamic::Found::Sealed),
+                    output: None,
                 }),
                 json!({ "reason": "not_an_object", "row": 2, "found": "sealed" }),
+            ),
+            (
+                Box::new(Error::Record {
+                    field: Some("email".to_owned()),
+                    row: Some(1),
+                    reason: Reason::NotSealed,
+                    found: None,
+                    output: Some("c".to_owned()),
+                }),
+                json!({ "field": "email", "reason": "not_sealed", "row": 1, "output": "c" }),
             ),
             (
                 Box::new(Error::SourceFailed {
