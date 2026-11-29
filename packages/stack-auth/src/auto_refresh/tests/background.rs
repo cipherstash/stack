@@ -514,6 +514,44 @@ async fn refresh_now_reports_its_own_error() {
     }
 }
 
+/// A failed explicit refresh must not leave an overlong stored token usable.
+/// A token at the lifetime cap remains a valid fallback during the backoff.
+#[tokio::test(start_paused = true)]
+async fn refresh_now_distrusts_overlong_stored_tokens_after_failure() {
+    let clock = clock();
+    let cap = clock.now_unix_secs() + crate::token::MAX_TOKEN_LIFETIME_SECS;
+    for expires_at in [cap, cap + 1, u64::MAX] {
+        let issuer = Issuer::new(1, false);
+        let store = crate::InMemoryTokenStore::new();
+        store.save(&token("stored", expires_at)).await;
+        let strategy = AutoRefresh::new(
+            IssuerRefresher {
+                issuer: Arc::clone(&issuer),
+                clock: Arc::clone(&clock),
+            },
+            store,
+            None,
+            Arc::clone(&clock),
+        )
+        .refreshed_by_calls();
+
+        assert!(matches!(
+            strategy.refresh_now().await,
+            Err(AutoRefreshError::Auth(AuthError::Server(_)))
+        ));
+        let got = strategy.get_token().await;
+        if expires_at == cap {
+            assert_eq!(got.unwrap().as_str(), "stored");
+        } else {
+            assert!(
+                matches!(got, Err(AutoRefreshError::Auth(AuthError::Server(_)))),
+                "an overlong token must not be returned after a failed refresh"
+            );
+        }
+        assert_eq!(issuer.calls(), 1, "calls must respect the refresh backoff");
+    }
+}
+
 /// A refresher that fails with a server fault after a second of
 /// (virtual) time.
 struct SlowFailingRefresher;
