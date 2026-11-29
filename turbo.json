@@ -1,6 +1,18 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
+    "@cipherstash/e2e#harness:selftest": {
+      "cache": false
+    },
+    "@cipherstash/e2e#harness:typecheck": {
+      "cache": false
+    },
+    "@cipherstash/e2e#harness:isolation-probe": {
+      "cache": false
+    },
+    "@cipherstash/e2e#harness:store-probe": {
+      "cache": false
+    },
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
@@ -36,6 +48,19 @@
     "@cipherstash/protect-ffi#build": {
       "dependsOn": ["^build"],
       "outputs": ["lib/**"]
+    },
+    // protect-ffi's unit tests read the emitted `lib/index.cjs`, and its
+    // `test:typecheck` runs `tsc --noEmit`, so `build` is the only thing that
+    // writes `lib/`. Hence `build` here: the generic `test` task waits only
+    // for dependencies' builds. `test` must never write `lib/` itself — other
+    // packages' builds read `lib/*.d.*` while it runs, and a file tsc is
+    // rewriting is briefly empty. The other settings copy the generic `test`
+    // task. `scripts/__tests__/protect-ffi-test-no-emit.test.mjs` checks this.
+    "@cipherstash/protect-ffi#test": {
+      "dependsOn": ["^build", "build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "env": ["STASH_TEST_DATABASE_URL", "PG_TEST_URL"],
+      "cache": false
     },
     // These two builds `cpSync('../../../../skills', 'dist/skills')` — they consume a
     // directory OUTSIDE their own package, which `$TURBO_DEFAULT$` does not
@@ -100,6 +125,14 @@
     // leaves out because it fails without CS_* credentials. Workflows run it
     // with `--env-mode=loose` so those reach it.
     "test:protect-compat": {
+      "dependsOn": ["^build", "build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "cache": false
+    },
+    // The DynamoDB <-> Postgres cross-store suite: CS_* credentials plus
+    // DATABASE_URL, so it too runs with `--env-mode=loose`. `^build` builds the
+    // stash CLI it installs EQL v3 with.
+    "test:protect-crossover": {
       "dependsOn": ["^build", "build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "cache": false

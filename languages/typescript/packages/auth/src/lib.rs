@@ -109,7 +109,9 @@ pub struct AutoStrategyOptions {
 ///
 /// Detection order:
 /// 1. `CS_CLIENT_ACCESS_KEY` env var (or explicit `accessKey` option) → access key auth
-/// 2. `~/.cipherstash/auth.json` → OAuth token auth
+/// 2. `~/.cipherstash/auth.json` → OAuth token auth, from the workspace named by
+///    the workspace CRN (option or `CS_WORKSPACE_CRN`) if set, otherwise the
+///    CLI's current workspace
 /// 3. Error: not authenticated
 #[napi]
 pub struct AutoStrategy {
@@ -294,12 +296,16 @@ impl TokenStore for NapiTokenStore {
     }
 
     async fn save(&self, token: &Token) {
-        let Ok(json) = serde_json::to_string(token).map(Zeroizing::new) else {
+        // Serialise into a `SecretBuf`, which wipes every buffer it
+        // outgrows, then move the bytes into the `String` the JS callback
+        // takes.
+        let Ok(mut json) = stack_profile::SecretBuf::json_string(token) else {
             return;
         };
+        let json = std::mem::take(&mut *json);
         let (tx, rx) = oneshot::channel::<Promise<()>>();
         let status = self.save.call_with_return_value(
-            json.to_string(),
+            json,
             ThreadsafeFunctionCallMode::NonBlocking,
             move |promise: Promise<()>| {
                 let _ = tx.send(promise);

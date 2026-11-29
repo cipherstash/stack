@@ -13,7 +13,7 @@ name: Test supply chain security
 # See the "CI/CD Supply-Chain Hardening" section of SECURITY.md.
 #
 # Deliberately minimal:
-# - GitHub-hosted runner (no Blacksmith transparent cache)
+# - GitHub-hosted runner (no RunsOn transparent S3 cache)
 # - contents:read only
 # - no secrets
 # - no caching
@@ -57,6 +57,7 @@ jobs:
   verify-no-caching-in-release-workflows:
     name: Verify no caching in release workflows
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout Repo

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.3/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.4/schema.json",
   "files": {
     "includes": [
       "**",
@@ -35,12 +35,18 @@
       "!languages/typescript/packages/auth/cookies.d.ts",
       "!languages/typescript/packages/auth/base64url.d.ts",
       "!languages/typescript/packages/auth/next.d.ts",
+      "!languages/typescript/packages/auth/start.mjs",
+      "!languages/typescript/packages/auth/start.d.mts",
+      "!languages/typescript/packages/auth/warmed.mjs",
+      "!languages/typescript/packages/auth/warmed.d.ts",
       "!languages/typescript/packages/auth/README.md",
       "!languages/typescript/packages/auth/LICENSE",
       "!languages/typescript/packages/profile/index.d.ts",
       "!languages/typescript/packages/profile/native.d.ts",
       "!languages/golang",
       "!**/*.grit",
+      "!**/*.yml",
+      "!**/*.yaml",
       "!**/*.generated.ts",
       "!**/contract.json",
       "!**/contract.d.ts",
@@ -64,6 +70,11 @@
     },
     "parser": {
       "unsafeParameterDecoratorsEnabled": true
+    }
+  },
+  "markdown": {
+    "formatter": {
+      "enabled": false
     }
   },
   "linter": {

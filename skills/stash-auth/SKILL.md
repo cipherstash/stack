@@ -1,6 +1,6 @@
 ---
 name: stash-auth
-description: How a CipherStash client authenticates — the canonical skill for credentials, auth strategies, and lock context. Covers the service-token model (every request to a CipherStash service carries a CTS-minted token; strategies exist to obtain one), the three separable concerns people conflate (client credentials, end-user identity, key binding), the `@cipherstash/auth` strategies (`AutoStrategy`, `AccessKeyStrategy`, `OidcFederationStrategy`, `DeviceSessionStrategy`) and the Result-unwrap trap on `create()`, the four `CS_*` variables and `stash env`, credential discovery vs explicit config on the native and WASM entries, client lifetime with user-scoped strategies, `.withLockContext` and what is deprecated around it, and CTS failure codes. Use when an operation fails with 401/NOT_AUTHENTICATED/WORKSPACE_MISMATCH, when choosing between an access key and OIDC federation, when wiring per-user identity-bound encryption, when minting deployment credentials, or whenever another skill mentions "credentials" or `config.authStrategy` — this skill is the canonical source for that model.
+description: How a CipherStash client authenticates — the canonical skill for credentials, auth strategies, and lock context. Covers the service-token model, the `@cipherstash/auth` strategies, the Next.js and TanStack Start adapters (`@cipherstash/auth/next`, `@cipherstash/auth/start`), the four `CS_*` variables, and `.withLockContext`. Use when an operation fails with 401/NOT_AUTHENTICATED/WORKSPACE_MISMATCH, when choosing between an access key and OIDC federation, when wiring per-user identity-bound encryption, when minting deployment credentials, or whenever another skill mentions "credentials" or `config.authStrategy` — this skill is the canonical source for that model.
 ---
 
 # Authenticating to CipherStash
@@ -159,7 +159,7 @@ yourself.
 
 | Strategy | Use for | Credential source |
 |---|---|---|
-| `AutoStrategy` (the default when `config.authStrategy` is unset) | Most apps | `CS_CLIENT_ACCESS_KEY` **and** `CS_WORKSPACE_CRN` env vars, else the dev profile (`~/.cipherstash/auth.json`), else fails `NOT_AUTHENTICATED` |
+| `AutoStrategy` (the default when `config.authStrategy` is unset) | Most apps | `CS_CLIENT_ACCESS_KEY` **and** `CS_WORKSPACE_CRN` env vars, else the dev profile (`~/.cipherstash/auth.json`) — the session of the workspace named by `CS_WORKSPACE_CRN` if set (tokens are checked against it, `WORKSPACE_MISMATCH` otherwise), else the CLI's current workspace's — else fails `NOT_AUTHENTICATED`. **That workspace pin is in `@cipherstash/auth`'s `AutoStrategy` (pass it as `config.authStrategy`); the default client built without `config.authStrategy` resolves credentials inside `@cipherstash/protect-ffi`, which still follows the CLI's *current* workspace — for the token and for the client key it reads from the profile — until it picks the pin up. Pass `config.authStrategy` and keep the CLI's current workspace equal to `CS_WORKSPACE_CRN` until then** |
 | `AccessKeyStrategy` | Services, CI, backfill jobs | Explicit workspace CRN + access key |
 | `OidcFederationStrategy` | Per-user (identity-bound) encryption | Your IdP's JWT, fetched via a callback on every operation — one CTS token cached per distinct JWT (see Client lifetime) |
 | `DeviceSessionStrategy` | CLI-adjacent tooling | The device-code session `stash auth login` created |
@@ -217,9 +217,9 @@ pass `.data`.
 
 | `failure.type` | Meaning / fix |
 |---|---|
-| `NOT_AUTHENTICATED` | No credentials found — set the `CS_*` variables, or run `npx stash auth login` for a dev profile |
+| `NOT_AUTHENTICATED` | No credentials found — set the `CS_*` variables, or run `npx stash auth login` for a dev profile. With `@cipherstash/auth`'s `AutoStrategy` and `CS_WORKSPACE_CRN` set, the dev profile must be logged in to *that* workspace (the CLI's current workspace doesn't count): log in to it, or unset `CS_WORKSPACE_CRN`. The default client (no `config.authStrategy`) uses the CLI's current workspace instead — make the intended workspace current |
 | `MISSING_WORKSPACE_CRN` | `CS_CLIENT_ACCESS_KEY` is set but `CS_WORKSPACE_CRN` isn't — the access-key path needs both |
-| `WORKSPACE_MISMATCH` (`expected` / `actual`) | The access key belongs to a different workspace than the CRN — you've mixed environments' credentials |
+| `WORKSPACE_MISMATCH` (`expected` / `actual`) | The access key (or dev-profile session) belongs to a different workspace than the CRN — you've mixed environments' credentials |
 | `INVALID_ACCESS_KEY` / `INVALID_CRN` | Malformed values — check for truncation/quoting in the secret store |
 | `EXPIRED_TOKEN` / `INVALID_GRANT` | The underlying session/JWT expired — for `OidcFederationStrategy`, check that `getJwt` returns a *fresh* token |
 | `ACCESS_DENIED` | CTS refused the exchange — membership, provider config, or (as an HTTP 402) billing |
@@ -324,6 +324,86 @@ On those versions construct **one `Encryption()` client per request/user**.
 `AccessKeyStrategy` and `auto` authenticate a service, not a user, and are
 safe to share for the process lifetime either way.
 
+## Framework adapters (Next.js, TanStack Start)
+
+`@cipherstash/auth` ships two adapters that federate the current request's
+user once per request and persist the CTS token in a per-workspace `HttpOnly`
+cookie (`cs_token_<workspace-id>`), so the next request reuses it instead of
+exchanging again. Both hand your code a **warmed strategy**: it returns the
+same token on every `getToken()` and **never refreshes**, so use it within the
+request that produced it and never cache it across requests.
+
+**Next.js App Router — `@cipherstash/auth/next`.** Federate in middleware with
+`csFederationMiddleware`; read the strategy in a Server Component or Route
+Handler with `csAuthHeader(await headers())`. A cookie set in middleware is not
+readable in the same request, so the token reaches the render on a request
+header (`x-cs-cts-token`). That header is **not authenticated**: a forged one
+is accepted if it is well-formed and can point the app at an attacker's
+ZeroKMS endpoint. `csFederationMiddleware` strips the inbound header, but it
+throws when federation fails (including signed out), so call
+`csSanitizeHeaders(request)` in its `catch`, and make sure every path that can
+reach `csAuthHeader` runs the middleware — a `matcher` that excludes a
+reachable path is a forgery hole.
+
+```typescript
+import { headers } from "next/headers"
+import { csAuthHeader } from "@cipherstash/auth/next"
+import { Encryption } from "@cipherstash/stack"
+
+// Call inside a request: `headers()` throws at module top level.
+export async function loadSecret() {
+  const strategy = csAuthHeader(await headers()) // null when signed out or not warmed
+  if (!strategy) throw new Error("not signed in")
+
+  const client = await Encryption({
+    schemas: [users],
+    config: { authStrategy: strategy },
+  })
+  // ...
+}
+```
+
+**TanStack Start — `@cipherstash/auth/start`.** Needs `@tanstack/react-start`
+1.132 or later (an optional peer). Call `csFederateCurrent` inside the
+`.server()` callback of a function middleware declared in **your own module**,
+and pass the strategy to the handler with `next({ context })`. No header is
+involved, so there is nothing to strip or forge. Do not wrap the middleware in
+a helper or hoist its options to module level: Start's compiler only strips a
+`.server()` callback written out in your code, and anything else ships your
+`getJwt`, your environment reads and the inline wasm to the browser.
+
+```typescript
+import { createMiddleware, createServerFn } from "@tanstack/react-start"
+import { csFederateCurrent } from "@cipherstash/auth/start"
+import { Encryption } from "@cipherstash/stack"
+
+export const csAuth = createMiddleware({ type: "function" }).server(
+  async ({ next }) => {
+    const csAuth = await csFederateCurrent({
+      workspaceCrn: process.env.CS_WORKSPACE_CRN!,
+      getJwt: () => getSessionJwt(), // this request's user's IdP JWT
+    })
+    return next({ context: { csAuth } })
+  },
+)
+
+export const loadSecret = createServerFn({ method: "GET" })
+  .middleware([csAuth])
+  .handler(async ({ context }) => {
+    const client = await Encryption({
+      schemas: [users],
+      config: { authStrategy: context.csAuth },
+    })
+    // ...
+  })
+```
+
+`csFederateCurrent` throws when federation fails, including signed out; pass
+`onError: "null"` to get `null` instead (it folds every failure, a wrong CRN
+included). For a route handler that holds the `Request` itself, use
+`csFederateRequest({ request, responseHeaders, workspaceCrn, getJwt })`, which
+returns `{ result, strategy }`.
+
 ## Lock context
 
 Layered on top of `OidcFederationStrategy`, per operation:
@@ -399,12 +479,14 @@ client-side strategy model applies to apps behind the Proxy.
 ## Quick diagnosis
 
 1. **`NOT_AUTHENTICATED` locally** → `npx stash auth login` (dev profile),
-   or export the four `CS_*` variables.
+   or export the four `CS_*` variables. With `@cipherstash/auth`'s
+   `AutoStrategy` and `CS_WORKSPACE_CRN` set, log in to that workspace, or
+   unset it; the default client follows the CLI's current workspace.
 2. **Works locally, 401 in CI/production** → the deployed environment lacks
    the `CS_*` variables, or they're from the wrong workspace — mint with
    `stash env`, compare `CS_WORKSPACE_CRN`.
-3. **`WORKSPACE_MISMATCH`** → the access key and the CRN name different
-   workspaces; re-mint rather than mix-and-match.
+3. **`WORKSPACE_MISMATCH`** → the access key (or dev-profile session) and
+   the CRN name different workspaces; re-mint rather than mix-and-match.
 4. **`No OIDC provider found for issuer`** → add your IdP at
    dashboard.cipherstash.com → workspace → OIDC providers, and check the
    issuer URL matches the JWT's `iss` exactly.

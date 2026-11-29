@@ -2002,6 +2002,7 @@ dependencies = [
  "aquamarine",
  "base64",
  "cts-common",
+ "form_urlencoded",
  "jsonwebtoken",
  "miette",
  "open",
@@ -2126,6 +2127,7 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

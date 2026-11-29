@@ -1,8 +1,11 @@
 {
   "extends": "../tsconfig.json",
   "include": [
+    "migration-guide/**/*.ts",
     "tests/**/*.ts",
     "vitest.config.ts",
-    "vitest.protect-compat.config.ts"
+    "vitest.protect-compat.config.ts",
+    "vitest.protect-crossover.config.ts",
+    "vitest.harness.config.ts"
   ]
 }

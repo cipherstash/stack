@@ -15,7 +15,7 @@
   "scripts": {
     "test": "pnpm run test:typecheck && pnpm run test:unit && pnpm run test:lint && pnpm run test:format:ts",
     "test:cargo": "pnpm run test:rust && pnpm run test:format:rust",
-    "test:typecheck": "tsc && tsc -p tsconfig.test.json",
+    "test:typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test:typecheck:wasm": "tsc -p type-tests/tsconfig.json",
     "test:unit": "vitest run",
     "test:rust": "cargo test --locked",
@@ -92,7 +92,7 @@
     "prefix": "protect-ffi-"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.15",
+    "@biomejs/biome": "^2.6.4",
     "@neon-rs/cli": "^0.2.6",
     "@tsconfig/node22": "^22.0.6",
     "@types/node": "^22.20.5",

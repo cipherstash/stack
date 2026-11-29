@@ -21,7 +21,8 @@ jobs:
   # Tightening to fail on warnings is tracked in #625.
   lint:
     name: Lint (Biome)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 10
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
@@ -53,7 +54,8 @@ jobs:
 
   run-tests:
     name: Run Tests (Node ${{ matrix.node-version }})
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 25
     strategy:
       matrix:
         node-version: [22, 24]
@@ -127,7 +129,7 @@ jobs:
       # `index.node`, which nothing else in this job produces.
       #
       # NOT for protect-ffi's own suite, though vendoring it did add
-      # `@cipherstash/protect-ffi#test` to `turbo test --filter './languages/typescript/packages/*'`.
+      # `@cipherstash/protect-ffi#test` to `turbo test --filter './languages/typescript/packages/**' --filter './packages/**'`.
       # That suite must pass with no binding at all (its `build` is `tsc` and
       # its `test` is deliberately cargo-free), and `src/lintWiring.test.ts`
       # re-runs it here with the artifact hidden to keep that true — this job
@@ -397,7 +399,10 @@ jobs:
 
   e2e-tests:
     name: Run E2E Tests
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    # The migration harness's live Runs take most of this job's time; the
+    # limit covers them plus the job's other suites, with headroom.
+    timeout-minutes: 30
 
     # Auth-dependent suites in `e2e/` skip themselves unless these env vars
     # are set. We expose them at the job level so the wizard subprocess
@@ -458,10 +463,30 @@ jobs:
       # nothing in `e2e/tests/**` loads the WASM build (the Deno smoke test that
       # does lives in `e2e/wasm/` and runs in `wasm-e2e-tests`).
       - name: Build the protect-ffi binding
+        id: ffi-binding
         uses: ./.github/actions/build-ffi-binding
 
       - name: Build the @cipherstash/auth binding
+        id: auth-binding
         uses: ./.github/actions/build-auth-binding
+
+      # Docker Hub refuses pulls without a login after too many from one
+      # address, and RunsOn machines reach that limit. With either secret empty,
+      # as on a fork's pull request, this step does nothing and pulls stay
+      # anonymous. scripts/__tests__/workflow-docker-hub-login.test.mjs
+      # requires it.
+      - name: Log in to Docker Hub
+        env:
+          DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
+          DOCKER_HUB_PASSWORD: ${{ secrets.DOCKER_HUB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCKER_HUB_USERNAME" ] || [ -z "$DOCKER_HUB_PASSWORD" ]; then
+            echo "No Docker Hub credentials, so image pulls stay anonymous."
+            exit 0
+          fi
+          printf '%s' "$DOCKER_HUB_PASSWORD" |
+            docker login --username "$DOCKER_HUB_USERNAME" --password-stdin
 
       # Run the standalone `e2e/` workspace via turbo so the `^build`
       # dep on the `test:e2e` task builds cli + wizard first. CLI's own
@@ -480,6 +505,83 @@ jobs:
       - name: Run the protect-dynamodb compatibility suite
         run: pnpm exec turbo run test:protect-compat --filter @cipherstash/e2e --env-mode=loose
 
+      # The DynamoDB <-> Postgres cross-store suite moves protect-dynamodb
+      # 6.0.1 items into EQL v3 columns and back, so it needs a database.
+      # `integration-db` gives this job its own compose project and ephemeral
+      # port; the suite installs EQL v3 itself through the real
+      # `stash eql install`. Loose env mode for the same reason as above.
+      # The suite is independent of the preceding test suites, but still
+      # requires both native bindings. A failed build must not start the DB
+      # and produce a second set of missing-binding errors.
+      - name: Start postgres
+        id: db
+        if: ${{ !cancelled() && steps.ffi-binding.outcome == 'success' && steps.auth-binding.outcome == 'success' }}
+        uses: ./.github/actions/integration-db
+        with:
+          db: postgres
+
+      - name: Run the DynamoDB <-> Postgres cross-store suite
+        if: ${{ !cancelled() && steps.db.outcome == 'success' }}
+        run: pnpm exec turbo run test:protect-crossover --filter @cipherstash/e2e --env-mode=loose
+        env:
+          DATABASE_URL: ${{ steps.db.outputs.database-url }}
+
+      # Deterministic Fake Migrators only: no model credentials or token spend.
+      # The live suites read HARNESS_LIVE; migration-harness.yml runs the
+      # rest of the self-test on harness changes. These suites install Stack
+      # inside isolated containers. The tree-source case packs the JavaScript
+      # build produced by the earlier E2E task.
+      - name: Run the credentialed Migration Harness self-test
+        if: ${{ !cancelled() }}
+        run: pnpm exec turbo run harness:selftest --filter @cipherstash/e2e --env-mode=loose -- live.test.ts
+        env:
+          HARNESS_LIVE: '1'
+
+      # Guarded on the project being set: if the stack never came up there is
+      # nothing to tear down, and an unguarded `-p ""` would mask the real error.
+      - name: Stop postgres
+        if: always() && env.CS_COMPOSE_PROJECT != ''
+        run: docker compose -p "$CS_COMPOSE_PROJECT" -f "$CS_COMPOSE_FILE" down -v
+
+      # The integration image above is PostgreSQL 17. PostgreSQL 18 records
+      # NOT NULL constraints in pg_constraint, including the one on a primary
+      # key's column, so the upgrade example's dependency preflight sees a
+      # different catalogue there. No postgres-eql image exists for 18; the
+      # upgrade suite installs EQL v2.2.1 and v3 itself, so the official image
+      # (pinned by digest) is enough.
+      - name: Start PostgreSQL 18
+        id: db18
+        if: ${{ !cancelled() && steps.ffi-binding.outcome == 'success' && steps.auth-binding.outcome == 'success' }}
+        run: |
+          docker run -d --name pg18-upgrade -e POSTGRES_PASSWORD=password \
+            -p 127.0.0.1::5432 \
+            postgres:18@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+          # Probe over TCP: the init-time server listens on the socket only.
+          for _ in $(seq 1 60); do
+            docker exec pg18-upgrade pg_isready -h 127.0.0.1 -U postgres -q && break
+            sleep 1
+          done
+          docker exec pg18-upgrade pg_isready -h 127.0.0.1 -U postgres
+          port="$(docker port pg18-upgrade 5432/tcp | head -n1 | sed 's/.*://')"
+          echo "database-url=postgres://postgres:password@127.0.0.1:${port}/postgres" >> "$GITHUB_OUTPUT"
+
+      # The login stored the Docker Hub password in the Docker config file,
+      # where any later step could read it. No later step pulls an image.
+      # scripts/__tests__/workflow-docker-hub-login.test.mjs checks the order.
+      - name: Log out of Docker Hub
+        if: always()
+        run: docker logout
+
+      - name: Run the Postgres upgrade example on PostgreSQL 18
+        if: ${{ !cancelled() && steps.db18.outcome == 'success' }}
+        run: pnpm exec turbo run test:protect-crossover --filter @cipherstash/e2e --env-mode=loose -- tests/protect-postgres-upgrade.e2e.test.ts
+        env:
+          DATABASE_URL: ${{ steps.db18.outputs.database-url }}
+
+      - name: Stop PostgreSQL 18
+        if: always() && steps.db18.outcome != 'skipped'
+        run: docker rm -f pg18-upgrade || true
+
   # Verifies @cipherstash/stack/wasm-inline works under Deno — i.e. the
   # WASM build of protect-ffi 0.26+ and auth 0.40+ can round-trip an
   # encryption against ZeroKMS / CTS in a runtime with no native
@@ -487,7 +589,8 @@ jobs:
   # a silent fallback to the NAPI module is impossible.
   wasm-e2e-tests:
     name: Run WASM E2E Tests (Deno)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 35
 
     permissions:
       contents: read
@@ -630,7 +733,8 @@ jobs:
 
   run-tests-bun:
     name: Run Tests (Bun)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 15
     continue-on-error: true
 
     services:

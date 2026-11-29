@@ -66,11 +66,13 @@ mod device_identity;
 pub mod diagnostic;
 mod error;
 mod profile_store;
+mod secret_buf;
 
 pub use device_identity::DeviceIdentity;
 pub use diagnostic::ErrorPayload;
 pub use error::ProfileError;
 pub use profile_store::{FileLockGuard, ProfileStore};
+pub use secret_buf::SecretBuf;
 
 /// A type that can be stored in a profile directory.
 pub trait ProfileData: Serialize + DeserializeOwned {
