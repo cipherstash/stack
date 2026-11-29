@@ -1,8 +1,11 @@
 # `@cipherstash/recipher`: the TypeScript SDK on Stack Encrypt
 
 Date: 2026-11-22. Revised 2026-11-23: the SDK is a general-purpose core
-with EQL as an extension, and the work is in three phases. Status:
-proposed. Nothing in this plan is built.
+with EQL as an extension, and the work is in three phases. Revised
+2026-11-29: the value rules now match the code of #1775 and #1996.
+
+Status: in progress. Step 1 of the build order is built, in #1774. Steps
+2 and 3 and the UUID are in open pull requests: #1775, #1776, and #1996.
 
 This plan says how to build the TypeScript SDK on the Stack Encrypt engine
 (`packages/stack-encrypt`). It is one new npm package and an addition to
@@ -379,7 +382,7 @@ as bytes. Rust's `OpaqueBlob` writes the blob from a `Serialize`, and Go
 writes it with `vcffi.MarshalStorage`. The SDK needs the same from a
 JavaScript value, which reaches Rust as a frame, and nothing converts a
 frame to a blob yet (#1822). The engine needs no change. Version 1 of the
-profile holds plain scalars only, so a `Date` or a `VcDecimal` inside an
+profile holds plain scalars only, so a `Date` or an `RcDecimal` inside an
 opaque object is refused.
 
 ### A record
@@ -587,10 +590,10 @@ So no JSON text of a row crosses the boundary.
 | `bigint` | an integer, at the narrowest width that holds it | `bigint`, for every width |
 | `Uint8Array`, `Buffer` | bytes | `Uint8Array` |
 | `Date` | a timestamp, in milliseconds | `Date` |
-| `VcTimestamp("2026-11-23T01:02:03.000000001Z")` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `VcTimestamp` |
-| `VcDate("2026-11-23")` | a calendar date | `VcDate` |
-| `VcDecimal("1.50")` | a decimal, with its scale | `VcDecimal` |
-| `VcUuid("..")` | a universally unique identifier (UUID), from #1996, as a value or a record field. Before #1996, refused with `recipher_js::uuid` | `VcUuid` |
+| `RcTimestamp("2026-11-23T01:02:03.000000001Z")` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `RcTimestamp` |
+| `RcDate("2026-11-23")` | a calendar date | `RcDate` |
+| `RcDecimal("1.50")` | a decimal, with its scale | `RcDecimal` |
+| `RcUuid("..")` | a universally unique identifier (UUID), from #1996, as a value or a record field | `RcUuid` |
 | `null` | null | `null`. In a record, only where the field declares `null` |
 
 - **Integers are a `bigint`.** A `number` is a float, and `5` does not
@@ -598,18 +601,20 @@ So no JSON text of a row crosses the boundary.
 - **An integer's width is not chosen.** The bridge stores a `bigint` at the
   narrowest width that holds it. Equality terms are the same across
   widths, so `5n` here matches an `int64` 5 from Go.
-- **A UUID is a `VcUuid`.** The engine's dynamic value model has a UUID
+- **A UUID is an `RcUuid`.** The engine's dynamic value model has a UUID
   kind, `ValueKind::Uuid` (#1929). A UUID field takes an equality index
-  only. #1996 makes the SDK encrypt a `VcUuid` as that kind, as a value
+  only. The SDK encrypts an `RcUuid` as that kind from #1996, as a value
   on its own or in a record field declared `kinds.uuid`. A decrypted
-  `VcUuid` contains lowercase hyphenated hex. A string that contains a
-  UUID is encrypted as text. Until #1996 merges, the SDK refuses a
-  `VcUuid` with `recipher_js::uuid`.
+  `RcUuid` contains lowercase hyphenated hex. A string that contains a
+  UUID is encrypted as text. Until #1996 merges, the SDK refuses an
+  `RcUuid` with `recipher_js::uuid`.
 - **No precision is lost.** A timestamp finer than a millisecond opens as
-  a `VcTimestamp`, never as a rounded `Date`.
+  an `RcTimestamp`, never as a rounded `Date`.
 - **The wrapper classes are the bridge's.** Each holds its text, such as
-  `new VcDecimal("1.50")`, and is frozen. The core package re-exports the
-  four the addon defines.
+  `new RcDecimal("1.50")`, and is frozen. The core package re-exports the
+  four the addon defines. The classes were renamed in #1775 to
+  `RcDate`, `RcTimestamp`, `RcDecimal`, and `RcUuid`. vitaminc's own
+  bridge names them `VcDate`, `VcTimestamp`, `VcDecimal`, and `VcUuid`.
 - **The bridge's safety rules apply.** Only a plain object is read, by its
   own enumerable string keys. A `Map`, a `Set`, a class instance, a sparse
   array and a string with an unpaired surrogate are refused. A polluted
@@ -665,26 +670,31 @@ value conformance cases (`value-napi/tests/value-conformance.cjs`).
 **JSON documents.** `json(value)` encrypts a JSON document, for a `json`
 field or an EQL `Json` type. A JavaScript `number` cannot hold every
 integer a JSON document can. So an integer outside the safe range is a
-`bigint` in the tree. On encrypt, #1775 applies these rules:
+`bigint` in the tree.
 
-- A whole `number` within 2^53 - 1 of zero is an integer.
-- A whole `number` from 2^53 up to 2^64, on either side of zero, is
-  refused. A `number` that large may have lost digits.
-- A whole `number` of 2^64 or more, on either side of zero, is a float.
-  So `1e20` and `-1e20` are floats. Any `number` with a fraction is a
-  float too.
-- A `bigint` is written as its digits, from -2^63 to 2^64 - 1. A
-  `bigint` outside that range is refused.
+On encrypt, #1775 stores a whole number in a document by these rules.
+Each range includes both ends.
 
-So a positive integer from 2^53 up to 2^64 - 1 must be a `bigint`. So
-must a negative integer from -2^53 down to -2^63. A negative integer below
--2^63 and above -2^64 has no form in a document. The `number` and the
-`bigint` are both refused.
+| The whole number | As a `number` | As a `bigint` |
+|---|---|---|
+| -(2^53 - 1) to 2^53 - 1 | an integer | an integer |
+| 2^53 to 2^64 - 1 | refused, and the refusal asks for a `bigint` | an integer |
+| -2^63 to -2^53 | refused, and the refusal asks for a `bigint` | an integer |
+| -(2^64 - 1) to -(2^63 + 1) | refused: no exact form in a document | refused |
+| 2^64 or more, or -2^64 or less | a float, such as `1e20` or `-1e20` | refused |
+
+A whole `number` outside the safe range may have lost digits, so the
+refusal asks for a `bigint` where one fits. Below -2^63 no `bigint`
+fits, so the refusal says the integer has no exact form. A `number` with
+a fraction is a float. `NaN` and the infinities are refused.
 
 On decrypt, an integer outside the safe range comes back as a `bigint`.
 The conversion is in Rust, and the engine's one parser reads the result.
-The `eql-json-v1` case that contains `18446744073709551615` round-trips
-on both builds.
+On the native build, a test in #1775 (`__tests__/addon/values.test.ts`,
+"keeps an integer outside the safe range as a bigint") round-trips
+2^64 - 1. The wasm build is not built yet. The plan is for the wasm build
+to pass the same test, and the `eql-json-v1` case that contains
+`18446744073709551615`.
 
 The value profile of the conformance suite (`record-values-v1`) is the
 contract for the record kinds. Its cases include every kind at its edges
@@ -1015,11 +1025,11 @@ The core, with no EQL:
    napi-rs's runtime. Adds the test that the crate links no
    `eql-bindings`.
 2. **Values.** The value bridge for every type in the table above
-   except `VcUuid`. The wrapper classes, an array of values, `bytes` for
+   except `RcUuid`. The wrapper classes, an array of values, `bytes` for
    a file, the value profile, and the fuzz target. `opaque` for a whole
    object follows the storage-blob converter (#1822). #1996 adds
-   `VcUuid` after step 3, over the engine's UUID kind (#1929). A
-   `VcUuid` then encrypts as a value on its own, with no record. The
+   `RcUuid` after step 3, over the engine's UUID kind (#1929). A
+   `RcUuid` then encrypts as a value on its own, with no record. The
    pull request comes after step 3 so that its tests can also store a
    UUID record field.
 3. **Records.** `record`, `encrypt`, `passthrough`, nulls, the stored row
