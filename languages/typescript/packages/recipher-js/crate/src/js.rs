@@ -244,29 +244,6 @@ pub(crate) fn is_record(env: &Env, value: &Unknown<'_>) -> bool {
     )
 }
 
-/// Returns the failure for a call that has a second argument, when the
-/// first argument is a plain object but not a record declaration. Such a
-/// call passes a row with a record argument that is not a record. Returns
-/// `None` for any other call. For example, `Array.prototype.map` passes a
-/// value with its index, and that call gets `None`.
-pub(crate) fn second_without_record(
-    env: &Env,
-    first: &Unknown<'_>,
-    second: Option<&Unknown<'_>>,
-) -> Option<RecipherErrorFields> {
-    let second = second?;
-    if second.get_type().ok() == Some(ValueType::Undefined)
-        || first.get_type().ok() != Some(ValueType::Object)
-        || first.is_array().unwrap_or(true)
-    {
-        return None;
-    }
-    let plain = Wrappers::get(env)
-        .and_then(|wrappers| wrappers.is_plain(*first))
-        .unwrap_or(false);
-    plain.then(|| Error::NotARecord.into())
-}
-
 /// Returns the text of a JavaScript string, or `None` for any other value.
 pub(crate) fn string(value: Unknown<'_>) -> Option<String> {
     if value.get_type().ok() != Some(ValueType::String) {

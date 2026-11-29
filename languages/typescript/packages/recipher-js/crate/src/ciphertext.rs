@@ -202,19 +202,8 @@ impl<'de> Deserialize<'de> for Nullable {
     }
 }
 
-/// The shape of the options of `keyset.encrypt`: `{ kind }`. Any other key
-/// is refused, so an option that this version does not have is never
-/// ignored. The kind is read after the shape, so a kind that is not one is
-/// refused as a kind, not as options.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EncryptOptions {
-    #[serde(rename = "kind")]
-    _kind: serde::de::IgnoredAny,
-}
-
-/// The kind in the options of `keyset.encrypt`, read once the options have
-/// the shape [`EncryptOptions`] checks.
+/// The kind in the options of `keyset.encrypt`, read once the options
+/// module has checked their keys.
 #[derive(Deserialize)]
 struct OptionsKind {
     kind: KindArgument,
@@ -238,28 +227,18 @@ fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<Declared>> {
     named(&argument).map(Some)
 }
 
-/// Returns the kind that the options of `keyset.encrypt` declare, or
-/// `None` when there are no options.
+/// Returns the kind that the options of `keyset.encrypt` declare. `bytes`
+/// is the frame of the options, which have the key `kind` and no key that
+/// `encrypt` does not take.
 ///
 /// # Errors
 ///
-/// - `recipher_js::options`, when the options are not an object whose only
-///   key is `kind`, `null` included;
-/// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
-///   `nullable(..)` of one.
-pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> Outcome<Option<Declared>> {
-    // A missing argument reaches the addon as `undefined`. `null` is read,
-    // and refused like any other value that is not `{ kind }`.
-    let Some(value) = given(Some(value)) else {
-        return Ok(None);
-    };
-    let frame = js::read(env, value).map_err(|_| Error::Options)?;
-    let bytes = frame.frame().as_bytes();
-    stack_encrypt::dynamic::frame::serde::from_slice::<EncryptOptions>(bytes)
-        .map_err(|_| Error::Options)?;
+/// Returns `recipher_js::not_a_kind` when the kind is not one of `kinds`,
+/// or `nullable(..)` of one.
+pub(crate) fn kind_in_options(bytes: &[u8]) -> Outcome<Declared> {
     let options: OptionsKind =
         stack_encrypt::dynamic::frame::serde::from_slice(bytes).map_err(|_| Error::NotAKind)?;
-    named(&options.kind).map(Some)
+    named(&options.kind)
 }
 
 /// Returns the kind that `argument` names, when it is one of `kinds`, or

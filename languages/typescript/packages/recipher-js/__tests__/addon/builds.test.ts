@@ -36,10 +36,11 @@ const read = cjs.Ciphertext.fromBytes(sealed.toBytes()).unwrap()
 const fromCjs_ = cjs.Ciphertext.fromBytes(new Uint8Array(1))
 const fromEsm_ = esm.Ciphertext.fromBytes(new Uint8Array(1))
 const okCjs = cjs.Ciphertext.fromBytes(sealed.toBytes())
-const people = cjs.record('people', { email: cjs.encrypt(cjs.kinds.string, { index: ['equality'] }) })
-const row = (await fromEsm.defaultKeyset().encrypt(people, { email: 'a@example.com' })).unwrap()
+const PersonRecord = cjs.record('people', { email: cjs.encrypt(cjs.kinds.string, { index: ['equality'] }) })
+const person = { email: 'a@example.com' }
+const row = (await fromEsm.defaultKeyset().encrypt(person, { record: PersonRecord })).unwrap()
 const out = {
-  recordAcrossBuilds: (await fromEsm.decrypt(people, row)).unwrap().email,
+  recordAcrossBuilds: (await fromEsm.decrypt(row, { record: PersonRecord })).unwrap().email,
   sameClasses: esm.Cipher === cjs.Cipher && esm.Ciphertext === cjs.Ciphertext,
   cipherIsCipher: fromCjs instanceof esm.Cipher && fromEsm instanceof cjs.Cipher,
   ciphertextIsCiphertext: sealed instanceof cjs.Ciphertext,

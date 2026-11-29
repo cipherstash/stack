@@ -144,6 +144,41 @@ export type SealedFieldName<R> =
         string
     : never
 
+/**
+ * The options of `encrypt` and `decrypt` for a row of a record, or an array
+ * of rows: `{ record: UserRecord }`.
+ *
+ * `kind` and `field` do not compile here. A record's fields declare their
+ * own kinds. One field of a row takes `FieldOptions`.
+ */
+export interface RecordOptions<R extends RecordDeclaration> {
+  /** The row's record declaration, from `record(..)`. */
+  readonly record: R
+  /** A row has no kind of its own: each field declares one. */
+  readonly kind?: never
+  /** A whole row names no field. */
+  readonly field?: never
+}
+
+/**
+ * The options of `encrypt` and `decrypt` for one field of a row, or an
+ * array of values of that field: `{ record: UserRecord, field: 'email' }`.
+ *
+ * The field is one of the record's encrypted fields. A passthrough field
+ * has no ciphertext, so its name does not compile here.
+ */
+export interface FieldOptions<
+  R extends RecordDeclaration,
+  F extends SealedFieldName<R>,
+> {
+  /** The record declaration that declares the field, from `record(..)`. */
+  readonly record: R
+  /** The name of one of the record's encrypted fields. */
+  readonly field: F
+  /** The field declares its own kind. */
+  readonly kind?: never
+}
+
 /** Options for `Cipher.create`. */
 export interface CipherOptions {
   /**
