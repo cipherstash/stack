@@ -61,9 +61,11 @@ use crate::target::IndexSpec;
 /// Some operations take an object: a plan, a record to encrypt, or a
 /// stored record to decrypt. When the caller passes another kind of value,
 /// the error names that kind as a [`Found`]. For example, the error says
-/// that the record is a null or an array. The error never includes the
-/// value. The kind is in the message, in [`found`](Self::found), and in the
-/// payload field `found`.
+/// that the record is a null or an array. An error about one value to
+/// encrypt as a single ciphertext ([`Value`](Error::Value)) always names
+/// the kind of that value. The error never includes the value. The kind is
+/// in the message, in [`found`](Self::found), and in the payload field
+/// `found`.
 ///
 /// An error names a kind only when the engine can read that kind without
 /// decrypting anything. There are two such kinds:
@@ -95,13 +97,19 @@ use crate::target::IndexSpec;
 /// Not every variant has a [`Reason`]. These variants have one:
 /// [`Context`](Error::Context), [`Plan`](Error::Plan),
 /// [`Source`](Error::Source), [`SourceFailed`](Error::SourceFailed),
-/// [`Record`](Error::Record), and [`Predicate`](Error::Predicate). The
-/// reason is in the message, in [`reason`](Self::reason), and in the payload
-/// (`reason`). The others carry their own payload fields instead:
-/// [`Term`](Error::Term) names the index it was asked for (`index`),
-/// [`UntypedIndex`](Error::UntypedIndex) the field (`field`), `Target` and
-/// `Cipher` carry the payload of the error they hold, and `Internal` carries
-/// none. A binding reads `reason` when it is there, and does not require it.
+/// [`Record`](Error::Record), [`Predicate`](Error::Predicate), and
+/// [`Value`](Error::Value). The reason is in the message, in
+/// [`reason`](Self::reason), and in the payload (`reason`).
+///
+/// The other variants have payload fields of their own:
+///
+/// - [`Term`](Error::Term) names the index that was asked for (`index`).
+/// - [`UntypedIndex`](Error::UntypedIndex) names the field (`field`).
+/// - `Target` and `Cipher` have the payload of the error they wrap.
+/// - `Internal` has no payload.
+///
+/// A binding reads `reason` when it is present. A binding must not require
+/// it.
 ///
 /// `Debug` prints no text from the caller's own code. The cause of a
 /// [`SourceFailed`](Error::SourceFailed) is a
@@ -343,6 +351,38 @@ pub enum Error {
         at: usize,
     },
 
+    /// One value cannot be encrypted as a single ciphertext. Only
+    /// [`value::encrypt`](crate::dynamic::value::encrypt) and
+    /// [`value::encrypt_with_context`](crate::dynamic::value::encrypt_with_context)
+    /// return this error. The cause is one of these:
+    ///
+    /// - The value is an array, an object, a passthrough, a null, or
+    ///   `undefined`.
+    /// - The value is of another kind than the declared kind, with no exact
+    ///   conversion to the declared kind.
+    /// - The text of the value is not a JSON document, when the declared
+    ///   kind is `json`.
+    ///
+    /// The error names no field, because there is no record. The error
+    /// names the kind of the value to encrypt as a [`Found`]. The kind is in
+    /// the message, in [`found`](Self::found), and in the payload field
+    /// `found`. The error never contains the value.
+    ///
+    /// The kind is always the kind of the value that the caller sent. A
+    /// refused decrypt is not this error, and never names the kind of the
+    /// decrypted value.
+    #[error("{}", value_text(*reason, *found))]
+    #[diagnostic(
+        code(stack_encrypt::dynamic_value),
+        help("One ciphertext contains one scalar that is present. A scalar is text, a number, a boolean, bytes, a date, a timestamp, a decimal, a UUID, or a JSON document. To encrypt a list, encrypt each value separately. Store an absent value as a database NULL.")
+    )]
+    Value {
+        /// What was wrong with the value.
+        reason: Reason,
+        /// The kind of the value to encrypt.
+        found: Found,
+    },
+
     /// An invariant this module maintains did not hold — a slot count that
     /// did not line up, a re-proof that should not have been able to fail.
     /// Always a bug here, never a statement about the caller's data.
@@ -373,6 +413,34 @@ fn in_field_text(field: &Option<String>) -> String {
         .as_deref()
         .map(|field| format!(" (field {field:?})"))
         .unwrap_or_default()
+}
+
+/// The message of an [`Error::Value`].
+///
+/// The message is one sentence that starts with the kind of the value to
+/// encrypt. There are three forms:
+///
+/// - For [`Reason::NotAScalar`], the message says that the value is not a
+///   scalar. An example is `the value to encrypt is an array, not a scalar`.
+/// - For [`Reason::FieldType`], the message says that the value does not
+///   convert to the declared kind. A record's message for that reason names
+///   a field, and one value has no field.
+/// - For every other reason, the message ends with the reason. For
+///   example, the message can end with `a JSON object names a member
+///   twice`.
+fn value_text(reason: Reason, found: Found) -> String {
+    match reason {
+        Reason::NotAScalar => format!("the value to encrypt is {found}, not a scalar"),
+        Reason::FieldType => format!(
+            "the value to encrypt is {found}, and does not convert exactly to the declared kind"
+        ),
+        Reason::JsonSyntax | Reason::JsonDuplicateKey | Reason::JsonIntegerRange => format!(
+            "the value to encrypt is {found}, and its text is not a JSON document: {reason}"
+        ),
+        reason => {
+            format!("the value to encrypt is {found}, and cannot be encrypted: {reason}")
+        }
+    }
 }
 
 /// The end of the message of an error that can name a row and a field.
@@ -541,6 +609,12 @@ fn misfit_text(
 }
 
 impl Error {
+    /// An error for one value that cannot be encrypted as a single
+    /// ciphertext. `found` is the kind of that value.
+    pub(crate) fn bad_value(reason: Reason, found: Found) -> Self {
+        Self::Value { reason, found }
+    }
+
     /// A context error with no field named yet.
     pub(crate) fn bad_context(reason: Reason) -> Self {
         Self::Context {
@@ -615,7 +689,7 @@ impl Error {
             Self::UntypedIndex { field } => Some(field),
             #[cfg(feature = "dynamic")]
             Self::Target(_) => None,
-            Self::Internal | Self::Cipher(_) => None,
+            Self::Value { .. } | Self::Internal | Self::Cipher(_) => None,
         }
     }
 
@@ -637,15 +711,16 @@ impl Error {
         }
     }
 
-    /// What was wrong, for a context, plan, source, record or predicate
-    /// error.
+    /// What was wrong, for a context, plan, source, record, predicate, or
+    /// single-value error.
     pub fn reason(&self) -> Option<Reason> {
         match self {
             Self::Context { reason, .. }
             | Self::Plan { reason, .. }
             | Self::Source { reason, .. }
             | Self::Record { reason, .. }
-            | Self::Predicate { reason, .. } => Some(*reason),
+            | Self::Predicate { reason, .. }
+            | Self::Value { reason, .. } => Some(*reason),
             Self::SourceFailed { .. } => Some(Reason::SourceFailed),
             #[cfg(feature = "dynamic")]
             Self::Target(_) => None,
@@ -676,18 +751,23 @@ impl Error {
         }
     }
 
-    /// The kind of value that the caller passed where the operation takes
-    /// an object.
+    /// The kind of value that the caller passed, where the operation does
+    /// not take that kind.
     ///
-    /// For [`Reason::NotAnObject`], the value is a plan, a field spec, a
-    /// record source, a stored record, or a row of a batch. For
-    /// [`Reason::JsonVarsNotObject`], the value is the vars of a `match`
-    /// query. `None` for every other error.
+    /// - For [`Reason::NotAnObject`], the value is a plan, a field spec, a
+    ///   record source, a stored record, or a row of a batch.
+    /// - For [`Reason::JsonVarsNotObject`], the value is the vars of a
+    ///   `match` query.
+    /// - For [`Error::Value`], the value is the one value to encrypt. Every
+    ///   `Value` error names its kind.
+    ///
+    /// `None` for every other error.
     pub fn found(&self) -> Option<Found> {
         match self {
             Self::Plan { found, .. } | Self::Source { found, .. } | Self::Record { found, .. } => {
                 *found
             }
+            Self::Value { found, .. } => Some(*found),
             _ => None,
         }
     }
@@ -885,6 +965,12 @@ reasons! {
         /// A passthrough value cannot be stored as a frame: it nests deeper,
         /// or holds text, bytes or a key longer, than a frame carries.
         Unframeable => "unframeable", "a passthrough value nests deeper, or holds a longer value, than a frame carries";
+        /// A value to encrypt as one ciphertext is not a scalar that is
+        /// present. The value is an array, an object, a null, a
+        /// passthrough, or `undefined`. The null can be plain or typed.
+        /// [`Error::found`] returns the kind of the value
+        /// ([`value::encrypt`](crate::dynamic::value::encrypt)).
+        NotAScalar => "not_a_scalar", "the value is not a scalar, and one ciphertext contains one scalar";
         /// A stored field is not a map of outputs.
         OutputsNotMap => "outputs_not_map", "a stored field is not a map of outputs";
         /// A stored sealed field has no `"c"` node.
