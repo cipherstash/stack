@@ -79,13 +79,22 @@ pub const EQL_SCHEMA_VERSION: u16 = 3;
 // `SchemaVersion<3>` / `SchemaVersion<4>`. Plain `SchemaVersion` defaults to
 // v3, the version this crate released it as.
 //
-// Rust does not apply a default const parameter in an expression, so a
-// `CURRENT` or `default` written for every `V` would leave
-// `SchemaVersion::CURRENT` with no version to pick (E0284). Both are written
-// on `SchemaVersion<3>` alone, as the released type had them, so plain
-// `SchemaVersion::CURRENT` and `SchemaVersion::default()` are v3 wherever
-// they appear. Every other version is built with `Default`
-// (`v4::SchemaVersion::default()`), whose impl covers every `V`.
+// Rust does not apply a default const parameter in an expression. A
+// `CURRENT` or a `default` that every `V` has would leave an unannotated
+// `SchemaVersion::CURRENT` or `SchemaVersion::default()` with no version to
+// pick (E0284). So each is an inherent item of `SchemaVersion<3>` alone.
+// An unannotated call then has one candidate, v3.
+//
+// - `CURRENT` is the constant the released, non-generic type had.
+// - The inherent `default()` is new. The released type had only its
+//   `Default` impl. An unannotated call reached that impl because the type
+//   had no parameter.
+// - Do not remove `default()` as a copy of `Default`. Without it,
+//   `SchemaVersion::default()` fails with E0284 again.
+//
+// Every other version is built with `Default`, as in
+// `v4::SchemaVersion::default()`. Every `V` implements it.
+// `tests/schema_version.rs` pins both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct SchemaVersion<const V: u16 = EQL_SCHEMA_VERSION>(u16);
 
@@ -101,9 +110,12 @@ impl SchemaVersion<EQL_SCHEMA_VERSION> {
     pub const CURRENT: Self = Self(EQL_SCHEMA_VERSION);
 
     /// The v3 wire version, `3`, as [`Default`] gives it.
+    ///
+    /// An unannotated `SchemaVersion::default()` calls this, and so gets v3,
+    /// as it did when the type had no version parameter.
     #[allow(
         clippy::should_implement_trait,
-        reason = "`Default` is implemented; this inherent copy lets a call with no type annotation pick v3"
+        reason = "`Default` is implemented too; this inherent item gives an unannotated call one candidate"
     )]
     pub fn default() -> Self {
         Self::CURRENT
