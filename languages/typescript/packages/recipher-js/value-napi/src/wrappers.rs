@@ -1,25 +1,46 @@
-//! The wrapper classes: `VcDate`, `VcTimestamp`, `VcDecimal` and `VcUuid`.
+//! The wrapper classes: `RcDate`, `RcTimestamp`, `RcDecimal`, and `RcUuid`.
 //!
-//! JavaScript has no type of its own for a calendar date, a timestamp finer
-//! than a millisecond, a decimal or a UUID, so the binding represents each
-//! as an instance of a small class holding its text. A class instance is
-//! not a plain object, so it can never be confused with data another
-//! language wrote as an ordinary one-key object (#382).
+//! JavaScript has no type of its own for four kinds of value:
 //!
-//! The classes are defined by the JavaScript in `wrappers.js`, evaluated
-//! once per environment. The object it returns (the classes and the
-//! plain-object check, frozen) is kept in a registry keyed by the
-//! environment and released by an environment cleanup hook, so the
-//! addon's own instance data (`napi_set_instance_data`) is never touched.
-//! An addon exports the classes with [`Wrappers::exports`] so applications
-//! can construct them; the walk recognises instances with `instanceof`,
-//! and the build constructs them.
+//! - a calendar date;
+//! - a timestamp finer than a millisecond;
+//! - a decimal;
+//! - a universally unique identifier (UUID).
+//!
+//! This crate represents each one as an instance of a small class. The
+//! instance stores the value's text. A class instance is not a plain object.
+//! So no code can confuse an instance with a plain one-key object that
+//! another language wrote.
+//!
+//! The JavaScript in `wrappers.js` defines the classes. This crate evaluates
+//! that JavaScript once for each environment. The JavaScript returns a frozen
+//! object that contains the classes and the plain-object check.
+//!
+//! This crate keeps the object in a registry keyed by the environment. An
+//! environment cleanup hook releases the object. So this crate never reads
+//! or changes the addon's own instance data (`napi_set_instance_data`).
+//!
+//! An addon exports the classes with [`Wrappers::exports`]. An application
+//! makes an instance with the class's static `from(text)`. `from` calls the
+//! factory that the addon installs with [`Wrappers::install_from`], and
+//! returns what the factory returns. A factory that calls
+//! [`Wrappers::from_text`] checks the text with the rule that the walk
+//! applies when the value is encrypted. So an instance that `from` made is
+//! valid.
+//!
+//! The constructor takes a token that only the script holds, so
+//! `new RcDate(..)` throws a `TypeError` that names `from`. The walk in the
+//! `js_ref` module recognises an instance with `instanceof`. `JsBuilder`
+//! makes instances through the script, with the token.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use napi::bindgen_prelude::{Function, JsObjectValue, JsValue, Object, ObjectRef, Unknown};
-use napi::{Env, Error, Result, Status};
+use napi::bindgen_prelude::{FnArgs, Function, JsObjectValue, JsValue, Object, ObjectRef, Unknown};
+use napi::{Env, Error, Result, Status, ValueType};
+
+use crate::error::Refusal;
+use crate::scalar::{self, ConversionError};
 
 /// Which wrapper class a value is an instance of.
 ///
@@ -28,13 +49,13 @@ use napi::{Env, Error, Result, Status};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Wrapper {
-    /// `VcDate`: a calendar date as `YYYY-MM-DD`.
+    /// `RcDate`: a calendar date as `YYYY-MM-DD`.
     Date,
-    /// `VcTimestamp`: an instant as RFC 3339 text, to the nanosecond.
+    /// `RcTimestamp`: an instant as RFC 3339 text, to the nanosecond.
     Timestamp,
-    /// `VcDecimal`: a fixed-point decimal as text.
+    /// `RcDecimal`: a fixed-point decimal as text.
     Decimal,
-    /// `VcUuid`: a UUID as hyphenated hexadecimal.
+    /// `RcUuid`: a UUID as hyphenated hexadecimal.
     Uuid,
 }
 
@@ -50,10 +71,39 @@ impl Wrapper {
     /// The class name, as JavaScript sees it.
     pub fn class_name(self) -> &'static str {
         match self {
-            Wrapper::Date => "VcDate",
-            Wrapper::Timestamp => "VcTimestamp",
-            Wrapper::Decimal => "VcDecimal",
-            Wrapper::Uuid => "VcUuid",
+            Wrapper::Date => "RcDate",
+            Wrapper::Timestamp => "RcTimestamp",
+            Wrapper::Decimal => "RcDecimal",
+            Wrapper::Uuid => "RcUuid",
+        }
+    }
+
+    /// The wrapper class named `name`, as JavaScript sees it, if any.
+    pub fn from_class_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|wrapper| wrapper.class_name() == name)
+    }
+
+    /// The error for text that is not a value of this class.
+    pub(crate) fn invalid(self) -> ConversionError {
+        match self {
+            Wrapper::Date => ConversionError::InvalidDate,
+            Wrapper::Timestamp => ConversionError::InvalidTimestamp,
+            Wrapper::Decimal => ConversionError::InvalidDecimal,
+            Wrapper::Uuid => ConversionError::InvalidUuid,
+        }
+    }
+
+    /// Checks `text` with the rule the walk applies when it encrypts an
+    /// instance of this class.
+    pub(crate) fn check(self, text: &str) -> std::result::Result<(), ConversionError> {
+        match self {
+            Wrapper::Date => scalar::date(text).map(drop),
+            Wrapper::Timestamp => scalar::timestamp(text).map(drop),
+            Wrapper::Decimal => scalar::decimal(text).map(drop),
+            Wrapper::Uuid => scalar::uuid(text).map(drop),
         }
     }
 }
@@ -65,6 +115,13 @@ const VALUE: &str = "value";
 
 /// The property of the script's result that answers the plain-object check.
 const IS_PLAIN: &str = "isPlain";
+
+/// The property of the script's result that makes an instance, with the
+/// token the constructor takes.
+const MAKE: &str = "make";
+
+/// The property of the script's result that sets the factory `from` calls.
+const INSTALL: &str = "install";
 
 /// One environment's evaluated `wrappers.js`, by the environment's raw
 /// handle. An entry is added on first use and removed by the cleanup hook
@@ -113,8 +170,8 @@ impl<'e> Wrappers<'e> {
         Ok(Self { classes })
     }
 
-    /// An object holding every class under its name, for an addon to
-    /// re-export: `VcDate`, `VcTimestamp`, `VcDecimal` and `VcUuid`.
+    /// An object with every class under its name, for an addon to re-export:
+    /// `RcDate`, `RcTimestamp`, `RcDecimal`, and `RcUuid`.
     pub fn exports(env: &'e Env) -> Result<Object<'e>> {
         let wrappers = Self::get(env)?;
         let mut exports = Object::new(env)?;
@@ -183,9 +240,71 @@ impl<'e> Wrappers<'e> {
         Ok((text.get_type()? == napi::ValueType::String).then_some(text))
     }
 
-    /// A new instance of `wrapper` holding `text`.
+    /// A new instance of `wrapper` holding `text`. The text is not
+    /// checked: pass text built from a stored value, or checked with
+    /// [`Wrappers::from_text`].
     pub fn construct(&self, wrapper: Wrapper, text: &str) -> Result<Unknown<'e>> {
-        self.constructor(wrapper)?.new_instance(text.to_owned())
+        self.make(wrapper, text.to_owned())
+    }
+
+    fn make<T: napi::bindgen_prelude::ToNapiValue>(
+        &self,
+        wrapper: Wrapper,
+        text: T,
+    ) -> Result<Unknown<'e>> {
+        let make: Function<'e, FnArgs<(&str, T)>, Unknown<'e>> =
+            self.classes.get_named_property(MAKE)?;
+        make.call((wrapper.class_name(), text).into())
+    }
+
+    /// Sets the function every class's static `from(text)` calls, as
+    /// `factory(className, text)`. `from` returns what the factory returns.
+    /// The factory is set once for each environment. Returns whether it was
+    /// set: `false` when the environment already has one, which it keeps.
+    ///
+    /// Until a factory is set, `from` throws a `TypeError`. A `factory`
+    /// that is not a function is not set.
+    pub fn install_from(&self, factory: Unknown<'_>) -> Result<bool> {
+        let install: Function<'e, Unknown<'_>, bool> = self.classes.get_named_property(INSTALL)?;
+        install.call(factory)
+    }
+
+    /// A new instance of `wrapper` holding `text`, when `text` is a string
+    /// that the walk would encrypt. This is the check a factory for `from`
+    /// makes.
+    ///
+    /// The outer `Result` is an error only when Node-API fails. The inner
+    /// one refuses the text with the refusal the walk gives for an
+    /// instance holding it:
+    ///
+    /// - a value that is not a string, or text that is not a value of the
+    ///   class, is the class's [`ConversionError`], such as
+    ///   `ERR_INVALID_DATE`;
+    /// - text with an unpaired surrogate is [`Refusal::UnpairedSurrogate`].
+    ///
+    /// Nothing is thrown in JavaScript, and no refusal holds the text.
+    pub fn from_text(
+        &self,
+        wrapper: Wrapper,
+        text: Unknown<'e>,
+    ) -> Result<std::result::Result<Unknown<'e>, Refusal>> {
+        if text.get_type()? != ValueType::String {
+            return Ok(Err(Refusal::Scalar(wrapper.invalid())));
+        }
+        let checked = match crate::js::lossless_string(text, wrapper.class_name()) {
+            Ok(checked) => checked,
+            Err(fault) => {
+                return match fault.refusal() {
+                    Some(refusal) => Ok(Err(refusal)),
+                    None => Err(fault.into()),
+                }
+            }
+        };
+        if let Err(error) = wrapper.check(&checked) {
+            return Ok(Err(Refusal::Scalar(error)));
+        }
+        // The instance holds the string it was given, not a copy of it.
+        self.make(wrapper, text).map(Ok)
     }
 }
 
@@ -214,9 +333,53 @@ mod tests {
     #[test]
     fn every_wrapper_has_the_class_name_javascript_sees() {
         let names: Vec<&str> = Wrapper::ALL.iter().map(|w| w.class_name()).collect();
-        assert_eq!(names, ["VcDate", "VcTimestamp", "VcDecimal", "VcUuid"]);
+        assert_eq!(names, ["RcDate", "RcTimestamp", "RcDecimal", "RcUuid"]);
         for &wrapper in Wrapper::ALL {
-            assert_eq!(wrapper.class_name(), format!("Vc{wrapper:?}"));
+            assert_eq!(wrapper.class_name(), format!("Rc{wrapper:?}"));
+            assert_eq!(
+                Wrapper::from_class_name(wrapper.class_name()),
+                Some(wrapper)
+            );
         }
+        assert_eq!(Wrapper::from_class_name("Date"), None);
+    }
+
+    #[test]
+    fn a_wrapper_checks_its_text_with_the_rule_encrypt_uses() {
+        let cases = [
+            (
+                Wrapper::Date,
+                "2026-11-23",
+                "20261123",
+                ConversionError::InvalidDate,
+            ),
+            (
+                Wrapper::Timestamp,
+                "2026-11-23T01:02:03.000000001Z",
+                "2026-11-23",
+                ConversionError::InvalidTimestamp,
+            ),
+            (
+                Wrapper::Decimal,
+                "1.50",
+                "1e5",
+                ConversionError::InvalidDecimal,
+            ),
+            (
+                Wrapper::Uuid,
+                "123e4567-e89b-12d3-a456-426614174000",
+                "{123e4567-e89b-12d3-a456-426614174000}",
+                ConversionError::InvalidUuid,
+            ),
+        ];
+        for (wrapper, valid, invalid, error) in cases {
+            assert_eq!(wrapper.check(valid), Ok(()), "{wrapper:?}");
+            assert_eq!(wrapper.check(invalid), Err(error), "{wrapper:?}");
+            assert_eq!(wrapper.invalid(), error, "{wrapper:?}");
+        }
+        assert_eq!(
+            Wrapper::Decimal.check("NaN"),
+            Err(ConversionError::NonFiniteDecimal)
+        );
     }
 }

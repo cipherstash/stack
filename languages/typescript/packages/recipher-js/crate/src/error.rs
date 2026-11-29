@@ -26,12 +26,27 @@ use std::error::Error as StdError;
 
 use miette::Diagnostic;
 use napi_derive::napi;
+use stack_encrypt::dynamic::ValueKind;
 use stack_encrypt::ErrorPayload;
+
+use crate::ciphertext::Declared;
 
 /// The SDK's own errors. They cover what the addon refuses before the
 /// engine reads it, and what goes wrong between the engine and JavaScript.
 #[derive(Debug, thiserror::Error, Diagnostic)]
 pub(crate) enum Error {
+    /// `undefined` given as a value.
+    #[error("`undefined` cannot be encrypted")]
+    #[diagnostic(
+        code(recipher_js::undefined),
+        help("Check that the value is set: a misspelt property name gives `undefined`. Store a value that is not there as a database `NULL`.")
+    )]
+    Undefined,
+    /// An `RcUuid`. The engine accepts a UUID, but this version of the SDK
+    /// has no kind and no TypeScript type for one, so it refuses an `RcUuid`.
+    #[error("this version of the SDK does not encrypt a UUID yet")]
+    #[diagnostic(code(recipher_js::uuid), help("Encrypt the UUID as a string instead."))]
+    Uuid,
     /// A value outside the engine's value model, or a value that Node-API
     /// failed to read.
     #[error("the value cannot be encrypted: it is not one the engine reads")]
@@ -43,12 +58,42 @@ pub(crate) enum Error {
     )]
     #[diagnostic(code(recipher_js::threw))]
     Threw,
-    /// A value other than a string, given to `encrypt`.
-    #[error("this build encrypts a string only")]
-    #[diagnostic(code(recipher_js::not_a_string))]
-    NotAString,
+    /// An array inside an array, given as one value.
+    #[error("an array inside an array cannot be encrypted as one value")]
+    #[diagnostic(
+        code(recipher_js::not_a_scalar),
+        help("To encrypt the inner array as a JSON document, wrap it in `json(..)`.")
+    )]
+    NotAScalar,
+    /// An object given as one value.
+    #[error("a plain object cannot be encrypted as one value")]
+    #[diagnostic(
+        code(recipher_js::plain_object),
+        help("To encrypt the object as a JSON document, wrap it in `json(..)`.")
+    )]
+    PlainObject,
+    /// `null` given as one value. A ciphertext contains one value, and
+    /// `null` is the absence of one. Make it with [`Error::null_value`].
+    /// That function picks the help for the kind declared.
+    #[error("`null` cannot be encrypted as one value")]
+    #[diagnostic(code(recipher_js::null_value))]
+    NullValue {
+        /// What to do instead: [`NULL_HELP`], [`NULL_HELP_NULLABLE`], or
+        /// [`NULL_HELP_TYPED`].
+        #[help]
+        help: &'static str,
+    },
+    /// A whole `number` outside the safe range, given with an integer
+    /// kind. The engine would store the `number` as it is, and a `number`
+    /// that large may not keep the digits that were written.
+    #[error("a whole `number` outside the safe range may not keep the digits that were written")]
+    #[diagnostic(
+        code(recipher_js::unsafe_integer),
+        help("The safe range is 2^53 - 1 either side of zero. Pass the integer as a `bigint` instead.")
+    )]
+    UnsafeInteger,
     /// `decrypt` given something that is not a `Ciphertext`.
-    #[error("decrypt takes a Ciphertext")]
+    #[error("decrypt accepts a Ciphertext, or an array of ciphertexts")]
     #[diagnostic(
         code(recipher_js::not_a_ciphertext),
         help("Read stored bytes with Ciphertext.fromBytes.")
@@ -58,6 +103,47 @@ pub(crate) enum Error {
     #[error("a ciphertext is read from a Uint8Array")]
     #[diagnostic(code(recipher_js::not_bytes))]
     NotBytes,
+    /// Options of `encrypt` that are not an object whose only key is
+    /// `kind`.
+    #[error("the options of `encrypt` are an object with one key, `kind`")]
+    #[diagnostic(
+        code(recipher_js::options),
+        help("Pass a kind from `kinds`, as in `{{ kind: kinds.int64 }}`.")
+    )]
+    Options,
+    /// A `Json` declared as another kind than `json`, or `json` declared
+    /// for a value that is not a `Json`.
+    #[error("only a `json(..)` value is encrypted as the kind `json`")]
+    #[diagnostic(
+        code(recipher_js::json_kind),
+        help("Wrap a JSON document in `json(..)`, and declare `kinds.json` or no kind.")
+    )]
+    JsonKind,
+    /// A kind that is not one of `kinds`.
+    #[error("the kind is not one of `kinds`")]
+    #[diagnostic(
+        code(recipher_js::not_a_kind),
+        help("Pass a kind that the package exports, such as `kinds.string`, or `nullable(..)` of one.")
+    )]
+    NotAKind,
+    /// A ciphertext that decrypted to a null, read with a kind that is not
+    /// nullable. Rust's `decrypt::<i64>` refuses a null the same way.
+    #[error(
+        "the value decrypted to a null, and the kind given for the ciphertext is not nullable"
+    )]
+    #[diagnostic(
+        code(recipher_js::opened_null),
+        help("If the value may be absent, read it with `nullable(..)`, as in `Ciphertext.fromBytes(bytes, nullable(kinds.int64))`.")
+    )]
+    OpenedNull,
+    /// A ciphertext that decrypted to another kind than the one named.
+    #[error("the value decrypted, but it was not encrypted as `{kind}`, the kind given for the ciphertext")]
+    #[diagnostic(code(recipher_js::opened_type))]
+    OpenedType { kind: ValueKind },
+    /// A ciphertext named as JSON that decrypted to text that is not JSON.
+    #[error("the value decrypted, but it is not a JSON document")]
+    #[diagnostic(code(recipher_js::not_a_document))]
+    NotADocument,
     /// A test cipher's seed that is not 32 bytes.
     #[error("a test cipher's seed is a Uint8Array of 32 bytes")]
     #[diagnostic(code(recipher_js::testing_seed))]
@@ -85,6 +171,35 @@ pub(crate) enum Error {
         help("Report this as a bug in @cipherstash/recipher.")
     )]
     BuildValue,
+}
+
+/// The help of a refused `null` declared as a variable-width kind, such as
+/// `string`, plain or `nullable(..)`. A value of that kind has no fixed
+/// size, so no declared kind makes a `null` of it encrypt.
+pub(crate) const NULL_HELP: &str = "Store a value that is not there as a database `NULL`.";
+
+/// The help of a refused `null` with no declared kind, or declared as a
+/// fixed-width kind that is not nullable. The engine does not encrypt a
+/// typed null as one value yet, so the help says the call will work later,
+/// and does not suggest a call that fails today.
+pub(crate) const NULL_HELP_NULLABLE: &str = "Store a value that is not there as a database `NULL`. A `null` declared as `nullable(..)` of a fixed-width kind, such as `{ kind: nullable(kinds.int64) }`, will encrypt once the engine encrypts typed nulls.";
+
+/// The help of a refused `null` declared as `nullable(..)` of a
+/// fixed-width kind: the call that will work once the engine encrypts a
+/// typed null as one value.
+pub(crate) const NULL_HELP_TYPED: &str = "Store a value that is not there as a database `NULL`. This `null` will encrypt once the engine encrypts typed nulls.";
+
+impl Error {
+    /// Returns the error for a `null` given as one value, with `declared`,
+    /// the kind declared for it, if any.
+    pub(crate) fn null_value(declared: Option<Declared>) -> Self {
+        let help = match declared {
+            Some(declared) if !crate::ciphertext::fixed_width(declared.kind) => NULL_HELP,
+            Some(declared) if declared.nullable => NULL_HELP_TYPED,
+            _ => NULL_HELP_NULLABLE,
+        };
+        Self::NullValue { help }
+    }
 }
 
 /// How serious a failure is, as the diagnostic states it.
@@ -117,8 +232,8 @@ pub struct RecipherErrorFields {
     /// The code is one of three kinds:
     ///
     /// - a diagnostic's code, such as the engine's `stack_encrypt::aead`;
-    /// - the code of vitaminc, CipherStash's cryptography library, for a
-    ///   value it refused, such as `ERR_INTEGER_RANGE`;
+    /// - the value bridge's code for a scalar it refused, such as
+    ///   `ERR_INTEGER_RANGE`;
     /// - the SDK's own code, such as `recipher_js::not_a_ciphertext`.
     pub code: String,
     /// What went wrong, in one line.
@@ -284,7 +399,12 @@ impl From<Error> for RecipherErrorFields {
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, ErrorCause, RecipherErrorFields, Severity, UNDESCRIBED_CAUSE};
+    use super::{
+        Error, ErrorCause, RecipherErrorFields, Severity, NULL_HELP, NULL_HELP_NULLABLE,
+        NULL_HELP_TYPED, UNDESCRIBED_CAUSE,
+    };
+    use crate::ciphertext::Declared;
+    use stack_encrypt::dynamic::ValueKind;
 
     #[test]
     fn an_aead_failure_keeps_the_engine_code_message_and_help() {
@@ -363,12 +483,12 @@ mod tests {
 
     #[test]
     fn an_error_of_the_sdks_own_has_its_code_message_and_help() {
-        let error = RecipherErrorFields::from(Error::NotACiphertext);
-        assert_eq!(error.code, "recipher_js::not_a_ciphertext");
-        assert_eq!(error.message, "decrypt takes a Ciphertext");
+        let error = RecipherErrorFields::from(Error::Undefined);
+        assert_eq!(error.code, "recipher_js::undefined");
+        assert_eq!(error.message, "`undefined` cannot be encrypted");
         assert_eq!(
             error.help.as_deref(),
-            Some("Read stored bytes with Ciphertext.fromBytes.")
+            Some("Check that the value is set: a misspelt property name gives `undefined`. Store a value that is not there as a database `NULL`.")
         );
         assert_eq!(error.severity, Severity::Error);
         assert!(error.fields.is_empty() && error.causes.is_empty());
@@ -469,11 +589,24 @@ mod tests {
     /// so the crate does not compile when a new variant has no entry here.
     fn every_error() -> Vec<Error> {
         let all = vec![
+            Error::Undefined,
+            Error::Uuid,
             Error::Value,
             Error::Threw,
-            Error::NotAString,
+            Error::NotAScalar,
+            Error::PlainObject,
+            Error::null_value(None),
+            Error::UnsafeInteger,
             Error::NotACiphertext,
             Error::NotBytes,
+            Error::Options,
+            Error::JsonKind,
+            Error::NotAKind,
+            Error::OpenedNull,
+            Error::OpenedType {
+                kind: ValueKind::String,
+            },
+            Error::NotADocument,
             Error::TestingSeed,
             Error::NoTesting,
             Error::NoResult,
@@ -481,11 +614,22 @@ mod tests {
         ];
         for error in &all {
             match error {
-                Error::Value
+                Error::Undefined
+                | Error::Uuid
+                | Error::Value
                 | Error::Threw
-                | Error::NotAString
+                | Error::NotAScalar
+                | Error::PlainObject
+                | Error::NullValue { .. }
+                | Error::UnsafeInteger
                 | Error::NotACiphertext
                 | Error::NotBytes
+                | Error::Options
+                | Error::JsonKind
+                | Error::NotAKind
+                | Error::OpenedNull
+                | Error::OpenedType { .. }
+                | Error::NotADocument
                 | Error::TestingSeed
                 | Error::NoTesting
                 | Error::NoResult
@@ -493,6 +637,87 @@ mod tests {
             }
         }
         all
+    }
+
+    /// Returns the help that `error` states, or `None` for an error that
+    /// leaves nothing for the caller to do. The match has no wildcard, so a
+    /// new variant needs an entry here.
+    fn help_of(error: &Error) -> Option<&'static str> {
+        match error {
+            Error::Undefined => Some("Check that the value is set: a misspelt property name gives `undefined`. Store a value that is not there as a database `NULL`."),
+            Error::Uuid => Some("Encrypt the UUID as a string instead."),
+            Error::NotAScalar => {
+                Some("To encrypt the inner array as a JSON document, wrap it in `json(..)`.")
+            }
+            Error::PlainObject => {
+                Some("To encrypt the object as a JSON document, wrap it in `json(..)`.")
+            }
+            Error::NullValue { .. } => Some(NULL_HELP_NULLABLE),
+            Error::UnsafeInteger => Some(
+                "The safe range is 2^53 - 1 either side of zero. Pass the integer as a `bigint` instead.",
+            ),
+            Error::Options => Some("Pass a kind from `kinds`, as in `{ kind: kinds.int64 }`."),
+            Error::JsonKind => {
+                Some("Wrap a JSON document in `json(..)`, and declare `kinds.json` or no kind.")
+            }
+            Error::NotACiphertext => Some("Read stored bytes with Ciphertext.fromBytes."),
+            Error::NotAKind => {
+                Some("Pass a kind that the package exports, such as `kinds.string`, or `nullable(..)` of one.")
+            }
+            Error::OpenedNull => Some("If the value may be absent, read it with `nullable(..)`, as in `Ciphertext.fromBytes(bytes, nullable(kinds.int64))`."),
+            Error::NoTesting => {
+                Some("Build it with `pnpm --filter @cipherstash/recipher build:debug`.")
+            }
+            Error::NoResult | Error::BuildValue => {
+                Some("Report this as a bug in @cipherstash/recipher.")
+            }
+            Error::Value
+            | Error::Threw
+            | Error::NotBytes
+            | Error::OpenedType { .. }
+            | Error::NotADocument
+            | Error::TestingSeed => None,
+        }
+    }
+
+    #[test]
+    fn a_null_has_the_help_for_its_declared_kind() {
+        let help = |declared| RecipherErrorFields::from(Error::null_value(declared)).help;
+        let nullable = |kind| Declared {
+            kind,
+            nullable: true,
+        };
+        // No kind, or a fixed-width kind that is not nullable: declare it
+        // `nullable(..)`.
+        for declared in [
+            None,
+            Some(Declared::plain(ValueKind::Int64)),
+            Some(Declared::plain(ValueKind::Timestamp)),
+        ] {
+            assert_eq!(help(declared).as_deref(), Some(NULL_HELP_NULLABLE));
+        }
+        // `nullable(..)` of a fixed-width kind: the call is the one to use,
+        // once the engine encrypts typed nulls.
+        for kind in [ValueKind::Int64, ValueKind::Bool, ValueKind::Timestamp] {
+            assert_eq!(help(Some(nullable(kind))).as_deref(), Some(NULL_HELP_TYPED));
+        }
+        // A variable-width kind, plain or nullable: no kind helps.
+        for kind in [ValueKind::String, ValueKind::Bytes, ValueKind::Json] {
+            assert_eq!(
+                help(Some(Declared::plain(kind))).as_deref(),
+                Some(NULL_HELP)
+            );
+            assert_eq!(help(Some(nullable(kind))).as_deref(), Some(NULL_HELP));
+        }
+    }
+
+    #[test]
+    fn every_error_states_its_help_and_no_other() {
+        for error in every_error() {
+            let help = help_of(&error);
+            let fields = RecipherErrorFields::from(error);
+            assert_eq!(fields.help.as_deref(), help, "{}", fields.code);
+        }
     }
 
     #[test]
