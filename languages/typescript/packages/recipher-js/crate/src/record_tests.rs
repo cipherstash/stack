@@ -331,6 +331,19 @@ fn an_order_index_on_a_uuid_field_is_refused_when_the_plan_is_built() {
 }
 
 #[test]
+fn a_null_mode_the_engine_does_not_have_is_refused_naming_the_field() {
+    let refused = plan(json!({
+        "type": "record",
+        "name": "t",
+        "fields": { "n": { "type": "sealed", "kind": { "name": "int32" }, "null": "seled" } },
+    }))
+    .unwrap_err();
+    assert_eq!(refused.code, "recipher_js::null_mode");
+    assert_eq!(refused.field.as_deref(), Some("n"));
+    assert_eq!(refused.record.as_deref(), Some("t"));
+}
+
+#[test]
 fn a_json_field_needs_the_eql_extension() {
     let refused = plan(json!({
         "type": "record",
