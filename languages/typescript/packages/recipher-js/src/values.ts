@@ -165,9 +165,12 @@ export type JsonFunction = Binding['json']
  * ```
  *
  * A whole `number` within 2^53 - 1 of zero is stored as an integer, and any
- * other `number` as a float. A whole `number` from 2^53 up to 2^64 is
- * refused. Pass a `bigint` instead. A `bigint` is stored as its exact
- * digits, within 64 bits.
+ * other `number` as a float. A whole `number` from 2^53 up to 2^64, or from
+ * -2^53 down to -2^63, is refused. Pass a `bigint` instead. A whole `number`
+ * below -2^63 and above -2^64 is refused too. An integer in that range has
+ * no exact form in a document, because a `bigint` that size is refused as
+ * well. A `bigint` is stored as its exact digits, from `-(2n ** 63n)` to
+ * `2n ** 64n - 1n`. A `bigint` outside that range is refused.
  *
  * A decrypted integer is a `number` when it is within 2^53 - 1 of zero, and
  * a `bigint` otherwise. So `json({ a: 5n })` decrypts as `{ a: 5 }`. A

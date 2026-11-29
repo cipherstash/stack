@@ -81,7 +81,9 @@ for (const float of [
   5e-324,
   // 2^64 and above.
   2 ** 64,
+  -(2 ** 64),
   1e20,
+  -1e20,
   -6.02e23,
   Number.MAX_VALUE,
   -Number.MAX_VALUE,
@@ -107,6 +109,17 @@ for (const unsafe of [
   assert.equal(refused.code, NOT_JSON, String(unsafe))
   assert.match(refused.message, /bigint/)
   // No message contains any part of the value.
+  assert.ok(!/\d{6}/.test(refused.message), refused.message)
+}
+
+// A whole number below -2^63 and above -2^64 is refused. The message does
+// not ask for a bigint, because a bigint that size is refused too. -2^63 - 1
+// rounds to -2^63, so the first number below -2^63 is -2^63 - 2048.
+for (const number of [-(2 ** 63) - 2048, -1e19, -(2 ** 64) + 2048]) {
+  const refused = refusal({ n: number })
+  assert.equal(refused.code, NOT_JSON, String(number))
+  assert.match(refused.message, /no exact form/)
+  assert.doesNotMatch(refused.message, /Pass a `bigint`/)
   assert.ok(!/\d{6}/.test(refused.message), refused.message)
 }
 

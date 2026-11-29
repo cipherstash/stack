@@ -131,8 +131,12 @@ impl Json {
 ///
 /// - A whole `number` within 2^53 - 1 of zero is an integer, as
 ///   `JSON.stringify` writes it. `5000000000` is stored as `5000000000`.
-/// - A whole `number` from 2^53 up to 2^64 is refused. A `number` that
-///   large may not keep the digits you wrote. Pass a `bigint` instead.
+/// - A whole `number` from 2^53 up to 2^64, or from -2^53 down to -2^63,
+///   is refused. A `number` that large may not keep the digits you wrote.
+///   Pass a `bigint` instead.
+/// - A whole `number` below -2^63 and above -2^64 is refused too. An
+///   integer in that range has no exact form in a document, because a
+///   `bigint` that size is refused as well.
 /// - Any other `number` is a float. `NaN` and the infinities are refused.
 /// - A `bigint` is its exact digits, from `-(2n ** 63n)` to
 ///   `2n ** 64n - 1n`. A `bigint` outside that range is refused.

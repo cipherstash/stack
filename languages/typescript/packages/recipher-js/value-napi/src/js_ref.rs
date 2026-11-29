@@ -51,6 +51,7 @@
 //! | `Array`, plain object                     | an array, an object         |
 //! | whole `number` within 2^53 - 1 of zero    | an integer                  |
 //! | whole `number` from 2^53 up to 2^64       | refused                     |
+//! | whole `number` from -2^53 down to -2^64   | refused                     |
 //! | any other finite `number`                 | a float                     |
 //! | `bigint` within 64 bits                   | an integer, with its digits |
 //! | anything else                             | refused                     |
