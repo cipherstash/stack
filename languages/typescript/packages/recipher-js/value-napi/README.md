@@ -247,6 +247,7 @@ values that a JSON document can contain:
 | `Array`, plain object                   | an array, an object          |
 | whole `number` within 2^53 - 1 of zero  | an integer                   |
 | whole `number` from 2^53 up to 2^64     | refused                      |
+| whole `number` from -2^53 down to -2^64 | refused                      |
 | any other finite `number`               | a float                      |
 | `bigint` within 64 bits                 | an integer, with its digits  |
 | anything else                           | refused                      |
@@ -258,7 +259,12 @@ values that a JSON document can contain:
 - **A whole number from 2^53 up to 2^64 is refused**, either side of zero. A
   `number` that large may not have the digits that were written. An integer
   was probably meant, and a `bigint` stores an integer exactly. A number of
-  2^64 or more is not an integer that any reader accepts, so it is a float.
+  2^64 or more, either side of zero, is not an integer that any reader
+  accepts, so it is a float.
+- **A whole number below -2^63 and above -2^64 has no exact form.** A
+  `bigint` that size is refused too, so the refusal has its own message,
+  which does not ask for a `bigint`. From -2^53 down to -2^63, the message
+  asks for a `bigint`.
 - **A `bigint` is written as its exact digits**, from -2^63 to 2^64 - 1.
   That is the range that a JSON parser in Rust or Go reads. A `bigint`
   outside that range is refused, whatever its size.

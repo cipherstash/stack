@@ -125,6 +125,10 @@ const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 /// 2^64: the least magnitude above every 64-bit integer.
 const TWO_TO_64: f64 = 18_446_744_073_709_551_616.0;
 
+/// -2^63: the least `i64`, and the least integer a `bigint` in a document
+/// can be.
+const MINUS_TWO_TO_63: f64 = -9_223_372_036_854_775_808.0;
+
 /// A JavaScript `number` as a JSON document stores it.
 ///
 /// The safe range is 2^53 - 1 either side of zero. A whole number within the
@@ -132,16 +136,24 @@ const TWO_TO_64: f64 = 18_446_744_073_709_551_616.0;
 /// So a reader in another language can read it into an integer field. `-0` is
 /// the integer `0`.
 ///
-/// A whole number from 2^53 up to 2^64 is refused. A `number` that large may
-/// not have the digits that were written. An integer was probably meant, and
-/// a `bigint` stores an integer exactly. Any other finite number is a float:
-/// a number with a fraction, or a number of 2^64 or more.
+/// A whole number from 2^53 up to 2^64, or from -2^53 down to -2^63, is
+/// refused. A `number` that large may not have the digits that were written.
+/// An integer was probably meant, and a `bigint` stores an integer exactly.
+///
+/// A whole number below -2^63 and above -2^64 is refused with its own error.
+/// A `bigint` that size is refused too, so the refusal does not ask for one.
+///
+/// Any other finite number is a float: a number with a fraction, or a number
+/// of 2^64 or more either side of zero.
 pub(crate) fn json_number(value: f64) -> Result<Physical<'static>, NoJsonForm> {
     if !value.is_finite() {
         return Err(NoJsonForm::NonFinite);
     }
     let magnitude = value.abs();
     if value.fract() == 0.0 && magnitude < TWO_TO_64 {
+        if value < MINUS_TWO_TO_63 {
+            return Err(NoJsonForm::NoExactForm);
+        }
         if magnitude > MAX_SAFE_INTEGER {
             return Err(NoJsonForm::UnsafeInteger);
         }
@@ -426,15 +438,17 @@ mod tests {
 
     #[test]
     fn a_whole_number_from_2_53_up_to_2_64_is_refused() {
-        // 2^53, the next number a `number` can store, the largest `number`
-        // below 2^64, and the same three below zero.
+        // 2^53, the next number a `number` can store, and the largest
+        // `number` below 2^64. Below zero: -2^53, the next number, and -2^63.
+        // A `bigint` can be -2^63.
         for number in [
             9_007_199_254_740_992.0,
             9_007_199_254_740_994.0,
             1e17,
             18_446_744_073_709_549_568.0,
             -9_007_199_254_740_992.0,
-            -18_446_744_073_709_549_568.0,
+            -9_007_199_254_740_994.0,
+            MINUS_TWO_TO_63,
         ] {
             assert_eq!(
                 json_number(number),
@@ -442,6 +456,29 @@ mod tests {
                 "{number}"
             );
         }
+    }
+
+    #[test]
+    fn a_whole_number_below_minus_2_63_and_above_minus_2_64_has_no_exact_form() {
+        // The first `number` below -2^63 is -2^63 - 2048, because -2^63 - 1
+        // rounds to -2^63. Then -1e19, and the last `number` above -2^64.
+        for number in [
+            -9_223_372_036_854_777_856.0,
+            -1e19,
+            -18_446_744_073_709_549_568.0,
+        ] {
+            assert_eq!(
+                json_number(number),
+                Err(NoJsonForm::NoExactForm),
+                "{number}"
+            );
+        }
+        // -2^64 itself is a float, and -2^63 as a `bigint` is an integer.
+        assert_eq!(
+            json_number(-TWO_TO_64),
+            Ok(Physical::Float(Float::F64(-TWO_TO_64)))
+        );
+        assert_eq!(json_bigint(true, &[1 << 63]), Ok(Int::I64(i64::MIN)));
     }
 
     #[test]
