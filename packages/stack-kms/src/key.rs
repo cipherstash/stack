@@ -83,13 +83,12 @@ impl ClientKey {
 // `key` is secret DEK material, so equality is constant-time: the `TimingSafeEq`
 // derive provides `ts_eq` *and* `PartialEq`/`Eq` implemented on top of it, so
 // `==` is safe here — never add a variable-time `derive(PartialEq)`.
-#[derive(TimingSafeEq, Zeroize, ZeroizeOnDrop, Clone)]
+#[derive(TimingSafeEq, Zeroize, ZeroizeOnDrop, Clone, OpaqueDebug)]
 #[cfg_attr(test, derive(Default))]
 pub struct DataKey {
     pub iv: Iv,
     pub key: Key,
 }
-opaque_debug::implement!(DataKey);
 
 impl DataKey {
     /// Create a DataKey for a specific [`ClientKey`] given a specific initialisation vector
@@ -130,14 +129,13 @@ impl DataKey {
 // No `PartialEq`/`Eq` on the wrapper: the `tag` is public but `key` is secret.
 // If key equality is ever needed, compare `a.key == b.key` (constant-time via
 // `DataKey`'s `TimingSafeEq`-derived `PartialEq`) or `a.key.ts_eq(&b.key)`.
-#[derive(Clone)]
+#[derive(Clone, OpaqueDebug)]
 #[cfg_attr(test, derive(Default))]
 pub struct DataKeyWithTag {
     pub key: DataKey,
     pub tag: Vec<u8>,
     pub decryption_policy: Option<DecryptionPolicy>,
 }
-opaque_debug::implement!(DataKeyWithTag);
 
 impl DataKeyWithTag {
     /// Create a DataKey for a specific [`ClientKey`] given a specific IV, key material and tag
@@ -523,10 +521,32 @@ mod tests {
     #[test]
     fn test_opaque_debug_datakey() {
         let key = DataKey {
-            iv: [0; 16],
-            key: [0; 32],
+            iv: [7; 16],
+            key: [9; 32],
         };
-        assert_eq!(format!("{key:?}"), "DataKey { ... }");
+        let shown = format!("{key:?}");
+        assert_eq!(
+            shown,
+            r#"stack_kms::key::DataKey { iv: "***", key: "***" }"#
+        );
+        assert!(!shown.contains('7') && !shown.contains('9'), "{shown}");
+    }
+
+    #[test]
+    fn test_opaque_debug_datakey_with_tag() {
+        let key = super::DataKeyWithTag {
+            key: DataKey {
+                iv: [7; 16],
+                key: [9; 32],
+            },
+            tag: vec![5; 4],
+            decryption_policy: None,
+        };
+        let shown = format!("{key:?}");
+        assert_eq!(
+            shown,
+            r#"stack_kms::key::DataKeyWithTag { key: "***", tag: "***", decryption_policy: "***" }"#
+        );
     }
 
     #[test]

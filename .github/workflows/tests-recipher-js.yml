@@ -79,7 +79,7 @@ env:
 jobs:
   recipher-js:
     name: cargo checks, the addon, and its suites (Linux)
-    runs-on: blacksmith-16vcpu-ubuntu-2204
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=16/image=ubuntu22-full-x64/volume=80gb/extras=s3-cache
     # The slowest run so far took under three minutes. A run that is still
     # going at ten is stuck, not slow: stop it rather than pay for 45.
     timeout-minutes: 10
