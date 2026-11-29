@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, Fidelity, NoTargets, Op, Operand};
 use stack_encrypt::target::IndexSpec;
+#[cfg(feature = "uuid")]
 use stack_encrypt::value::Uuid;
 use stack_encrypt::{
     CipherText, Ciphertext, Error, KeysetCipher, Label, SealedValue, StackCipherText,
@@ -54,7 +55,7 @@ struct ExpectedError {
     reason: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Artifacts {
     version: u32,
@@ -71,9 +72,44 @@ struct Artifact {
     equality: String,
 }
 
+/// How `STACK_CONFORMANCE_UPDATE` asks to rewrite the expected file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Update {
+    /// Unset: compare with the expected file and write nothing.
+    No,
+    /// `1`: write the file, keeping each frozen ciphertext that still opens
+    /// for a case whose frame and equality term have not changed.
+    KeepUnchanged,
+    /// `all`: write every artifact fresh.
+    All,
+}
+
+impl Update {
+    fn from_env() -> Self {
+        match std::env::var("STACK_CONFORMANCE_UPDATE").as_deref() {
+            Err(_) => Self::No,
+            Ok("1") => Self::KeepUnchanged,
+            Ok("all") => Self::All,
+            Ok(other) => panic!("STACK_CONFORMANCE_UPDATE={other}: use 1 or all"),
+        }
+    }
+}
+
+/// The bytes of a hex text, or an error for text that is not hex.
+fn try_unhex(text: &str) -> Result<Vec<u8>, String> {
+    if !text.is_ascii() || !text.len().is_multiple_of(2) {
+        return Err("not hex".into());
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(|e| e.to_string()))
+        .collect()
+}
+
 /// The UUID a corpus text spells. `value` has already held an input's text
 /// to the canonical lowercase spelling; a case's `spellings` are checked
 /// against it before they reach here.
+#[cfg(feature = "uuid")]
 fn parse_uuid(text: &str) -> uuid::Uuid {
     uuid::Uuid::try_parse(text).expect("a hyphenated UUID")
 }
@@ -96,20 +132,23 @@ fn plan(corpus: &Corpus, case: &Case) -> record::Plan {
     .unwrap()
 }
 
-fn stored(corpus: &Corpus, artifact: &Artifact) -> StackCipherText {
-    CipherText::Map(vec![(
+fn try_stored(corpus: &Corpus, artifact: &Artifact) -> Result<StackCipherText, String> {
+    let leaf =
+        SealedValue::from_bytes(&try_unhex(&artifact.ciphertext)?).map_err(|e| format!("{e:?}"))?;
+    Ok(CipherText::Map(vec![(
         corpus.field.clone(),
         CipherText::Map(vec![
-            (
-                "c".into(),
-                CipherText::Single(SealedValue::from_bytes(&unhex(&artifact.ciphertext)).unwrap()),
-            ),
+            ("c".into(), CipherText::Single(leaf)),
             (
                 "eq".into(),
-                CipherText::Passthrough(common::passthrough(unhex(&artifact.equality))),
+                CipherText::Passthrough(common::passthrough(try_unhex(&artifact.equality)?)),
             ),
         ]),
-    )])
+    )]))
+}
+
+fn stored(corpus: &Corpus, artifact: &Artifact) -> StackCipherText {
+    try_stored(corpus, artifact).unwrap()
 }
 
 // Exercise the owned scalar API independently of dynamic record lowering.
@@ -132,9 +171,39 @@ async fn scalar(
         "uint64" => seal!(input.text.parse::<u64>().unwrap()),
         "bool" => seal!(input.text.parse::<bool>().unwrap()),
         "string" => seal!(input.text.clone()),
+        #[cfg(feature = "uuid")]
         "uuid" => seal!(Uuid::new(parse_uuid(&input.text))),
         other => panic!("unsupported scalar {other}"),
     }
+}
+
+async fn try_open_scalar(
+    keyset: &KeysetCipher<'_, common::DeterministicSource>,
+    bytes: &[u8],
+    kind: &str,
+    context: &Label,
+) -> Result<OwnedFrame, String> {
+    let ct = Ciphertext::from_bytes(bytes).map_err(|e| format!("{e:?}"))?;
+    macro_rules! open {
+        ($ty:ty) => {
+            frame(
+                keyset
+                    .decrypt_with_context::<$ty>(ct, context.clone())
+                    .await
+                    .map_err(|e| format!("{e:?}"))?,
+            )
+        };
+    }
+    Ok(match kind {
+        "int32" => open!(i32),
+        "int64" => open!(i64),
+        "uint64" => open!(u64),
+        "bool" => open!(bool),
+        "string" => open!(String),
+        #[cfg(feature = "uuid")]
+        "uuid" => open!(Uuid),
+        other => panic!("unsupported scalar {other}"),
+    })
 }
 
 async fn open_scalar(
@@ -143,26 +212,36 @@ async fn open_scalar(
     kind: &str,
     context: &Label,
 ) -> OwnedFrame {
-    let ct = Ciphertext::from_bytes(bytes).unwrap();
-    macro_rules! open {
-        ($ty:ty) => {
-            frame(
-                keyset
-                    .decrypt_with_context::<$ty>(ct, context.clone())
-                    .await
-                    .unwrap(),
-            )
-        };
+    try_open_scalar(keyset, bytes, kind, context)
+        .await
+        .unwrap_or_else(|e| panic!("the scalar opens: {e}"))
+}
+
+/// Whether `candidate`'s ciphertext opens to `input`, through the owned
+/// scalar API and through the record path. An update asks this of a frozen
+/// ciphertext before keeping it.
+async fn reopens(
+    keyset: &KeysetCipher<'_, common::DeterministicSource>,
+    corpus: &Corpus,
+    case: &Case,
+    plan: &record::Plan,
+    candidate: &Artifact,
+    (input, row): (&OwnedFrame, &OwnedFrame),
+    context: &Label,
+) -> Result<(), String> {
+    let bytes = try_unhex(&candidate.ciphertext)?;
+    let opened = try_open_scalar(keyset, &bytes, &case.kind, context).await?;
+    if opened.frame().as_bytes() != input.frame().as_bytes() {
+        return Err("the scalar opens to another value".into());
     }
-    match kind {
-        "int32" => open!(i32),
-        "int64" => open!(i64),
-        "uint64" => open!(u64),
-        "bool" => open!(bool),
-        "string" => open!(String),
-        "uuid" => open!(Uuid),
-        other => panic!("unsupported scalar {other}"),
+    let opened = record::decrypt(keyset.clone(), try_stored(corpus, candidate)?, plan, None)
+        .map_err(|e| format!("{e:?}"))?
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    if opened.frame().as_bytes() != row.frame().as_bytes() {
+        return Err("the record opens to another value".into());
     }
+    Ok(())
 }
 
 #[tokio::test]
@@ -204,11 +283,18 @@ async fn shared_record_scalar_profile() {
         }
     }
 
-    let update = std::env::var("STACK_CONFORMANCE_UPDATE").as_deref() == Ok("1");
+    let mode = Update::from_env();
+    let update = mode != Update::No;
     let imported = std::env::var_os("STACK_CONFORMANCE_INPUT");
     assert!(
         !(update && imported.is_some()),
         "cannot update from external artifacts"
+    );
+    // Without the `uuid` feature there is no typed UUID, so the positive
+    // UUID cases are skipped, and an update would drop their artifacts.
+    assert!(
+        !update || cfg!(feature = "uuid"),
+        "an update needs the uuid feature"
     );
     let baseline: Option<Artifacts> = if update {
         None
@@ -230,25 +316,36 @@ async fn shared_record_scalar_profile() {
         );
         Some(artifacts)
     };
-    // An update keeps the frozen ciphertext of a case whose frame and
-    // equality term have not changed, so the diff shows only the cases that
-    // did. The kept ciphertext is opened below as any reference is.
-    let previous: Option<Artifacts> = update
+    // `STACK_CONFORMANCE_UPDATE=1` keeps the frozen ciphertext of a case
+    // whose frame and equality term have not changed, if it still opens, so
+    // the diff shows only the cases that changed. A previous file that is
+    // missing or no longer parses keeps nothing.
+    let previous: Option<Artifacts> = (mode == Update::KeepUnchanged)
         .then(|| std::fs::read(root().join("record-scalars-v1.expected.rust-native.json")).ok())
         .flatten()
-        .map(|bytes| serde_json::from_slice(&bytes).unwrap());
+        .and_then(|bytes| match serde_json::from_slice(&bytes) {
+            Ok(artifacts) => Some(artifacts),
+            Err(error) => {
+                eprintln!("conformance: the previous expected file does not parse ({error}); writing every artifact fresh");
+                None
+            }
+        });
 
     let cipher =
         common::deterministic_cipher(unhex(&corpus.seed).try_into().expect("32-byte seed")).await;
     let keyset = cipher.default_keyset();
     let context = Label::new(corpus.context.iter().chain(std::iter::once(&corpus.field))).unwrap();
     let (counting, generates, retrieves) = common::counting_cipher().await;
+    // `output` holds the artifacts this run made, for
+    // `STACK_CONFORMANCE_OUTPUT`; `frozen` holds what an update writes to
+    // the expected file, kept ciphertexts included.
     let mut output = Artifacts {
         version: 1,
         profile: PROFILE.into(),
         producer: format!("rust-native/stack-encrypt-{}", env!("CARGO_PKG_VERSION")),
         cases: BTreeMap::new(),
     };
+    let mut frozen = BTreeMap::new();
 
     for case in &corpus.cases {
         eprintln!("conformance: {}", case.id);
@@ -272,6 +369,10 @@ async fn shared_record_scalar_profile() {
             continue;
         }
         assert_eq!(case.kind, case.input.kind);
+        if cfg!(not(feature = "uuid")) && case.input.kind == "uuid" {
+            eprintln!("conformance: {}: skipped, needs the uuid feature", case.id);
+            continue;
+        }
         let input = value(&case.input);
         let expected_row = object(vec![(corpus.field.clone(), value(&case.input))]);
         let fresh = record::encrypt(&keyset, &expected_row, &plan)
@@ -316,6 +417,7 @@ async fn shared_record_scalar_profile() {
             ciphertext: hex(&ct.to_bytes()),
             equality: hex(term),
         };
+        #[cfg(feature = "uuid")]
         for spelling in &case.spellings {
             let spelt = frame(Uuid::new(parse_uuid(spelling)));
             assert_eq!(
@@ -325,10 +427,30 @@ async fn shared_record_scalar_profile() {
                 case.id
             );
         }
-        let kept = previous
+        let unchanged = previous
             .as_ref()
             .and_then(|p| p.cases.get(&case.id))
             .filter(|old| old.frame == artifact.frame && old.equality == artifact.equality);
+        let mut kept = None;
+        if let Some(old) = unchanged {
+            match reopens(
+                &keyset,
+                &corpus,
+                case,
+                &plan,
+                old,
+                (&input, &expected_row),
+                &context,
+            )
+            .await
+            {
+                Ok(()) => kept = Some(old),
+                Err(error) => eprintln!(
+                    "conformance: {}: the frozen ciphertext no longer opens ({error}); writing a fresh one",
+                    case.id
+                ),
+            }
+        }
         let reference = baseline
             .as_ref()
             .map(|a| &a.cases[&case.id])
@@ -378,13 +500,17 @@ async fn shared_record_scalar_profile() {
             "{}: wrong context: {result:?}",
             case.id
         );
-        let written = if update { reference.clone() } else { artifact };
-        output.cases.insert(case.id.clone(), written);
+        frozen.insert(case.id.clone(), reference.clone());
+        output.cases.insert(case.id.clone(), artifact);
     }
     if update {
+        let expected = Artifacts {
+            cases: frozen,
+            ..output.clone()
+        };
         std::fs::write(
             root().join("record-scalars-v1.expected.rust-native.json"),
-            serde_json::to_string_pretty(&output).unwrap() + "\n",
+            serde_json::to_string_pretty(&expected).unwrap() + "\n",
         )
         .unwrap();
     }

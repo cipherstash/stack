@@ -59,7 +59,7 @@ These files read or copy cases, and are not runners:
 
 | File | Profile | What it reads |
 |---|---|---|
-| `languages/typescript/packages/recipher-js/value-napi/tests/testdata/corpus-frames.json` | `record-values-v1`, `record-scalars-v1` | The frames of the corpus cases that the TypeScript value bridge must write. Among them is the frame of each UUID case of `record-scalars-v1`, which `tests/frames.cjs` also writes from each of the case's spellings. `tests/frames.cjs` regenerates it with `RECIPHER_UPDATE_FIXTURES=1`, and `scripts/__tests__/recipher-js-frame-parity.test.mjs` holds it to the corpus. |
+| `languages/typescript/packages/recipher-js/value-napi/tests/testdata/corpus-frames.json` | `record-values-v1`, `record-scalars-v1` | The frames of the corpus cases that the TypeScript value bridge must write. It also holds the text and spellings of each UUID case of `record-scalars-v1`, which `tests/frames.cjs` writes a frame from. `tests/frames.cjs` regenerates it with `RECIPHER_UPDATE_FIXTURES=1`, and `scripts/__tests__/recipher-js-frame-parity.test.mjs` holds it to the corpus. |
 | `scripts/__tests__/stack-exchange-conformance.test.mjs` | `record-values-v1` | The IDs of the positive cases, to build test artifacts. |
 | `scripts/__tests__/stack-eql-conformance.test.mjs` | `eql-json-v1` | The documents and the reasons of `invalid_documents`. |
 `fixture-enrollment.json` is the one file not named after a profile: it maps
@@ -278,15 +278,20 @@ negative cases query these values:
 A null is refused as `null_query`, and every other value as `field_type`.
 The engine converts nothing to or from a UUID.
 
-Boolean equality is not admitted by the current engine. Boolean scalar
-encryption, nullable records, other numeric kinds, bytes, JSON, EQL targets,
-other operators, declarations, cancellation and provider failures need later
-profiles or cases. The full SQL behavior is not part of this initial profile.
+Boolean equality is not admitted by the current engine. Later profiles or
+cases need to cover these: Boolean scalar encryption, nullable records, and
+other numeric kinds. Bytes need accepted cases and frozen equality terms: the
+one bytes field here only refuses a UUID. JSON, EQL targets, other operators,
+declarations, cancellation, and provider failures also need later cases. The
+full SQL behavior is not part of this initial profile.
 
-Native Rust and Go run every case. The TypeScript runner is pending. The
-TypeScript value bridge checks only the frames. Its `tests/frames.cjs` writes
-each UUID case and each of its spellings, and compares each frame with the
-frozen one.
+Native Rust and Go run every case. A Rust build without the `uuid` feature
+has no typed UUID, so it skips the accepted UUID cases and runs the rest.
+
+The TypeScript runner is pending. The TypeScript value bridge checks only
+the frames. Its `tests/frames.cjs` reads the text and the spellings of each
+UUID case from the corpus. It writes a frame from each one, and compares the
+frame with the frozen one.
 
 The `@cipherstash/recipher` addon cannot store a UUID yet. So no
 TypeScript test encrypts these cases, queries them, or opens their frozen
@@ -315,9 +320,18 @@ STACK_CONFORMANCE_UPDATE=1 mise x --env test -- cargo nextest run --locked \
 mise run test:conformance
 ```
 
-An update keeps the frozen ciphertext of a case whose frame and equality term
-have not changed, and opens it as any run does. So adding a case adds one
-entry, and the diff does not rewrite the ciphertexts of the other cases.
+`STACK_CONFORMANCE_UPDATE=1` keeps the frozen ciphertext of a case whose
+frame and equality term have not changed, if that ciphertext still opens. So
+adding a case adds one entry, and the diff does not rewrite the ciphertexts
+of the other cases. A frozen ciphertext that no longer opens is replaced
+with a fresh one. A previous file that is missing or does not parse keeps
+nothing.
+
+`STACK_CONFORMANCE_UPDATE=all` writes every artifact fresh, every ciphertext
+included. Use it after a change to how a ciphertext is written.
+
+`STACK_CONFORMANCE_OUTPUT` always gets the artifacts this run made, never a
+kept ciphertext.
 
 Review the case and artifact diff together. Never regenerate artifacts merely
 to make a regression pass.

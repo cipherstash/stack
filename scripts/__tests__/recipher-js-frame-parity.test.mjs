@@ -42,6 +42,23 @@ function corpusFrames() {
   return frames
 }
 
+/**
+ * Every accepted UUID case of the scalar profile, by `<profile>/<case id>`:
+ * its text and the other spellings the case lists.
+ */
+function corpusUuids() {
+  const uuids = {}
+  for (const c of read(`${CORPUS}/record-scalars-v1.cases.json`).cases) {
+    if (c.input.type === 'uuid' && !c.expected_error) {
+      uuids[`record-scalars-v1/${c.id}`] = {
+        text: c.input.text,
+        spellings: c.spellings ?? [],
+      }
+    }
+  }
+  return uuids
+}
+
 describe('the JavaScript bridge frame suite', () => {
   it('compares against a copy of the corpus that is the corpus', () => {
     const corpus = corpusFrames()
@@ -62,6 +79,25 @@ describe('the JavaScript bridge frame suite', () => {
         .filter(Boolean),
     )
     expect([...named].sort()).toEqual(Object.keys(copy).sort())
+  })
+
+  it('copies the text and spellings of every UUID case', () => {
+    const uuids = corpusUuids()
+    expect(Object.keys(uuids).length).toBeGreaterThan(0)
+    const copy = read(`${BRIDGE_TESTDATA}/corpus-frames.json`).uuids
+    expect(copy).toEqual(uuids)
+  })
+
+  it('pins the corpus frame for each spelling of each UUID case', () => {
+    const pinned = read(`${BRIDGE_TESTDATA}/js-frames.json`).frames
+    for (const [id, { text, spellings }] of Object.entries(corpusUuids())) {
+      for (const spelling of [text, ...spellings]) {
+        const entry = pinned[`VcUuid ${spelling}`]
+        expect(entry, `${id}: no input for ${spelling}`).toBeDefined()
+        expect(entry.corpus_case, spelling).toBe(id)
+        expect(entry.same_as_corpus, spelling).toBe(true)
+      }
+    }
   })
 
   it("pins the same Date frames the engine's host cases read", () => {

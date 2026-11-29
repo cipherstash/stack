@@ -320,36 +320,6 @@
     "VcDecimal -0.00": {
       "frame": "1400000200000000000000000000000000"
     },
-    "VcUuid": {
-      "frame": "f305000b10000000123e4567e89b12d3a456426614174000",
-      "corpus_case": "record-scalars-v1/uuid",
-      "same_as_corpus": true
-    },
-    "VcUuid uppercase": {
-      "frame": "f305000b10000000123e4567e89b12d3a456426614174000",
-      "corpus_case": "record-scalars-v1/uuid",
-      "same_as_corpus": true
-    },
-    "VcUuid mixed case": {
-      "frame": "f305000b10000000123e4567e89b12d3a456426614174000",
-      "corpus_case": "record-scalars-v1/uuid",
-      "same_as_corpus": true
-    },
-    "VcUuid nil": {
-      "frame": "f305000b1000000000000000000000000000000000000000",
-      "corpus_case": "record-scalars-v1/uuid-nil",
-      "same_as_corpus": true
-    },
-    "VcUuid max": {
-      "frame": "f305000b10000000ffffffffffffffffffffffffffffffff",
-      "corpus_case": "record-scalars-v1/uuid-max",
-      "same_as_corpus": true
-    },
-    "VcUuid max uppercase": {
-      "frame": "f305000b10000000ffffffffffffffffffffffffffffffff",
-      "corpus_case": "record-scalars-v1/uuid-max",
-      "same_as_corpus": true
-    },
     "array empty": {
       "frame": "f000000000"
     },
@@ -370,6 +340,36 @@
     },
     "object nested": {
       "frame": "f103000000040000006c697374f0010000000c01030000006d6170f100000000020000006174f30301050000000000000000"
+    },
+    "VcUuid 123e4567-e89b-12d3-a456-426614174000": {
+      "frame": "f305000b10000000123e4567e89b12d3a456426614174000",
+      "corpus_case": "record-scalars-v1/uuid",
+      "same_as_corpus": true
+    },
+    "VcUuid 123E4567-E89B-12D3-A456-426614174000": {
+      "frame": "f305000b10000000123e4567e89b12d3a456426614174000",
+      "corpus_case": "record-scalars-v1/uuid",
+      "same_as_corpus": true
+    },
+    "VcUuid 123e4567-E89B-12d3-A456-426614174000": {
+      "frame": "f305000b10000000123e4567e89b12d3a456426614174000",
+      "corpus_case": "record-scalars-v1/uuid",
+      "same_as_corpus": true
+    },
+    "VcUuid 00000000-0000-0000-0000-000000000000": {
+      "frame": "f305000b1000000000000000000000000000000000000000",
+      "corpus_case": "record-scalars-v1/uuid-nil",
+      "same_as_corpus": true
+    },
+    "VcUuid ffffffff-ffff-ffff-ffff-ffffffffffff": {
+      "frame": "f305000b10000000ffffffffffffffffffffffffffffffff",
+      "corpus_case": "record-scalars-v1/uuid-max",
+      "same_as_corpus": true
+    },
+    "VcUuid FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF": {
+      "frame": "f305000b10000000ffffffffffffffffffffffffffffffff",
+      "corpus_case": "record-scalars-v1/uuid-max",
+      "same_as_corpus": true
     }
   }
 }

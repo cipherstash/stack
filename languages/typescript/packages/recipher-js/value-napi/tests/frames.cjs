@@ -34,14 +34,15 @@ if (
   throw new Error('conformance checks must not update frozen fixtures')
 }
 
+const corpusDir = path.join(
+  __dirname,
+  '../../../../../../conformance/stack-encrypt/v1',
+)
+
 // Every frame the corpus froze, by case id: the value-kinds profile's
 // `frame`, and the scalar profile's frames from its Rust artifacts. Read
 // from the corpus only to regenerate; a check reads the copy.
 function corpusFrames() {
-  const corpusDir = path.join(
-    __dirname,
-    '../../../../../../conformance/stack-encrypt/v1',
-  )
   const frames = new Map()
   const values = JSON.parse(
     fs.readFileSync(path.join(corpusDir, 'record-values-v1.cases.json')),
@@ -57,9 +58,24 @@ function corpusFrames() {
     frames.set(`record-scalars-v1/${id}`, artifact.frame)
   return frames
 }
-const corpus = update
-  ? corpusFrames()
-  : new Map(Object.entries(JSON.parse(fs.readFileSync(vendored)).frames))
+// Every accepted UUID case of the scalar profile, by case id: its text and
+// the other spellings the case lists. The bridge writes a frame from each.
+function corpusUuids() {
+  const scalars = JSON.parse(
+    fs.readFileSync(path.join(corpusDir, 'record-scalars-v1.cases.json')),
+  )
+  const uuids = {}
+  for (const c of scalars.cases)
+    if (c.input.type === 'uuid' && !c.expected_error)
+      uuids[`record-scalars-v1/${c.id}`] = {
+        text: c.input.text,
+        spellings: c.spellings ?? [],
+      }
+  return uuids
+}
+const copied = update ? undefined : JSON.parse(fs.readFileSync(vendored))
+const corpus = update ? corpusFrames() : new Map(Object.entries(copied.frames))
+const uuids = update ? corpusUuids() : copied.uuids
 
 // [name, the value, the corpus case that spells the same value, if any].
 // The bridge picks a bigint's width itself and cannot be asked for one, so
@@ -216,36 +232,6 @@ const inputs = [
     'record-values-v1/decimal-max-mantissa',
   ],
   ['VcDecimal -0.00', () => new VcDecimal('-0.00')],
-  [
-    'VcUuid',
-    () => new VcUuid('123e4567-e89b-12d3-a456-426614174000'),
-    'record-scalars-v1/uuid',
-  ],
-  [
-    'VcUuid uppercase',
-    () => new VcUuid('123E4567-E89B-12D3-A456-426614174000'),
-    'record-scalars-v1/uuid',
-  ],
-  [
-    'VcUuid mixed case',
-    () => new VcUuid('123e4567-E89B-12d3-A456-426614174000'),
-    'record-scalars-v1/uuid',
-  ],
-  [
-    'VcUuid nil',
-    () => new VcUuid('00000000-0000-0000-0000-000000000000'),
-    'record-scalars-v1/uuid-nil',
-  ],
-  [
-    'VcUuid max',
-    () => new VcUuid('ffffffff-ffff-ffff-ffff-ffffffffffff'),
-    'record-scalars-v1/uuid-max',
-  ],
-  [
-    'VcUuid max uppercase',
-    () => new VcUuid('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF'),
-    'record-scalars-v1/uuid-max',
-  ],
   ['array empty', () => []],
   ['array of bigint and string', () => [1n, 'x']],
   ['array of null', () => [null]],
@@ -254,6 +240,10 @@ const inputs = [
   ['object of two keys', () => ({ b: 1n, a: 'x' })],
   ['object nested', () => ({ list: [1n], map: {}, at: new Date(0) })],
 ]
+// A UUID from the text of each UUID case, and from each of its spellings.
+for (const [id, { text, spellings }] of Object.entries(uuids))
+  for (const spelling of [text, ...spellings])
+    inputs.push([`VcUuid ${spelling}`, () => new VcUuid(spelling), id])
 
 const actual = {}
 for (const [name, make, corpusCase] of inputs) {
@@ -284,8 +274,9 @@ if (update) {
   ].sort()
   const copy = {
     _comment:
-      'A copy of the conformance corpus frames tests/frames.cjs compares against, so the suite reads nothing outside this package. scripts/__tests__/recipher-js-frame-parity.test.mjs holds it to conformance/stack-encrypt/v1. Regenerate with RECIPHER_UPDATE_FIXTURES=1; never edit by hand.',
+      'A copy of the conformance corpus frames tests/frames.cjs compares against, and of the text and spellings of each UUID case it writes a frame from, so the suite reads nothing outside this package. scripts/__tests__/recipher-js-frame-parity.test.mjs holds it to conformance/stack-encrypt/v1. Regenerate with RECIPHER_UPDATE_FIXTURES=1; never edit by hand.',
     frames: Object.fromEntries(used.map((id) => [id, corpus.get(id)])),
+    uuids,
   }
   fs.writeFileSync(vendored, `${JSON.stringify(copy, null, 2)}\n`)
 } else {
