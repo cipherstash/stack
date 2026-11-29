@@ -1,0 +1,2422 @@
+{
+  "version": 1,
+  "profile": "record-stored-frames-v1",
+  "required_capabilities": ["records", "stored-frames", "refusals"],
+  "cases": [
+    {
+      "id": "every-output",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "frame": {
+        "age": {
+          "c": "$sealed",
+          "eq": "$bytes",
+          "ore": "$bytes"
+        },
+        "score": {
+          "c": "$sealed",
+          "ope": "$bytes"
+        },
+        "email": {
+          "c": "$sealed",
+          "match": "$bytes"
+        },
+        "bio": {
+          "c": "$sealed"
+        },
+        "nick": {
+          "match": "$bytes"
+        },
+        "id": {
+          "passthrough": {
+            "$value": {
+              "type": "uint64",
+              "text": "7"
+            }
+          }
+        }
+      },
+      "opened": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ]
+    },
+    {
+      "id": "passthrough-every-kind",
+      "plan": {
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": true,
+      "rows": [
+        {
+          "id": {
+            "type": "bool",
+            "text": "true"
+          }
+        },
+        {
+          "id": {
+            "type": "int8",
+            "text": "-8"
+          }
+        },
+        {
+          "id": {
+            "type": "int16",
+            "text": "-16"
+          }
+        },
+        {
+          "id": {
+            "type": "int32",
+            "text": "-32"
+          }
+        },
+        {
+          "id": {
+            "type": "int64",
+            "text": "-64"
+          }
+        },
+        {
+          "id": {
+            "type": "int128",
+            "text": "-128"
+          }
+        },
+        {
+          "id": {
+            "type": "uint8",
+            "text": "8"
+          }
+        },
+        {
+          "id": {
+            "type": "uint16",
+            "text": "16"
+          }
+        },
+        {
+          "id": {
+            "type": "uint32",
+            "text": "32"
+          }
+        },
+        {
+          "id": {
+            "type": "uint64",
+            "text": "64"
+          }
+        },
+        {
+          "id": {
+            "type": "uint128",
+            "text": "128"
+          }
+        },
+        {
+          "id": {
+            "type": "float32",
+            "text": "1.5"
+          }
+        },
+        {
+          "id": {
+            "type": "float64",
+            "text": "-0.25"
+          }
+        },
+        {
+          "id": {
+            "type": "string",
+            "text": "text"
+          }
+        },
+        {
+          "id": {
+            "type": "string",
+            "text": ""
+          }
+        },
+        {
+          "id": {
+            "type": "bytes",
+            "text": "00ff"
+          }
+        },
+        {
+          "id": {
+            "type": "bytes",
+            "text": ""
+          }
+        },
+        {
+          "id": {
+            "type": "date",
+            "text": "2024-02-29"
+          }
+        },
+        {
+          "id": {
+            "type": "timestamp",
+            "text": "2024-02-29T12:00:00Z"
+          }
+        },
+        {
+          "id": {
+            "type": "decimal",
+            "text": "12.50"
+          }
+        },
+        {
+          "id": {
+            "type": "uuid",
+            "text": "0123abcd-4567-89ef-0123-456789abcdef"
+          }
+        },
+        {
+          "id": {
+            "type": "null",
+            "text": ""
+          }
+        }
+      ],
+      "frame": [
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "bool",
+                "text": "true"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "int8",
+                "text": "-8"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "int16",
+                "text": "-16"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "int32",
+                "text": "-32"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "int64",
+                "text": "-64"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "int128",
+                "text": "-128"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "uint8",
+                "text": "8"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "uint16",
+                "text": "16"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "uint32",
+                "text": "32"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "uint64",
+                "text": "64"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "uint128",
+                "text": "128"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "float32",
+                "text": "1.5"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "float64",
+                "text": "-0.25"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "string",
+                "text": "text"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "string",
+                "text": ""
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "bytes",
+                "text": "00ff"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "bytes",
+                "text": ""
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "date",
+                "text": "2024-02-29"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "timestamp",
+                "text": "2024-02-29T12:00:00Z"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "decimal",
+                "text": "12.50"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "uuid",
+                "text": "0123abcd-4567-89ef-0123-456789abcdef"
+              }
+            }
+          }
+        },
+        {
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "null",
+                "text": ""
+              }
+            }
+          }
+        }
+      ],
+      "opened": [
+        {
+          "id": {
+            "type": "bool",
+            "text": "true"
+          }
+        },
+        {
+          "id": {
+            "type": "int8",
+            "text": "-8"
+          }
+        },
+        {
+          "id": {
+            "type": "int16",
+            "text": "-16"
+          }
+        },
+        {
+          "id": {
+            "type": "int32",
+            "text": "-32"
+          }
+        },
+        {
+          "id": {
+            "type": "int64",
+            "text": "-64"
+          }
+        },
+        {
+          "id": {
+            "type": "int128",
+            "text": "-128"
+          }
+        },
+        {
+          "id": {
+            "type": "uint8",
+            "text": "8"
+          }
+        },
+        {
+          "id": {
+            "type": "uint16",
+            "text": "16"
+          }
+        },
+        {
+          "id": {
+            "type": "uint32",
+            "text": "32"
+          }
+        },
+        {
+          "id": {
+            "type": "uint64",
+            "text": "64"
+          }
+        },
+        {
+          "id": {
+            "type": "uint128",
+            "text": "128"
+          }
+        },
+        {
+          "id": {
+            "type": "float32",
+            "text": "1.5"
+          }
+        },
+        {
+          "id": {
+            "type": "float64",
+            "text": "-0.25"
+          }
+        },
+        {
+          "id": {
+            "type": "string",
+            "text": "text"
+          }
+        },
+        {
+          "id": {
+            "type": "string",
+            "text": ""
+          }
+        },
+        {
+          "id": {
+            "type": "bytes",
+            "text": "00ff"
+          }
+        },
+        {
+          "id": {
+            "type": "bytes",
+            "text": ""
+          }
+        },
+        {
+          "id": {
+            "type": "date",
+            "text": "2024-02-29"
+          }
+        },
+        {
+          "id": {
+            "type": "timestamp",
+            "text": "2024-02-29T12:00:00Z"
+          }
+        },
+        {
+          "id": {
+            "type": "decimal",
+            "text": "12.50"
+          }
+        },
+        {
+          "id": {
+            "type": "uuid",
+            "text": "0123abcd-4567-89ef-0123-456789abcdef"
+          }
+        },
+        {
+          "id": {
+            "type": "null",
+            "text": ""
+          }
+        }
+      ]
+    },
+    {
+      "id": "batch",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": true,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        },
+        {
+          "age": {
+            "type": "uint32",
+            "text": "35"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "frame": [
+        {
+          "age": {
+            "c": "$sealed",
+            "eq": "$bytes",
+            "ore": "$bytes"
+          },
+          "score": {
+            "c": "$sealed",
+            "ope": "$bytes"
+          },
+          "email": {
+            "c": "$sealed",
+            "match": "$bytes"
+          },
+          "bio": {
+            "c": "$sealed"
+          },
+          "nick": {
+            "match": "$bytes"
+          },
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "uint64",
+                "text": "7"
+              }
+            }
+          }
+        },
+        {
+          "age": {
+            "c": "$sealed",
+            "eq": "$bytes",
+            "ore": "$bytes"
+          },
+          "score": {
+            "c": "$sealed",
+            "ope": "$bytes"
+          },
+          "email": {
+            "c": "$sealed",
+            "match": "$bytes"
+          },
+          "bio": {
+            "c": "$sealed"
+          },
+          "nick": {
+            "match": "$bytes"
+          },
+          "id": {
+            "passthrough": {
+              "$value": {
+                "type": "uint64",
+                "text": "7"
+              }
+            }
+          }
+        }
+      ],
+      "opened": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        },
+        {
+          "age": {
+            "type": "uint32",
+            "text": "35"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ]
+    },
+    {
+      "id": "empty-batch",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": true,
+      "rows": [],
+      "frame": [],
+      "opened": []
+    },
+    {
+      "id": "sql-null",
+      "plan": {
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "eq"],
+          "type": "string",
+          "null": "sql"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "email": null,
+          "id": {
+            "type": "uint64",
+            "text": "1"
+          }
+        }
+      ],
+      "frame": {
+        "id": {
+          "passthrough": {
+            "$value": {
+              "type": "uint64",
+              "text": "1"
+            }
+          }
+        }
+      },
+      "opened": [
+        {
+          "email": null,
+          "id": {
+            "type": "uint64",
+            "text": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sealed-null",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq"],
+          "type": "uint32",
+          "null": "sealed"
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": null
+        }
+      ],
+      "frame": {
+        "age": {
+          "c": "$sealed",
+          "eq": "$bytes"
+        }
+      },
+      "opened": [
+        {
+          "age": null
+        }
+      ]
+    },
+    {
+      "id": "sql-null-field-sent-as-null",
+      "plan": {
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "eq"],
+          "type": "string",
+          "null": "sql"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "email": {
+            "type": "string",
+            "text": "a@example.com"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "1"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["email"],
+        "op": "set",
+        "value": null
+      },
+      "opened": [
+        {
+          "email": null,
+          "id": {
+            "type": "uint64",
+            "text": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sql-null-field-left-out",
+      "plan": {
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "eq"],
+          "type": "string",
+          "null": "sql"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "email": {
+            "type": "string",
+            "text": "a@example.com"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "1"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["email"],
+        "op": "remove"
+      },
+      "opened": [
+        {
+          "email": null,
+          "id": {
+            "type": "uint64",
+            "text": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "index-terms-left-out",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["age", "eq"],
+        "op": "remove"
+      },
+      "opened": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ]
+    },
+    {
+      "id": "lists-maps-and-empty-markers",
+      "plan": {
+        "doc": {
+          "context": ["conformance", "doc"],
+          "outputs": ["c"],
+          "type": "object"
+        },
+        "list": {
+          "context": ["conformance", "list"],
+          "outputs": ["c"],
+          "type": "array"
+        },
+        "loose": {
+          "context": ["conformance", "loose"],
+          "outputs": ["c"]
+        },
+        "nested": {
+          "context": ["conformance", "nested"],
+          "outputs": ["c"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "doc": {
+            "$object": {
+              "home": {
+                "type": "string",
+                "text": "a@example.com"
+              },
+              "tags": [],
+              "extra": {
+                "$object": {}
+              }
+            }
+          },
+          "list": [],
+          "loose": {
+            "$object": {}
+          },
+          "nested": [
+            {
+              "type": "string",
+              "text": "a"
+            },
+            [],
+            {
+              "$object": {}
+            },
+            [
+              {
+                "type": "uint32",
+                "text": "1"
+              }
+            ]
+          ]
+        }
+      ],
+      "frame": {
+        "doc": {
+          "c": {
+            "home": "$sealed",
+            "tags": ["empty_seq", "$sealed"],
+            "extra": ["empty_map", "$sealed"]
+          }
+        },
+        "list": {
+          "c": ["empty_seq", "$sealed"]
+        },
+        "loose": {
+          "c": ["empty_map", "$sealed"]
+        },
+        "nested": {
+          "c": [
+            "$sealed",
+            ["empty_seq", "$sealed"],
+            ["empty_map", "$sealed"],
+            ["$sealed"]
+          ]
+        }
+      },
+      "opened": [
+        {
+          "doc": {
+            "$object": {
+              "home": {
+                "type": "string",
+                "text": "a@example.com"
+              },
+              "tags": [],
+              "extra": {
+                "$object": {}
+              }
+            }
+          },
+          "list": [],
+          "loose": {
+            "$object": {}
+          },
+          "nested": [
+            {
+              "type": "string",
+              "text": "a"
+            },
+            [],
+            {
+              "$object": {}
+            },
+            [
+              {
+                "type": "uint32",
+                "text": "1"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "frame-not-an-object",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": [],
+        "op": "set",
+        "value": "text"
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "not_an_object",
+          "found": "string"
+        }
+      }
+    },
+    {
+      "id": "batch-row-not-an-object",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": true,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        },
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": [1],
+        "op": "set",
+        "value": {
+          "$value": {
+            "type": "uint32",
+            "text": "5"
+          }
+        }
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "not_an_object",
+          "row": 1,
+          "found": "uint32"
+        }
+      }
+    },
+    {
+      "id": "unknown-field",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["zzz"],
+        "op": "set",
+        "value": {}
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "unknown_field",
+          "field": "zzz"
+        }
+      }
+    },
+    {
+      "id": "field-not-an-object",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["age"],
+        "op": "set",
+        "value": {
+          "$hex": "01"
+        }
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "outputs_not_map",
+          "field": "age"
+        }
+      }
+    },
+    {
+      "id": "null-for-a-field-without-sql-null",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["age"],
+        "op": "set",
+        "value": null
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "outputs_not_map",
+          "field": "age"
+        }
+      }
+    },
+    {
+      "id": "undeclared-index",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["age", "ope"],
+        "op": "set",
+        "value": {
+          "$hex": "01"
+        }
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "undeclared_output",
+          "field": "age",
+          "output": "ope"
+        }
+      }
+    },
+    {
+      "id": "undeclared-key",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["age", "foo"],
+        "op": "set",
+        "value": {
+          "$hex": "01"
+        }
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "undeclared_output",
+          "field": "age",
+          "output": "foo"
+        }
+      }
+    },
+    {
+      "id": "passthrough-under-c",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["age", "c"],
+        "op": "set",
+        "value": {
+          "$passthrough": {
+            "$value": {
+              "type": "uint32",
+              "text": "99"
+            }
+          }
+        }
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "passthrough",
+          "field": "age",
+          "output": "c"
+        }
+      }
+    },
+    {
+      "id": "passthrough-inside-c",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["bio", "c"],
+        "op": "set",
+        "value": {
+          "k": {
+            "$passthrough": {
+              "$value": {
+                "type": "string",
+                "text": "forged"
+              }
+            }
+          }
+        }
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "passthrough",
+          "field": "bio",
+          "output": "c"
+        }
+      }
+    },
+    {
+      "id": "text-under-c",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["age", "c"],
+        "op": "set",
+        "value": "not sealed"
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "not_sealed",
+          "field": "age",
+          "output": "c"
+        }
+      }
+    },
+    {
+      "id": "bytes-that-are-not-sealed",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["age", "c"],
+        "op": "set",
+        "value": {
+          "$hex": "00ff"
+        }
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "not_sealed",
+          "field": "age",
+          "output": "c"
+        }
+      }
+    },
+    {
+      "id": "marker-without-bytes",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["bio", "c"],
+        "op": "set",
+        "value": ["empty_seq"]
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "not_sealed",
+          "field": "bio",
+          "output": "c"
+        }
+      }
+    },
+    {
+      "id": "marker-with-unknown-text",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["bio", "c"],
+        "op": "set",
+        "value": ["empty_list", "$sealed"]
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "not_sealed",
+          "field": "bio",
+          "output": "c"
+        }
+      }
+    },
+    {
+      "id": "term-not-bytes",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": false,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": ["age", "eq"],
+        "op": "set",
+        "value": "not bytes"
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "not_passthrough",
+          "field": "age",
+          "output": "eq"
+        }
+      }
+    },
+    {
+      "id": "refusal-in-a-batch-names-the-row",
+      "plan": {
+        "age": {
+          "context": ["conformance", "age"],
+          "outputs": ["c", "eq", "ore"],
+          "type": "uint32"
+        },
+        "score": {
+          "context": ["conformance", "score"],
+          "outputs": ["c", "ope"],
+          "type": "int64"
+        },
+        "email": {
+          "context": ["conformance", "email"],
+          "outputs": ["c", "match"],
+          "type": "string"
+        },
+        "bio": {
+          "context": ["conformance", "bio"],
+          "outputs": ["c"]
+        },
+        "nick": {
+          "context": ["conformance", "nick"],
+          "outputs": ["match"],
+          "type": "string"
+        },
+        "id": {
+          "context": ["conformance", "id"],
+          "outputs": ["passthrough"]
+        }
+      },
+      "batch": true,
+      "rows": [
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        },
+        {
+          "age": {
+            "type": "uint32",
+            "text": "34"
+          },
+          "score": {
+            "type": "int64",
+            "text": "-7"
+          },
+          "email": {
+            "type": "string",
+            "text": "ada@example.com"
+          },
+          "bio": {
+            "type": "string",
+            "text": "a note"
+          },
+          "nick": {
+            "type": "string",
+            "text": "al smith"
+          },
+          "id": {
+            "type": "uint64",
+            "text": "7"
+          }
+        }
+      ],
+      "mutation": {
+        "path": [1, "age", "ope"],
+        "op": "set",
+        "value": {
+          "$hex": "01"
+        }
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_record",
+        "fields": {
+          "reason": "undeclared_output",
+          "field": "age",
+          "output": "ope",
+          "row": 1
+        }
+      }
+    }
+  ]
+}
