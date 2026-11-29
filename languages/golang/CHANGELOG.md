@@ -15,8 +15,9 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Added
 
-- **You choose where `OIDCFederation` gets its client key** (#1723). Call
-  `WithClientKey` on the credentials with a `ClientKeySource`:
+- **You choose where `OIDCFederation` and
+  `OIDCFederationWithDetectedWorkspace` get their client key** (#1723).
+  Call `WithClientKey` on the credentials with a `ClientKeySource`:
   - `ClientKeyFromEnv()` reads `CS_CLIENT_ID` and `CS_CLIENT_KEY`.
   - `ClientKeyFromProfile(crn)` reads the key `stash auth login` saved for
     the workspace `crn` names.
@@ -25,7 +26,7 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   Each source reads only its own place. `NewClient` still creates the
   federation strategy, and `Client.Close` still releases it.
   `NewClient` refuses a `ClientKeyFromProfile` source for another workspace
-  than the federation CRN's with `auth.ErrConfig`.
+  than the federation's with `auth.ErrConfig`.
 
   ```go
   creds := encrypt.OIDCFederation(cfg.WorkspaceCRN, provider).
@@ -38,6 +39,8 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   that is not a workspace CRN is `auth.ErrConfig`.
 - **`auth.ProfileStore.WorkspaceStoreForCRN`** returns the store of the
   workspace a `CRN` names, whichever workspace is current.
+- **`auth.ProfileStore.DetectWorkspaceCRN`** returns the workspace that
+  `OIDCWithDetectedWorkspace` federates into, as a `CRN`.
 
 - `gensupport.UUID`, the kind `"uuid"`: a field the engine seals and
   opens as a UUID, sixteen bytes under vitaminc's UUID logical type. It
@@ -61,6 +64,22 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Breaking
 
+- **`OIDCFederation` no longer reads `CS_CLIENT_ID` and `CS_CLIENT_KEY`.**
+  Its client key now comes only from the profile: the key `stash auth
+  login` saved for the workspace its CRN names. It used to read the two
+  variables first. If neither was set, it read the key of the CLI's
+  current workspace. That could be a different workspace from the tokens',
+  and then ZeroKMS refused every request. If this machine has no key for
+  the named workspace, `NewClient` returns `ErrNoCredentials`. To keep
+  reading the variables, choose the source:
+
+  ```go
+  creds := encrypt.OIDCFederation(crn, provider).WithClientKey(encrypt.ClientKeyFromEnv())
+  ```
+
+  `AutoCredentials` is unchanged: it still reads the variables, then the
+  CLI's current workspace.
+
 - **`OIDCFederation` returns `*encrypt.OIDCFederationCredentials`, not
   `encrypt.Credentials`.** The new type implements `Credentials`, so
   `encrypt.WithCredentials(encrypt.OIDCFederation(...))` still builds. Code
@@ -79,15 +98,6 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
     null, not a JSON object`. The field follows.
 
 ### Changed
-
-- **`OIDCFederation` reads the client key of the workspace its CRN names.**
-  When `CS_CLIENT_ID` and `CS_CLIENT_KEY` are not set, it used to read the
-  key of the CLI's current workspace. If that was a different workspace,
-  ZeroKMS refused every request, because the token and the client key came
-  from different workspaces. It now reads the named workspace's key, or
-  returns `ErrNoCredentials` if this machine has none. If the CLI's current
-  workspace is the one the CRN names, nothing changes. `AutoCredentials` is
-  unchanged.
 
 - **A decrypt error names the field and the Go type that the field
   needs, and never the kind that the value decrypted to** (#1987). The Go
@@ -278,7 +288,10 @@ installed rc.6's bundle, you do not need to run it again.
   `CS_WORKSPACE_CRN` that is not a CRN is an error, and the profile is not
   read. With neither, the error says to set `CS_WORKSPACE_CRN` or run
   `stash auth login`. `OIDCFederation` and `OIDC` with a named CRN work as
-  before. (#1724)
+  before. (#1724) The client key of
+  `encrypt.OIDCFederationWithDetectedWorkspace` is the detected workspace's
+  key in the profile. It returns `*encrypt.OIDCFederationCredentials`, so
+  `WithClientKey` chooses another source.
 
 ### Breaking
 

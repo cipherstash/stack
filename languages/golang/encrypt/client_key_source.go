@@ -168,23 +168,21 @@ func (k *valuesKeySource) discard() {
 	}
 }
 
-// envThenProfileKeySource is OIDCFederation's default: CS_CLIENT_ID and
-// CS_CLIENT_KEY when both are set, else secretkey.json of the workspace crn
-// names. It is the workspace the tokens are for, so the key never comes
-// from another workspace.
-type envThenProfileKeySource struct{ crn string }
+// workspaceKeySource is the default source of OIDCFederation and
+// OIDCFederationWithDetectedWorkspace: secretkey.json of the workspace the
+// tokens are for. It reads only the profile, never the environment. For the
+// detected form, crn is set when the workspace is detected, before the key
+// is read.
+type workspaceKeySource struct{ crn string }
 
-func (envThenProfileKeySource) usesProfile() bool { return true }
+func (*workspaceKeySource) usesProfile() bool { return true }
 
-func (envThenProfileKeySource) validate() error { return nil }
+func (*workspaceKeySource) validate() error { return nil }
 
-func (k envThenProfileKeySource) readClientKey(ctx context.Context, profile *auth.ProfileStore, noProfile error) (string, *ClientKey, error) {
-	clientID, key, err := clientKeyFromEnv()
-	if err != nil || key != nil {
-		return clientID, key, err
-	}
+func (k *workspaceKeySource) readClientKey(ctx context.Context, profile *auth.ProfileStore, noProfile error) (string, *ClientKey, error) {
 	return clientKeyFromWorkspace(ctx, profile, noProfile, k.crn,
-		fmt.Sprintf("set %s and %s, or run `stash auth login` for the workspace %s", envClientID, envClientKey, k.crn))
+		fmt.Sprintf("run `stash auth login` for the workspace %s, or call WithClientKey(encrypt.ClientKeyFromEnv()) to read %s and %s",
+			k.crn, envClientID, envClientKey))
 }
 
 // autoKeySource is AutoCredentials' source: CS_CLIENT_ID and CS_CLIENT_KEY

@@ -221,6 +221,7 @@ func TestOnlyAProfileSourceMountsTheProfile(t *testing.T) {
 		{ClientKeyFromValues(testClientID, NewClientKey([]byte(testClientKey))), false},
 		{ClientKeyFromProfile(testCRN), true},
 		{OIDCFederation(testCRN, nil).clientKey(), true},
+		{OIDCFederationWithDetectedWorkspace(nil).clientKey(), true},
 	} {
 		if got := tc.key.usesProfile(); got != tc.want {
 			t.Errorf("%v: usesProfile = %t, want %t", tc.key, got, tc.want)

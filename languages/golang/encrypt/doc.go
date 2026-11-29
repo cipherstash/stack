@@ -362,14 +362,17 @@
 // [AccessKeyCredentials] takes four values from a struct the program fills.
 // The struct's fields have env tags, so a configuration loader such as
 // go-envconfig can fill it. [NewCredentials] takes a client id, a client
-// key, and a strategy explicitly. [OIDCFederation] exchanges a token from an
-// identity provider for a CipherStash token. Its client key comes from the
-// environment, else from the profile of the workspace its CRN names.
+// key, and a strategy explicitly.
+//
+// [OIDCFederation] exchanges a token from an identity provider for a
+// CipherStash token. Its client key comes from the profile of the
+// workspace its CRN names, and never from the environment.
+// [OIDCFederationWithDetectedWorkspace] does the same for the workspace
+// CS_WORKSPACE_CRN names, else the CLI's current workspace. Its client key
+// is the detected workspace's. On either,
 // [OIDCFederationCredentials.WithClientKey] chooses another
 // [ClientKeySource]: [ClientKeyFromEnv], [ClientKeyFromProfile] for a named
 // workspace, or [ClientKeyFromValues] for a key the program loaded.
-// [OIDCFederationWithDetectedWorkspace] does the same for the workspace
-// CS_WORKSPACE_CRN names, else the CLI's current workspace.
 //
 // None takes a raw token: a token is always a strategy's, since a raw one
 // cannot be refreshed when it expires. Credentials that cannot be resolved

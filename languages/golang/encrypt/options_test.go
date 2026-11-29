@@ -147,7 +147,7 @@ func (c *countingTransport) count(rawURL string) int {
 
 // OIDCFederation mints its token from the provider's through CTS, asking
 // the provider on every fetch and exchanging each IdP token once; its client key comes
-// from the environment as AutoCredentials' does; and WithTransport carries
+// from the environment because the caller chose ClientKeyFromEnv; and WithTransport carries
 // the token exchange as well as the ZeroKMS request.
 func TestOIDCFederationThroughTheClientTransport(t *testing.T) {
 	guestOrSkip(t)
@@ -164,7 +164,7 @@ func TestOIDCFederationThroughTheClientTransport(t *testing.T) {
 	})
 	rt := &countingTransport{}
 	_, err := NewClient(context.Background(),
-		WithCredentials(OIDCFederation(testCRN, provider)),
+		WithCredentials(OIDCFederation(testCRN, provider).WithClientKey(ClientKeyFromEnv())),
 		withZeroKMSURL(stub.URL),
 		WithTransport(rt),
 	)
@@ -182,9 +182,9 @@ func TestOIDCFederationThroughTheClientTransport(t *testing.T) {
 	}
 }
 
-// OIDCFederation's default client key is the environment's, else the
-// profile's key for the workspace its CRN names: the workspace its tokens
-// are for, never the CLI's current workspace in its place.
+// OIDCFederation's default client key is the profile's key for the
+// workspace its CRN names: the workspace its tokens are for, never the
+// CLI's current workspace in its place, and never the environment.
 func TestOIDCFederationReadsTheKeyOfItsWorkspace(t *testing.T) {
 	authGuestOrSkip(t)
 	provider := auth.OIDCProviderFunc(func(context.Context) (string, error) { return "idp-token", nil })
@@ -225,13 +225,39 @@ func TestOIDCFederationReadsTheKeyOfItsWorkspace(t *testing.T) {
 			}
 		}
 	})
-	t.Run("the environment first", func(t *testing.T) {
+	t.Run("the environment is not read", func(t *testing.T) {
 		dir := newProfile(t, loggedIn("profile-token"))
 		addWorkspaceKey(t, dir, testCRNWorkspace, namedClientID)
 		cleanEnv(t, dir)
 		t.Setenv(envClientID, testClientID)
 		t.Setenv(envClientKey, testClientKey)
 		resolved, err := resolveOIDC(t, OIDCFederation(testCRN, provider))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resolved.ClientID != namedClientID {
+			t.Errorf("ClientID = %q, want the named workspace's %q, not the environment's", resolved.ClientID, namedClientID)
+		}
+	})
+	t.Run("the environment is not read with no profile", func(t *testing.T) {
+		cleanEnv(t, filepath.Join(t.TempDir(), "absent"))
+		t.Setenv(envClientID, testClientID)
+		t.Setenv(envClientKey, testClientKey)
+		resolved, err := resolveOIDC(t, OIDCFederation(testCRN, provider))
+		if err == nil {
+			t.Fatalf("resolved with ClientID %q, want no key", resolved.ClientID)
+		}
+		if !errors.Is(err, ErrNoCredentials) || !errors.Is(err, auth.ErrNoProfile) {
+			t.Errorf("error %v, want ErrNoCredentials and auth.ErrNoProfile", err)
+		}
+	})
+	t.Run("the environment, when chosen", func(t *testing.T) {
+		dir := newProfile(t, loggedIn("profile-token"))
+		addWorkspaceKey(t, dir, testCRNWorkspace, namedClientID)
+		cleanEnv(t, dir)
+		t.Setenv(envClientID, testClientID)
+		t.Setenv(envClientKey, testClientKey)
+		resolved, err := resolveOIDC(t, OIDCFederation(testCRN, provider).WithClientKey(ClientKeyFromEnv()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,7 +291,7 @@ func TestOIDCFederationTakesStrategyOptions(t *testing.T) {
 	t.Setenv(envClientID, testClientID)
 	t.Setenv(envClientKey, testClientKey)
 	provider := auth.OIDCProviderFunc(func(context.Context) (string, error) { return "idp-token", nil })
-	creds := OIDCFederation(testCRN, provider, auth.WithBaseURL(cts.URL))
+	creds := OIDCFederation(testCRN, provider, auth.WithBaseURL(cts.URL)).WithClientKey(ClientKeyFromEnv())
 	resolved, err := creds.resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
 	if err != nil {
 		t.Fatal(err)

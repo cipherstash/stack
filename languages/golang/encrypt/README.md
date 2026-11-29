@@ -194,10 +194,11 @@ explicitly. No credentials take a raw token. The client
 key is consumed by `NewClient` and wiped, whatever the outcome.
 
 `OIDCFederation` exchanges a token from an identity provider for a
-CipherStash token. Its client key comes from `CS_CLIENT_ID` and
-`CS_CLIENT_KEY` when both are set. Otherwise it is the key `stash auth login`
-saved for the workspace the CRN names. The tokens are for that workspace
-too. It is never the key of the CLI's current workspace instead.
+CipherStash token. Its client key is the key `stash auth login` saved for
+the workspace the CRN names. The tokens are for that workspace too. It is
+never the key of the CLI's current workspace instead.
+`CS_CLIENT_ID` and `CS_CLIENT_KEY` are not read unless you choose
+`ClientKeyFromEnv()`.
 
 ZeroKMS refuses a request if the token and the client key are from
 different workspaces.
@@ -224,9 +225,9 @@ package tests is a complete program.
 
 `OIDCFederationWithDetectedWorkspace(provider)` does the same exchange without
 a CRN. The workspace is `CS_WORKSPACE_CRN` if it is set. Otherwise it is the
-CLI's current workspace, if you ran `stash auth login`. Its client key comes
-from `CS_CLIENT_ID` and `CS_CLIENT_KEY` when both are set. Otherwise it is the
-key of the CLI's current workspace, as for `AutoCredentials`.
+CLI's current workspace, if you ran `stash auth login`. Its client key is
+the key `stash auth login` saved for the detected workspace. So the key and
+the tokens are always for the same workspace. It takes `WithClientKey` too.
 
 ## The cipher
 

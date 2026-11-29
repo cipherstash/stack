@@ -230,7 +230,7 @@ type autoCredentials struct{}
 func (autoCredentials) String() string { return "encrypt.AutoCredentials" }
 
 func (autoCredentials) resolve(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
-	return resolveWithStrategy(ctx, opts, autoKeySource{}, func(ctx context.Context, profile *auth.ProfileStore, noProfile error) (*auth.Strategy, error) {
+	return resolveWithStrategy(ctx, opts, autoKeySource{}, false, func(ctx context.Context, profile *auth.ProfileStore, noProfile error) (*auth.Strategy, error) {
 		strategy, err := profile.Auto(ctx)
 		switch {
 		case errors.Is(err, auth.ErrNotAuthenticated):
@@ -259,15 +259,17 @@ func (autoCredentials) resolve(ctx context.Context, opts resolveOptions) (*resol
 // many users without one user ever riding another's token;
 // auth.OAuth2TokenSource adapts a golang.org/x/oauth2 source.
 //
-// The client key comes from CS_CLIENT_ID and CS_CLIENT_KEY when both are
-// set. Otherwise it is the key `stash auth login` saved for the workspace
-// crn names, which is the workspace the tokens are for. It is never the
-// key of the CLI's current workspace in its place. To choose the source
-// yourself, call [OIDCFederationCredentials.WithClientKey]:
+// The client key is the key `stash auth login` saved for the workspace crn
+// names. The tokens are for that workspace too. It is never the key of the
+// CLI's current workspace in its place. CS_CLIENT_ID and CS_CLIENT_KEY are
+// not read. To choose the source yourself, call
+// [OIDCFederationCredentials.WithClientKey]:
 //
 //	creds := encrypt.OIDCFederation(crn, provider).
 //		WithClientKey(encrypt.ClientKeyFromValues(cfg.ClientID, encrypt.NewClientKey([]byte(cfg.ClientKey))))
 //	client, err := encrypt.NewClient(ctx, encrypt.WithCredentials(creds))
+//
+// To read CS_CLIENT_ID and CS_CLIENT_KEY, choose [ClientKeyFromEnv].
 //
 // opts configure the federation strategy as they would
 // auth.ProfileStore.OIDC: auth.WithBaseURL pins the CTS
@@ -282,14 +284,17 @@ func OIDCFederation(crn string, provider auth.OIDCProvider, opts ...auth.Strateg
 	return &OIDCFederationCredentials{crn: crn, provider: provider, opts: opts}
 }
 
-// OIDCFederationCredentials is the [Credentials] that [OIDCFederation]
-// returns.
+// OIDCFederationCredentials is the [Credentials] that [OIDCFederation] and
+// [OIDCFederationWithDetectedWorkspace] return.
 type OIDCFederationCredentials struct {
-	crn      string
+	crn string
+	// detect is OIDCFederationWithDetectedWorkspace: the workspace is
+	// detected when the credentials are resolved, and crn is empty.
+	detect   bool
 	provider auth.OIDCProvider
 	opts     []auth.StrategyOption
-	// key is the client key's source. Nil is the default: the environment,
-	// then the profile of the workspace crn names.
+	// key is the client key's source. Nil is the default: the profile of
+	// the workspace the tokens are for.
 	key ClientKeySource
 }
 
@@ -322,23 +327,35 @@ func (c *OIDCFederationCredentials) WithClientKey(source ClientKeySource) *OIDCF
 // source when one was chosen. The provider is not asked for anything to
 // print it, and no key is printed.
 func (c *OIDCFederationCredentials) String() string {
-	switch {
-	case c == nil:
+	if c == nil {
 		return "encrypt.OIDCFederation(nil)"
-	case c.key == nil:
-		return fmt.Sprintf("encrypt.OIDCFederation{crn: %s}", c.crn)
 	}
-	key := "nil"
-	if s, ok := c.key.(fmt.Stringer); ok {
-		key = s.String()
+	var fields []string
+	name := "encrypt.OIDCFederationWithDetectedWorkspace"
+	if !c.detect {
+		name = "encrypt.OIDCFederation"
+		fields = append(fields, "crn: "+c.crn)
 	}
-	return fmt.Sprintf("encrypt.OIDCFederation{crn: %s, client_key: %s}", c.crn, key)
+	if c.key != nil {
+		key := "nil"
+		if s, ok := c.key.(fmt.Stringer); ok {
+			key = s.String()
+		}
+		fields = append(fields, "client_key: "+key)
+	}
+	if len(fields) == 0 {
+		return name
+	}
+	return name + "{" + strings.Join(fields, ", ") + "}"
 }
 
-// clientKey is the client key's source, the default when none was chosen.
+// clientKey is the client key's source. When none was chosen it is the
+// default, a new one for each resolve: the profile of the workspace the
+// tokens are for. For the detected form, resolve sets that workspace once
+// it is detected.
 func (c *OIDCFederationCredentials) clientKey() ClientKeySource {
 	if c.key == nil {
-		return envThenProfileKeySource{crn: c.crn}
+		return &workspaceKeySource{crn: c.crn}
 	}
 	return c.key
 }
@@ -347,18 +364,50 @@ func (c *OIDCFederationCredentials) resolve(ctx context.Context, opts resolveOpt
 	if c == nil {
 		return nil, errNilOIDCFederation
 	}
-	return resolveWithStrategy(ctx, opts, c.clientKey(), func(ctx context.Context, profile *auth.ProfileStore, _ error) (*auth.Strategy, error) {
-		if source, ok := c.key.(profileKeySource); ok {
-			if err := sameWorkspace(ctx, profile, c.crn, source.crn); err != nil {
+	source := c.clientKey()
+	// The detected form reads the CLI's saved session to find its
+	// workspace, so it needs the profile whatever the source.
+	return resolveWithStrategy(ctx, opts, source, c.detect, func(ctx context.Context, profile *auth.ProfileStore, noProfile error) (*auth.Strategy, error) {
+		crn := c.crn
+		if c.detect {
+			detected, err := detectWorkspace(ctx, profile, noProfile)
+			if err != nil {
+				return nil, err
+			}
+			crn = detected.String()
+			if def, ok := source.(*workspaceKeySource); ok {
+				def.crn = crn
+			}
+		}
+		if chosen, ok := c.key.(profileKeySource); ok {
+			if err := sameWorkspace(ctx, profile, crn, chosen.crn); err != nil {
 				return nil, err
 			}
 		}
-		strategy, err := profile.OIDC(ctx, c.crn, c.provider, c.opts...)
+		strategy, err := profile.OIDC(ctx, crn, c.provider, c.opts...)
 		if err != nil {
 			return nil, fmt.Errorf("encrypt: credentials: OIDC federation: %w", err)
 		}
 		return strategy, nil
 	})
+}
+
+// detectWorkspace is the workspace OIDCFederationWithDetectedWorkspace
+// federates into. No variable and no saved session is ErrNoCredentials,
+// with noProfile, when not nil, saying why there is no profile: a
+// CS_CONFIG_PATH naming the wrong place reads differently from no login.
+func detectWorkspace(ctx context.Context, profile *auth.ProfileStore, noProfile error) (auth.CRN, error) {
+	crn, err := profile.DetectWorkspaceCRN(ctx)
+	switch {
+	case errors.Is(err, auth.ErrNotAuthenticated):
+		if noProfile != nil {
+			err = fmt.Errorf("%w: %w", err, noProfile)
+		}
+		return auth.CRN{}, fmt.Errorf("%w: OIDC federation: %w", ErrNoCredentials, err)
+	case err != nil:
+		return auth.CRN{}, fmt.Errorf("encrypt: credentials: OIDC federation: %w", err)
+	}
+	return crn, nil
 }
 
 // sameWorkspace refuses a client key from the profile of another workspace
@@ -392,9 +441,13 @@ var errNilOIDCFederation = fmt.Errorf("%w: the credentials are a nil *OIDCFedera
 // the CLI's current workspace in the developer profile, which needs a
 // session saved by `stash auth login`. Only the workspace is read from that
 // session: every token still comes from exchanging the JWT that provider
-// returns. The client key is resolved as AutoCredentials resolves it:
-// CS_CLIENT_ID and CS_CLIENT_KEY when both are set, else the CLI's current
-// workspace's key. opts are the same as OIDCFederation's.
+// returns. opts are the same as OIDCFederation's.
+//
+// The client key is the key `stash auth login` saved for the detected
+// workspace. So the key and the tokens are always for the same workspace.
+// CS_CLIENT_ID and CS_CLIENT_KEY are not read. To choose the source
+// yourself, call [OIDCFederationCredentials.WithClientKey], as for
+// OIDCFederation.
 //
 // NewClient fails with:
 //
@@ -403,42 +456,16 @@ var errNilOIDCFederation = fmt.Errorf("%w: the credentials are a nil *OIDCFedera
 //   - [ErrNoCredentials] if CS_WORKSPACE_CRN is not set and the profile has
 //     no saved session to read. The error says to set CS_WORKSPACE_CRN or
 //     run `stash auth login`.
+//   - [ErrNoCredentials] if no source was chosen and the profile has no
+//     client key for the detected workspace.
 //   - The profile's own error if its current workspace or session cannot be
 //     read: auth.ErrIO, auth.ErrInvalidWorkspaceID, or auth.ErrInvalid for
 //     a session whose token is not a JWT naming a workspace or whose region
 //     is not a region. A broken profile is never reported as not logged in.
 //
 // auth.ProfileStore.OIDCWithDetectedWorkspace documents each case.
-func OIDCFederationWithDetectedWorkspace(provider auth.OIDCProvider, opts ...auth.StrategyOption) Credentials {
-	return &detectedOIDCCredentials{provider: provider, opts: opts}
-}
-
-type detectedOIDCCredentials struct {
-	provider auth.OIDCProvider
-	opts     []auth.StrategyOption
-}
-
-// String names the credentials' kind; nothing is detected to print it.
-func (c detectedOIDCCredentials) String() string {
-	return "encrypt.OIDCFederationWithDetectedWorkspace"
-}
-
-func (c detectedOIDCCredentials) resolve(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
-	return resolveWithStrategy(ctx, opts, autoKeySource{}, func(ctx context.Context, profile *auth.ProfileStore, noProfile error) (*auth.Strategy, error) {
-		strategy, err := profile.OIDCWithDetectedWorkspace(ctx, c.provider, c.opts...)
-		switch {
-		case errors.Is(err, auth.ErrNotAuthenticated):
-			// Why there is no profile, when there is none: a CS_CONFIG_PATH
-			// naming the wrong place reads differently from no login.
-			if noProfile != nil {
-				err = fmt.Errorf("%w: %w", err, noProfile)
-			}
-			return nil, fmt.Errorf("%w: OIDC federation: %w", ErrNoCredentials, err)
-		case err != nil:
-			return nil, fmt.Errorf("encrypt: credentials: OIDC federation: %w", err)
-		}
-		return strategy, nil
-	})
+func OIDCFederationWithDetectedWorkspace(provider auth.OIDCProvider, opts ...auth.StrategyOption) *OIDCFederationCredentials {
+	return &OIDCFederationCredentials{detect: true, provider: provider, opts: opts}
 }
 
 // AccessKeyCredentials is [Credentials] from four values your program loads.
@@ -614,7 +641,8 @@ func credentialGuestError(err error) error {
 }
 
 // resolveWithStrategy opens the credential guest — over the profile when
-// key reads it and there is one, with nothing mounted otherwise — asks
+// key reads it or needsProfile is set, and there is one, with nothing
+// mounted otherwise — asks
 // strategy for the token source (passing why there is no profile, when
 // there is none), then reads the client key from key. On success the guest
 // and the strategy are the resolved credentials' to close; on failure they
@@ -623,6 +651,7 @@ func resolveWithStrategy(
 	ctx context.Context,
 	opts resolveOptions,
 	key ClientKeySource,
+	needsProfile bool,
 	strategy func(ctx context.Context, profile *auth.ProfileStore, noProfile error) (*auth.Strategy, error),
 ) (_ *resolvedCredentials, err error) {
 	defer func() {
@@ -631,7 +660,7 @@ func resolveWithStrategy(
 		}
 	}()
 	open := auth.OpenWithoutProfile
-	if key.usesProfile() {
+	if needsProfile || key.usesProfile() {
 		open = auth.Resolve
 	}
 	profile, err := openCredentialGuest(ctx, opts, open)
