@@ -18,8 +18,8 @@ From 1 to 20 October 2026, 89% of this repository's CI spending came from runs f
 Each push to a pull request ran the expensive checks again.
 This decision runs the expensive checks less often.
 
-ADR 0002 planned to move jobs to cheaper machines.
-ADR 0004 has since superseded ADR 0002.
+ADR 0005 planned to move jobs to cheaper machines.
+ADR 0004 has since superseded ADR 0005.
 
 The glossary in `.github/CONTEXT.md` defines the terms used here.
 The diagram shows each step for one pull request, from a push to the merge.

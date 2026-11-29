@@ -74,14 +74,14 @@ _Avoid_: lint, selector guard, path-filter lint
 
 **Light job**:
 A job that runs acceptably on a GitHub-hosted standard runner.
-ADR 0002 planned to run light jobs on GitHub-hosted standard runners.
+ADR 0005 planned to run light jobs on GitHub-hosted standard runners.
 Because ADR 0004 superseded that plan, being light no longer decides where a job runs.
 Being light does not decide when a job runs: a light job can be a gate check.
 _Avoid_: small job, cheap job
 
 **Heavy job**:
 A job that needs a larger machine than a GitHub-hosted standard runner.
-ADR 0002 planned to run heavy jobs on a self-provisioned cloud runner instead.
+ADR 0005 planned to run heavy jobs on a self-provisioned cloud runner instead.
 Because ADR 0004 superseded that plan, being heavy no longer decides where a job runs.
 Being heavy does not decide when a job runs: a heavy job can be a push check.
 _Avoid_: big job, 16-core job
@@ -99,8 +99,8 @@ _Avoid_: like-for-like replacement, migration
   The trigger paths of a check decide whether the check runs at all.
   Being a push check or a gate check decides when the check runs.
 - Being a light job or a heavy job is a third, separate property.
-  Under ADR 0002, that property decided where a check runs.
-  ADR 0004 superseded the plan in ADR 0002.
+  Under ADR 0005, that property decided where a check runs.
+  ADR 0004 superseded the plan in ADR 0005.
 - For example, the fuzz regression replay is a light job and a gate check.
 - Mutation testing is expensive but important.
   So mutation testing only runs after the design and implementation of a change are settled.
