@@ -21,6 +21,7 @@ This repository is the CipherStash Stack monorepo for JavaScript/TypeScript. It 
 | `@cipherstash/protect-ffi-darwin-arm64`<br>`@cipherstash/protect-ffi-darwin-x64`<br>`@cipherstash/protect-ffi-linux-arm64-gnu`<br>`@cipherstash/protect-ffi-linux-x64-gnu`<br>`@cipherstash/protect-ffi-linux-x64-musl`<br>`@cipherstash/protect-ffi-win32-x64-msvc` | Prebuilt per-platform binaries for `@cipherstash/protect-ffi`. Installed as optional dependencies; one is selected at load time for the host platform |
 | `@cipherstash/auth` | Authentication strategies for CipherStash (napi-rs native binding, with a WASM build for edge runtimes, plus the `./next` and `./start` framework adapters) — imported from `cipherstash/cipherstash-suite` with the `stack-auth` crate it wraps |
 | `@cipherstash/auth-darwin-arm64`<br>`@cipherstash/auth-darwin-x64`<br>`@cipherstash/auth-linux-arm64-gnu`<br>`@cipherstash/auth-linux-x64-gnu`<br>`@cipherstash/auth-linux-x64-musl`<br>`@cipherstash/auth-win32-x64-msvc` | Prebuilt per-platform binaries for `@cipherstash/auth`. Installed as optional peer dependencies; one is selected at load time for the host platform |
+| `@cipherstash/recipher` | The TypeScript SDK on the Stack Encrypt engine (`languages/typescript/packages/recipher-js`): a napi-rs native addon over the `stack-encrypt` crate. Private and not published to npm yet; in scope for reports against the source |
 | `@cipherstash/eql` | Encrypt Query Language — the PostgreSQL SQL bundle (`eql_v3` schema: domains, operators, index-term extractors) that stores and queries encrypted payloads, plus its generated TypeScript types. Applied by `stash eql install` and by the Prisma Next adapter's migrations. Released in lockstep with the `eql-bindings` Rust crate, which emits the payloads this SQL reads |
 
 This repository also carries the source of the **`eql-bindings`** Rust crate
@@ -39,6 +40,19 @@ from the stack-* crates) and `languages/golang/encrypt/encrypttest`, released
 by `.github/workflows/release-golang.yml` as `languages/golang/vX.Y.Z` and
 `languages/golang/encrypt/encrypttest/vX.Y.Z` tags. All of these are in scope
 for security reports on the same terms as the npm packages above.
+
+It also carries the source of three Rust crates moved from
+`cipherstash/vitaminc`: **`vitaminc-aead`**, **`recipher-frame`** and
+**`vitaminc-aead-derive`** (`packages/vitaminc-aead`,
+`packages/recipher-frame`, `packages/vitaminc-aead-derive`). They define
+the value types Stack Encrypt seals, how each is encoded, and how a value is
+sealed. Their crates.io releases up to 0.10.0 were published from
+`cipherstash/vitaminc`, the frame crate's under its old name
+`vitaminc-aead-frame`, and they are not published from this repository yet.
+Every build that uses `vitaminc-aead` 0.10 uses the copies here; the 0.5.1
+and 0.2.0-pre that some builds still reach come from crates.io. The three
+crates are licensed under MIT, and are in scope for security reports on the
+same terms as the npm packages above.
 
 The `encrypttest` module ships test builds of the
 engine whose keys derive from a published seed. Those keys are not secret by
@@ -216,14 +230,8 @@ against their union in a single equality; the separate lists feed separate
 predicates (only publishers' workflows have their sibling jobs held read-only).
 The jobs that may write to the repository are a reviewed allowlist that includes
 every OIDC holder. The distinction matters because OIDC is a transport, not itself a
-publishing capability: `claude-review.yml` exchanges its token with Anthropic
-for an inference-only API credential, while the registry-bound release
-workflows exchange theirs with npm or crates.io. `claude-review.yml` passes the
-job's own `GITHUB_TOKEN` to the action as `github_token`. Without that input
-the action makes a second exchange, for a Claude GitHub App installation token
-with write access to contents, pull requests and issues, which the job's
-`permissions:` block does not limit. With it, the job's `contents: read` and
-`pull-requests: write` are what a review can do on GitHub. Every grant remains
+publishing capability, so a job that exchanges it for anything other than a
+registry credential is listed apart from the publishers. Every grant remains
 per job, never at workflow level, and any new holder or writer must be
 justified in the same diff.
 

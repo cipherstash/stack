@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
 	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -84,6 +84,25 @@ type root struct {
 	// still allocated. Close frees it even then.
 	released bool
 	cleanup  runtime.Cleanup
+	// open counts the token operations open in the guest. The step that
+	// pauses an operation adds it, and its caller takes it off once it has
+	// driven the operation to its end, both under mu. So open is never less
+	// than the guest's own count, and a start the guest refuses as full
+	// finds open at maxPaused or more. Guarded by mu.
+	open int
+	// freed is closed, and replaced, each time open goes down: a start the
+	// guest refused as full waits on it. Guarded by mu.
+	freed chan struct{}
+	// parked is how a parked token operation is woken: closed when the
+	// guest lists it as runnable, or when the profile closes. Guarded by
+	// mu.
+	parked map[uint64]chan struct{}
+	// closing is set by Close, under mu, before it waits for ops: no token
+	// operation starts after it, and a parked one is aborted.
+	closing bool
+	// ops counts the token operations running (run), each from its start
+	// to its last step. Close waits for them.
+	ops sync.WaitGroup
 }
 
 // Resolve opens the profile directory the Rust crate would: CS_CONFIG_PATH
@@ -148,7 +167,10 @@ func open(ctx context.Context, hostDir string, opts []Option) (*ProfileStore, er
 	if err != nil {
 		return nil, err
 	}
-	r := &root{inst: inst, hostDir: hostDir, stuck: guest.StuckAfter}
+	r := &root{
+		inst: inst, hostDir: hostDir, stuck: guest.StuckAfter,
+		freed: make(chan struct{}), parked: make(map[uint64]chan struct{}),
+	}
 	// The cleanup takes the instance, not the root: a cleanup whose
 	// argument reaches its object keeps that object alive forever.
 	r.cleanup = runtime.AddCleanup(r, func(inst *instance) { _ = inst.release() }, inst)
@@ -197,11 +219,36 @@ func (s *ProfileStore) LogValue() slog.Value {
 }
 
 // Close releases the guest: its shutdown wipes every buffer it still
-// holds, and the runtime close wipes and frees its memory. Idempotent.
+// holds, and the runtime close wipes and frees its memory. Idempotent, and
+// safe to call at the same time as another Close, or a Strategy's Close.
 // Every store of this profile is closed by it; a call on any of them after
 // it fails with ErrState.
+//
+// Close first waits for the token requests already sent, so what the token
+// service sends back is kept: a device session's refresh in flight saves
+// the rotated refresh token before the profile closes. Token calls that
+// are waiting for that request, or have not started, fail with ErrState.
+// The wait lasts as long as the request does: until it is answered, or
+// fails at its caller's deadline, or, for a device session's refresh, 10
+// seconds after that deadline (30 seconds for a RoundTripper that ignores
+// its context). A request whose caller's context never ends is waited for
+// as long as the RoundTripper takes.
 func (s *ProfileStore) Close() error {
 	r := s.root
+	r.mu.Lock()
+	if r.released {
+		r.mu.Unlock()
+		return nil
+	}
+	if !r.closing {
+		r.closing = true
+		r.cleanup.Stop()
+		// A parked token operation wakes and aborts, rather than waiting
+		// for an exchange that may not finish before the profile closes.
+		s.wakeAllLocked()
+	}
+	r.mu.Unlock()
+	r.ops.Wait()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.released {
@@ -209,7 +256,6 @@ func (s *ProfileStore) Close() error {
 	}
 	r.released = true
 	r.closed = true
-	r.cleanup.Stop()
 	return r.inst.release()
 }
 
@@ -237,14 +283,44 @@ func (s *ProfileStore) call(ctx context.Context, fn export, args ...string) ([]b
 //
 // The caller's context bounds the wait for the lock, as encrypt's
 // Client.call does, and the guest runs under guest.Detach, so a caller
-// that gives up never closes the profile. A refresh request runs on for
-// refreshGrace, so the guest keeps the rotated token the service sends.
+// that gives up never closes the profile.
 func (s *ProfileStore) callArgs(ctx context.Context, fn export, args ...guest.Arg) ([]byte, error) {
 	r := s.root
 	if err := r.mu.Acquire(ctx); err != nil {
 		return nil, err
 	}
 	defer r.mu.Unlock()
+	return s.callLocked(ctx, fn, args...)
+}
+
+// closeLocked marks the profile closed and closes the guest's module: its
+// state is unknown. Every parked token operation is woken, and finds the
+// profile closed.
+func (s *ProfileStore) closeLocked() {
+	s.root.closed = true
+	_ = s.root.inst.module.Close(context.Background())
+	s.wakeAllLocked()
+}
+
+// callLocked is callArgs with the profile's lock already held. A token
+// export that paused returns guest.ErrNeedsIO, whatever ctx did since: the
+// step is the caller's to take (stepLocked).
+func (s *ProfileStore) callLocked(ctx context.Context, fn export, args ...guest.Arg) ([]byte, error) {
+	return s.callLockedAs(ctx, true, fn, args...)
+}
+
+// callDetachedLocked is callLocked for a call made on behalf of an
+// operation whose caller may have gone: a resume, an abort, the runnable
+// list. It does not fail, or wipe its output, because ctx has ended. ctx
+// still arms the stuck-call backstop: the call is ended StuckAfter ctx
+// does, or at once that long into the call if ctx has already ended.
+func (s *ProfileStore) callDetachedLocked(ctx context.Context, fn export, args ...guest.Arg) ([]byte, error) {
+	return s.callLockedAs(ctx, false, fn, args...)
+}
+
+// callLockedAs is callLocked, and, with caller false, callDetachedLocked.
+func (s *ProfileStore) callLockedAs(ctx context.Context, caller bool, fn export, args ...guest.Arg) ([]byte, error) {
+	r := s.root
 	if r.closed || r.inst.module.IsClosed() {
 		r.closed = true
 		return nil, ErrState
@@ -257,13 +333,13 @@ func (s *ProfileStore) callArgs(ctx context.Context, fn export, args ...guest.Ar
 	switch {
 	case r.inst.module.IsClosed():
 		r.closed = true
+		s.wakeAllLocked()
 		if err == nil {
 			err = ErrState
 		}
 		err = fmt.Errorf("%w: the guest ran on after its caller's context ended, and the profile is closed", err)
 	case errors.Is(err, guest.ErrTrap):
-		r.closed = true
-		_ = r.inst.module.Close(context.Background())
+		s.closeLocked()
 		err = fmt.Errorf("%w; the profile is closed", err)
 	}
 	// Under RequireLockedMemory a growth that cannot be locked is refused,
@@ -281,8 +357,11 @@ func (s *ProfileStore) callArgs(ctx context.Context, fn export, args ...guest.Ar
 	// succeed (a refresh that failed falls back to a cached token), so what
 	// it returned is wiped first.
 	panicked.raise(func() { guest.Wipe(out) })
+	if errors.Is(err, guest.ErrNeedsIO) {
+		return nil, err
+	}
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
+		if ctxErr := ctx.Err(); caller && ctxErr != nil && !errors.Is(err, ctxErr) {
 			err = fmt.Errorf("%w: %w", ctxErr, err)
 		}
 		return nil, err
@@ -291,7 +370,7 @@ func (s *ProfileStore) callArgs(ctx context.Context, fn export, args ...guest.Ar
 	// encrypt's Client.call, and its output (a token, say) is wiped. What
 	// the guest wrote stays written: a refresh that ran on keeps the
 	// rotated token, and the next call reads it.
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	if ctxErr := ctx.Err(); caller && ctxErr != nil {
 		guest.Wipe(out)
 		return nil, ctxErr
 	}
@@ -325,19 +404,25 @@ func (s *ProfileStore) ListWorkspaces(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	decoded, err := vcffi.Unmarshal(out)
+	return workspaceIDs(out)
+}
+
+// workspaceIDs reads the answer of sa_list_workspaces. The answer is a
+// list of workspace ids.
+func workspaceIDs(out []byte) ([]string, error) {
+	decoded, err := guest.DecodeAnswer("sa_list_workspaces", out)
 	if err != nil {
-		return nil, fmt.Errorf("%w: decoding the workspace list: %w", ErrInternal, err)
+		return nil, err
 	}
 	items, ok := decoded.([]any)
 	if !ok {
-		return nil, fmt.Errorf("%w: the workspace list is not a list", ErrInternal)
+		return nil, guest.BadAnswer("sa_list_workspaces", fmt.Errorf("it is %s, not a list", guest.KindOf(decoded)))
 	}
 	ids := make([]string, 0, len(items))
-	for _, item := range items {
+	for i, item := range items {
 		id, ok := item.(string)
 		if !ok {
-			return nil, fmt.Errorf("%w: a workspace id is not a string", ErrInternal)
+			return nil, guest.BadAnswer("sa_list_workspaces", fmt.Errorf("workspace id %d is %s, not a string", i, guest.KindOf(item)))
 		}
 		ids = append(ids, id)
 	}
@@ -404,7 +489,7 @@ func (s *ProfileStore) SecretKey(ctx context.Context) (clientID string, key *Cli
 		return "", nil, err
 	}
 	defer guest.Wipe(out)
-	fields, err := object(out)
+	fields, err := object("sa_secret_key", out)
 	if err != nil {
 		return "", nil, err
 	}
@@ -438,7 +523,7 @@ func (s *ProfileStore) DeviceIdentity(ctx context.Context) (DeviceIdentity, erro
 	if err != nil {
 		return DeviceIdentity{}, err
 	}
-	fields, err := object(out)
+	fields, err := object("sa_device_identity", out)
 	if err != nil {
 		return DeviceIdentity{}, err
 	}
@@ -452,23 +537,31 @@ func (s *ProfileStore) DeviceIdentity(ctx context.Context) (DeviceIdentity, erro
 	return d, nil
 }
 
-// fields is a decoded codec object.
-type fields vcvalue.Object
+// fields is the decoded answer of one export: an object, and the name of
+// the export. Every error about the answer names that export.
+type fields struct {
+	export string
+	obj    vcvalue.Object
+}
 
-func object(encoded []byte) (fields, error) {
-	decoded, err := vcffi.Unmarshal(encoded)
+// object decodes the answer of export as an object. For an answer that is
+// not an object, object returns an ErrInternal error. The error names the
+// kind of value that the answer is. The error never contains the value,
+// because an answer can contain a key or a token.
+func object(export string, encoded []byte) (fields, error) {
+	decoded, err := guest.DecodeAnswer(export, encoded)
 	if err != nil {
-		return nil, fmt.Errorf("%w: decoding the guest's result: %w", ErrInternal, err)
+		return fields{}, err
 	}
 	obj, ok := decoded.(vcvalue.Object)
 	if !ok {
-		return nil, fmt.Errorf("%w: the guest's result is not an object", ErrInternal)
+		return fields{}, guest.BadAnswer(export, fmt.Errorf("it is %s, not an object", guest.KindOf(decoded)))
 	}
-	return fields(obj), nil
+	return fields{export: export, obj: obj}, nil
 }
 
 func (f fields) get(key string) (any, bool) {
-	for _, field := range f {
+	for _, field := range f.obj {
 		if field.Key == key {
 			return field.Value, true
 		}
@@ -476,15 +569,21 @@ func (f fields) get(key string) (any, bool) {
 	return nil, false
 }
 
+// refuse returns the error for an answer that this package cannot read.
+// The error is ErrInternal, and it names the export.
+func (f fields) refuse(format string, args ...any) error {
+	return guest.BadAnswer(f.export, fmt.Errorf(format, args...))
+}
+
 // text is a string field that must be present.
 func (f fields) text(key string) (string, error) {
 	v, ok := f.get(key)
 	if !ok {
-		return "", fmt.Errorf("%w: the guest's result has no %s", ErrInternal, key)
+		return "", f.refuse("it has no %s", key)
 	}
 	s, ok := v.(string)
 	if !ok {
-		return "", fmt.Errorf("%w: %s is not a string", ErrInternal, key)
+		return "", f.refuse("%s is %s, not a string", key, guest.KindOf(v))
 	}
 	return s, nil
 }
@@ -494,11 +593,11 @@ func (f fields) text(key string) (string, error) {
 func (f fields) bytes(key string) ([]byte, error) {
 	v, ok := f.get(key)
 	if !ok {
-		return nil, fmt.Errorf("%w: the guest's result has no %s", ErrInternal, key)
+		return nil, f.refuse("it has no %s", key)
 	}
 	b, ok := v.([]byte)
 	if !ok {
-		return nil, fmt.Errorf("%w: %s is not bytes", ErrInternal, key)
+		return nil, f.refuse("%s is %s, not bytes", key, guest.KindOf(v))
 	}
 	return b, nil
 }
@@ -511,7 +610,7 @@ func (f fields) optionalText(key string) (string, error) {
 	}
 	s, ok := v.(string)
 	if !ok {
-		return "", fmt.Errorf("%w: %s is not a string", ErrInternal, key)
+		return "", f.refuse("%s is %s, not a string", key, guest.KindOf(v))
 	}
 	return s, nil
 }
@@ -520,11 +619,11 @@ func (f fields) optionalText(key string) (string, error) {
 func (f fields) uint64Field(key string) (uint64, error) {
 	v, ok := f.get(key)
 	if !ok {
-		return 0, fmt.Errorf("%w: the guest's result has no %s", ErrInternal, key)
+		return 0, f.refuse("it has no %s", key)
 	}
 	n, ok := v.(uint64)
 	if !ok {
-		return 0, fmt.Errorf("%w: %s is not an integer", ErrInternal, key)
+		return 0, f.refuse("%s is %s, not an unsigned integer", key, guest.KindOf(v))
 	}
 	return n, nil
 }

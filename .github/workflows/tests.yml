@@ -22,7 +22,7 @@ jobs:
   # Tightening to fail on warnings is tracked in #625.
   lint:
     name: Lint (Biome)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 10
     steps:
       - name: Checkout Repo
@@ -76,7 +76,7 @@ jobs:
   # build input of the FFI binding must be selected by one or the other.
   changes:
     name: Detect JS-relevant changes
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 10
     outputs:
       js: ${{ steps.r.outputs.js }}
@@ -99,15 +99,21 @@ jobs:
               # read); plan-docs-unread-by-tests.test.mjs holds the
               # plans half for the `paths:` filter above.
               - '!docs/**'
-              # The Go module, and the Rust crates no binding these jobs build
-              # depends on. The auth and profile bindings compile stack-auth and
-              # stack-profile, which stay in.
+              # The Go module, and Rust crates these jobs do not test. The auth
+              # and profile bindings compile stack-auth and stack-profile, which
+              # stay in. The auth binding also compiles the vitaminc-aead
+              # crates, through crates.io's `vitaminc` 0.10, but nothing these
+              # jobs run reaches them: tests-crates.yml builds and tests the
+              # bindings and those crates when either changes.
               - '!languages/golang/**'
               - '!packages/stack-encrypt/**'
               - '!packages/stack-encrypt-derive/**'
               - '!packages/stack-encrypt-jsonpath/**'
               - '!packages/stack-kms/**'
               - '!packages/stack-guest-abi/**'
+              - '!packages/vitaminc-aead/**'
+              - '!packages/recipher-frame/**'
+              - '!packages/vitaminc-aead-derive/**'
               - '!packages/stack-auth/fuzz/**'
               # The TypeScript SDK on Stack Encrypt. Nothing these jobs build
               # depends on it, and tests-recipher-js.yml runs its tests.
@@ -188,7 +194,7 @@ jobs:
   # workflow would then have run none of the guards on it.
   repo-checks:
     name: Repo checks
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 15
     steps:
       - name: Checkout Repo
@@ -298,7 +304,7 @@ jobs:
     name: Run Tests (Node ${{ matrix.node-version }})
     needs: changes
     if: needs.changes.outputs.js == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 25
     strategy:
       matrix:
@@ -373,7 +379,7 @@ jobs:
       # `index.node`, which nothing else in this job produces.
       #
       # NOT for protect-ffi's own suite, though vendoring it did add
-      # `@cipherstash/protect-ffi#test` to `turbo test --filter './languages/typescript/packages/*'`.
+      # `@cipherstash/protect-ffi#test` to `turbo test --filter './languages/typescript/packages/**' --filter './packages/**'`.
       # That suite must pass with no binding at all (its `build` is `tsc` and
       # its `test` is deliberately cargo-free), and `src/lintWiring.test.ts`
       # re-runs it here with the artifact hidden to keep that true — this job
@@ -590,8 +596,10 @@ jobs:
     name: Run E2E Tests
     needs: changes
     if: needs.changes.outputs.js == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 15
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    # The migration harness's live Runs take most of this job's time; the
+    # limit covers them plus the job's other suites, with headroom.
+    timeout-minutes: 30
 
     # Auth-dependent suites in `e2e/` skip themselves unless these env vars
     # are set. We expose them at the job level so the wizard subprocess
@@ -659,6 +667,24 @@ jobs:
         id: auth-binding
         uses: ./.github/actions/build-auth-binding
 
+      # Docker Hub refuses pulls without a login after too many from one
+      # address, and RunsOn machines reach that limit. With either secret empty,
+      # as on a fork's pull request, this step does nothing and pulls stay
+      # anonymous. scripts/__tests__/workflow-docker-hub-login.test.mjs
+      # requires it.
+      - name: Log in to Docker Hub
+        env:
+          DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
+          DOCKER_HUB_PASSWORD: ${{ secrets.DOCKER_HUB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCKER_HUB_USERNAME" ] || [ -z "$DOCKER_HUB_PASSWORD" ]; then
+            echo "No Docker Hub credentials, so image pulls stay anonymous."
+            exit 0
+          fi
+          printf '%s' "$DOCKER_HUB_PASSWORD" |
+            docker login --username "$DOCKER_HUB_USERNAME" --password-stdin
+
       # Run the standalone `e2e/` workspace via turbo so the `^build`
       # dep on the `test:e2e` task builds cli + wizard first. CLI's own
       # E2E (`languages/typescript/packages/cli/tests/e2e/**`) is covered by the `run-tests`
@@ -697,6 +723,17 @@ jobs:
         env:
           DATABASE_URL: ${{ steps.db.outputs.database-url }}
 
+      # Deterministic Fake Migrators only: no model credentials or token spend.
+      # The live suites read HARNESS_LIVE; migration-harness.yml runs the
+      # rest of the self-test on harness changes. These suites install Stack
+      # inside isolated containers. The tree-source case packs the JavaScript
+      # build produced by the earlier E2E task.
+      - name: Run the credentialed Migration Harness self-test
+        if: ${{ !cancelled() }}
+        run: pnpm exec turbo run harness:selftest --filter @cipherstash/e2e --env-mode=loose -- live.test.ts
+        env:
+          HARNESS_LIVE: '1'
+
       # Guarded on the project being set: if the stack never came up there is
       # nothing to tear down, and an unguarded `-p ""` would mask the real error.
       - name: Stop postgres
@@ -725,6 +762,13 @@ jobs:
           port="$(docker port pg18-upgrade 5432/tcp | head -n1 | sed 's/.*://')"
           echo "database-url=postgres://postgres:password@127.0.0.1:${port}/postgres" >> "$GITHUB_OUTPUT"
 
+      # The login stored the Docker Hub password in the Docker config file,
+      # where any later step could read it. No later step pulls an image.
+      # scripts/__tests__/workflow-docker-hub-login.test.mjs checks the order.
+      - name: Log out of Docker Hub
+        if: always()
+        run: docker logout
+
       - name: Run the Postgres upgrade example on PostgreSQL 18
         if: ${{ !cancelled() && steps.db18.outcome == 'success' }}
         run: pnpm exec turbo run test:protect-crossover --filter @cipherstash/e2e --env-mode=loose -- tests/protect-postgres-upgrade.e2e.test.ts
@@ -744,7 +788,7 @@ jobs:
     name: Run WASM E2E Tests (Deno)
     needs: changes
     if: needs.changes.outputs.js == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 35
 
     permissions:
@@ -890,7 +934,7 @@ jobs:
     name: Run Tests (Bun)
     needs: changes
     if: needs.changes.outputs.js == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 15
     continue-on-error: true
 
@@ -999,7 +1043,7 @@ jobs:
     name: tests-required
     needs: [lint, changes, repo-checks, run-tests, e2e-tests, wasm-e2e-tests, run-tests-bun]
     if: always()
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 10
     steps:
       - name: Assert every needed job passed or was skipped

@@ -18,20 +18,25 @@ pub enum Refusal {
     #[error(
         "a Map, a Set, a class instance or another object that is not plain cannot be encrypted"
     )]
-    #[diagnostic(code(recipher::not_plain), help("Make it a plain object first."))]
+    #[diagnostic(code(recipher_js::not_plain), help("Make it a plain object first."))]
     NotPlain,
     /// A property named `__proto__`, `constructor` or `prototype`.
     #[error("an object has a property named `__proto__`, `constructor` or `prototype`, which is refused in both directions")]
-    #[diagnostic(code(recipher::reserved_key))]
+    #[diagnostic(code(recipher_js::reserved_key))]
     ReservedKey,
-    /// A value nested past [`MAX_DEPTH`](crate::MAX_DEPTH).
-    #[error("the value is nested deeper than 128 levels")]
-    #[diagnostic(code(recipher::too_deep))]
-    TooDeep,
+    /// A value nested past the limit: [`MAX_DEPTH`](crate::MAX_DEPTH), or
+    /// the limit given for a JSON document.
+    #[error("the value is nested deeper than {limit} levels")]
+    #[diagnostic(code(recipher_js::too_deep))]
+    TooDeep {
+        /// The largest number of levels of arrays and objects that the value
+        /// may nest.
+        limit: usize,
+    },
     /// An array with a hole.
     #[error("an array has a hole")]
     #[diagnostic(
-        code(recipher::sparse_array),
+        code(recipher_js::sparse_array),
         help("Write `undefined` or `null` where a value is missing.")
     )]
     SparseArray,
@@ -39,27 +44,68 @@ pub enum Refusal {
     #[error(
         "only a Buffer or a Uint8Array is bytes; another typed array or a DataView is refused"
     )]
-    #[diagnostic(code(recipher::not_bytes))]
+    #[diagnostic(code(recipher_js::not_bytes))]
     NotBytes,
     /// A function, a symbol or another type with no value in the model.
     #[error("a function, a symbol or another type JavaScript has no value of cannot be encrypted")]
-    #[diagnostic(code(recipher::not_a_value))]
+    #[diagnostic(code(recipher_js::not_a_value))]
     NotAValue,
     /// A property removed while its object was being read.
     #[error("an object changed while it was read")]
-    #[diagnostic(code(recipher::changed_while_read))]
+    #[diagnostic(code(recipher_js::changed_while_read))]
     ChangedWhileRead,
     /// A string or a property name with an unpaired surrogate.
     #[error(
         "a string or a property name has an unpaired surrogate, so it has no exact UTF-8 form"
     )]
-    #[diagnostic(code(recipher::unpaired_surrogate))]
+    #[diagnostic(code(recipher_js::unpaired_surrogate))]
     UnpairedSurrogate,
+    /// A value that a JSON document cannot contain.
+    #[error("a JSON document cannot contain {0}")]
+    #[diagnostic(code(recipher_js::not_json))]
+    NotJson(NoJsonForm),
     /// A scalar outside what its type holds. A `TypeError` with the same
     /// code is pending in JavaScript.
     #[error(transparent)]
     #[diagnostic(transparent)]
     Scalar(#[from] ConversionError),
+}
+
+/// A value that has no form in a JSON document. Each variant's display text
+/// names the kind of value, and never the value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum NoJsonForm {
+    /// `undefined`.
+    #[error("`undefined`")]
+    Undefined,
+    /// `NaN`, `Infinity`, or `-Infinity`.
+    #[error("a number that is not finite")]
+    NonFinite,
+    /// A whole `number` from 2^53 up to 2^64, or from -2^53 down to -2^63.
+    /// A `number` that large may not have the digits that were written. A
+    /// `bigint` stores the integer exactly.
+    #[error(
+        "a whole `number` from 2^53 up to 2^64, or from -2^53 down to -2^63. A `number` that \
+         large may not keep the digits that were written. Pass a `bigint` instead."
+    )]
+    UnsafeInteger,
+    /// A whole `number` below -2^63 and above -2^64. A `bigint` that size is
+    /// refused too, so the integer has no exact form in a document.
+    #[error(
+        "a whole `number` below -2^63 and above -2^64. An integer in that range has no exact \
+         form in a JSON document, because a `bigint` that size is refused too."
+    )]
+    NoExactForm,
+    /// A `bigint` below -2^63 or above 2^64 - 1.
+    #[error("a `bigint` outside the 64-bit range. The range is from -2^63 to 2^64 - 1.")]
+    BigIntRange,
+    /// A `Buffer`, a typed array, or a `DataView`.
+    #[error("bytes")]
+    Bytes,
+    /// A `Date` or a wrapper class instance.
+    #[error("a date, a timestamp, a decimal, or a UUID. Write the value as a string instead.")]
+    Typed,
 }
 
 /// A failure on the JavaScript side of a walk or a build: a getter threw, a
@@ -222,12 +268,13 @@ mod tests {
         let all = vec![
             Refusal::NotPlain,
             Refusal::ReservedKey,
-            Refusal::TooDeep,
+            Refusal::TooDeep { limit: 128 },
             Refusal::SparseArray,
             Refusal::NotBytes,
             Refusal::NotAValue,
             Refusal::ChangedWhileRead,
             Refusal::UnpairedSurrogate,
+            Refusal::NotJson(NoJsonForm::Undefined),
             Refusal::Scalar(C::IntegerRange),
             Refusal::Scalar(C::InvalidDate),
             Refusal::Scalar(C::InvalidTimestamp),
@@ -239,12 +286,13 @@ mod tests {
             match refusal {
                 Refusal::NotPlain
                 | Refusal::ReservedKey
-                | Refusal::TooDeep
+                | Refusal::TooDeep { .. }
                 | Refusal::SparseArray
                 | Refusal::NotBytes
                 | Refusal::NotAValue
                 | Refusal::ChangedWhileRead
-                | Refusal::UnpairedSurrogate => {}
+                | Refusal::UnpairedSurrogate
+                | Refusal::NotJson(_) => {}
                 Refusal::Scalar(scalar) => match scalar {
                     C::IntegerRange
                     | C::InvalidDate
@@ -269,7 +317,7 @@ mod tests {
                 // with.
                 Refusal::Scalar(scalar) => assert_eq!(code, scalar.code()),
                 _ => {
-                    let name = code.strip_prefix("recipher::").expect("the namespace");
+                    let name = code.strip_prefix("recipher_js::").expect("the namespace");
                     assert!(
                         !name.is_empty()
                             && name.chars().all(|c| c.is_ascii_lowercase() || c == '_'),

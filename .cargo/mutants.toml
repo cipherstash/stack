@@ -7,8 +7,9 @@
 # code is not asserted on — in a crypto crate, the comparisons, length checks
 # and context bindings a test can execute without ever checking.
 #
-# CI runs this `--in-diff` as a per-PR gate (.github/workflows/mutants.yml):
-# only the lines a PR changes are mutated, so the gate trips when a PR adds
+# CI runs this `--in-diff` as a per-PR gate (.github/workflows/mutants.yml).
+# For now the gate runs only on a pull request into main (#2017).
+# Only the lines a PR changes are mutated, so the gate trips when a PR adds
 # logic its tests do not exercise. A full per-crate sweep is
 # `mise run mutants:<crate>` (stack-auth ~15 min, stack-encrypt ~60 min on a
 # laptop with four jobs); `mise run mutants` runs every crate that has one.
@@ -33,7 +34,18 @@ additional_cargo_test_args = ["-E", "not binary(ui) & not test(stress_tests)"]
 # points at compile time, not in the instrumented test binary, so every
 # mutant there survives spuriously. Its behaviour is pinned by stack-encrypt's
 # `tests/derive.rs` and the trybuild UI suite instead.
-exclude_globs = ["packages/stack-encrypt-derive/**"]
+#
+# vitaminc-aead-derive is mutated: only its `#[proc_macro_derive]` shims in
+# lib.rs run at compile time, and the expansion they delegate to is in
+# modules its unit tests call directly.
+#
+# recipher-frame's Kani harnesses build only under `cfg(kani)`, so no
+# test binary contains them. kani.yml checks them.
+exclude_globs = [
+  "packages/stack-encrypt-derive/**",
+  "packages/vitaminc-aead-derive/src/lib.rs",
+  "packages/recipher-frame/src/storage/proofs.rs",
+]
 
 # Mutants no test binary can kill, by name. Every other survivor is a test to
 # write, not a line to add here. Two kinds qualify:
@@ -79,7 +91,7 @@ exclude_re = [
   # `a_builder_without_a_transport_is_refused_when_there_is_no_bundled_one`.
   'stack-auth/src/error\.rs:\d+:\d+: replace RequestError::is_no_transport -> bool with false$',
   'stack-auth/src/auto_strategy\.rs:\d+:\d+: replace AutoStrategy::detect_inner -> Result<Self, AuthError> with Ok\(Default::default\(\)\)$',
-  'stack-auth/src/token_store\.rs:(261|269):9: replace <impl TokenStore for TokenStoreFn<L, S>>::(load|save)',
+  'stack-auth/src/token_store\.rs:(273|281):9: replace <impl TokenStore for TokenStoreFn<L, S>>::(load|save)',
   # stack-auth — equivalent.
   'stack-auth/src/(access_key|oidc)_refresher\.rs:\d+:\d+: replace <impl Refresher for \w+(<P>)?>::try_credential -> Option<Self::Credential> with Some\(Default::default\(\)\)$',
   'stack-auth/src/error\.rs:\d+:\d+: replace AuthErrorKind::payload -> serde_json::Map<String, serde_json::Value> with Default::default\(\)$',
@@ -142,29 +154,18 @@ exclude_re = [
   # the empty list (`dynamic::target::NoTargets`), which a test asserts on
   # and `resolve` turns into `TargetError::NoTargets`; `vec![]` is the body.
   'stack-encrypt/src/dynamic/target\.rs:\d+:\d+: replace <impl TargetResolver for NoTargets>::targets -> Vec<TargetDescriptor> with vec!\[\]$',
-  # A passthrough, and a typed null as any null, has no kind:
-  # `KindOf::passthrough` and `KindOf::typed_null` return `Ok(None)`, which
-  # is `Ok(Default::default())`. `a_frame_names_its_kind` asserts the first.
-  'stack-encrypt/src/dynamic/value_frame\.rs:\d+:\d+: replace <impl Sink for KindOf>::(passthrough|typed_null) -> Result<Self::Ok, DecodeError> with Ok\(Default::default\(\)\)$',
-  # `model`'s `admits` guard on a date, decimal or undefined value is checked
-  # again by vitaminc on every path that reaches it: the frame writer behind
-  # `Modeled` and `ModelOnly` refuses an inadmissible logical value
-  # (`FrameWriteError::Invalid`, mapped to the same `Expected`), and
-  # `ValueFrame::check` only walks frames `Frame::parse` has validated. So
-  # `true` there refuses the same values with the same error. The guard stays
-  # so the model says what it holds without leaning on the writer behind it.
-  'stack-encrypt/src/dynamic/value_frame\.rs:\d+:\d+: replace match guard logical\.admits\(&value\) with true in model$',
-  # A serde visitor's `expecting` writes only the "expected ..." half of a
-  # serde error's message, and no caller of these three reads that message:
-  # a context, statistics and a plan's root are each refused with one fixed
-  # `Reason` (`ContextKind`, `NotStats`, `NotAnObject`), and the plan's
-  # field-level reasons are read from the error's path, so writing nothing
-  # refuses the same input with the same error.
+  # A serde visitor's `expecting` writes only the "expected ..." part of
+  # the message of a serde error. No caller of these three visitors reads
+  # that message:
+  # - A context is refused with the fixed `Reason` `ContextKind`.
+  # - Statistics are refused with the fixed `Reason` `NotStats`.
+  # - The root of a plan is refused with `NotAFrame`, or with `NotAnObject`
+  #   and the kind of value in the frame.
+  # - The reasons for one field of a plan are read from the path of the
+  #   error.
+  # So a mutant that writes nothing refuses the same input with the same
+  # error.
   'stack-encrypt/src/dynamic/(context|query|record)\.rs:\d+:\d+: replace <impl (Visitor<\x27de> for ContextVisitor|serde::Deserialize<\x27de> for Confidence>::deserialize::<impl serde::de::Visitor<\x27_> for V|Deserialize<\x27de> for PlanWire>::deserialize::<impl Visitor<\x27de> for V)>::expecting -> fmt::Result with Ok\(Default::default\(\)\)$',
-  # The same for the visitor that reads a refused plan's keys back
-  # (`entry_key`): its error is discarded (`.ok()`), so its message is never
-  # read at all.
-  'stack-encrypt/src/dynamic/record\.rs:\d+:\d+: replace entry_key::<impl Deserialize<\x27de> for Keys>::deserialize::<impl Visitor<\x27de> for V>::expecting -> fmt::Result with Ok\(Default::default\(\)\)$',
   # The JSON index. `unhex` joins a high nibble shifted into the top four
   # bits with a low nibble below 16: the bits never overlap, so `^` is `|`.
   'stack-encrypt/src/json/mod\.rs:\d+:\d+: replace \| with \^ in unhex$',
@@ -176,6 +177,15 @@ exclude_re = [
   # A JSON operator's input: the `JsonText` visitor's `expecting` writes a
   # message `read_frame` discards for its fixed `Reason::JsonInput`.
   'stack-encrypt/src/dynamic/json_query\.rs:\d+:\d+: replace <impl Deserialize<\x27de> for JsonText>::deserialize::<impl Visitor<\x27_> for V>::expecting -> std::fmt::Result with Ok\(Default::default\(\)\)$',
+  # vitaminc-aead — unreachable. `Nothing` is an uninhabited enum, so no value
+  # exists to call `scalar`, `typed_null` or `passthrough` on, and replacing
+  # those bodies with `Ok(())` cannot be observed. Its `seq` and `map`
+  # mutants are unviable for the same reason.
+  'vitaminc-aead/src/typed\.rs:\d+:\d+: replace <impl Sink for Nothing>::(scalar|typed_null|passthrough) -> Result<\(\), DecodeError> with Ok\(\(\)\)$',
+  # vitaminc-aead — equivalent. `max` picks the larger of two depths, and
+  # when they are equal `a > b` and `a >= b` return the same number. Its
+  # other mutants stay gated.
+  'vitaminc-aead/src/plaintext/depth\.rs:\d+:\d+: replace > with >= in max$',
 ]
 
 # Headroom over the measured baseline before a slow-but-correct mutant is
