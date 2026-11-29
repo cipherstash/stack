@@ -159,7 +159,7 @@ The profile does not cover these:
 
 - A stored record that the engine itself could not write as a frame. A
   binding never builds a stored record. It only gets one from `encrypt`.
-  `packages/stack-encrypt/src/dynamic/record/stored/tests.rs` tests those
+  `packages/stack-encrypt/src/dynamic/record/stored/tests/mod.rs` tests those
   refusals natively.
 - A field that names an EQL type. The EQL profile covers EQL values, and
   the native tests cover their frame form.
