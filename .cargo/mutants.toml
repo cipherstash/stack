@@ -7,8 +7,9 @@
 # code is not asserted on — in a crypto crate, the comparisons, length checks
 # and context bindings a test can execute without ever checking.
 #
-# CI runs this `--in-diff` as a per-PR gate (.github/workflows/mutants.yml):
-# only the lines a PR changes are mutated, so the gate trips when a PR adds
+# CI runs this `--in-diff` as a per-PR gate (.github/workflows/mutants.yml).
+# For now the gate runs only on a pull request into main (#2017).
+# Only the lines a PR changes are mutated, so the gate trips when a PR adds
 # logic its tests do not exercise. A full per-crate sweep is
 # `mise run mutants:<crate>` (stack-auth ~15 min, stack-encrypt ~60 min on a
 # laptop with four jobs); `mise run mutants` runs every crate that has one.

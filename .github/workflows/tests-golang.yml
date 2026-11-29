@@ -16,7 +16,8 @@ name: Tests (Go)
 #   go-lint     golangci-lint, Linux only.
 #   go-binding-cross
 #               the same Go tests on macOS and Windows, against the guests
-#               Linux built, after checking their sha256.
+#               Linux built, after checking their sha256. For now, a pull
+#               request into any branch but main runs macOS only (#2017).
 #   eql-postgres
 #               the Go module's PostgreSQL tests, against PostgreSQL 17 with
 #               the EQL v4 bundle built from this tree installed: rows the Go
@@ -408,7 +409,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Windows is off for a pull request into any branch but main, to save
+        # runner time while the milestone's work lands in next. A pull
+        # request into main, a push, and a manual dispatch still run it. #2017
+        # restores `os: [macos-latest, windows-latest]` for every event.
+        # The list is chosen when the run starts, and a change of base starts
+        # no run. So a pull request moved onto main needs a new push, or a
+        # rerun, before Windows runs for it.
+        os: ${{ fromJSON((github.event_name != 'pull_request' || github.base_ref == 'main') && '["macos-latest","windows-latest"]' || '["macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

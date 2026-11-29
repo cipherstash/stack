@@ -242,7 +242,7 @@ const CI_EXEMPT_TASKS = new Map([
   ]),
   [
     'mutants:stack-auth',
-    'The full-crate sweep, for local use (~15 min). CI runs `cargo mutants -p stack-auth -p stack-encrypt --in-diff` in mutants.yml, reading the same .cargo/mutants.toml, and sweeps both crates on workflow_dispatch.',
+    'The full-crate sweep, for local use (~15 min). CI runs `cargo mutants -p stack-auth -p stack-encrypt --in-diff` in mutants.yml (for now only on a pull request into main, #2017), reading the same .cargo/mutants.toml, and sweeps both crates on workflow_dispatch.',
   ],
   [
     'mutants:stack-encrypt',
