@@ -150,7 +150,7 @@ env:
 jobs:
   wasi-check:
     name: WASI check, guests and Go (Linux)
-    runs-on: blacksmith-16vcpu-ubuntu-2204
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=16/image=ubuntu22-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 60
     env:
       # wasm:guest:test and wasm:auth-guest:test run nextest, which is pinned
@@ -379,7 +379,7 @@ jobs:
   # guests: the packages embed a directory and compile without them.
   go-lint:
     name: Go lint
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -479,11 +479,22 @@ jobs:
       MISE_ENV: test
     name: Go rows and queries in PostgreSQL with EQL v4
     needs: wasi-check
-    runs-on: blacksmith-16vcpu-ubuntu-2204
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=16/image=ubuntu22-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 30
     services:
       postgres:
         image: postgres:17
+        # Docker Hub refuses pulls without a login after too many from one
+        # address, and RunsOn machines reach that limit. One expression, not
+        # `username:` and `password:` keys: GitHub rejects an empty value for
+        # either key ("Unexpected value ''"), which fails the job on a fork's
+        # pull request. With either secret empty this gives `{}`, and the
+        # runner then pulls without a login.
+        credentials: >-
+          ${{ secrets.DOCKER_HUB_USERNAME != '' && secrets.DOCKER_HUB_PASSWORD != ''
+          && fromJSON(format('{{"username":{0},"password":{1}}}',
+          toJSON(secrets.DOCKER_HUB_USERNAME), toJSON(secrets.DOCKER_HUB_PASSWORD)))
+          || fromJSON('{}') }}
         env:
           POSTGRES_PASSWORD: postgres
         # Container port only: Docker picks the host port, and the test step
@@ -582,7 +593,7 @@ jobs:
   live:
     name: Go live tests and stack-encrypt examples
     needs: wasi-check
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 30
     env:
       CS_WORKSPACE_CRN: ${{ vars.CS_WORKSPACE_CRN }}

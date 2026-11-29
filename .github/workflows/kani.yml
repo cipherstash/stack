@@ -70,7 +70,7 @@ jobs:
   # yes, without looking.
   changes:
     name: Kani inputs changed
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 5
     permissions:
       contents: read
@@ -128,7 +128,7 @@ jobs:
     name: Kani (storage reader)
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     # About ten minutes of proofs, plus Kani's setup when the cache misses.
     # Anything past this is a hang.
     timeout-minutes: 45

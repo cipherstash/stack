@@ -127,3 +127,7 @@ languages/golang/encrypt/encrypttest/wasm/*.sha256
 # that built them there still has them, and they must not show as untracked.
 languages/golang/encrypt/testdata/*.wasm
 languages/golang/encrypt/testdata/*.sha256
+# Raw migration harness reports, transcripts, credentials and workspace copies.
+.migration-harness-runs/
+# Capability-probe workspaces, left behind only if a job dies mid-proof.
+e2e/migration-harness/.migration-probe-*

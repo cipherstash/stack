@@ -100,7 +100,7 @@ jobs:
     # sweep each crate whole, and fix every mutant that survives. #2017
     # lists that step.
     if: github.event_name != 'pull_request' || (github.base_ref == 'main' && github.head_ref != 'next')
-    runs-on: blacksmith-16vcpu-ubuntu-2204
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=16/image=ubuntu22-full-x64/volume=80gb/extras=s3-cache
     # A crate's sweep runs four mutants at a time; vitaminc-aead (about a
     # thousand mutants) and stack-encrypt are the slowest.
     timeout-minutes: ${{ matrix.crate == 'all' && 120 || 240 }}
