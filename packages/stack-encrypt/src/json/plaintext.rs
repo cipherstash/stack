@@ -1,7 +1,5 @@
 //! A JSON document as a plaintext: [`JsonPlaintext`].
 
-use std::fmt;
-
 use serde_json::Value;
 use vitaminc_aead::plaintext::{depth, Error as _, Scalar, SourceError};
 use vitaminc_aead::{FixedType, FromScalar, Logical, Physical, Sink};
@@ -164,6 +162,7 @@ use crate::Encrypt;
 /// [`value`](Self::value) returns.
 ///
 /// [`KeysetCipher::encrypt`]: crate::KeysetCipher::encrypt
+#[derive(OpaqueDebug)]
 pub struct JsonPlaintext(Value);
 
 impl JsonPlaintext {
@@ -224,12 +223,6 @@ impl Drop for JsonPlaintext {
 }
 
 impl ZeroizeOnDrop for JsonPlaintext {}
-
-impl fmt::Debug for JsonPlaintext {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("JsonPlaintext(<redacted>)")
-    }
-}
 
 /// One child of a JSON node, decrypted: its value, and its key or index in
 /// its parent. Decrypt a [`JsonChild`](super::JsonChild) into this type when
@@ -613,7 +606,12 @@ mod tests {
     #[test]
     fn debug_never_shows_the_document() {
         let document = JsonPlaintext::from(json!({"secret": "hunter2"}));
-        assert_eq!(format!("{document:?}"), "JsonPlaintext(<redacted>)");
+        let shown = format!("{document:?}");
+        assert_eq!(
+            shown,
+            r#"stack_encrypt::json::plaintext::JsonPlaintext("***")"#
+        );
+        assert!(!shown.contains("hunter2"), "{shown}");
     }
 
     mod given_an_opened_child {
