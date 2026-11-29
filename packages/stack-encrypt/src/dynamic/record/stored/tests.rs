@@ -565,7 +565,7 @@ mod given_a_target_field {
 /// are every scalar kind, the logical kinds, and lists and maps of them.
 /// Empty lists and maps are included.
 fn value() -> impl Strategy<Value = Tree> {
-    use vitaminc_aead::plaintext::{Logical, TimeUnit};
+    use vitaminc_aead::plaintext::{kinds, Logical, TimeUnit};
     let typed = |logical: Logical, value: Tree| Tree::Typed(logical, Box::new(value));
     let scalar = prop_oneof![
         Just(Tree::Null),
@@ -585,8 +585,9 @@ fn value() -> impl Strategy<Value = Tree> {
         any::<f64>().prop_map(Tree::Float64),
         ".{0,12}".prop_map(Tree::String),
         proptest::collection::vec(any::<u8>(), 0..12).prop_map(Tree::Bytes),
-        (-3_000_000i32..3_000_000).prop_map(move |days| typed(Logical::Date, Tree::Int32(days))),
-        (-1_000_000_000_000_000_000i128..1_000_000_000_000_000_000)
+        (kinds::MIN_DATE_DAYS..=kinds::MAX_DATE_DAYS)
+            .prop_map(move |days| typed(Logical::Date, Tree::Int32(days))),
+        (kinds::MIN_TIMESTAMP_NANOS..=kinds::MAX_TIMESTAMP_NANOS)
             .prop_map(move |at| typed(Logical::Timestamp(TimeUnit::Nanos), Tree::Int128(at))),
         (0u8..=28, any::<i64>()).prop_map(move |(scale, int)| typed(
             Logical::Decimal { scale },
