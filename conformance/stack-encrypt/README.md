@@ -46,6 +46,8 @@ these rules.
 | `record-raw-frames-v1.cases.json` | cases | `tests/raw_frame_conformance.rs` | `raw_frame_conformance_test.go` |
 | `single-value-v1.cases.json` | cases | `tests/single_value_conformance.rs` | — (pending, issue #2010) |
 | `single-value-v1.expected.rust-native.json` | expected | `tests/single_value_conformance.rs` (writes it) | — (pending, issue #2010) |
+| `record-fields-v1.cases.json` | cases | `tests/field_conformance.rs` | — (pending: the Go SDK has no call for one field) |
+| `record-fields-v1.expected.rust-native.json` | expected | `tests/field_conformance.rs` (writes it) | — (pending: the Go SDK has no call for one field) |
 | `artifact-exchange-v1.cases.json` | cases | `tests/exchange_conformance.rs`, run by `scripts/stack-exchange-conformance.mjs` | `exchange_conformance_test.go`, run by `scripts/stack-exchange-conformance.mjs` |
 | `eql-json-v1.cases.json` | cases | `tests/json_operators.rs`; EQL's `tests/encryption/tests/json_tree_data_plan.rs` | `json_conformance_test.go` |
 | `eql-json-v1.enrollment.json` | enrollment | `scripts/stack-eql-conformance.mjs` runs the tests it names | `scripts/stack-eql-conformance.mjs` runs the tests it names |
@@ -92,8 +94,8 @@ fixtures described below. It ends with the fresh artifact exchange in both
 directions (`test:conformance:exchange`, which also needs the deterministic
 EQL guest). Set no fixture-update variables when checking conformance.
 
-The task runs the single-value cases in native Rust only, because the Go
-runner of that profile is pending.
+The task runs the single-value cases and the one-field cases in native Rust
+only, because the Go runners of those profiles are pending.
 
 The Rust runner is `packages/stack-encrypt/tests/conformance.rs`; the Go runner
 is `languages/golang/encrypt/conformance_test.go`. Go calls the record interface
@@ -206,6 +208,25 @@ The native runner is `single_value_conformance` in the Rust crate.
 `test:conformance` runs it. The runner also compares the run-time interface
 with the typed interface. The Go runner is pending. The Go runner will be
 written with the single-value calls of the Go SDK (issue #2010).
+
+## One field of a record
+
+The [one-field contract](record-fields-contract.md) defines `record-fields-v1`
+in `v1/record-fields-v1.cases.json`. Each case encrypts one field of a record
+alone, under the record's plan. The runner checks the result against a whole
+row encrypted under the same plan:
+
+- The field's node alone has the outputs and the terms of the row's node.
+- The data keys of the field alone are requested under the row's
+  descriptors.
+- The node alone decrypts inside the row.
+- The row's node decrypts alone.
+
+The cases cover every output kind, nulls stored both ways, a scope, a
+binding, and the refusals. `v1/record-fields-v1.expected.rust-native.json`
+freezes each case's input frame, descriptors, and node. The native runner is
+`field_conformance` in the Rust crate, and `test:conformance` runs it. The Go
+runner is pending until the Go SDK has a call for one field.
 
 ## `record-reads-v1` contract
 

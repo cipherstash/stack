@@ -79,6 +79,22 @@ describe('shared Stack Encrypt conformance is required in CI', () => {
     )
   })
 
+  it('the conformance task runs the one-field profile in Rust, which has no Go runner yet', () => {
+    const script = conformanceScript()
+    expect(script).toMatch(/cargo nextest run[^\n]*--test field_conformance/)
+    // When the Go SDK has a call for one field, write its runner, add it to
+    // `coreGoTests`, move the assertion above into the test of both
+    // languages, and delete this one.
+    const selected = goSelection(script)
+    expect(coreGoTests.some((test) => /FieldConformance/.test(test))).toBe(
+      false,
+    )
+    expect(selected.test('TestFieldConformance')).toBe(false)
+    expect(readRepo('conformance/stack-encrypt/README.md')).toMatch(
+      /record-fields-v1\.cases\.json[^\n]*pending/,
+    )
+  })
+
   it('selects exactly the core runners and indexed fixture tests', () => {
     const index = JSON.parse(
       readRepo('conformance/stack-encrypt/v1/fixture-enrollment.json'),
