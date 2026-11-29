@@ -590,7 +590,7 @@ So no JSON text of a row crosses the boundary.
 | `VcTimestamp("2026-11-23T01:02:03.000000001Z")` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `VcTimestamp` |
 | `VcDate("2026-11-23")` | a calendar date | `VcDate` |
 | `VcDecimal("1.50")` | a decimal, with its scale | `VcDecimal` |
-| `VcUuid("..")` | refused for now, with `recipher_js::uuid` | |
+| `VcUuid("..")` | a universally unique identifier (UUID), from #1996. Before #1996, refused with `recipher_js::uuid` | `VcUuid` |
 | `null` | null | `null`. In a record, only where the field declares `null` |
 
 - **Integers are a `bigint`.** A `number` is a float, and `5` does not
@@ -598,10 +598,13 @@ So no JSON text of a row crosses the boundary.
 - **An integer's width is not chosen.** The bridge stores a `bigint` at the
   narrowest width that holds it. Equality terms are the same across
   widths, so `5n` here matches an `int64` 5 from Go.
-- **A UUID waits on the engine.** vitaminc's value model has a UUID
-  type, and the bridge reads a `VcUuid` into it. The engine's dynamic
-  value model, the types a frame may hold in `dynamic::ValueFrame`, has
-  no UUID, so the SDK refuses one until the engine adds it (#1821).
+- **A UUID is a `VcUuid`.** The engine's dynamic value model has a UUID
+  kind, `ValueKind::Uuid` (#1929). A UUID field takes an equality index
+  only. #1996 makes the SDK encrypt a `VcUuid` as that kind. A record
+  field declares it as `kinds.uuid`. A decrypted `VcUuid` contains
+  lowercase hyphenated hex. A string that contains a UUID is encrypted as
+  text. Until #1996 merges, the SDK refuses a `VcUuid` with
+  `recipher_js::uuid`.
 - **No precision is lost.** A timestamp finer than a millisecond opens as
   a `VcTimestamp`, never as a rounded `Date`.
 - **The wrapper classes are the bridge's.** Each holds its text, such as
@@ -609,9 +612,14 @@ So no JSON text of a row crosses the boundary.
   four the addon defines.
 - **The bridge's safety rules apply.** Only a plain object is read, by its
   own enumerable string keys. A `Map`, a `Set`, a class instance, a sparse
-  array and a string with an unpaired surrogate are refused. Nesting is
-  limited to 128 levels. A polluted prototype cannot add a key or see a
-  decrypted value.
+  array and a string with an unpaired surrogate are refused. A polluted
+  prototype cannot add a key or see a decrypted value.
+- **Nesting has two limits.** A value inside arrays and objects of values
+  can be at most 128 levels below the top value. That is the frame's limit.
+  A JSON document can nest at most 127 levels. Each array or object is a
+  level, so `[1]` is one level. The engine's JSON parser reads no deeper.
+  #1775 checks this limit when `json(..)` reads the document, so the
+  refusal is `recipher_js::too_deep`.
 - **A failed conversion is an `Err`.** The bridge reports which rule a
   value broke as a typed refusal, a diagnostic with a `recipher_js::` code,
   such as `recipher_js::not_plain` or `recipher_js::too_deep`. A scalar out of
@@ -627,7 +635,10 @@ every width. A `number` in an integer field does not compile.
 **Integers in an adapter.** An ORM such as Drizzle gives an integer column
 as a `number`. The adapter converts, because it knows the column's type: a
 `number` that is a safe integer becomes a `bigint` on the way in, and a
-`bigint` becomes a `number` on the way out. An unsafe integer is refused.
+`bigint` becomes a `number` on the way out. An integer outside the safe
+range is refused, in both directions. An integer column has no float for
+a larger `number`, so this rule differs from the one for JSON documents
+below.
 The core has one mapping, and it is the bridge's.
 
 **The wasm build.** The value bridge is for Node addons only. The wasm
@@ -641,11 +652,21 @@ value conformance cases (`value-napi/tests/value-conformance.cjs`).
 **JSON documents.** `json(value)` encrypts a JSON document, for a `json`
 field or an EQL `Json` type. A JavaScript `number` cannot hold every
 integer a JSON document can. So an integer outside the safe range is a
-`bigint` in the tree. On encrypt, a `number` that is an unsafe integer is
-refused, and a `bigint` is written as its digits. On decrypt, an integer
-outside the safe range comes back as a `bigint`. The conversion is in Rust,
-and the engine's one parser reads the result. The `eql-json-v1` case that
-holds `18446744073709551615` round-trips on both builds.
+`bigint` in the tree. On encrypt, #1775 applies these rules:
+
+- A whole `number` within 2^53 - 1 of zero is an integer.
+- A whole `number` from 2^53 up to 2^64, on either side of zero, is
+  refused. A `number` that large may have lost digits, so an integer
+  that large must be a `bigint`.
+- A whole `number` of 2^64 or more is a float, as is any `number` with a
+  fraction.
+- A `bigint` is written as its digits, from -2^63 to 2^64 - 1. A
+  `bigint` outside that range is refused.
+
+On decrypt, an integer outside the safe range comes back as a `bigint`.
+The conversion is in Rust, and the engine's one parser reads the result.
+The `eql-json-v1` case that contains `18446744073709551615` round-trips
+on both builds.
 
 The value profile of the conformance suite (`record-values-v1`) is the
 contract for the record kinds. Its cases include every kind at its edges
@@ -978,8 +999,9 @@ The core, with no EQL:
 2. **Values.** The value bridge for every type in the table above,
    the wrapper classes, an array of values,
    `bytes` for a file, the value profile and the fuzz target. `opaque`
-   for a whole object follows the storage-blob converter (#1822), and
-   the UUID type the engine's (#1821).
+   for a whole object follows the storage-blob converter (#1822). The
+   UUID follows step 3, because a UUID field needs records: #1996 adds
+   it, over the engine's UUID kind (#1929).
 3. **Records.** `record`, `encrypt`, `passthrough`, nulls, the stored row
    type, `encryptField` and `decryptField`, the type tests, and the
    declaration, runtime and read profiles. This step is the first to call
@@ -1180,7 +1202,9 @@ Found by steps 1 to 3, in #1774 at `872ff2ea2`, #1775 at `30f1d26fd` and
   decrypts as a `Vec<u8>` holding the blob, and the blob encrypted as
   bytes decrypts as the `OpaqueBlob`. So a binding reaches the format by
   writing the blob itself. See [A file, and a whole object](#a-file-and-a-whole-object).
-- The engine's dynamic value model has no UUID. See [Values](#values).
+- The engine's dynamic value model had no UUID at those commits. The
+  model has one now (#1929). #1996 makes the addon use it. See
+  [Values](#values).
 - The engine opens one field of a stored row without the row's other
   fields: `decryptField` runs the plan of that field alone, and a field
   encrypted alone has the same bytes as in a whole row.
