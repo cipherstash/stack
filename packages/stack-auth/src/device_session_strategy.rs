@@ -6,10 +6,7 @@ use stack_profile::ProfileStore;
 use crate::auto_refresh::AutoRefresh;
 use crate::device_session_refresher::{ensure_workspace, DeviceSessionRefresher};
 use crate::transport::{self, SharedTransport};
-use crate::{
-    ensure_trailing_slash, AuthError, AuthStrategy, HttpTransport, NextRefresh, RefreshDriver,
-    ServiceToken, Token,
-};
+use crate::{ensure_trailing_slash, AuthError, AuthStrategy, HttpTransport, ServiceToken, Token};
 
 /// An [`AuthStrategy`] that renews a CTS session minted by an interactive
 /// OAuth login (the device-code flow), using its OAuth refresh token.
@@ -103,29 +100,10 @@ impl DeviceSessionStrategy {
 }
 
 impl DeviceSessionStrategy {
-    /// Hand refreshing this strategy's token ahead of its expiry to the
-    /// caller's own timer, for a host with no background task of its own,
-    /// such as a WebAssembly host. See [`RefreshDriver`] for the contract,
-    /// and [`next_refresh`](Self::next_refresh) and
-    /// [`refresh_now`](Self::refresh_now) for the two calls a driver makes.
-    ///
-    /// A native strategy refreshes ahead from a Tokio task of its own, and
-    /// needs no driver.
-    pub fn drive_refresh(&self) -> RefreshDriver {
-        self.inner.drive_refresh()
-    }
-
-    /// When the token's next refresh ahead of its expiry is due, by the
-    /// rule in [`RefreshSchedule`](crate::RefreshSchedule): idle until a
-    /// call uses the token, and later after a failed refresh.
-    pub async fn next_refresh(&self) -> NextRefresh {
-        self.inner.next_refresh().await
-    }
-
-    /// Refresh the token now. A refresh already in flight is not repeated.
-    /// Returns this attempt's error, which a caller of `get_token` does not
-    /// see while the cached token still works; the next attempt then backs
-    /// off.
+    /// Refresh the token now, for a host that keeps the refresh timer
+    /// itself. A refresh already in flight is not repeated. Returns this
+    /// attempt's error. While the cached token still works, `get_token`
+    /// does not return that error. The next attempt backs off.
     pub async fn refresh_now(&self) -> Result<(), AuthError> {
         self.inner.refresh_now().await.map_err(AuthError::from)
     }
@@ -496,19 +474,6 @@ mod host_refresh_tests {
 
     #[tokio::test]
     #[allow(clippy::expect_used)]
-    async fn a_used_tokens_refresh_is_due() {
-        let (_server, strategy) = session(true).await;
-        assert_eq!(
-            strategy.next_refresh().await,
-            NextRefresh::Idle,
-            "not used yet"
-        );
-        let _ = (&strategy).get_token().await.expect("get_token");
-        assert!(matches!(strategy.next_refresh().await, NextRefresh::At(_)));
-    }
-
-    #[tokio::test]
-    #[allow(clippy::expect_used)]
     async fn refresh_now_refreshes_and_reports_a_failure() {
         let (_server, strategy) = session(true).await;
         strategy
@@ -520,14 +485,5 @@ mod host_refresh_tests {
 
         let (_server, strategy) = session(false).await;
         assert!(strategy.refresh_now().await.is_err(), "a server fault");
-    }
-
-    #[tokio::test]
-    async fn a_host_driver_is_attached_while_it_lives() {
-        let (_server, strategy) = session(true).await;
-        let driver = strategy.drive_refresh();
-        assert_eq!(strategy.inner.drivers_attached(), 1);
-        drop(driver);
-        assert_eq!(strategy.inner.drivers_attached(), 0);
     }
 }
