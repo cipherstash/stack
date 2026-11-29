@@ -321,7 +321,11 @@ async fn cancellation_soak_short() {
 /// floor; it exists to interleave callers in ways one thread cannot.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cancellation_soak_multi_thread() {
-    soak(0x1170, 8, Pace(100)).await;
+    // A run takes a few seconds. One that slows past this bound fails
+    // rather than hang the suite.
+    timeout(Duration::from_secs(30), soak(0x1170, 8, Pace(100)))
+        .await
+        .expect("the soak did not finish");
 }
 
 #[tokio::test(start_paused = true)]

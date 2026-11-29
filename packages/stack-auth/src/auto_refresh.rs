@@ -1088,13 +1088,20 @@ mod tests {
     /// Wait, on the wall clock, until a failed refresh's backoff has ended,
     /// so the next call may refresh again.
     async fn wait_out_backoff<R: Refresher, S: TokenStore>(strategy: &AutoRefresh<R, S>) {
-        loop {
-            let now = strategy.shared.clock.now_unix_secs();
-            if !strategy.shared.state.lock().await.schedule.backing_off(now) {
-                return;
+        // The tests that wait here fail once or twice: a backoff of a
+        // couple of seconds. One that never ends fails the test rather
+        // than hang it.
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let now = strategy.shared.clock.now_unix_secs();
+                if !strategy.shared.state.lock().await.schedule.backing_off(now) {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
+        })
+        .await
+        .expect("the backoff did not end");
     }
 
     fn auto_refresh_with_token(

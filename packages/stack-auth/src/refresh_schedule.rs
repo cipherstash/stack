@@ -111,7 +111,7 @@ impl RefreshSchedule {
         self.failures = 0;
         self.retry_at = None;
         let jitter = self.random.below(REFRESH_JITTER_SECS + 1);
-        let ahead = expires_at.saturating_sub(REFRESH_AHEAD_SECS - jitter);
+        let ahead = expires_at.saturating_sub(REFRESH_AHEAD_SECS.saturating_sub(jitter));
         let half_way = now.saturating_add(expires_at.saturating_sub(now) / 2);
         self.refresh_at = Some(ahead.max(half_way));
     }
@@ -245,6 +245,22 @@ mod tests {
         match plan.next() {
             NextRefresh::At(at) => at,
             NextRefresh::Idle => panic!("idle"),
+        }
+    }
+
+    /// The generator's values stay below their limit, and reach every value
+    /// under it.
+    #[test]
+    fn the_jitter_stays_below_its_limit() {
+        let mut random = SplitMix64(7);
+        for limit in [1, 2, REFRESH_JITTER_SECS + 1] {
+            let mut seen = std::collections::BTreeSet::new();
+            for _ in 0..1_000 {
+                let value = random.below(limit);
+                assert!(value < limit, "{value} for a limit of {limit}");
+                let _ = seen.insert(value);
+            }
+            assert_eq!(seen.len() as u64, limit, "values for a limit of {limit}");
         }
     }
 
