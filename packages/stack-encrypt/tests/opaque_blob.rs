@@ -1296,10 +1296,15 @@ mod given_a_decrypted_blob {
     #[tokio::test]
     async fn debug_and_refusals_show_no_plaintext() {
         let blob = OpaqueBlob::new(ada());
+        let shown = format!("{blob:?}");
         assert_eq!(
-            format!("{blob:?}"),
-            "OpaqueBlob(***)",
+            shown,
+            format!("{}(\"***\")", std::any::type_name::<OpaqueBlob<Profile>>()),
             "Debug should hide the value"
+        );
+        assert!(
+            !shown.contains("Ada"),
+            "Debug should hide the value: {shown}"
         );
 
         let cipher = common::stack_cipher().await;

@@ -71,7 +71,6 @@ zeroize = { workspace = true }
 base16ct = { version = "0.2.0", features = ["alloc"] }
 base64ct = { version = "1.7", features = ["alloc"] }
 futures = "0.3.25"
-opaque-debug = "0.3.1"
 serde_cbor = "0.11.2"
 serdect = { version = "0.3.0", features = ["zeroize"] }
 sha2 = "0.10.6"
