@@ -13,6 +13,32 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ## [Unreleased]
 
+### Changed
+
+- **Tokens are refreshed in the background, before they expire** (#1962).
+  An access-key or device-session `auth.Strategy` now runs a goroutine that
+  refreshes its token between 90 seconds and two minutes before the token
+  expires. So no call waits for the token service while its token has more
+  than 30 seconds left. That includes the call that used to start the
+  refresh.
+  - The refresh runs only while the strategy is in use. A strategy no call
+    has used since its last refresh is left alone, so an idle process does
+    not keep calling the service.
+  - After a refresh fails, the next attempt waits about a second, doubling
+    with each failure up to 30 seconds. Meanwhile a call whose token still
+    works gets it. A call whose token has expired fails at once with the
+    failed refresh's error, rather than each call asking the service again.
+  - `Strategy.Close` and `ProfileStore.Close` stop the goroutine, as does
+    the strategy being garbage collected.
+  - A call whose token has less than 30 seconds left refreshes it, or
+    waits for the refresh already running. It does not get back a token
+    that may expire before it is used. `auth.WithRefreshFloor` sets this
+    refresh floor for an access-key or device-session strategy. For
+    short-lived tokens, keep it at or below half the token's lifetime.
+  - An OIDC strategy has no such goroutine. Its provider is asked for a JWT
+    on every call. A timer cannot ask for one. The refresh floor does not
+    apply to it: a call inside the 90 seconds before expiry refreshes.
+
 ### Added
 
 - `gensupport.UUID`, the kind `"uuid"`: a field the engine seals and
