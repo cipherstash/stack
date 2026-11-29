@@ -631,7 +631,9 @@ describe('a ciphertext read back with a kind', () => {
     const c = await cipher()
     const sealed = (await c.defaultKeyset().encrypt(42n)).unwrap()
     const stored = Ciphertext.fromBytes(sealed.toBytes(), kinds.int64).unwrap()
-    const opened: bigint = (await c.decrypt(stored)).unwrap()
+    // A stored null of a fixed-width kind decrypts as null, so the type
+    // allows one.
+    const opened: bigint | null = (await c.decrypt(stored)).unwrap()
     expect(opened).toBe(42n)
   })
 
@@ -675,9 +677,71 @@ describe('a declared kind', () => {
       await c.defaultKeyset().encrypt(34, { kind: kinds.uint64 })
     ).unwrap()
     expect((await c.decrypt(sealed)).unwrap()).toBe(34n)
-    // The stored bytes are those of a uint64, so the kind reads them back.
+    // The stored bytes are those of an integer, so an integer kind reads
+    // them back. A crate test checks that the integer is a uint64.
     const stored = Ciphertext.fromBytes(sealed.toBytes(), kinds.uint64).unwrap()
     expect((await c.decrypt(stored)).unwrap()).toBe(34n)
+  })
+
+  it('refuses a whole number outside the safe range for every integer kind, and asks for a bigint', async () => {
+    const keyset = (await cipher()).defaultKeyset()
+    const integers = [
+      kinds.int8,
+      kinds.int16,
+      kinds.int32,
+      kinds.int64,
+      kinds.int128,
+      kinds.uint8,
+      kinds.uint16,
+      kinds.uint32,
+      kinds.uint64,
+      kinds.uint128,
+    ]
+    // 2^53 and the numbers past it, on both sides of zero. Such a number
+    // may not keep the digits that were written: 12345678901234567890 is
+    // stored as 12345678901234567168.
+    const unsafe = [
+      2 ** 53,
+      -(2 ** 53),
+      // biome-ignore lint/correctness/noPrecisionLoss: the number has lost digits, as a caller's can.
+      12345678901234567890,
+      -1e20,
+      1e30,
+      Number.MAX_VALUE,
+    ]
+    for (const kind of integers) {
+      for (const number of unsafe) {
+        const result = await keyset.encrypt(number, { kind })
+        const error = result.err()
+        expect(error?.code, `${kind.name} ${number}`).toBe(
+          'recipher_js::unsafe_integer',
+        )
+        expect(error?.help).toContain('bigint')
+        expect(error?.message).not.toContain(String(number))
+      }
+    }
+    // In an array, the whole array is refused.
+    const many = await keyset.encrypt([1, 2 ** 60], { kind: kinds.int64 })
+    expect(many.err()?.code).toBe('recipher_js::unsafe_integer')
+  })
+
+  it('takes a whole number at the edge of the safe range, and a large float as a float', async () => {
+    const c = await cipher()
+    const edge = (
+      await c
+        .defaultKeyset()
+        .encrypt([Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER], {
+          kind: kinds.int64,
+        })
+    ).unwrap()
+    expect((await c.decrypt(edge)).unwrap()).toEqual([
+      9007199254740991n,
+      -9007199254740991n,
+    ])
+    const float = (
+      await c.defaultKeyset().encrypt(2 ** 60, { kind: kinds.float64 })
+    ).unwrap()
+    expect((await c.decrypt(float)).unwrap()).toBe(2 ** 60)
   })
 
   it('applies to each value of an array', async () => {
@@ -706,6 +770,9 @@ describe('a declared kind', () => {
     expect(result.isErr()).toBe(true)
     expect(result.err()?.code).toMatch(/^stack_encrypt::/)
     expect(result.err()?.message).not.toContain('34.5')
+    // The help is about the conversion, not about what one value holds.
+    expect(result.err()?.help).toContain('declared kind')
+    expect(result.err()?.help).not.toContain('separately')
   })
 
   it('refuses a null of a fixed-width kind until #2023', async () => {
@@ -718,6 +785,9 @@ describe('a declared kind', () => {
     for (const kind of [kinds.int64, kinds.boolean, kinds.timestamp]) {
       const result = await keyset.encrypt(null, { kind })
       expect(result.err()?.code).toBe('recipher_js::null_value')
+      // The help does not suggest a call that fails today.
+      expect(result.err()?.help).toContain('database `NULL`')
+      expect(result.err()?.help).toContain('once the engine')
     }
   })
 
@@ -740,6 +810,7 @@ describe('a declared kind', () => {
       'uint64',
       { kind: kinds.uint64, context: 'users' },
       {},
+      null,
     ]) {
       // @ts-expect-error: the options are `{ kind }`.
       const result = await keyset.encrypt(34, options)
@@ -803,12 +874,17 @@ describe('refusals', () => {
     // @ts-expect-error: undefined is not a value.
     const result = await keyset.encrypt(undefined)
     expect(result.err()?.code).toBe('recipher_js::undefined')
+    // A lone `null` is refused too, so the help does not suggest one.
+    expect(result.err()?.help).toContain('database `NULL`')
+    expect(result.err()?.help).not.toContain('`null`')
   })
 
   it('null with no declared kind, alone or in an array', async () => {
     const keyset = (await cipher()).defaultKeyset()
     for (const result of [
+      // @ts-expect-error: a lone null is not a value.
       await keyset.encrypt(null),
+      // @ts-expect-error: a lone null is not a value.
       await keyset.encrypt(['fine', null]),
     ]) {
       expect(result.err()?.code).toBe('recipher_js::null_value')
@@ -822,6 +898,10 @@ describe('refusals', () => {
       // @ts-expect-error: a null of a variable-width kind is not a value.
       const result = await keyset.encrypt(null, { kind })
       expect(result.err()?.code).toBe('recipher_js::null_value')
+      // A kind never helps a null of a variable-width type.
+      expect(result.err()?.help).toBe(
+        'Store a value that is not there as a database `NULL`.',
+      )
     }
   })
 

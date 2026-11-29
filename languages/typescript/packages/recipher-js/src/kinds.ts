@@ -32,6 +32,14 @@ function kind<Name extends string, T>(name: Name): Kind<Name, T> {
 export type ValueOf<K> = K extends Kind<string, infer T> ? T : never
 
 /**
+ * The type that a stored ciphertext read as kind `K` decrypts to. A stored
+ * null decrypts as `null` when `K` is fixed-width.
+ */
+export type ReadAs<K> = K extends Kind
+  ? ValueOf<K> | (K['name'] extends FixedWidthName ? null : never)
+  : never
+
+/**
  * The names of the fixed-width kinds. A value of a fixed-width kind always
  * takes the same number of bytes, so a ciphertext of a `null` declared as
  * that kind can look like the ciphertext of a value.
@@ -56,21 +64,32 @@ export type FixedWidthName =
 
 /**
  * The values that `encrypt` takes with the declared kind `K`. A value of an
- * integer kind is a `bigint`, or a `number` that is a whole number. A
- * `json` value is a `Json` from `json(..)`. A fixed-width kind also takes
- * `null`.
+ * integer kind is a `bigint`, or a whole `number` in the safe range. The
+ * safe range is 2^53 - 1 either side of zero. The type cannot check the
+ * range, so `encrypt` refuses a larger `number` when it runs. A `json`
+ * value is a `Json` from `json(..)`. For a union of kinds, a value of any
+ * kind in the union.
+ *
+ * A fixed-width kind also takes `null`, as the type of a value that will
+ * encrypt as a typed null. The engine does not encrypt a typed null as one
+ * value yet. So `encrypt` refuses the `null` when it runs, with the code
+ * `recipher_js::null_value`.
  */
-export type Declared<K extends Kind> =
-  | (K['name'] extends 'json'
-      ? JsonMarker
-      : ValueOf<K> extends bigint
-        ? number | bigint
-        : ValueOf<K>)
-  | (K['name'] extends FixedWidthName ? null : never)
+export type Declared<K extends Kind> = K extends Kind
+  ?
+      | (K['name'] extends 'json'
+          ? JsonMarker
+          : ValueOf<K> extends bigint
+            ? number | bigint
+            : ValueOf<K>)
+      | (K['name'] extends FixedWidthName ? null : never)
+  : never
 
 /**
  * The type that a value of type `V`, encrypted with the declared kind `K`,
- * decrypts to.
+ * decrypts to. A `null` decrypts as `null`. Until the engine encrypts a
+ * typed null as one value, `encrypt` refuses a `null` when it runs, so no
+ * such ciphertext is made.
  */
 export type OpenedAs<K extends Kind, V> = V extends null ? null : ValueOf<K>
 
