@@ -20,6 +20,7 @@ import (
 	"github.com/cipherstash/stack/languages/golang/encrypt"
 	"github.com/cipherstash/stack/languages/golang/internal/record"
 	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
+	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 )
 
 // This runner tests the record interface used by generated SDK code. Generated
@@ -37,9 +38,12 @@ type conformanceCorpus struct {
 }
 
 type conformanceCase struct {
-	ID            string           `json:"id"`
-	Kind          string           `json:"kind"`
-	Input         conformanceInput `json:"input"`
+	ID    string           `json:"id"`
+	Kind  string           `json:"kind"`
+	Input conformanceInput `json:"input"`
+	// Spellings are other spellings of a UUID input's text, in another
+	// letter case, that vcvalue.ParseUUID must read as the same UUID.
+	Spellings     []string `json:"spellings"`
 	ExpectedError *struct {
 		Code   string `json:"code"`
 		Reason string `json:"reason"`
@@ -83,8 +87,8 @@ type conformanceInput struct {
 
 // conformanceValue is the typed Go value an input names: every integer at
 // its own width, the SDK's Int128, Uint128, Date and Decimal, a time.Time
-// for a timestamp, and bytes from hex. A text the type cannot carry fails
-// the test; nothing is rounded.
+// for a timestamp, a vcvalue.UUID, and bytes from hex. A text the type
+// cannot carry fails the test; nothing is rounded.
 func conformanceValue(t testing.TB, input conformanceInput) any {
 	t.Helper()
 	signed := func(bits int) int64 {
@@ -172,6 +176,14 @@ func conformanceValue(t testing.TB, input conformanceInput) any {
 		return input.Text == "true"
 	case "string":
 		return input.Text
+	case "uuid":
+		// The corpus spells a UUID in lowercase only, as Rust's reader
+		// requires; other spellings are a case's Spellings.
+		u, err := vcvalue.ParseUUID(input.Text)
+		if err != nil || u.String() != input.Text {
+			t.Fatalf("%q: not a canonical lowercase UUID", input.Text)
+		}
+		return u
 	case "null":
 		if input.Text != "" {
 			t.Fatal("null has empty text")
@@ -200,6 +212,14 @@ func TestStackConformance(t *testing.T) {
 			t.Fatalf("empty or duplicate case ID %q", c.ID)
 		}
 		seen[c.ID] = true
+		if len(c.Spellings) > 0 && c.Input.Type != "uuid" {
+			t.Fatalf("%s: only a UUID input has other spellings", c.ID)
+		}
+		for _, spelling := range c.Spellings {
+			if spelling == c.Input.Text || !strings.EqualFold(spelling, c.Input.Text) {
+				t.Fatalf("%s: %q is not the input's text in another letter case", c.ID, spelling)
+			}
+		}
 		if c.ExpectedError == nil {
 			positive[c.ID] = true
 		}
@@ -254,6 +274,12 @@ func TestStackConformance(t *testing.T) {
 			}
 			if hex.EncodeToString(encoded) != want.Frame || hex.EncodeToString(query.Terms[0]) != want.Equality {
 				t.Fatal("typed frame or equality bytes disagree with the native vector")
+			}
+			for _, spelling := range c.Spellings {
+				u, err := vcvalue.ParseUUID(spelling)
+				if err != nil || u != input {
+					t.Fatalf("%q: does not read as the input's UUID: %v", spelling, err)
+				}
 			}
 			decode := func(text string) []byte {
 				t.Helper()

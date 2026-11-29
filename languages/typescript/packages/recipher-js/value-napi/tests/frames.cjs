@@ -216,7 +216,36 @@ const inputs = [
     'record-values-v1/decimal-max-mantissa',
   ],
   ['VcDecimal -0.00', () => new VcDecimal('-0.00')],
-  ['VcUuid', () => new VcUuid('123e4567-e89b-12d3-a456-426614174000')],
+  [
+    'VcUuid',
+    () => new VcUuid('123e4567-e89b-12d3-a456-426614174000'),
+    'record-scalars-v1/uuid',
+  ],
+  [
+    'VcUuid uppercase',
+    () => new VcUuid('123E4567-E89B-12D3-A456-426614174000'),
+    'record-scalars-v1/uuid',
+  ],
+  [
+    'VcUuid mixed case',
+    () => new VcUuid('123e4567-E89B-12d3-A456-426614174000'),
+    'record-scalars-v1/uuid',
+  ],
+  [
+    'VcUuid nil',
+    () => new VcUuid('00000000-0000-0000-0000-000000000000'),
+    'record-scalars-v1/uuid-nil',
+  ],
+  [
+    'VcUuid max',
+    () => new VcUuid('ffffffff-ffff-ffff-ffff-ffffffffffff'),
+    'record-scalars-v1/uuid-max',
+  ],
+  [
+    'VcUuid max uppercase',
+    () => new VcUuid('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF'),
+    'record-scalars-v1/uuid-max',
+  ],
   ['array empty', () => []],
   ['array of bigint and string', () => [1n, 'x']],
   ['array of null', () => [null]],

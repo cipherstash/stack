@@ -59,7 +59,7 @@ These files read or copy cases, and are not runners:
 
 | File | Profile | What it reads |
 |---|---|---|
-| `languages/typescript/packages/recipher-js/value-napi/tests/testdata/corpus-frames.json` | `record-values-v1` | The frames of the corpus cases that the TypeScript value bridge must write. `tests/frames.cjs` regenerates it with `RECIPHER_UPDATE_FIXTURES=1`, and `scripts/__tests__/recipher-js-frame-parity.test.mjs` holds it to the corpus. |
+| `languages/typescript/packages/recipher-js/value-napi/tests/testdata/corpus-frames.json` | `record-values-v1`, `record-scalars-v1` | The frames of the corpus cases that the TypeScript value bridge must write. Among them is the frame of each UUID case of `record-scalars-v1`, which `tests/frames.cjs` also writes from each of the case's spellings. `tests/frames.cjs` regenerates it with `RECIPHER_UPDATE_FIXTURES=1`, and `scripts/__tests__/recipher-js-frame-parity.test.mjs` holds it to the corpus. |
 | `scripts/__tests__/stack-exchange-conformance.test.mjs` | `record-values-v1` | The IDs of the positive cases, to build test artifacts. |
 | `scripts/__tests__/stack-eql-conformance.test.mjs` | `eql-json-v1` | The documents and the reasons of `invalid_documents`. |
 `fixture-enrollment.json` is the one file not named after a profile: it maps
@@ -223,13 +223,30 @@ versions, profiles, capabilities and input types fail. Every case must run.
 The profile fixes a one-field record with ciphertext (`c`) and equality (`eq`)
 outputs. Its field context is the record context followed by the field name.
 Each case declares the field's `kind` and a typed `input`. `input.text` is the
-literal string value, canonical base-10 integer, `true`/`false`, or empty text
-for null, as determined by `input.type`. Runners construct real typed host
-values, preserving integer width. JSON numbers are deliberately not used for
-values: future TypeScript runners must not pass 64-bit integers through Number.
+literal string value, canonical base-10 integer, `true`/`false`, bytes in hex,
+a UUID, or empty text for null, as determined by `input.type`. Runners
+construct real typed host values, preserving integer width. JSON numbers are
+deliberately not used for values: future TypeScript runners must not pass
+64-bit integers through Number.
 
-The initial positives cover int32 and int64 bounds, uint64 max, an integer
-above JavaScript's safe-integer limit, Unicode text and empty text. For each:
+A UUID is written in lowercase hex, in groups of 8, 4, 4, 4, and 12 digits,
+with `-` between them. A case with a UUID input can also have `spellings`:
+the same UUID in other letter cases. A runner whose language makes a UUID
+from text reads each spelling. Each spelling must give the same UUID and the
+same frozen frame. Go reads them with `vcvalue.ParseUUID`, Rust with the `uuid`
+crate, and the TypeScript value bridge with `VcUuid`.
+
+The engine itself never reads UUID text: a string is not a UUID, so a UUID
+field refuses one.
+
+The positive cases cover these values:
+
+- the int32 and int64 bounds, and the uint64 maximum
+- an integer above JavaScript's safe-integer limit
+- Unicode text, and empty text
+- an ordinary UUID, the nil UUID (all zeros), and the max UUID (all ones)
+
+For each positive case:
 
 1. The encoded typed frame must equal the frozen frame, including its type.
 2. Record encryption and opening must preserve both value and type.
@@ -249,13 +266,32 @@ above JavaScript's safe-integer limit, Unicode text and empty text. For each:
 Negative cases have `expected_error` and exercise the equality query only.
 They require the exact engine diagnostic `code`, `reason`, and field name;
 Go must also expose `ErrEncoding`. Native Rust verifies rejection occurs
-before data-key generation or retrieval. String/bool inputs for an integer
-field and a null query are currently covered. Error prose is not contractual.
+before data-key generation or retrieval. Error prose is not contractual. The
+negative cases query these values:
+
+- a string or a bool against an integer field
+- a string that spells a UUID, or the same sixteen bytes as a bytes value,
+  against a UUID field
+- a UUID against a bytes field or a string field
+- a null, against an integer field and against a UUID field
+
+A null is refused as `null_query`, and every other value as `field_type`.
+The engine converts nothing to or from a UUID.
 
 Boolean equality is not admitted by the current engine. Boolean scalar
 encryption, nullable records, other numeric kinds, bytes, JSON, EQL targets,
 other operators, declarations, cancellation and provider failures need later
 profiles or cases. The full SQL behavior is not part of this initial profile.
+
+Native Rust and Go run every case. The TypeScript runner is pending. The
+TypeScript value bridge checks only the frames. Its `tests/frames.cjs` writes
+each UUID case and each of its spellings, and compares each frame with the
+frozen one.
+
+The `@cipherstash/recipher` addon cannot store a UUID yet. So no
+TypeScript test encrypts these cases, queries them, or opens their frozen
+ciphertexts. Pull request #1996 lets the addon store a UUID, and the
+TypeScript runner of the whole profile waits on it.
 
 ## Artifacts and evolution
 
@@ -278,6 +314,10 @@ STACK_CONFORMANCE_UPDATE=1 mise x --env test -- cargo nextest run --locked \
   -p stack-encrypt --all-features --test conformance
 mise run test:conformance
 ```
+
+An update keeps the frozen ciphertext of a case whose frame and equality term
+have not changed, and opens it as any run does. So adding a case adds one
+entry, and the diff does not rewrite the ciphertexts of the other cases.
 
 Review the case and artifact diff together. Never regenerate artifacts merely
 to make a regression pass.

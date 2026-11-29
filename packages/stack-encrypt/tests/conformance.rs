@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, Fidelity, NoTargets, Op, Operand};
 use stack_encrypt::target::IndexSpec;
+use stack_encrypt::value::Uuid;
 use stack_encrypt::{
     CipherText, Ciphertext, Error, KeysetCipher, Label, SealedValue, StackCipherText,
 };
@@ -39,6 +40,10 @@ struct Case {
     id: String,
     kind: String,
     input: Input,
+    /// Other spellings of a UUID input's text, in another letter case,
+    /// that a host's UUID parser must read as the same UUID.
+    #[serde(default)]
+    spellings: Vec<String>,
     expected_error: Option<ExpectedError>,
 }
 
@@ -58,12 +63,19 @@ struct Artifacts {
     cases: BTreeMap<String, Artifact>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Artifact {
     frame: String,
     ciphertext: String,
     equality: String,
+}
+
+/// The UUID a corpus text spells. `value` has already held an input's text
+/// to the canonical lowercase spelling; a case's `spellings` are checked
+/// against it before they reach here.
+fn parse_uuid(text: &str) -> uuid::Uuid {
+    uuid::Uuid::try_parse(text).expect("a hyphenated UUID")
 }
 
 fn root() -> PathBuf {
@@ -120,6 +132,7 @@ async fn scalar(
         "uint64" => seal!(input.text.parse::<u64>().unwrap()),
         "bool" => seal!(input.text.parse::<bool>().unwrap()),
         "string" => seal!(input.text.clone()),
+        "uuid" => seal!(Uuid::new(parse_uuid(&input.text))),
         other => panic!("unsupported scalar {other}"),
     }
 }
@@ -147,6 +160,7 @@ async fn open_scalar(
         "uint64" => open!(u64),
         "bool" => open!(bool),
         "string" => open!(String),
+        "uuid" => open!(Uuid),
         other => panic!("unsupported scalar {other}"),
     }
 }
@@ -175,6 +189,21 @@ async fn shared_record_scalar_profile() {
         .collect();
     assert!(!positive_ids.is_empty());
 
+    for case in &corpus.cases {
+        assert!(
+            case.spellings.is_empty() || case.input.kind == "uuid",
+            "{}: only a UUID input has other spellings",
+            case.id
+        );
+        for spelling in &case.spellings {
+            assert!(
+                spelling != &case.input.text && spelling.eq_ignore_ascii_case(&case.input.text),
+                "{}: {spelling} is not the input's text in another letter case",
+                case.id
+            );
+        }
+    }
+
     let update = std::env::var("STACK_CONFORMANCE_UPDATE").as_deref() == Ok("1");
     let imported = std::env::var_os("STACK_CONFORMANCE_INPUT");
     assert!(
@@ -201,6 +230,13 @@ async fn shared_record_scalar_profile() {
         );
         Some(artifacts)
     };
+    // An update keeps the frozen ciphertext of a case whose frame and
+    // equality term have not changed, so the diff shows only the cases that
+    // did. The kept ciphertext is opened below as any reference is.
+    let previous: Option<Artifacts> = update
+        .then(|| std::fs::read(root().join("record-scalars-v1.expected.rust-native.json")).ok())
+        .flatten()
+        .map(|bytes| serde_json::from_slice(&bytes).unwrap());
 
     let cipher =
         common::deterministic_cipher(unhex(&corpus.seed).try_into().expect("32-byte seed")).await;
@@ -280,7 +316,24 @@ async fn shared_record_scalar_profile() {
             ciphertext: hex(&ct.to_bytes()),
             equality: hex(term),
         };
-        let reference = baseline.as_ref().map_or(&artifact, |a| &a.cases[&case.id]);
+        for spelling in &case.spellings {
+            let spelt = frame(Uuid::new(parse_uuid(spelling)));
+            assert_eq!(
+                hex(spelt.frame().as_bytes()),
+                artifact.frame,
+                "{}: the spelling {spelling}",
+                case.id
+            );
+        }
+        let kept = previous
+            .as_ref()
+            .and_then(|p| p.cases.get(&case.id))
+            .filter(|old| old.frame == artifact.frame && old.equality == artifact.equality);
+        let reference = baseline
+            .as_ref()
+            .map(|a| &a.cases[&case.id])
+            .or(kept)
+            .unwrap_or(&artifact);
         assert_eq!(artifact.frame, reference.frame, "{}: typed frame", case.id);
         assert_eq!(
             artifact.equality, reference.equality,
@@ -325,7 +378,8 @@ async fn shared_record_scalar_profile() {
             "{}: wrong context: {result:?}",
             case.id
         );
-        output.cases.insert(case.id.clone(), artifact);
+        let written = if update { reference.clone() } else { artifact };
+        output.cases.insert(case.id.clone(), written);
     }
     if update {
         std::fs::write(
