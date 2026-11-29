@@ -4,8 +4,8 @@ Date: 2026-11-22. Revised 2026-11-23: the SDK is a general-purpose core
 with EQL as an extension, and the work is in three phases. Revised
 2026-11-29: the value rules now match the code of #1775 and #1996.
 
-Status: in progress. Step 1 of the build order is built, in #1774. Steps
-2 and 3 and the UUID are in open pull requests: #1775, #1776, and #1996.
+Status: in progress. Steps 1 and 2 of the build order are built, in #1774
+and #1775. Step 3 and the UUID are in open pull requests: #1776 and #1996.
 
 This plan says how to build the TypeScript SDK on the Stack Encrypt engine
 (`packages/stack-encrypt`). It is one new npm package and an addition to
@@ -590,11 +590,11 @@ So no JSON text of a row crosses the boundary.
 | `bigint` | an integer, at the narrowest width that holds it | `bigint`, for every width |
 | `Uint8Array`, `Buffer` | bytes | `Uint8Array` |
 | `Date` | a timestamp, in milliseconds | `Date` |
-| `RcTimestamp("2026-11-23T01:02:03.000000001Z")` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `RcTimestamp` |
-| `RcDate("2026-11-23")` | a calendar date | `RcDate` |
-| `RcDecimal("1.50")` | a decimal, with its scale | `RcDecimal` |
-| `RcUuid("..")` | a universally unique identifier (UUID), from #1996, as a value or a record field | `RcUuid` |
-| `null` | null | `null`. In a record, only where the field declares `null` |
+| `RcTimestamp.from("2026-11-23T01:02:03.000000001Z")` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `RcTimestamp` |
+| `RcDate.from("2026-11-23")` | a calendar date | `RcDate` |
+| `RcDecimal.from("1.50")` | a decimal, with its scale | `RcDecimal` |
+| `RcUuid.from("..")` | a universally unique identifier (UUID), from #1996, as a value or a record field | `RcUuid` |
+| `null` | a typed null, with `nullable(kind)` of a fixed-width kind | `null`, with `nullable(kind)`. In a record, only where the field declares `null` |
 
 - **Integers are a `bigint`.** A `number` is a float, and `5` does not
   match the integer `5n` in a query. Integer data uses `bigint`.
@@ -608,10 +608,19 @@ So no JSON text of a row crosses the boundary.
   `RcUuid` contains lowercase hyphenated hex. A string that contains a
   UUID is encrypted as text. Until #1996 merges, the SDK refuses an
   `RcUuid` with `recipher_js::uuid`.
+- **A null is asked for, as with Rust's `Option<T>`.** A plain kind, such as
+  `kinds.int64`, reads as `bigint`, and a stored null is an `Err` with
+  `recipher_js::opened_null`. `nullable(kinds.int64)` reads as
+  `bigint | null`. To encrypt a null, a caller gives `nullable(..)` of a
+  fixed-width kind: `keyset.encrypt(null, { kind: nullable(kinds.int64) })`.
+  The engine refuses that until it seals typed nulls (#2023). A lone `null`
+  with no kind is refused with `recipher_js::null_value`.
 - **No precision is lost.** A timestamp finer than a millisecond opens as
   an `RcTimestamp`, never as a rounded `Date`.
-- **The wrapper classes are the bridge's.** Each holds its text, such as
-  `new RcDecimal("1.50")`, and is frozen. The core package re-exports the
+- **The wrapper classes are the bridge's.** Each is made with `from`, such
+  as `RcDecimal.from("1.50")`. `from` checks the text and returns a
+  `Result`. Each instance holds its text and is frozen. The classes have
+  no public constructor. The core package re-exports the
   four the addon defines. The classes were renamed in #1775 to
   `RcDate`, `RcTimestamp`, `RcDecimal`, and `RcUuid`. vitaminc's own
   bridge names them `VcDate`, `VcTimestamp`, `VcDecimal`, and `VcUuid`.
