@@ -45,7 +45,6 @@ on:
       - packages/stack-guest-abi/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
       # The eql guest build links eql-bindings.
       - packages/eql/crates/eql-bindings/**
       - packages/eql/crates/eql-domains/**
@@ -93,7 +92,6 @@ on:
       - packages/stack-guest-abi/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
       # The eql guest build links eql-bindings.
       - packages/eql/crates/eql-bindings/**
       - packages/eql/crates/eql-domains/**
@@ -483,18 +481,9 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:17
-        # Docker Hub refuses pulls without a login after too many from one
-        # address, and RunsOn machines reach that limit. One expression, not
-        # `username:` and `password:` keys: GitHub rejects an empty value for
-        # either key ("Unexpected value ''"), which fails the job on a fork's
-        # pull request. With either secret empty this gives `{}`, and the
-        # runner then pulls without a login.
-        credentials: >-
-          ${{ secrets.DOCKER_HUB_USERNAME != '' && secrets.DOCKER_HUB_PASSWORD != ''
-          && fromJSON(format('{{"username":{0},"password":{1}}}',
-          toJSON(secrets.DOCKER_HUB_USERNAME), toJSON(secrets.DOCKER_HUB_PASSWORD)))
-          || fromJSON('{}') }}
+        # Docker's public mirror avoids Hub's anonymous pull limit when
+        # Docker Hub secrets are unavailable (#2016).
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_PASSWORD: postgres
         # Container port only: Docker picks the host port, and the test step

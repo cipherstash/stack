@@ -14,6 +14,9 @@
 //! and a protected sequence. The same tests check that no one can implement
 //! the trait for such a target directly.
 
+// Stack Encrypt's derives. stack-encrypt depends on this crate, so each
+// derive here names this crate with `#[aead(crate = "::vitaminc_aead")]`.
+use stack_encrypt_derive::{Decrypt, Encrypt};
 use vitaminc_aead::plaintext::Raw;
 use vitaminc_aead::{
     Decrypt, Encrypt, FixedType, FromScalar, Logical, OwnedFrame, Physical, ScalarTarget,
@@ -156,6 +159,7 @@ fn a_hand_written_scalar_target_carries_the_marker() {
 #[test]
 fn a_derived_newtype_of_a_scalar_target_is_one_as_it_is() {
     #[derive(Decrypt, Debug, PartialEq)]
+    #[aead(crate = "::vitaminc_aead")]
     struct Email(String);
     assert_eq!(
         built_by_one_scalar::<Email>("ada@example.com"),
@@ -164,6 +168,7 @@ fn a_derived_newtype_of_a_scalar_target_is_one_as_it_is() {
     );
 
     #[derive(Decrypt, Debug, PartialEq)]
+    #[aead(crate = "::vitaminc_aead")]
     struct UserId(u64);
     assert_eq!(
         built_by_one_scalar::<UserId>(42u64),
@@ -173,6 +178,7 @@ fn a_derived_newtype_of_a_scalar_target_is_one_as_it_is() {
 
     // A newtype of a newtype, and a nullable newtype.
     #[derive(Decrypt, Debug, PartialEq)]
+    #[aead(crate = "::vitaminc_aead")]
     struct Primary(Email);
     assert_eq!(
         built_by_one_scalar::<Primary>("ada@example.com"),
@@ -186,6 +192,7 @@ fn a_derived_newtype_of_a_scalar_target_is_one_as_it_is() {
     );
 
     #[derive(Decrypt, Debug, PartialEq)]
+    #[aead(crate = "::vitaminc_aead")]
     struct MaybeId(Option<u64>);
     assert_eq!(
         built_by_one_scalar::<MaybeId>(null()),
@@ -205,6 +212,7 @@ fn a_protected_newtype_is_a_scalar_target_through_wrap() {
     use zeroize::Zeroize;
 
     #[derive(Decrypt, Zeroize)]
+    #[aead(crate = "::vitaminc_aead")]
     struct Email(String);
     impl DecryptProtected for Email {
         type ProtectedSink = Wrap<<Email as Decrypt>::Sink>;
@@ -274,6 +282,7 @@ fn a_hand_written_sink_opts_in_by_its_marker() {
 #[test]
 fn a_derived_fieldless_enum_carries_the_marker() {
     #[derive(Encrypt, Decrypt, Debug, PartialEq, Clone, Copy)]
+    #[aead(crate = "::vitaminc_aead")]
     enum Status {
         Active = 1,
         Closed = 2,

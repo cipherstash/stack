@@ -31,7 +31,7 @@
 //! protected target is built inside its wrapper from the start, so a walk
 //! that fails part way wipes whatever it had already decoded.
 //!
-//! A struct's sink is what `#[derive(Decrypt)]` generates, out of the
+//! A struct's sink is what Stack Encrypt's `#[derive(Decrypt)]` generates, out of the
 //! pieces here: a map sink with one slot per field, whose `entry` hands
 //! back [`Either`] of the fields' own sinks ([`Forward`] for a sealed
 //! field, [`Clear`] for a passthrough one). A newtype's sink is its inner
@@ -57,13 +57,6 @@ use crate::plaintext::{
 use crate::seal::{AsyncCipher, Cipher, Node};
 use crate::walk::{decrypt_into, decrypt_into_async, DecryptError};
 use crate::IntoAad;
-
-/// Derive [`Decrypt`] for a struct or a fieldless enum: the sink that builds
-/// it. A struct reads a map keyed by field name; a fieldless enum reads an
-/// int leaf holding the variant's discriminant. Takes the same
-/// `#[aead(...)]` attributes as [`Encrypt`](macro@crate::Encrypt).
-#[doc(inline)]
-pub use vitaminc_aead_derive::Decrypt;
 
 /// Why a typed target refused what it was given.
 ///
@@ -318,6 +311,7 @@ impl<T: FromScalar> Decrypt for T {
 /// - A newtype or an `Option` of one of those.
 ///
 /// ```
+/// use stack_encrypt_derive::Decrypt;
 /// use vitaminc_aead::{Decrypt, Encrypt, OwnedFrame, ScalarTarget};
 /// use vitaminc_protected::Protected;
 ///
@@ -334,6 +328,9 @@ impl<T: FromScalar> Decrypt for T {
 ///
 /// // A derived newtype of a scalar is a `ScalarTarget` with no extra code.
 /// #[derive(Decrypt, Debug, PartialEq)]
+/// // `stack-encrypt` depends on this crate, so this example points the
+/// // derive at this crate instead.
+/// #[aead(crate = "::vitaminc_aead")]
 /// struct Email(String);
 ///
 /// let email = "ada@example.com".visit(opens_one_leaf::<Email>())?;
@@ -382,9 +379,9 @@ mod sealed {
     /// crate that defines a type and the sink of that type, where the sink
     /// does not implement `TakesScalar`. The compiler can prove that the
     /// blanket impl does not apply to that type. So the compiler accepts a
-    /// second impl of `ScalarTarget` for the type. The sink that
-    /// `#[derive(Decrypt)]` generates for a struct with named fields is such
-    /// a sink.
+    /// second impl of `ScalarTarget` for the type. The sink that Stack
+    /// Encrypt's `#[derive(Decrypt)]` generates for a struct with named
+    /// fields is such a sink.
     ///
     /// `SinkTakesScalar` is a supertrait of `ScalarTarget`. Code outside this
     /// module cannot name `SinkTakesScalar`, so that code cannot implement
@@ -416,9 +413,9 @@ mod sealed {
 /// - [`OwnedFrameSink`](crate::frame::OwnedFrameSink).
 ///
 /// These sinks do not implement it, because each needs a container:
-/// [`List`], [`Dict`], and the protected list. The sink that
-/// `#[derive(Decrypt)]` generates for a struct with named fields does not
-/// implement it either.
+/// [`List`], [`Dict`], and the protected list. The sink that Stack
+/// Encrypt's `#[derive(Decrypt)]` generates for a struct with named fields
+/// does not implement it either.
 ///
 /// So a target whose sink is in the first list needs no extra code. The sink
 /// of a derived newtype is [`Wrapped`] over the sink of the inner type. That
