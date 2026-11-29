@@ -9,7 +9,7 @@ const addon = require(path.resolve(process.argv[2]))
 const corpus = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'testdata/value-conformance.json')),
 )
-const { VcDate, VcTimestamp, VcDecimal, VcUuid } = addon
+const { RcDate, RcTimestamp, RcDecimal, RcUuid } = addon
 function expected(row, value = row.value) {
   if (/^(u?int)/.test(row.kind)) return BigInt(value)
   switch (row.kind) {
@@ -18,13 +18,15 @@ function expected(row, value = row.value) {
     case 'bytes':
       return Buffer.from(value, 'hex')
     case 'date':
-      return new VcDate(value)
+      return addon.makeWrapper('RcDate', value)
     case 'decimal':
-      return new VcDecimal(value)
+      return addon.makeWrapper('RcDecimal', value)
     case 'timestamp':
-      return row.js_date ? new Date(value) : new VcTimestamp(value)
+      return row.js_date
+        ? new Date(value)
+        : addon.makeWrapper('RcTimestamp', value)
     case 'uuid':
-      return new VcUuid(value)
+      return addon.makeWrapper('RcUuid', value)
     default:
       return value
   }
@@ -125,27 +127,33 @@ for (const value of [1n << 128n, -(1n << 127n) - 1n])
     code: 'ERR_INTEGER_RANGE',
   })
 for (const decimal of ['NaN', 'Infinity', '-Infinity', '+inf'])
-  assert.throws(() => addon.encode(new VcDecimal(decimal)), {
+  assert.throws(() => addon.encode(addon.makeWrapper('RcDecimal', decimal)), {
     name: 'TypeError',
     code: 'ERR_NON_FINITE_DECIMAL',
   })
 assert.throws(
-  () => addon.encode(new VcDecimal('79228162514264337593543950336')),
+  () =>
+    addon.encode(
+      addon.makeWrapper('RcDecimal', '79228162514264337593543950336'),
+    ),
   { code: 'ERR_INVALID_DECIMAL' },
 )
-assert.throws(() => addon.encode(new VcDate('2023-02-29')), {
+assert.throws(() => addon.encode(addon.makeWrapper('RcDate', '2023-02-29')), {
   code: 'ERR_INVALID_DATE',
 })
-assert.throws(() => addon.encode(new VcUuid('not-a-uuid')), {
+assert.throws(() => addon.encode(addon.makeWrapper('RcUuid', 'not-a-uuid')), {
   code: 'ERR_INVALID_UUID',
 })
 assert.throws(() => addon.encode(new Date(NaN)), {
   code: 'ERR_INVALID_TIMESTAMP',
 })
 // A leap second has no count since the epoch and is refused (ADR 0001 section 3).
-assert.throws(() => addon.encode(new VcTimestamp('2016-12-31T23:59:60Z')), {
-  code: 'ERR_INVALID_TIMESTAMP',
-})
+assert.throws(
+  () => addon.encode(addon.makeWrapper('RcTimestamp', '2016-12-31T23:59:60Z')),
+  {
+    code: 'ERR_INVALID_TIMESTAMP',
+  },
+)
 assert.deepEqual(addon.decode(addon.encode(new Date(-1))), new Date(-1))
 // A Date is stored as its millisecond count: Timestamp(Millis) over an i64,
 // which has no shorthand tag and so travels in the 0xF3 envelope.
@@ -158,7 +166,7 @@ assert.equal(
   'f3030105ffffffffffffffff',
 )
 // A UUID is sixteen bytes under its logical type, in the envelope too.
-const uuid = new VcUuid('123e4567-e89b-12d3-a456-426614174000')
+const uuid = addon.makeWrapper('RcUuid', '123e4567-e89b-12d3-a456-426614174000')
 assert.equal(
   addon.encode(uuid).toString('hex'),
   'f305000b10000000123e4567e89b12d3a456426614174000',
@@ -166,15 +174,17 @@ assert.equal(
 assert.deepEqual(addon.decode(addon.encode(uuid)), uuid)
 assert.deepEqual(
   addon.decode(
-    addon.encode(new VcUuid('123E4567-E89B-12D3-A456-426614174000')),
+    addon.encode(
+      addon.makeWrapper('RcUuid', '123E4567-E89B-12D3-A456-426614174000'),
+    ),
   ),
   uuid,
 )
 const nested = {
   items: [
     1n,
-    new VcDate('2024-02-29'),
-    new VcDecimal('1.50'),
+    addon.makeWrapper('RcDate', '2024-02-29'),
+    addon.makeWrapper('RcDecimal', '1.50'),
     new Date(0),
     uuid,
   ],
@@ -195,9 +205,49 @@ assert.throws(
   /sparse arrays are not supported/,
 )
 assert.throws(() => addon.encode('\ud800'))
-// A wrapper takes a string and nothing else; the text itself is checked
-// when the value is encrypted, so one rule applies however it was made.
-for (const Wrapper of [VcDate, VcTimestamp, VcDecimal, VcUuid]) {
+// A wrapper has no public constructor: `new` throws a TypeError that names
+// `from`, for a string as for anything else.
+for (const Wrapper of [RcDate, RcTimestamp, RcDecimal, RcUuid]) {
+  for (const payload of ['2024-02-29', new Date(0), 1n, undefined]) {
+    assert.throws(
+      () => new Wrapper(payload),
+      {
+        name: 'TypeError',
+        message: `${Wrapper.name} has no public constructor. Make one with ${Wrapper.name}.from(text), which returns a Result.`,
+      },
+      Wrapper.name,
+    )
+  }
+  // Nor does a subclass get around it.
+  assert.throws(() => new (class extends Wrapper {})('x'), TypeError)
+}
+// `from(text)` checks the text with the rule `encode` applies, and returns
+// what the installed factory returns. It never throws.
+for (const [Wrapper, valid, invalid, code] of [
+  [RcDate, '2024-02-29', '2023-02-29', 'ERR_INVALID_DATE'],
+  [
+    RcTimestamp,
+    '1969-12-31T23:59:59.999999999Z',
+    '2016-12-31T23:59:60Z',
+    'ERR_INVALID_TIMESTAMP',
+  ],
+  [RcDecimal, '-1.50', '1e5', 'ERR_INVALID_DECIMAL'],
+  [
+    RcUuid,
+    '123e4567-e89b-12d3-a456-426614174000',
+    'not-a-uuid',
+    'ERR_INVALID_UUID',
+  ],
+]) {
+  const made = Wrapper.from(valid)
+  assert.ok(made.value instanceof Wrapper, Wrapper.name)
+  assert.equal(made.value.value, valid)
+  assert.ok(Object.isFrozen(made.value))
+  assert.equal(addon.decode(addon.encode(made.value)).value, valid)
+  // A refusal has the code `encode` gives, and no part of the text.
+  const refused = Wrapper.from(invalid)
+  assert.equal(refused.code, code, Wrapper.name)
+  assert.ok(!refused.message.includes(invalid), refused.message)
   for (const payload of [
     new Date(0),
     { y: 2024 },
@@ -207,18 +257,20 @@ for (const Wrapper of [VcDate, VcTimestamp, VcDecimal, VcUuid]) {
     1.5,
     undefined,
   ]) {
-    assert.throws(
-      () => new Wrapper(payload),
-      { name: 'TypeError' },
-      Wrapper.name,
-    )
+    assert.equal(Wrapper.from(payload).code, code, `${Wrapper.name} ${payload}`)
   }
+  assert.equal(Wrapper.from().code, code)
+  // A method taken off its class works, since it reads no `this`.
+  const { from } = Wrapper
+  assert.ok(from(valid).value instanceof Wrapper)
 }
+assert.equal(RcDecimal.from('NaN').code, 'ERR_NON_FINITE_DECIMAL')
+assert.equal(RcDate.from('\ud800').code, 'recipher_js::unpaired_surrogate')
 for (const [Wrapper, code] of [
-  [VcDate, 'ERR_INVALID_DATE'],
-  [VcTimestamp, 'ERR_INVALID_TIMESTAMP'],
-  [VcDecimal, 'ERR_INVALID_DECIMAL'],
-  [VcUuid, 'ERR_INVALID_UUID'],
+  [RcDate, 'ERR_INVALID_DATE'],
+  [RcTimestamp, 'ERR_INVALID_TIMESTAMP'],
+  [RcDecimal, 'ERR_INVALID_DECIMAL'],
+  [RcUuid, 'ERR_INVALID_UUID'],
 ]) {
   // An instance made without the constructor has no text.
   assert.throws(
@@ -243,37 +295,46 @@ for (const timestamp of [
   '9999-12-30T22:00:00.999999999Z',
 ]) {
   assert.deepEqual(
-    addon.decode(addon.encode(new VcTimestamp(timestamp))),
-    new VcTimestamp(timestamp),
+    addon.decode(addon.encode(addon.makeWrapper('RcTimestamp', timestamp))),
+    addon.makeWrapper('RcTimestamp', timestamp),
   )
 }
 // Past the range, a value is refused, whichever way it is given.
 assert.throws(
-  () => addon.encode(new VcTimestamp('+012000-01-01T00:00:00.000000001Z')),
+  () =>
+    addon.encode(
+      addon.makeWrapper('RcTimestamp', '+012000-01-01T00:00:00.000000001Z'),
+    ),
   { code: 'ERR_INVALID_TIMESTAMP' },
 )
-assert.throws(() => addon.encode(new VcTimestamp('9999-12-30T22:00:01Z')), {
-  code: 'ERR_INVALID_TIMESTAMP',
-})
+assert.throws(
+  () => addon.encode(addon.makeWrapper('RcTimestamp', '9999-12-30T22:00:01Z')),
+  {
+    code: 'ERR_INVALID_TIMESTAMP',
+  },
+)
 assert.throws(() => addon.encode(new Date('+012000-01-01T00:00:00Z')), {
   code: 'ERR_INVALID_TIMESTAMP',
 })
-assert.throws(() => addon.encode(new VcDate('+010000-01-01')), {
-  code: 'ERR_INVALID_DATE',
-})
+assert.throws(
+  () => addon.encode(addon.makeWrapper('RcDate', '+010000-01-01')),
+  {
+    code: 'ERR_INVALID_DATE',
+  },
+)
 assert.deepEqual(
   addon.decode(addon.encode(new Date('-009999-01-02T01:59:59Z'))),
   new Date('-009999-01-02T01:59:59Z'),
 )
-// A whole-millisecond timestamp written by another binding is a Date here;
-// a finer one is a VcTimestamp, so no precision is discarded.
+// A whole-millisecond timestamp written by another binding is a Date here. A
+// finer timestamp is an RcTimestamp, so no precision is discarded.
 assert.deepEqual(
   addon.decode(Buffer.from('130000000000000000c0d45407', 'hex')),
   new Date(123),
 )
 assert.deepEqual(
   addon.decode(Buffer.from('13ffffffffffffffffffc99a3b', 'hex')),
-  new VcTimestamp('1969-12-31T23:59:59.999999999Z'),
+  addon.makeWrapper('RcTimestamp', '1969-12-31T23:59:59.999999999Z'),
 )
 // A one-key object is ordinary data, whichever language wrote it (#382):
 // only a wrapper instance is a wrapper.
@@ -288,7 +349,7 @@ for (const ordinary of [
 }
 // The wrappers hold their text as an own, read-only, enumerable `value`,
 // and serialize as that text.
-const date = new VcDate('2024-02-29')
+const date = addon.makeWrapper('RcDate', '2024-02-29')
 assert.equal(date.value, '2024-02-29')
 assert.equal(JSON.stringify({ date }), '{"date":"2024-02-29"}')
 assert.equal(String(date), '2024-02-29')

@@ -102,7 +102,7 @@ describe('the JavaScript bridge frame suite', () => {
     const pinned = read(`${BRIDGE_TESTDATA}/js-frames.json`).frames
     for (const [id, { text, spellings }] of Object.entries(corpusUuids())) {
       for (const spelling of [text, ...spellings]) {
-        const entry = pinned[`VcUuid ${spelling}`]
+        const entry = pinned[`RcUuid ${spelling}`]
         expect(entry, `${id}: no input for ${spelling}`).toBeDefined()
         expect(entry.corpus_case, spelling).toBe(id)
         expect(entry.same_as_corpus, spelling).toBe(true)

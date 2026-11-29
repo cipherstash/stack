@@ -267,7 +267,7 @@ An accepted case with a UUID input can also have
 and the frame parity test refuse `spellings` on any other case. A runner whose language makes a UUID
 from text reads each spelling. Each spelling must give the same UUID and the
 same frozen frame. Go reads them with `vcvalue.ParseUUID`, Rust with the `uuid`
-crate, and the TypeScript value bridge with `VcUuid`.
+crate, and the TypeScript value bridge with `RcUuid.from`.
 
 The engine itself never reads UUID text: a string is not a UUID, so a UUID
 field refuses one.
