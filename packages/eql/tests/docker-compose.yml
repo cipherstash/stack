@@ -1,7 +1,8 @@
 services:
   postgres: &postgres
     container_name: postgres
-    image: postgres:17
+    # Docker's public mirror avoids Hub's anonymous pull limit in CI (#2016).
+    image: public.ecr.aws/docker/library/postgres:17
     # max_locks_per_transaction is NOT a per-transaction cap — it sizes the
     # CLUSTER-WIDE shared lock table as max_locks_per_transaction *
     # max_connections. The shipped uninstaller drops both eql_v3 schemas with
@@ -44,24 +45,24 @@ services:
 
   postgres-17:
     <<: *postgres
-    image: postgres:17
+    image: public.ecr.aws/docker/library/postgres:17
     container_name: postgres-17
     #volumes: # uncomment if you need to inspect the container contents
     #- ./pg/data-17:/var/lib/postgresql/data
 
   postgres-16:
     <<: *postgres
-    image: postgres:16
+    image: public.ecr.aws/docker/library/postgres:16
     container_name: postgres-16
 
   postgres-15:
     <<: *postgres
-    image: postgres:15
+    image: public.ecr.aws/docker/library/postgres:15
     container_name: postgres-15
 
   postgres-14:
     <<: *postgres
-    image: postgres:14
+    image: public.ecr.aws/docker/library/postgres:14
     container_name: postgres-14
 
 networks:
