@@ -254,7 +254,7 @@ the cipher, and the cipher loads the build that holds them:
 import { Cipher } from "@cipherstash/recipher";
 import { eql } from "@cipherstash/eql/recipher";
 
-const cipher = (await Cipher.create({ extensions: [eql] })).unwrap();
+const cipher = await Cipher.create({ extensions: [eql] }).unwrap();
 ```
 
 The extension is passed as a value, not registered by an import, because a
@@ -333,7 +333,7 @@ then search terms. Nothing in this section needs a database.
 ```ts
 import { Cipher } from "@cipherstash/recipher";
 
-const cipher = (await Cipher.create()).unwrap();
+const cipher = await Cipher.create().unwrap();
 const keyset = cipher.defaultKeyset();
 
 const sealed = await keyset.encrypt("a secret message");
@@ -378,10 +378,10 @@ This is plain encryption, with no context. It is Stack Encrypt's
 ### An array of values
 
 ```ts
-const sealed = await keyset.encrypt(["first secret", "second secret"]);
-// sealed.value is an array of two ciphertexts, in the same order.
+const sealed = await keyset.encrypt(["first secret", "second secret"]).unwrap();
+// sealed is an array of two ciphertexts, in the same order.
 
-const opened = await cipher.decrypt(sealed.unwrap());
+const opened = await cipher.decrypt(sealed).unwrap();
 ```
 
 An array in is an array out, and it makes one ZeroKMS request however long
@@ -394,8 +394,8 @@ calls.
 A file or a stored object is a `Uint8Array`, so it needs no kind:
 
 ```ts
-const sealed = await keyset.encrypt(await readFile("invoice.pdf"));
-await writeFile("invoice.pdf.enc", sealed.unwrap().toBytes());
+const sealed = await keyset.encrypt(await readFile("invoice.pdf")).unwrap();
+await writeFile("invoice.pdf.enc", sealed.toBytes());
 ```
 
 A whole object is one ciphertext with `opaque`:
@@ -404,7 +404,7 @@ A whole object is one ciphertext with `opaque`:
 import { opaque } from "@cipherstash/recipher";
 
 const card = { number: "4111 1111 1111 1111", expiry: { month: 4, year: 2031 } };
-const sealed = await keyset.encrypt(opaque(card));
+const sealed = await keyset.encrypt(opaque(card)).unwrap();
 ```
 
 `opaque` stores what Stack Encrypt's `OpaqueBlob` stores, in the same format
@@ -437,8 +437,8 @@ export const UserRecord = record("users", {
 const user = { id: 1n, email: "ada@example.com", name: "Ada Lovelace", age: 36n, notes: "maths" };
 
 // One row. An array of rows returns an array, in one ZeroKMS request.
-const stored = await keyset.encrypt(user, { record: UserRecord });
-const opened = await cipher.decrypt(stored.unwrap(), { record: UserRecord });
+const stored = await keyset.encrypt(user, { record: UserRecord }).unwrap();
+const opened = await cipher.decrypt(stored, { record: UserRecord }).unwrap();
 ```
 
 - **The plaintext comes first.** Every `encrypt` takes the value first and
@@ -512,8 +512,8 @@ const opened = await cipher.decrypt(stored.unwrap(), { record: UserRecord });
 One field of a record, for an update of that field:
 
 ```ts
-const email = await keyset.encrypt("ada@example.com", { record: UserRecord, field: "email" });
-const opened = await cipher.decrypt(email.unwrap(), { record: UserRecord, field: "email" });
+const email = await keyset.encrypt("ada@example.com", { record: UserRecord, field: "email" }).unwrap();
+const opened = await cipher.decrypt(email, { record: UserRecord, field: "email" }).unwrap();
 ```
 
 Stack Encrypt has no call for one field of a plan yet (#2028). These two calls
@@ -556,10 +556,11 @@ const terms = await keyset.query(user, [
   way.
 - **All or nothing.** A batch that fails is one `Err`. It returns no
   partial array.
-- **Each call returns a builder.** Awaiting it runs it and gives a
-  `Result`. `.audit`, `.withCredential` and `.signal` come before the
-  `await`. Phase 2 adds `.withContext` and `.partition` to the same
-  builder, so it changes no phase 1 call.
+- **Each call returns a pending result.** Awaiting it runs the call and
+  gives a `Result`. `.audit`, `.withCredential` and `.signal` set up the
+  call, and come before any `Result` method. Phase 2 adds `.withContext`
+  and `.partition` to the same object, so it changes no phase 1 call. See
+  [Results and errors](#results-and-errors).
 
 ## Context: policies, labels and partitions
 
@@ -591,8 +592,8 @@ The built-in parts have Stack Encrypt's wire names:
 ### A value with a context
 
 ```ts
-const sealed = await keyset.encrypt("a secret message").withContext("notes");
-const opened = await cipher.decrypt(sealed.unwrap()).withContext("notes");
+const sealed = await keyset.encrypt("a secret message").withContext("notes").unwrap();
+const opened = await cipher.decrypt(sealed).withContext("notes").unwrap();
 ```
 
 A bare value in `.withContext` is a `note`, which is a label. This is Stack
@@ -611,9 +612,9 @@ export const notes = record("notes", {
 
 const tenant = keyset.with(tenantId(42n));
 
-const stored = await tenant.encrypt(row, { record: notes });
-const term = await tenant.query(notes, { field: "title", op: "eq", value: "Renewal" });
-const opened = await tenant.decrypt(stored.unwrap(), { record: notes });
+const stored = await tenant.encrypt(row, { record: notes }).unwrap();
+const term = await tenant.query(notes, { field: "title", op: "eq", value: "Renewal" }).unwrap();
+const opened = await tenant.decrypt(stored, { record: notes }).unwrap();
 ```
 
 - **A record lists its parts.** `context: [..]` names the parts a caller
@@ -806,10 +807,10 @@ export const users = record("users", {
   profile: types.JsonSearch({ ordered: ["$.score"] }),
 });
 
-const cipher = (await Cipher.create({ extensions: [eql], records: [users] })).unwrap();
+const cipher = await Cipher.create({ extensions: [eql], records: [users] }).unwrap();
 const keyset = cipher.defaultKeyset();
 
-const stored = await keyset.encrypt(rows, { record: users });
+const stored = await keyset.encrypt(rows, { record: users }).unwrap();
 const byEmail = await keyset.query(users, { field: "email", op: "eq", value: "ada@example.com" });
 ```
 
@@ -888,6 +889,12 @@ if (sealed.isOk()) {
 
 // Or combine it.
 const bytes = sealed.map((ciphertext) => ciphertext.toBytes()).unwrapOr(null);
+
+// Or combine it before the await, on the pending result.
+const stored = await keyset
+  .encrypt("a secret message")
+  .map((ciphertext) => ciphertext.toBytes())
+  .unwrapOr(null);
 ```
 
 - **The methods are Rust's `Result` methods,** in camelCase: `isOk`,
@@ -896,6 +903,24 @@ const bytes = sealed.map((ciphertext) => ciphertext.toBytes()).unwrapOr(null);
   what Rust's does. `unwrap()` and `expect(..)` are the only functions that
   throw, as they are the only ones that panic in Rust. They are for a
   script, a test or a startup path.
+- **An async call returns a pending result (#2026).** It is a thenable,
+  not a `Promise`. It has the methods that set up the call (`.audit`,
+  `.withCredential`, `.signal`, and in phase 2 `.withContext` and
+  `.partition`). It also has the `Result` methods that need no value
+  before it arrives: `map`, `mapErr`, `andThen`, `orElse`, `unwrap`,
+  `unwrapOr`, `expect`, and `match`. So `await x.unwrap()` needs no
+  parentheses. The setup methods come first, because a `Result` method
+  starts the call. `isOk` and `isErr` are left out, because the value
+  has not arrived.
+- **Awaiting a pending result never rejects.** `await x` gives a `Result`.
+  Only `unwrap` and `expect` reject, on an `Err`, as they throw on a
+  `Result`.
+- **The binding returns the pending result itself.** No TypeScript code
+  wraps a native method. The package's TypeScript hands the binding the
+  pending-result class when it loads the binding, as it hands over `Ok`
+  and `Err`.
+- **A call that does not wait returns a plain `Result`:**
+  `Ciphertext.fromBytes`, `RcDate.from`, and the other factories.
 - **`Result` is the core's own type**, with no dependency, so it can stay
   as close to Rust's as TypeScript allows. `Ok` and `Err` are its two
   cases, and `isOk()` narrows the type as a Rust `match` does.
@@ -1125,7 +1150,8 @@ The core, with no EQL:
    row's type, the type tests, and the declaration, runtime, and read
    profiles. This step is the first to call `dynamic::record::plan` and
    `Planned`. One field with `{ record, field }` comes later, when Stack
-   Encrypt has a call for it (#2028).
+   Encrypt has a call for it (#2028). The pending result (#2026) follows
+   the records, and changes every async call before search terms add more.
 4. **Search terms.** The indexes, `query`, every operator, match `verify`
    and `targetLimit` with the default match options, and the scalar and
    query-refusal profiles.
