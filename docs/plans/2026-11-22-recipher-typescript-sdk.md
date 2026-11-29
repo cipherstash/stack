@@ -557,8 +557,8 @@ const terms = await keyset.query(user, [
 - **All or nothing.** A batch that fails is one `Err`. It returns no
   partial array.
 - **Each call returns a pending result.** Awaiting it runs the call and
-  gives a `Result`. `.audit`, `.withCredential` and `.signal` set up the
-  call, and come before any `Result` method. Phase 2 adds `.withContext`
+  gives a `Result`. `.audit`, `.withCredential`, and `.signal` set up
+  the call. They come before any `Result` method. Phase 2 adds `.withContext`
   and `.partition` to the same object, so it changes no phase 1 call. See
   [Results and errors](#results-and-errors).
 
