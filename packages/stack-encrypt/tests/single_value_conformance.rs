@@ -28,7 +28,7 @@ use stack_encrypt::{
     IntoContext, KeysetCipher, Pending, StackCipher,
 };
 use vitaminc_aead::frame::{Frame, PASSTHROUGH};
-use vitaminc_aead::plaintext::{FixedType, Width};
+use vitaminc_aead::plaintext::{FixedType, SealedNull, Width};
 
 const PROFILE: &str = "single-value-v1";
 
@@ -152,11 +152,23 @@ fn shape(name: &str) -> OwnedFrame {
     }
 }
 
-/// The frame that an input names: a shape, or a value in the
-/// `{type, text}` form of the corpus.
+/// A typed null of the kind that `name` names. A binding writes one for a
+/// missing value of a known type. A kind with no typed null is a corpus
+/// error: `bool`, and a kind of no fixed width.
+fn typed_null(name: &str) -> OwnedFrame {
+    let kind = declared(name).unwrap_or_else(|| panic!("a typed null names its kind"));
+    match kind.sealed_null() {
+        Some(SealedNull::Typed(ty)) => OwnedFrame::typed_null(ty),
+        _ => panic!("{name}: the kind has no typed null"),
+    }
+}
+
+/// The frame that an input names: a shape, a typed null, or a value in
+/// the `{type, text}` form of the corpus.
 fn input(input: &Input) -> OwnedFrame {
     match input.kind.as_str() {
         "shape" => shape(&input.text),
+        "typed_null" => typed_null(&input.text),
         _ => value(input),
     }
 }
@@ -275,6 +287,87 @@ macro_rules! with_rust_type {
             other => panic!("{other}: no typed form is listed for this kind"),
         }
     };
+}
+
+/// The Rust type of each kind of fixed width, the `T` of an `Option<T>`
+/// that the typed interface encrypts. `$run` receives the type for `name`.
+/// The match is `None` for a lone 8-bit unsigned integer.
+macro_rules! with_fixed_width_type {
+    ($name:expr, $run:ident) => {
+        match $name {
+            "bool" => Some($run!(bool)),
+            "int8" => Some($run!(i8)),
+            "int16" => Some($run!(i16)),
+            "int32" => Some($run!(i32)),
+            "int64" => Some($run!(i64)),
+            "int128" => Some($run!(i128)),
+            "uint16" => Some($run!(u16)),
+            "uint32" => Some($run!(u32)),
+            "uint64" => Some($run!(u64)),
+            "uint128" => Some($run!(u128)),
+            "float32" => Some($run!(f32)),
+            "float64" => Some($run!(f64)),
+            "date" => Some($run!(Date)),
+            "timestamp" => Some($run!(Timestamp)),
+            "decimal" => Some($run!(Decimal)),
+            "uuid" => Some($run!(Uuid)),
+            "uint8" => None,
+            other => panic!("{other}: no typed null is listed for this kind"),
+        }
+    };
+}
+
+/// The ciphertext that the typed call makes for `None::<T>`, where `T` is
+/// the Rust type that `name` names.
+async fn typed_seal_none<K>(
+    keyset: &KeysetCipher<'_, K>,
+    name: &str,
+    context: &[String],
+) -> Option<Ciphertext>
+where
+    K: DataKeySource + IndexKeySource + Sync + 'static,
+{
+    macro_rules! seal_none {
+        ($ty:ty) => {{
+            if context.is_empty() {
+                keyset.encrypt(None::<$ty>).await
+            } else {
+                keyset
+                    .encrypt_with_context(None::<$ty>, piece(context))
+                    .await
+            }
+            .expect("the typed call seals a None")
+        }};
+    }
+    with_fixed_width_type!(name, seal_none)
+}
+
+/// The value that the typed call decrypts `ciphertext` to, as an
+/// `Option<T>` of the Rust type that `name` names. The value is written as
+/// a frame.
+async fn typed_open_option<K>(
+    keyset: &KeysetCipher<'_, K>,
+    name: &str,
+    ciphertext: Ciphertext,
+    context: &[String],
+) -> Option<OwnedFrame>
+where
+    K: DataKeySource + IndexKeySource + Sync + 'static,
+{
+    macro_rules! open_option {
+        ($ty:ty) => {{
+            let value: Option<$ty> = if context.is_empty() {
+                keyset.decrypt(ciphertext).await
+            } else {
+                keyset
+                    .decrypt_with_context(ciphertext, piece(context))
+                    .await
+            }
+            .expect("the typed call opens an Option");
+            frame(&value)
+        }};
+    }
+    with_fixed_width_type!(name, open_option)
 }
 
 /// The ciphertext that the typed call makes for the value in `stored`, as
@@ -403,14 +496,28 @@ async fn accepted(
     let fresh_parts = parts(&keys, fresh.clone(), sealed_under(context));
 
     // The typed call, over a new source of the same seed. The typed call
-    // then gets the data key that the run-time call was given.
+    // then gets the data key that the run-time call was given. A null is
+    // the `None` of an `Option` of the declared kind, or, with no declared
+    // kind, of the kind that the typed null names.
+    let null = stored.frame().is_null();
     let typed_name = if case.kind == "json" {
         "json"
+    } else if null && !case.kind.is_empty() {
+        case.kind.as_str()
+    } else if null && case.input.kind == "shape" {
+        // The `typed_null` shape is a typed null of `int64`.
+        "int64"
+    } else if null {
+        case.input.text.as_str()
     } else {
         stored_input.kind.as_str()
     };
     let (typed_cipher, typed_keys) = kept_cipher(seed).await;
-    let typed = typed_seal(&typed_cipher.default_keyset(), typed_name, &stored, context).await;
+    let typed = if null {
+        typed_seal_none(&typed_cipher.default_keyset(), typed_name, context).await
+    } else {
+        typed_seal(&typed_cipher.default_keyset(), typed_name, &stored, context).await
+    };
     if let Some(typed) = &typed {
         assert_eq!(
             fresh_parts,
@@ -480,7 +587,12 @@ async fn accepted(
                 "{id}: the {origin} ciphertext opens as {kind} to another value"
             );
         }
-        if let Some(opened) = typed_open(&keyset, typed_name, ciphertext.clone(), context).await {
+        let typed_opened = if null {
+            typed_open_option(&keyset, typed_name, ciphertext.clone(), context).await
+        } else {
+            typed_open(&keyset, typed_name, ciphertext.clone(), context).await
+        };
+        if let Some(opened) = typed_opened {
             assert_eq!(
                 opened.frame(),
                 stored.frame(),

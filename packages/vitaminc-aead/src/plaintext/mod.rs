@@ -266,6 +266,120 @@ impl<T: ?Sized + EncryptRef> Encrypt for &Lent<'_, T> {
 /// ```
 pub trait Scalar: Encrypt {}
 
+/// A [`Scalar`] whose every value seals to a leaf of one length.
+///
+/// A `None` of such a type can be sealed at that length too, so its
+/// ciphertext does not show that the value is absent. The fixed-width
+/// scalars are:
+///
+/// - `bool`. A boolean leaf is one byte, as long as the plain null, so
+///   `None::<bool>` seals as the plain null.
+/// - the integers other than `u8`, and the floats
+/// - the date, timestamp, decimal, and UUID types: [`Date`](crate::Date),
+///   [`Timestamp`](crate::Timestamp), [`Decimal`](crate::Decimal), and
+///   [`Uuid`](crate::Uuid)
+/// - the jiff, `rust_decimal`, and uuid types that those four are built
+///   from
+/// - a borrow of each of those
+///
+/// Each type other than `bool` has an [`Encrypt::FIXED`] type.
+/// `Option<T>` seals its `None` as a typed null of that type.
+///
+/// Text and bytes have no fixed width. The ciphertext of a `None` of text
+/// is shorter than the ciphertext of a `Some`. So it shows that the value
+/// is absent. So `String`, `Vec<u8>`, and `[u8; N]` are not `FixedWidth`.
+///
+/// The trait is sealed. Only this crate implements it. So no type can
+/// claim a fixed width that its walk does not have.
+///
+/// ```
+/// use vitaminc_aead::FixedWidth;
+///
+/// fn pads_an_absent_value<T: FixedWidth>(value: T) -> T {
+///     value
+/// }
+///
+/// pads_an_absent_value(42i64);
+/// pads_an_absent_value(true);
+/// ```
+///
+/// ```compile_fail,E0277
+/// use vitaminc_aead::FixedWidth;
+///
+/// fn pads_an_absent_value<T: FixedWidth>(value: T) -> T {
+///     value
+/// }
+///
+/// pads_an_absent_value(String::from("text has no fixed width"));
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no fixed width",
+    label = "a `None` of this type would seal shorter than a `Some`",
+    note = "the fixed-width types are `bool`, the integers other than `u8`, the floats, and the \
+            date, timestamp, decimal and UUID types. Text and bytes have no fixed width."
+)]
+pub trait FixedWidth: Scalar + fixed_width::Sealed {}
+
+/// A source that seals to exactly one leaf, and whose leaf does not show
+/// whether a value is present.
+///
+/// A `OneValue` is one of these:
+///
+/// - a [`Scalar`]. A scalar is always present.
+/// - an `Option` of a [`FixedWidth`] scalar, or a borrow of one. Its
+///   `None` seals at the length of a `Some`.
+///
+/// `Option<String>` is not a `OneValue`: its `None` seals as the one-byte
+/// plain null, and the length of the ciphertext shows that the value is
+/// absent.
+///
+/// A caller that must seal one leaf for a present value or an absent one
+/// bounds on this trait. The trait is sealed, so the list above is the
+/// whole list.
+///
+/// ```
+/// use vitaminc_aead::OneValue;
+///
+/// fn seals_one_leaf<T: OneValue>(value: T) -> T {
+///     value
+/// }
+///
+/// seals_one_leaf(String::from("present"));
+/// seals_one_leaf(None::<i64>);
+/// seals_one_leaf(Some(true));
+/// ```
+///
+/// ```compile_fail,E0277
+/// use vitaminc_aead::OneValue;
+///
+/// fn seals_one_leaf<T: OneValue>(value: T) -> T {
+///     value
+/// }
+///
+/// seals_one_leaf(None::<String>);
+/// ```
+pub trait OneValue: Encrypt + one_value::Sealed {}
+
+impl<T: Scalar> OneValue for T {}
+impl<T: FixedWidth> OneValue for Option<T> {}
+impl<'a, T: EncryptRef> OneValue for &'a Option<T> where &'a T: FixedWidth {}
+
+/// The supertrait that seals [`FixedWidth`]. `sources` implements it.
+mod fixed_width {
+    pub trait Sealed {}
+}
+
+/// The supertrait that seals [`OneValue`], over the same three impls.
+mod one_value {
+    use super::{EncryptRef, FixedWidth, Scalar};
+
+    pub trait Sealed {}
+
+    impl<T: Scalar> Sealed for T {}
+    impl<T: FixedWidth> Sealed for Option<T> {}
+    impl<'a, T: EncryptRef> Sealed for &'a Option<T> where &'a T: FixedWidth {}
+}
+
 /// Every sink's error type.
 ///
 /// A source reports its own failure through [`source`](Error::source),

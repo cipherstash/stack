@@ -50,10 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     encrypted string whose text is a JSON document decrypts as `json`.
   - Decrypt as `json` checks that the text parses, and returns the document
     as the engine writes it.
-  - A ciphertext contains one scalar. `encrypt` refuses an array, an
-    object, a passthrough, and a null before it requests any key. The null
-    can be plain or typed. `encrypt` also refuses JavaScript's `undefined`,
-    with a declared kind and with none. An `undefined` value is most often
+  - A ciphertext contains one scalar or one null. `encrypt` refuses an
+    array, an object, and a passthrough before it requests any key. The
+    next entry says which nulls it seals. `encrypt` also refuses
+    JavaScript's `undefined`, with a declared kind and with none. An `undefined` value is most often
     a misspelt property name. No typed call could read it back.
   - The refusal is a new variant, `dynamic::Error::Value`, with the code
     `stack_encrypt::dynamic_value`. The error names no field, and its
@@ -75,6 +75,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     contract of the profile is
     `conformance/stack-encrypt/single-value-contract.md`.
   - `ScalarTarget` is re-exported from Vitamin C at the crate root.
+
+- **Encrypt a null as one value, as long as a value of its kind** (#2023).
+  Every kind of data needs empty values. A kind of fixed width is a
+  boolean, a number, a date, a timestamp, a decimal, or a UUID. A record
+  field with `"null": "sealed"` already pads a null of such a kind to the
+  length of a value. So the stored row does not show which values are
+  absent. One value encrypted as one `Ciphertext` now does the same.
+  - `keyset.encrypt` takes an `Option<T>` when `T` has a fixed width, such
+    as `keyset.encrypt(None::<i64>)`. A `None` is sealed as a null of `T`,
+    as long as a `Some`. `keyset.decrypt::<Option<T>>` decrypts it as
+    `None`. `Option<String>`, `Option<Vec<u8>>`, and
+    `Option<JsonPlaintext>` do not compile: a `None` of text would be
+    shorter than a `Some`. The compile error says so, and says to store a
+    database `NULL`.
+  - `dynamic::value::encrypt` seals a plain null with a declared kind of
+    fixed width as the null of that kind. A language SDK with no types of
+    its own uses this form: it passes the null with the kind of the column.
+    It also seals a typed null. With no declared kind, the typed null is
+    sealed as a null of the type that it names. With a declared kind, it is
+    sealed as the null of the declared kind.
+  - The three forms give the same leaf: a record field, the typed call, and
+    the run-time call. Each decrypts as the others' null.
+    `tests/single_value.rs` tests that for every kind of fixed width.
+  - `dynamic::value::decrypt` returns the null frame for a null, with any
+    declared kind other than `array` and `object`. Before, a declared kind
+    refused a null.
+  - Two nulls are still refused, each with a new reason. A plain null with
+    no declared kind is `Reason::UntypedNull` (`untyped_null`): its width is
+    not known. A null with a declared kind of no fixed width is
+    `Reason::NullHasNoFixedWidth` (`null_has_no_fixed_width`). Text, bytes,
+    a JSON document, an array, and an object have no fixed width. Neither is
+    `not_a_scalar` any more. The help says to declare the kind, or to store
+    a database `NULL`.
+  - The conformance profile `single-value-v1` has an accepted case, with a
+    frozen ciphertext, for the null of every kind of fixed width. It keeps
+    refused cases for both refused nulls.
+  - `OpaqueEncode` now bounds on Vitamin C's `OneValue`. A scalar and an
+    `Option` of a fixed-width scalar implement `OneValue`. `OpaqueEncode`
+    also has its own compile error, and the error lists what one
+    `Ciphertext` encrypts.
 
 - **Encrypt a UUID as a UUID** (#1833). `value::Uuid` is vitaminc's
   wipeable UUID, built from the uuid crate's `Uuid` with `Uuid::new`. It

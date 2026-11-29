@@ -37,7 +37,7 @@
 //! field has none is refused when it is built
 //! ([`Error::UntypedIndex`], naming the field). A field that only seals, or
 //! only carries its value through, may leave it out: no term derives from it.
-use vitaminc_aead::plaintext::{Float, Int, Logical, Physical, Raw, ValueKind};
+use vitaminc_aead::plaintext::{Float, Int, Logical, Physical, Raw, SealedNull, ValueKind};
 use vitaminc_aead::Encrypt;
 use zeroize::Zeroize;
 
@@ -190,6 +190,27 @@ pub fn not_admitted(kind: ValueKind, index: &IndexSpec) -> Option<Reason> {
 pub fn read(kind: ValueKind, value: impl Encrypt) -> Result<OwnedFrame, Error> {
     let value = OwnedFrame::of(value).map_err(|_| Error::bad_source(Reason::FieldType))?;
     Ok(convert(kind, value.frame())?.unwrap_or(value))
+}
+
+/// The frame that an absent value of `kind` is sealed as.
+///
+/// The result is `None` for a kind of no fixed width. Text, bytes, an
+/// array, an object, and a JSON document have no fixed width.
+///
+/// For every other kind, the frame is a typed null of the kind's type. The
+/// encrypting sink pads it to the length of a value of the kind. For a
+/// boolean, the frame is the plain null. The plain null is as long as a
+/// boolean leaf. So the ciphertext of the null does not show that the
+/// value is absent.
+///
+/// A record field with `"null": "sealed"` and a single value to encrypt
+/// both seal a null as this frame. So the two leaves are the same. The
+/// frame has no plaintext in it: only the kind's tags and zeros.
+pub(super) fn sealed_null(kind: ValueKind) -> Option<OwnedFrame> {
+    Some(match kind.sealed_null()? {
+        SealedNull::Typed(ty) => OwnedFrame::typed_null(ty),
+        SealedNull::Plain => OwnedFrame::null(),
+    })
 }
 
 /// [`read`] over a value already in a frame: `None` when it is of `kind`

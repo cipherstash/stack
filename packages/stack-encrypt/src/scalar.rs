@@ -5,7 +5,7 @@ use crate::target::{
     OptionalContext, Pending, ScalarContext,
 };
 use crate::{CipherText, ContextPiece, Error, KeysetCipher, LeafBytesError, SealedValue};
-use vitaminc_aead::plaintext::Scalar;
+use vitaminc_aead::plaintext::OneValue;
 use vitaminc_aead::ScalarTarget;
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
@@ -41,8 +41,9 @@ pub(crate) mod sealed {
 /// `OpaqueEncode` is implemented for every owned type `S` that meets two
 /// conditions:
 ///
-/// - `&S` implements Vitamin C's [`Scalar`] marker, so Vitamin C encrypts it
-///   as a single value.
+/// - `&S` implements Vitamin C's [`OneValue`] marker, so Vitamin C encrypts
+///   it as a single value. A [`Scalar`](vitaminc_aead::Scalar) is one
+///   value. So is an `Option` of a scalar of fixed width.
 /// - `S` implements [`Zeroize`], so it can be wiped.
 ///
 /// These built-in types meet both conditions:
@@ -51,8 +52,12 @@ pub(crate) mod sealed {
 /// - the fixed-width signed integers
 /// - the unsigned integers from `u16` to `u128`
 /// - the byte strings `Vec<u8>` and `[u8; N]`
+/// - the date, timestamp, decimal, and UUID [values](crate::value)
 /// - [`JsonPlaintext`](crate::json::JsonPlaintext), a JSON document, which
 ///   is sealed as its JSON text
+/// - an `Option` of a type of fixed width: `bool`, an integer, a float, or
+///   a date, timestamp, decimal, or UUID value. The next section says how
+///   a `None` is sealed.
 ///
 /// A type of your own meets them if its borrow implements `Scalar` and the
 /// type implements `Zeroize`.
@@ -73,16 +78,16 @@ pub(crate) mod sealed {
 ///
 /// # Nullable values
 ///
-/// A nullable `Option<T>` is not an `OpaqueEncode` type either, so
-/// `keyset.encrypt(Some(34i64))` does not compile. Encrypt a nullable value
-/// with [`KeysetCipher::encrypt_tree`], which returns a [`StackCipherText`](crate::StackCipherText).
-/// Decrypt it with [`KeysetCipher::decrypt_tree`].
+/// An `Option<T>` encrypts as one `Ciphertext` when `T` has a fixed width.
+/// A `Some` is sealed as its value. A `None` is sealed as a null that is
+/// padded to the length of a value of `T`. So the ciphertext of a `None` is
+/// as long as the ciphertext of a `Some`. Its length does not show whether
+/// a value is present.
 ///
-/// A `None` of a fixed-width type, such as `Option<i64>`, is encrypted as a
-/// null that is padded to the type's width. So its ciphertext is as long as
-/// the ciphertext of a `Some`, and the length does not show whether a value
-/// was present. Text has no fixed width, so the ciphertext of an
-/// `Option<String>` that is `None` is shorter than one that is `Some`.
+/// `keyset.decrypt::<Option<T>>` decrypts the ciphertext. A `None` decrypts
+/// as `None`. [`dynamic::value::decrypt`](crate::dynamic::value::decrypt)
+/// decrypts it as a null. A record field with `"null": "sealed"` seals a
+/// null of the same type to the same leaf.
 ///
 /// ```
 /// # async fn example() -> Result<(), stack_encrypt::Error> {
@@ -96,18 +101,56 @@ pub(crate) mod sealed {
 /// let keyset = cipher.default_keyset();
 ///
 /// // A value that is present.
-/// let stored = keyset.encrypt_tree(Some(34i64), ("users", "age")).await?;
-/// let age: Option<i64> = keyset.decrypt_tree(stored, ("users", "age")).await?;
+/// let present = keyset.encrypt(Some(34i64)).await?;
+/// let age: Option<i64> = keyset.decrypt(present.clone()).await?;
 /// assert_eq!(age, Some(34));
 ///
 /// // A value that is absent. Its ciphertext is as long as a present one's.
-/// let stored = keyset.encrypt_tree(None::<i64>, ("users", "age")).await?;
-/// let age: Option<i64> = keyset.decrypt_tree(stored, ("users", "age")).await?;
+/// let absent = keyset.encrypt(None::<i64>).await?;
+/// assert_eq!(absent.to_bytes().len(), present.to_bytes().len());
+/// let age: Option<i64> = keyset.decrypt(absent).await?;
 /// assert_eq!(age, None);
 /// # Ok(())
 /// # }
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(example()).unwrap();
 /// ```
+///
+/// Text and bytes have no fixed width. A `None` of text would be sealed
+/// shorter than a `Some`. So its length would show that the value is
+/// absent. An `Option<String>` does not compile:
+///
+/// ```compile_fail,E0277
+/// # fn example<K: 'static>(keyset: &stack_encrypt::KeysetCipher<'_, K>) {
+/// let _ = keyset.encrypt(None::<String>);
+/// # }
+/// ```
+///
+/// Store an absent text or bytes value as a database `NULL`.
+/// [`KeysetCipher::encrypt_tree`] encrypts an `Option<String>` into a
+/// [`StackCipherText`](crate::StackCipherText). The length of that
+/// ciphertext shows whether the value is present.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be encrypted as one `Ciphertext`",
+    label = "one `Ciphertext` encrypts one owned value",
+    note = "one value is a scalar, such as a `String`, a `bool`, a float, a `Vec<u8>`, or a \
+            fixed-width integer other than `u8`. The docs of `OpaqueEncode` list every type \
+            that is accepted.",
+    note = "an `Option` is one value only when its type has a fixed width. The fixed-width \
+            types are `bool`, the integers, the floats, and the date, timestamp, decimal, and \
+            UUID values. A `None` of text or bytes would be shorter than a `Some`, so its \
+            length would show that the value is absent. Store an absent text or bytes value as \
+            a database `NULL`.",
+    note = "for a date, a timestamp, a decimal, or a UUID, use `value::Date`, \
+            `value::Timestamp`, `value::Decimal`, or `value::Uuid`. A `uuid::Uuid`, a \
+            `rust_decimal::Decimal`, and the jiff types do not implement `Zeroize`.",
+    note = "the type must also implement `Zeroize`, so that it can be wiped, and be `Send` and \
+            `'static`.",
+    note = "to encrypt a sequence, a map, or a struct that derives `Encrypt`, use \
+            `keyset.encrypt_tree`, or encrypt a `Vec` into a `Vec<Ciphertext>` through \
+            `EncryptInto`.",
+    note = "to encrypt a whole `Serialize` value as one `Ciphertext`, wrap it in \
+            `OpaqueBlob<T>`."
+)]
 pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 
 /// A plaintext type that one opaque [`Ciphertext`] decrypts to.
@@ -226,13 +269,13 @@ pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 pub trait OpaqueDecode: sealed::Decode + Zeroize + Send + 'static {}
 
 // An owned `S` is sealed through a borrow of it. `&S` is one of Vitamin C's
-// scalars, so the borrow is walked as it is: nothing is copied out of the
-// caller's value, and the fixed width of the type is the borrow's own, which
-// is what pads an absent value to a present one's length.
+// single values, so the borrow is walked as it is. Nothing is copied out of
+// the caller's value. The fixed width of the type is the borrow's own, and
+// that width pads an absent value to a present one's length.
 impl<S> sealed::Encode for S
 where
     S: Zeroize + Send + 'static,
-    for<'a> &'a S: Scalar,
+    for<'a> &'a S: OneValue,
 {
     fn seal<'a, K: 'static>(
         &self,
@@ -242,10 +285,14 @@ where
         crate::target::core::encrypt_opaque(self, cipher, context).try_map(Ciphertext::from_tree)
     }
 }
+// `do_not_recommend` makes the compiler report a refused type against
+// `OpaqueEncode`. The message of `OpaqueEncode` says what one `Ciphertext`
+// encrypts, and what to use instead. `OpaqueDecode` below does the same.
+#[diagnostic::do_not_recommend]
 impl<S> OpaqueEncode for S
 where
     S: Zeroize + Send + 'static,
-    for<'a> &'a S: Scalar,
+    for<'a> &'a S: OneValue,
 {
 }
 impl<P: ScalarTarget + Zeroize + Send + 'static> sealed::Decode for P {
@@ -392,6 +439,30 @@ impl<K: 'static> KeysetCipher<'_, K> {
     /// Consume and encrypt a scalar as one opaque ciphertext with empty context.
     /// The owned source is wiped before this returns the batched pending request.
     ///
+    /// The scalar can be an `Option` of a type of fixed width, such as
+    /// `Option<i64>`. A `None` is sealed as a null that is as long as a value
+    /// of the type, so the ciphertext does not show that the value is absent.
+    /// An `Option<String>` does not compile: a `None` of text would be shorter
+    /// than a `Some`. [`OpaqueEncode`] lists the types that are accepted.
+    ///
+    /// ```
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// use stack_encrypt::StackCipher;
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
+    /// let cipher = StackCipher::builder()
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    ///
+    /// let stored = keyset.encrypt(None::<i64>).await?;
+    /// let age: Option<i64> = keyset.decrypt(stored).await?;
+    /// assert_eq!(age, None);
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
     /// # Errors
     /// Awaiting reports encoding, provider or encryption failures.
     pub fn encrypt<S: OpaqueEncode>(&self, value: S) -> Pending<'_, Ciphertext, K> {
@@ -399,6 +470,8 @@ impl<K: 'static> KeysetCipher<'_, K> {
     }
     /// Consume and encrypt a scalar, authenticating the supplied context.
     /// Context conversion preserves the existing canonical AAD encoding.
+    /// The scalar can be an `Option` of a type of fixed width, as for
+    /// [`encrypt`](Self::encrypt).
     ///
     /// # Errors
     /// Awaiting reports invalid descriptors, encoding, provider or encryption failures.

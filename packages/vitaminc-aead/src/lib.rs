@@ -58,9 +58,9 @@ mod walk;
 // The data model: sources, sinks and the scalar kinds.
 #[doc(inline)]
 pub use plaintext::{
-    Bytes, Encrypt, EncryptRef, FixedType, Float, Int, Kind, KnownLogical, Lent, Logical, MapSink,
-    ParseValueKindError, Physical, Raw, Scalar, SealedNull, SeqSink, Sink, SourceError, Tee,
-    TimeUnit, UnknownLogical, UnknownLogicalId, ValueKind, Width,
+    Bytes, Encrypt, EncryptRef, FixedType, FixedWidth, Float, Int, Kind, KnownLogical, Lent,
+    Logical, MapSink, OneValue, ParseValueKindError, Physical, Raw, Scalar, SealedNull, SeqSink,
+    Sink, SourceError, Tee, TimeUnit, UnknownLogical, UnknownLogicalId, ValueKind, Width,
 };
 /// Derive [`Encrypt`] for a struct or a fieldless enum. A struct walks as
 /// a map keyed by field name; a fieldless enum as an int leaf holding the
