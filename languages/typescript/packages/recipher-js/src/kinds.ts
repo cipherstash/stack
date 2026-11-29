@@ -163,13 +163,20 @@ export type Declared<K extends Kind> = K extends Kind
  */
 export type OpenedAs<K extends Kind, V> = V extends null ? null : ValueOf<K>
 
-/** The options of `encrypt`: the kind declared for the value. */
+/**
+ * The options of `encrypt` for one value, or an array of values: the kind
+ * declared for the value. A row takes `RecordOptions` instead.
+ */
 export interface EncryptOptions<K extends Kind = Kind> {
   /**
    * The kind of the value, from `kinds`, such as `kinds.uint64`, or
    * `nullable(..)` of one.
    */
   readonly kind: K
+  /** A value with a kind is not a row, so it has no record. */
+  readonly record?: never
+  /** A field is named only with its record. */
+  readonly field?: never
 }
 
 /**

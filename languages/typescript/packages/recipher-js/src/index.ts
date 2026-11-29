@@ -16,6 +16,19 @@
  * const opened = await cipher.decrypt(sealed.value)
  * ```
  *
+ * The first argument of `encrypt` is the thing to encrypt, and the first
+ * argument of `decrypt` is the stored thing to decrypt. The second argument
+ * is always an options object:
+ *
+ * - `{ kind }` declares one value's kind, as in `{ kind: kinds.uint64 }`;
+ * - `{ record }` encrypts or decrypts a row of a record that `record(..)`
+ *   declares, or an array of rows in one key request;
+ * - `{ record, field }` encrypts or decrypts one field of a row.
+ *
+ * `kind` and `record` together, `field` without `record`, and a plain
+ * object with no `record` do not compile. When the code runs anyway, each
+ * is an `Err` whose help says what to pass.
+ *
  * Every call returns, or resolves to, a `Result`. No promise rejects. A call
  * with an argument of the wrong type is an `Err`, not an exception.
  *
@@ -63,12 +76,14 @@ export {
   checkDeclarations,
   encrypt,
   type Field,
+  type FieldOptions,
   type Index,
   type NullMode,
   type PassthroughField,
   type Plaintext,
   passthrough,
   type RecordDeclaration,
+  type RecordOptions,
   record,
   type SealedField,
   type SealedFieldName,

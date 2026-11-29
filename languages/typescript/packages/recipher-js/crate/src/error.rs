@@ -30,6 +30,7 @@ use stack_encrypt::dynamic::ValueKind;
 use stack_encrypt::ErrorPayload;
 
 use crate::ciphertext::Declared;
+use crate::options::Fault;
 
 /// The SDK's own errors. They cover what the addon refuses before the
 /// engine reads it, and what goes wrong between the engine and JavaScript.
@@ -69,7 +70,7 @@ pub(crate) enum Error {
     #[error("a plain object cannot be encrypted as one value")]
     #[diagnostic(
         code(recipher_js::plain_object),
-        help("To encrypt the object as a JSON document, wrap it in `json(..)`.")
+        help("To encrypt a row, pass its record, as in `keyset.encrypt(user, {{ record: UserRecord }})`. To encrypt the object as a JSON document, wrap it in `json(..)`.")
     )]
     PlainObject,
     /// `null` given as one value. A ciphertext contains one value, and
@@ -103,14 +104,19 @@ pub(crate) enum Error {
     #[error("a ciphertext is read from a Uint8Array")]
     #[diagnostic(code(recipher_js::not_bytes))]
     NotBytes,
-    /// Options of `encrypt` that are not an object whose only key is
-    /// `kind`.
-    #[error("the options of `encrypt` are an object with one key, `kind`")]
-    #[diagnostic(
-        code(recipher_js::options),
-        help("Pass a kind from `kinds`, as in `{{ kind: kinds.int64 }}`.")
-    )]
-    Options,
+    /// Options of `encrypt` or `decrypt` that the call does not take, or a
+    /// record declaration given where the value goes. Make it with
+    /// [`Error::options`]. That function picks the message and the help for
+    /// the fault.
+    #[error("{message}")]
+    #[diagnostic(code(recipher_js::options))]
+    Options {
+        /// What went wrong: [`Fault::message`].
+        message: &'static str,
+        /// What to pass instead: [`Fault::help`].
+        #[help]
+        help: &'static str,
+    },
     /// A `Json` declared as another kind than `json`, or `json` declared
     /// for a value that is not a `Json`.
     #[error("only a `json(..)` value is encrypted as the kind `json`")]
@@ -280,6 +286,14 @@ pub(crate) const NULL_HELP_NULLABLE: &str = "Store a value that is not there as 
 pub(crate) const NULL_HELP_TYPED: &str = "Store a value that is not there as a database `NULL`. This `null` will encrypt once the engine encrypts typed nulls.";
 
 impl Error {
+    /// Returns the error `recipher_js::options` for `fault`.
+    pub(crate) fn options(fault: Fault) -> Self {
+        Self::Options {
+            message: fault.message(),
+            help: fault.help(),
+        }
+    }
+
     /// Returns the error for a `null` given as one value, with `declared`,
     /// the kind declared for it, if any.
     pub(crate) fn null_value(declared: Option<Declared>) -> Self {
@@ -516,6 +530,7 @@ mod tests {
         NULL_HELP_TYPED, UNDESCRIBED_CAUSE,
     };
     use crate::ciphertext::Declared;
+    use crate::options::Fault;
     use stack_encrypt::dynamic::ValueKind;
 
     #[test]
@@ -712,7 +727,7 @@ mod tests {
             Error::UnsafeInteger,
             Error::NotACiphertext,
             Error::NotBytes,
-            Error::Options,
+            Error::options(Fault::NotOptions),
             Error::JsonKind,
             Error::NotAKind,
             Error::OpenedNull,
@@ -753,7 +768,7 @@ mod tests {
                 | Error::UnsafeInteger
                 | Error::NotACiphertext
                 | Error::NotBytes
-                | Error::Options
+                | Error::Options { .. }
                 | Error::JsonKind
                 | Error::NotAKind
                 | Error::OpenedNull
@@ -792,14 +807,14 @@ mod tests {
             Error::NotAScalar => {
                 Some("To encrypt the inner array as a JSON document, wrap it in `json(..)`.")
             }
-            Error::PlainObject => {
-                Some("To encrypt the object as a JSON document, wrap it in `json(..)`.")
-            }
+            Error::PlainObject => Some(
+                "To encrypt a row, pass its record, as in `keyset.encrypt(user, { record: UserRecord })`. To encrypt the object as a JSON document, wrap it in `json(..)`.",
+            ),
             Error::NullValue { .. } => Some(NULL_HELP_NULLABLE),
             Error::UnsafeInteger => Some(
                 "The safe range is 2^53 - 1 either side of zero. Pass the integer as a `bigint` instead.",
             ),
-            Error::Options => Some("Pass a kind from `kinds`, as in `{ kind: kinds.int64 }`."),
+            Error::Options { .. } => Some(Fault::NotOptions.help()),
             Error::JsonKind => {
                 Some("Wrap a JSON document in `json(..)`, and declare `kinds.json` or no kind.")
             }

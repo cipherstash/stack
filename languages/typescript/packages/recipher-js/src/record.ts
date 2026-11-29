@@ -5,7 +5,7 @@
  * ```ts
  * import { encrypt, kinds, passthrough, record } from '@cipherstash/recipher'
  *
- * export const user = record('users', {
+ * export const UserRecord = record('users', {
  *   id: passthrough<bigint>(),
  *   email: encrypt(kinds.string, { index: ['equality'] }),
  *   name: encrypt(kinds.string, { index: ['match'] }),
@@ -13,6 +13,11 @@
  *   notes: encrypt(kinds.string, { null: 'sql' }),
  * })
  * ```
+ *
+ * A call takes the row first, and the declaration in its options:
+ * `keyset.encrypt(user, { record: UserRecord })` and
+ * `cipher.decrypt(stored, { record: UserRecord })`. One field of a row adds
+ * its name: `{ record: UserRecord, field: 'email' }`.
  *
  * A declaration is a plain, frozen object:
  * `{ type: 'record', name, fields }`, with a declaration for each field.
@@ -50,11 +55,13 @@ import { err, type Result } from './result'
 export type {
   CipherOptions,
   Field,
+  FieldOptions,
   Index,
   NullMode,
   PassthroughField,
   Plaintext,
   RecordDeclaration,
+  RecordOptions,
   SealedField,
   SealedFieldName,
   SealedOptions,

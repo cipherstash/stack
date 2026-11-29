@@ -92,6 +92,7 @@ The value bridge converts JavaScript values in both directions:
   To read one with a kind, use `nullable(..)`: see [Stored bytes](#stored-bytes).
 - A plain object is refused, because an object has no single stored form.
   You choose the form.
+  `{ record }` in the options encrypts the object as a row of a record: see [Records](#records).
   `json(..)` encrypts the object as a JSON document.
   `opaque(..)`, for a whole object in the engine's own format, is not built yet.
 - The package exports `RcUuid`, for a universally unique identifier (UUID).
@@ -139,7 +140,8 @@ const opened = (await cipher.decrypt(age)).unwrap()
 - A value declared as `kinds.json` must be a `json(..)` value.
   A `json(..)` value declared as another kind is refused.
   Each is an `Err` with the code `recipher_js::json_kind`.
-- The options take only `kind`.
+- For one value, the options take only `kind`.
+  `record` and `field` are for a row: see [Records](#records).
   Any other key is an `Err` with the code `recipher_js::options`, so an option that this version does not have is never ignored.
   `null` as the options is refused with the same code.
 - A kind from `kinds` takes no `null`, as a Rust type that is not an `Option` takes no `None`.
@@ -260,23 +262,42 @@ A record declares each field of a row once.
 A field is encrypted, encrypted with indexes, or passed through unencrypted.
 
 ```ts
-import { encrypt, kinds, passthrough, record } from '@cipherstash/recipher'
+import { Cipher, encrypt, kinds, passthrough, record } from '@cipherstash/recipher'
 
-export const user = record('users', {
+export const UserRecord = record('users', {
   id: passthrough<bigint>(),
   email: encrypt(kinds.string, { index: ['equality'] }),
-  name: encrypt(kinds.string, { index: ['match'] }),
   age: encrypt(kinds.int32, { index: ['equality'], null: 'sealed' }),
-  notes: encrypt(kinds.string, { null: 'sql' }),
 })
 
+const cipher = (await Cipher.create({ records: [UserRecord] })).unwrap()
+const keyset = cipher.defaultKeyset()
+
+const user = { id: 1n, email: 'ada@example.com', age: 36n }
+
 // One row, or an array of rows in one key request.
-const stored = await keyset.encrypt(user, row)
-const opened = await cipher.decrypt(user, stored.unwrap())
+const stored = (await keyset.encrypt(user, { record: UserRecord })).unwrap()
+const opened = (await cipher.decrypt(stored, { record: UserRecord })).unwrap()
+
+// One field of a row.
+const email = (await keyset.encrypt('ada@example.com', { record: UserRecord, field: 'email' })).unwrap()
+const sameEmail = (await cipher.decrypt(email, { record: UserRecord, field: 'email' })).unwrap()
 ```
 
-- `keyset.encrypt(user, row)` returns a stored row.
+- The first argument is the thing to encrypt, or the stored thing to decrypt.
+  The second argument is always an options object.
+  `{ kind }` is for one value.
+  `{ record }` is for a row.
+  `{ record, field }` is for one field of a row.
+- `kind` and `record` together do not compile.
+  `field` without `record` does not compile, and a plain object with no `record` does not compile either.
+  When the code runs anyway, each is an `Err` whose help says what to pass.
+  The code is `recipher_js::options`, or `recipher_js::plain_object` for the plain object.
+  Any other key in the options is refused with `recipher_js::options` too.
+- `keyset.encrypt(user, { record: UserRecord })` returns a stored row.
   A stored row is the encrypted form of a row.
+- A declaration is named for what it is, such as `UserRecord`.
+  A row gets the plain name, such as `user`.
 - A declaration is a plain, frozen object: `{ type: 'record', name, fields }`.
   A library can read the record's name, its fields, and each field's declaration from it.
 - The package has an ECMAScript module (ESM) build and a CommonJS build.
@@ -305,11 +326,12 @@ const opened = await cipher.decrypt(user, stored.unwrap())
   A field with no null mode takes no `null`, and decrypts as `T`.
   So the null mode does for a field what `nullable(..)` does for one value.
   A field's kind is one of `kinds`.
-  `encrypt(nullable(kinds.int64))` does not compile, and is an `Err` with the code `recipher_js::nullable_field` when the code runs.
-- `Plaintext<typeof user>` is the type of a row.
-  `Stored<typeof user>` is the type of a stored row.
+  `encrypt(nullable(kinds.int64))` does not compile.
+  When the code runs anyway, it is an `Err` with the code `recipher_js::nullable_field`.
+- `Plaintext<typeof UserRecord>` is the type of a row.
+  `Stored<typeof UserRecord>` is the type of a stored row.
   A row of another shape does not compile.
-  `stored.notes.equality` does not compile either, because `notes` declares no index.
+  `stored.email.match` does not compile either, because `email` declares only the `equality` index.
 - A passthrough field is **not encrypted and not authenticated.**
   Anyone with the stored row can read it, change it, or remove it.
   Use a passthrough field only for values that are not secret.
@@ -325,17 +347,17 @@ const opened = await cipher.decrypt(user, stored.unwrap())
   The values are ordinary properties.
   `JSON.stringify` or a spread still shows them.
 
-To update one field of a stored row, encrypt that field on its own.
+To update one field of a stored row, encrypt that field on its own, with `{ record, field }`.
 An array of values gives an array of stored fields, with one key request:
 
 ```ts
-const email = await keyset.encryptField(user, 'email', 'ada@example.com')
-const value = await cipher.decryptField(user, 'email', email.unwrap())
-
-const emails = await keyset.encryptField(user, 'email', ['a@example.com', 'b@example.com'])
+const emails = (
+  await keyset.encrypt(['a@example.com', 'b@example.com'], { record: UserRecord, field: 'email' })
+).unwrap()
 ```
 
 The stored field has the same form as that field in a whole stored row.
+A passthrough field has no ciphertext, so its name is refused as a `field`.
 
 ## Results, not exceptions
 

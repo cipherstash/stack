@@ -379,8 +379,8 @@ async fn many_rows_and_many_fields_alone_are_one_key_request_each_way() {
     let _ = open_rows(&cipher, users(), stored).await.unwrap();
     assert_eq!(cipher.kms().retrieves.load(Ordering::SeqCst), 1);
 
-    // Three values of one field, as `encryptField` encrypts an array of
-    // them.
+    // Three values of one field, as `keyset.encrypt(values, { record,
+    // field })` encrypts them.
     let email = users().field("email").unwrap();
     let rows = ["a", "b", "c"]
         .into_iter()

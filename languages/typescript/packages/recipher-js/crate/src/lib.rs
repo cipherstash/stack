@@ -68,6 +68,7 @@ mod error;
 mod frames;
 mod js;
 mod json;
+mod options;
 mod outcome;
 mod record;
 
@@ -88,7 +89,7 @@ use napi_derive::napi;
 
 /// The version of the interface between the package's TypeScript and this
 /// addon build.
-pub const BINDING_INTERFACE: u32 = 2;
+pub const BINDING_INTERFACE: u32 = 3;
 
 /// Returns the version of the interface between the package's TypeScript
 /// and this addon build. The TypeScript refuses a build that returns

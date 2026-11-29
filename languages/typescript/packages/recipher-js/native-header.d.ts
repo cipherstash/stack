@@ -14,8 +14,10 @@ import type {
 } from './src/kinds'
 import type {
   CipherOptions,
+  FieldOptions,
   Plaintext,
   RecordDeclaration,
+  RecordOptions,
   SealedFieldName,
   Stored,
 } from './src/record-types'
