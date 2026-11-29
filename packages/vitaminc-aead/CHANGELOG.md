@@ -52,6 +52,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   No frame or sealed byte changes: an `OwnedFrame` holds the bytes `to_frame` writes.
 - `Frame::kind`, `Frame::is_null` and `Frame::has_passthrough` read a frame in place, and `Frame::elements` lends a sequence's elements as `Frame`s, in order, through `frame::Elements`, with no copy.
   An element keeps the bytes it has in the sequence, so a typed null stays a typed null.
+- `Frame::entries` lends a map's entries, in the map's order, through `frame::Entries`, with no copy.
+  Each entry is a key and its value's `Frame`.
+  `Frame::entries` is to a map what `Frame::elements` is to a sequence. A value keeps its bytes, so a typed null stays a typed null.
+  `Debug` on `Entries` shows nothing of the keys or the values.
 - `FrameWriter`, `FrameSeq` and `FrameMap` take a second type parameter, the error they report, which defaults to `FrameWriteError`.
   Code that names `FrameWriter<'_>` is unchanged.
   The decrypt sink of `OwnedFrame` writes through them, reporting `DecodeError`.

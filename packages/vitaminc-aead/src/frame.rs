@@ -179,6 +179,30 @@ impl<'a> Frame<'a> {
         Some(Elements { cursor, left })
     }
 
+    /// The entries of a map, in the map's order, with nothing copied. Each
+    /// entry is a key and its value's frame, borrowed from this one. `None`
+    /// for any other value.
+    ///
+    /// ```
+    /// use std::collections::BTreeMap;
+    /// use vitaminc_aead::{Frame, OwnedFrame};
+    ///
+    /// let owned = OwnedFrame::of(BTreeMap::from([("a", 1u32), ("b", 2)]))?;
+    /// let entries = owned.frame().entries().expect("a map");
+    /// let keys: Vec<&str> = entries.map(|(key, _)| key).collect();
+    /// assert_eq!(keys, ["a", "b"]);
+    /// assert!(OwnedFrame::of(vec![1u32])?.frame().entries().is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn entries(&self) -> Option<Entries<'a>> {
+        let mut cursor = self.cursor();
+        if cursor.byte().expect(VALIDATED) != OBJECT {
+            return None;
+        }
+        let left = cursor.count().expect(VALIDATED);
+        Some(Entries { cursor, left })
+    }
+
     fn cursor(&self) -> Cursor<'a> {
         Cursor {
             buf: self.bytes,
@@ -219,6 +243,31 @@ impl<'a> Iterator for Elements<'a> {
 }
 
 impl ExactSizeIterator for Elements<'_> {}
+
+/// What [`Frame::entries`] returns: the entries of a map frame. Each entry
+/// is a key and a [`Frame`] borrowed from the map. `Debug` shows nothing of
+/// them.
+#[derive(Clone, OpaqueDebug)]
+pub struct Entries<'a> {
+    cursor: Cursor<'a>,
+    left: usize,
+}
+
+impl<'a> Iterator for Entries<'a> {
+    type Item = (&'a str, Frame<'a>);
+
+    fn next(&mut self) -> Option<(&'a str, Frame<'a>)> {
+        self.left = self.left.checked_sub(1)?;
+        let key = self.cursor.key().expect(VALIDATED);
+        Some((key, self.cursor.node(1).expect(VALIDATED)))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.left, Some(self.left))
+    }
+}
+
+impl ExactSizeIterator for Entries<'_> {}
 
 /// Whether the node at the cursor, which `Frame::parse` accepted, holds a
 /// passthrough. Leaves the cursor after the node.
@@ -1318,6 +1367,77 @@ mod tests {
         ] {
             assert!(Frame::parse(&other).expect("parses").elements().is_none());
         }
+    }
+
+    /// A map's entries are its keys and its values' frames, borrowed from
+    /// the map in its order. Each value keeps its bytes, so a typed null
+    /// stays a typed null. Any other value has no entries.
+    #[test]
+    fn entries_are_the_keys_and_childrens_frames_in_place() {
+        use crate::plaintext::Width;
+        let date = FixedType::new(Some(Logical::Date), Width::I32).expect("fixed");
+        let entry = |key: &str, value: &[u8]| {
+            let mut out = u32::try_from(key.len())
+                .expect("short")
+                .to_le_bytes()
+                .to_vec();
+            out.extend_from_slice(key.as_bytes());
+            out.extend_from_slice(value);
+            out
+        };
+        // Written by hand, out of key order, so the order kept is the map's.
+        let mut map = vec![OBJECT, 3, 0, 0, 0];
+        map.extend(entry("z", &frame_of("a")));
+        map.extend(entry("when", &typed_null(date)));
+        map.extend(entry("", &frame_of(vec![1i32])));
+        let frame = Frame::parse(&map).expect("parses");
+        let entries = frame.entries().expect("a map");
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries.size_hint(), (3, Some(3)));
+        let items: Vec<(&str, Frame<'_>)> = entries.clone().collect();
+        let keys: Vec<&str> = items.iter().map(|(key, _)| *key).collect();
+        assert_eq!(keys, ["z", "when", ""]);
+        assert_eq!(items[0].1.as_bytes(), &frame_of("a")[..]);
+        assert_eq!(items[1].1.as_bytes(), &typed_null(date)[..]);
+        assert!(items[1].1.is_null());
+        assert_eq!(items[2].1.as_bytes(), &frame_of(vec![1i32])[..]);
+        // Borrowed from the map, not copied. The first key and value start
+        // after the tag, the count, and the key's length.
+        assert_eq!(items[0].0.as_ptr(), map[9..].as_ptr());
+        assert_eq!(items[0].1.as_bytes().as_ptr(), map[10..].as_ptr());
+
+        let mut rest = frame.entries().expect("a map");
+        assert!(rest.next().is_some());
+        assert_eq!(rest.len(), 2);
+        assert!(rest.next().is_some());
+        assert!(rest.next().is_some());
+        assert_eq!(rest.len(), 0);
+        assert!(rest.next().is_none());
+        assert!(rest.next().is_none(), "stays done");
+
+        let empty = frame_of(BTreeMap::<&str, u16>::new());
+        let none = Frame::parse(&empty).expect("parses").entries();
+        assert_eq!(none.map(|e| e.len()), Some(0));
+        for other in [
+            frame_of("a"),
+            frame_of(vec!["a"]),
+            frame_of(Pass(BTreeMap::<&str, u16>::new())),
+        ] {
+            assert!(Frame::parse(&other).expect("parses").entries().is_none());
+        }
+    }
+
+    #[test]
+    fn entries_debug_shows_nothing_of_them() {
+        let mut map = BTreeMap::new();
+        map.insert("hidden", "secret");
+        let bytes = frame_of(map);
+        let frame = Frame::parse(&bytes).expect("parses");
+        let shown = format!("{:?}", frame.entries().expect("a map"));
+        assert!(
+            shown.contains("***") && !shown.contains("secret") && !shown.contains("hidden"),
+            "{shown}"
+        );
     }
 
     #[test]

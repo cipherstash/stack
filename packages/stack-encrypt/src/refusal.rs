@@ -962,9 +962,11 @@ reasons! {
         Undefined => "undefined", "a value is undefined where its field declares a type";
         /// A passthrough sits where a sealed value, or a ciphertext, must be.
         Passthrough => "passthrough", "a passthrough where a sealed value must be";
-        /// A passthrough value cannot be stored as a frame: it nests deeper,
-        /// or holds text, bytes or a key longer, than a frame carries.
-        Unframeable => "unframeable", "a passthrough value nests deeper, or holds a longer value, than a frame carries";
+        /// A value cannot be written as a frame, because it nests too deep,
+        /// or has text, bytes, or a key that is too long. The value is a
+        /// value to encrypt, or a stored record written as a frame
+        /// ([`record::stored_frame`](crate::dynamic::record::stored_frame)).
+        Unframeable => "unframeable", "a value nests deeper, or holds a longer value, than a frame carries";
         /// A value to encrypt as one ciphertext is not a scalar that is
         /// present. The value is an array, an object, a null, a
         /// passthrough, or `undefined`. The null can be plain or typed.
@@ -1092,6 +1094,21 @@ reasons! {
         /// are a list, a number, a string, a boolean, or the JSON `null`.
         /// [`Error::found`] returns the kind.
         JsonVarsNotObject => "json_vars_not_object", "the vars of a match must be a JSON object";
+        /// A stored field has an output that it does not declare. The
+        /// output's key is not one of the field's outputs, or is not
+        /// `"eql"` for a field that names an EQL type. Only the plan says
+        /// what an output contains. So a stored record with such an output
+        /// is not written as a frame
+        /// ([`record::stored_frame`](crate::dynamic::record::stored_frame)),
+        /// or read back from one
+        /// ([`record::read_stored`](crate::dynamic::record::read_stored)).
+        UndeclaredOutput => "undeclared_output", "a stored output that the field does not declare";
+        /// A node under `"c"` in a stored record's frame is not in the
+        /// frame form that
+        /// [`record::read_stored`](crate::dynamic::record::read_stored)
+        /// reads. Under `c`, the form has sealed values' bytes, arrays and
+        /// objects of sealed nodes, and the markers of empty lists and maps.
+        NotSealed => "not_sealed", r#"a node under "c" is not a sealed value, a list or map of them, or an empty list's or map's marker"#;
     }
 }
 

@@ -9,6 +9,7 @@
 ### Added
 
 - `OwnedFrame` is re-exported from `vitaminc-aead`, with the rest of the frame.
+- `Entries` is re-exported from `vitaminc-aead`, beside `Elements`: what `Frame::entries` returns.
 
 
 ## [0.10.0] - 2026-11-19

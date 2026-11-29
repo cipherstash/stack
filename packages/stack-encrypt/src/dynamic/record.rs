@@ -143,6 +143,89 @@
 //! `"c"` subtree with a passthrough carrying forged plaintext and have it
 //! reported as a successful decrypt. The encrypt-side refusal is what makes
 //! that a round-trip invariant rather than data loss.
+//!
+//! # The stored record as a frame
+//!
+//! [`encrypt`] returns a stored record, a
+//! [`StackCipherText`], and [`decrypt`] takes one. A binding
+//! moves the stored record to its language and back as a frame. A frame is
+//! the encoding that a value crosses in. [`stored_frame`] writes the frame,
+//! and [`read_stored`] reads it back. [`stored_field_frame`] and
+//! [`read_stored_field`] do the same for one field's node.
+//!
+//! The binding builds its language's value from the frame, as it does for
+//! any value. So the binding walks no tree and renames no key.
+//!
+//! ## The frame form
+//!
+//! | In the stored record | In the frame |
+//! |---|---|
+//! | the record | an object with one entry for each field, in the record's order |
+//! | a batch | an array of records |
+//! | a field | an object with one entry for each output, under the stored record's key: `c`, an index key such as `eq` or `ore`, `passthrough`, or `eql` |
+//! | a term, a passthrough field's value, or an EQL value | the value in the node, as it is: bytes for a term or an EQL value, and the field's value for `passthrough` |
+//! | a sealed value under `c` | its bytes ([`SealedValue::to_bytes`](crate::SealedValue::to_bytes)) |
+//! | a list of sealed nodes under `c` | an array of them |
+//! | a map of sealed nodes under `c` | an object of them, in the stored order |
+//! | the marker of an empty list under `c` | the array `["empty_seq", <the marker's bytes>]` |
+//! | the marker of an empty map under `c` | the array `["empty_map", <the marker's bytes>]` |
+//!
+//! Take a plan that seals and indexes `email`, and passes `id` through. A
+//! row sealed from `{ "email": "ada@example.com", "id": "u-7" }` has this
+//! frame:
+//!
+//! ```text
+//! { "email": { "c": <bytes>, "eq": <bytes> }, "id": { "passthrough": "u-7" } }
+//! ```
+//!
+//! An array under `c` that starts with the text `empty_seq` or `empty_map`
+//! is a marker. A sealed node is never text, so the form has only one
+//! reading.
+//!
+//! The frame is a transport form, not a storage format. A binding stores
+//! the bytes inside the frame. A sealed value's bytes and a term's bytes
+//! are stable. The frame around them can change between releases, as any
+//! frame can.
+//!
+//! ## Why the plan is an argument
+//!
+//! A sealed value and a term are both bytes in the frame. Only the plan says
+//! which output of a field is sealed. The sealed output is `c`. Every other
+//! output is in the clear.
+//!
+//! So [`read_stored`] takes the plan, and never decides what a node is from
+//! its bytes. [`stored_frame`] takes the plan too, and refuses a record that
+//! the plan could not read back.
+//!
+//! ## A field with no value
+//!
+//! A field with `"null": "sql"` has no entry in a stored record when it has
+//! no value. So it has no entry in the frame. [`read_stored`] reads such a
+//! field as a missing entry when the frame leaves it out, or gives it as
+//! null. [`decrypt`] opens a missing entry as a null.
+//!
+//! So for a column that contains SQL `NULL`, a binding leaves the field out
+//! or sends a null. [`read_stored`] refuses a null for any other field.
+//!
+//! ## Refusals
+//!
+//! Each refusal is [`Error::Record`], and names the field. The one
+//! exception is [`Error::Plan`], for a field that the plan does not have,
+//! given to a function for one field. The [`Reason`] says which output is
+//! at fault:
+//!
+//! - [`Reason::NotSealed`] and [`Reason::Passthrough`] are about `c`.
+//! - [`Reason::NotPassthrough`] is about an output in the clear.
+//! - [`Reason::UndeclaredOutput`] is about an output that the field does
+//!   not declare.
+//!
+//! No refusal contains a value, or the text of a key inside a sealed node.
+//!
+//! [`read_stored`] refuses a frame that is not in the frame form. It also
+//! refuses a field or output that the plan does not declare, because it
+//! cannot tell what that node is. [`decrypt`] makes every
+//! other check, once. For example, `decrypt` refuses a sealed field with no
+//! `c`, and a passthrough value of the wrong type.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -170,6 +253,9 @@ use crate::{
     StackCipherText,
 };
 use vitaminc_aead::IntoContext as _;
+
+mod stored;
+pub use stored::{read_stored, read_stored_field, stored_field_frame, stored_frame};
 
 /// The map key a target field's EQL value rides under in a stored record:
 /// wire format, like the output keys (see the
@@ -6891,13 +6977,13 @@ mod tests {
     /// is stored under `"eql"`, opens through the resolver, and every
     /// refusal is decided before a key is touched — not EQL's envelope,
     /// which is `eql-bindings`' to prove.
-    mod given_a_target_field {
+    pub(in crate::dynamic::record) mod given_a_target_field {
         use super::*;
         use crate::dynamic::{NoTargets, TargetDescriptor, TargetError, TargetResolver};
         use crate::target::{CallerContext, Decryption};
         use crate::SealedValue;
 
-        struct FakeEql;
+        pub(in crate::dynamic::record) struct FakeEql;
 
         const TEXT_EQ: &str = "TextEq";
 

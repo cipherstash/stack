@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A stored record as a frame, and back** (#2029). Every binding moves the
+  stored record to its language and back with these functions, so no
+  binding walks the tree or renames a key itself.
+  - `dynamic::record::stored_frame(&stored, &plan)` writes a stored record,
+    or a batch, as a frame in a buffer wiped when it drops. Each field is an
+    object of its outputs, under the record's own keys (`c`, `eq`, `match`,
+    `ore`, `ope`, `passthrough`, `eql`). A sealed value is its bytes
+    (`SealedValue::to_bytes`). A term or an EQL value is its bytes, and a
+    passthrough field's value is the value. A list or a map under `c` is an
+    array or an object. The marker of an empty list or map is the array
+    `["empty_seq", <bytes>]` or `["empty_map", <bytes>]`.
+  - `dynamic::record::read_stored(frame, &plan)` reads the frame back as the
+    `StackCipherText` to decrypt. It takes the plan, because only the plan
+    says which output is sealed and which is in the clear. A
+    `"null": "sql"` field that is left out, or given as null, has no entry.
+  - `dynamic::record::stored_field_frame` and `read_stored_field` do the
+    same for one field's node, the map of its outputs.
+  - The frame is a transport form, not a storage format. Store the bytes
+    inside it.
+  - Each refusal is `Error::Record` and names the field. Two new reasons
+    say what was wrong. `undeclared_output` is for an output that the field
+    does not declare. `not_sealed` is for a node under `c` that is not in
+    the frame form.
 - **Encrypt and decrypt one value whose type is known only at run time**
   (#2009). `dynamic::value` has two functions for a value in a frame. The
   two functions are the run-time counterparts of the typed `keyset.encrypt`
@@ -1805,6 +1828,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was built.
 
 ### Changed
+
+- **The message for `Reason::Unframeable` no longer says "passthrough".**
+  The message was "a passthrough value nests deeper, or holds a longer
+  value, than a frame carries". The message is now "a value nests deeper,
+  or holds a longer value, than a frame carries". The reason is also given
+  for a value to encrypt, and for a stored record written as a frame. The
+  name `unframeable` is unchanged.
 
 - **The `Debug` text of `OpaqueBlob<T>` and `JsonPlaintext` has changed.**
   Both types now derive vitaminc's `OpaqueDebug`, as the crate's other

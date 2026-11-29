@@ -135,6 +135,26 @@ and never needs the field's type. Anything else of another type is refused
 with the reason `field_type`, and JavaScript's `undefined` with the reason
 `undefined`. A field that declares no type takes its value as it is.
 
+A binding gives the stored record to its language as a frame.
+[`crate::dynamic::record::stored_frame`]`(&stored, &plan)` writes the
+frame, in a buffer that is wiped when it is dropped. The frame keeps the
+record's keys as they are. Each field is an object of its outputs:
+
+- A sealed value under `c` is its bytes.
+- An index term is its bytes.
+- A passthrough field's value is the value itself.
+- A field with `"null": "sql"` and no value has no entry.
+
+The binding builds its language's value from this frame, as it does for a
+decrypted value. So in JavaScript the record `{ email, id }` is
+`{ email: { c: Uint8Array, eq: Uint8Array }, id: { passthrough: 7n } }`.
+The binding walks no tree and renames no key.
+[`crate::dynamic::record::stored_field_frame`] does the same for one
+field's node.
+
+The frame is how the record crosses to the language, not how it is
+stored. Store the bytes inside the frame.
+
 ### Derive a query term
 
 A query is planned before any value exists:
@@ -169,6 +189,21 @@ says which cipher opens ([`crate::CipherRef`]):
 
 A record encrypted with a scope or a binding is decrypted with the same
 ones, through `decrypt_from_with_context`.
+
+A binding reads the stored record back from its language's value as a
+frame. [`crate::dynamic::record::read_stored`]`(frame, &plan)` returns the
+[`crate::StackCipherText`] to decrypt. The function takes the plan. A
+sealed value and an index term are both bytes in the frame, and only the
+plan says which output is sealed.
+
+- For a column that contains SQL `NULL`, leave the field out or send a
+  null. Either works only for a field with `"null": "sql"`.
+- The binding does not have to send the index terms. Decrypt reads only
+  `c`, `passthrough`, and `eql`.
+- A field or output that the plan does not declare is refused. The error
+  names the field.
+
+[`crate::dynamic::record::read_stored_field`] reads one field's node.
 
 ### One value as one ciphertext
 
