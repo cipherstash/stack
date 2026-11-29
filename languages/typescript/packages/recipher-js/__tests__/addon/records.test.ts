@@ -154,7 +154,7 @@ describe('a record', () => {
 })
 
 describe('a UUID field', () => {
-  const device = record('devices', {
+  const DeviceRecord = record('devices', {
     id: encrypt(kinds.uuid, { index: ['equality'] }),
     name: encrypt(kinds.string),
   })
@@ -164,19 +164,23 @@ describe('a UUID field', () => {
     const c = await cipher()
     const keyset = c.defaultKeyset()
     const row = { id: RcUuid.from(text).unwrap(), name: 'sensor' }
-    const stored = (await keyset.encrypt(device, row)).unwrap()
+    const stored = (
+      await keyset.encrypt(row, { record: DeviceRecord })
+    ).unwrap()
     expect(Object.keys(stored.id).sort()).toEqual(['ciphertext', 'equality'])
 
     // A query term for the same UUID matches the stored term. A query term
     // for another UUID does not.
     const same = (
-      await keyset.encryptField(device, 'id', RcUuid.from(text).unwrap())
+      await keyset.encrypt(RcUuid.from(text).unwrap(), {
+        record: DeviceRecord,
+        field: 'id',
+      })
     ).unwrap()
     const other = (
-      await keyset.encryptField(
-        device,
-        'id',
+      await keyset.encrypt(
         RcUuid.from('123e4567-e89b-12d3-a456-426614174001').unwrap(),
+        { record: DeviceRecord, field: 'id' },
       )
     ).unwrap()
     expect(Buffer.from(same.equality)).toEqual(Buffer.from(stored.id.equality))
@@ -184,7 +188,7 @@ describe('a UUID field', () => {
       Buffer.from(stored.id.equality),
     )
 
-    const opened = (await c.decrypt(device, stored)).unwrap()
+    const opened = (await c.decrypt(stored, { record: DeviceRecord })).unwrap()
     expect(opened.id).toBeInstanceOf(RcUuid)
     expect(opened.id.value).toBe(text)
     expect(opened.name).toBe('sensor')
@@ -203,10 +207,13 @@ describe('a UUID field', () => {
       // so the field's text is checked again when the row is encrypted.
       const forged: RcUuid = Object.create(RcUuid.prototype)
       Object.defineProperty(forged, 'value', { value: bad, enumerable: true })
-      const result = await keyset.encrypt(device, {
-        id: forged,
-        name: 'sensor',
-      })
+      const result = await keyset.encrypt(
+        {
+          id: forged,
+          name: 'sensor',
+        },
+        { record: DeviceRecord },
+      )
       expect(result.isErr(), bad).toBe(true)
       expect(result.err()?.code, bad).toBe('ERR_INVALID_UUID')
       expect(result.err()?.field, bad).toBe('id')
@@ -215,7 +222,7 @@ describe('a UUID field', () => {
   })
 
   it('stores and decrypts a null under each null setting, and refuses one by default', async () => {
-    const nullable = record('nullable_devices', {
+    const NullableDeviceRecord = record('nullable_devices', {
       sealed: encrypt(kinds.uuid, { index: ['equality'], null: 'sealed' }),
       sql: encrypt(kinds.uuid, { null: 'sql' }),
       required: encrypt(kinds.uuid),
@@ -225,11 +232,16 @@ describe('a UUID field', () => {
     const id = RcUuid.from(text).unwrap()
 
     const empty = { sealed: null, sql: null, required: id }
-    const stored = (await keyset.encrypt(nullable, empty)).unwrap()
+    const stored = (
+      await keyset.encrypt(empty, { record: NullableDeviceRecord })
+    ).unwrap()
     // A sealed null is stored like a value, padded to a value's length.
     // A SQL null is stored as null.
     const full = (
-      await keyset.encrypt(nullable, { sealed: id, sql: id, required: id })
+      await keyset.encrypt(
+        { sealed: id, sql: id, required: id },
+        { record: NullableDeviceRecord },
+      )
     ).unwrap()
     expect(stored.sealed).not.toBeNull()
     expect(stored.sealed.ciphertext.length).toBe(full.sealed.ciphertext.length)
@@ -238,7 +250,9 @@ describe('a UUID field', () => {
     )
     expect(stored.sql).toBeNull()
 
-    const opened = (await c.decrypt(nullable, stored)).unwrap()
+    const opened = (
+      await c.decrypt(stored, { record: NullableDeviceRecord })
+    ).unwrap()
     expect(opened.sealed).toBeNull()
     expect(opened.sql).toBeNull()
     expect(opened.required.value).toBe(text)
@@ -246,7 +260,7 @@ describe('a UUID field', () => {
     // A field with the default null setting accepts no null.
     const row = { sealed: id, sql: id, required: null }
     // @ts-expect-error: `required` has no null setting, so it accepts no null.
-    const refused = await keyset.encrypt(nullable, row)
+    const refused = await keyset.encrypt(row, { record: NullableDeviceRecord })
     expect(refused.err()?.code).toBe('stack_encrypt::dynamic_source')
     expect(refused.err()?.field).toBe('required')
     expect(refused.err()?.record).toBe('nullable_devices')
@@ -254,11 +268,14 @@ describe('a UUID field', () => {
 
   it('refuses the UUID as a string', async () => {
     const keyset = (await cipher()).defaultKeyset()
-    const result = await keyset.encrypt(device, {
-      // @ts-expect-error: a UUID field accepts an RcUuid, not its text.
-      id: text,
-      name: 'sensor',
-    })
+    const result = await keyset.encrypt(
+      {
+        // @ts-expect-error: a UUID field accepts an RcUuid, not its text.
+        id: text,
+        name: 'sensor',
+      },
+      { record: DeviceRecord },
+    )
     expect(result.isErr()).toBe(true)
     expect(result.err()?.code).toBe('recipher_js::field_type')
     expect(result.err()?.field).toBe('id')
