@@ -597,6 +597,25 @@ mod batches {
         assert_eq!(retrieves.load(Ordering::SeqCst), 0);
     }
 
+    /// Wiping a batch wipes each of its values: each frame becomes a null.
+    /// A null of a `"null": "sql"` field has no node, so the wiped batch
+    /// encrypts to no nodes.
+    #[tokio::test]
+    async fn wiping_a_batch_wipes_each_value() {
+        use zeroize::Zeroize as _;
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let plan = plan();
+        let one = plan.one_field("nickname").unwrap();
+        let mut planned = Planned::new(&one, vec![frame("ada"), frame("grace")]);
+        planned.zeroize();
+        let nodes: Vec<Option<StackCipherText>> = planned.encrypt_into(&keyset).await.unwrap();
+        assert_eq!(
+            nodes.iter().map(Option::is_some).collect::<Vec<_>>(),
+            [false, false]
+        );
+    }
+
     /// The borrowed form of a batch copies the values the caller keeps, and
     /// gives the same nodes.
     #[tokio::test]
