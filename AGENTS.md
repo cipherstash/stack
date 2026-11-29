@@ -970,8 +970,12 @@ In the root Cargo workspace, a recipe needs these changes before it compiles:
 Two rules the skill does not state yet:
 
 - A type with a secret in it derives `OpaqueDebug` (`vitaminc-protected`),
-  as `JsonChildPlaintext` in `packages/stack-encrypt/src/json/plaintext.rs`
-  does. Do not write `impl Debug` by hand to hide a value.
+  as `DataKey` in `packages/stack-kms/src/key.rs` and `JsonPlaintext` in
+  `packages/stack-encrypt/src/json/plaintext.rs` do. Do not write
+  `impl Debug` by hand to hide a value. The derive masks a field or, with
+  `#[non_sensitive]`, shows it as it is. Write `Debug` by hand only to show
+  something the derive cannot, such as a count or a length. That text must
+  still show no secret.
 - Use a type the engine or vitaminc already has before you wrap it in a new
   one.
 

@@ -4274,7 +4274,6 @@ dependencies = [
  "blake3",
  "futures",
  "miette",
- "opaque-debug",
  "serde",
  "serde_cbor",
  "serde_json",
