@@ -74,10 +74,10 @@ pub(crate) enum Error {
     /// `null` is the absence of one.
     #[error("`null` cannot be encrypted as one value")]
     #[diagnostic(
-        code(recipher_js::null),
+        code(recipher_js::null_value),
         help("Store a value that is not there as a database `NULL`. For a fixed-width type, such as a boolean, a number, a date, a timestamp or a decimal, declare its kind, as in `{{ kind: kinds.int64 }}`.")
     )]
-    Null,
+    NullValue,
     /// `decrypt` given something that is not a `Ciphertext`.
     #[error("decrypt accepts a Ciphertext, or an array of ciphertexts")]
     #[diagnostic(
@@ -538,7 +538,7 @@ mod tests {
             Error::Threw,
             Error::NotAScalar,
             Error::PlainObject,
-            Error::Null,
+            Error::NullValue,
             Error::NotACiphertext,
             Error::NotBytes,
             Error::Options,
@@ -561,7 +561,7 @@ mod tests {
                 | Error::Threw
                 | Error::NotAScalar
                 | Error::PlainObject
-                | Error::Null
+                | Error::NullValue
                 | Error::NotACiphertext
                 | Error::NotBytes
                 | Error::Options
@@ -591,7 +591,7 @@ mod tests {
             Error::PlainObject => {
                 Some("To encrypt the object as a JSON document, wrap it in `json(..)`.")
             }
-            Error::Null => Some("Store a value that is not there as a database `NULL`. For a fixed-width type, such as a boolean, a number, a date, a timestamp or a decimal, declare its kind, as in `{ kind: kinds.int64 }`."),
+            Error::NullValue => Some("Store a value that is not there as a database `NULL`. For a fixed-width type, such as a boolean, a number, a date, a timestamp or a decimal, declare its kind, as in `{ kind: kinds.int64 }`."),
             Error::Options => Some("Pass a kind from `kinds`, as in `{ kind: kinds.int64 }`."),
             Error::JsonKind => {
                 Some("Wrap a JSON document in `json(..)`, and declare `kinds.json` or no kind.")

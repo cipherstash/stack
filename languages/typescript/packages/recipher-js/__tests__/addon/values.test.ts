@@ -717,7 +717,7 @@ describe('a declared kind', () => {
     const keyset = (await cipher()).defaultKeyset()
     for (const kind of [kinds.int64, kinds.boolean, kinds.timestamp]) {
       const result = await keyset.encrypt(null, { kind })
-      expect(result.err()?.code).toBe('recipher_js::null')
+      expect(result.err()?.code).toBe('recipher_js::null_value')
     }
   })
 
@@ -811,7 +811,7 @@ describe('refusals', () => {
       await keyset.encrypt(null),
       await keyset.encrypt(['fine', null]),
     ]) {
-      expect(result.err()?.code).toBe('recipher_js::null')
+      expect(result.err()?.code).toBe('recipher_js::null_value')
       expect(result.err()?.help).toContain('database `NULL`')
     }
   })
@@ -821,7 +821,7 @@ describe('refusals', () => {
     for (const kind of [kinds.string, kinds.bytes]) {
       // @ts-expect-error: a null of a variable-width kind is not a value.
       const result = await keyset.encrypt(null, { kind })
-      expect(result.err()?.code).toBe('recipher_js::null')
+      expect(result.err()?.code).toBe('recipher_js::null_value')
     }
   })
 

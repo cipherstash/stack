@@ -119,7 +119,7 @@ const opened = (await cipher.decrypt(age)).unwrap()
 - The options take only `kind`.
   Any other key is an `Err` with the code `recipher_js::options`, so an option that this version does not have is never ignored.
 - A ciphertext contains one value, and `null` is the absence of a value.
-  So a lone `null` is an `Err` with the code `recipher_js::null`.
+  So a lone `null` is an `Err` with the code `recipher_js::null_value`.
   Store a value that is not there as a database `NULL`.
 - A lone `null` needs a declared kind.
   The kind must be fixed-width: a boolean, an integer, a float, a decimal, a date, or a timestamp.

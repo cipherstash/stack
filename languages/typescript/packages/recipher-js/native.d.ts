@@ -190,8 +190,9 @@ export declare class Keyset {
    *
    * A value that cannot be encrypted resolves to an `Err`. For example, a
    * plain object is an `Err` with the code `recipher_js::plain_object`.
-   * `null` is an `Err` with the code `recipher_js::null`. Store a value
-   * that is not there as a database `NULL`. The promise does not reject.
+   * `null` is an `Err` with the code `recipher_js::null_value`. Store a
+   * value that is not there as a database `NULL`. The promise does not
+   * reject.
    */
   encrypt<V extends Value>(value: V): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
   encrypt<V extends Value>(values: readonly V[]): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>

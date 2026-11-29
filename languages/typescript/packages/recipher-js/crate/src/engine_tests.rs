@@ -349,7 +349,7 @@ async fn a_null_with_no_declared_kind_is_refused_before_any_request() {
     let refused = seal(&cipher.default_keyset(), vec![null])
         .await
         .unwrap_err();
-    assert_eq!(refused.code, "recipher_js::null");
+    assert_eq!(refused.code, "recipher_js::null_value");
     assert!(refused
         .help
         .is_some_and(|help| help.contains("database `NULL`")));
@@ -372,7 +372,7 @@ async fn a_null_declared_as_a_fixed_width_kind_is_refused_until_2023() {
         let refused = seal(&cipher.default_keyset(), vec![null])
             .await
             .unwrap_err();
-        assert_eq!(refused.code, "recipher_js::null", "{kind:?}");
+        assert_eq!(refused.code, "recipher_js::null_value", "{kind:?}");
     }
     assert_eq!(cipher.kms().generates.load(Ordering::SeqCst), 0);
 }

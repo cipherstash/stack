@@ -173,8 +173,9 @@ impl Keyset {
     ///
     /// A value that cannot be encrypted resolves to an `Err`. For example, a
     /// plain object is an `Err` with the code `recipher_js::plain_object`.
-    /// `null` is an `Err` with the code `recipher_js::null`. Store a value
-    /// that is not there as a database `NULL`. The promise does not reject.
+    /// `null` is an `Err` with the code `recipher_js::null_value`. Store a
+    /// value that is not there as a database `NULL`. The promise does not
+    /// reject.
     #[napi(
         ts_type = "<V extends Value>(value: V): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
 encrypt<V extends Value>(values: readonly V[]): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>
@@ -476,7 +477,7 @@ where
 ///
 /// - an array inside an array: `recipher_js::not_a_scalar`;
 /// - a plain object: `recipher_js::plain_object`;
-/// - `null`: `recipher_js::null`.
+/// - `null`: `recipher_js::null_value`.
 ///
 /// Any other refusal keeps the engine's code.
 fn refusal(error: &stack_encrypt::dynamic::Error) -> RecipherErrorFields {
@@ -486,7 +487,7 @@ fn refusal(error: &stack_encrypt::dynamic::Error) -> RecipherErrorFields {
     match error.found() {
         Some(Found::Kind(ValueKind::Array)) => Error::NotAScalar.into(),
         Some(Found::Kind(ValueKind::Object)) => Error::PlainObject.into(),
-        Some(Found::Null) => Error::Null.into(),
+        Some(Found::Null) => Error::NullValue.into(),
         _ => RecipherErrorFields::engine(error),
     }
 }
