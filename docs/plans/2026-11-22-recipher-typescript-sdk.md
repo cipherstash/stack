@@ -393,7 +393,7 @@ indexed, or passed through. The words are the engine's.
 ```ts
 import { encrypt, kinds, passthrough, record } from "@cipherstash/recipher";
 
-export const user = record("users", {
+export const UserRecord = record("users", {
   id: passthrough<bigint>(),
   email: encrypt(kinds.string, { index: ["equality"] }),
   name: encrypt(kinds.string, { index: ["match"] }),
@@ -401,11 +401,19 @@ export const user = record("users", {
   notes: encrypt(kinds.string),
 });
 
+const user = { id: 1n, email: "ada@example.com", name: "Ada Lovelace", age: 36n, notes: "maths" };
+
 // One row. An array of rows returns an array, in one ZeroKMS request.
-const stored = await keyset.encrypt(user, row);
-const opened = await cipher.decrypt(user, stored.unwrap());
+const stored = await keyset.encrypt(user, { record: UserRecord });
+const opened = await cipher.decrypt(stored.unwrap(), { record: UserRecord });
 ```
 
+- **The plaintext comes first.** Every `encrypt` takes the value first and
+  an options object second. The options are `{ kind }` for one value,
+  `{ record }` for a row, and `{ record, field }` for one field of a row. A declaration is
+  named for what it is (`UserRecord`), so a reader can tell it from the
+  row (`user`). A context will be another key of the same object, so no
+  call takes a third argument (#1776).
 - **A field names its kind.** A declaration has no value to read a type
   from, and the stored type is fixed before any row exists. So
   `encrypt(kinds.string)` names it, in the engine's word for the kind.
@@ -413,12 +421,12 @@ const opened = await cipher.decrypt(user, stored.unwrap());
   property for each output: `ciphertext`, and `equality`, `match`, `ore`
   or `ope` for each index the field declares. Each is opaque bytes. A
   passthrough field keeps its value. This is the shape Go stores.
-- **The compiler checks the row.** `Plaintext<typeof user>` is
+- **The compiler checks the row.** `Plaintext<typeof UserRecord>` is
   `{ id: bigint; email: string; name: string; age: bigint; notes: string }`.
-  A row of another shape does not compile. `Stored<typeof user>` is the
+  A row of another shape does not compile. `Stored<typeof UserRecord>` is the
   stored type, and `stored.notes.equality` does not compile.
 - **The engine checks the declaration when the cipher is built.**
-  `Cipher.create({ records: [user] })` turns each record into a plan once,
+  `Cipher.create({ records: [UserRecord] })` turns each record into a plan once,
   in Rust. A refusal is an `Err` that names the record, the field and the
   reason. A
   `checkDeclarations()` function runs the same check with no credentials,
@@ -436,8 +444,8 @@ const opened = await cipher.decrypt(user, stored.unwrap());
 One field of a record, for an update of that field:
 
 ```ts
-const email = await keyset.encryptField(user, "email", "ada@example.com");
-const opened = await cipher.decryptField(user, "email", email.unwrap());
+const email = await keyset.encrypt("ada@example.com", { record: UserRecord, field: "email" });
+const opened = await cipher.decrypt(email.unwrap(), { record: UserRecord, field: "email" });
 ```
 
 ### Search terms
@@ -730,13 +738,13 @@ export const users = record("users", {
 const cipher = (await Cipher.create({ extensions: [eql], records: [users] })).unwrap();
 const keyset = cipher.defaultKeyset();
 
-const stored = await keyset.encrypt(users, rows);
+const stored = await keyset.encrypt(rows, { record: users });
 const byEmail = await keyset.query(users, { field: "email", op: "eq", value: "ada@example.com" });
 ```
 
 - **The same declaration and the same calls.** An EQL type goes where
-  `encrypt(..)` goes in a record. `encrypt`, `query`, `decrypt`,
-  `encryptField` and `decryptField` are the core's. The extension adds no
+  `encrypt(..)` goes in a record. `encrypt`, `query`, and `decrypt`
+  are the core's. The extension adds no
   call of its own for a scalar type.
 - **A record is a table, and a field is a column.** The record's name is
   the table's name and the field's name is the column's name. EQL stores
@@ -781,8 +789,8 @@ const byEmail = await keyset.query(users, { field: "email", op: "eq", value: "ad
 - **Keysets.** `cipher.defaultKeyset()` is the keyset a ZeroKMS
   administrator set for the client. `cipher.keyset(name)` is any other,
   loaded on first use.
-- **Audit metadata.** `.audit({ ... })` on `encrypt`, `encryptField`,
-  `decrypt`, `decryptField` and `openJson`. A date and time in it is sent
+- **Audit metadata.** `.audit({ ... })` on `encrypt`, `decrypt`,
+  and `openJson`. A date and time in it is sent
   as RFC 3339 text in UTC, the form every SDK sends. A query has no
   data-key request, so it has no `.audit`.
 - **Testing without ZeroKMS.** `@cipherstash/recipher/testing` builds a
@@ -897,7 +905,8 @@ they cannot read.
 - **Batches.** Drizzle's batched query terms map to `keyset.query`.
   Supabase's model encryption maps to `keyset.encrypt` and
   `cipher.decrypt`. Prisma Next's middleware encrypts and decrypts column
-  by column, which maps to `encryptField` and `decryptField`.
+  by column, which maps to `keyset.encrypt` and `cipher.decrypt` with
+  `{ record, field }`.
 - **SQL.** Each adapter writes EQL v3 SQL today: `eql_v3` operators and
   casts, and Prisma Next's baseline migration installs the v3 bundle. Each
   moves to the EQL v4 functions and query domains, taking the cast from the
@@ -1042,7 +1051,7 @@ The core, with no EQL:
    pull request comes after step 3 so that its tests can also store a
    UUID record field.
 3. **Records.** `record`, `encrypt`, `passthrough`, nulls, the stored row
-   type, `encryptField` and `decryptField`, the type tests, and the
+   type, one field with `{ record, field }`, the type tests, and the
    declaration, runtime and read profiles. This step is the first to call
    `Planned`.
 4. **Search terms.** The indexes, `query`, every operator, match `verify`
@@ -1245,7 +1254,7 @@ Found by steps 1 to 3, in #1774 at `872ff2ea2`, #1775 at `30f1d26fd` and
   model has one now (#1929). #1996 makes the addon use it. See
   [Values](#values).
 - The engine opens one field of a stored row without the row's other
-  fields: `decryptField` runs the plan of that field alone, and a field
+  fields: decrypting with `{ record, field }` runs the plan of that field alone, and a field
   encrypted alone has the same bytes as in a whole row.
 - A sealed scalar's bytes name its type, so it decrypts as what it was
   encrypted as with no type named. A JSON document's bytes do not say it
