@@ -376,13 +376,17 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 pub fn unhex(text: &str) -> Vec<u8> {
-    assert!(
-        text.is_ascii() && text.len().is_multiple_of(2),
-        "invalid hex"
-    );
+    try_unhex(text).expect("hex")
+}
+
+/// The bytes of a hex text, or an error for text that is not hex.
+pub fn try_unhex(text: &str) -> Result<Vec<u8>, String> {
+    if !text.is_ascii() || !text.len().is_multiple_of(2) {
+        return Err("invalid hex".into());
+    }
     (0..text.len())
         .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex byte"))
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(|e| e.to_string()))
         .collect()
 }
 #[cfg(feature = "dynamic")]

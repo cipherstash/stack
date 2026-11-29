@@ -230,8 +230,11 @@ deliberately not used for values: future TypeScript runners must not pass
 64-bit integers through Number.
 
 A UUID is written in lowercase hex, in groups of 8, 4, 4, 4, and 12 digits,
-with `-` between them. A case with a UUID input can also have `spellings`:
-the same UUID in other letter cases. A runner whose language makes a UUID
+with `-` between them.
+
+An accepted case with a UUID input can also have
+`spellings`: the same UUID in other letter cases. The Rust and Go runners
+and the frame parity test refuse `spellings` on any other case. A runner whose language makes a UUID
 from text reads each spelling. Each spelling must give the same UUID and the
 same frozen frame. Go reads them with `vcvalue.ParseUUID`, Rust with the `uuid`
 crate, and the TypeScript value bridge with `VcUuid`.
@@ -286,7 +289,8 @@ declarations, cancellation, and provider failures also need later cases. The
 full SQL behavior is not part of this initial profile.
 
 Native Rust and Go run every case. A Rust build without the `uuid` feature
-has no typed UUID, so it skips the accepted UUID cases and runs the rest.
+has no typed UUID. For a UUID case it checks the record path and the
+equality term, and skips the owned scalar API and the spellings.
 
 The TypeScript runner is pending. The TypeScript value bridge checks only
 the frames. Its `tests/frames.cjs` reads the text and the spellings of each

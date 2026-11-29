@@ -88,6 +88,16 @@ describe('the JavaScript bridge frame suite', () => {
     expect(copy).toEqual(uuids)
   })
 
+  it('finds spellings only on accepted UUID cases', () => {
+    for (const c of read(`${CORPUS}/record-scalars-v1.cases.json`).cases) {
+      if (c.spellings === undefined) continue
+      expect(c.input.type, `${c.id}: spellings of a UUID`).toBe('uuid')
+      expect(c.expected_error, `${c.id}: spellings of an accepted case`).toBe(
+        undefined,
+      )
+    }
+  })
+
   it('pins the corpus frame for each spelling of each UUID case', () => {
     const pinned = read(`${BRIDGE_TESTDATA}/js-frames.json`).frames
     for (const [id, { text, spellings }] of Object.entries(corpusUuids())) {

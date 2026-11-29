@@ -212,8 +212,8 @@ func TestStackConformance(t *testing.T) {
 			t.Fatalf("empty or duplicate case ID %q", c.ID)
 		}
 		seen[c.ID] = true
-		if len(c.Spellings) > 0 && c.Input.Type != "uuid" {
-			t.Fatalf("%s: only a UUID input has other spellings", c.ID)
+		if len(c.Spellings) > 0 && (c.Input.Type != "uuid" || c.ExpectedError != nil) {
+			t.Fatalf("%s: only an accepted case with a UUID input has other spellings", c.ID)
 		}
 		for _, spelling := range c.Spellings {
 			if spelling == c.Input.Text || !strings.EqualFold(spelling, c.Input.Text) {
