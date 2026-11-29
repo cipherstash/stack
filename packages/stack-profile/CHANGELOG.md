@@ -5,38 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-### Fixes
-
-- make ProfileStore writes atomic via tmp file + rename
-- serialise refresh-token rotation across processes
-- address Copilot review on Windows + crash durability
-
-
-
-
-
-### Documentation
-
-- fix stale 0.34.0-alpha.1 changelog headers
-
-
-
 ## [0.44.0] - 2026-10-27
 
 ### Features
@@ -85,6 +53,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.40.0] - 2026-07-09
 
+
+## [0.38.1] - 2026-06-29
+
+### Documentation
+
+- fix stale 0.34.0-alpha.1 changelog headers
+
+## [0.36.0] - 2026-05-28
+
+### Fixes
+
+- make ProfileStore writes atomic via tmp file + rename
+- serialise refresh-token rotation across processes
+- address Copilot review on Windows + crash durability
 
 ## [0.34.0] - 2026-03-04
 
