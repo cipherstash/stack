@@ -17,6 +17,9 @@ use common::{hex, unhex};
 use serde::{Deserialize, Serialize};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, OneFieldPlan, Planned};
 use stack_encrypt::kms::{DataKeySource, IndexKeySource};
+use stack_encrypt::target::{
+    Bind, CallerContext, DecryptSource, EncryptTarget, OptionalContext, Scope,
+};
 use stack_encrypt::{
     AsProtectedRef as _, CipherText, DecryptFrom, EncryptInto, Error, KeysetCipher, SealedValue,
     StackCipherText,
@@ -50,8 +53,38 @@ struct Case {
     /// differs from the input.
     #[serde(default)]
     stored: Option<Input>,
+    /// The scope and the binding that the call passes, if any.
+    #[serde(default)]
+    call: Option<Call>,
     #[serde(default)]
     expected_error: Option<ExpectedError>,
+}
+
+/// The context argument of a call: a scope, a binding after it, or both.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Call {
+    #[serde(default)]
+    scope: Option<Input>,
+    #[serde(default)]
+    bind: Option<Input>,
+}
+
+impl Call {
+    /// The call's context, as a binding passes it to `_with_context`.
+    fn context(&self) -> CallerContext {
+        let piece = |input: &Input| {
+            dynamic::context(value(input).into_buffer().as_protected_ref())
+                .expect("a context part")
+                .into_inner()
+        };
+        match (&self.scope, &self.bind) {
+            (Some(scope), Some(bind)) => Scope::new(piece(scope)).bind(piece(bind)).into(),
+            (Some(scope), None) => Scope::new(piece(scope)).into(),
+            (None, Some(bind)) => Bind::new(piece(bind)).into(),
+            (None, None) => panic!("a call names a scope, a binding or both"),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -194,8 +227,48 @@ async fn encrypt_alone<K: DataKeySource + IndexKeySource + Sync + 'static>(
     keyset: &KeysetCipher<'_, K>,
     one: &OneFieldPlan,
     input: &Input,
+    call: Option<&CallerContext>,
 ) -> Result<Option<StackCipherText>, Error> {
-    Planned::new(one, value(input)).encrypt_into(keyset).await
+    seal(keyset, Planned::new(one, value(input)), call).await
+}
+
+/// Encrypt `source` under the call's context, or with none.
+async fn seal<T, S, K>(
+    keyset: &KeysetCipher<'_, K>,
+    source: S,
+    call: Option<&CallerContext>,
+) -> Result<T, Error>
+where
+    S: EncryptInto,
+    T: EncryptTarget<S, ContextInput = OptionalContext<CallerContext>> + 'static,
+    K: DataKeySource + IndexKeySource + Sync + 'static,
+{
+    match call {
+        Some(context) => {
+            source
+                .encrypt_into_with_context(keyset, context.clone())
+                .await
+        }
+        None => source.encrypt_into(keyset).await,
+    }
+}
+
+/// Decrypt `source` under the call's context, or with none.
+async fn open<S, K>(
+    keyset: &KeysetCipher<'_, K>,
+    source: S,
+    call: Option<&CallerContext>,
+) -> Result<OwnedFrame, Error>
+where
+    S: DecryptSource<OwnedFrame, ContextInput = OptionalContext<CallerContext>>,
+    K: DataKeySource + IndexKeySource + Sync + 'static,
+{
+    match call {
+        Some(context) => {
+            OwnedFrame::decrypt_from_with_context(source, keyset, context.clone()).await
+        }
+        None => OwnedFrame::decrypt_from(source, keyset).await,
+    }
 }
 
 fn reason(error: &Error) -> &'static str {
@@ -263,6 +336,8 @@ async fn field_conformance() {
         let input = case.input.as_ref().expect("a positive case has an input");
         let stored = case.stored.as_ref().unwrap_or(input);
         let one = plan.one_field(&case.field).unwrap();
+        let call = case.call.as_ref().map(Call::context);
+        let call = call.as_ref();
         let base = &corpus.rows[&case.plan];
         assert!(
             base.contains_key(&case.field),
@@ -271,11 +346,14 @@ async fn field_conformance() {
         );
 
         // The field alone, and the row with the field set to the input.
-        let alone = encrypt_alone(&keyset, &one, input).await.unwrap();
-        let row: StackCipherText = Planned::new(plan, row_with(base, &case.field, input))
-            .encrypt_into(&keyset)
-            .await
-            .unwrap();
+        let alone = encrypt_alone(&keyset, &one, input, call).await.unwrap();
+        let row: StackCipherText = seal(
+            &keyset,
+            Planned::new(plan, row_with(base, &case.field, input)),
+            call,
+        )
+        .await
+        .unwrap();
         let (others, in_row) = take_node(row, &case.field);
         assert_eq!(
             alone.is_some(),
@@ -297,16 +375,22 @@ async fn field_conformance() {
 
         // The descriptors: alone, each is one the row requests too.
         let (recording, sent) = common::recording_cipher().await;
-        let _: Option<StackCipherText> = Planned::new(&one, value(input))
-            .encrypt_into(&recording.default_keyset())
-            .await
-            .unwrap();
+        let _: Option<StackCipherText> = seal(
+            &recording.default_keyset(),
+            Planned::new(&one, value(input)),
+            call,
+        )
+        .await
+        .unwrap();
         let descriptors = sent.lock().unwrap().generated();
         sent.lock().unwrap().generate.clear();
-        let _: StackCipherText = Planned::new(plan, row_with(base, &case.field, input))
-            .encrypt_into(&recording.default_keyset())
-            .await
-            .unwrap();
+        let _: StackCipherText = seal(
+            &recording.default_keyset(),
+            Planned::new(plan, row_with(base, &case.field, input)),
+            call,
+        )
+        .await
+        .unwrap();
         let in_row_descriptors = sent.lock().unwrap().generated();
         for descriptor in &descriptors {
             assert!(
@@ -329,6 +413,18 @@ async fn field_conformance() {
             case.id
         );
         assert_eq!(
+            vector
+                .node
+                .as_ref()
+                .map(|node| node.keys().collect::<Vec<_>>()),
+            expected
+                .node
+                .as_ref()
+                .map(|node| node.keys().collect::<Vec<_>>()),
+            "{}: the frozen outputs",
+            case.id
+        );
+        assert_eq!(
             vector.node.as_ref().map(terms),
             expected.node.as_ref().map(terms),
             "{}: the frozen terms",
@@ -336,12 +432,10 @@ async fn field_conformance() {
         );
 
         // The fresh node and the frozen one open alone and inside the row,
-        // and the row's own node opens alone. A field with no `c` opens to
-        // nothing.
-        let opens = expected
-            .node
-            .as_ref()
-            .is_none_or(|node| node.contains_key("c"));
+        // and the row's own node opens alone. The plan says whether the
+        // field opens: a field with no `c` and no EQL type opens to nothing.
+        let field = one.field();
+        let opens = field.has_ciphertext() || field.target().is_some();
         let frozen = expected.node.as_ref().map(node_from);
         vectors.insert(case.id.clone(), vector);
         if !opens {
@@ -351,9 +445,18 @@ async fn field_conformance() {
         let nodes = [alone, in_row, frozen];
         for (at, node) in nodes.into_iter().enumerate() {
             let fresh = node.as_ref().map(copy);
-            let opened = OwnedFrame::decrypt_from(Planned::new(&one, node), &keyset)
-                .await
-                .unwrap();
+            if call.is_some() {
+                if let Some(node) = &node {
+                    assert!(
+                        OwnedFrame::decrypt_from(Planned::new(&one, copy(node)), &keyset)
+                            .await
+                            .is_err(),
+                        "{}: node {at} opens only under the call's context",
+                        case.id
+                    );
+                }
+            }
+            let opened = open(&keyset, Planned::new(&one, node), call).await.unwrap();
             assert_eq!(json(&opened), want, "{}: node {at} opens alone", case.id);
             let mut fields: Vec<(String, StackCipherText)> = others
                 .iter()
@@ -362,10 +465,9 @@ async fn field_conformance() {
             if let Some(fresh) = fresh {
                 fields.push((case.field.clone(), fresh));
             }
-            let opened =
-                OwnedFrame::decrypt_from(Planned::new(plan, CipherText::Map(fields)), &keyset)
-                    .await
-                    .unwrap();
+            let opened = open(&keyset, Planned::new(plan, CipherText::Map(fields)), call)
+                .await
+                .unwrap();
             assert_eq!(
                 json(&opened)[&case.field],
                 want,
@@ -399,6 +501,11 @@ async fn field_conformance() {
 /// A refused case: refused at its stage, naming its field, before any key
 /// is requested.
 async fn refuse(plan: &record::Plan, case: &Case, expected: &ExpectedError) {
+    assert!(
+        case.call.is_none(),
+        "{}: a refusal passes no context",
+        case.id
+    );
     let (cipher, generates, retrieves) = common::counting_cipher().await;
     let keyset = cipher.default_keyset();
     let refusal: dynamic::Error = match expected.stage.as_str() {
@@ -413,7 +520,7 @@ async fn refuse(plan: &record::Plan, case: &Case, expected: &ExpectedError) {
         "encrypt" => {
             let one = plan.one_field(&case.field).unwrap();
             let input = case.input.as_ref().expect("an input to encrypt");
-            let error = encrypt_alone(&keyset, &one, input).await.unwrap_err();
+            let error = encrypt_alone(&keyset, &one, input, None).await.unwrap_err();
             let Error::Input(refusal) = error else {
                 panic!("{}: an input refusal, not {error:?}", case.id)
             };
@@ -422,7 +529,7 @@ async fn refuse(plan: &record::Plan, case: &Case, expected: &ExpectedError) {
         "decrypt" => {
             let one = plan.one_field(&case.field).unwrap();
             let node = match &case.input {
-                Some(input) => encrypt_alone(&keyset, &one, input).await.unwrap(),
+                Some(input) => encrypt_alone(&keyset, &one, input, None).await.unwrap(),
                 None => None,
             };
             let retrieved = retrieves.load(Ordering::SeqCst);

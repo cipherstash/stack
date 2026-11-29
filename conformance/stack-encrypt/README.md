@@ -222,8 +222,9 @@ row encrypted under the same plan:
 - The node alone decrypts inside the row.
 - The row's node decrypts alone.
 
-The cases cover every output kind, nulls stored both ways, a scope, a
-binding, and the refusals. `v1/record-fields-v1.expected.rust-native.json`
+The cases cover every output kind, nulls stored both ways, and the
+refusals. They also cover a scope and a binding in the plan, and a scope and
+a binding that the call passes. `v1/record-fields-v1.expected.rust-native.json`
 freezes each case's input frame, descriptors, and node. The native runner is
 `field_conformance` in the Rust crate, and `test:conformance` runs it. The Go
 runner is pending until the Go SDK has a call for one field.

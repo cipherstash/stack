@@ -170,6 +170,54 @@
       "input": { "type": "string", "text": "ada@example.com" }
     },
     {
+      "id": "call-scope-and-binding",
+      "plan": "users",
+      "field": "email",
+      "input": { "type": "string", "text": "ada@example.com" },
+      "call": {
+        "scope": { "type": "uint64", "text": "42" },
+        "bind": { "type": "string", "text": "row-7" }
+      }
+    },
+    {
+      "id": "call-scope",
+      "plan": "users",
+      "field": "age",
+      "input": { "type": "uint32", "text": "36" },
+      "call": {
+        "scope": { "type": "string", "text": "eu" }
+      }
+    },
+    {
+      "id": "call-binding",
+      "plan": "users",
+      "field": "bio",
+      "input": { "type": "string", "text": "wrote the first program" },
+      "call": {
+        "bind": { "type": "uint64", "text": "7" }
+      }
+    },
+    {
+      "id": "plan-and-call-context",
+      "plan": "bound",
+      "field": "email",
+      "input": { "type": "string", "text": "ada@example.com" },
+      "call": {
+        "scope": { "type": "uint64", "text": "42" },
+        "bind": { "type": "uint64", "text": "7" }
+      }
+    },
+    {
+      "id": "sql-null-under-call",
+      "plan": "users",
+      "field": "nickname",
+      "input": { "type": "null", "text": "" },
+      "call": {
+        "scope": { "type": "uint64", "text": "42" },
+        "bind": { "type": "string", "text": "row-7" }
+      }
+    },
+    {
       "id": "no-such-field",
       "plan": "users",
       "field": "phone",

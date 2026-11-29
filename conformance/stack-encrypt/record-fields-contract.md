@@ -54,13 +54,16 @@ Each case has these keys:
 | `field` | The name of the field |
 | `input` | The value to encrypt. A refusal at the `plan` stage has none, and so has a decrypt of no node. |
 | `stored` | The value that the field holds once the input is read as its type, where it differs from the input |
+| `call` | The context that the call passes: a `scope`, a `bind`, or both. Each is in the `{type, text}` form. A refused case has none. |
 | `expected_error` | For a refused case, the `stage` at which it is refused and the `reason` |
 
 A case with no `expected_error` is positive. A runner does these things for
 each positive case:
 
-1. Encrypt the input alone, under the field of the plan.
-2. Encrypt the plan's base row with the field set to the input.
+1. Encrypt the input alone, under the field of the plan. When the case has
+   a `call`, pass its scope and binding as the call's context.
+2. Encrypt the plan's base row with the field set to the input, under the
+   same context.
 3. Check that both have a node, or that neither has one. A null of a field
    with `"null": "sql"` has no node.
 4. Check that the two nodes have the same outputs, and that each term is the
@@ -71,9 +74,11 @@ each positive case:
 6. Decrypt the node alone, the whole row's node alone, and the frozen node.
    Each one must open to `stored`, or to the input when the case has no
    `stored`. Then put each node in the whole row in place of the row's own,
-   and decrypt the row. The field must open to the same value. A field that
-   has only index terms has nothing to decrypt, so this step is left out for
-   it.
+   and decrypt the row. The field must open to the same value. Each decrypt
+   passes the case's `call`. A field that has only index terms has nothing
+   to decrypt, so this step is left out for it.
+7. When the case has a `call`, decrypt each node alone with no context. The
+   decrypt must fail.
 
 A refused case names one of three stages:
 
@@ -97,6 +102,9 @@ The cases cover:
 - a null and a value of a field with `"null": "sealed"`, and of a field with
   `"null": "sql"`
 - a plan with a scope in each field's context and a binding of its own
+- a call that passes a scope, a binding, or both
+- a call with a scope and a binding, on a plan with its own scope and
+  binding
 - these refusals:
   - a name that the plan does not declare
   - a passthrough field
@@ -123,7 +131,9 @@ file has one entry for each positive case:
   its index key. The node is `null` when the field has no node.
 
 A runner checks that the frame, the descriptors, and the terms of each case
-are the frozen ones. The runner also checks that the frozen node opens.
+are the frozen ones. The frozen node must have the outputs of the fresh
+node. A runner works out from the plan whether the field decrypts, and not
+from the frozen node. The runner also checks that the frozen node opens.
 
 To create or update the file on purpose:
 
