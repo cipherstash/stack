@@ -2869,3 +2869,69 @@ fn a_batch_of_records_leaves_no_plaintext_on_the_heap() {
         drop(opened);
     });
 }
+
+/// One field encrypted alone from an owned frame moves the frame into its
+/// row: it makes one copy fewer than the borrowed form, which copies the
+/// frame because the caller keeps it.
+#[test]
+fn one_field_encrypted_from_an_owned_frame_is_not_copied() {
+    use stack_encrypt::dynamic::Planned;
+    use stack_encrypt::{EncryptInto, StackCipherText};
+    const LONG: usize = 12_289;
+    let long = || {
+        let mut text = marked("long");
+        text.extend(std::iter::repeat_n('y', LONG - text.len()));
+        frame(text)
+    };
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let plan = record::plan(
+        object(vec![spec("email", &["c"], Some("string"))])
+            .into_buffer()
+            .as_protected_ref(),
+    )
+    .unwrap();
+    let one = plan.one_field("email").unwrap();
+    let owned_encrypt = |value: OwnedFrame| -> Option<StackCipherText> {
+        rt.block_on(async {
+            Planned::new(&one, value)
+                .encrypt_into(&keyset)
+                .await
+                .unwrap()
+        })
+    };
+    let borrowed_encrypt = |value: Frame<'_>| -> Option<StackCipherText> {
+        rt.block_on(async {
+            Planned::new(&one, value)
+                .encrypt_into(&keyset)
+                .await
+                .unwrap()
+        })
+    };
+    // The first call loads the keyset; leave that out of the counts.
+    let _ = owned_encrypt(long());
+
+    // The size of the block a copy of the frame allocates.
+    let source = long();
+    let copy = (source.frame().as_bytes().len()..LONG + 64)
+        .find(|&size| {
+            allocations_of(size, "a copy of the frame", || {
+                drop(OwnedFrame::of(source.frame()).unwrap());
+            }) == 1
+        })
+        .expect("a copy allocates one block of a size near the frame's");
+
+    let borrowed = allocations_of(copy, "one field, borrowed", || {
+        let _ = borrowed_encrypt(source.frame());
+    });
+    drop(source);
+    let source = long();
+    let owned = allocations_of(copy, "one field, owned", || {
+        let _ = owned_encrypt(source);
+    });
+    assert!(
+        owned < borrowed,
+        "the owned form moves the frame (owned {owned}, borrowed {borrowed})"
+    );
+}

@@ -195,8 +195,12 @@ type, conversions, indexes, and null mode. It also keeps the plan's scopes
 and bindings. So a node encrypted alone decrypts inside a whole row,
 and a whole row's node decrypts alone.
 
-The call takes a scope and a binding as a record does. A `Vec` of
-`Planned` values is a batch, in one ZeroKMS call.
+The call takes a scope and a binding as a record does. For a batch, pass a
+`Vec` of values in one `Planned`. It encrypts to a
+`Vec<Option<StackCipherText>>`, one node for each value, in order. A
+`Planned` of a `Vec<Option<StackCipherText>>` decrypts to a
+`Vec<OwnedFrame>`. A batch is one ZeroKMS call, and the engine lowers it a
+chunk at a time, as it lowers a batch of rows.
 
 ### One value as one ciphertext
 

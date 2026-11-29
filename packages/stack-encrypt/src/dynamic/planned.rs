@@ -1138,7 +1138,12 @@ where
 ///   [`OwnedFrame`]. The node is a [`StackCipherText`], or an
 ///   `Option<StackCipherText>` whose `None` opens as a null of a
 ///   `"null": "sql"` field.
-/// - A `Vec` of them is a batch, in one key request, as it is for rows.
+/// - `Planned::new(&one, values)`, with a `Vec` of values, is a batch. It
+///   encrypts to a `Vec<Option<StackCipherText>>`, one node for each value,
+///   in order. `Planned::new(&one, nodes)`, with a
+///   `Vec<Option<StackCipherText>>`, decrypts to a `Vec<OwnedFrame>`. A
+///   batch is one key request. It is lowered a chunk at a time, as a batch
+///   of rows is.
 ///
 /// The caller's scopes and bindings are the context argument, as they are
 /// for a record. A field that stores index terms only has nothing to
@@ -1215,72 +1220,192 @@ impl OneFieldPlan {
 
 /// One value under a one-field plan encrypts to the field's node: the map
 /// of its outputs, as it sits in a whole row. The node is `None` for a null
-/// that the field stores as SQL `NULL`. The value is an [`OwnedFrame`], or
-/// a [`Frame`] borrowed from bytes that the caller keeps.
-impl<'p, V, R> EncryptTarget<Planned<'p, OneFieldPlan, V, R>> for Option<StackCipherText>
+/// that the field stores as SQL `NULL`. The owned form moves the value into
+/// its row. The borrowed form copies it, as the caller keeps it.
+impl<'p, R> EncryptTarget<Planned<'p, OneFieldPlan, OwnedFrame, R>> for Option<StackCipherText>
 where
-    V: Encrypt + 'p,
-    for<'x> &'x V: Encrypt,
-    Planned<'p, OneFieldPlan, V, R>: Zeroize,
     R: TargetResolver + 'p,
 {
     type ContextInput = OptionalContext<CallerContext>;
     fn encryption<'s, K: 'static>(
-    ) -> Encryption<'s, Planned<'p, OneFieldPlan, V, R>, Self, K, Self::ContextInput>
+    ) -> Encryption<'s, Planned<'p, OneFieldPlan, OwnedFrame, R>, Self, K, Self::ContextInput>
     where
-        Planned<'p, OneFieldPlan, V, R>: 's,
+        Planned<'p, OneFieldPlan, OwnedFrame, R>: 's,
     {
         Encryption::from_build(
             contexts::caller_leaf(),
-            move |source: &Planned<'p, OneFieldPlan, V, R>, cipher, context: Self::ContextInput| {
-                encrypt_field(
-                    cipher,
-                    source.plan,
-                    &source.value,
-                    &source.resolver,
-                    context,
-                )
+            move |source: &Planned<'p, OneFieldPlan, OwnedFrame, R>,
+                  cipher,
+                  context: Self::ContextInput| {
+                let values = record::owned_field_frame(source.value.frame(), source.plan.name())
+                    .map(Rows::One);
+                let name = source.plan.name().to_owned();
+                encrypt_field(cipher, source.plan, values, &source.resolver, context)
+                    .try_map(move |record| record::field_node(record, &name))
             },
         )
     }
     fn owned_encryption<'s, K: 'static>(
-    ) -> Encryption<'s, Planned<'p, OneFieldPlan, V, R>, Self, K, Self::ContextInput, Owned>
+    ) -> Encryption<'s, Planned<'p, OneFieldPlan, OwnedFrame, R>, Self, K, Self::ContextInput, Owned>
     where
-        Planned<'p, OneFieldPlan, V, R>: 's,
+        Planned<'p, OneFieldPlan, OwnedFrame, R>: 's,
     {
         Encryption::from_owned_build(
             contexts::caller_leaf(),
-            move |source: Planned<'p, OneFieldPlan, V, R>, cipher, context: Self::ContextInput| {
+            move |source: Planned<'p, OneFieldPlan, OwnedFrame, R>,
+                  cipher,
+                  context: Self::ContextInput| {
                 let Planned {
                     plan,
                     value,
                     resolver,
                 } = source;
-                encrypt_field(cipher, plan, value, &resolver, context)
+                let name = plan.name().to_owned();
+                encrypt_field(cipher, plan, Ok(Rows::One(value)), &resolver, context)
+                    .try_map(move |record| record::field_node(record, &name))
             },
         )
     }
 }
 
-/// One value lowered as the one field of the plan, under the caller's
-/// context, or the refusal. A whole row runs through the same executor
-/// ([`Plan::seal_rows`]).
+/// One value, borrowed from bytes that the caller keeps, under a one-field
+/// plan encrypts to the field's node, as an owned value does. The value is
+/// copied into its row.
+impl<'p, 'f, R> EncryptTarget<Planned<'p, OneFieldPlan, Frame<'f>, R>> for Option<StackCipherText>
+where
+    R: TargetResolver + 'p,
+{
+    type ContextInput = OptionalContext<CallerContext>;
+    fn encryption<'s, K: 'static>(
+    ) -> Encryption<'s, Planned<'p, OneFieldPlan, Frame<'f>, R>, Self, K, Self::ContextInput>
+    where
+        Planned<'p, OneFieldPlan, Frame<'f>, R>: 's,
+    {
+        Encryption::from_build(
+            contexts::caller_leaf(),
+            move |source: &Planned<'p, OneFieldPlan, Frame<'f>, R>,
+                  cipher,
+                  context: Self::ContextInput| {
+                let values =
+                    record::owned_field_frame(source.value, source.plan.name()).map(Rows::One);
+                let name = source.plan.name().to_owned();
+                encrypt_field(cipher, source.plan, values, &source.resolver, context)
+                    .try_map(move |record| record::field_node(record, &name))
+            },
+        )
+    }
+    fn owned_encryption<'s, K: 'static>(
+    ) -> Encryption<'s, Planned<'p, OneFieldPlan, Frame<'f>, R>, Self, K, Self::ContextInput, Owned>
+    where
+        Planned<'p, OneFieldPlan, Frame<'f>, R>: 's,
+    {
+        Encryption::from_owned_build(
+            contexts::caller_leaf(),
+            move |source: Planned<'p, OneFieldPlan, Frame<'f>, R>,
+                  cipher,
+                  context: Self::ContextInput| {
+                let values =
+                    record::owned_field_frame(source.value, source.plan.name()).map(Rows::One);
+                let name = source.plan.name().to_owned();
+                encrypt_field(cipher, source.plan, values, &source.resolver, context)
+                    .try_map(move |record| record::field_node(record, &name))
+            },
+        )
+    }
+}
+
+/// A batch of values under a one-field plan encrypts to one node for each
+/// value, in order. It runs as a batch of rows does. It makes one key
+/// request, and it is lowered a chunk at a time.
+///
+/// Each node is `None` for a null that the field stores as SQL `NULL`. The
+/// owned form moves each value into its row. The borrowed form copies them,
+/// as the caller keeps them.
+impl<'p, R> EncryptTarget<Planned<'p, OneFieldPlan, Vec<OwnedFrame>, R>>
+    for Vec<Option<StackCipherText>>
+where
+    R: TargetResolver + 'p,
+{
+    type ContextInput = OptionalContext<CallerContext>;
+    fn encryption<'s, K: 'static>(
+    ) -> Encryption<'s, Planned<'p, OneFieldPlan, Vec<OwnedFrame>, R>, Self, K, Self::ContextInput>
+    where
+        Planned<'p, OneFieldPlan, Vec<OwnedFrame>, R>: 's,
+    {
+        Encryption::from_build(
+            contexts::caller_leaf(),
+            move |source: &Planned<'p, OneFieldPlan, Vec<OwnedFrame>, R>,
+                  cipher,
+                  context: Self::ContextInput| {
+                let name = source.plan.name();
+                let values = source
+                    .value
+                    .iter()
+                    .map(|value| record::owned_field_frame(value.frame(), name))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(Rows::Batch);
+                let name = name.to_owned();
+                encrypt_field(cipher, source.plan, values, &source.resolver, context)
+                    .try_map(move |records| record::field_nodes(records, &name))
+            },
+        )
+    }
+    fn owned_encryption<'s, K: 'static>() -> Encryption<
+        's,
+        Planned<'p, OneFieldPlan, Vec<OwnedFrame>, R>,
+        Self,
+        K,
+        Self::ContextInput,
+        Owned,
+    >
+    where
+        Planned<'p, OneFieldPlan, Vec<OwnedFrame>, R>: 's,
+    {
+        Encryption::from_owned_build(
+            contexts::caller_leaf(),
+            move |source: Planned<'p, OneFieldPlan, Vec<OwnedFrame>, R>,
+                  cipher,
+                  context: Self::ContextInput| {
+                let Planned {
+                    plan,
+                    value,
+                    resolver,
+                } = source;
+                let name = plan.name().to_owned();
+                encrypt_field(cipher, plan, Ok(Rows::Batch(value)), &resolver, context)
+                    .try_map(move |records| record::field_nodes(records, &name))
+            },
+        )
+    }
+}
+
+/// Wipes every owned frame of the batch the plan holds.
+impl<'p, P, R> Zeroize for Planned<'p, P, Vec<OwnedFrame>, R> {
+    fn zeroize(&mut self) {
+        self.value.iter_mut().for_each(Zeroize::zeroize);
+    }
+}
+
+/// The values lowered as the one field of the plan, under the caller's
+/// context. The values are one value or a batch. The result is the record, or the sequence of
+/// records, that the executor of a whole row makes ([`Plan::seal_rows`]),
+/// or the refusal.
 fn encrypt_field<'a, K: 'static>(
     cipher: &'a KeysetCipher<'_, K>,
     one: &OneFieldPlan,
-    value: impl Encrypt,
+    values: Result<Rows<OwnedFrame>, Error>,
     resolver: &(impl TargetResolver + ?Sized),
     context: OptionalContext<CallerContext>,
-) -> Pending<'a, Option<StackCipherText>, K> {
+) -> Pending<'a, StackCipherText, K> {
     let plan = match one.plan.under_caller(context.into_inner()) {
         Ok(plan) => plan,
         Err(error) => return Pending::failed(cipher, wrap(error)),
     };
-    let name = one.name().to_owned();
-    let sealed =
-        record::field_rows(value, &plan).and_then(|rows| plan.seal_rows(cipher, rows, resolver));
+    let sealed = values
+        .and_then(|values| record::field_rows(values, &plan))
+        .and_then(|rows| plan.seal_rows(cipher, rows, resolver));
     match sealed {
-        Ok(pending) => pending.try_map(move |stored| record::field_node(stored, &name)),
+        Ok(pending) => pending,
         Err(error) => Pending::failed(cipher, wrap(error)),
     }
 }
@@ -1298,7 +1423,13 @@ where
             value,
             resolver,
         } = self;
-        decrypt_field(plan, Some(value), resolver, context)
+        decrypt_field(
+            plan,
+            Rows::One(Some(value)),
+            resolver,
+            context,
+            record::field_value,
+        )
     }
 }
 
@@ -1316,21 +1447,55 @@ where
             value,
             resolver,
         } = self;
-        decrypt_field(plan, value, resolver, context)
+        decrypt_field(
+            plan,
+            Rows::One(value),
+            resolver,
+            context,
+            record::field_value,
+        )
     }
 }
 
-/// The node opened as the one field of the plan, under the caller's
-/// context, or the refusal. A whole row runs through the same opener
-/// ([`Plan::open_rows`]).
-fn decrypt_field<K: 'static, R>(
-    one: &OneFieldPlan,
-    node: Option<StackCipherText>,
-    resolver: R,
-    context: OptionalContext<CallerContext>,
-) -> Decryption<OwnedFrame, K>
+/// A batch of nodes under a one-field plan decrypts to one value for each
+/// node, in order. It runs as a batch of rows does. It makes one key
+/// request, and it is opened a chunk at a time. `None` opens as a null of a `"null": "sql"` field.
+impl<'p, R> DecryptSource<Vec<OwnedFrame>>
+    for Planned<'p, OneFieldPlan, Vec<Option<StackCipherText>>, R>
 where
     R: TargetResolver + Send + Sync + 'static,
+{
+    type ContextInput = OptionalContext<CallerContext>;
+    fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<Vec<OwnedFrame>, K> {
+        let Planned {
+            plan,
+            value,
+            resolver,
+        } = self;
+        decrypt_field(
+            plan,
+            Rows::Batch(value),
+            resolver,
+            context,
+            record::field_values,
+        )
+    }
+}
+
+/// The nodes opened as the one field of the plan, under the caller's
+/// context. The nodes are one node or a batch. They run through the opener of a whole row
+/// ([`Plan::open_rows`]). `values` reads the result out. The refusal comes
+/// back as a failed decryption.
+fn decrypt_field<K: 'static, R, T>(
+    one: &OneFieldPlan,
+    nodes: Rows<Option<StackCipherText>>,
+    resolver: R,
+    context: OptionalContext<CallerContext>,
+    values: fn(Rows<OpenedRow>) -> Result<T, crate::Error>,
+) -> Decryption<T, K>
+where
+    R: TargetResolver + Send + Sync + 'static,
+    T: Zeroize + MaybeSend + 'static,
 {
     // A term is one-way: a field with no `"c"` and no EQL value opens to
     // nothing.
@@ -1340,16 +1505,16 @@ where
         ));
     }
     // The cipher runs the opening later, so the closure takes its own copy
-    // of the plan.
+    // of the plan: one copy for a batch.
     let plan = match one.plan.under_caller(context.into_inner()) {
         Ok(plan) => plan.into_owned(),
         Err(error) => return Decryption::failed(wrap(error)),
     };
     Decryption::from_open(move |cipher| {
-        let opened = record::stored_field_rows(node, &plan)
+        let opened = record::stored_field_rows(nodes, &plan)
             .and_then(|rows| plan.open_rows(cipher, rows, &resolver, None));
         match opened {
-            Ok(pending) => pending.try_map(record::field_value),
+            Ok(pending) => pending.try_map(values),
             Err(error) => Pending::failed(cipher, wrap(error)),
         }
     })

@@ -27,7 +27,10 @@ use stack_encrypt::dynamic::{
     ValueKind,
 };
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::target::{AeadContext, DeclaredContext, Decryption, IndexSpec, Scope};
+use stack_encrypt::target::{
+    AeadContext, AllowsNoContext, DeclaredContext, Decryption, EncryptTarget, IndexSpec,
+    OptionalContext, Scope,
+};
 use stack_encrypt::{
     AsProtectedRef, CipherText, DecryptFrom, EncryptInto, Error, KeysetCipher, Label, NonEmpty,
     Pending, SealedValue, StackCipher, StackCipherText,
@@ -496,31 +499,32 @@ mod nulls {
 mod batches {
     use super::*;
 
-    /// A batch of values of one field is one key request each way, and an
-    /// SQL null in it has no node.
+    /// A batch of values of one field, in one `Planned`, is one key request
+    /// each way. Each value has its own node, in order, and an SQL null has
+    /// none. The batch runs under the call's context, as a batch of rows
+    /// does, and its nodes open inside whole rows.
     #[tokio::test]
     async fn a_batch_is_one_key_request() {
         let (cipher, generates, retrieves) = common::counting_cipher().await;
         let keyset = cipher.default_keyset();
         let plan = plan();
         let one = plan.one_field("nickname").unwrap();
-        let batch = vec![
-            Planned::new(&one, frame("ada")),
-            Planned::new(&one, frame(None::<String>)),
-            Planned::new(&one, frame("grace")),
-        ];
-        let nodes: Vec<Option<StackCipherText>> = batch.encrypt_into(&keyset).await.unwrap();
+        let batch = vec![frame("ada"), frame(None::<String>), frame("grace")];
+        let nodes: Vec<Option<StackCipherText>> = Planned::new(&one, batch)
+            .encrypt_into_with_context(&keyset, Scope::new(42u64))
+            .await
+            .unwrap();
         assert_eq!(generates.load(Ordering::SeqCst), 1);
         assert_eq!(
             nodes.iter().map(Option::is_some).collect::<Vec<_>>(),
             [true, false, true]
         );
-        let opened = Vec::<OwnedFrame>::decrypt_from(
-            nodes
-                .into_iter()
-                .map(|node| Planned::new(&one, node))
-                .collect::<Vec<_>>(),
+        let copies: Vec<Option<StackCipherText>> =
+            nodes.iter().map(|n| n.as_ref().map(copy)).collect();
+        let opened: Vec<OwnedFrame> = Vec::<OwnedFrame>::decrypt_from_with_context(
+            Planned::new(&one, nodes),
             &keyset,
+            Scope::new(42u64),
         )
         .await
         .unwrap();
@@ -532,6 +536,96 @@ mod batches {
                 serde_json::Value::Null,
                 serde_json::json!("grace"),
             ]
+        );
+
+        // Each node of the batch is the node the field has in a whole row
+        // under the same scope.
+        let ada = values(false)
+            .into_iter()
+            .map(|(key, value)| match key {
+                "nickname" => (key, frame("ada")),
+                _ => (key, value),
+            })
+            .collect();
+        let stored: StackCipherText = Planned::new(&plan, object(ada))
+            .encrypt_into_with_context(&keyset, Scope::new(42u64))
+            .await
+            .unwrap();
+        let in_row = node_of(&stored, "nickname").unwrap();
+        let first = copies[0].as_ref().unwrap();
+        assert_eq!(outputs(first), outputs(&in_row), "the same terms");
+        let mixed = with_node(&stored, "nickname", copy(first));
+        let back = OwnedFrame::decrypt_from_with_context(
+            Planned::new(&plan, mixed),
+            &keyset,
+            Scope::new(42u64),
+        )
+        .await
+        .unwrap();
+        assert_eq!(json(&back)["nickname"], "ada");
+    }
+
+    /// An empty batch makes no key request, and a value in a batch that
+    /// does not fit the field is refused, naming the field, before any key
+    /// is requested.
+    #[tokio::test]
+    async fn an_empty_batch_and_a_refused_value() {
+        let (cipher, generates, retrieves) = common::counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let plan = plan();
+        let one = plan.one_field("age").unwrap();
+        let none: Vec<Option<StackCipherText>> = Planned::new(&one, Vec::<OwnedFrame>::new())
+            .encrypt_into(&keyset)
+            .await
+            .unwrap();
+        assert!(none.is_empty());
+        let opened = Vec::<OwnedFrame>::decrypt_from(
+            Planned::new(&one, Vec::<Option<StackCipherText>>::new()),
+            &keyset,
+        )
+        .await
+        .unwrap();
+        assert!(opened.is_empty());
+        let error = Planned::new(&one, vec![frame(36u32), frame("thirty-six marker")])
+            .encrypt_into::<Vec<Option<StackCipherText>>, _>(&keyset)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&error).reason(), Some(Reason::FieldType));
+        assert_eq!(refusal(&error).field(), Some("age"));
+        assert!(!error.to_string().contains("marker"));
+        assert_eq!(generates.load(Ordering::SeqCst), 0);
+        assert_eq!(retrieves.load(Ordering::SeqCst), 0);
+    }
+
+    /// The borrowed form of a batch copies the values the caller keeps, and
+    /// gives the same nodes.
+    #[tokio::test]
+    async fn a_borrowed_batch_encrypts_as_an_owned_one() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let plan = plan();
+        let one = plan.one_field("email").unwrap();
+        let planned = Planned::new(
+            &one,
+            vec![frame("ada@example.com"), frame("grace@example.com")],
+        );
+        let description = <Vec<Option<StackCipherText>> as EncryptTarget<
+            Planned<'_, OneFieldPlan, Vec<OwnedFrame>>,
+        >>::encryption();
+        let borrowed: Vec<Option<StackCipherText>> = keyset
+            .run(description, &planned, OptionalContext::omitted())
+            .await
+            .unwrap();
+        let owned: Vec<Option<StackCipherText>> = planned.encrypt_into(&keyset).await.unwrap();
+        assert_eq!(
+            borrowed
+                .iter()
+                .map(|n| outputs(n.as_ref().unwrap()))
+                .collect::<Vec<_>>(),
+            owned
+                .iter()
+                .map(|n| outputs(n.as_ref().unwrap()))
+                .collect::<Vec<_>>(),
         );
     }
 }

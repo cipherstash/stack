@@ -21,7 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     for it.
   - `OwnedFrame::decrypt_from(Planned::new(&one, node), &keyset)` decrypts
     a node, or an `Option` of one, to the field's value.
-  - A `Vec` of them is a batch, in one key request.
+  - `Planned::new(&one, values)`, with a `Vec<OwnedFrame>`, is a batch.
+    It encrypts to a `Vec<Option<StackCipherText>>`, one node for each
+    value. A `Planned` of a `Vec<Option<StackCipherText>>` decrypts to a
+    `Vec<OwnedFrame>`. A batch is one key request, lowered a chunk at a
+    time as a batch of rows is.
+  - The owned form moves the value into its row. It makes no second copy
+    of the plaintext.
   - The field keeps its context, type, conversions, indexes, and null
     mode. It also keeps the plan's scopes and bindings. It runs through
     the same code as a whole row. So a node encrypted alone decrypts inside
