@@ -11,6 +11,11 @@
 //! a query takes scopes only: a binding on a query is refused before any
 //! key is requested ([`PlanError::BindInQuery`]).
 //!
+//! A [`OneFieldPlan`], from [`Plan::one_field`], is a plan narrowed to one
+//! of its fields. One value of the field runs under it, through the same
+//! lowering as a whole row. The value encrypts to the field's node: what
+//! the field stores in a whole row.
+//!
 //! ```
 //! use stack_encrypt::dynamic::{record, Op, Planned, QueryTerm, frame::OwnedFrame};
 //! use stack_encrypt::target::Scope;
@@ -343,6 +348,31 @@ impl Plan {
             resolver,
         })
     }
+
+    /// This plan for the field `name` alone ([`OneFieldPlan`]). One value
+    /// of the field encrypts and decrypts under it. The field keeps its
+    /// label, type, indexes, and null mode. It also keeps the plan's scopes
+    /// and bindings. So the value is sealed as it is in a whole row, with
+    /// the same terms.
+    ///
+    /// A field that cannot be encrypted alone is refused here, before any
+    /// value exists.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Plan`], naming the field, with one of these reasons:
+    ///
+    /// - [`Reason::NoSuchField`] for a name that the plan does not declare.
+    /// - [`Reason::ContextFromRecord`] for a plan that takes its context
+    ///   from a field of each record ([`Plan::with_context_field`]). The
+    ///   field's context is in another field of the row.
+    /// - [`Reason::PassthroughField`] for a passthrough field. A passthrough
+    ///   is stored as it is.
+    pub fn one_field(&self, name: &str) -> Result<OneFieldPlan, Error> {
+        Ok(OneFieldPlan {
+            plan: self.narrowed(name)?,
+        })
+    }
 }
 
 /// A record under a plan encrypts to the stored row: every field under its
@@ -477,105 +507,123 @@ where
             resolver,
         } = self;
         let rows = record::source_rows(value, plan)?;
-        let extend = plan.declared_context();
-        let shape = plan.shape();
-        // Every target field of every row, in row-major order, run by the
-        // resolver; `all` merges their requests with the lowered plan's
-        // below. A row runs the target fields it does not leave out, so each
-        // row's count is its own.
-        let mut pendings = Vec::new();
-        let mut targets = |row: record::Row| -> Result<(Absent, FieldValues, usize), Error> {
-            let fields = plan
-                .target_fields()
-                .filter(|field| !row.absent.contains(field.name()));
-            let mut count = 0;
-            for (field, value) in fields.zip(row.targets) {
-                let name = field.target().unwrap_or_default();
-                pendings.push(
-                    resolver
-                        .encrypt(
-                            name,
-                            field.target_options(),
-                            cipher,
-                            field.label(),
-                            &extend,
-                            value.frame(),
-                        )
-                        .map_err(|error| Error::Target(name_target(error, field.name())))?,
-                );
-                count += 1;
-            }
-            Ok((row.absent, row.values, count))
-        };
-        Ok(match rows {
-            Rows::One(row) => {
-                let (absent, values, _) = targets(row)?;
-                let description = compose::<K>(plan, &absent).map_err(|_| Error::Internal)?;
-                let eql = Pending::all(cipher, pendings);
-                cipher
-                    .run(description, values, extend)
-                    .zip(eql)
-                    .try_map(move |(values, eql)| shape_record(values, eql, &shape, &absent))
-            }
-            Rows::Batch(rows) => {
-                let rows = rows
-                    .into_iter()
-                    .map(&mut targets)
-                    .collect::<Result<Vec<_>, Error>>()?;
-                let len = rows.len();
-                let mut per_row = Vec::with_capacity(len);
-                let groups = by_absent(
-                    rows.into_iter()
-                        .map(|(absent, values, count)| {
-                            per_row.push((absent.clone(), count));
-                            (absent, values)
-                        })
-                        .collect(),
-                );
-                // One lowered plan per group of rows that leave out the same
-                // fields, every group's requests merged into the one call.
-                // Each row lowers its own when it is built. Lowering depends
-                // on the plan and the group alone, so a group whose plan
-                // does not lower is refused here, before the pending exists.
-                for (absent, _, _) in &groups {
-                    let _ = compose::<K>(plan, absent).map_err(|_| Error::Internal)?;
-                }
-                let (groups, positions) = BatchRows::new(groups);
-                let plan = plan.clone();
-                let row =
-                    move |absent: &Absent, values: FieldValues| match compose::<K>(&plan, absent) {
-                        Ok(description) => cipher.run(description, values, extend.clone()),
-                        // Not reached: lowering depends on the plan and the
-                        // group alone, and every group lowered above. Each
-                        // row composes its own because a description runs
-                        // once.
-                        Err(_) => Pending::failed(cipher, wrap(Error::Internal)),
-                    };
-                let eql = Pending::all(cipher, pendings);
-                let finish = move |groups: Vec<Vec<Pending<'a, FieldValues, K>>>| {
-                    let runs = groups
-                        .into_iter()
-                        .map(|rows| Pending::all(cipher, rows))
-                        .collect();
-                    Pending::all(cipher, runs)
-                        .zip(eql)
-                        .try_map(move |(groups, eql)| {
-                            let rows = in_row_order(len, positions.into_iter().zip(groups))?;
-                            let mut eql = eql.into_iter();
-                            rows.into_iter()
-                                .zip(per_row)
-                                .map(|(values, (absent, count))| {
-                                    let own: Vec<Vec<u8>> = eql.by_ref().take(count).collect();
-                                    shape_record(values, own, &shape, &absent)
-                                })
-                                .collect::<Result<Vec<_>, _>>()
-                                .map(CipherText::Sequence)
-                        })
-                };
-                built_in_chunks(cipher, groups, row, finish)
-            }
-        })
+        seal_rows(cipher, plan, rows, resolver)
     }
+}
+
+/// Run the plan over its rows, as [`Planned::run_encrypt`] describes: the
+/// one executor of a plan that is data. A whole record and one field alone
+/// ([`OneFieldPlan`]) both run here. So a field is sealed and indexed the
+/// same way in each.
+///
+/// # Errors
+///
+/// [`Error::Target`] for what the resolver refuses.
+/// [`Error::Internal`] for a plan that does not lower.
+fn seal_rows<'a, K: 'static>(
+    cipher: &'a KeysetCipher<'_, K>,
+    plan: &Plan,
+    rows: Rows<record::Row>,
+    resolver: &(impl TargetResolver + ?Sized),
+) -> Result<Pending<'a, StackCipherText, K>, Error> {
+    let extend = plan.declared_context();
+    let shape = plan.shape();
+    // Every target field of every row, in row-major order, run by the
+    // resolver; `all` merges their requests with the lowered plan's
+    // below. A row runs the target fields it does not leave out, so each
+    // row's count is its own.
+    let mut pendings = Vec::new();
+    let mut targets = |row: record::Row| -> Result<(Absent, FieldValues, usize), Error> {
+        let fields = plan
+            .target_fields()
+            .filter(|field| !row.absent.contains(field.name()));
+        let mut count = 0;
+        for (field, value) in fields.zip(row.targets) {
+            let name = field.target().unwrap_or_default();
+            pendings.push(
+                resolver
+                    .encrypt(
+                        name,
+                        field.target_options(),
+                        cipher,
+                        field.label(),
+                        &extend,
+                        value.frame(),
+                    )
+                    .map_err(|error| Error::Target(name_target(error, field.name())))?,
+            );
+            count += 1;
+        }
+        Ok((row.absent, row.values, count))
+    };
+    Ok(match rows {
+        Rows::One(row) => {
+            let (absent, values, _) = targets(row)?;
+            let description = compose::<K>(plan, &absent).map_err(|_| Error::Internal)?;
+            let eql = Pending::all(cipher, pendings);
+            cipher
+                .run(description, values, extend)
+                .zip(eql)
+                .try_map(move |(values, eql)| shape_record(values, eql, &shape, &absent))
+        }
+        Rows::Batch(rows) => {
+            let rows = rows
+                .into_iter()
+                .map(&mut targets)
+                .collect::<Result<Vec<_>, Error>>()?;
+            let len = rows.len();
+            let mut per_row = Vec::with_capacity(len);
+            let groups = by_absent(
+                rows.into_iter()
+                    .map(|(absent, values, count)| {
+                        per_row.push((absent.clone(), count));
+                        (absent, values)
+                    })
+                    .collect(),
+            );
+            // One lowered plan per group of rows that leave out the same
+            // fields, every group's requests merged into the one call.
+            // Each row lowers its own when it is built. Lowering depends
+            // on the plan and the group alone, so a group whose plan
+            // does not lower is refused here, before the pending exists.
+            for (absent, _, _) in &groups {
+                let _ = compose::<K>(plan, absent).map_err(|_| Error::Internal)?;
+            }
+            let (groups, positions) = BatchRows::new(groups);
+            let plan = plan.clone();
+            let row = move |absent: &Absent, values: FieldValues| match compose::<K>(&plan, absent)
+            {
+                Ok(description) => cipher.run(description, values, extend.clone()),
+                // Not reached: lowering depends on the plan and the
+                // group alone, and every group lowered above. Each
+                // row composes its own because a description runs
+                // once.
+                Err(_) => Pending::failed(cipher, wrap(Error::Internal)),
+            };
+            let eql = Pending::all(cipher, pendings);
+            let finish = move |groups: Vec<Vec<Pending<'a, FieldValues, K>>>| {
+                let runs = groups
+                    .into_iter()
+                    .map(|rows| Pending::all(cipher, rows))
+                    .collect();
+                Pending::all(cipher, runs)
+                    .zip(eql)
+                    .try_map(move |(groups, eql)| {
+                        let rows = in_row_order(len, positions.into_iter().zip(groups))?;
+                        let mut eql = eql.into_iter();
+                        rows.into_iter()
+                            .zip(per_row)
+                            .map(|(values, (absent, count))| {
+                                let own: Vec<Vec<u8>> = eql.by_ref().take(count).collect();
+                                shape_record(values, own, &shape, &absent)
+                            })
+                            .collect::<Result<Vec<_>, _>>()
+                            .map(CipherText::Sequence)
+                    })
+            };
+            built_in_chunks(cipher, groups, row, finish)
+        }
+    })
 }
 
 impl<'p, 'r, R> Planned<'p, Plan, StackCipherText, &'r R>
@@ -612,98 +660,119 @@ where
             value,
             resolver,
         } = self;
-        let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
         let rows = record::record_rows(value, plan)?;
-        let extend = plan.declared_context();
-        let shape = plan.shape();
-        let cipher = cipher_ref.cipher();
-        let mut pendings = Vec::new();
-        let mut targets = |row: record::StoredRow| -> Result<(Absent, FieldValues, usize), Error> {
-            let fields = plan
-                .target_fields()
-                .filter(|field| !row.absent.contains(field.name()));
-            let mut count = 0;
-            for (field, stored) in fields.zip(row.targets) {
-                let name = field.target().unwrap_or_default();
-                // Confined to the caller's keyset, as the lowered plan's
-                // leaves are: a target value sealed under another keyset is
-                // refused before any key is retrieved.
-                pendings.push(confine(
-                    resolver
-                        .decrypt(name, cipher, field.label(), &extend, &stored)
-                        .map_err(|error| Error::Target(name_target(error, field.name())))?,
-                    &cipher_ref,
-                ));
-                count += 1;
-            }
-            Ok((row.absent, row.values, count))
-        };
-        Ok(match rows {
-            Rows::One(row) => {
-                let (absent, values, _) = targets(row)?;
-                let eql = Pending::all(cipher, pendings);
-                confine(
-                    cipher.run_decryption(opening::<K>(plan, values, expected, extend, &absent)),
-                    &cipher_ref,
-                )
-                .zip(eql)
-                .try_map(move |(values, eql)| {
-                    write_record(Rows::One(open_record(values, eql, &shape, &absent)?))
-                })
-            }
-            Rows::Batch(rows) => {
-                let rows = rows
-                    .into_iter()
-                    .map(&mut targets)
-                    .collect::<Result<Vec<_>, Error>>()?;
-                let len = rows.len();
-                let mut per_row = Vec::with_capacity(len);
-                let groups = by_absent(
-                    rows.into_iter()
-                        .map(|(absent, values, count)| {
-                            per_row.push((absent.clone(), count));
-                            (absent, values)
-                        })
-                        .collect(),
-                );
-                let (groups, positions) = BatchRows::new(groups);
-                let plan = plan.clone();
-                let row = move |absent: &Absent, values: FieldValues| {
-                    cipher.run_decryption(opening::<K>(
-                        &plan,
-                        values,
-                        expected.clone(),
-                        extend.clone(),
-                        absent,
-                    ))
-                };
-                let eql = Pending::all(cipher, pendings);
-                let caller = cipher_ref.clone();
-                let finish = move |groups: Vec<Vec<Pending<'a, FieldValues, K>>>| {
-                    let opens = groups
-                        .into_iter()
-                        .map(|rows| confine(Pending::collect(cipher, rows), &caller))
-                        .collect();
-                    Pending::all(cipher, opens)
-                        .zip(eql)
-                        .try_map(move |(groups, eql)| {
-                            let rows = in_row_order(len, positions.into_iter().zip(groups))?;
-                            let mut eql = eql.into_iter();
-                            let rows = rows
-                                .into_iter()
-                                .zip(per_row)
-                                .map(|(values, (absent, count))| {
-                                    let own: Vec<OwnedFrame> = eql.by_ref().take(count).collect();
-                                    open_record(values, own, &shape, &absent)
-                                })
-                                .collect::<Result<Vec<_>, _>>()?;
-                            write_record(Rows::Batch(rows))
-                        })
-                };
-                built_in_chunks(cipher_ref, groups, row, finish)
-            }
-        })
+        open_rows(cipher_ref, plan, rows, resolver, expected)
+            .map(|pending| pending.try_map(write_record))
     }
+}
+
+/// One opened row: each field that comes back, with its value, in plan
+/// order.
+type OpenedRow = Vec<(String, OwnedFrame)>;
+
+/// Open the stored rows through the plan, as [`Planned::run_decrypt`]
+/// describes: the one opener of a plan that is data. A whole record and
+/// one field alone ([`OneFieldPlan`]) both open here. The pending settles
+/// to each row's fields, for the caller to write out.
+///
+/// # Errors
+///
+/// [`Error::Target`] for what the resolver refuses.
+fn open_rows<'a, K: 'static>(
+    cipher_ref: impl Into<CipherRef<'a, K>>,
+    plan: &Plan,
+    rows: Rows<record::StoredRow>,
+    resolver: &(impl TargetResolver + ?Sized),
+    expected: Option<Label>,
+) -> Result<Pending<'a, Rows<OpenedRow>, K>, Error> {
+    let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
+    let extend = plan.declared_context();
+    let shape = plan.shape();
+    let cipher = cipher_ref.cipher();
+    let mut pendings = Vec::new();
+    let mut targets = |row: record::StoredRow| -> Result<(Absent, FieldValues, usize), Error> {
+        let fields = plan
+            .target_fields()
+            .filter(|field| !row.absent.contains(field.name()));
+        let mut count = 0;
+        for (field, stored) in fields.zip(row.targets) {
+            let name = field.target().unwrap_or_default();
+            // Confined to the caller's keyset, as the lowered plan's
+            // leaves are: a target value sealed under another keyset is
+            // refused before any key is retrieved.
+            pendings.push(confine(
+                resolver
+                    .decrypt(name, cipher, field.label(), &extend, &stored)
+                    .map_err(|error| Error::Target(name_target(error, field.name())))?,
+                &cipher_ref,
+            ));
+            count += 1;
+        }
+        Ok((row.absent, row.values, count))
+    };
+    Ok(match rows {
+        Rows::One(row) => {
+            let (absent, values, _) = targets(row)?;
+            let eql = Pending::all(cipher, pendings);
+            confine(
+                cipher.run_decryption(opening::<K>(plan, values, expected, extend, &absent)),
+                &cipher_ref,
+            )
+            .zip(eql)
+            .try_map(move |(values, eql)| Ok(Rows::One(open_record(values, eql, &shape, &absent)?)))
+        }
+        Rows::Batch(rows) => {
+            let rows = rows
+                .into_iter()
+                .map(&mut targets)
+                .collect::<Result<Vec<_>, Error>>()?;
+            let len = rows.len();
+            let mut per_row = Vec::with_capacity(len);
+            let groups = by_absent(
+                rows.into_iter()
+                    .map(|(absent, values, count)| {
+                        per_row.push((absent.clone(), count));
+                        (absent, values)
+                    })
+                    .collect(),
+            );
+            let (groups, positions) = BatchRows::new(groups);
+            let plan = plan.clone();
+            let row = move |absent: &Absent, values: FieldValues| {
+                cipher.run_decryption(opening::<K>(
+                    &plan,
+                    values,
+                    expected.clone(),
+                    extend.clone(),
+                    absent,
+                ))
+            };
+            let eql = Pending::all(cipher, pendings);
+            let caller = cipher_ref.clone();
+            let finish = move |groups: Vec<Vec<Pending<'a, FieldValues, K>>>| {
+                let opens = groups
+                    .into_iter()
+                    .map(|rows| confine(Pending::collect(cipher, rows), &caller))
+                    .collect();
+                Pending::all(cipher, opens)
+                    .zip(eql)
+                    .try_map(move |(groups, eql)| {
+                        let rows = in_row_order(len, positions.into_iter().zip(groups))?;
+                        let mut eql = eql.into_iter();
+                        let rows = rows
+                            .into_iter()
+                            .zip(per_row)
+                            .map(|(values, (absent, count))| {
+                                let own: Vec<OwnedFrame> = eql.by_ref().take(count).collect();
+                                open_record(values, own, &shape, &absent)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(Rows::Batch(rows))
+                    })
+            };
+            built_in_chunks(cipher_ref, groups, row, finish)
+        }
+    })
 }
 
 /// A pending the client built, confined to the keyset the caller ran it
@@ -1037,6 +1106,245 @@ where
             },
         )
     }
+}
+
+/// A record plan narrowed to one of its fields. One value of that field
+/// encrypts and decrypts under it, for a call that writes or reads one
+/// column of a row. [`Plan::one_field`] makes one. It refuses a field that
+/// cannot be encrypted alone. So the engine runs every `OneFieldPlan`.
+///
+/// A value under it runs through the same lowering as a whole row. It has
+/// the same label, scopes, and bindings. So the result is the field's
+/// **node**: the map of its outputs, exactly as it sits under the field's
+/// name in a whole row's [`StackCipherText`]. The outputs are `"c"` and the
+/// index terms, or `"eql"` for a field that names an EQL type.
+///
+/// A node encrypted alone decrypts inside a whole row. A whole row's node
+/// decrypts alone.
+///
+/// - `Planned::new(&one, value)` encrypts to an `Option<StackCipherText>`.
+///   It is `None` for a null of a `"null": "sql"` field. Such a null has
+///   no node: store SQL `NULL`. A null of a `"null": "sealed"` field is
+///   sealed. It has a node.
+/// - `Planned::new(&one, node)` decrypts to the value, as an
+///   [`OwnedFrame`]. The node is a [`StackCipherText`], or an
+///   `Option<StackCipherText>` whose `None` opens as a null of a
+///   `"null": "sql"` field.
+/// - A `Vec` of them is a batch, in one key request, as it is for rows.
+///
+/// The caller's scopes and bindings are the context argument, as they are
+/// for a record. A field that stores index terms only has nothing to
+/// decrypt. Its decrypt is refused before any key is requested
+/// ([`Reason::IndexOnly`]).
+///
+/// ```
+/// use stack_encrypt::dynamic::{record, Planned, frame::OwnedFrame};
+/// use stack_encrypt::target::Scope;
+/// use stack_encrypt::{AsProtectedRef, DecryptFrom, EncryptInto, StackCipher, StackCipherText};
+/// use recipher_frame::serde::to_vec;
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+/// // the environment, or from the profile that `npx stash auth login` writes.
+/// let cipher = StackCipher::builder()
+/// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
+///     .init()
+///     .await?;
+/// let keyset = cipher.default_keyset();
+/// let declaration = to_vec(&serde_json::json!({
+///     "email": { "context": ["users", "email"], "outputs": ["c", "eq"], "type": "string" },
+///     "nickname": {
+///         "context": ["users", "nickname"], "outputs": ["c"], "type": "string", "null": "sql"
+///     },
+/// }))?;
+/// let plan = record::plan(declaration.as_protected_ref())?;
+///
+/// // A new email for one row: the email field's node, with its `c` and
+/// // `eq`, under the same tenant scope as the rest of the row.
+/// let email = plan.one_field("email")?;
+/// let node: Option<StackCipherText> = Planned::new(&email, OwnedFrame::of("ada@example.com")?)
+///     .encrypt_into_with_context(&keyset, Scope::new(42u64))
+///     .await?;
+/// let node = node.ok_or("a value that is not null has a node")?;
+/// let opened = OwnedFrame::decrypt_from_with_context(
+///     Planned::new(&email, node),
+///     &keyset,
+///     Scope::new(42u64),
+/// )
+/// .await?;
+/// assert_eq!(opened.frame(), OwnedFrame::of("ada@example.com")?.frame());
+///
+/// // A null of a `"null": "sql"` field has no node, and the column holds
+/// // SQL `NULL`. No node opens as a null.
+/// let nickname = plan.one_field("nickname")?;
+/// let none: Option<StackCipherText> = Planned::new(&nickname, OwnedFrame::null())
+///     .encrypt_into(&keyset)
+///     .await?;
+/// assert!(none.is_none());
+/// let opened = OwnedFrame::decrypt_from(Planned::new(&nickname, none), &keyset).await?;
+/// assert!(opened.frame().is_null());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// # }).unwrap();
+/// ```
+#[derive(Clone, Debug)]
+pub struct OneFieldPlan {
+    /// The record plan with this field and no other ([`Plan::narrowed`]).
+    plan: Plan,
+}
+
+impl OneFieldPlan {
+    /// The field's declaration.
+    pub fn field(&self) -> &FieldPlan {
+        // A narrowed plan has exactly one field.
+        &self.plan.fields()[0]
+    }
+
+    /// The field's name: its key in a whole row.
+    pub fn name(&self) -> &str {
+        self.field().name()
+    }
+}
+
+/// One value under a one-field plan encrypts to the field's node: the map
+/// of its outputs, as it sits in a whole row. The node is `None` for a null
+/// that the field stores as SQL `NULL`. The value is an [`OwnedFrame`], or
+/// a [`Frame`] borrowed from bytes that the caller keeps.
+impl<'p, V, R> EncryptTarget<Planned<'p, OneFieldPlan, V, R>> for Option<StackCipherText>
+where
+    V: Encrypt + 'p,
+    for<'x> &'x V: Encrypt,
+    Planned<'p, OneFieldPlan, V, R>: Zeroize,
+    R: TargetResolver + 'p,
+{
+    type ContextInput = OptionalContext<CallerContext>;
+    fn encryption<'s, K: 'static>(
+    ) -> Encryption<'s, Planned<'p, OneFieldPlan, V, R>, Self, K, Self::ContextInput>
+    where
+        Planned<'p, OneFieldPlan, V, R>: 's,
+    {
+        Encryption::from_build(
+            contexts::caller_leaf(),
+            move |source: &Planned<'p, OneFieldPlan, V, R>, cipher, context: Self::ContextInput| {
+                encrypt_field(
+                    cipher,
+                    source.plan,
+                    &source.value,
+                    &source.resolver,
+                    context,
+                )
+            },
+        )
+    }
+    fn owned_encryption<'s, K: 'static>(
+    ) -> Encryption<'s, Planned<'p, OneFieldPlan, V, R>, Self, K, Self::ContextInput, Owned>
+    where
+        Planned<'p, OneFieldPlan, V, R>: 's,
+    {
+        Encryption::from_owned_build(
+            contexts::caller_leaf(),
+            move |source: Planned<'p, OneFieldPlan, V, R>, cipher, context: Self::ContextInput| {
+                let Planned {
+                    plan,
+                    value,
+                    resolver,
+                } = source;
+                encrypt_field(cipher, plan, value, &resolver, context)
+            },
+        )
+    }
+}
+
+/// One value lowered as the one field of the plan, under the caller's
+/// context, or the refusal. A whole row runs through the same executor
+/// ([`seal_rows`]).
+fn encrypt_field<'a, K: 'static>(
+    cipher: &'a KeysetCipher<'_, K>,
+    one: &OneFieldPlan,
+    value: impl Encrypt,
+    resolver: &(impl TargetResolver + ?Sized),
+    context: OptionalContext<CallerContext>,
+) -> Pending<'a, Option<StackCipherText>, K> {
+    let plan = match one.plan.under_caller(context.into_inner()) {
+        Ok(plan) => plan,
+        Err(error) => return Pending::failed(cipher, wrap(error)),
+    };
+    let name = one.name().to_owned();
+    let sealed =
+        record::field_rows(value, &plan).and_then(|rows| seal_rows(cipher, &plan, rows, resolver));
+    match sealed {
+        Ok(pending) => pending.try_map(move |stored| record::field_node(stored, &name)),
+        Err(error) => Pending::failed(cipher, wrap(error)),
+    }
+}
+
+/// A field's node under a one-field plan decrypts to its value, under the
+/// caller's scopes and bindings, as the field opens in a whole row.
+impl<'p, R> DecryptSource<OwnedFrame> for Planned<'p, OneFieldPlan, StackCipherText, R>
+where
+    R: TargetResolver + Send + Sync + 'static,
+{
+    type ContextInput = OptionalContext<CallerContext>;
+    fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<OwnedFrame, K> {
+        let Planned {
+            plan,
+            value,
+            resolver,
+        } = self;
+        decrypt_field(plan, Some(value), resolver, context)
+    }
+}
+
+/// A field's node, or no node, under a one-field plan decrypts to its
+/// value. `None` opens as a null of a `"null": "sql"` field. For any other
+/// field, `None` is refused ([`Reason::FieldMissing`]).
+impl<'p, R> DecryptSource<OwnedFrame> for Planned<'p, OneFieldPlan, Option<StackCipherText>, R>
+where
+    R: TargetResolver + Send + Sync + 'static,
+{
+    type ContextInput = OptionalContext<CallerContext>;
+    fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<OwnedFrame, K> {
+        let Planned {
+            plan,
+            value,
+            resolver,
+        } = self;
+        decrypt_field(plan, value, resolver, context)
+    }
+}
+
+/// The node opened as the one field of the plan, under the caller's
+/// context, or the refusal. A whole row runs through the same opener
+/// ([`open_rows`]).
+fn decrypt_field<K: 'static, R>(
+    one: &OneFieldPlan,
+    node: Option<StackCipherText>,
+    resolver: R,
+    context: OptionalContext<CallerContext>,
+) -> Decryption<OwnedFrame, K>
+where
+    R: TargetResolver + Send + Sync + 'static,
+{
+    // A term is one-way: a field with no `"c"` and no EQL value opens to
+    // nothing.
+    if !one.field().opens() {
+        return Decryption::failed(wrap(
+            Error::bad_plan(Reason::IndexOnly).in_field(one.name()),
+        ));
+    }
+    // The cipher runs the opening later, so the closure takes its own copy
+    // of the plan.
+    let plan = match one.plan.under_caller(context.into_inner()) {
+        Ok(plan) => plan.into_owned(),
+        Err(error) => return Decryption::failed(wrap(error)),
+    };
+    Decryption::from_open(move |cipher| {
+        let opened = record::stored_field_rows(node, &plan)
+            .and_then(|rows| open_rows(cipher, &plan, rows, &resolver, None));
+        match opened {
+            Ok(pending) => pending.try_map(record::field_value),
+            Err(error) => Pending::failed(cipher, wrap(error)),
+        }
+    })
 }
 
 /// One field of a plan that is data, for a query: one method per operator,

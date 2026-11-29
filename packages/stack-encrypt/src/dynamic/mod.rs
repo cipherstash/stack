@@ -45,6 +45,9 @@
 //!   language is the same bytes. The one step that stays dynamic is
 //!   dispatching a value whose type is known only at run time to the typed
 //!   term operation, which [`IndexSpec`](crate::target::IndexSpec)'s `Index` impls do.
+//! * [`OneFieldPlan`] — a record's plan narrowed to one field
+//!   ([`Plan::one_field`]). One value of the field encrypts to the node
+//!   that the field has in a whole row. That node decrypts alone.
 //! * [`read_json`] and [`json_frame`] — a `json` field's document, from
 //!   the JSON text a binding hands over and back to it.
 //! * [`TargetResolver`] — the EQL types a build holds, installed by the host
@@ -130,7 +133,7 @@ pub use crate::json::JsonPlaintext;
 pub use context::{borrowed, context};
 pub use json::{json_frame, read_json, JsonValueError};
 pub use kind::{admits, not_admitted, read};
-pub use planned::{DynamicQuery, FieldHandle, Planned, QueryPlan, QueryValue};
+pub use planned::{DynamicQuery, FieldHandle, OneFieldPlan, Planned, QueryPlan, QueryValue};
 pub use query::{
     check_json_open, check_query, field_operators, json_open, query_term, target_limit, verify,
     Fidelity, Op, Operand, OperatorEntry, QueryTerm,

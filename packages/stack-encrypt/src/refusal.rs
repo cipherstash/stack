@@ -1092,6 +1092,22 @@ reasons! {
         /// are a list, a number, a string, a boolean, or the JSON `null`.
         /// [`Error::found`] returns the kind.
         JsonVarsNotObject => "json_vars_not_object", "the vars of a match must be a JSON object";
+        /// One field of a plan is asked for alone
+        /// ([`Plan::one_field`](crate::dynamic::Plan::one_field)). The field
+        /// is a passthrough. A passthrough is stored as it is, so it has
+        /// nothing to encrypt or decrypt.
+        PassthroughField => "passthrough_field", "a passthrough field is stored as it is, so it has nothing to encrypt or decrypt";
+        /// One field of a plan is asked for alone
+        /// ([`Plan::one_field`](crate::dynamic::Plan::one_field)). The plan
+        /// takes its context from a field of each record
+        /// (`"context_field"`). So the field's context is in another field
+        /// of the same row. The field cannot be encrypted or decrypted
+        /// without it.
+        ContextFromRecord => "context_from_record", "the plan takes its context from a field of each record, so one field cannot be encrypted or decrypted alone";
+        /// One field of a plan is decrypted alone. The field stores index
+        /// terms only, with no `"c"`. A term cannot be decrypted, so the
+        /// field has nothing to decrypt.
+        IndexOnly => "index_only", r#"the field stores index terms only, with no "c", so it has nothing to decrypt"#;
     }
 }
 
