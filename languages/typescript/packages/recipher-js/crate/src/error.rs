@@ -29,6 +29,8 @@ use napi_derive::napi;
 use stack_encrypt::dynamic::ValueKind;
 use stack_encrypt::ErrorPayload;
 
+use crate::ciphertext::Declared;
+
 /// The SDK's own errors. They cover what the addon refuses before the
 /// engine reads it, and what goes wrong between the engine and JavaScript.
 #[derive(Debug, thiserror::Error, Diagnostic)]
@@ -71,7 +73,8 @@ pub(crate) enum Error {
     #[error("`null` cannot be encrypted as one value")]
     #[diagnostic(code(recipher_js::null_value))]
     NullValue {
-        /// What to do instead: [`NULL_HELP`], or [`NULL_HELP_FIXED_WIDTH`].
+        /// What to do instead: [`NULL_HELP`], [`NULL_HELP_NULLABLE`], or
+        /// [`NULL_HELP_TYPED`].
         #[help]
         help: &'static str,
     },
@@ -115,9 +118,19 @@ pub(crate) enum Error {
     #[error("the kind is not one of `kinds`")]
     #[diagnostic(
         code(recipher_js::not_a_kind),
-        help("Pass a kind that the package exports, such as `kinds.string`.")
+        help("Pass a kind that the package exports, such as `kinds.string`, or `nullable(..)` of one.")
     )]
     NotAKind,
+    /// A ciphertext that decrypted to a null, read with a kind that is not
+    /// nullable. Rust's `decrypt::<i64>` refuses a null the same way.
+    #[error(
+        "the value decrypted to a null, and the kind given for the ciphertext is not nullable"
+    )]
+    #[diagnostic(
+        code(recipher_js::opened_null),
+        help("If the value may be absent, read it with `nullable(..)`, as in `Ciphertext.fromBytes(bytes, nullable(kinds.int64))`.")
+    )]
+    OpenedNull,
     /// A ciphertext that decrypted to another kind than the one named.
     #[error("the value decrypted, but it was not encrypted as `{kind}`, the kind given for the ciphertext")]
     #[diagnostic(code(recipher_js::opened_type))]
@@ -162,6 +175,16 @@ pub(crate) enum Error {
     #[error("`{name}` is not one of `kinds`")]
     #[diagnostic(code(recipher_js::kind))]
     Kind { name: String },
+    /// A field declared with `nullable(..)` of a kind. A field says how it
+    /// stores a null with its null mode.
+    #[error(
+        "a field's kind cannot be `nullable(..)`: a field's null mode says whether it takes a null"
+    )]
+    #[diagnostic(
+        code(recipher_js::nullable_field),
+        help("Declare the plain kind, with the null mode the field needs, as in `encrypt(kinds.int64, {{ null: 'sealed' }})` or `{{ null: 'sql' }}`.")
+    )]
+    NullableField,
     /// A field's index that is not one of the indexes the SDK names.
     #[error("`{name}` is not an index")]
     #[diagnostic(code(recipher_js::index))]
@@ -236,27 +259,31 @@ pub(crate) enum Error {
 }
 
 /// The help of a refused `null` declared as a variable-width kind, such as
-/// `string`. A value of that kind has no fixed size, so no declared kind
-/// makes a `null` of it encrypt.
+/// `string`, plain or `nullable(..)`. A value of that kind has no fixed
+/// size, so no declared kind makes a `null` of it encrypt.
 pub(crate) const NULL_HELP: &str = "Store a value that is not there as a database `NULL`.";
 
 /// The help of a refused `null` with no declared kind, or declared as a
-/// fixed-width kind. The engine does not encrypt a typed null as one value
-/// yet, so the help does not suggest a call that fails today.
-pub(crate) const NULL_HELP_FIXED_WIDTH: &str = "Store a value that is not there as a database `NULL`. A `null` declared as a fixed-width kind, such as `kinds.int64`, will encrypt once the engine encrypts typed nulls.";
+/// fixed-width kind that is not nullable. The engine does not encrypt a
+/// typed null as one value yet, so the help says the call will work later,
+/// and does not suggest a call that fails today.
+pub(crate) const NULL_HELP_NULLABLE: &str = "Store a value that is not there as a database `NULL`. A `null` declared as `nullable(..)` of a fixed-width kind, such as `{ kind: nullable(kinds.int64) }`, will encrypt once the engine encrypts typed nulls.";
+
+/// The help of a refused `null` declared as `nullable(..)` of a
+/// fixed-width kind: the call that will work once the engine encrypts a
+/// typed null as one value.
+pub(crate) const NULL_HELP_TYPED: &str = "Store a value that is not there as a database `NULL`. This `null` will encrypt once the engine encrypts typed nulls.";
 
 impl Error {
     /// Returns the error for a `null` given as one value, with `declared`,
     /// the kind declared for it, if any.
-    pub(crate) fn null_value(declared: Option<ValueKind>) -> Self {
-        let variable_width = declared.is_some_and(|kind| !crate::ciphertext::fixed_width(kind));
-        Self::NullValue {
-            help: if variable_width {
-                NULL_HELP
-            } else {
-                NULL_HELP_FIXED_WIDTH
-            },
-        }
+    pub(crate) fn null_value(declared: Option<Declared>) -> Self {
+        let help = match declared {
+            Some(declared) if !crate::ciphertext::fixed_width(declared.kind) => NULL_HELP,
+            Some(declared) if declared.nullable => NULL_HELP_TYPED,
+            _ => NULL_HELP_NULLABLE,
+        };
+        Self::NullValue { help }
     }
 }
 
@@ -480,9 +507,10 @@ impl From<Error> for RecipherErrorFields {
 #[cfg(test)]
 mod tests {
     use super::{
-        Error, ErrorCause, RecipherErrorFields, Severity, NULL_HELP, NULL_HELP_FIXED_WIDTH,
-        UNDESCRIBED_CAUSE,
+        Error, ErrorCause, RecipherErrorFields, Severity, NULL_HELP, NULL_HELP_NULLABLE,
+        NULL_HELP_TYPED, UNDESCRIBED_CAUSE,
     };
+    use crate::ciphertext::Declared;
     use stack_encrypt::dynamic::ValueKind;
 
     #[test]
@@ -681,6 +709,7 @@ mod tests {
             Error::Options,
             Error::JsonKind,
             Error::NotAKind,
+            Error::OpenedNull,
             Error::OpenedType {
                 kind: ValueKind::String,
             },
@@ -691,6 +720,7 @@ mod tests {
             Error::Declaration,
             Error::ReservedField,
             Error::Kind { name: name() },
+            Error::NullableField,
             Error::Index { name: name() },
             Error::NullMode { mode: name() },
             Error::Context,
@@ -719,6 +749,7 @@ mod tests {
                 | Error::Options
                 | Error::JsonKind
                 | Error::NotAKind
+                | Error::OpenedNull
                 | Error::OpenedType { .. }
                 | Error::NotADocument
                 | Error::TestingSeed
@@ -727,6 +758,7 @@ mod tests {
                 | Error::Declaration
                 | Error::ReservedField
                 | Error::Kind { .. }
+                | Error::NullableField
                 | Error::Index { .. }
                 | Error::NullMode { .. }
                 | Error::Context
@@ -755,7 +787,7 @@ mod tests {
             Error::PlainObject => {
                 Some("To encrypt the object as a JSON document, wrap it in `json(..)`.")
             }
-            Error::NullValue { .. } => Some(NULL_HELP_FIXED_WIDTH),
+            Error::NullValue { .. } => Some(NULL_HELP_NULLABLE),
             Error::UnsafeInteger => Some(
                 "The safe range is 2^53 - 1 either side of zero. Pass the integer as a `bigint` instead.",
             ),
@@ -765,14 +797,16 @@ mod tests {
             }
             Error::NotACiphertext => Some("Read stored bytes with Ciphertext.fromBytes."),
             Error::NotAKind => {
-                Some("Pass a kind that the package exports, such as `kinds.string`.")
+                Some("Pass a kind that the package exports, such as `kinds.string`, or `nullable(..)` of one.")
             }
+            Error::OpenedNull => Some("If the value may be absent, read it with `nullable(..)`, as in `Ciphertext.fromBytes(bytes, nullable(kinds.int64))`."),
             Error::NoTesting => {
                 Some("Build it with `pnpm --filter @cipherstash/recipher build:debug`.")
             }
             Error::NotARecord => Some("Declare a record with `record(..)`."),
             Error::ReservedField => Some("Give the field another name."),
             Error::NullMode { .. } => Some("A null mode is `sealed` or `sql`."),
+            Error::NullableField => Some("Declare the plain kind, with the null mode the field needs, as in `encrypt(kinds.int64, { null: 'sealed' })` or `{ null: 'sql' }`."),
             Error::RecordName => Some(
                 "Use a record name that is not empty and contains no character that the engine refuses in a field path, such as `/`.",
             ),
@@ -801,11 +835,31 @@ mod tests {
     #[test]
     fn a_null_has_the_help_for_its_declared_kind() {
         let help = |declared| RecipherErrorFields::from(Error::null_value(declared)).help;
-        for declared in [None, Some(ValueKind::Int64), Some(ValueKind::Timestamp)] {
-            assert_eq!(help(declared).as_deref(), Some(NULL_HELP_FIXED_WIDTH));
+        let nullable = |kind| Declared {
+            kind,
+            nullable: true,
+        };
+        // No kind, or a fixed-width kind that is not nullable: declare it
+        // `nullable(..)`.
+        for declared in [
+            None,
+            Some(Declared::plain(ValueKind::Int64)),
+            Some(Declared::plain(ValueKind::Timestamp)),
+        ] {
+            assert_eq!(help(declared).as_deref(), Some(NULL_HELP_NULLABLE));
         }
-        for declared in [ValueKind::String, ValueKind::Bytes, ValueKind::Json] {
-            assert_eq!(help(Some(declared)).as_deref(), Some(NULL_HELP));
+        // `nullable(..)` of a fixed-width kind: the call is the one to use,
+        // once the engine encrypts typed nulls.
+        for kind in [ValueKind::Int64, ValueKind::Bool, ValueKind::Timestamp] {
+            assert_eq!(help(Some(nullable(kind))).as_deref(), Some(NULL_HELP_TYPED));
+        }
+        // A variable-width kind, plain or nullable: no kind helps.
+        for kind in [ValueKind::String, ValueKind::Bytes, ValueKind::Json] {
+            assert_eq!(
+                help(Some(Declared::plain(kind))).as_deref(),
+                Some(NULL_HELP)
+            );
+            assert_eq!(help(Some(nullable(kind))).as_deref(), Some(NULL_HELP));
         }
     }
 

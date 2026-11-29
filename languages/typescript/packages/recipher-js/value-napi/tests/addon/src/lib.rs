@@ -3,10 +3,10 @@
 //! `Cipher`, so every row of the ADR 0001 section 6 mapping encrypts and
 //! decrypts inside a live Node.
 
-use napi::bindgen_prelude::{AsyncTask, Buffer, JsObjectValue, Object, Unknown};
+use napi::bindgen_prelude::{AsyncTask, Buffer, FnArgs, JsObjectValue, JsValue, Object, Unknown};
 use napi::{Env, Error, Result, Status, Task};
 use napi_derive::napi;
-use recipher_value_napi::{JsBuilder, JsCipherText, JsFault, JsRef, Refusal, Wrappers};
+use recipher_value_napi::{JsBuilder, JsCipherText, JsFault, JsRef, Refusal, Wrapper, Wrappers};
 use vitaminc_aead::seal::Cipher;
 use vitaminc_aead::{
     decrypt, decrypt_into, encrypt, to_frame, CipherText, Context, DecryptError, Encrypt,
@@ -16,14 +16,59 @@ use vitaminc_aead::{
 use vitaminc_encrypt::{Aes256Cipher, Key, LocalCipherText};
 use vitaminc_protected::{Controlled, Protected};
 
-/// The wrapper classes, exported so JavaScript can construct them.
+/// The wrapper classes, exported so JavaScript can make instances with
+/// their static `from(text)`. The factory `from` calls returns
+/// `{ value: instance }`, or `{ code, message }` for a refusal, since this
+/// addon has no `Result` class.
 #[napi(module_exports)]
 fn init(mut exports: Object<'_>, env: Env) -> Result<()> {
     let wrappers = Wrappers::exports(&env)?;
     for name in ["RcDate", "RcTimestamp", "RcDecimal", "RcUuid"] {
         exports.set_named_property(name, wrappers.get_named_property::<Unknown>(name)?)?;
     }
+    let from = env
+        .create_function_from_closure::<FnArgs<(String, Unknown<'_>)>, napi::sys::napi_value, _>(
+            "from",
+            |call| {
+                let env = &*call.env;
+                let name: String = call.get(0)?;
+                let text: Unknown<'_> = call.get(1)?;
+                let wrapper = Wrapper::from_class_name(&name)
+                    .ok_or_else(|| Error::new(Status::InvalidArg, "not a wrapper class"))?;
+                let mut out = Object::new(env)?;
+                match Wrappers::get(env)?.from_text(wrapper, text)? {
+                    Ok(instance) => out.set_named_property("value", instance)?,
+                    Err(refusal) => {
+                        out.set_named_property("code", refusal_code(&refusal))?;
+                        out.set_named_property("message", refusal.to_string())?;
+                    }
+                }
+                Ok(out.raw())
+            },
+        )?;
+    Wrappers::get(&env)?.install_from(from.to_unknown())?;
     Ok(())
+}
+
+/// Tries to install a second factory, one that returns `"replaced"`.
+/// Returns whether it was installed: the first factory must be kept.
+#[napi]
+pub fn install_second_factory(env: Env) -> Result<bool> {
+    let other = env
+        .create_function_from_closure::<FnArgs<(String, Unknown<'_>)>, &str, _>("from", |_| {
+            Ok("replaced")
+        })?;
+    Wrappers::get(&env)?.install_from(other.to_unknown())
+}
+
+/// A new instance of the wrapper class `name` holding `text`, with no check
+/// of the text, as a decrypt builds one. The suites use it to make
+/// instances whose text `encode` must refuse.
+#[napi]
+pub fn make_wrapper<'e>(env: &'e Env, name: String, text: String) -> Result<Unknown<'e>> {
+    let wrapper = Wrapper::from_class_name(&name)
+        .ok_or_else(|| Error::new(Status::InvalidArg, "not a wrapper class"))?;
+    Wrappers::get(env)?.construct(wrapper, &text)
 }
 
 /// Take the environment's instance data for the addon itself, as an addon

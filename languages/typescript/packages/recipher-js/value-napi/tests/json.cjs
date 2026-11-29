@@ -163,7 +163,6 @@ for (const wide of [
 
 // A value with no JSON form is refused, at the top, in an array, and as a
 // member. JSON.stringify would drop it, or write something else.
-const RcDate = addon.RcDate
 const noJsonForm = [
   [undefined, /undefined/],
   [new Date(0), /a date/],
@@ -173,13 +172,19 @@ const noJsonForm = [
   [new Uint16Array(2), /bytes/],
   [new Float64Array(2), /bytes/],
   [new DataView(new ArrayBuffer(2)), /bytes/],
-  [new RcDate('2026-11-23'), /a date/],
-  [new addon.RcTimestamp('2026-11-23T01:02:03.000000001Z'), /a date/],
-  [new addon.RcDecimal('1.50'), /a decimal/],
-  [new addon.RcUuid('123e4567-e89b-12d3-a456-426614174000'), /a UUID/],
+  [addon.makeWrapper('RcDate', '2026-11-23'), /a date/],
+  [
+    addon.makeWrapper('RcTimestamp', '2026-11-23T01:02:03.000000001Z'),
+    /a date/,
+  ],
+  [addon.makeWrapper('RcDecimal', '1.50'), /a decimal/],
+  [
+    addon.makeWrapper('RcUuid', '123e4567-e89b-12d3-a456-426614174000'),
+    /a UUID/,
+  ],
   // A wrapper is refused before its text is read, so a malformed one is
   // refused the same way.
-  [new RcDate('not a date'), /a date/],
+  [addon.makeWrapper('RcDate', 'not a date'), /a date/],
 ]
 for (const [value, message] of noJsonForm) {
   for (const document of [
@@ -468,7 +473,7 @@ assert.equal(addon.napiJsonText({ a: undefined, b: 1 }), '{"b":1}')
 assert.equal(addon.napiJsonText(new Date(0)), '{}')
 assert.equal(addon.napiJsonText(new Map([[1, 2]])), '{}')
 assert.equal(
-  addon.napiJsonText(new RcDate('2026-11-23')),
+  addon.napiJsonText(addon.makeWrapper('RcDate', '2026-11-23')),
   '{"value":"2026-11-23"}',
 )
 // An inherited property is read. An unpaired surrogate is replaced.

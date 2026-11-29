@@ -162,10 +162,14 @@ struct FieldDeclaration {
     null: Option<String>,
 }
 
-/// A field's kind, as the package's `kinds` object writes it.
+/// A field's kind, as the package's `kinds` object writes it. `nullable`
+/// is read so that `nullable(..)` of a kind is refused: a field says how it
+/// stores a null with its null mode, not with its kind.
 #[derive(Deserialize)]
 struct KindDeclaration {
     name: String,
+    #[serde(default)]
+    nullable: Option<bool>,
 }
 
 /// The plans built so far, keyed by the bytes of the declaration's frame. A
@@ -288,6 +292,13 @@ fn field_of(
         "passthrough" => true,
         _ => return Err(at(Error::Declaration)),
     };
+    if declaration
+        .kind
+        .as_ref()
+        .is_some_and(|kind| kind.nullable.is_some())
+    {
+        return Err(at(Error::NullableField));
+    }
     let kind = match declaration.kind {
         Some(kind) => Some(
             kind.name

@@ -24,9 +24,12 @@
  * equal the integer `5n`.
  *
  * A ciphertext contains one value, and `null` is the absence of one. So
- * `encrypt` refuses a lone `null`. A `null` declared as a fixed-width kind,
- * such as `kinds.int64`, will encrypt once the engine encrypts a typed null
- * as one value. A stored null still decrypts as `null`: one in an older
+ * `encrypt` refuses a lone `null`. A `null` declared as `nullable(..)` of a
+ * fixed-width kind, such as `nullable(kinds.int64)`, will encrypt once the
+ * engine encrypts a typed null as one value. A stored null decrypts as
+ * `null` when it is read with no kind, or with `nullable(..)` of a kind.
+ * Read with a kind from `kinds`, it is an `Err` with the code
+ * `recipher_js::opened_null`. A stored null can be one in an older
  * ciphertext, or one that Rust's `encrypt_tree` wrote.
  *
  * A plain object is refused, because an object has no single stored form.
@@ -36,17 +39,25 @@
  *
  * The native addon defines `json` and the wrapper classes: `RcDate`,
  * `RcTimestamp`, `RcDecimal`, and `RcUuid`. A wrapper class represents a
- * type that JavaScript does not have. When the addon did not load, this
- * module exports stand-ins instead. A stand-in's constructor accepts and
- * refuses the same arguments as the class's constructor. `encrypt` then
- * resolves to the `Err` that says why the addon did not load.
+ * type that JavaScript does not have. Make an instance with the class's
+ * static `from(text)`, which returns a `Result`: `RcDate.from('2026-11-23')`.
+ * `from` checks the text with the rule `encrypt` uses, so an instance that
+ * exists is valid. `from` returns an `Err` for text that is not a value of
+ * the class, and for a value that is not a string. The code is the value
+ * bridge's, such as `ERR_INVALID_DATE`.
  *
- * A wrapper class's constructor accepts only a string. The constructor
- * throws a `TypeError` for any other argument. The text is checked later,
- * when the value is encrypted.
+ * A wrapper class has no constructor in its type. When `new` is called on
+ * one anyway, from JavaScript or past a cast, it throws a `TypeError` that
+ * names `from`. A decrypted value is an instance of the same classes.
+ *
+ * When the addon did not load, this module exports stand-ins instead. A
+ * stand-in's `from` returns the `Err` that says why the addon did not load,
+ * and its `new` throws as the class's does.
  */
 import type * as Native from '../native'
 import { type Binding, binding } from './binding'
+import type { RecipherError } from './error'
+import { err, type Result } from './result'
 import type * as Types from './value-types'
 
 export type {
@@ -60,62 +71,65 @@ export type {
 /** A value that `encrypt` accepts: one scalar, or a `Json` document. */
 export type Value = Native.Value
 
-/** The constructor of a wrapper class. */
-export interface WrapperConstructor<W> {
-  new (text: string): W
+/**
+ * A wrapper class, without a constructor: its static `from`, its
+ * prototype, and `instanceof`.
+ */
+export interface WrapperClass<W> {
+  /** The class's name, such as `RcDate`. */
+  readonly name: string
+  /**
+   * Makes an instance holding `text`, when `text` is a value of the class.
+   * Returns an `Err` otherwise, with the value bridge's code for the class,
+   * such as `ERR_INVALID_DATE`. The `Err` contains no part of the text.
+   * `from` never throws. It reads no `this`, so it works taken off its
+   * class: `texts.map(RcDate.from)`.
+   */
+  from(text: string): Result<W, RecipherError>
   readonly prototype: W
+  /** Whether `value` is an instance of the class, for `instanceof`. */
+  [Symbol.hasInstance](value: unknown): value is W
 }
 
 type WrapperName = 'RcDate' | 'RcTimestamp' | 'RcDecimal' | 'RcUuid'
 
 /**
  * A stand-in for the wrapper class `name`, for when the native addon did not
- * load. The stand-in matches the addon's class in these ways:
- *
- * - The constructor accepts only a string, and throws a `TypeError` for
- *   anything else.
- * - A read-only `value` contains the text.
- * - The class, its prototype, and each instance are frozen.
- * - `String`, `JSON.stringify`, and Node's `inspect` get the same text as
- *   from the addon's class.
+ * load. `from` returns an `Err` of `error`, the reason the addon did not
+ * load. `new` throws the `TypeError` that the class's `new` throws. The
+ * class and its prototype are frozen, and no value is an instance of it.
  */
-export function standInWrapper<W>(name: WrapperName): WrapperConstructor<W> {
+export function standInWrapper<W>(
+  name: WrapperName,
+  error: RecipherError,
+): WrapperClass<W> {
   const StandIn = class {
-    readonly value: string
-    constructor(text: string) {
-      if (typeof text !== 'string') {
-        throw new TypeError(`${name} accepts only a string`)
-      }
-      this.value = text
-      Object.freeze(this)
+    constructor() {
+      throw new TypeError(
+        `${name} has no public constructor. Make one with ${name}.from(text), which returns a Result.`,
+      )
     }
-    toJSON(): string {
-      return this.value
-    }
-    toString(): string {
-      return this.value
-    }
-    [Symbol.for('nodejs.util.inspect.custom')](): string {
-      return `${name}(${this.value})`
+    static from(): Result<W, RecipherError> {
+      return err(error)
     }
   }
   Object.defineProperty(StandIn, 'name', { value: name })
   Object.freeze(StandIn.prototype)
-  // biome-ignore lint/plugin: a stand-in with the constructor behaviour of the class.
-  return Object.freeze(StandIn) as unknown as WrapperConstructor<W>
+  // biome-ignore lint/plugin: a stand-in for the class. Its `instanceof` narrows to the class's instances, which a function's `boolean` `Symbol.hasInstance` cannot say.
+  return Object.freeze(StandIn) as unknown as WrapperClass<W>
 }
 
 /**
  * The class that the native addon defines. When the addon did not load, a
  * stand-in class instead.
  */
-function wrapperClass<W>(name: WrapperName): WrapperConstructor<W> {
+function wrapperClass<W>(name: WrapperName): WrapperClass<W> {
   if (binding.isOk()) {
     // The addon exports each class under its name (`crate/src/lib.rs`).
     // napi-rs does not declare these classes, so this code gives them types.
-    return Reflect.get(binding.value, name) as WrapperConstructor<W>
+    return Reflect.get(binding.value, name) as WrapperClass<W>
   }
-  return standInWrapper(name)
+  return standInWrapper(name, binding.error)
 }
 
 // A class is a constant and a type of one name. The addon's declarations
@@ -123,30 +137,29 @@ function wrapperClass<W>(name: WrapperName): WrapperConstructor<W> {
 // type from another module and a constant under the same name. So each
 // constant here has its type beside it.
 
-/** A calendar date, such as `new RcDate('2026-11-23')`. */
-export const RcDate: WrapperConstructor<RcDate> = wrapperClass('RcDate')
+/** A calendar date, such as `RcDate.from('2026-11-23')`. */
+export const RcDate: WrapperClass<RcDate> = wrapperClass('RcDate')
 export type RcDate = Types.RcDate
 
 /**
  * A UTC instant, to the nanosecond, such as
- * `new RcTimestamp('2026-11-23T01:02:03.000000001Z')`.
+ * `RcTimestamp.from('2026-11-23T01:02:03.000000001Z')`.
  */
-export const RcTimestamp: WrapperConstructor<RcTimestamp> =
+export const RcTimestamp: WrapperClass<RcTimestamp> =
   wrapperClass('RcTimestamp')
 export type RcTimestamp = Types.RcTimestamp
 
-/** A decimal with its scale, such as `new RcDecimal('1.50')`. */
-export const RcDecimal: WrapperConstructor<RcDecimal> =
-  wrapperClass('RcDecimal')
+/** A decimal with its scale, such as `RcDecimal.from('1.50')`. */
+export const RcDecimal: WrapperClass<RcDecimal> = wrapperClass('RcDecimal')
 export type RcDecimal = Types.RcDecimal
 
 /**
  * A universally unique identifier (UUID), such as
- * `new RcUuid('123e4567-e89b-12d3-a456-426614174000')`.
+ * `RcUuid.from('123e4567-e89b-12d3-a456-426614174000')`.
  *
- * The text must be hyphenated hex, in upper or lower case. Encrypting other
- * text is an `Err` with the code `ERR_INVALID_UUID`. Examples of other text
- * are:
+ * The text must be hyphenated hex, in upper or lower case. `RcUuid.from`
+ * refuses other text with an `Err` with the code `ERR_INVALID_UUID`.
+ * Examples of other text are:
  *
  * - text in braces;
  * - text of the wrong length;
@@ -155,7 +168,7 @@ export type RcDecimal = Types.RcDecimal
  * A decrypted `RcUuid` contains lowercase hyphenated hex, whatever case it
  * was built with.
  */
-export const RcUuid: WrapperConstructor<RcUuid> = wrapperClass('RcUuid')
+export const RcUuid: WrapperClass<RcUuid> = wrapperClass('RcUuid')
 export type RcUuid = Types.RcUuid
 
 /**

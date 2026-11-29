@@ -5,6 +5,7 @@ import {
   checkDeclarations,
   encrypt,
   kinds,
+  nullable,
   type Plaintext,
   passthrough,
   RcDate,
@@ -107,8 +108,8 @@ describe('a record', () => {
       small: 255n,
       big: -(2n ** 100n),
       real: 1.5,
-      price: new RcDecimal('1.50'),
-      day: new RcDate('2026-11-23'),
+      price: RcDecimal.from('1.50').unwrap(),
+      day: RcDate.from('2026-11-23').unwrap(),
       at: new Date('2026-11-23T01:02:03.456Z'),
       blob: new Uint8Array([1, 2, 3]),
     }
@@ -139,20 +140,20 @@ describe('a UUID field', () => {
   it('is stored, found by equality, and read back as an RcUuid', async () => {
     const c = await cipher()
     const keyset = c.defaultKeyset()
-    const row = { id: new RcUuid(text), name: 'sensor' }
+    const row = { id: RcUuid.from(text).unwrap(), name: 'sensor' }
     const stored = (await keyset.encrypt(device, row)).unwrap()
     expect(Object.keys(stored.id).sort()).toEqual(['ciphertext', 'equality'])
 
     // A query term for the same UUID matches the stored term. A query term
     // for another UUID does not.
     const same = (
-      await keyset.encryptField(device, 'id', new RcUuid(text))
+      await keyset.encryptField(device, 'id', RcUuid.from(text).unwrap())
     ).unwrap()
     const other = (
       await keyset.encryptField(
         device,
         'id',
-        new RcUuid('123e4567-e89b-12d3-a456-426614174001'),
+        RcUuid.from('123e4567-e89b-12d3-a456-426614174001').unwrap(),
       )
     ).unwrap()
     expect(Buffer.from(same.equality)).toEqual(Buffer.from(stored.id.equality))
@@ -173,8 +174,14 @@ describe('a UUID field', () => {
       '{123e4567-e89b-12d3-a456-426614174000}',
       '123e4567-e89b-12d3-a456-42661417400g',
     ]) {
+      // `from` refuses the text, so no `RcUuid` holds it.
+      expect(RcUuid.from(bad).err()?.code, bad).toBe('ERR_INVALID_UUID')
+      // An object made without the constructor still passes `instanceof`,
+      // so the field's text is checked again when the row is encrypted.
+      const forged: RcUuid = Object.create(RcUuid.prototype)
+      Object.defineProperty(forged, 'value', { value: bad, enumerable: true })
       const result = await keyset.encrypt(device, {
-        id: new RcUuid(bad),
+        id: forged,
         name: 'sensor',
       })
       expect(result.isErr(), bad).toBe(true)
@@ -192,7 +199,7 @@ describe('a UUID field', () => {
     })
     const c = await cipher()
     const keyset = c.defaultKeyset()
-    const id = new RcUuid(text)
+    const id = RcUuid.from(text).unwrap()
 
     const empty = { sealed: null, sql: null, required: id }
     const stored = (await keyset.encrypt(nullable, empty)).unwrap()
@@ -434,6 +441,16 @@ describe('refusals', () => {
       expect(checked.err()?.field).toBeUndefined()
       expect(checked.err()?.message).toContain('record name')
     }
+  })
+
+  it('a field of a nullable(..) kind, naming the field and the null modes', () => {
+    const checked = checkDeclarations([
+      // @ts-expect-error: a field's null mode says whether it takes a null.
+      record('r', { age: encrypt(nullable(kinds.int64)) }),
+    ])
+    expect(checked.err()?.code).toBe('recipher_js::nullable_field')
+    expect(checked.err()?.field).toBe('age')
+    expect(checked.err()?.help).toContain("null: 'sealed'")
   })
 
   it('a field name the engine reserves, naming the field', () => {

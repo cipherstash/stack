@@ -12,7 +12,7 @@ import type {
   Result,
   Stored,
 } from '../src/index'
-import { encrypt, kinds, passthrough, record } from '../src/index'
+import { encrypt, kinds, nullable, passthrough, record } from '../src/index'
 
 type Exact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 function check<_ extends true>(): void {}
@@ -35,17 +35,23 @@ check<
 
 // A field that accepts a null may be null. A sealed null is stored like a
 // value. A SQL null is a null in the stored row.
-const nullable = record('n', {
+const withNulls = record('n', {
   sealed: encrypt(kinds.int64, { index: ['equality'], null: 'sealed' }),
   sql: encrypt(kinds.string, { null: 'sql' }),
 })
 check<
   Exact<
-    Plaintext<typeof nullable>,
+    Plaintext<typeof withNulls>,
     { sealed: bigint | null; sql: string | null }
   >
 >()
-declare const storedNullable: Stored<typeof nullable>
+// A field's kind is not `nullable(..)`: the null mode says whether the
+// field takes a null.
+// @ts-expect-error: a field's kind is not nullable(..).
+void encrypt(nullable(kinds.int64))
+// @ts-expect-error: a field's kind is not nullable(..).
+void encrypt(nullable(kinds.string), { null: 'sql' })
+declare const storedNullable: Stored<typeof withNulls>
 check<Exact<typeof storedNullable.sealed.equality, Uint8Array>>()
 // @ts-expect-error: a SQL null field may be null in the stored row.
 void storedNullable.sql.ciphertext

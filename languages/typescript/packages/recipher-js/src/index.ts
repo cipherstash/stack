@@ -24,10 +24,12 @@
  * for it, before any of the package's code runs. Call each method on its
  * object: `stored.map((ciphertext) => cipher.decrypt(ciphertext))`.
  *
- * A wrapper class represents a type that JavaScript does not have, such as
- * `RcDate` for a calendar date. A wrapper class's constructor, such as
- * `new RcDate(..)`, also throws a `TypeError` when its argument is not a
- * string.
+ * A class whose type has no constructor throws when `new` is called on it
+ * anyway, from JavaScript or past a cast. Those classes are `Cipher`,
+ * `Keyset`, `Ciphertext`, and the wrapper classes, such as `RcDate`.
+ * TypeScript refuses the call before it runs. A wrapper class throws a
+ * `TypeError` that names `from`. Make a wrapper with its static `from`,
+ * which returns a `Result`: `RcDate.from('2026-11-23')`.
  */
 export {
   Cipher,
@@ -50,6 +52,9 @@ export {
   type FixedWidthName,
   type Kind,
   kinds,
+  type Nullable,
+  type NullableKind,
+  nullable,
   type OpenedAs,
   type ReadAs,
   type ValueOf,
@@ -86,5 +91,5 @@ export {
   RcUuid,
   type Scalar,
   type Value,
-  type WrapperConstructor,
+  type WrapperClass,
 } from './values'
