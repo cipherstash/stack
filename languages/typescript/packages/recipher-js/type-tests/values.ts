@@ -56,6 +56,9 @@ check<Exact<typeof dated, Result<Ciphertext<RcDate>, RecipherError>>>()
 declare const price: RcDecimal
 const priced = await keyset.encrypt(price)
 check<Exact<typeof priced, Result<Ciphertext<RcDecimal>, RecipherError>>>()
+declare const id: RcUuid
+const identified = await keyset.encrypt(id)
+check<Exact<typeof identified, Result<Ciphertext<RcUuid>, RecipherError>>>()
 const document = await keyset.encrypt(json({ a: [1, 2n, null] }))
 check<Exact<typeof document, Result<Ciphertext<OpenedJson>, RecipherError>>>()
 
@@ -86,10 +89,6 @@ expectType<Value>(plainObject)
 // What `json(..)` returns is both.
 expectType<Json>(json({ a: 1 }))
 expectType<Value>(json({ a: 1 }))
-// This version of the SDK does not encrypt a UUID yet.
-declare const uuid: RcUuid
-// @ts-expect-error: a UUID is not a value.
-void keyset.encrypt(uuid)
 // @ts-expect-error: undefined is not a value.
 void keyset.encrypt(undefined)
 // With no kind, a null is refused. So is an array that contains one.
@@ -106,6 +105,8 @@ void json({ d: new Date() })
 // The wrapper types are distinct.
 // @ts-expect-error: an RcDate is not an RcDecimal.
 expectType<RcDecimal>(day)
+// @ts-expect-error: an RcUuid is not an RcDate.
+expectType<RcDate>(id)
 
 // A ciphertext read from stored bytes has the type of the kind named. A
 // kind from `kinds` is not nullable, as a Rust type that is not an `Option`
@@ -114,6 +115,12 @@ expectType<RcDecimal>(day)
 declare const stored: Uint8Array
 const typed = Ciphertext.fromBytes(stored, kinds.int64)
 check<Exact<typeof typed, Result<Ciphertext<bigint>, RecipherError>>>()
+const typedUuid = Ciphertext.fromBytes(stored, kinds.uuid)
+check<Exact<typeof typedUuid, Result<Ciphertext<RcUuid>, RecipherError>>>()
+const maybeUuid = Ciphertext.fromBytes(stored, nullable(kinds.uuid))
+check<
+  Exact<typeof maybeUuid, Result<Ciphertext<RcUuid | null>, RecipherError>>
+>()
 const typedText = Ciphertext.fromBytes(stored, kinds.string)
 check<Exact<typeof typedText, Result<Ciphertext<string>, RecipherError>>>()
 const typedJson = Ciphertext.fromBytes(stored, kinds.json)
@@ -166,6 +173,8 @@ check<
 // time.
 const absent = await keyset.encrypt(null, { kind: nullable(kinds.int64) })
 check<Exact<typeof absent, Result<Ciphertext<null>, RecipherError>>>()
+const absentId = await keyset.encrypt(null, { kind: nullable(kinds.uuid) })
+check<Exact<typeof absentId, Result<Ciphertext<null>, RecipherError>>>()
 for (const kind of [
   nullable(kinds.boolean),
   nullable(kinds.uint8),
@@ -173,6 +182,7 @@ for (const kind of [
   nullable(kinds.decimal),
   nullable(kinds.date),
   nullable(kinds.timestamp),
+  nullable(kinds.uuid),
 ]) {
   void keyset.encrypt(null, { kind })
 }
@@ -199,6 +209,8 @@ void keyset.encrypt(null, { kind: nullable(kinds.string) })
 void keyset.encrypt(null, { kind: nullable(kinds.bytes) })
 // @ts-expect-error: a null of a variable-width kind is not a value.
 void keyset.encrypt(null, { kind: nullable(kinds.json) })
+// @ts-expect-error: a plain kind takes no null.
+void keyset.encrypt(null, { kind: kinds.uuid })
 // @ts-expect-error: a null of a variable-width kind is not a value.
 void keyset.encrypt(null, { kind: kinds.string })
 // A value of a variable-width nullable kind encrypts as the plain kind.

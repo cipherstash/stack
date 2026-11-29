@@ -18,6 +18,7 @@ import type {
   RcDate,
   RcDecimal,
   RcTimestamp,
+  RcUuid,
 } from './value-types'
 
 /** A kind: the type of a value, by the engine's name for it. */
@@ -124,6 +125,7 @@ export type FixedWidthName =
   | 'decimal'
   | 'date'
   | 'timestamp'
+  | 'uuid'
 
 /**
  * The values that `encrypt` takes with the declared kind `K`. A value of an
@@ -203,5 +205,6 @@ export const kinds = Object.freeze({
   date: kind<'date', RcDate>('date'),
   timestamp: kind<'timestamp', Date | RcTimestamp>('timestamp'),
   bytes: kind<'bytes', Uint8Array>('bytes'),
+  uuid: kind<'uuid', RcUuid>('uuid'),
   json: kind<'json', OpenedJson>('json'),
 })

@@ -39,7 +39,8 @@ async function encryptOne(
     | Date
     | RcDate
     | RcTimestamp
-    | RcDecimal,
+    | RcDecimal
+    | RcUuid,
 ) {
   return (await c.defaultKeyset().encrypt(value)).unwrap()
 }
@@ -108,6 +109,22 @@ describe('every value in the mapping round-trips', () => {
     const price = await roundTrip(RcDecimal.from('1.50').unwrap())
     expect(price).toBeInstanceOf(RcDecimal)
     expect((price as RcDecimal).value).toBe('1.50')
+  })
+
+  it('a UUID, as an RcUuid', async () => {
+    const id = await roundTrip(
+      RcUuid.from('123e4567-e89b-12d3-a456-426614174000').unwrap(),
+    )
+    expect(id).toBeInstanceOf(RcUuid)
+    expect((id as RcUuid).value).toBe('123e4567-e89b-12d3-a456-426614174000')
+  })
+
+  it('a UUID built in uppercase, which decrypts as lowercase', async () => {
+    const id = await roundTrip(
+      RcUuid.from('123E4567-E89B-12D3-A456-426614174ABC').unwrap(),
+    )
+    expect(id).toBeInstanceOf(RcUuid)
+    expect((id as RcUuid).value).toBe('123e4567-e89b-12d3-a456-426614174abc')
   })
 })
 
@@ -695,6 +712,23 @@ describe('a ciphertext read back with a kind', () => {
     expect((await c.decrypt(maybe)).unwrap()).toBe(42n)
   })
 
+  it('opens a UUID with kinds.uuid, and refuses its text', async () => {
+    const c = await cipher()
+    const keyset = c.defaultKeyset()
+    const text = '123e4567-e89b-12d3-a456-426614174000'
+    const sealed = (await keyset.encrypt(RcUuid.from(text).unwrap())).unwrap()
+    const stored = Ciphertext.fromBytes(sealed.toBytes(), kinds.uuid).unwrap()
+    const opened: RcUuid = (await c.decrypt(stored)).unwrap()
+    expect(opened.value).toBe(text)
+
+    // The same UUID as a string is text, not a UUID.
+    const asText = (await keyset.encrypt(text)).unwrap()
+    const refused = await c.decrypt(
+      Ciphertext.fromBytes(asText.toBytes(), kinds.uuid).unwrap(),
+    )
+    expect(refused.err()?.code).toBe('recipher_js::opened_type')
+  })
+
   it('refuses a value sealed as another type', async () => {
     const c = await cipher()
     const sealed = (await c.defaultKeyset().encrypt('text')).unwrap()
@@ -933,6 +967,7 @@ describe('a declared kind', () => {
       nullable(kinds.boolean),
       nullable(kinds.timestamp),
       nullable(kinds.decimal),
+      nullable(kinds.uuid),
     ]) {
       const result = await keyset.encrypt(null, { kind })
       expect(result.err()?.code, kind.name).toBe('recipher_js::null_value')
@@ -1001,21 +1036,41 @@ describe('a declared kind', () => {
     }
     // The type checker takes any `{ name }` as a kind, so this check is
     // made when the call runs.
-    const unknown = await keyset.encrypt(34, { kind: { name: 'uuid' } })
+    const unknown = await keyset.encrypt(34, { kind: { name: 'text' } })
     expect(unknown.err()?.code).toBe('recipher_js::not_a_kind')
   })
 })
 
 describe('refusals', () => {
-  it('a UUID: this version of the SDK does not encrypt one yet', async () => {
+  it('UUID text that is not hyphenated hex, as an Err', async () => {
     const keyset = (await cipher()).defaultKeyset()
-    const uuid = RcUuid.from('123e4567-e89b-12d3-a456-426614174000').unwrap()
-    // @ts-expect-error: a UUID is not a `Scalar` in this version of the SDK.
-    const result = await keyset.encrypt(uuid)
-    expect(result.err()?.code).toBe('recipher_js::uuid')
-    expect(result.err()?.message).toContain(
-      'this version of the SDK does not encrypt a UUID yet',
-    )
+    for (const text of [
+      // One digit short.
+      '123e4567-e89b-12d3-a456-42661417400',
+      // In braces.
+      '{123e4567-e89b-12d3-a456-426614174000}',
+      // A digit that is not hex.
+      '123e4567-e89b-12d3-a456-42661417400g',
+    ]) {
+      // `from` refuses the text, so no `RcUuid` holds it.
+      const made = RcUuid.from(text)
+      expect(made.err()?.code, text).toBe('ERR_INVALID_UUID')
+      expect(made.err()?.message, text).not.toContain(text)
+      // An object made without the constructor still passes `instanceof`,
+      // so `encrypt` checks the text again.
+      const forged: RcUuid = Object.create(RcUuid.prototype)
+      Object.defineProperty(forged, 'value', { value: text, enumerable: true })
+      const pending = keyset.encrypt(forged)
+      // A synchronous throw would fail the line above. This line fails if
+      // `encrypt` returns a settled `Result` instead of a promise. `await`
+      // passes a value that is not a promise through unchanged, so the
+      // assertions below would still pass.
+      expect(pending, text).toBeInstanceOf(Promise)
+      const result = await pending
+      expect(result.isErr(), text).toBe(true)
+      expect(result.err()?.code, text).toBe('ERR_INVALID_UUID')
+      expect(result.err()?.message, text).not.toContain(text)
+    }
   })
 
   it('a bigint outside 128 bits, with the code ERR_INTEGER_RANGE', async () => {

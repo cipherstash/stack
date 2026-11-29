@@ -63,6 +63,7 @@ The value bridge converts JavaScript values in both directions:
 | an `RcTimestamp`, from `RcTimestamp.from('2026-11-23T01:02:03.000000001Z')` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `RcTimestamp` |
 | an `RcDate`, from `RcDate.from('2026-11-23')` | a calendar date | `RcDate` |
 | an `RcDecimal`, from `RcDecimal.from('1.50')` | a decimal, with its scale | `RcDecimal` |
+| an `RcUuid`, from `RcUuid.from('123e4567-e89b-12d3-a456-426614174000')` | a universally unique identifier (UUID) | `RcUuid` |
 | `null` | refused: see [A declared kind](#a-declared-kind) | `null`, for a null stored another way, read with no kind or with `nullable(..)` |
 | `json(value)` | a JSON document, as its JSON text | the document, from the `Ciphertext` that `encrypt` returned or one read with `kinds.json` |
 
@@ -95,9 +96,11 @@ The value bridge converts JavaScript values in both directions:
   `{ record }` in the options encrypts the object as a row of a record: see [Records](#records).
   `json(..)` encrypts the object as a JSON document.
   `opaque(..)`, for a whole object in the engine's own format, is not built yet.
-- The package exports `RcUuid`, for a universally unique identifier (UUID).
-  This version of the SDK does not encrypt a UUID yet.
-  Encrypting an `RcUuid` is an `Err` with the code `recipher_js::uuid`.
+- A UUID is an `RcUuid`, not a string.
+  A string that contains a UUID is encrypted as text.
+  The text of an `RcUuid` must be hyphenated hex, in upper or lower case.
+  `RcUuid.from` refuses other text, such as text in braces, with an `Err` with the code `ERR_INVALID_UUID`.
+  A decrypted `RcUuid` contains lowercase hyphenated hex, whatever case it was built with.
 - The value bridge refuses each of these values, with an error code for each:
   - a `Map` or a `Set`;
   - a class instance;
@@ -151,7 +154,7 @@ const opened = (await cipher.decrypt(age)).unwrap()
   Store a value that is not there as a database `NULL`.
   TypeScript refuses `encrypt(null)` and `encrypt(null, { kind: kinds.int64 })` before the code runs.
 - Once the engine encrypts a typed null as one value, a `null` declared as `nullable(..)` of a fixed-width kind will encrypt.
-  A fixed-width kind is a boolean, an integer, a float, a decimal, a date, or a timestamp.
+  A fixed-width kind is a boolean, an integer, a float, a decimal, a date, a timestamp, or a UUID.
   The engine will encrypt the `null` padded to the size of a value, as a record field with `"null": "sealed"` stores one.
   Issue #2023 makes that engine change, and it has not merged yet.
   TypeScript already takes `encrypt(null, { kind: nullable(kinds.int64) })`.
@@ -303,7 +306,7 @@ const sameEmail = (await cipher.decrypt(email, { record: UserRecord, field: 'ema
 - The package has an ECMAScript module (ESM) build and a CommonJS build.
   A declaration made by either build works with a cipher from the other.
 - Each encrypted field names its kind, by the engine's name for it.
-  The kinds are `kinds.string`, `kinds.boolean`, `kinds.int8` to `kinds.int128`, `kinds.uint8` to `kinds.uint128`, `kinds.float32`, `kinds.float64`, `kinds.decimal`, `kinds.date`, `kinds.timestamp`, and `kinds.bytes`.
+  The kinds are `kinds.string`, `kinds.boolean`, `kinds.int8` to `kinds.int128`, `kinds.uint8` to `kinds.uint128`, `kinds.float32`, `kinds.float64`, `kinds.decimal`, `kinds.date`, `kinds.timestamp`, `kinds.bytes`, and `kinds.uuid`.
 - An integer field accepts a `bigint` at every width.
   The field refuses a `bigint` outside its range.
 - A context is data that a ciphertext is bound to.
@@ -315,6 +318,10 @@ const sameEmail = (await cipher.decrypt(email, { record: UserRecord, field: 'ema
   `equality` finds exact matches.
   `match` finds text matches.
   `ore` and `ope` compare order.
+  A field's kind decides which indexes the field accepts.
+  For example, a `kinds.uuid` field accepts `equality` only.
+  When the engine checks the declaration, it refuses any other index on that field.
+  The refusal has the reason `index_not_admitted` in `error.fields`.
 - The stored row has one object for each encrypted field.
   The object has a `ciphertext` property.
   The object also has one property for each index the field declares: `equality`, `match`, `ore`, or `ope`.

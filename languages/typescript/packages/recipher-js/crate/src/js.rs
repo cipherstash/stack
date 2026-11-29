@@ -47,7 +47,6 @@ use crate::outcome::settle;
 /// Returns one of these errors:
 ///
 /// - `recipher_js::undefined` for `undefined`;
-/// - `recipher_js::uuid` for an `RcUuid`;
 /// - `recipher_js::value` when the bridge's bytes are not one well-formed
 ///   frame the engine reads (`FrameError`);
 /// - `recipher_js::threw` when reading the value threw;
@@ -55,9 +54,6 @@ use crate::outcome::settle;
 pub fn read(env: &Env, value: Unknown<'_>) -> Result<OwnedFrame, RecipherErrorFields> {
     if value.get_type().ok() == Some(ValueType::Undefined) {
         return Err(Error::Undefined.into());
-    }
-    if is_uuid(env, &value) {
-        return Err(Error::Uuid.into());
     }
     let frame = JsRef::new(value)
         .to_frame()
@@ -209,13 +205,6 @@ fn wrapper_from<'e>(env: &'e Env, name: &str, text: Unknown<'e>) -> napi::Result
         Err(_) => Err(Error::BuildValue.into()),
     };
     settle(env, made, |_, instance| Ok(instance))
-}
-
-/// Returns whether `value` is an `RcUuid`.
-fn is_uuid(env: &Env, value: &Unknown<'_>) -> bool {
-    Wrappers::get(env)
-        .and_then(|wrappers| wrappers.classify(value))
-        .is_ok_and(|wrapper| wrapper == Some(Wrapper::Uuid))
 }
 
 /// Returns the property `name` of `value`. Returns `None` when `value` is not

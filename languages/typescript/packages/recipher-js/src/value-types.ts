@@ -34,12 +34,22 @@ export interface RcDecimal {
 }
 
 /**
- * A universally unique identifier (UUID).
- * This version of the SDK does not encrypt a UUID yet. Encrypting an `RcUuid`
- * is an `Err` with the code `recipher_js::uuid`. `RcUuid` is not a `Scalar`.
+ * A universally unique identifier (UUID), such as
+ * `RcUuid.from('123e4567-e89b-12d3-a456-426614174000')`.
+ *
+ * The text must be hyphenated hex, in upper or lower case. `RcUuid.from`
+ * refuses other text with an `Err` with the code `ERR_INVALID_UUID`.
+ * Examples of other text are:
+ *
+ * - text in braces;
+ * - text of the wrong length;
+ * - text with a digit that is not hex.
+ *
+ * A decrypted `RcUuid` contains lowercase hyphenated hex, whatever case it
+ * was built with.
  */
 export interface RcUuid {
-  /** The UUID as hyphenated hex. */
+  /** The UUID as hyphenated hex: as given, or lowercase when decrypted. */
   readonly value: string
   toJSON(): string
   readonly [wrapper]: 'RcUuid'
@@ -64,6 +74,7 @@ export type Scalar =
   | RcTimestamp
   | RcDate
   | RcDecimal
+  | RcUuid
 
 /**
  * A JSON value.
@@ -133,9 +144,11 @@ export type Opened<V> = V extends string
                 ? RcDate
                 : V extends RcDecimal
                   ? RcDecimal
-                  : V extends JsonMarker
-                    ? OpenedJson
-                    : never
+                  : V extends RcUuid
+                    ? RcUuid
+                    : V extends JsonMarker
+                      ? OpenedJson
+                      : never
 
 /**
  * Any type that a stored ciphertext read with no kind can decrypt to: any
