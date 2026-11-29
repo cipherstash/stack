@@ -14,9 +14,9 @@
 use std::sync::Arc;
 
 use napi::bindgen_prelude::{
-    JavaScriptClassExt, JsValue, Object, PromiseRaw, ToNapiValue, Unknown,
+    FromNapiValue, JavaScriptClassExt, JsValue, Object, PromiseRaw, ToNapiValue, Unknown,
 };
-use napi::Env;
+use napi::{Env, ValueType};
 use napi_derive::napi;
 use stack_encrypt::dynamic::{frame::OwnedFrame, value, Found, Reason, ValueKind};
 use stack_encrypt::kms::{DataKeySource, IndexKeySource, StackKms};
@@ -168,14 +168,18 @@ impl Keyset {
     /// ciphertext decrypts as that kind. A number converts to the kind when
     /// the conversion is exact, as it does for a record's field: `34`
     /// declared as `uint64` decrypts as `34n`. A value that does not convert
-    /// exactly is refused. For an array of values, the kind applies to each
-    /// value.
+    /// exactly is refused. For an integer kind, a whole `number` outside the
+    /// safe range is refused with the code `recipher_js::unsafe_integer`.
+    /// The safe range is 2^53 - 1 either side of zero. Pass a `bigint`
+    /// instead. For an array of values, the kind applies to each value.
+    /// Options that are not `{ kind }`, `null` included, are an `Err` with
+    /// the code `recipher_js::options`.
     ///
     /// A value that cannot be encrypted resolves to an `Err`. For example, a
     /// plain object is an `Err` with the code `recipher_js::plain_object`.
-    /// `null` is an `Err` with the code `recipher_js::null_value`. Store a
-    /// value that is not there as a database `NULL`. The promise does not
-    /// reject.
+    /// `null` is an `Err` with the code `recipher_js::null_value`, with a
+    /// kind or without one. Store a value that is not there as a database
+    /// `NULL`. The promise does not reject.
     #[napi(
         ts_type = "<V extends Value>(value: V): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
 encrypt<V extends Value>(values: readonly V[]): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>
@@ -186,7 +190,7 @@ encrypt<K extends Kind, V extends Declared<K>>(values: readonly V[], options: En
         &self,
         env: &'e Env,
         value: Unknown<'_>,
-        options: Option<Unknown<'_>>,
+        options: Unknown<'_>,
     ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
         let declared = match crate::ciphertext::declared_kind(env, options) {
             Ok(declared) => declared,
@@ -417,6 +421,12 @@ pub(crate) struct Sealable {
 /// and for `json` declared for a value that is not a `Json`. The engine
 /// would take a string declared as `json` as the text of a document, so a
 /// string could become a document without `json(..)`.
+///
+/// Returns `recipher_js::unsafe_integer` for a whole `number` outside the
+/// safe range declared as an integer kind. The engine converts the
+/// `number` exactly, but the `number` may not hold the digits that were
+/// written: `12345678901234567890` is the `number` `12345678901234567168`.
+/// `json(..)` refuses the same numbers.
 fn one_value(
     env: &Env,
     value: Unknown<'_>,
@@ -435,11 +445,28 @@ fn one_value(
     if declared == Some(ValueKind::Json) {
         return Err(Error::JsonKind.into());
     }
+    if declared.is_some_and(crate::ciphertext::integer) && unsafe_number(value) {
+        return Err(Error::UnsafeInteger.into());
+    }
     let sealable = Sealable {
         value: js::read(env, value)?,
         kind: declared,
     };
     Ok((sealable, declared))
+}
+
+/// 2^53 - 1, JavaScript's `Number.MAX_SAFE_INTEGER`. A `number` stores
+/// every whole number up to it exactly.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+/// Returns whether `value` is a finite `number` outside the safe range,
+/// 2^53 - 1 either side of zero. Every such `number` is whole.
+fn unsafe_number(value: Unknown<'_>) -> bool {
+    if value.get_type().ok() != Some(ValueType::Number) {
+        return false;
+    }
+    f64::from_unknown(value)
+        .is_ok_and(|number| number.is_finite() && number.abs() > MAX_SAFE_INTEGER)
 }
 
 /// Encrypts values under `keyset`, with the engine's
@@ -459,9 +486,11 @@ where
 {
     let calls = values
         .iter()
-        .map(|sealable| value::encrypt(keyset, sealable.value.frame(), sealable.kind))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| refusal(&error))?;
+        .map(|sealable| {
+            value::encrypt(keyset, sealable.value.frame(), sealable.kind)
+                .map_err(|error| refusal(&error, sealable.kind))
+        })
+        .collect::<Outcome<Vec<_>>>()?;
     // The engine has read every value. `drop` wipes the frames, so no value
     // stays in a frame during the key request.
     drop(values);
@@ -470,8 +499,13 @@ where
         .map_err(|error| RecipherErrorFields::engine(&error))
 }
 
+/// The help of a value that does not convert exactly to its declared kind.
+/// The engine's error has one help for every refusal of one value, and that
+/// help is about what one ciphertext contains.
+const CONVERSION_HELP: &str = "Pass a value of the declared kind, or one that converts to it exactly, such as a whole `number` for an integer kind.";
+
 /// Returns the failure for a value that the engine refused to encrypt as
-/// one ciphertext.
+/// one ciphertext. `declared` is the kind declared for the value, if any.
 ///
 /// For three values, the SDK's own error says what to do in JavaScript:
 ///
@@ -479,15 +513,23 @@ where
 /// - a plain object: `recipher_js::plain_object`;
 /// - `null`: `recipher_js::null_value`.
 ///
-/// Any other refusal keeps the engine's code.
-fn refusal(error: &stack_encrypt::dynamic::Error) -> RecipherErrorFields {
-    if error.reason() != Some(Reason::NotAScalar) {
-        return RecipherErrorFields::engine(error);
-    }
-    match error.found() {
-        Some(Found::Kind(ValueKind::Array)) => Error::NotAScalar.into(),
-        Some(Found::Kind(ValueKind::Object)) => Error::PlainObject.into(),
-        Some(Found::Null) => Error::NullValue.into(),
+/// Any other refusal keeps the engine's code and fields. A value that does
+/// not convert to the declared kind gets [`CONVERSION_HELP`] in place of
+/// the engine's help.
+fn refusal(
+    error: &stack_encrypt::dynamic::Error,
+    declared: Option<ValueKind>,
+) -> RecipherErrorFields {
+    match (error.reason(), error.found()) {
+        (Some(Reason::NotAScalar), Some(Found::Kind(ValueKind::Array))) => Error::NotAScalar.into(),
+        (Some(Reason::NotAScalar), Some(Found::Kind(ValueKind::Object))) => {
+            Error::PlainObject.into()
+        }
+        (Some(Reason::NotAScalar), Some(Found::Null)) => Error::null_value(declared).into(),
+        (Some(Reason::FieldType), _) => RecipherErrorFields {
+            help: Some(CONVERSION_HELP.to_owned()),
+            ..RecipherErrorFields::engine(error)
+        },
         _ => RecipherErrorFields::engine(error),
     }
 }

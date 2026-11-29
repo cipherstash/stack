@@ -50,6 +50,7 @@ export {
   type Kind,
   kinds,
   type OpenedAs,
+  type ReadAs,
   type ValueOf,
 } from './kinds'
 export { Err, err, Ok, ok, type Result } from './result'

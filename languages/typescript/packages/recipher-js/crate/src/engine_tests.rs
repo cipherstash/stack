@@ -373,6 +373,94 @@ async fn a_null_declared_as_a_fixed_width_kind_is_refused_until_2023() {
             .await
             .unwrap_err();
         assert_eq!(refused.code, "recipher_js::null_value", "{kind:?}");
+        // The help does not suggest the call that was just refused.
+        let help = refused.help.unwrap_or_default();
+        assert!(help.contains("database `NULL`"), "{help}");
+        assert!(help.contains("once the engine"), "{help}");
+    }
+    // A kind never helps a null of a variable-width type, so the help
+    // suggests none.
+    for kind in [ValueKind::String, ValueKind::Bytes] {
+        let null = Sealable {
+            value: OwnedFrame::null(),
+            kind: Some(kind),
+        };
+        let refused = seal(&cipher.default_keyset(), vec![null])
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, "recipher_js::null_value", "{kind:?}");
+        assert_eq!(
+            refused.help.as_deref(),
+            Some("Store a value that is not there as a database `NULL`."),
+            "{kind:?}"
+        );
     }
     assert_eq!(cipher.kms().generates.load(Ordering::SeqCst), 0);
+}
+
+/// A null that Rust's `encrypt_tree` encrypted, read back with a kind. It
+/// decrypts as null with a fixed-width kind, and is refused with a
+/// variable-width kind.
+#[tokio::test]
+async fn a_null_the_engine_sealed_opens_as_null_with_a_fixed_width_kind() {
+    let cipher = engine().await;
+    let tree = cipher
+        .default_keyset()
+        .encrypt_tree(None::<i64>, ())
+        .await
+        .unwrap();
+    let stack_encrypt::CipherText::Single(leaf) = tree else {
+        panic!("a null seals as one leaf");
+    };
+    let sealed = stack_encrypt::Ciphertext::from(leaf);
+    let read = Ciphertext::new(sealed.clone(), Some(ValueKind::Int64));
+    let Opened::Value(opened) = read.opened(sdk_open(sealed.clone()).await).unwrap() else {
+        panic!("an int64 opens as a value");
+    };
+    assert!(opened.frame().is_null());
+    let as_text = Ciphertext::new(sealed.clone(), Some(ValueKind::String));
+    let refused = as_text.opened(sdk_open(sealed).await).unwrap_err();
+    assert_eq!(refused.code, "recipher_js::opened_type");
+}
+
+/// A whole number declared as `uint64` is stored as a `uint64`. The typed
+/// call decrypts it as a `u64`.
+#[tokio::test]
+async fn a_number_declared_as_uint64_is_stored_as_a_uint64() {
+    let declared = Sealable {
+        value: OwnedFrame::of(34.0f64).unwrap(),
+        kind: Some(ValueKind::UInt64),
+    };
+    let sealed = sdk_seal(vec![declared]).await.remove(0);
+    let typed: u64 = engine()
+        .await
+        .default_keyset()
+        .decrypt(sealed.clone())
+        .await
+        .unwrap();
+    assert_eq!(typed, 34);
+    // With no kind, the value decrypts as it was stored: the frame of a
+    // `u64`, and not of another integer width.
+    assert_eq!(
+        sdk_open(sealed).await.frame(),
+        OwnedFrame::of(34u64).unwrap().frame()
+    );
+}
+
+/// A number that does not convert exactly to the declared kind keeps the
+/// engine's code and fields. Its help is about the conversion.
+#[tokio::test]
+async fn a_value_that_does_not_convert_has_a_help_about_the_conversion() {
+    let declared = Sealable {
+        value: OwnedFrame::of(34.5f64).unwrap(),
+        kind: Some(ValueKind::UInt64),
+    };
+    let refused = seal(&engine().await.default_keyset(), vec![declared])
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "stack_encrypt::dynamic_value");
+    assert_eq!(refused.fields["reason"], "field_type");
+    let help = refused.help.unwrap_or_default();
+    assert!(help.contains("declared kind"), "{help}");
+    assert!(!help.contains("separately"), "{help}");
 }

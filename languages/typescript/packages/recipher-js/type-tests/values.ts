@@ -70,6 +70,11 @@ declare const uuid: RcUuid
 void keyset.encrypt(uuid)
 // @ts-expect-error: undefined is not a value.
 void keyset.encrypt(undefined)
+// With no kind, a null is refused. So is an array that contains one.
+// @ts-expect-error: a lone null is not a value.
+void keyset.encrypt(null)
+// @ts-expect-error: a lone null is not a value.
+void keyset.encrypt(['x', null])
 // @ts-expect-error: a Map is not a value.
 void keyset.encrypt(new Map())
 // @ts-expect-error: bytes have no JSON form.
@@ -84,7 +89,11 @@ expectType<RcDecimal>(day)
 // no kind, its type is any scalar.
 declare const stored: Uint8Array
 const typed = Ciphertext.fromBytes(stored, kinds.int64)
-check<Exact<typeof typed, Result<Ciphertext<bigint>, RecipherError>>>()
+check<Exact<typeof typed, Result<Ciphertext<bigint | null>, RecipherError>>>()
+// A stored null of a fixed-width kind decrypts as null. No null stands in
+// for a value of a variable-width kind.
+const typedText = Ciphertext.fromBytes(stored, kinds.string)
+check<Exact<typeof typedText, Result<Ciphertext<string>, RecipherError>>>()
 const typedJson = Ciphertext.fromBytes(stored, kinds.json)
 check<Exact<typeof typedJson, Result<Ciphertext<OpenedJson>, RecipherError>>>()
 const untyped = Ciphertext.fromBytes(stored)
@@ -124,3 +133,18 @@ void keyset.encrypt('{"a":1}', { kind: kinds.json })
 void keyset.encrypt(34, kinds.uint64)
 // @ts-expect-error: the options take only `kind`.
 void keyset.encrypt(34, { kind: kinds.uint64, context: 'users' })
+
+// A union of kinds takes a value of each kind in it, and no other.
+declare const intOrJson: typeof kinds.int64 | typeof kinds.json
+// @ts-expect-error: a plain object is neither an int64 nor a `json(..)`.
+void keyset.encrypt({ a: 1 }, { kind: intOrJson })
+void keyset.encrypt(json({ a: 1 }), { kind: intOrJson })
+void keyset.encrypt(34, { kind: intOrJson })
+declare const intOrText: typeof kinds.int64 | typeof kinds.string
+const either = await keyset.encrypt(34, { kind: intOrText })
+check<
+  Exact<typeof either, Result<Ciphertext<bigint | string>, RecipherError>>
+>()
+void keyset.encrypt('Ada', { kind: intOrText })
+// @ts-expect-error: a boolean is neither an int64 nor a string.
+void keyset.encrypt(true, { kind: intOrText })

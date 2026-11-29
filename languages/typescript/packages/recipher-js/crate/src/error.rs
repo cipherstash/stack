@@ -37,7 +37,7 @@ pub(crate) enum Error {
     #[error("`undefined` cannot be encrypted")]
     #[diagnostic(
         code(recipher_js::undefined),
-        help("Use `null` for a value that is not there.")
+        help("Check that the value is set: a misspelt property name gives `undefined`. Store a value that is not there as a database `NULL`.")
     )]
     Undefined,
     /// An `RcUuid`. The engine accepts a UUID, but this version of the SDK
@@ -71,13 +71,24 @@ pub(crate) enum Error {
     )]
     PlainObject,
     /// `null` given as one value. A ciphertext contains one value, and
-    /// `null` is the absence of one.
+    /// `null` is the absence of one. Make it with [`Error::null_value`].
+    /// That function picks the help for the kind declared.
     #[error("`null` cannot be encrypted as one value")]
+    #[diagnostic(code(recipher_js::null_value))]
+    NullValue {
+        /// What to do instead: [`NULL_HELP`], or [`NULL_HELP_FIXED_WIDTH`].
+        #[help]
+        help: &'static str,
+    },
+    /// A whole `number` outside the safe range, given with an integer
+    /// kind. The engine would store the `number` as it is, and a `number`
+    /// that large may not keep the digits that were written.
+    #[error("a whole `number` outside the safe range may not keep the digits that were written")]
     #[diagnostic(
-        code(recipher_js::null_value),
-        help("Store a value that is not there as a database `NULL`. For a fixed-width type, such as a boolean, a number, a date, a timestamp or a decimal, declare its kind, as in `{{ kind: kinds.int64 }}`.")
+        code(recipher_js::unsafe_integer),
+        help("The safe range is 2^53 - 1 either side of zero. Pass the integer as a `bigint` instead.")
     )]
-    NullValue,
+    UnsafeInteger,
     /// `decrypt` given something that is not a `Ciphertext`.
     #[error("decrypt accepts a Ciphertext, or an array of ciphertexts")]
     #[diagnostic(
@@ -147,6 +158,31 @@ pub(crate) enum Error {
         help("Report this as a bug in @cipherstash/recipher.")
     )]
     BuildValue,
+}
+
+/// The help of a refused `null` declared as a variable-width kind, such as
+/// `string`. A value of that kind has no fixed size, so no declared kind
+/// makes a `null` of it encrypt.
+pub(crate) const NULL_HELP: &str = "Store a value that is not there as a database `NULL`.";
+
+/// The help of a refused `null` with no declared kind, or declared as a
+/// fixed-width kind. The engine does not encrypt a typed null as one value
+/// yet, so the help does not suggest a call that fails today.
+pub(crate) const NULL_HELP_FIXED_WIDTH: &str = "Store a value that is not there as a database `NULL`. A `null` declared as a fixed-width kind, such as `kinds.int64`, will encrypt once the engine encrypts typed nulls.";
+
+impl Error {
+    /// Returns the error for a `null` given as one value, with `declared`,
+    /// the kind declared for it, if any.
+    pub(crate) fn null_value(declared: Option<ValueKind>) -> Self {
+        let variable_width = declared.is_some_and(|kind| !crate::ciphertext::fixed_width(kind));
+        Self::NullValue {
+            help: if variable_width {
+                NULL_HELP
+            } else {
+                NULL_HELP_FIXED_WIDTH
+            },
+        }
+    }
 }
 
 /// How serious a failure is, as the diagnostic states it.
@@ -346,7 +382,10 @@ impl From<Error> for RecipherErrorFields {
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, ErrorCause, RecipherErrorFields, Severity, UNDESCRIBED_CAUSE};
+    use super::{
+        Error, ErrorCause, RecipherErrorFields, Severity, NULL_HELP, NULL_HELP_FIXED_WIDTH,
+        UNDESCRIBED_CAUSE,
+    };
     use stack_encrypt::dynamic::ValueKind;
 
     #[test]
@@ -431,7 +470,7 @@ mod tests {
         assert_eq!(error.message, "`undefined` cannot be encrypted");
         assert_eq!(
             error.help.as_deref(),
-            Some("Use `null` for a value that is not there.")
+            Some("Check that the value is set: a misspelt property name gives `undefined`. Store a value that is not there as a database `NULL`.")
         );
         assert_eq!(error.severity, Severity::Error);
         assert!(error.fields.is_empty() && error.causes.is_empty());
@@ -538,7 +577,8 @@ mod tests {
             Error::Threw,
             Error::NotAScalar,
             Error::PlainObject,
-            Error::NullValue,
+            Error::null_value(None),
+            Error::UnsafeInteger,
             Error::NotACiphertext,
             Error::NotBytes,
             Error::Options,
@@ -561,7 +601,8 @@ mod tests {
                 | Error::Threw
                 | Error::NotAScalar
                 | Error::PlainObject
-                | Error::NullValue
+                | Error::NullValue { .. }
+                | Error::UnsafeInteger
                 | Error::NotACiphertext
                 | Error::NotBytes
                 | Error::Options
@@ -583,7 +624,7 @@ mod tests {
     /// new variant needs an entry here.
     fn help_of(error: &Error) -> Option<&'static str> {
         match error {
-            Error::Undefined => Some("Use `null` for a value that is not there."),
+            Error::Undefined => Some("Check that the value is set: a misspelt property name gives `undefined`. Store a value that is not there as a database `NULL`."),
             Error::Uuid => Some("Encrypt the UUID as a string instead."),
             Error::NotAScalar => {
                 Some("To encrypt the inner array as a JSON document, wrap it in `json(..)`.")
@@ -591,7 +632,10 @@ mod tests {
             Error::PlainObject => {
                 Some("To encrypt the object as a JSON document, wrap it in `json(..)`.")
             }
-            Error::NullValue => Some("Store a value that is not there as a database `NULL`. For a fixed-width type, such as a boolean, a number, a date, a timestamp or a decimal, declare its kind, as in `{ kind: kinds.int64 }`."),
+            Error::NullValue { .. } => Some(NULL_HELP_FIXED_WIDTH),
+            Error::UnsafeInteger => Some(
+                "The safe range is 2^53 - 1 either side of zero. Pass the integer as a `bigint` instead.",
+            ),
             Error::Options => Some("Pass a kind from `kinds`, as in `{ kind: kinds.int64 }`."),
             Error::JsonKind => {
                 Some("Wrap a JSON document in `json(..)`, and declare `kinds.json` or no kind.")
@@ -612,6 +656,17 @@ mod tests {
             | Error::OpenedType { .. }
             | Error::NotADocument
             | Error::TestingSeed => None,
+        }
+    }
+
+    #[test]
+    fn a_null_has_the_help_for_its_declared_kind() {
+        let help = |declared| RecipherErrorFields::from(Error::null_value(declared)).help;
+        for declared in [None, Some(ValueKind::Int64), Some(ValueKind::Timestamp)] {
+            assert_eq!(help(declared).as_deref(), Some(NULL_HELP_FIXED_WIDTH));
+        }
+        for declared in [ValueKind::String, ValueKind::Bytes, ValueKind::Json] {
+            assert_eq!(help(Some(declared)).as_deref(), Some(NULL_HELP));
         }
     }
 

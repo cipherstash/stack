@@ -16,11 +16,17 @@
  * | `RcTimestamp` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `RcTimestamp` |
  * | `RcDate` | a calendar date | `RcDate` |
  * | `RcDecimal` | a decimal, with its scale | `RcDecimal` |
- * | `null` | null | `null` |
+ * | `null` | refused: see below | `null`, for a stored null |
  * | `json(value)` | a JSON document, as its text | the document |
  *
  * Integers are a `bigint`. A `number` is a float. The `number` `5` does not
  * equal the integer `5n`.
+ *
+ * A ciphertext contains one value, and `null` is the absence of one. So
+ * `encrypt` refuses a lone `null`. A `null` declared as a fixed-width kind,
+ * such as `kinds.int64`, will encrypt once the engine encrypts a typed null
+ * as one value. A stored null still decrypts as `null`: one in an older
+ * ciphertext, or one that Rust's `encrypt_tree` wrote.
  *
  * A plain object is refused, because an object has no single stored form.
  * `json(..)` encrypts it as a JSON document. `opaque(..)`, for a whole

@@ -10,7 +10,7 @@ import type {
   EncryptOptions,
   Kind,
   OpenedAs,
-  ValueOf,
+  ReadAs,
 } from './src/kinds'
 import type { Err, Ok, Result } from './src/result'
 import type {
@@ -31,8 +31,8 @@ declare const opens: unique symbol
  *
  * A kind names the type that a stored ciphertext decrypts to, such as
  * `kinds.string`. A ciphertext read from stored bytes with no kind decrypts
- * to whatever type was encrypted. So its type allows any scalar. A scalar is
- * a single value, not a JSON document.
+ * to whatever type was encrypted. So its type allows any scalar, or `null`.
+ * A scalar is a single value, not a JSON document.
  */
 export interface Ciphertext<T = OpenedScalar> {
   /** Stores `T` for the type checker. The property never exists at run time. */

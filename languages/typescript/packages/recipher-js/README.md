@@ -63,7 +63,7 @@ The value bridge converts JavaScript values in both directions:
 | `new RcTimestamp('2026-11-23T01:02:03.000000001Z')` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `RcTimestamp` |
 | `new RcDate('2026-11-23')` | a calendar date | `RcDate` |
 | `new RcDecimal('1.50')` | a decimal, with its scale | `RcDecimal` |
-| `null` | refused with no kind: see [A declared kind](#a-declared-kind) | not applicable |
+| `null` | refused: see [A declared kind](#a-declared-kind) | `null`, for a null stored another way |
 | `json(value)` | a JSON document, as its JSON text | the document, from the `Ciphertext` that `encrypt` returned or one read with `kinds.json` |
 
 - `RcTimestamp`, `RcDate`, `RcDecimal`, and `RcUuid` are wrapper classes.
@@ -72,6 +72,9 @@ The value bridge converts JavaScript values in both directions:
 - Integers are a `bigint`.
   A `number` is a float.
   The `number` `5` does not equal the integer `5n`.
+- A ciphertext contains one value, and `null` is the absence of a value.
+  So `encrypt` refuses a `null` with no kind, and an array that contains one.
+  A stored null still decrypts as `null`: one in an older ciphertext, or one that Rust's `encrypt_tree` wrote.
 - A plain object is refused, because an object has no single stored form.
   You choose the form.
   `json(..)` encrypts the object as a JSON document.
@@ -113,20 +116,24 @@ const opened = (await cipher.decrypt(age)).unwrap()
   A record field converts a value by the same rules.
   `34` declared as `uint64` is stored as the integer `34`.
   `34.5` declared as `uint64` is refused.
+- A whole `number` outside the safe range, 2^53 - 1 either side of zero, is refused for an integer kind.
+  A `number` that large may not keep the digits you wrote: `12345678901234567890` is the `number` `12345678901234567168`.
+  Pass a `bigint` instead.
+  The refusal is an `Err` with the code `recipher_js::unsafe_integer`.
+  TypeScript cannot check the range, so the refusal comes when `encrypt` runs.
 - A value declared as `kinds.json` must be a `json(..)` value.
   A `json(..)` value declared as another kind is refused.
   Each is an `Err` with the code `recipher_js::json_kind`.
 - The options take only `kind`.
   Any other key is an `Err` with the code `recipher_js::options`, so an option that this version does not have is never ignored.
-- A ciphertext contains one value, and `null` is the absence of a value.
-  So a lone `null` is an `Err` with the code `recipher_js::null_value`.
+  `null` as the options is refused with the same code.
+- A lone `null` is an `Err` with the code `recipher_js::null_value`, with a kind or without one.
   Store a value that is not there as a database `NULL`.
-- A lone `null` needs a declared kind.
-  The kind must be fixed-width: a boolean, an integer, a float, a decimal, a date, or a timestamp.
-  The engine will encrypt it as a typed null, padded to the size of a value, as a record field with `"null": "sealed"` stores one.
-  Issue #2023 makes that engine change.
-  The change has not merged yet.
-  Until then, a `null` with a kind is refused too.
+- Once the engine encrypts a typed null as one value, a `null` declared as a fixed-width kind will encrypt.
+  A fixed-width kind is a boolean, an integer, a float, a decimal, a date, or a timestamp.
+  The engine will encrypt the `null` padded to the size of a value, as a record field with `"null": "sealed"` stores one.
+  Issue #2023 makes that engine change, and it has not merged yet.
+  TypeScript already takes `encrypt(null, { kind: kinds.int64 })`, and the call is refused when it runs.
 - A `null` of a variable-width kind, such as `kinds.string` or `kinds.bytes`, is always refused.
   A value of that kind has no fixed size, so a null cannot be padded to look like a value.
 
@@ -202,6 +209,8 @@ The ciphertext's TypeScript type allows any scalar: any type in the table above 
 `Ciphertext.fromBytes(bytes, kinds.string)` has the kind's type.
 Decrypting it refuses a value that was encrypted as another type.
 An integer kind accepts an integer encrypted at any width, if the value fits the kind.
+A stored null decrypts as `null` with a fixed-width kind, so the type of `Ciphertext.fromBytes(bytes, kinds.int64)` is `Ciphertext<bigint | null>`.
+With a variable-width kind, such as `kinds.string`, a stored null is refused.
 
 ## Results, not exceptions
 
