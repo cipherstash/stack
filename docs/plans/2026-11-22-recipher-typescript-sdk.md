@@ -184,13 +184,13 @@ phase 1 when it lands.
 | #1673 (match options as one analyzer pipeline) | Open | The options of a `match` index. Phase 1 offers the default options only. |
 | #1678 (JSON Schemas and a protocol version) | Open | Nothing in phase 1. Phase 3 checks the plan that `record()` writes against the schema. |
 
-The record step found two gaps in Stack Encrypt. Neither has an issue
-yet. Each is fixed in Stack Encrypt. The binding works around neither:
+The record step found two gaps in Stack Encrypt. Each is fixed in Stack
+Encrypt. The binding works around neither:
 
-- **One field of a plan.** No call encrypts or decrypts one field of a
+- **One field of a plan (#2028).** No call encrypts or decrypts one field of a
   plan. A row that lacks a field is refused. `{ record, field }` needs
   this call.
-- **Serde for the encrypted tree.** The tree that a record encrypts to
+- **Serde for the encrypted tree (#2029).** The tree that a record encrypts to
   (`StackCipherText`) cannot be serialised. Only its leaves can. So each
   binding writes its own conversion: the Go guest has `encode_tree` and
   `decode_tree`. With serde on the tree, the binding writes it to a frame,
@@ -516,8 +516,7 @@ const email = await keyset.encrypt("ada@example.com", { record: UserRecord, fiel
 const opened = await cipher.decrypt(email.unwrap(), { record: UserRecord, field: "email" });
 ```
 
-Stack Encrypt has no call for one field of a plan yet: see
-[Issues that are still open](#issues-that-are-still-open). These two calls
+Stack Encrypt has no call for one field of a plan yet (#2028). These two calls
 wait for it. The binding does not build a second plan for each field.
 
 ### Search terms
@@ -1126,7 +1125,7 @@ The core, with no EQL:
    row's type, the type tests, and the declaration, runtime, and read
    profiles. This step is the first to call `dynamic::record::plan` and
    `Planned`. One field with `{ record, field }` comes later, when Stack
-   Encrypt has a call for it.
+   Encrypt has a call for it (#2028).
 4. **Search terms.** The indexes, `query`, every operator, match `verify`
    and `targetLimit` with the default match options, and the scalar and
    query-refusal profiles.
