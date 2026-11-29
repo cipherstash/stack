@@ -30,7 +30,7 @@ name: cs-integration-supabase
 
 services:
   db:
-    image: supabase/postgres:17.4.1.048@sha256:68f90b9a227f56b583d2c1aef2fc683c4dc693a3c5ebf5191903e966318d87ee
+    image: public.ecr.aws/supabase/postgres:17.4.1.048@sha256:68f90b9a227f56b583d2c1aef2fc683c4dc693a3c5ebf5191903e966318d87ee
     environment:
       POSTGRES_PASSWORD: password
     ports:
@@ -65,7 +65,7 @@ services:
       retries: 60
 
   postgrest:
-    image: postgrest/postgrest:v12.2.12@sha256:be3b6ab31a94e3e89f08edad40be0234ae0951e3297f2043d797c219165f5afa
+    image: public.ecr.aws/supabase/postgrest:v12.2.12@sha256:be3b6ab31a94e3e89f08edad40be0234ae0951e3297f2043d797c219165f5afa
     depends_on:
       db:
         condition: service_healthy
