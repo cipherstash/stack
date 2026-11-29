@@ -208,7 +208,12 @@ describe('every other call returns or resolves to a Result', () => {
     expect((await loose.decrypt()).err()?.code).toBe(
       'recipher_js::not_a_ciphertext',
     )
-    const sealed = (await loose.encrypt('a', 'extra')).unwrap()
+    // The second argument of `encrypt` is its options, so a stray one is
+    // refused. An argument after the options is ignored.
+    expect((await loose.encrypt('a', 'extra')).err()?.code).toBe(
+      'recipher_js::options',
+    )
+    const sealed = (await loose.encrypt('a', undefined, 'extra')).unwrap()
     expect((await loose.decrypt(sealed, 'extra')).unwrap()).toBe('a')
     const fromBytes = Ciphertext.fromBytes as (...args: unknown[]) => unknown
     expect((fromBytes() as { isErr(): boolean }).isErr()).toBe(true)

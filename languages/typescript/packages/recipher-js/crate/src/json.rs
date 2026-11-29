@@ -11,8 +11,8 @@
 //!
 //! - To encrypt, `json(..)` asks the bridge for the document's JSON text,
 //!   and keeps the text in a [`Json`]. `encrypt` gives the text to the
-//!   engine's parser. The parser makes the [`JsonPlaintext`] that the
-//!   engine encrypts.
+//!   engine's `dynamic::value::encrypt`, with the declared kind `json`. The
+//!   engine parses the text into the [`JsonPlaintext`] it encrypts.
 //! - To decrypt, [`opened`] gives the decrypted text to the engine's
 //!   parser. The bridge then builds the JavaScript value of the document.
 //!
@@ -74,7 +74,7 @@ impl Json {
     ///   document. `json(..)` never throws, so it kept the refusal for
     ///   `encrypt` to return.
     /// - `Some(Ok(..))`: `value` is a `Json`. The result contains its
-    ///   document.
+    ///   document's JSON text, as a bytes value in a frame.
     ///
     /// The `Option` is `Some` when `value` is a `Json`. The `Result` is `Ok`
     /// when that `Json`'s document can be encrypted. A single `Result`
@@ -84,31 +84,31 @@ impl Json {
     ///
     /// ```ignore
     /// let leaf = match Json::of(env, value) {
-    ///     // `keyset.encrypt(json({ name: 'Ada' }))`: the document, or
-    ///     // the refusal that `json(..)` kept.
-    ///     Some(document) => OneValue::json(document?),
+    ///     // `keyset.encrypt(json({ name: 'Ada' }))`: the document's
+    ///     // text, or the refusal that `json(..)` kept.
+    ///     Some(text) => Sealable { value: text?, kind: Some(ValueKind::Json) },
     ///     // `keyset.encrypt('Ada')`: any other value.
-    ///     None => OneValue::scalar(js::read(env, value)?)?,
+    ///     None => Sealable { value: js::read(env, value)?, kind: None },
     /// };
     /// ```
     pub(crate) fn of(
         env: &Env,
         value: Unknown<'_>,
-    ) -> Option<Result<JsonPlaintext, RecipherErrorFields>> {
+    ) -> Option<Result<OwnedFrame, RecipherErrorFields>> {
         if !Self::instance_of(env, &value).unwrap_or(false) {
             return None;
         }
         ClassInstance::<Json>::from_unknown(value)
             .ok()
-            .map(|json| json.document())
+            .map(|json| json.text())
     }
 
-    /// Returns the document as the engine's [`JsonPlaintext`], or the
-    /// refusal that `json(..)` kept. Each call parses the text again, so
-    /// each `encrypt` of one `Json` gets a document of its own to wipe.
-    fn document(&self) -> Result<JsonPlaintext, RecipherErrorFields> {
+    /// Returns the document's JSON text in a frame, or the refusal that
+    /// `json(..)` kept. Each call copies the text, so each `encrypt` of one
+    /// `Json` gets a frame of its own to wipe.
+    fn text(&self) -> Result<OwnedFrame, RecipherErrorFields> {
         match &self.text {
-            Ok(text) => plaintext(text.risky_ref()),
+            Ok(text) => text_frame(text.risky_ref()),
             Err(refusal) => Err(refusal.clone()),
         }
     }
@@ -160,18 +160,15 @@ pub fn json_document(env: &Env, document: Unknown<'_>) -> Json {
     }
 }
 
-/// Parses `text`, the JSON text of a document, into the value the engine
-/// encrypts.
+/// Returns `text`, the JSON text of a document, as a bytes value in a
+/// frame. The engine's `dynamic::value::encrypt` takes a document in this
+/// form, and checks the text.
 ///
 /// # Errors
 ///
-/// Returns `recipher_js::not_sealed` for text that the engine's parser
-/// refuses. The bridge writes no such text.
-pub(crate) fn plaintext(text: &[u8]) -> Result<JsonPlaintext, RecipherErrorFields> {
-    std::str::from_utf8(text)
-        .ok()
-        .and_then(|text| JsonPlaintext::parse(text).ok())
-        .ok_or_else(|| Error::NotSealed.into())
+/// Returns `recipher_js::value` when the frame cannot be written.
+pub(crate) fn text_frame(text: &[u8]) -> Result<OwnedFrame, RecipherErrorFields> {
+    OwnedFrame::of(text).map_err(|_| Error::Value.into())
 }
 
 /// Returns the document in a decrypted value. The value is the document's
@@ -187,44 +184,35 @@ pub(crate) fn opened(value: &OwnedFrame) -> Result<JsonPlaintext, RecipherErrorF
 
 #[cfg(test)]
 mod tests {
-    use super::{opened, plaintext, MAX_DEPTH};
+    use super::{opened, text_frame, MAX_DEPTH};
     use serde_json::json;
     use stack_encrypt::dynamic::frame::OwnedFrame;
+    use stack_encrypt::dynamic::read_json;
 
     /// The text of `levels` arrays, each inside the one before.
     fn nested(levels: usize) -> String {
         format!("{}{}", "[".repeat(levels), "]".repeat(levels))
     }
 
+    // `dynamic::value::encrypt` reads a document declared as `json` with
+    // `read_json`. So these tests call `read_json` on the frame that
+    // `text_frame` makes, and need no key.
+
     #[test]
     fn the_text_of_a_document_is_the_document_the_engine_encrypts() {
-        let document =
-            plaintext(br#"{"n":5000000000,"big":18446744073709551615,"f":1.5}"#).unwrap();
+        let text = text_frame(br#"{"n":5000000000,"big":18446744073709551615,"f":1.5}"#).unwrap();
         assert_eq!(
-            document.value(),
+            read_json(text.frame()).unwrap().value(),
             &json!({"n": 5_000_000_000u64, "big": u64::MAX, "f": 1.5})
         );
     }
 
     #[test]
     fn the_depth_limit_is_the_depth_the_engine_reads() {
-        assert!(plaintext(nested(MAX_DEPTH).as_bytes()).is_ok());
-        let refused = plaintext(nested(MAX_DEPTH + 1).as_bytes()).unwrap_err();
-        assert_eq!(refused.code, "recipher_js::not_sealed");
-    }
-
-    #[test]
-    fn text_the_engine_does_not_read_is_refused_without_the_text() {
-        for text in [
-            &b"{not json"[..],
-            br#"{"a":1,"a":2}"#,
-            b"18446744073709551616",
-            b"\xff",
-        ] {
-            let refused = plaintext(text).unwrap_err();
-            assert_eq!(refused.code, "recipher_js::not_sealed");
-            assert!(!refused.message.contains("not json"));
-        }
+        let deepest = text_frame(nested(MAX_DEPTH).as_bytes()).unwrap();
+        assert!(read_json(deepest.frame()).is_ok());
+        let too_deep = text_frame(nested(MAX_DEPTH + 1).as_bytes()).unwrap();
+        assert!(read_json(too_deep.frame()).is_err());
     }
 
     #[test]

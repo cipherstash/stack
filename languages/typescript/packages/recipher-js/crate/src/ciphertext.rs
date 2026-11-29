@@ -153,24 +153,59 @@ struct KindArgument {
     name: String,
 }
 
+/// The options of `keyset.encrypt`: `{ kind }`. Any other key is refused,
+/// so an option that this version does not have is never ignored.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EncryptOptions {
+    kind: KindArgument,
+}
+
+/// Returns `value`, or `None` when `value` is absent or `undefined`.
+fn given(value: Option<Unknown<'_>>) -> Option<Unknown<'_>> {
+    value.filter(|value| value.get_type().ok() != Some(ValueType::Undefined))
+}
+
 /// Returns the kind that `value` names, or `None` when `value` is absent or
 /// `undefined`.
 fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<ValueKind>> {
-    let Some(value) = value.filter(|value| value.get_type().ok() != Some(ValueType::Undefined))
-    else {
+    let Some(value) = given(value) else {
         return Ok(None);
     };
     let frame = js::read(env, value).map_err(|_| Error::NotAKind)?;
     let argument: KindArgument =
         stack_encrypt::dynamic::frame::serde::from_slice(frame.frame().as_bytes())
             .map_err(|_| Error::NotAKind)?;
-    let kind = argument
+    named(&argument).map(Some)
+}
+
+/// Returns the kind that the options of `keyset.encrypt` declare, or
+/// `None` when there are no options.
+///
+/// # Errors
+///
+/// - `recipher_js::options`, when the options are not an object whose only
+///   key is `kind`;
+/// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`.
+pub(crate) fn declared_kind(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<ValueKind>> {
+    let Some(value) = given(value) else {
+        return Ok(None);
+    };
+    let frame = js::read(env, value).map_err(|_| Error::Options)?;
+    let options: EncryptOptions =
+        stack_encrypt::dynamic::frame::serde::from_slice(frame.frame().as_bytes())
+            .map_err(|_| Error::Options)?;
+    named(&options.kind).map(Some)
+}
+
+/// Returns the kind that `argument` names, when it is one of `kinds`.
+fn named(argument: &KindArgument) -> Outcome<ValueKind> {
+    Ok(argument
         .name
         .parse::<ValueKind>()
         .ok()
         .filter(|kind| readable(*kind))
-        .ok_or(Error::NotAKind)?;
-    Ok(Some(kind))
+        .ok_or(Error::NotAKind)?)
 }
 
 /// Returns whether a stored ciphertext can be read as `kind`: whether

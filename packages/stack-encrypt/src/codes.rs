@@ -205,7 +205,7 @@ mod tests {
 
     #[cfg(feature = "dynamic")]
     fn dynamic_variants() -> Vec<Row> {
-        use crate::dynamic::{Error, Reason, TargetError, ValueKind};
+        use crate::dynamic::{Error, Found, Reason, TargetError, ValueKind};
         use crate::target::IndexSpec;
         let name = || "email".to_string();
         let target = || "TextEq".to_string();
@@ -219,6 +219,12 @@ mod tests {
             Error::Plan { .. } => Error::bad_plan(Reason::NoFields),
             Error::UntypedIndex { .. } => Error::UntypedIndex { field: name() },
             Error::Source { .. } => Error::bad_source(Reason::FieldMissing),
+            Error::Value { .. } => Error::bad_value(Reason::NotAScalar, Found::Null),
+            Error::SourceFailed { .. } => Error::SourceFailed {
+                field: Some(name()),
+                row: None,
+                cause: vitaminc_aead::plaintext::SourceError::msg("getter threw"),
+            },
             Error::Record { .. } => Error::bad_record(Reason::NoCiphertextNode),
             Error::Predicate { .. } => Error::Predicate {
                 field: Some(name()),
@@ -586,6 +592,34 @@ mod tests {
             (
                 Box::new(Error::bad_record(Reason::NoCiphertextNode)),
                 json!({ "reason": "no_ciphertext_node" }),
+            ),
+            (
+                Box::new(Error::Record {
+                    field: None,
+                    row: Some(2),
+                    reason: Reason::NotAnObject,
+                    found: Some(crate::dynamic::Found::Sealed),
+                }),
+                json!({ "reason": "not_an_object", "row": 2, "found": "sealed" }),
+            ),
+            (
+                Box::new(Error::SourceFailed {
+                    field: Some(name()),
+                    row: Some(0),
+                    cause: vitaminc_aead::plaintext::SourceError::msg("getter threw"),
+                }),
+                json!({ "field": "email", "reason": "source_failed", "row": 0 }),
+            ),
+            (
+                // One value names no field, even after `in_field`.
+                Box::new(
+                    Error::bad_value(
+                        Reason::NotAScalar,
+                        crate::dynamic::Found::Kind(ValueKind::Array),
+                    )
+                    .in_field("email"),
+                ),
+                json!({ "reason": "not_a_scalar", "found": "array" }),
             ),
             (
                 Box::new(Error::UntypedIndex { field: name() }),
