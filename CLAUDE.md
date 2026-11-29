@@ -40,14 +40,22 @@ The checker runs without any packages beyond Python's standard library:
 python3 .claude/skills/plain-language/scripts/check.py path/to/file.md
 ```
 
+The skill's everyday rules are in `core.md`. They apply to every reply in every
+session, so this file imports them:
+
+@.claude/skills/plain-language/core.md
+
 The skill's text assumes the upstream hooks, so read it with these points in
 mind:
 
 - **No hooks run here.** `SKILL.md` and `core.md` say a Stop hook checks each
   chat reply and a PostToolUse hook checks each file you write. Neither is
   installed in this repository, so nothing checks your text for you. Run the
-  checker by hand on each prose file you write. For a pull request body, a
-  commit message, or a review reply, pipe the text in and add `--chat`.
+  checker by hand on each prose file you write. For a reply in the terminal, a
+  pull request body, a commit message, or a review reply, pipe the text in and
+  add `--chat`.
+- **The import above stands in for the session hook.** `SKILL.md` says a
+  session hook adds `core.md` to every session. Here, `CLAUDE.md` does that.
 - **The `<!-- plain-language-check: off -->` marker does nothing here.** Only
   the upstream file hook reads it. `check.py` still checks a file that has it.
 - **The skill applies to new prose.** Existing text in this repository does
