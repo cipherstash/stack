@@ -205,7 +205,7 @@ mod tests {
 
     #[cfg(feature = "dynamic")]
     fn dynamic_variants() -> Vec<Row> {
-        use crate::dynamic::{Error, Reason, TargetError, ValueKind};
+        use crate::dynamic::{Error, Found, Reason, TargetError, ValueKind};
         use crate::target::IndexSpec;
         let name = || "email".to_string();
         let target = || "TextEq".to_string();
@@ -219,7 +219,7 @@ mod tests {
             Error::Plan { .. } => Error::bad_plan(Reason::NoFields),
             Error::UntypedIndex { .. } => Error::UntypedIndex { field: name() },
             Error::Source { .. } => Error::bad_source(Reason::FieldMissing),
-            Error::Value { .. } => Error::bad_value(Reason::Null),
+            Error::Value { .. } => Error::bad_value(Reason::NotAScalar, Found::Null),
             Error::SourceFailed { .. } => Error::SourceFailed {
                 field: Some(name()),
                 row: None,
@@ -609,6 +609,17 @@ mod tests {
                     cause: vitaminc_aead::plaintext::SourceError::msg("getter threw"),
                 }),
                 json!({ "field": "email", "reason": "source_failed", "row": 0 }),
+            ),
+            (
+                // One value names no field, even after `in_field`.
+                Box::new(
+                    Error::bad_value(
+                        Reason::NotAScalar,
+                        crate::dynamic::Found::Kind(ValueKind::Array),
+                    )
+                    .in_field("email"),
+                ),
+                json!({ "reason": "not_a_scalar", "found": "array" }),
             ),
             (
                 Box::new(Error::UntypedIndex { field: name() }),

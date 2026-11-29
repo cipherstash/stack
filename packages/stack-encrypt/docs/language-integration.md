@@ -196,14 +196,17 @@ makes one call for each value, and merges the calls with
 Each value keeps its own declared kind.
 
 A ciphertext contains one scalar. The engine refuses an array, an object, a
-passthrough, and a null before it requests any key. The refusal is
+passthrough, and a null before it requests any key. The engine also refuses
+JavaScript's `undefined`, with any declared kind. The refusal is
 [`crate::dynamic::Error::Value`], with the code
-`stack_encrypt::dynamic_value`. The reason of the refusal names what was
-found: `array`, `object`, `passthrough`, or `null`. An SDK stores an absent
-value as a database `NULL`.
+`stack_encrypt::dynamic_value` and the reason `not_a_scalar`. An SDK stores
+an absent value as a database `NULL`.
 
-The engine also refuses JavaScript's `undefined`, with any declared kind.
-The reason is `undefined`.
+Every refusal of a single value names the kind of the value to encrypt, in
+the payload field `found`. Examples are `array`, `null`, `undefined`, and
+`string`. An SDK reports `found` as it reports the kind in a record's
+`not_an_object` error. The kind is the kind of the input. A refused decrypt
+never names the kind of the decrypted value.
 
 `json` is a declared kind, and the engine stores a document as text. So a
 `string` and a document have one stored form. A check of the stored kind

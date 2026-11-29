@@ -456,7 +456,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "array"
+        "reason": "not_a_scalar",
+        "found": "array"
       }
     },
     {
@@ -469,7 +470,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "array"
+        "reason": "not_a_scalar",
+        "found": "array"
       }
     },
     {
@@ -482,7 +484,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "array"
+        "reason": "not_a_scalar",
+        "found": "array"
       }
     },
     {
@@ -495,7 +498,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "array"
+        "reason": "not_a_scalar",
+        "found": "array"
       }
     },
     {
@@ -508,7 +512,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "object"
+        "reason": "not_a_scalar",
+        "found": "object"
       }
     },
     {
@@ -521,7 +526,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "object"
+        "reason": "not_a_scalar",
+        "found": "object"
       }
     },
     {
@@ -534,7 +540,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "object"
+        "reason": "not_a_scalar",
+        "found": "object"
       }
     },
     {
@@ -547,7 +554,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "passthrough"
+        "reason": "not_a_scalar",
+        "found": "passthrough"
       }
     },
     {
@@ -560,7 +568,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "passthrough"
+        "reason": "not_a_scalar",
+        "found": "passthrough"
       }
     },
     {
@@ -573,7 +582,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "null"
+        "reason": "not_a_scalar",
+        "found": "null"
       }
     },
     {
@@ -586,7 +596,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "null"
+        "reason": "not_a_scalar",
+        "found": "null"
       }
     },
     {
@@ -599,7 +610,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "null"
+        "reason": "not_a_scalar",
+        "found": "null"
       }
     },
     {
@@ -612,7 +624,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "null"
+        "reason": "not_a_scalar",
+        "found": "null"
       }
     },
     {
@@ -625,7 +638,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "null"
+        "reason": "not_a_scalar",
+        "found": "null"
       }
     },
     {
@@ -638,7 +652,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "null"
+        "reason": "not_a_scalar",
+        "found": "null"
       }
     },
     {
@@ -651,7 +666,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "undefined"
+        "reason": "not_a_scalar",
+        "found": "undefined"
       }
     },
     {
@@ -664,7 +680,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "undefined"
+        "reason": "not_a_scalar",
+        "found": "undefined"
       }
     },
     {
@@ -677,7 +694,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "undefined"
+        "reason": "not_a_scalar",
+        "found": "undefined"
       }
     },
     {
@@ -690,7 +708,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "string"
       }
     },
     {
@@ -703,7 +722,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "float64"
       }
     },
     {
@@ -716,7 +736,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "int64"
       }
     },
     {
@@ -729,7 +750,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "int32"
       }
     },
     {
@@ -742,7 +764,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "float64"
       }
     },
     {
@@ -755,7 +778,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "int64"
       }
     },
     {
@@ -768,7 +792,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "string"
       }
     },
     {
@@ -781,7 +806,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "string"
       }
     },
     {
@@ -794,7 +820,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "int64"
       }
     },
     {
@@ -807,7 +834,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "int64"
       }
     },
     {
@@ -820,7 +848,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "json_syntax"
+        "reason": "json_syntax",
+        "found": "string"
       }
     },
     {
@@ -833,7 +862,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "json_duplicate_key"
+        "reason": "json_duplicate_key",
+        "found": "string"
       }
     },
     {
@@ -846,7 +876,8 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "json_integer_range"
+        "reason": "json_integer_range",
+        "found": "bytes"
       }
     }
   ],
@@ -981,7 +1012,8 @@
       ],
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "null"
+        "reason": "not_a_scalar",
+        "found": "null"
       }
     },
     {
@@ -1000,7 +1032,8 @@
       ],
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "field_type"
+        "reason": "field_type",
+        "found": "string"
       }
     }
   ]

@@ -52,16 +52,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     as the engine writes it.
   - A ciphertext contains one scalar. `encrypt` refuses an array, an
     object, a passthrough, and a null before it requests any key. The null
-    can be plain or typed.
+    can be plain or typed. `encrypt` also refuses JavaScript's `undefined`,
+    with a declared kind and with none. An `undefined` value is most often
+    a misspelt property name. No typed call could read it back.
   - The refusal is a new variant, `dynamic::Error::Value`, with the code
     `stack_encrypt::dynamic_value`. The error names no field, and its
-    message is about one value. The reason is `Reason::Passthrough`, or one
-    of three new reasons: `Reason::Array`, `Reason::Object`, and
-    `Reason::Null`.
-  - `encrypt` refuses JavaScript's `undefined` with `Reason::Undefined`,
-    with a declared kind and with none. An `undefined` value is most often
-    a misspelt property name. No typed call could read it back. A value of
-    another kind is `Reason::FieldType`.
+    message is about one value.
+  - The reason of each of those refusals is the new `Reason::NotAScalar`
+    (`not_a_scalar`). A value of another kind is `Reason::FieldType`.
+  - Every `Error::Value` names the kind of the value to encrypt as a
+    `dynamic::Found`. The kind is in `Error::found()`, in the payload field
+    `found`, and in the message, such as
+    `the value to encrypt is an array, not a scalar`. The error never
+    contains the value, and a refused decrypt never names the kind of the
+    decrypted value.
   - Two ciphertexts of one value never have the same bytes, because each
     encrypted scalar has a random nonce. The two interfaces agree on every
     other part: the keyset, the data key, the length, and the plaintext of

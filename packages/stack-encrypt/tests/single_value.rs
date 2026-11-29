@@ -32,7 +32,7 @@ use common::leaves::{kept_cipher, parts, Parts};
 use miette::Diagnostic as _;
 use proptest::prelude::*;
 use serde_json::json;
-use stack_encrypt::dynamic::{self, frame::OwnedFrame, value, Reason, ValueKind};
+use stack_encrypt::dynamic::{self, frame::OwnedFrame, value, Found, Reason, ValueKind};
 use stack_encrypt::json::JsonPlaintext;
 use stack_encrypt::kms::IdentifiedBy;
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid as UuidValue};
@@ -423,9 +423,9 @@ async fn refused(value: &OwnedFrame, kind: Option<ValueKind>) -> dynamic::Error 
             Ok(_) => panic!("the form with a context took what the form without refused"),
         };
     assert_eq!(
-        with_context.reason(),
-        single.reason(),
-        "the form with a context refuses for the same reason"
+        (with_context.reason(), with_context.found()),
+        (single.reason(), single.found()),
+        "the form with a context refuses for the same reason, and names the same kind"
     );
     assert_eq!(
         generates.load(Ordering::SeqCst),
@@ -440,9 +440,10 @@ async fn refused(value: &OwnedFrame, kind: Option<ValueKind>) -> dynamic::Error 
     single
 }
 
-/// A single-value refusal has its own variant and code, the reason, and a
-/// message about one value. The message mentions no record, plan, or field.
-fn assert_value_refusal(error: &dynamic::Error, reason: Reason, what: &str) {
+/// A single-value refusal has its own variant and code, the reason, the kind
+/// of the value to encrypt, and a message about one value. The message
+/// mentions no record, plan, or field.
+fn assert_value_refusal(error: &dynamic::Error, reason: Reason, found: Found, what: &str) {
     use stack_encrypt::ErrorPayload as _;
     assert!(
         matches!(error, dynamic::Error::Value { .. }),
@@ -463,18 +464,26 @@ fn assert_value_refusal(error: &dynamic::Error, reason: Reason, what: &str) {
         Some(reason.as_str()),
         "{what}: the payload carries the reason"
     );
-    // The display text of two reasons mentions a field of a record. One
-    // value has no field, so `Error::Value` has its own text for those
-    // reasons.
-    let found = match reason {
-        Reason::FieldType => "it does not convert exactly to the declared kind".to_owned(),
-        Reason::Undefined => "it is undefined".to_owned(),
-        found => found.to_string(),
+    assert_eq!(error.found(), Some(found), "{what}: the kind found");
+    assert_eq!(
+        error
+            .payload()
+            .get("found")
+            .and_then(|value| value.as_str()),
+        Some(found.as_str()),
+        "{what}: the payload carries the kind found"
+    );
+    // The message starts with the kind of the value. A record's message
+    // for a value of another type names a field, and one value has none.
+    let rest = match reason {
+        Reason::NotAScalar => ", not a scalar".to_owned(),
+        Reason::FieldType => ", and does not convert exactly to the declared kind".to_owned(),
+        reason => format!(", and its text is not a JSON document: {reason}"),
     };
     let message = error.to_string();
     assert_eq!(
         message,
-        format!("the value cannot be encrypted as one ciphertext: {found}"),
+        format!("the value to encrypt is {found}{rest}"),
         "{what}: the message is about one value"
     );
     for word in ["field", "record", "plan"] {
@@ -490,21 +499,22 @@ mod encrypt_refuses_before_any_key_request {
 
     #[tokio::test]
     async fn a_value_that_is_not_one_scalar() {
+        let array = Found::Kind(ValueKind::Array);
         let cases = [
-            ("an array", frame(vec!["a", "b"]), Reason::Array),
-            ("an empty array", frame(Vec::<String>::new()), Reason::Array),
+            ("an array", frame(vec!["a", "b"]), array),
+            ("an empty array", frame(Vec::<String>::new()), array),
             (
                 "an object",
                 frame(std::collections::BTreeMap::from([("a", 1u32)])),
-                Reason::Object,
+                Found::Kind(ValueKind::Object),
             ),
-            ("a passthrough", passthrough(), Reason::Passthrough),
-            ("a plain null", OwnedFrame::null(), Reason::Null),
-            ("a typed null", typed_null(), Reason::Null),
+            ("a passthrough", passthrough(), Found::Passthrough),
+            ("a plain null", OwnedFrame::null(), Found::Null),
+            ("a typed null", typed_null(), Found::Null),
         ];
-        for (what, value, reason) in &cases {
+        for (what, value, found) in &cases {
             // With no declared kind, and with a kind of each shape. The refusal
-            // reports what was found, whatever kind was declared.
+            // names the kind of the value, whatever kind was declared.
             for kind in [
                 None,
                 Some(ValueKind::Int64),
@@ -513,7 +523,12 @@ mod encrypt_refuses_before_any_key_request {
                 Some(ValueKind::Json),
             ] {
                 let error = refused(value, kind).await;
-                assert_value_refusal(&error, *reason, &format!("{what} under {kind:?}"));
+                assert_value_refusal(
+                    &error,
+                    Reason::NotAScalar,
+                    *found,
+                    &format!("{what} under {kind:?}"),
+                );
             }
         }
     }
@@ -533,7 +548,8 @@ mod encrypt_refuses_before_any_key_request {
             let error = refused(&undefined(), kind).await;
             assert_value_refusal(
                 &error,
-                Reason::Undefined,
+                Reason::NotAScalar,
+                Found::Undefined,
                 &format!("undefined under {kind:?}"),
             );
         }
@@ -541,20 +557,21 @@ mod encrypt_refuses_before_any_key_request {
 
     #[tokio::test]
     async fn a_value_that_is_not_of_the_declared_kind() {
+        use ValueKind::*;
         let cases = [
-            ("text as int64", frame("34"), ValueKind::Int64),
-            ("a fraction as uint64", frame(34.5f64), ValueKind::UInt64),
-            ("300 as int8", frame(300i64), ValueKind::Int8),
-            ("an integer as string", frame(34i64), ValueKind::String),
-            ("an integer as date", frame(0i32), ValueKind::Date),
-            ("a scalar as array", frame(34i64), ValueKind::Array),
-            ("a scalar as object", frame("a"), ValueKind::Object),
-            ("an integer as json", frame(1i64), ValueKind::Json),
-            ("a boolean as json", frame(true), ValueKind::Json),
+            ("text as int64", frame("34"), Int64, String),
+            ("a fraction as uint64", frame(34.5f64), UInt64, Float64),
+            ("300 as int8", frame(300i64), Int8, Int64),
+            ("an integer as string", frame(34i64), String, Int64),
+            ("an integer as date", frame(0i32), Date, Int32),
+            ("a scalar as array", frame(34i64), Array, Int64),
+            ("a scalar as object", frame("a"), Object, String),
+            ("an integer as json", frame(1i64), Json, Int64),
+            ("a boolean as json", frame(true), Json, Bool),
         ];
-        for (what, value, kind) in &cases {
+        for (what, value, kind, given) in &cases {
             let error = refused(value, Some(*kind)).await;
-            assert_value_refusal(&error, Reason::FieldType, what);
+            assert_value_refusal(&error, Reason::FieldType, Found::Kind(*given), what);
         }
     }
 
@@ -574,14 +591,17 @@ mod encrypt_refuses_before_any_key_request {
             ),
         ];
         for (what, text, reason) in cases {
-            for crossing in [frame(text), frame(text.as_bytes().to_vec())] {
+            for (crossing, given) in [
+                (frame(text), ValueKind::String),
+                (frame(text.as_bytes().to_vec()), ValueKind::Bytes),
+            ] {
                 let error = refused(&crossing, Some(ValueKind::Json)).await;
-                assert_value_refusal(&error, reason, what);
+                assert_value_refusal(&error, reason, Found::Kind(given), what);
             }
         }
     }
 
-    /// A refusal names the kind of value that was found, and contains no
+    /// A refusal names the kind of the value to encrypt, and contains no
     /// part of the value.
     #[tokio::test]
     async fn without_any_of_the_value_in_the_error() {
@@ -660,6 +680,7 @@ mod encrypt_with_no_declared_kind {
             assert_value_refusal(
                 &error,
                 Reason::FieldType,
+                Found::Unknown,
                 &format!("an unknown logical type as {kind}"),
             );
         }
@@ -877,7 +898,12 @@ mod many_values_merged_with_pending_all {
             Err(error) => error,
             Ok(_) => panic!("a batch holding a null was taken"),
         };
-        assert_value_refusal(&error, Reason::Null, "the first refused value");
+        assert_value_refusal(
+            &error,
+            Reason::NotAScalar,
+            Found::Null,
+            "the first refused value",
+        );
         assert_eq!(
             generates.load(Ordering::SeqCst),
             0,

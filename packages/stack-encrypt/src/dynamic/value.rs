@@ -123,8 +123,9 @@
 //!   [`decrypt`] returns it only when no kind is declared.
 //! - With a declared kind, [`encrypt`] refuses such a scalar.
 //!
-//! A refusal names the kind of value that was found. A refusal never
-//! contains the value.
+//! A refusal names the kind of the value to encrypt as a [`Found`]. A
+//! refusal never contains the value. A refused decrypt never names the kind
+//! of the decrypted value, because that kind is part of the plaintext.
 //!
 //! [`KeysetCipher::encrypt`]: crate::KeysetCipher::encrypt
 //! [`KeysetCipher::decrypt`]: crate::KeysetCipher::decrypt
@@ -135,7 +136,7 @@ use vitaminc_aead::{Encrypt, IntoContext};
 
 use super::kind::convert;
 use super::term::OneScalar;
-use super::{read_json, Error, JsonValueError, Reason, ValueKind};
+use super::{read_json, Error, Found, JsonValueError, Reason, ValueKind};
 use crate::json::inputs::json_reason;
 use crate::json::JsonPlaintext;
 use crate::target::core::encrypt_opaque;
@@ -241,18 +242,18 @@ use crate::{Ciphertext, ContextPiece, DecryptFrom, KeysetCipher};
 /// `encrypt` returns [`Error::Value`] before it requests any key. The reason
 /// in the error is one of these:
 ///
-/// - [`Reason::Array`], [`Reason::Object`], [`Reason::Passthrough`], or
-///   [`Reason::Null`] for a value that is not one scalar. A typed null is a
-///   null.
-/// - [`Reason::Undefined`] for JavaScript's `undefined`, with a declared
-///   kind or with none.
+/// - [`Reason::NotAScalar`] for an array, an object, a null, a passthrough,
+///   or JavaScript's `undefined`, with a declared kind or with none. A typed
+///   null is a null.
 /// - [`Reason::FieldType`] for a value of another kind that does not convert
 ///   exactly to the declared kind.
 /// - [`Reason::JsonSyntax`], [`Reason::JsonDuplicateKey`], or
 ///   [`Reason::JsonIntegerRange`] for text that is not a JSON document, when
 ///   the declared kind is [`ValueKind::Json`].
 ///
-/// The error names no field and contains no part of the value. When the
+/// [`Error::found`] returns the kind of the value, such as
+/// [`Found::Null`] or `Found::Kind(ValueKind::Array)`. The error names no
+/// field and contains no part of the value. When the
 /// pending call fails, the error is the engine's [`Error`](crate::Error), as
 /// it is for [`KeysetCipher::encrypt`].
 ///
@@ -470,24 +471,25 @@ pub fn decrypt_with_context<'a, 'c, K: 'static>(
 ///
 /// # Errors
 ///
-/// [`Error::Value`]. The reason names what was found: an array, an object, a
-/// null, a passthrough, or `undefined`.
+/// [`Error::Value`] with [`Reason::NotAScalar`], for an array, an object, a
+/// null, a passthrough, or `undefined`. The error names the kind of the
+/// value.
 fn one_scalar(value: Frame<'_>) -> Result<(), Error> {
-    let found = match value.kind() {
-        Some(ValueKind::Array) => Reason::Array,
-        Some(ValueKind::Object) => Reason::Object,
-        Some(_) => return Ok(()),
+    let scalar = match value.kind() {
+        Some(ValueKind::Array | ValueKind::Object) => false,
+        Some(_) => true,
         // A value of no kind is a null, a passthrough, `undefined`, or a
-        // scalar of a logical type that this build does not define.
-        None if value.is_null() => Reason::Null,
-        None if value.has_passthrough() => Reason::Passthrough,
-        None if is_undefined(value) => Reason::Undefined,
-        // The leaf format records a logical type that this build does not
-        // define. So an older build can store a value of a newer type. Such
+        // scalar of a logical type that this build does not define. The
+        // leaf format records a logical type that this build does not
+        // define, so an older build can store a value of a newer type. Such
         // a value is one scalar. `seal` stores it as it arrived.
-        None => return Ok(()),
+        None => !(value.is_null() || value.has_passthrough() || is_undefined(value)),
     };
-    Err(Error::bad_value(found))
+    if scalar {
+        Ok(())
+    } else {
+        Err(Error::bad_value(Reason::NotAScalar, Found::of_frame(value)))
+    }
 }
 
 /// Whether `value` is JavaScript's `undefined`.
@@ -513,7 +515,7 @@ fn seal<'a, K: 'static>(
         None => encrypt_opaque(value, keyset, context),
         Some(ValueKind::Json) => {
             // A document arrives as text or bytes, so nothing is converted.
-            let document = read_json(value).map_err(not_a_document)?;
+            let document = read_json(value).map_err(|error| not_a_document(error, value))?;
             // The document is encrypted through a borrow. The document is
             // wiped when it is dropped here, as the typed call's owned
             // document is.
@@ -521,7 +523,7 @@ fn seal<'a, K: 'static>(
         }
         // The conversion also refuses a value that is not of the declared
         // kind. A converted value is wiped when it is dropped.
-        Some(kind) => match convert(kind, value).map_err(of_one_value)? {
+        Some(kind) => match convert(kind, value).map_err(|error| of_one_value(error, value))? {
             Some(converted) => encrypt_opaque(converted.frame(), keyset, context),
             None => encrypt_opaque(value, keyset, context),
         },
@@ -530,21 +532,22 @@ fn seal<'a, K: 'static>(
 }
 
 /// Turn a refusal that the shared conversion made for a record field into
-/// the refusal of one value. The reason stays the same. No field is named.
-fn of_one_value(error: Error) -> Error {
+/// the refusal of `value`. The reason stays the same. No field is named.
+fn of_one_value(error: Error, value: Frame<'_>) -> Error {
     match error.reason() {
-        Some(reason) => Error::bad_value(reason),
+        Some(reason) => Error::bad_value(reason, Found::of_frame(value)),
         None => error,
     }
 }
 
-/// The refusal of a value that is not a document, when the declared kind is
-/// `json`.
-fn not_a_document(error: JsonValueError) -> Error {
-    Error::bad_value(match error {
+/// The refusal of `value` for the declared kind `json`, when `value` is not
+/// a document.
+fn not_a_document(error: JsonValueError, value: Frame<'_>) -> Error {
+    let reason = match error {
         JsonValueError::NotText => Reason::FieldType,
         JsonValueError::Text(error) => json_reason(error),
-    })
+    };
+    Error::bad_value(reason, Found::of_frame(value))
 }
 
 /// The error for a value that was stored as another kind than the declared

@@ -101,6 +101,9 @@ struct Batch {
 struct ExpectedError {
     code: String,
     reason: String,
+    /// The kind of the value to encrypt, as the payload field `found` names
+    /// it.
+    found: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -357,6 +360,11 @@ fn assert_refusal(id: &str, error: &dynamic::Error, expected: &ExpectedError) {
         error.reason().map(|reason| reason.as_str()),
         Some(expected.reason.as_str()),
         "{id}: the reason"
+    );
+    assert_eq!(
+        error.found().map(|found| found.as_str()),
+        Some(expected.found.as_str()),
+        "{id}: the kind of the value"
     );
     assert_eq!(error.field(), None, "{id}: a single value names no field");
 }

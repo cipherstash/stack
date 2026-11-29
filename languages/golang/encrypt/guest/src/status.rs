@@ -194,7 +194,8 @@ pub fn status_for_dynamic(error: &stack_encrypt::dynamic::Error) -> u32 {
         | Error::Source { .. }
         | Error::SourceFailed { .. }
         // One value that a single ciphertext cannot contain: an array, an
-        // object, a null, or a value of another kind than the one declared.
+        // object, a null, a passthrough, `undefined`, or a value of another
+        // kind than the one declared.
         | Error::Value { .. }
         | Error::Record { .. }
         // A `match` predicate refused at an offset in its text: a construct
@@ -547,7 +548,7 @@ mod tests {
 
     #[test]
     fn dynamic_input_errors_are_encoding_and_a_library_bug_is_internal() {
-        use stack_encrypt::dynamic::{Error, Reason};
+        use stack_encrypt::dynamic::{Error, Found, Reason};
         use stack_encrypt::sem::MatchOptions;
         use stack_encrypt::target::IndexSpec;
         let age = || Some("age".to_string());
@@ -600,7 +601,8 @@ mod tests {
             (
                 "a refused single value",
                 Error::Value {
-                    reason: Reason::Null,
+                    reason: Reason::NotAScalar,
+                    found: Found::Null,
                 },
             ),
             (

@@ -47,7 +47,7 @@ a list of `cases`, and a list of `batches`. Each case has these keys:
 | `stored` | The value in the ciphertext, where it differs from the input |
 | `opens_as` | Kinds that the ciphertext must open as, other than the declared kind. Each entry has the `value` that the ciphertext opens to. |
 | `refused_as` | Kinds that the ciphertext must not open as |
-| `expected_error` | For a refused case, the `code` and `reason` of the refusal |
+| `expected_error` | For a refused case, the `code`, the `reason`, and the `found` kind of the refusal |
 
 A context of two parts is a pair. For example, `["conformance", "value"]` is
 the Rust context `("conformance", "value")`. For an empty list, a runner calls
@@ -164,21 +164,33 @@ them. Three groups of cases pin the consequences:
 ### A refused case
 
 A case with `expected_error` is a refused case. The run-time encrypt refuses
-the value before any key request, with the diagnostic `code` and `reason` of
-the case. The code of every such refusal is `stack_encrypt::dynamic_value`. A
-single value has its own refusal, with no record, plan, or field in it.
+the value before any key request, with the diagnostic `code`, `reason`, and
+`found` of the case. The code of every such refusal is
+`stack_encrypt::dynamic_value`. A single value has its own refusal, with no
+record, plan, or field in it.
+
+`found` is the kind of the value to encrypt, as the payload field `found`
+names it. Every refusal of a single value names that kind. The name is a
+kind name such as `array`, `string`, or `int64`, or one of `null`,
+`undefined`, `passthrough`, and `unknown`. The kind is the kind of the
+input. A refusal never names the kind of a decrypted value.
 
 The cases cover these values:
 
 - An array, an object, a passthrough, a plain null, and a typed null. Each is
-  tested with no declared kind and with one. The reason names what was found:
-  `array`, `object`, `passthrough`, or `null`.
+  tested with no declared kind and with one. The reason is `not_a_scalar`.
+  `found` is `array`, `object`, `passthrough`, or `null`. A typed null is a
+  `null`.
 - JavaScript's `undefined`, with a declared kind and with none. The reason is
-  `undefined`.
+  `not_a_scalar`. `found` is `undefined`.
 - A value of another kind that does not convert exactly. The reason is
-  `field_type`.
+  `field_type`. `found` is the kind of the input.
 - Text that is not a JSON document, with the kind `json`. The reason is
-  `json_syntax`, `json_duplicate_key`, or `json_integer_range`.
+  `json_syntax`, `json_duplicate_key`, or `json_integer_range`. `found` is
+  `string` or `bytes`.
+
+A runner checks all three of `code`, `reason`, and `found`. `reason` says
+which rule the value breaks, and `found` says what the value is.
 
 The engine refuses `undefined` with any declared kind. An `undefined` value is
 most often a misspelt property name. No typed call could read it back.
@@ -208,7 +220,8 @@ A runner seals and opens each entry as a binding does:
   `stored` where the batch has one, and the inputs otherwise.
 - An empty batch makes no key request.
 - In a batch with `expected_error`, the single-value call refuses one of the
-  values with that `code` and `reason`. The batch then makes no key request.
+  values with that `code`, `reason`, and `found`. The batch then makes no
+  key request.
 
 The counts of key requests are native observations: the Rust runner counts
 them on its key source.
