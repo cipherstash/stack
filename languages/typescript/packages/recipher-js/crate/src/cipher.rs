@@ -21,9 +21,10 @@ use napi_derive::napi;
 use stack_encrypt::dynamic::{frame::OwnedFrame, value, Found, Reason, ValueKind};
 use stack_encrypt::kms::{DataKeySource, IndexKeySource, StackKms};
 use stack_encrypt::{CipherRef, DecryptFrom, KeysetCipher, Pending, StackCipher};
+use vitaminc_aead::plaintext::SealedNull;
 use vitaminc_protected::OpaqueDebug;
 
-use crate::ciphertext::Ciphertext;
+use crate::ciphertext::{Ciphertext, Declared};
 use crate::error::{Error, RecipherErrorFields};
 use crate::js;
 use crate::json::Json;
@@ -175,11 +176,19 @@ impl Keyset {
     /// Options that are not `{ kind }`, `null` included, are an `Err` with
     /// the code `recipher_js::options`.
     ///
+    /// `{ kind: nullable(..) }` declares a kind that also takes `null`, such
+    /// as `{ kind: nullable(kinds.int64) }`. A value that is not `null`
+    /// encrypts as the plain kind would. A `null` of a fixed-width kind is
+    /// given to the engine as a typed null of that kind. The engine does
+    /// not encrypt a typed null as one value yet, so today that `null` is an
+    /// `Err` with the code `recipher_js::null_value`.
+    ///
     /// A value that cannot be encrypted resolves to an `Err`. For example, a
     /// plain object is an `Err` with the code `recipher_js::plain_object`.
-    /// `null` is an `Err` with the code `recipher_js::null_value`, with a
-    /// kind or without one. Store a value that is not there as a database
-    /// `NULL`. The promise does not reject.
+    /// `null` with no kind, with a kind that is not `nullable(..)`, or with
+    /// `nullable(..)` of a variable-width kind such as `kinds.string`, is an
+    /// `Err` with the code `recipher_js::null_value`. Store a value that is
+    /// not there as a database `NULL`. The promise does not reject.
     #[napi(
         ts_type = "<V extends Value>(value: V): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
 encrypt<V extends Value>(values: readonly V[]): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>
@@ -404,8 +413,9 @@ pub(crate) struct Sealable {
     /// text.
     pub(crate) value: OwnedFrame,
     /// The kind declared for the value. `None` stores the value as the
-    /// bridge read it.
-    pub(crate) kind: Option<ValueKind>,
+    /// bridge read it. Whether the kind is nullable decides only the help of
+    /// a refused null: the engine reads the kind alone.
+    pub(crate) kind: Option<Declared>,
 }
 
 /// Returns one value to encrypt, and the kind its ciphertext decrypts as.
@@ -422,6 +432,11 @@ pub(crate) struct Sealable {
 /// would take a string declared as `json` as the text of a document, so a
 /// string could become a document without `json(..)`.
 ///
+/// Returns `recipher_js::null_value` for a `null`, unless the kind declared
+/// is `nullable(..)` of a fixed-width kind. That `null` becomes a typed null
+/// of the kind, as a record field with `"null": "sealed"` stores one, and
+/// the engine decides whether to encrypt it.
+///
 /// Returns `recipher_js::unsafe_integer` for a whole `number` outside the
 /// safe range declared as an integer kind. The engine converts the
 /// `number` exactly, but the `number` may not hold the digits that were
@@ -430,22 +445,31 @@ pub(crate) struct Sealable {
 fn one_value(
     env: &Env,
     value: Unknown<'_>,
-    declared: Option<ValueKind>,
-) -> Outcome<(Sealable, Option<ValueKind>)> {
+    declared: Option<Declared>,
+) -> Outcome<(Sealable, Option<Declared>)> {
+    let kind = declared.map(|declared| declared.kind);
     if let Some(text) = Json::of(env, value) {
-        if declared.is_some_and(|kind| kind != ValueKind::Json) {
+        if kind.is_some_and(|kind| kind != ValueKind::Json) {
             return Err(Error::JsonKind.into());
         }
+        let declared = declared.unwrap_or(Declared::plain(ValueKind::Json));
         let sealable = Sealable {
             value: text?,
-            kind: Some(ValueKind::Json),
+            kind: Some(declared),
         };
-        return Ok((sealable, Some(ValueKind::Json)));
+        return Ok((sealable, Some(declared)));
     }
-    if declared == Some(ValueKind::Json) {
+    if value.get_type().ok() == Some(ValueType::Null) {
+        let sealable = Sealable {
+            value: typed_null(declared).ok_or_else(|| Error::null_value(declared))?,
+            kind: declared,
+        };
+        return Ok((sealable, declared));
+    }
+    if kind == Some(ValueKind::Json) {
         return Err(Error::JsonKind.into());
     }
-    if declared.is_some_and(crate::ciphertext::integer) && unsafe_number(value) {
+    if kind.is_some_and(crate::ciphertext::integer) && unsafe_number(value) {
         return Err(Error::UnsafeInteger.into());
     }
     let sealable = Sealable {
@@ -453,6 +477,19 @@ fn one_value(
         kind: declared,
     };
     Ok((sealable, declared))
+}
+
+/// Returns the null to give the engine for a `null` declared as `declared`:
+/// a typed null of the kind, as long as a value of it, when the kind is
+/// `nullable(..)` of a fixed-width kind. A boolean's null is the plain
+/// null, which is already as long as a boolean. Returns `None` for any
+/// other `null`, which is refused.
+pub(crate) fn typed_null(declared: Option<Declared>) -> Option<OwnedFrame> {
+    let declared = declared.filter(|declared| declared.nullable)?;
+    match declared.kind.sealed_null()? {
+        SealedNull::Typed(ty) => Some(OwnedFrame::typed_null(ty)),
+        SealedNull::Plain => Some(OwnedFrame::null()),
+    }
 }
 
 /// 2^53 - 1, JavaScript's `Number.MAX_SAFE_INTEGER`. A `number` stores
@@ -487,7 +524,8 @@ where
     let calls = values
         .iter()
         .map(|sealable| {
-            value::encrypt(keyset, sealable.value.frame(), sealable.kind)
+            let kind = sealable.kind.map(|declared| declared.kind);
+            value::encrypt(keyset, sealable.value.frame(), kind)
                 .map_err(|error| refusal(&error, sealable.kind))
         })
         .collect::<Outcome<Vec<_>>>()?;
@@ -518,7 +556,7 @@ const CONVERSION_HELP: &str = "Pass a value of the declared kind, or one that co
 /// the engine's help.
 fn refusal(
     error: &stack_encrypt::dynamic::Error,
-    declared: Option<ValueKind>,
+    declared: Option<Declared>,
 ) -> RecipherErrorFields {
     match (error.reason(), error.found()) {
         (Some(Reason::NotAScalar), Some(Found::Kind(ValueKind::Array))) => Error::NotAScalar.into(),

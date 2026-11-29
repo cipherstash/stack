@@ -7,6 +7,10 @@
  * A kind is plain data: `{ name }`. `name` is the engine's name for the
  * type. The kind's TypeScript type records the type of the kind's values. An
  * integer kind's values are a `bigint` at every width.
+ *
+ * A kind from `kinds` does not take `null`, as a Rust type that is not an
+ * `Option` does not. `nullable(kind)` is the kind that also takes `null`,
+ * as Rust's `Option<T>` is: `{ name, nullable: true }`.
  */
 import type {
   JsonMarker,
@@ -28,15 +32,74 @@ function kind<Name extends string, T>(name: Name): Kind<Name, T> {
   return Object.freeze({ name })
 }
 
+/**
+ * A kind that also takes `null`, from `nullable(kind)`. It is the kind's
+ * `Option`: a stored null decrypts as `null`.
+ */
+export interface NullableKind<Name extends string = string, T = unknown>
+  extends Kind<Name, T> {
+  /** Marks the kind as one that takes `null`. */
+  readonly nullable: true
+}
+
+/** The kind `K` that also takes `null`: the type of `nullable(kind)`. */
+export type Nullable<K extends Kind> =
+  K extends Kind<infer Name, infer T> ? NullableKind<Name, T> : never
+
+/**
+ * The kind `kind` that also takes `null`, as Rust's `Option<T>` is the type
+ * `T` that also takes `None`. The result is frozen, as each of `kinds` is.
+ *
+ * ```ts
+ * const stored = Ciphertext.fromBytes(bytes, nullable(kinds.int64))
+ * // Result<Ciphertext<bigint | null>, RecipherError>
+ * ```
+ *
+ * A stored null read with `nullable(kind)` decrypts as `null`. Read with
+ * the plain kind, it is an `Err` with the code `recipher_js::opened_null`.
+ *
+ * `nullable` never throws. A `kind` that is not a kind gives a value that
+ * `encrypt` and `Ciphertext.fromBytes` refuse with the code
+ * `recipher_js::not_a_kind`.
+ */
+export function nullable<K extends Kind>(kind: K): Nullable<K> {
+  // biome-ignore lint/plugin: the object is `{ name, nullable: true }`, the shape `Nullable<K>` gives the type checker.
+  return Object.freeze({
+    name: nameOf(kind),
+    nullable: true,
+  }) as unknown as Nullable<K>
+}
+
+/**
+ * The name of a kind, read without throwing. A value that is not an object,
+ * and an object whose `name` getter throws, have no name. The addon refuses
+ * a kind with no name.
+ */
+function nameOf(kind: unknown): unknown {
+  if (typeof kind !== 'object' || kind === null) {
+    return undefined
+  }
+  try {
+    return Reflect.get(kind, 'name')
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether a kind is `nullable(..)`, by its type. */
+type IsNullable<K> = K extends { readonly nullable: true } ? true : false
+
 /** The TypeScript type of a value of kind `K`. */
 export type ValueOf<K> = K extends Kind<string, infer T> ? T : never
 
 /**
- * The type that a stored ciphertext read as kind `K` decrypts to. A stored
- * null decrypts as `null` when `K` is fixed-width.
+ * The type that a stored ciphertext read as kind `K` decrypts to. A kind
+ * from `kinds` decrypts to its values only: a stored null is an `Err`. A
+ * `nullable(..)` kind also decrypts a stored null as `null`, for a kind of
+ * any width. For a union of kinds, a value of any kind in the union.
  */
 export type ReadAs<K> = K extends Kind
-  ? ValueOf<K> | (K['name'] extends FixedWidthName ? null : never)
+  ? ValueOf<K> | (IsNullable<K> extends true ? null : never)
   : never
 
 /**
@@ -70,10 +133,13 @@ export type FixedWidthName =
  * value is a `Json` from `json(..)`. For a union of kinds, a value of any
  * kind in the union.
  *
- * A fixed-width kind also takes `null`, as the type of a value that will
- * encrypt as a typed null. The engine does not encrypt a typed null as one
- * value yet. So `encrypt` refuses the `null` when it runs, with the code
- * `recipher_js::null_value`.
+ * `nullable(..)` of a fixed-width kind also takes `null`, as the type of a
+ * value that will encrypt as a typed null. The engine does not encrypt a
+ * typed null as one value yet. So `encrypt` refuses the `null` when it
+ * runs, with the code `recipher_js::null_value`. A kind from `kinds` takes
+ * no `null`. Nor does `nullable(..)` of a variable-width kind, such as
+ * `nullable(kinds.string)`: a value of that kind has no fixed size, so a
+ * null cannot be padded to look like one.
  */
 export type Declared<K extends Kind> = K extends Kind
   ?
@@ -82,7 +148,11 @@ export type Declared<K extends Kind> = K extends Kind
           : ValueOf<K> extends bigint
             ? number | bigint
             : ValueOf<K>)
-      | (K['name'] extends FixedWidthName ? null : never)
+      | (IsNullable<K> extends true
+          ? K['name'] extends FixedWidthName
+            ? null
+            : never
+          : never)
   : never
 
 /**
@@ -95,7 +165,10 @@ export type OpenedAs<K extends Kind, V> = V extends null ? null : ValueOf<K>
 
 /** The options of `encrypt`: the kind declared for the value. */
 export interface EncryptOptions<K extends Kind = Kind> {
-  /** The kind of the value, from `kinds`, such as `kinds.uint64`. */
+  /**
+   * The kind of the value, from `kinds`, such as `kinds.uint64`, or
+   * `nullable(..)` of one.
+   */
   readonly kind: K
 }
 

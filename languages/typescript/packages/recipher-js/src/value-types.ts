@@ -49,9 +49,10 @@ export interface RcUuid {
  * A value that is one scalar: a single value, not a JSON document.
  *
  * `null` is not a scalar. A ciphertext contains one value, and `null` is
- * the absence of one. `encrypt` takes `null` only with a fixed-width kind
- * declared. Until the engine encrypts a typed null as one value, `encrypt`
- * refuses that `null` when it runs.
+ * the absence of one. `encrypt` takes `null` only with `nullable(..)` of a
+ * fixed-width kind declared, such as `nullable(kinds.int64)`. Until the
+ * engine encrypts a typed null as one value, `encrypt` refuses that `null`
+ * when it runs.
  */
 export type Scalar =
   | string

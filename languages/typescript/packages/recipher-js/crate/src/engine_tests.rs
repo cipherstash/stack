@@ -18,7 +18,7 @@ use stack_encrypt::{Encrypt, StackCipher};
 use uuid::Uuid;
 
 use crate::cipher::{open_in, seal, unseal, Confined, Engine, Sealable};
-use crate::ciphertext::{Ciphertext, Opened};
+use crate::ciphertext::{Ciphertext, Declared, Opened};
 
 const SEED: [u8; 32] = [7; 32];
 
@@ -44,7 +44,7 @@ fn one<P: Encrypt>(value: P) -> Sealable {
 fn document(text: &str) -> Sealable {
     Sealable {
         value: crate::json::text_frame(text.as_bytes()).unwrap(),
-        kind: Some(ValueKind::Json),
+        kind: Some(Declared::plain(ValueKind::Json)),
     }
 }
 
@@ -125,7 +125,7 @@ async fn a_json_document_the_engine_sealed_opens_as_that_document() {
         .encrypt(document)
         .await
         .unwrap();
-    let ciphertext = Ciphertext::new(sealed.clone(), Some(ValueKind::Json));
+    let ciphertext = Ciphertext::new(sealed.clone(), Some(Declared::plain(ValueKind::Json)));
     let Opened::Document(opened) = ciphertext.opened(sdk_open(sealed).await).unwrap() else {
         panic!("a ciphertext read as JSON opens as a document");
     };
@@ -356,18 +356,23 @@ async fn a_null_with_no_declared_kind_is_refused_before_any_request() {
     assert_eq!(cipher.kms().generates.load(Ordering::SeqCst), 0);
 }
 
-/// A null declared as a fixed-width kind. The engine refuses it today.
-/// Issue #2023 changes the engine to encrypt it as a padded typed null, as
-/// a record field with `"null": "sealed"` stores one. When that change
-/// merges, this test fails: change it to check that the null encrypts and
-/// decrypts as null.
+/// A null declared as `nullable(..)` of a fixed-width kind. The crate gives
+/// the engine a typed null of the kind, as `keyset.encrypt` does, and the
+/// engine refuses it today. Issue #2023 changes the engine to encrypt it as
+/// a padded typed null, as a record field with `"null": "sealed"` stores
+/// one. When that change merges, this test fails: change it to check that
+/// the null encrypts and decrypts as null.
 #[tokio::test]
-async fn a_null_declared_as_a_fixed_width_kind_is_refused_until_2023() {
+async fn a_null_declared_nullable_of_a_fixed_width_kind_is_refused_until_2023() {
     let cipher = counting().await;
     for kind in [ValueKind::Int64, ValueKind::Bool, ValueKind::Timestamp] {
+        let declared = Declared {
+            kind,
+            nullable: true,
+        };
         let null = Sealable {
-            value: OwnedFrame::null(),
-            kind: Some(kind),
+            value: crate::cipher::typed_null(Some(declared)).unwrap(),
+            kind: Some(declared),
         };
         let refused = seal(&cipher.default_keyset(), vec![null])
             .await
@@ -377,50 +382,52 @@ async fn a_null_declared_as_a_fixed_width_kind_is_refused_until_2023() {
         let help = refused.help.unwrap_or_default();
         assert!(help.contains("database `NULL`"), "{help}");
         assert!(help.contains("once the engine"), "{help}");
-    }
-    // A kind never helps a null of a variable-width type, so the help
-    // suggests none.
-    for kind in [ValueKind::String, ValueKind::Bytes] {
-        let null = Sealable {
-            value: OwnedFrame::null(),
-            kind: Some(kind),
-        };
-        let refused = seal(&cipher.default_keyset(), vec![null])
-            .await
-            .unwrap_err();
-        assert_eq!(refused.code, "recipher_js::null_value", "{kind:?}");
-        assert_eq!(
-            refused.help.as_deref(),
-            Some("Store a value that is not there as a database `NULL`."),
-            "{kind:?}"
-        );
+        assert!(!help.contains("nullable("), "{help}");
     }
     assert_eq!(cipher.kms().generates.load(Ordering::SeqCst), 0);
 }
 
 /// A null that Rust's `encrypt_tree` encrypted, read back with a kind. It
-/// decrypts as null with a fixed-width kind, and is refused with a
-/// variable-width kind.
+/// decrypts as null with `nullable(..)` of the kind, of any width, and is
+/// refused with the plain kind, as Rust's `decrypt::<i64>` refuses it.
 #[tokio::test]
-async fn a_null_the_engine_sealed_opens_as_null_with_a_fixed_width_kind() {
+async fn a_null_the_engine_sealed_opens_as_null_with_a_nullable_kind() {
     let cipher = engine().await;
-    let tree = cipher
-        .default_keyset()
-        .encrypt_tree(None::<i64>, ())
-        .await
-        .unwrap();
-    let stack_encrypt::CipherText::Single(leaf) = tree else {
-        panic!("a null seals as one leaf");
-    };
-    let sealed = stack_encrypt::Ciphertext::from(leaf);
-    let read = Ciphertext::new(sealed.clone(), Some(ValueKind::Int64));
-    let Opened::Value(opened) = read.opened(sdk_open(sealed.clone()).await).unwrap() else {
-        panic!("an int64 opens as a value");
-    };
-    assert!(opened.frame().is_null());
-    let as_text = Ciphertext::new(sealed.clone(), Some(ValueKind::String));
-    let refused = as_text.opened(sdk_open(sealed).await).unwrap_err();
-    assert_eq!(refused.code, "recipher_js::opened_type");
+    for (tree, kind) in [
+        (
+            cipher
+                .default_keyset()
+                .encrypt_tree(None::<i64>, ())
+                .await
+                .unwrap(),
+            ValueKind::Int64,
+        ),
+        (
+            cipher
+                .default_keyset()
+                .encrypt_tree(None::<String>, ())
+                .await
+                .unwrap(),
+            ValueKind::String,
+        ),
+    ] {
+        let stack_encrypt::CipherText::Single(leaf) = tree else {
+            panic!("a null seals as one leaf");
+        };
+        let sealed = stack_encrypt::Ciphertext::from(leaf);
+        let nullable = Declared {
+            kind,
+            nullable: true,
+        };
+        let read = Ciphertext::new(sealed.clone(), Some(nullable));
+        let Opened::Value(opened) = read.opened(sdk_open(sealed.clone()).await).unwrap() else {
+            panic!("a nullable {kind} opens as a value");
+        };
+        assert!(opened.frame().is_null(), "{kind}");
+        let plain = Ciphertext::new(sealed.clone(), Some(Declared::plain(kind)));
+        let refused = plain.opened(sdk_open(sealed).await).unwrap_err();
+        assert_eq!(refused.code, "recipher_js::opened_null", "{kind}");
+    }
 }
 
 /// A whole number declared as `uint64` is stored as a `uint64`. The typed
@@ -429,7 +436,7 @@ async fn a_null_the_engine_sealed_opens_as_null_with_a_fixed_width_kind() {
 async fn a_number_declared_as_uint64_is_stored_as_a_uint64() {
     let declared = Sealable {
         value: OwnedFrame::of(34.0f64).unwrap(),
-        kind: Some(ValueKind::UInt64),
+        kind: Some(Declared::plain(ValueKind::UInt64)),
     };
     let sealed = sdk_seal(vec![declared]).await.remove(0);
     let typed: u64 = engine()
@@ -453,7 +460,7 @@ async fn a_number_declared_as_uint64_is_stored_as_a_uint64() {
 async fn a_value_that_does_not_convert_has_a_help_about_the_conversion() {
     let declared = Sealable {
         value: OwnedFrame::of(34.5f64).unwrap(),
-        kind: Some(ValueKind::UInt64),
+        kind: Some(Declared::plain(ValueKind::UInt64)),
     };
     let refused = seal(&engine().await.default_keyset(), vec![declared])
         .await

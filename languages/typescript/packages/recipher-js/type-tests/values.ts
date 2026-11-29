@@ -3,6 +3,7 @@
 import type {
   Cipher,
   Keyset,
+  Nullable,
   OpenedJson,
   OpenedScalar,
   RcDate,
@@ -12,7 +13,7 @@ import type {
   RecipherError,
   Result,
 } from '../src/index'
-import { Ciphertext, json, kinds } from '../src/index'
+import { Ciphertext, json, kinds, nullable } from '../src/index'
 
 declare const keyset: Keyset
 declare const cipher: Cipher
@@ -85,13 +86,13 @@ void json({ d: new Date() })
 // @ts-expect-error: an RcDate is not an RcDecimal.
 expectType<RcDecimal>(day)
 
-// A ciphertext read from stored bytes has the type of the kind named. With
-// no kind, its type is any scalar.
+// A ciphertext read from stored bytes has the type of the kind named. A
+// kind from `kinds` is not nullable, as a Rust type that is not an `Option`
+// is not: a stored null read as it is an `Err`. With no kind, its type is
+// any scalar, or null.
 declare const stored: Uint8Array
 const typed = Ciphertext.fromBytes(stored, kinds.int64)
-check<Exact<typeof typed, Result<Ciphertext<bigint | null>, RecipherError>>>()
-// A stored null of a fixed-width kind decrypts as null. No null stands in
-// for a value of a variable-width kind.
+check<Exact<typeof typed, Result<Ciphertext<bigint>, RecipherError>>>()
 const typedText = Ciphertext.fromBytes(stored, kinds.string)
 check<Exact<typeof typedText, Result<Ciphertext<string>, RecipherError>>>()
 const typedJson = Ciphertext.fromBytes(stored, kinds.json)
@@ -100,6 +101,30 @@ const untyped = Ciphertext.fromBytes(stored)
 check<Exact<typeof untyped, Result<Ciphertext<OpenedScalar>, RecipherError>>>()
 // @ts-expect-error: a kind is one of `kinds`.
 void Ciphertext.fromBytes(stored, 'string')
+
+// `nullable(..)` of a kind reads a stored null as null, for a kind of any
+// width: a stored null can exist for any type.
+const maybe = Ciphertext.fromBytes(stored, nullable(kinds.int64))
+check<Exact<typeof maybe, Result<Ciphertext<bigint | null>, RecipherError>>>()
+const maybeText = Ciphertext.fromBytes(stored, nullable(kinds.string))
+check<
+  Exact<typeof maybeText, Result<Ciphertext<string | null>, RecipherError>>
+>()
+const maybeJson = Ciphertext.fromBytes(stored, nullable(kinds.json))
+check<
+  Exact<typeof maybeJson, Result<Ciphertext<OpenedJson | null>, RecipherError>>
+>()
+// `nullable` of a nullable kind is the same nullable kind.
+const twice = Ciphertext.fromBytes(stored, nullable(nullable(kinds.date)))
+check<Exact<typeof twice, Result<Ciphertext<RcDate | null>, RecipherError>>>()
+// A union of kinds reads each kind as it would alone.
+declare const intOrMaybeText: typeof kinds.int64 | Nullable<typeof kinds.string>
+const mixed = Ciphertext.fromBytes(stored, intOrMaybeText)
+check<
+  Exact<typeof mixed, Result<Ciphertext<bigint | string | null>, RecipherError>>
+>()
+// @ts-expect-error: `nullable` takes a kind.
+void nullable('int64')
 
 // A declared kind sets the type the ciphertext decrypts to. A whole
 // `number` declared as an integer kind decrypts as a `bigint`.
@@ -115,14 +140,51 @@ const declaredDocument = await keyset.encrypt(json({ a: 1 }), {
 check<
   Exact<typeof declaredDocument, Result<Ciphertext<OpenedJson>, RecipherError>>
 >()
-// A null declared as a fixed-width kind decrypts as null. Until the engine
-// change in #2023 merges, encrypting it is an `Err` at run time.
-const absent = await keyset.encrypt(null, { kind: kinds.int64 })
+// A null declared as `nullable(..)` of a fixed-width kind decrypts as null.
+// Until the engine change in #2023 merges, encrypting it is an `Err` at run
+// time.
+const absent = await keyset.encrypt(null, { kind: nullable(kinds.int64) })
 check<Exact<typeof absent, Result<Ciphertext<null>, RecipherError>>>()
+for (const kind of [
+  nullable(kinds.boolean),
+  nullable(kinds.uint8),
+  nullable(kinds.float32),
+  nullable(kinds.decimal),
+  nullable(kinds.date),
+  nullable(kinds.timestamp),
+]) {
+  void keyset.encrypt(null, { kind })
+}
+// A value that is not null, declared as a nullable kind, encrypts as the
+// plain kind would.
+const present = await keyset.encrypt(34, { kind: nullable(kinds.int64) })
+check<Exact<typeof present, Result<Ciphertext<bigint>, RecipherError>>>()
+// Each value of an array of a nullable kind decrypts as its own type.
+const someAbsent = await keyset.encrypt([34, null], {
+  kind: nullable(kinds.int64),
+})
+check<
+  Exact<typeof someAbsent, Result<Ciphertext<bigint | null>[], RecipherError>>
+>()
+// @ts-expect-error: a plain kind takes no null.
+void keyset.encrypt(null, { kind: kinds.int64 })
+// @ts-expect-error: a plain kind takes no null.
+void keyset.encrypt(null, { kind: kinds.boolean })
+// @ts-expect-error: a plain kind takes no null, in an array either.
+void keyset.encrypt([34, null], { kind: kinds.int64 })
+// @ts-expect-error: a null of a variable-width kind is not a value.
+void keyset.encrypt(null, { kind: nullable(kinds.string) })
+// @ts-expect-error: a null of a variable-width kind is not a value.
+void keyset.encrypt(null, { kind: nullable(kinds.bytes) })
+// @ts-expect-error: a null of a variable-width kind is not a value.
+void keyset.encrypt(null, { kind: nullable(kinds.json) })
 // @ts-expect-error: a null of a variable-width kind is not a value.
 void keyset.encrypt(null, { kind: kinds.string })
-// @ts-expect-error: a null of a variable-width kind is not a value.
-void keyset.encrypt(null, { kind: kinds.bytes })
+// A value of a variable-width nullable kind encrypts as the plain kind.
+const nullableText = await keyset.encrypt('Ada', {
+  kind: nullable(kinds.string),
+})
+check<Exact<typeof nullableText, Result<Ciphertext<string>, RecipherError>>>()
 // @ts-expect-error: a value of another type than the kind is refused.
 void keyset.encrypt('34', { kind: kinds.uint64 })
 // @ts-expect-error: a number is not a string.

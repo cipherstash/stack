@@ -115,9 +115,10 @@ export declare class Ciphertext {
    * A kind names the type that a ciphertext decrypts to. To decrypt the
    * value as one kind, pass that kind, such as `kinds.string`. `decrypt`
    * then refuses a value that was encrypted as another type.
-   * `kinds.json` decrypts a JSON document. With a fixed-width kind, such
-   * as `kinds.int64`, a stored null decrypts as `null`. With any other
-   * kind, a stored null is refused.
+   * `kinds.json` decrypts a JSON document. A kind from `kinds` refuses a
+   * stored null, with the code `recipher_js::opened_null`. To read a
+   * value that may be absent, pass `nullable(..)` of the kind, such as
+   * `nullable(kinds.int64)`. A stored null then decrypts as `null`.
    *
    * With no kind, the value decrypts as the type it was encrypted as. A
    * JSON document then decrypts as its JSON text. `JSON.parse` of that
@@ -127,7 +128,8 @@ export declare class Ciphertext {
    * two codes:
    *
    * - `recipher_js::not_bytes`, when the bytes are not a `Uint8Array`;
-   * - `recipher_js::not_a_kind`, when the kind is not one of `kinds`.
+   * - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
+   *   `nullable(..)` of one.
    */
   static fromBytes<K extends Kind>(bytes: Uint8Array, kind: K): Result<Ciphertext<ReadAs<K>>, RecipherError>
   static fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>
@@ -194,11 +196,19 @@ export declare class Keyset {
    * Options that are not `{ kind }`, `null` included, are an `Err` with
    * the code `recipher_js::options`.
    *
+   * `{ kind: nullable(..) }` declares a kind that also takes `null`, such
+   * as `{ kind: nullable(kinds.int64) }`. A value that is not `null`
+   * encrypts as the plain kind would. A `null` of a fixed-width kind is
+   * given to the engine as a typed null of that kind. The engine does
+   * not encrypt a typed null as one value yet, so today that `null` is an
+   * `Err` with the code `recipher_js::null_value`.
+   *
    * A value that cannot be encrypted resolves to an `Err`. For example, a
    * plain object is an `Err` with the code `recipher_js::plain_object`.
-   * `null` is an `Err` with the code `recipher_js::null_value`, with a
-   * kind or without one. Store a value that is not there as a database
-   * `NULL`. The promise does not reject.
+   * `null` with no kind, with a kind that is not `nullable(..)`, or with
+   * `nullable(..)` of a variable-width kind such as `kinds.string`, is an
+   * `Err` with the code `recipher_js::null_value`. Store a value that is
+   * not there as a database `NULL`. The promise does not reject.
    */
   encrypt<V extends Value>(value: V): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
   encrypt<V extends Value>(values: readonly V[]): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>

@@ -5,6 +5,7 @@ import {
   Ciphertext,
   json,
   kinds,
+  nullable,
   RcDate,
   RcDecimal,
   RcTimestamp,
@@ -631,10 +632,15 @@ describe('a ciphertext read back with a kind', () => {
     const c = await cipher()
     const sealed = (await c.defaultKeyset().encrypt(42n)).unwrap()
     const stored = Ciphertext.fromBytes(sealed.toBytes(), kinds.int64).unwrap()
-    // A stored null of a fixed-width kind decrypts as null, so the type
-    // allows one.
-    const opened: bigint | null = (await c.decrypt(stored)).unwrap()
+    // A kind from `kinds` is not nullable, so the type allows no null.
+    const opened: bigint = (await c.decrypt(stored)).unwrap()
     expect(opened).toBe(42n)
+    // `nullable(..)` of the kind reads a value the same way.
+    const maybe = Ciphertext.fromBytes(
+      sealed.toBytes(),
+      nullable(kinds.int64),
+    ).unwrap()
+    expect((await c.decrypt(maybe)).unwrap()).toBe(42n)
   })
 
   it('refuses a value sealed as another type', async () => {
@@ -652,11 +658,99 @@ describe('a ciphertext read back with a kind', () => {
     expect(result.err()?.code).toBe('recipher_js::not_a_kind')
   })
 
+  // Rust's `encrypt_tree(None::<i64>, ())` and
+  // `encrypt_tree(None::<String>, ())`, with the test cipher's default
+  // seed. `encrypt` makes no ciphertext of a null.
+  const storedNulls = {
+    int64:
+      '0100000000000000000000000000000000dc75c7b191eb522525c852ef1493f7e1200072783bd959e42d8eaeb83ab721201403719fc0dbe09abdba81844e94f13db74e02befb4a4b5a8db027a9d9fca71b4c03103795dad9c1104f0284aad4363edd919cccb147379f',
+    string:
+      '0100000000000000000000000000000000e1773ad44d8f0dbe1b2d800b2b033b4820006601100222817a44acb38f4ef4eb433c161e89354e533cac263ef2a228e1eb9d02d6843cafa43e606546e44008c19c1e48acf3fe69a1d1f249c92fa4019a',
+  }
+
+  it('reads a stored null as null with nullable(..), of any width', async () => {
+    const c = await cipher()
+    for (const [bytes, kind] of [
+      [storedNulls.int64, nullable(kinds.int64)],
+      [storedNulls.string, nullable(kinds.string)],
+      [storedNulls.int64, nullable(kinds.boolean)],
+    ] as const) {
+      const stored = Ciphertext.fromBytes(Buffer.from(bytes, 'hex'), kind)
+      const opened: bigint | string | boolean | null = (
+        await c.decrypt(stored.unwrap())
+      ).unwrap()
+      expect(opened, kind.name).toBeNull()
+    }
+  })
+
+  it('refuses a stored null with a kind that is not nullable', async () => {
+    const c = await cipher()
+    for (const [bytes, kind] of [
+      [storedNulls.int64, kinds.int64],
+      [storedNulls.string, kinds.string],
+    ] as const) {
+      const stored = Ciphertext.fromBytes(Buffer.from(bytes, 'hex'), kind)
+      const opened = await c.decrypt(stored.unwrap())
+      expect(opened.err()?.code, kind.name).toBe('recipher_js::opened_null')
+      expect(opened.err()?.help).toContain('nullable(kinds.int64)')
+    }
+    // With no kind, a stored null decrypts as null, as any value decrypts
+    // as the type it was stored as.
+    const untyped = Ciphertext.fromBytes(Buffer.from(storedNulls.int64, 'hex'))
+    expect((await c.decrypt(untyped.unwrap())).unwrap()).toBeNull()
+  })
+
+  it('is frozen from nullable(..), as each of `kinds` is', () => {
+    const kind = nullable(kinds.int64)
+    expect(kind).toEqual({ name: 'int64', nullable: true })
+    expect(Object.isFrozen(kind)).toBe(true)
+    expect(nullable(kind)).toEqual(kind)
+  })
+
+  it('refuses a nullable kind that nullable(..) did not write', () => {
+    const bytes = new Uint8Array(4)
+    for (const kind of [
+      { name: 'int64', nullable: false },
+      { name: 'int64', nullable: null },
+      { name: 'int64', nullable: 'yes' },
+      { name: 'int64', nullable: true, extra: 1 },
+      { name: 'int64', nulable: true },
+      { nullable: true },
+    ]) {
+      // @ts-expect-error: a kind is one of `kinds`, or `nullable(..)` of one.
+      const result = Ciphertext.fromBytes(bytes, kind)
+      expect(result.err()?.code, JSON.stringify(kind)).toBe(
+        'recipher_js::not_a_kind',
+      )
+    }
+  })
+
+  it('nullable(..) of something that is not a kind is refused, without a throw', async () => {
+    const bytes = new Uint8Array(4)
+    const throwing = {
+      get name(): string {
+        throw new Error('no name')
+      },
+    }
+    for (const notAKind of [null, undefined, 'int64', 5, throwing]) {
+      // @ts-expect-error: `nullable` takes a kind.
+      const kind = nullable(notAKind)
+      expect(Ciphertext.fromBytes(bytes, kind).err()?.code).toBe(
+        'recipher_js::not_a_kind',
+      )
+      const keyset = (await cipher()).defaultKeyset()
+      const result = await keyset.encrypt(34, { kind })
+      expect(result.err()?.code).toBe('recipher_js::not_a_kind')
+    }
+  })
+
   it('takes each of `kinds`, and no other name the engine has', async () => {
     const c = await cipher()
     const bytes = (await c.defaultKeyset().encrypt('text')).unwrap().toBytes()
     for (const kind of Object.values(kinds)) {
       expect(Ciphertext.fromBytes(bytes, kind).isOk(), kind.name).toBe(true)
+      const maybe = Ciphertext.fromBytes(bytes, nullable(kind))
+      expect(maybe.isOk(), kind.name).toBe(true)
     }
     // The engine has these names too. No ciphertext decrypts as one, so
     // the package has no kind for it.
@@ -775,20 +869,57 @@ describe('a declared kind', () => {
     expect(result.err()?.help).not.toContain('separately')
   })
 
-  it('refuses a null of a fixed-width kind until #2023', async () => {
-    // Issue #2023 changes the engine to encrypt a null declared as a
-    // fixed-width kind as a padded typed null, as a record field with
-    // `"null": "sealed"` stores one. Until that change merges, the engine
-    // refuses it. When it merges, this test fails: change it to check that
-    // the null encrypts and decrypts as null.
+  it('refuses a null of a nullable fixed-width kind until #2023', async () => {
+    // Issue #2023 changes the engine to encrypt a null declared as
+    // `nullable(..)` of a fixed-width kind as a padded typed null, as a
+    // record field with `"null": "sealed"` stores one. Until that change
+    // merges, the engine refuses it. When it merges, this test fails:
+    // change it to check that the null encrypts and decrypts as null.
     const keyset = (await cipher()).defaultKeyset()
-    for (const kind of [kinds.int64, kinds.boolean, kinds.timestamp]) {
+    for (const kind of [
+      nullable(kinds.int64),
+      nullable(kinds.boolean),
+      nullable(kinds.timestamp),
+      nullable(kinds.decimal),
+    ]) {
       const result = await keyset.encrypt(null, { kind })
-      expect(result.err()?.code).toBe('recipher_js::null_value')
-      // The help does not suggest a call that fails today.
+      expect(result.err()?.code, kind.name).toBe('recipher_js::null_value')
+      // The help does not suggest the call that was just refused.
       expect(result.err()?.help).toContain('database `NULL`')
       expect(result.err()?.help).toContain('once the engine')
+      expect(result.err()?.help).not.toContain('nullable(')
     }
+  })
+
+  it('refuses a null of a plain fixed-width kind, and suggests nullable(..)', async () => {
+    const keyset = (await cipher()).defaultKeyset()
+    for (const kind of [kinds.int64, kinds.boolean, kinds.timestamp]) {
+      // @ts-expect-error: a plain kind takes no null.
+      const result = await keyset.encrypt(null, { kind })
+      expect(result.err()?.code, kind.name).toBe('recipher_js::null_value')
+      expect(result.err()?.help).toContain('nullable(kinds.int64)')
+    }
+  })
+
+  it('encrypts a value with a nullable kind as the plain kind would', async () => {
+    const c = await cipher()
+    const sealed = (
+      await c
+        .defaultKeyset()
+        .encrypt([34, 35n], { kind: nullable(kinds.uint64) })
+    ).unwrap()
+    expect((await c.decrypt(sealed)).unwrap()).toEqual([34n, 35n])
+    // The stored bytes are those of the plain kind.
+    const bytes = sealed.map((ciphertext) => ciphertext.toBytes())
+    const plain = Ciphertext.fromBytes(
+      bytes[0] ?? new Uint8Array(),
+      kinds.uint64,
+    )
+    expect((await c.decrypt(plain.unwrap())).unwrap()).toBe(34n)
+    const text = (
+      await c.defaultKeyset().encrypt('Ada', { kind: nullable(kinds.string) })
+    ).unwrap()
+    expect((await c.decrypt(text)).unwrap()).toBe('Ada')
   })
 
   it('is refused for json when the value is not a json(..)', async () => {
@@ -889,12 +1020,19 @@ describe('refusals', () => {
     ]) {
       expect(result.err()?.code).toBe('recipher_js::null_value')
       expect(result.err()?.help).toContain('database `NULL`')
+      expect(result.err()?.help).toContain('nullable(kinds.int64)')
     }
   })
 
   it('null declared as a variable-width kind', async () => {
     const keyset = (await cipher()).defaultKeyset()
-    for (const kind of [kinds.string, kinds.bytes]) {
+    for (const kind of [
+      kinds.string,
+      kinds.bytes,
+      nullable(kinds.string),
+      nullable(kinds.bytes),
+      nullable(kinds.json),
+    ]) {
       // @ts-expect-error: a null of a variable-width kind is not a value.
       const result = await keyset.encrypt(null, { kind })
       expect(result.err()?.code).toBe('recipher_js::null_value')

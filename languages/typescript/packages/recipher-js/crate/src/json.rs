@@ -86,7 +86,7 @@ impl Json {
     /// let leaf = match Json::of(env, value) {
     ///     // `keyset.encrypt(json({ name: 'Ada' }))`: the document's
     ///     // text, or the refusal that `json(..)` kept.
-    ///     Some(text) => Sealable { value: text?, kind: Some(ValueKind::Json) },
+    ///     Some(text) => Sealable { value: text?, kind: Some(Declared::plain(ValueKind::Json)) },
     ///     // `keyset.encrypt('Ada')`: any other value.
     ///     None => Sealable { value: js::read(env, value)?, kind: None },
     /// };

@@ -23,9 +23,12 @@
  * equal the integer `5n`.
  *
  * A ciphertext contains one value, and `null` is the absence of one. So
- * `encrypt` refuses a lone `null`. A `null` declared as a fixed-width kind,
- * such as `kinds.int64`, will encrypt once the engine encrypts a typed null
- * as one value. A stored null still decrypts as `null`: one in an older
+ * `encrypt` refuses a lone `null`. A `null` declared as `nullable(..)` of a
+ * fixed-width kind, such as `nullable(kinds.int64)`, will encrypt once the
+ * engine encrypts a typed null as one value. A stored null decrypts as
+ * `null` when it is read with no kind, or with `nullable(..)` of a kind.
+ * Read with a kind from `kinds`, it is an `Err` with the code
+ * `recipher_js::opened_null`. A stored null can be one in an older
  * ciphertext, or one that Rust's `encrypt_tree` wrote.
  *
  * A plain object is refused, because an object has no single stored form.
