@@ -71,12 +71,15 @@ impl Ciphertext {
     }
 
     /// Returns a decrypted value as the kind this ciphertext decrypts as.
+    /// A null decrypts as null when the kind is fixed-width, such as
+    /// `int64`.
     ///
     /// # Errors
     ///
     /// Returns `recipher_js::opened_type` for a value encrypted as another
-    /// type. Returns `recipher_js::not_a_document` for a JSON kind whose
-    /// value is not a JSON document.
+    /// type, and for a null with a variable-width kind, such as `string`.
+    /// Returns `recipher_js::not_a_document` for a JSON kind whose value is
+    /// not a JSON document.
     pub(crate) fn opened(&self, value: OwnedFrame) -> Outcome<Opened> {
         match self.opens_as {
             None => Ok(Opened::Value(value)),
@@ -96,7 +99,9 @@ impl Ciphertext {
     /// A kind names the type that a ciphertext decrypts to. To decrypt the
     /// value as one kind, pass that kind, such as `kinds.string`. `decrypt`
     /// then refuses a value that was encrypted as another type.
-    /// `kinds.json` decrypts a JSON document.
+    /// `kinds.json` decrypts a JSON document. With a fixed-width kind, such
+    /// as `kinds.int64`, a stored null decrypts as `null`. With any other
+    /// kind, a stored null is refused.
     ///
     /// With no kind, the value decrypts as the type it was encrypted as. A
     /// JSON document then decrypts as its JSON text. `JSON.parse` of that
@@ -108,7 +113,7 @@ impl Ciphertext {
     /// - `recipher_js::not_bytes`, when the bytes are not a `Uint8Array`;
     /// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`.
     #[napi(
-        ts_type = "<K extends Kind>(bytes: Uint8Array, kind: K): Result<Ciphertext<ValueOf<K>>, RecipherError>
+        ts_type = "<K extends Kind>(bytes: Uint8Array, kind: K): Result<Ciphertext<ReadAs<K>>, RecipherError>
 static fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>"
     )]
     pub fn from_bytes<'e>(
@@ -185,10 +190,12 @@ fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<ValueKind>> 
 /// # Errors
 ///
 /// - `recipher_js::options`, when the options are not an object whose only
-///   key is `kind`;
+///   key is `kind`, `null` included;
 /// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`.
-pub(crate) fn declared_kind(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<ValueKind>> {
-    let Some(value) = given(value) else {
+pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> Outcome<Option<ValueKind>> {
+    // A missing argument reaches the addon as `undefined`. `null` is read,
+    // and refused like any other value that is not `{ kind }`.
+    let Some(value) = given(Some(value)) else {
         return Ok(None);
     };
     let frame = js::read(env, value).map_err(|_| Error::Options)?;
@@ -233,7 +240,7 @@ fn readable(kind: ValueKind) -> bool {
 }
 
 /// Returns whether `kind` is an integer kind.
-fn integer(kind: ValueKind) -> bool {
+pub(crate) fn integer(kind: ValueKind) -> bool {
     matches!(
         kind,
         ValueKind::Int8
@@ -249,13 +256,38 @@ fn integer(kind: ValueKind) -> bool {
     )
 }
 
+/// Returns whether `kind` is fixed-width: whether every value of it takes
+/// the same number of bytes. A null of such a kind can be padded to look
+/// like a value of it. The list matches `FixedWidthName` in `src/kinds.ts`.
+pub(crate) fn fixed_width(kind: ValueKind) -> bool {
+    integer(kind)
+        || matches!(
+            kind,
+            ValueKind::Bool
+                | ValueKind::Float32
+                | ValueKind::Float64
+                | ValueKind::Decimal
+                | ValueKind::Date
+                | ValueKind::Timestamp
+                | ValueKind::Uuid
+        )
+}
+
 /// Returns `value` as `kind`.
 ///
 /// A value of that kind is returned unchanged. The engine's `read` converts
 /// an integer to another integer width, or a float to another float width,
-/// when the conversion is exact. Any other value is refused.
+/// when the conversion is exact. When `kind` is fixed-width, a plain null
+/// or a typed null is returned unchanged. Any other value is refused.
 fn as_kind(kind: ValueKind, value: OwnedFrame) -> Outcome<OwnedFrame> {
     let refused = || RecipherErrorFields::from(Error::OpenedType { kind });
+    if value.frame().is_null() {
+        return if fixed_width(kind) {
+            Ok(value)
+        } else {
+            Err(refused())
+        };
+    }
     let opened = value.frame().kind();
     if opened == Some(kind) {
         return Ok(value);
@@ -290,6 +322,7 @@ mod tests {
     use super::{as_kind, readable};
     use stack_encrypt::dynamic::frame::OwnedFrame;
     use stack_encrypt::dynamic::ValueKind;
+    use vitaminc_aead::plaintext::{FixedType, Width};
 
     #[test]
     fn a_ciphertext_is_read_as_a_kind_the_package_exports_and_no_other() {
@@ -336,5 +369,31 @@ mod tests {
         assert_eq!(refused.code, "recipher_js::opened_type");
         assert!(as_kind(ValueKind::String, OwnedFrame::of(true).unwrap()).is_err());
         assert!(as_kind(ValueKind::String, OwnedFrame::of("x").unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_null_opens_as_null_for_a_fixed_width_kind_and_no_other() {
+        let typed = || OwnedFrame::typed_null(FixedType::plain(Width::I64).unwrap());
+        for kind in [
+            ValueKind::Int64,
+            ValueKind::UInt8,
+            ValueKind::Bool,
+            ValueKind::Float64,
+            ValueKind::Decimal,
+            ValueKind::Date,
+            ValueKind::Timestamp,
+            ValueKind::Uuid,
+        ] {
+            for null in [OwnedFrame::null(), typed()] {
+                let opened = as_kind(kind, null).unwrap();
+                assert!(opened.frame().is_null(), "{kind}");
+            }
+        }
+        // A value of a variable-width kind has no fixed size, so no null
+        // stands in for one.
+        for kind in [ValueKind::String, ValueKind::Bytes] {
+            let refused = as_kind(kind, OwnedFrame::null()).unwrap_err();
+            assert_eq!(refused.code, "recipher_js::opened_type", "{kind}");
+        }
     }
 }

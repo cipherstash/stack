@@ -10,7 +10,7 @@ import type {
   EncryptOptions,
   Kind,
   OpenedAs,
-  ValueOf,
+  ReadAs,
 } from './src/kinds'
 import type {
   CipherOptions,
@@ -38,8 +38,8 @@ declare const opens: unique symbol
  *
  * A kind names the type that a stored ciphertext decrypts to, such as
  * `kinds.string`. A ciphertext read from stored bytes with no kind decrypts
- * to whatever type was encrypted. So its type allows any scalar. A scalar is
- * a single value, not a JSON document.
+ * to whatever type was encrypted. So its type allows any scalar, or `null`.
+ * A scalar is a single value, not a JSON document.
  */
 export interface Ciphertext<T = OpenedScalar> {
   /** Stores `T` for the type checker. The property never exists at run time. */
@@ -50,9 +50,10 @@ export interface Ciphertext<T = OpenedScalar> {
 export interface Json extends JsonMarker {}
 
 /**
- * A value that `encrypt` accepts: one scalar, or a `Json` document from
- * `json(..)`. The type is declared here, beside the `Json` class, so a type
- * error names `Json` and `Value`.
+ * A value that `encrypt` accepts with no kind declared: one scalar, or a
+ * `Json` document from `json(..)`. With a kind declared, `encrypt` takes the
+ * values that `Declared` names. The type is declared here, beside the `Json`
+ * class, so a type error names `Json` and `Value`.
  */
 export type Value = Scalar | Json
 
@@ -149,7 +150,9 @@ export declare class Ciphertext {
    * A kind names the type that a ciphertext decrypts to. To decrypt the
    * value as one kind, pass that kind, such as `kinds.string`. `decrypt`
    * then refuses a value that was encrypted as another type.
-   * `kinds.json` decrypts a JSON document.
+   * `kinds.json` decrypts a JSON document. With a fixed-width kind, such
+   * as `kinds.int64`, a stored null decrypts as `null`. With any other
+   * kind, a stored null is refused.
    *
    * With no kind, the value decrypts as the type it was encrypted as. A
    * JSON document then decrypts as its JSON text. `JSON.parse` of that
@@ -161,7 +164,7 @@ export declare class Ciphertext {
    * - `recipher_js::not_bytes`, when the bytes are not a `Uint8Array`;
    * - `recipher_js::not_a_kind`, when the kind is not one of `kinds`.
    */
-  static fromBytes<K extends Kind>(bytes: Uint8Array, kind: K): Result<Ciphertext<ValueOf<K>>, RecipherError>
+  static fromBytes<K extends Kind>(bytes: Uint8Array, kind: K): Result<Ciphertext<ReadAs<K>>, RecipherError>
   static fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>
   /**
    * Returns the bytes to store. They are a copy, so changing them does
@@ -219,14 +222,18 @@ export declare class Keyset {
    * ciphertext decrypts as that kind. A number converts to the kind when
    * the conversion is exact, as it does for a record's field: `34`
    * declared as `uint64` decrypts as `34n`. A value that does not convert
-   * exactly is refused. For an array of values, the kind applies to each
-   * value.
+   * exactly is refused. For an integer kind, a whole `number` outside the
+   * safe range is refused with the code `recipher_js::unsafe_integer`.
+   * The safe range is 2^53 - 1 either side of zero. Pass a `bigint`
+   * instead. For an array of values, the kind applies to each value.
+   * Options that are not `{ kind }`, `null` included, are an `Err` with
+   * the code `recipher_js::options`.
    *
    * A value that cannot be encrypted resolves to an `Err`. For example,
    * a plain object is an `Err` with the code
    * `recipher_js::plain_object`. `null` is an `Err` with the code
-   * `recipher_js::null_value`. Store a value that is not there as a
-   * database `NULL`.
+   * `recipher_js::null_value`, with a kind or without one. Store a value
+   * that is not there as a database `NULL`.
    *
    * With a record declaration as the first argument, `encrypt` encrypts
    * a row of that record, or an array of rows in one key request. Each

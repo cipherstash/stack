@@ -55,7 +55,14 @@ export interface RcUuid {
   readonly [wrapper]: 'RcUuid'
 }
 
-/** A value that is one scalar: a single value, not a JSON document. */
+/**
+ * A value that is one scalar: a single value, not a JSON document.
+ *
+ * `null` is not a scalar. A ciphertext contains one value, and `null` is
+ * the absence of one. `encrypt` takes `null` only with a fixed-width kind
+ * declared. Until the engine encrypts a typed null as one value, `encrypt`
+ * refuses that `null` when it runs.
+ */
 export type Scalar =
   | string
   | boolean
@@ -67,7 +74,6 @@ export type Scalar =
   | RcDate
   | RcDecimal
   | RcUuid
-  | null
 
 /**
  * A JSON value.
@@ -139,11 +145,14 @@ export type Opened<V> = V extends string
                   ? RcDecimal
                   : V extends RcUuid
                     ? RcUuid
-                    : V extends null
-                      ? null
-                      : V extends JsonMarker
-                        ? OpenedJson
-                        : never
+                    : V extends JsonMarker
+                      ? OpenedJson
+                      : never
 
-/** Any scalar type that a stored ciphertext can decrypt to. */
-export type OpenedScalar = Opened<Scalar>
+/**
+ * Any type that a stored ciphertext read with no kind can decrypt to: any
+ * scalar, or `null`. A stored null decrypts as `null`. `encrypt` does not
+ * make one. An older ciphertext can contain one. So can a ciphertext that
+ * Rust's `encrypt_tree` wrote.
+ */
+export type OpenedScalar = Opened<Scalar> | null
