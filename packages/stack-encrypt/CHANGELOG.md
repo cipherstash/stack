@@ -5,502 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Added
-
-- **Encrypt a UUID as a UUID** (#1833). `value::Uuid` is vitaminc's
-  wipeable UUID, built from the uuid crate's `Uuid` with `Uuid::new`. It
-  seals as one leaf, and an `Option<Uuid>`'s `None` seals as a null as long
-  as a value. It takes an equality index, whose term never matches the same
-  sixteen bytes stored as a byte string. It takes no order index: one does
-  not compile. The type is behind the new `uuid` feature, on by default
-  beside `jiff` and `rust_decimal`. A data plan declares a UUID field as
-  `"uuid"` (#1918).
-
-- **Read one child of a JSON node, checked against its parent** (#1677).
-  Your app can now read one level of a document without fetching the
-  parent's whole subtree. The read takes three steps.
-  1. Your app derives the parent's token and key, for example with
-     `children(path).encrypt_keyed(&keyset)`. Deriving asks ZeroKMS for
-     nothing.
-  2. The database (EQL) runs `eql_v4.json_tree_children(doc, $1)` with the
-     token. The database returns the parent's direct children as encrypted
-     entries.
-  3. Your app passes each entry to `JsonSubtreeKey::open_child(node)`, and
-     decrypts the `JsonChild` it gets back.
-
-  More detail:
-
-  - A `JsonChild` decrypts into a `JsonPlaintext` for the child's value
-    alone. A `JsonChild` also decrypts into a `JsonChildPlaintext` for the
-    value with the member's `key()` or the element's `index()`.
-  - The database returns an object's members in a random order. So use
-    `JsonChildPlaintext` when your app needs to know which member a value
-    is.
-  - The key or index is encrypted with the value, and authenticated. The
-    key, the index, and the value are wiped on drop. `Debug` hides all
-    three.
-  - Decrypting checks the entry's link to its parent, as a subtree read
-    does. The entry must have a parent tag and sit one level down. The
-    entry's selector must be the parent's path extended by its key or
-    index. The entry's self tag must be the one that key or index gives
-    under the parent's token.
-  - An entry that fails a check is `Error::JsonWrongEntry`. A child with
-    children of its own does not decrypt alone (`Error::JsonNotALeaf`).
-  - Two refusals come before any key is fetched. A key for a path with a
-    wildcard is `Error::Input`, with reason `JsonPathWildcard`. An entry
-    with no parent tag is `JsonWrongEntry`.
-  - For a `JsonDocument` field, the field reference's `children(path)`
-    returns the key, so the token sent and the key are one value. For a
-    field of another type, `children(path).encrypt_keyed` returns the
-    token and the key from one derivation.
-  - `dynamic::json_open` takes the operation `"children"`, with the
-    parent's path and one entry or none per group. Each child opens to a
-    map: `{"key", "json"}` for a member, or `{"index", "json"}` for an
-    element. `dynamic::check_json_open` checks the request.
-  - The stored format is unchanged.
-
-- **A guide to building a language integration**, `dynamic::guide`
-  (`docs/language-integration.md`, in the crate docs under the `dynamic`
-  feature). It covers the binding versus the language SDK; linking the
-  engine natively (PyO3, Rustler, napi-rs), with a WebAssembly guest only
-  for a language that cannot, such as Go; the operations through
-  `dynamic::Planned`; scopes and bindings; JSON documents; the plan
-  grammar; control messages versus plaintext; plaintext hygiene and the
-  tests that prove it; credentials and audit metadata; errors; and
-  versioning. The Go guest's exports, step loop and status table are
-  described as the guest path. It traces one `int32` stored as EQL v4
-  `IntegerEq` through encrypt, query and decrypt, with the bytes from the
-  committed fixtures, and ends with a checklist built on
-  `conformance/stack-encrypt`. The frame format stays in
-  `recipher-frame`'s documentation and is linked, not restated.
-- **A credential with each call** (#1708). A server that decrypts as the end
-  user who signed in had to build its cipher inside the first request,
-  because `init` needs a token and a server starting up has no user. It also
-  had to tell the auth strategy which user each call was for through a
-  task-local variable. Both are gone.
-  - Call `.with_credential(credential)` on a call before you await it:
-    `keyset.decrypt(stored).with_credential(jwt).await?`. Every request the
-    call makes is then made with that credential, so ZeroKMS serves and
-    logs it as that caller. The credential is a `kms::SecretToken`. For a
-    `stack_auth::OidcFederationStrategy` it is a JWT, most often the end
-    user's.
-  - Every `Pending` has `.with_credential(..)`. So it works for scalars,
-    trees, values and records sealed through the conversion traits, terms,
-    queries and `dynamic`.
-  - `.with_credential(..)` returns a `WithCredential` call. You can await
-    it, or call `.audit(..)` on it and await that. So attach the credential
-    last, to the whole call: `a.zip(b).with_credential(jwt)`, or
-    `Pending::all(&keyset, calls).with_credential(jwt)`.
-    `a.with_credential(jwt).zip(b)` does not compile. One call therefore
-    has one credential.
-    `.audit(..)` and `.with_credential(..)` go in either order.
-  - A cipher and a keyset hold no credential.
-  - A key source is one of two kinds (`KeySource`), and a call can neither
-    forget a credential nor have one ignored:
-    - A key source that takes a credential with each call
-      (`kms::CredentialKeySource`) has no request without one. A call
-      through its cipher is not a future until `.with_credential(..)`, so
-      `keyset.decrypt(stored).await` does not compile. A ZeroKMS client
-      over `OidcFederationStrategy::credential_per_call(crn)` is this
-      kind.
-    - A key source with an identity of its own makes every request as that
-      identity. A call through its cipher is awaited as it is, and has no
-      `.with_credential(..)`. An access key, a saved login, and an
-      `OidcFederationStrategy` built with a provider callback are this
-      kind.
-  - `init` is the same call for every auth strategy. With an access key or
-    a saved login it loads the default keyset, as before, so wrong
-    credentials still fail at startup. With a key source that takes a
-    credential with each call, `init` has no credential to load the keyset
-    with. It then makes no request and returns the cipher. So a server
-    builds its cipher at startup:
-    `StackCipher::builder().auth_strategy(strategy).key_provider(provider).init().await?`.
-    `init` has a type parameter that says which kind the key source is.
-    You never write it: the compiler works it out.
-  - `default_keyset()` still makes no request and cannot fail. On such a
-    cipher it returns a handle on a keyset that is not loaded yet. Every
-    call on the handle works as usual: the first call that is awaited loads
-    the default keyset, with its own credential, beside its key request.
-    Callers that arrive together make one load between them. A load that
-    fails leaves the cipher as it was, and the next call tries again.
-  - A keyset's index key is still loaded once and kept for every caller,
-    with the credential of the call that needed it first. Data key requests
-    are made as each caller; that one load is not. This changes what the
-    ZeroKMS log shows, not what a caller can reach: a keyset is granted to
-    a client, and a cipher has one client.
-  - A call loads the keyset it works under, and no other. With such a key
-    source, a call on a keyset selected by id or by name does not load the
-    default keyset.
-  - The JSON queries, typed and `dynamic`, and the `dynamic` reads work
-    through a keyset that is not loaded yet too. A query operand is derived
-    when it is awaited. A read (`json_open`) builds its key requests from a
-    key derived under the keyset, so it is built when it is awaited. It
-    still merges with other calls (`zip`, `all`).
-  - This needs the `stack-kms` and `stack-auth` of this change:
-    `kms::CredentialKeySource`, `StackKms::generate_keys_with_credential`,
-    `retrieve_keys_with_credential` and `load_keyset_with_credential`, and
-    in `stack-auth`, `CredentialAuthStrategy` and
-    `OidcFederationStrategy::credential_per_call` (a strategy with no
-    provider callback).
-  - For tests, `kms::FakeCredentialKeySource` is a key source that takes a
-    credential with each call and records it: `credentials_seen()` lists
-    the credential of each request. A test of a request handler built on it
-    does not compile if the handler forgets its caller's credential.
-- **Audit metadata for ZeroKMS key requests** (#1705). ZeroKMS logs every
-  key request with the identity that made it. An `AuditMetadata` adds
-  facts about the call to that log, such as its purpose or a request id.
-  To send it, call `.audit(metadata)` on a call before you await it. A
-  call without it sends none, and its request is unchanged.
-  - Build the metadata with `AuditMetadata::new().with(key, value)`. A
-    value is text, a `bool`, a float, or an integer that fits an `i64`.
-    A value can also be an `Option` or a `Vec` of these, or another
-    `AuditMetadata`. There is no conversion from `u64`, because ZeroKMS
-    cannot record a value above `i64::MAX` exactly. A float that is not
-    finite is sent as `null`.
-  - Every `Pending` has `.audit(..)`. So it works for scalars, trees,
-    targets, records, and `dynamic::record`, and for a batch made with
-    `zip` or `Pending::all`.
-  - `.audit(..)` returns an `Audited` call. You can only await an
-    `Audited` call. So attach the metadata last, to the whole call:
-    `a.zip(b).audit(m)`, or `Pending::all(&keyset, vec![a, b]).audit(m)`.
-    Neither `a.audit(m).zip(b)` nor
-    `Pending::all(&keyset, vec![a.audit(m), b])` compiles. A call
-    therefore sends one map, with every key request that it makes.
-  - A call that requests no data key sends no metadata, and still
-    succeeds. A query term is one such call. So is a call over an empty
-    list.
-  - ZeroKMS does not verify the metadata. A decrypt does not need it.
-    ZeroKMS writes the metadata to its logs. Do not send plaintext,
-    anything derived from plaintext, or secrets.
-  - The scalar and tree decrypt methods document this with an example
-    that runs.
-  - `AuditMetadata` implements serde's `Deserialize` (#1067). It reads a
-    map with text keys from any serde format, for a language binding that
-    has the facts as data. A value follows the same rules as a value given
-    to `with`. The reader refuses data that is not a map, bytes, an
-    integer that does not fit an `i64`, a key that is not text, and a key
-    that appears twice in one map. The reader's message does not show a
-    key or a value. `serde_json` reads a JSON number above `u64::MAX` as a
-    float, so that number is sent as a float.
-- **`StackCipherBuilder::auth_strategy` and `key_provider`** (#1700).
-  `StackCipher::builder().auth_strategy(strategy).key_provider(provider).init()`
-  builds the ZeroKMS client from an auth strategy and a client key provider
-  that you choose. Before, a caller who wanted another auth strategy had to
-  build the `StackKms` by hand. `kms(..)` is unchanged.
-  - `auth_strategy` takes any strategy `StackKmsBuilder::new` takes: an
-    `OidcFederationStrategy`, an `AccessKeyStrategy`, or an `AuthStrategyFn`.
-  - `key_provider` is required after `auth_strategy`. The builder then reads
-    the client key only from that provider. For example, `EnvKeyProvider`
-    reads `CS_CLIENT_ID` and `CS_CLIENT_KEY`, and `ProfileKeyProvider` reads
-    the key the CLI saved.
-  - `init` loads the default keyset's index key, so call `init` where the
-    strategy can return a token. With an OIDC provider that returns the
-    current request's JWT, that is while your program handles a request.
-  - The builder state is `WithAuthStrategy<C, P>`, behind the `http`
-    feature.
-  - Needs stack-auth 0.44.0 and stack-kms 0.2.0.
-
-- **`predicate!`** (#1459). `predicate!(EncryptedCustomer::PROFILE, "$.age
-  >= $min && $.name == $name", min = 30, name)` checks a SQL/JSON path
-  predicate when the program compiles and sends the same text when it
-  runs: it expands to `predicate(text)` with a `var` for each variable,
-  so its query, its `scope` and `encrypt`, and its operand are the text
-  form's. The text is read with the engine's own parser, now in
-  `stack-encrypt-jsonpath`. Refused at compile time: text that does not
-  parse; a construct the JSON index cannot answer whatever the variables
-  hold; a variable used and not given, given and not used, or given twice;
-  a path the field does not declare (under `ordered` or `paths`), an
-  ordering of a path declared under `paths`, and a member of an array, in
-  a filter of more than one condition, that the array does not order; and
-  a value, variable or literal, of another type than the path's, which
-  for a number literal means one the path's type does not hold (`1.5`,
-  `-1` and `99999999999` for a `u32`). A variable's value is moved into
-  the query. The macro finds a path's accessor by the path's text, through lookups the
-  derive now generates (hidden, in `field_reference::json::predicate_checks`),
-  so a `names` override changes nothing. It is a `macro_rules` wrapper
-  that passes `$crate`, so it works however a program reaches this crate.
-  The predicate parser moved to `stack-encrypt-jsonpath` with no change to
-  what it reads, refuses or derives.
-
-- **Typed JSON queries from a field reference** (#1459, #1687). A field
-  whose type stores a JSON document (`JsonDocument`, or EQL's
-  `JsonTreeDocument`) has one field reference method for each kind of JSON
-  query, in place of the operator methods:
-
-  | Field reference method | Returns, for `JsonDocument` |
-  | --- | --- |
-  | `contains(doc)`, `contained_by(doc)`, `at().age().eq(v)` | `JsonQuery` |
-  | `at().age().lt(v)`, `.lte`, `.gt`, `.gte` | `JsonLeafQuery` |
-  | `at().age().between(lo, hi)` | `(JsonLeafQuery, JsonLeafQuery)`, low then high |
-  | `at().age().is_null()` | `JsonQuery` |
-  | `at().age().selector()` | `JsonSelector` |
-  | `elements().visits().place().eq(v).and().at().gt(v)` | `JsonElementsQuery` |
-  | `predicate(text).var(name, v)` | `JsonPredicateQuery` |
-  | `children(path)` | `JsonSubtreeKey`, which holds the node's one token |
-
-  `EncryptedCustomer::PROFILE.at().age().gt(30).encrypt(&keyset)` derives
-  under the field's column and options, as a scalar field's query does,
-  and takes a scope with `.scope(..)`. Each query derives the operand the
-  dynamic interface derives for the same declaration: the field reference
-  and the data plan read one definition of each input, which no longer
-  needs the `dynamic` feature.
-  - **Typed paths.** `#[stash(json(ordered = { "$.age": u32,
-    "$.visits[*].place": String }, sealed_root = false))]` on the field
-    names the JSON index's options and the type of the values at each
-    ordered path. The derive seals the field under them, and the field
-    queries under them. It parses each path at compile time with the
-    engine's grammar (`stack-encrypt-jsonpath`): a path that does not
-    parse, has no `$`, names an array position or is given twice is a
-    compile error at the path, and a type other than an integer type,
-    `f64` or `String` (`JsonPathType`) is one at the type. Each path gets
-    a method under `at()`, returning a `DeclaredPath` of its type, and
-    each array whose elements have an ordered member gets one under
-    `elements()`, whose methods are the members (`ElementMember`). A
-    path, member or array the field does not declare has no method, a
-    value of another type does not compile (`PathValue`), and `and()`
-    after a condition gives the same array's members, so a member of
-    another array cannot be given. A method is named after the path's
-    keys (`$.visits[*].at` is `visits_at()`); `names = { "key": word }`
-    names a key the rule cannot. `paths = { "$.name": String, "$.vip":
-    bool }` declares a path for equality alone: its type is any
-    `JsonScalarType` (a `JsonPathType` or `bool`), it adds nothing to the
-    field's options, so no stored or derived byte changes, and its
-    `DeclaredPath` (kind `EqualityPath`, where an `ordered` path's is
-    `OrderedPath`) has `eq`, `is_null` and `selector`; an ordering of it
-    does not compile (`OrderedPathKind`). A path under both keys is a
-    compile error. An element-scoped condition compares ordering terms,
-    so `elements()` has ordered members only. The field reference has a fifth type
-    parameter, the field's paths (`DocumentPaths`); a field that declares
-    none has `TextPaths`. A field reached through an outer record
-    (`field`) keeps its paths.
-  - **Paths as text.** `at_text_path(path)` and `elements_text_path(path)`
-    take JSONPath text, for a filter built at run time, and check it when
-    the query is encrypted, before any key is requested, by the dynamic
-    interface's rules: an ordering at a path the field does not order is
-    `TermError::JsonPathNotOrdered`. They derive the operand the typed
-    method derives for the same path and value. A field with no declared
-    paths has only these. A document type that seals under other options
-    when its field names none says so with `JsonQueries::default_options`,
-    which its field queries under.
-  - **Typed values.** An ordering at a text path takes a number or a
-    string (`field_reference::json::JsonOrdered`), equality there a scalar
-    (`JsonScalar`), and containment a document. A boolean ordering, or
-    equality with an object, does not compile. An element predicate with
-    no condition has no `encrypt`. A NaN or an infinity, which no JSON
-    number is, is refused with the new `TermError::JsonNumberNotFinite`
-    (`stack_encrypt::json_number_not_finite`) before any key is requested,
-    rather than becoming `null`. There is no `f32` value: serde_json widens
-    an `f32` when it builds a document, so the query takes the `f64` the
-    document holds (`f64::from(x)` for one built from `x`). A NaN or an
-    infinity inside a `serde_json::Value` given to `contains` is already
-    `null`, and is queried as `null`.
-  - **Predicate variables.** `predicate(text).var("min", 30)` names one
-    variable, which the predicate reads as `$min`; `var_null(name)` names
-    a JSON `null`. A value is a `JsonScalar`. A NaN or an infinity is
-    refused with `TermError::JsonNumberNotFinite`, and a name given twice
-    with `Error::Input` and `Reason::JsonDuplicateKey`, each before any
-    key is requested. The predicate text is checked when the query is
-    encrypted.
-  - **Refusals.** A refusal of the input's own shape (an
-    `elements_text_path` path with no wildcard, a predicate the grammar
-    does not read) is the new `Error::Input`, below.
-  - **New public items.** `json::JsonTarget`, which seals a document under
-    options; `json::JsonQueries`, which converts each operand into the
-    field type's query type; `json::JsonElementsQuery` and
-    `json::JsonPredicateQuery`, the typed element and predicate operands;
-    and `field_reference::json`, the query types: `DeclaredPath`,
-    `ArrayElements`, `ElementMember`, `DocumentPaths`, `ElementArray`,
-    `TextPaths`, `JsonPathType` and `PathValue` among them.
-
-- **A value passed by value is sealed without a copy** (#1687). Sealing
-  a value took a copy of it when the target had no owned form of its own.
-  Both copies were wiped, so nothing leaked, but the copy was not needed.
-  - A `JsonDocument` field marked `#[stash(json(..))]` moves the document
-    out of the `JsonPlaintext` into the seal
-    (`JsonTarget::json_owned_encryption`), as `encrypt_into` already did.
-  - A derived `plaintext = T` record with exactly one field derived from
-    the plaintext has its own `owned_encryption`. It moves the value into
-    the owned form of that field's target. So a record whose one field is a
-    `StackCipherText` seals the value with no copy. When the record's
-    context cannot be stored, or its indexes are refused, the value is
-    wiped. A record with two or more such fields is unchanged.
-  - Three items for generated and binding code, hidden from the docs:
-    `Encryption::storing` in `Owned` mode (requires `S: Zeroize`, and
-    wipes the value when the context cannot be stored),
-    `Encryption::refused_wiping` (requires `S: Zeroize`), and
-    `Encryption::over_json_plaintext`, which turns an owned description of
-    a `serde_json::Value` into one of a `JsonPlaintext` by moving the
-    document across. No item returns the document to its caller.
-  - The stored bytes do not change. A target with search terms keeps its
-    behaviour.
-
-- **`Error::Input`: a refusal of the caller's input** (#1459). A field
-  field reference's JSON query whose input has the wrong shape, and a data plan run
-  through `dynamic::Planned` whose source does not fit it, now fail with
-  `Error::Input`, which holds the dynamic interface's error. Its message,
-  code (`stack_encrypt::dynamic_source`, `stack_encrypt::dynamic_predicate`
-  and the rest) and payload (`reason`, and `field`, `construct` and `at`
-  where it has them) are that error's, so a refusal reports the same way
-  on both paths. They used to be `Error::Other`, whose code
-  (`stack_encrypt::other`) a caller could not tell from an engine fault.
-  The error type is now public without the `dynamic` feature too, as
-  `stack_encrypt::refusal::Error` and `refusal::Reason` (the same types as
-  `dynamic::Error` and `dynamic::Reason`). This module's own bug
-  (`Internal`) and a target resolver's own failure stay `Error::Other`.
-- **Two more records derive** (#1661). The owned derives did not accept
-  these shapes, and the removed derives did:
-  - A `plaintext = T` record can have a `struct = ..` record as a field.
-    The caller's context extends each of the inner record's fields.
-  - A record with `context_type = NonEmpty<T>` can have a ciphertext or a
-    term as a field.
-- **The JSON targets implement the owned traits** (#1660). The plaintext
-  is `json::JsonPlaintext`, which holds a `serde_json::Value` and wipes it
-  when it is dropped.
-  - `JsonDocument` implements `EncryptTarget<JsonPlaintext>` and
-    `DecryptSource<JsonPlaintext>`. So
-    `profile.encrypt_into_with_context(&keyset, column)` seals a document
-    under the default options, and
-    `JsonPlaintext::decrypt_from_with_context(document, &cipher, column)`
-    opens it.
-  - `JsonExtracted`, the entry `->` returns, implements
-    `DecryptSource<JsonPlaintext>`.
-  - `JsonSubtree`, the rows of a read, implements `DecryptSource` for
-    `JsonPlaintext`, `Option<JsonPlaintext>` and `Vec<JsonPlaintext>`.
-  - The context is required in each case. The stored bytes do not
-    change.
-
-- **A field type that stores its context can be a record field** (#1658).
-  A derived `struct = ..` record gives each field a context of its own:
-  the record's scope, then the field's name. A type that stores its
-  context in the row (`#[stash(context_field)]`), such as an EQL type that
-  stores a table and a column, stores that own context. The stored type
-  implements the new trait `target::ContextFromField`.
-  - `ContextFromField::from_field` builds the stored context from the
-    field's own context, or returns `None` when the type cannot store it.
-  - The scopes and the bindings that the record lists, and the names of a
-    record that holds this one, come after the own context, as they do
-    for a field of any other type. The search terms derive under the own
-    context and the scopes. The data key and the AAD derive under the
-    bindings too. The field does not store them, so the reader supplies
-    them again.
-  - On decrypt, the stored context must equal the field's own, as a
-    standalone decrypt with an expected context checks it.
-  - An own context that the type cannot store is refused before any key
-    is requested, on encrypt and on decrypt, with the new
-    `PlanError::ContextNotStorable`
-    (`stack_encrypt::plan_context_not_storable`), which names that
-    context (`members/email`).
-  - The encrypt input of a `context_field` record is the hidden type
-    `target::StoredContext<T>`, in place of
-    `RequiredContext<NonEmpty<T>>`. A caller passes a `NonEmpty<T>`.
-    Generic code names the input as
-    `ContextInput: AcceptsContext<Value = NonEmpty<T>>`.
-
-- **`json::JsonPlaintext`, a JSON document as one ciphertext** (#1636).
-  `JsonPlaintext` holds a `serde_json::Value` and wipes it when it is
-  dropped. Build one with `JsonPlaintext::from(value)` or
-  `JsonPlaintext::parse(text)`, which applies the strict checks of
-  `json::parse_text`, and read it with `value()`. It is a single value to
-  the cipher, so `keyset.encrypt(document)` returns one `Ciphertext`, and
-  `keyset.decrypt::<JsonPlaintext>(ct)` opens it. A target with a
-  ciphertext field takes it as a plaintext too.
-  - The stored plaintext is the document's JSON text, sealed as one text
-    leaf. It is the text `serde_json` writes, with no whitespace. Key
-    order, whitespace and the spelling of a number are not kept.
-  - A document is sealed only if it will open. Its depth is checked and
-    its text is parsed by the strict rules before it is sealed, so a
-    `Value` nested deeper than 127 levels is refused as `Error::Aead` and
-    no key is requested. The depth check does not recurse past the limit,
-    so a document of any depth is refused and does not overflow the stack.
-  - On decrypt the leaf is authenticated first, then the text is parsed by
-    the same strict rules. A leaf that is not text, or text that is not a
-    document, is `Error::OpenedType`. The ciphertext is authentic in that
-    case: it was sealed as something else.
-  - A target that derives an equality term from a single value derives
-    the term of the document's JSON text. Equal documents have one term
-    while `serde_json` keeps members in key order, its default.
-  - `dynamic::JsonPlaintext` is now this type, re-exported, so
-    `dynamic::read_json` returns it. It gains `Clone`, `Zeroize`, a
-    redacted `Debug`, `From<Value>` and `parse`.
-  - ADR-0013 records the decision.
-- **Field references** (#1486, #1590, #1596, #1600). `#[derive(EncryptTarget)]` on
-  a `struct = ..` record emits one `FieldReference` per derived field. It is an
-  associated constant named after the field in upper case:
-  `EncryptedUser::EMAIL`. A field reference is `FieldReference<W, T, C, P>`. `W` is where
-  the field sits: `field_reference::Root<R>` for a field of the record `R`, or
-  `field_reference::Nested<W>` for one reached through a record field. `T` is the
-  field's target type. `C` is the type of the scopes a query takes:
-  `NoScope`, one `Scope<U>`, or `target::Scopes` for a field of a nested
-  record.
-  `P` is the type a query takes: `field_reference::TakesAny`, or `field_reference::Takes<V>`
-  for a field marked `#[stash(query = V)]`.
-  - Its methods are one per operator the field's indexes answer, checked
-    at compile time through `Answers`: `eq`, `lt`, `lte`, `gt`, `gte`,
-    `between`, and `matches`. A field of several indexes,
-    `Encrypted<(EqualityTerm, MatchTerms)>`, answers each operator through
-    the one index that answers it. Each term states its answer with
-    `op::OperatorAnswer`. An operator no index answers, or two answer, has
-    no method. An `Option<..>` field has the methods a present value has.
-  - `EncryptedAccount::ADDRESS.field(EncryptedAddress::STREET)` is the
-    inner field's reference under the outer field's context. `field` accepts
-    only a field reference of the inner record.
-  - A nullable record field, `Option<EncryptedAddress>`, has the same
-    `field` (`field_reference::Holds`). A row whose field is `None` stores nothing
-    to match.
-  - An inner record may list a scope of its own, such as
-    `scope(field = "tenant")`. The query then takes one scope for each
-    record that lists one, outermost first. The new `Scope::scope`
-    chains them: `.scope(Scope::new(outer).scope(inner))`
-    (`field_reference::JoinScope`). The chain returns the new `target::Scopes`,
-    and any number of records can list a scope. Where one record lists a
-    scope, `scope` takes that scope alone.
-  - `#[stash(query = String)]` states the type a field's queries take. The
-    derive checks it against the plaintext struct's field.
-  - A record that lists a scope, `scope(tenant: u64)` or a stored
-    `scope(field = "tenant")` over a `u64`, gives a query with no `encrypt`
-    until `.scope(..)` is given once, with a `Scope<u64>`. A record with no
-    scope gives a query that is ready at once. The query has no `bind`
-    method, and ends with `.encrypt(&keyset)`. The output is the index's
-    query term.
-  - A query from a field reference derives under the declaration the derive wrote,
-    so it is the stored term. No plan is written by hand beside the
-    record. A method takes its value by value, and a string literal as
-    it is (`QueryInput`). The query's value is wiped when it is derived,
-    refused, or dropped. `assert_context!` takes a field reference, and
-    `FieldReference::contexts()` is the record's contexts narrowed to the field.
-    A tuple field has no field reference.
-- **Tuples of terms answer a query too** (#1596). The field reference of a field
-  typed `Encrypted<(EqualityTerm, MatchTerms)>` answers `eq` and
-  `matches`. The query uses the one term that answers the operator. `OreBlockTerm` implements `LabelledTarget`, so a block ORE field
-  is queried under its label.
-- **`dynamic::Planned`, a value under a plan that is data** (#1486). A
-  record under a `Plan`, or a query value under a `QueryPlan`, each a
-  `ValueFrame`, is a target in the owned API's sense. `StackCipherText`
-  implements `EncryptTarget<Planned<Plan, ValueFrame>>`. `QueryTerm`
-  implements `EncryptTarget<Planned<QueryPlan, ValueFrame>>`.
-  `Planned<Plan, StackCipherText>` implements `DecryptSource<ValueFrame>`.
-  So `encrypt_into`, `decrypt_from`, and their `_with_context` forms run
-  them. The caller's scope and bindings are the one context argument,
-  after the plan's own. A query takes scopes alone, and refuses a binding
-  before any key is requested, as `PlanError::BindInQuery`. A refused
-  term keeps its kind (`Error::Term`); a refusal of the caller's input is
-  `Error::Input`. `Planned::contexts()` shows every field's context with
-  a placeholder for the caller's scope and one for the caller's binding,
-  before any value is encrypted.
-- **Query plans and the dynamic field handle** (#1486). `Plan::query(field,
-  op)` and `Plan::query_with(.., &resolver)` narrow a record plan to one
-  field and one operator. They are refused where they are made when none
-  of the field's indexes answers the operator (`operator_not_answered`),
-  or when the plan has no such field. `Plan::field(name)` and
-  `Plan::field_with(name, &resolver)` are the handle a program whose plan
-  is data queries through. It has one method per scalar operator and
-  `op(..)` for any, each checked against the plan where it is called, then
-  `.scope(..)` and `.encrypt(&keyset)`. Neither has a `bind` method.
-- `ValueFrame` implements `Zeroize`. `dynamic::query_term` takes any
-  `K: 'static`, as `record::encrypt_with` does. The key source's bounds
-  apply when the pending is awaited, not when the term is described.
+## [0.3.0] - 2026-10-27
 
 ### Breaking
 
@@ -919,6 +424,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     term's normalized form or order encoding, wiped on drop. A borrowed
     JSON document is the one plaintext that is copied. That copy is made
     once, and wiped.
+
 - **An operation in `Owned` mode wipes the value it is handed** (#1734).
   `ciphertext` dropped a value whose context was refused without wiping
   it. A match term dropped every value it was handed without wiping it.
@@ -940,6 +446,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     reads an owned value, `zip` holds the value in a guard. If a reader
     panics, the value is wiped as the stack unwinds. A match term guards
     the value it reads in the same way.
+
 - **An order index is bounded by vitaminc-ore's `Orderable`** (#1734).
   `sem::Orderable` and `op::Ordered` are removed. `stack_encrypt::Orderable`
   re-exports vitaminc-ore's trait, and its table is vitaminc-ore's.
@@ -965,6 +472,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The JSON index derives a string leaf's OPE term from the document in
     place, and a data plan derives a text field's order term from the
     frame in place. Each copied the text before.
+
 - **`value::Date`, `value::Timestamp`, and `value::Decimal` are vitaminc's
   types** (#1734). Stack Encrypt's own copies are removed. The stored
   format is unchanged.
@@ -983,6 +491,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The `jiff` and `rust_decimal` features are on by default, and the
     `dynamic` feature turns both on. With one off, its types do not
     exist. A build with `default-features = false` must name them.
+
 - **The tree entry points return a `Pending`** (#1705), so they can take
   audit metadata like every other call. `KeysetCipher::encrypt_tree`,
   `KeysetCipher::decrypt_tree`, and `StackCipher::decrypt` were
@@ -1044,6 +553,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Error::Input`, matched as `Error::Input(refusal)` with
   `refusal.as_ref()` the `dynamic::Error::Term`, and its code is
   `stack_encrypt::dynamic_term` rather than `stack_encrypt::other`.
+
 - **The structural API is removed** (#1661, #1662). Stack Encrypt had two
   ways to encrypt a record and two ways to query one. The owned API stays:
   `EncryptTarget`, `DecryptSource`, `EncryptInto`, `DecryptFrom`, field
@@ -1108,6 +618,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   target that calls `open` for its own plaintext type is unaffected. A
   caller that opens a type that is not `Zeroize` wraps it in one that is,
   or implements `Zeroize` for it.
+
 - **The JSON index answers no typed operator through `Supports`** (#1459).
   `Json`'s `Supports` impls for `op::Contains`, `op::ContainedBy` and
   `op::AtPath`, `JsonDocument`'s `Answers` and `LabelledTarget` impls, the
@@ -1259,6 +770,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `op::Matches.case_sensitive()`; a `MatchConfig` needs no `MatchCase`.
   - `dynamic::term` prepares its probe as `query_term` does, and the
     stored-term derivation no longer carries a query flag.
+
 - **A field declares at most one index per operator** (#1233).
   `(Ore, Ope)` and `(Ore, OreBlock)` are refused when the plan is built,
   as `PlanError::IndexOverlap` on the typed path and `overlapping_outputs`
@@ -1325,12 +837,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bound. The change lets `OpaqueBlob<T>` implement `OpaqueDecode`: a blob
   opens as a bytes leaf and is decoded afterwards, so it cannot implement
   `Decrypt`.
+
 - **The record attribute `context = ".."` is now `scope = ".."`**. The
   value is
   the record's name, the first scope of each field's context, and the
   stored data does not change. Write `#[stash(struct = User, scope =
   "users")]`. The old spelling is a compile error that names the new one.
   The Go `context=` tag is not renamed yet.
+
 - Repeated plan-chain `.extend(..)` calls now append parts in order, matching
   Go's `Cipher.Extend`, instead of replacing earlier extensions.
   `.extend(())` adds nothing, and grouped `NonEmpty` parts retain their grouping.
@@ -1339,6 +853,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   different terms and silently miss those old rows: they return no error. Keep
   the final extension alone for both reads and queries of old data, or re-encrypt
   and re-index it under the appended context. This does not migrate stored data.
+
 - **stack-encrypt requires the vitaminc 0.9 crates (vitaminc-protected
   0.9.1), clww-ore 0.7 and ore-rs 0.11.** If your crate names a vitaminc type that stack-encrypt takes
   or returns, move it to vitaminc 0.9 too. No sealed bytes, terms, or stored
@@ -1378,7 +893,1118 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it needs a `_` arm. To migrate code that names `recipher`, see the
   stack-kms CHANGELOG.
 
+- **`KeysetCipher::encrypt` and `decrypt` are the owned scalar API.**
+  `keyset.encrypt(value)` consumes an `OpaqueEncode` value (`bool`, the fixed-width
+  integers except `u8`, `f32`, `f64`, `String`), wipes it, and returns one
+  opaque `Ciphertext`; `keyset.decrypt::<T>(ciphertext)` opens it to an `OpaqueDecode` type.
+  `encrypt_with_context` and `decrypt_with_context` bind a context. The
+  previous structural forms, which take any `Encrypt` value and a context and
+  return a `StackCipherText`, are renamed `encrypt_tree` and `decrypt_tree`.
+  `Ciphertext`'s bytes are the unchanged `SealedValue` v1 envelope, so
+  stored values open through either API.
+  Nullable `Option<T>` values remain on `encrypt_tree` / `decrypt_tree` in this
+  slice, including Vitamin C's padded-null encoding for fixed-width types.
+
+- **The root `EncryptInto` and `DecryptFrom` are new owned conversion
+  traits** over `EncryptTarget` / `DecryptSource`. The borrowed traits they
+  replace, and that `#[derive(EncryptFrom, DecryptInto)]` types use, are
+  `stack_encrypt::target::legacy::{EncryptInto, DecryptFrom}`; import one
+  pair or the other, not both.
+
+- **`OpSpec`, `Operand` and the query term's wire form grow for documents**
+  (#1350). `OpSpec` gains twelve operators and `Operand` gains `Text` and
+  `TextList`; a binding that matches on either adds the arms. The query
+  term an `se_query_term`-style export writes has a sixth key,
+  `encoding` (`bytes`, `eql`, `text`, `text_array`), and an operator entry
+  a fifth, `input` (`value`, `pair`, `json`, `path_json`, `path_pair`,
+  `path`, `path_bound`); a reader that checks every key reads the new
+  ones. `TargetDescriptor` has a `leaf_query_sql_domain`, set with
+  `with_leaf_query_sql_domain`.
+
+- **`TargetResolver::encrypt` takes the field's target options** (#1349):
+  `encrypt(name, options: Option<&TargetOptions>, keyset, label,
+  plaintext)`. A resolver implemented outside this crate adds the
+  parameter; one that resolves no document type ignores it.
+
+- **`dynamic::ValueKind` gains `Json`, and `ValueKind::ALL` holds 21
+  kinds** (#1349). The enum is not `#[non_exhaustive]`, so an exhaustive
+  `match` on it, or a `[ValueKind; 20]` binding of `ALL`, stops compiling.
+
+- **`IndexSpec` has a sixth variant, `Json(JsonOptions)`** (the JSON index
+  above), so a `match` over it needs an arm for it.
+
+- **The order terms' `from_bytes` takes the buffer.** `OreTerm`, `OpeTerm`
+  and `OreBlockTerm::from_bytes` take a `Vec<u8>` and keep it, copying
+  nothing; each also implements `TryFrom<Vec<u8>>`. `TryFrom<&[u8]>`
+  remains, and copies once. `OpeTerm` now refuses a term whose leading
+  carry byte is not 0 or 1, which clww-ore's comparator already refuses
+  (`TermBytesError::MalformedCllwCiphertext`).
+
+- **stack-encrypt requires stack-kms 0.2 and stack-auth 0.44.** It
+  re-exports `stack_kms::{diagnostic, ErrorPayload}` and stack-kms as
+  `stack_encrypt::kms`, so a crate that names a stack-kms or stack-auth type
+  stack-encrypt takes or returns moves to those versions with it.
+
+- **stack-encrypt requires the vitaminc 0.8 crates, clww-ore 0.6 and
+  ore-rs 0.10.** A crate that names a vitaminc type stack-encrypt takes or
+  returns moves to 0.8 with it. What changes for a caller:
+  - **Every order term changes.** cllw-ore is now `clww-ore`. Its
+    keystream was fixed, and its schemes' names (`clww-ore`, `clww-ope`),
+    which every term's salt binds, changed, so ORE and OPE terms written
+    before do not compare with new ones. Block ORE goes through ore-rs's
+    single `BlockOre` scheme, which keys its 6-bit and chained engines
+    under a new label, so its terms change too. The wire formats, the key
+    domains of this crate and every sealed ciphertext and equality term are
+    unchanged: a stored row still opens, and its order terms are re-derived.
+    `tests/fixtures/stored_rows_v1.json`'s order terms were re-frozen.
+  - `sem::OreCllw8VariableV1` and `sem::OpeCllw8VariableV1` are renamed
+    `OreClww8VariableV1` and `OpeClww8VariableV1`, as clww-ore names them.
+  - **A sealed `None` of a fixed-width type is as long as a `Some`.**
+    vitaminc 0.8 seals it as a typed null, padded to the type's leaf length,
+    so absent values no longer show in the length of their ciphertexts. A
+    reader on vitaminc 0.7 or older refuses a typed null, so upgrade
+    readers before writers; every null written before still opens. The
+    `dynamic` feature's sinks carry a typed null through the value model,
+    and the frame a binding receives holds the plain null.
+  - **A null has an equality term** (vitaminc-normalize 0.8, #1298), the
+    one term every null of a context shares, on the typed path
+    (`EqualityTerm` of a `None`) and the dynamic one (`IndexSpec::Equality`
+    now defines a null). No other index has a term for a null.
+  - **Block ORE's text ceiling is unchanged, but counted the new way.**
+    `vitaminc-ore` puts the marker byte in front of text itself now, and
+    ore-rs's 1024-byte ceiling counts it, so the fold is still at most 1023
+    bytes.
+
+- **`IndexSpec` has a fifth variant, `OreBlock`** (the block ORE index
+  above). The enum is exhaustive on purpose, since a binding has to be
+  taught each index, so a `match` over it needs an arm for `OreBlock`. The
+  dynamic path answers an ordering through ORE, else block ORE, else OPE,
+  whichever the field declares.
+
+- **A target's query is handed the index that answers its operator**
+  (`dynamic` feature). `TargetResolver::query` and `record::query` take an
+  `&IndexSpec` after the type's name and the field respectively;
+  `query_term` passes the index `OpSpec::answered_by` picks over the type's
+  indexes. A type whose query carries every term may ignore it. One whose
+  terms are optional derives that index's term alone, so EQL v4's
+  `TextSearch` answers `=` and `<` on text too short to make a match term,
+  and makes one only for `matches`. A resolver adds the parameter; a caller
+  of `record::query` passes the index it queries through.
+
+- **A ciphertext that opens as the wrong type is `Error::OpenedType`, not
+  `Error::Aead`** (#1118). A typed decrypt of a leaf that authenticates but
+  holds another type (an integer opened as `String`, a value too wide for
+  the target) was reported as `Aead`, the error for a wrong key or a
+  tampered ciphertext, and the Go guest reported it as `STATUS_AUTH`. The new
+  variant names only the type the target reads (`expected`). The Go guest
+  maps it to `STATUS_ENCODING`, as it does a typed record field that opens to
+  another kind. A wrong key, a wrong context and a tampered ciphertext are
+  still `Aead`. A container whose shape the target refuses (a map missing a
+  field) is `OpenedType` too: a container's membership and order are not
+  authenticated, by design, since stored values map to rows and columns a
+  database returns in any order and a query selects in part.
+
+- **An 8- or 16-bit integer in a dynamic value keeps its width** (`dynamic`
+  feature; #1144). The value model used to widen it to 32 bits before it
+  was sealed; now it is sealed as itself, so a field declared `int16` seals
+  an int16 leaf. A record sealed before under a 32-bit `type` does not open
+  under a plan that declares the narrower kind (`Plan(FieldType)`): the
+  typed decrypt checks the leaf's kind against the plan's. The seal side
+  breaks the same way: a host that sends an 8- or 16-bit leaf for a field
+  whose plan declares a 32-bit `type` is refused (`Reason::FieldType`, naming
+  the field), where the leaf used to be widened. Send the declared width, or
+  declare the narrower kind. The Go SDK converts to the declared width itself,
+  so Go code generated before this change still seals.
+
+- **A dynamic plaintext is a frame, not a value tree** (`dynamic` feature;
+  #1232, vitaminc ADR 0001). vitaminc 0.6 has no shared value type: a value
+  describes itself once, and sinks consume it. `dynamic::ValueFrame` is now
+  the engine's plaintext for a value whose type is known only at run time:
+  one value as its transport frame, in the engine's value model (an 8- or
+  16-bit integer read as the 32-bit integer of its sign, as before; a
+  128-bit integer or a date refused, as before), in a `Protected` buffer
+  wiped when it drops. It walks its own bytes into any sink (`Encrypt`) and
+  is a decrypt target that writes what it opens straight into a frame
+  (`Decrypt`). The plaintext paths walk frames:
+  - `record::encrypt`, `encrypt_with` and `check_source` take the source as
+    any `Encrypt` (a `ValueFrame`, a `vitaminc_aead::Frame`, or a Rust value
+    a test spells), walk it once and write each field's value into a
+    `ValueFrame` of its own, which is all the engine keeps of it. A value
+    refused while the source is split names its field, with the reasons it
+    had (`RepeatedKey`, `Unframeable`, `FieldType`; a value the value model
+    does not hold is `FieldType` inside a passthrough subtree too).
+  - Two refusals changed. The split is one walk of the source that stops
+    at its first fault, so of several faults in one row, those the split
+    finds (a repeated key, a value outside the model) are reported in
+    source order rather than plan order: the walk does not copy the rest of
+    a source it has already refused. And a passthrough value in a field
+    that seals a ciphertext and derives a term is now `Source { reason:
+    Passthrough }` whatever order the field lists its outputs in. It was
+    `Term` when a term output came before `c` in the plan and `Source`
+    otherwise, so the answer depended on how the outputs were spelled.
+  - `record::decrypt` and `decrypt_with` resolve to one `ValueFrame` (the
+    record, or the batch) instead of an `FfiValue`: each field opens into a
+    frame, which is walked into its entry of the record's frame and wiped.
+  - `read`, `query_term`, `check_query` and `verify` take their input as any
+    `Encrypt`, and `read` returns a `ValueFrame`; `verify` takes the page of
+    values as any iterator of sources (`ValueFrame::elements` splits a list
+    a binding handed over).
+  - `ValueFrame::check` checks frame bytes as `ValueFrame::from_bytes` does
+    and hands them back as a `Frame` to walk in place, with no copy: the Go
+    guest encrypts and checks a record source, and reads a query's input,
+    that way, so the only copies of a source's plaintext are the per-field
+    frames the split writes.
+  - `IndexSpec` is an `Index` of `ValueFrame` (it was of `FfiValue`), so a
+    Rust chain over dynamic fields names `ValueFrame` fields.
+  - `TargetResolver::encrypt` and `query` take a `ValueFrame`, and
+    `decrypt` resolves to one.
+
+  `FfiValue` is gone (see the entry after next).
+  Ciphertexts, terms and the cross-language fixtures are byte for byte what
+  they were. The Go guest decodes plaintext as `ValueFrame`s and returns an
+  opened record's frame as it is. Copies of an opened string that remain in
+  the guest's memory after a decrypt were traced to the plaintext output of
+  AES-256-GCM's keystream XOR, left in the unwiped stack temporaries of the
+  RustCrypto crates behind vitaminc-encrypt's wasm32 backend (their number varies
+  with the leaf's length), not to this crate, and
+  `TestPlaintextDoesNotRemainInGuestMemoryAfterDecrypt` stays skipped with
+  that reason (cipherstash/vitaminc#370). The heap is guarded separately:
+  `tests/heap_hygiene.rs` runs the record encrypt (from a `ValueFrame` and
+  from a raw frame), the record decrypt (with a nested field), `query_term`
+  and `verify` under an allocator that fails the test on any freed block
+  still holding plaintext.
+
+- **Order terms encrypt through cllw-ore's vitaminc schemes, and text is
+  ordered.** An ORE or OPE term is now cllw-ore 0.5.2-rc.1's
+  `vitaminc::Ore`/`vitaminc::Ope` encryption of the value's `vitaminc-ore`
+  order encoding: the engine passes the value through and names its type's
+  target (`sem::Orderable`: integers at their own width, `f32`/`f64` as
+  `F64`, text as `Text`, bytes as `Bytes`), and cllw-ore does the encoding.
+  Text is ordered by the system ADR-0002's fold (Unicode 16 NFC with case
+  and accents folded), so `Café`, `cafe`, `CAFÉ` and `cafe` with a
+  combining accent are one term and tie, `alice` orders before `Zoe`, and
+  `é` orders with `e`, not after `z`. Every order term changes bytes: the
+  key labels move to `/v2`, the column salt binds the scheme and the
+  target, and text and bytes go in behind cllw-ore's marker byte. An order
+  term written by 0.1.0 or 0.2.0 (or by the Go module's v0.1.0-alpha.1)
+  does not compare with one this release derives, and nothing refuses it:
+  a `<`, `BETWEEN` or `ORDER BY` over a column holding the old terms
+  silently misses or misplaces rows. Re-derive a column's ORE and OPE terms
+  (encrypt its rows again) before querying it with this release. Every source type's term is one ciphertext type,
+  `OreCllw8VariableV1` or `OpeCllw8VariableV1`; `OreTerm<T>` and
+  `OpeTerm<T>` keep `T` to name the source, and `new`, `inner` and
+  `into_inner`, `KeysetCipher::ore_term` and `ope_term` take or return those
+  types. `sem::CllwOreEncrypt` and `sem::CllwOpeEncrypt` are no longer
+  re-exported, and the term bounds are `sem::Orderable`: a sealed trait
+  with one item, `const TARGET: OrderTarget`, the `vitaminc-ore` target a
+  type's values are encoded as. The value goes to the scheme as the
+  `vitaminc-aead` `Encrypt` source it is, by reference, and the engine
+  holds the one copy in a `Zeroizing` and wipes it; so an order term's
+  source is an owned `String` or `Vec<u8>`, and `&'static str`,
+  `&'static [u8]`, `Zeroizing<String>` and `Zeroizing<Vec<u8>>` are no
+  longer sources. Text holding a code point Unicode 16 does not assign has
+  no order term (`TermError::Normalize`), on write and on query. The
+  ordering operators are answered on text, on the typed path
+  (`op::Ordered` for `String`) and on the data-plan path, so a binding
+  generates them too.
+
+- **A `u8` and an `i8` have no order term, as a `bool` has none.** An order
+  term over 256 values ranks every row among 256, which a few known rows
+  resolve to the values, the leak the crate already refuses for a boolean's
+  two. `u8` and `i8` leave `op::Ordered` and `sem::Orderable`, so
+  `OreTerm<u8>`, `OpeTerm<i8>` and an `Ore` or `Ope` index on either do not
+  compile; `dynamic::admits` refuses ORE and OPE on `int8` and `uint8`
+  (`Reason::IndexNotAdmitted`, as for a boolean), and a data plan naming
+  one is refused when it is built. Both keep their equality term. The
+  refusal is a compile error now, so `TermError::NoOrderTerm` (code
+  `stack_encrypt::no_order_term`), which `bool` raised at run time, is
+  gone. The `value_kinds.json` fixture's `i8` and `u8` fields carry
+  equality alone, and the frozen `stored_rows_v1.json` loses its four
+  8-bit order terms under the order-term exception; every other stored
+  byte is as it was.
+
+- **Floats are ordered.** An `f32` or `f64` is encoded at the `F64`
+  target, whose encoding folds `-0.0` into `0.0` and every NaN into one
+  value above `+Infinity`: Postgres's `float8` order. So the ordering
+  operators are answered over `f32` and `f64` (`op::Ordered`) and over a
+  data plan's `float32` and `float64` fields, which they were not. An `f32`
+  is ordered as the `f64` it widens to: vitaminc widens it exactly, so an
+  `f32` and its `f64` are one term. Float order terms change bytes with
+  every other order term (above).
+
+- **A binding's control data is read from its frame with serde, not
+  decoded into an `FfiValue`** (`dynamic` feature). Each message is a typed
+  value read straight from the frame bytes by `vitaminc_aead_frame::serde`,
+  so no tree is built and every message refuses an unknown key, a repeated
+  key or a wrong type the same way:
+  - `dynamic::context` takes the context's frame bytes. An integer is read
+    at the width the frame carries, and only `i32`, `i64`, `u32` and `u64`
+    are contexts: an 8- or 16-bit integer, which was widened to 32 bits
+    before, and a 128-bit one are `Reason::ContextKind`, as are bytes that
+    are not one frame.
+  - `record::plan` and `record::plan_with` take the plan's frame bytes.
+    `IndexSpec::from_frame` replaces `IndexSpec::from_value`, and
+    `Output::from_value` is gone. Each `Reason` a plan was refused with is
+    unchanged, with two exceptions: a key, a field or a match option given
+    twice is refused by the frame before the plan is read, as
+    `Reason::NotAnObject` naming no field (it was `RepeatedKey` or
+    `DuplicateField`), and so are bytes that are not one frame. An index's
+    payload may be missing or null alike: `{"match": null}` is a bare
+    `"match"`, and `{"eq": null}` a bare `"eq"`.
+  - `Stats::from_frame` replaces `Stats::from_value`.
+  - The engine's answers are `Serialize`, written to a frame by serde,
+    byte for byte what the `FfiValue` encoders wrote (pinned in the tests):
+    `QueryTerm`, `TargetDescriptor` and `IndexSpec` replace their
+    `to_value`, `OperatorEntry::new` replaces `operator_to_value`, and
+    `Limit::rows` replaces `limit_to_value` (`None` writes null).
+
+- **`dynamic::FfiValue` is removed** (`dynamic` feature, #1252). Nothing
+  takes a value tree any more: a plaintext is a `ValueFrame`, and control
+  data is read from its frame by serde (above). Gone with it are
+  `Utf8String`, the tree's sink types (`ValueSink`, `ValueSeq`, `ValueMap`,
+  `Put`, `Root`, `Element`, `Entry`), `ValueKind::holds` and
+  `FfiValue::kind`. `ValueKind` and `ParseValueKindError` are unchanged and
+  still exported from `dynamic`, as is `FromFrameError`, now the error of
+  `ValueFrame::from_bytes` and `ValueFrame::check` alone. A value a test or
+  a caller spelled as an `FfiValue` is a Rust value instead
+  (`ValueFrame::of(34u32)`, `ValueFrame::of(&map)`), or the frame bytes a
+  binding sends. Stored records, terms and the frozen fixtures are byte for
+  byte what they were.
+
+- **A match value with no tokens is stored as the empty filter, so
+  `KeysetCipher::match_terms` is no longer a query.** In 0.2.0 the same call
+  served write time and query time, and refused text that cuts no token
+  under the match index's tokenizer (empty or separator-only text, or text
+  shorter than the n-gram length) with `TermError::EmptyTermText`. Now it
+  derives the stored filter only, and returns the empty filter (`bf: []`)
+  for such text with no error. **Do not send the output of `match_terms` as
+  a query:** EQL treats an empty filter as contained by every stored filter,
+  and its query domains do not refuse one, so that query returns every row
+  with no error anywhere. A query comes from `cipher.query(op::Matches, ..)`,
+  which still refuses such text with `TermError::EmptyTermText`, when the
+  query is awaited, before a term exists and before any keyset is loaded
+  (`op::Supports::check` now takes the query's value); `dynamic::term`
+  refuses it for a match kind the same way. The stored side is the change a
+  caller sees: one two-letter name no longer fails a whole row, the value
+  seals and opens as any other, and the `dynamic` record path stores it the
+  same way. Storing the empty filter tells a reader of the database that the
+  value is empty, separator-only or shorter than the n-gram length
+  (ADR-0009).
+
+- **stack-encrypt requires the vitaminc 0.6 crates.** They are the first
+  release of vitaminc ADR 0001, which the entries below build on. A crate
+  that names a vitaminc type stack-encrypt takes or returns (`Encrypt`,
+  `Decrypt`, `Protected`) moves to 0.6 with it.
+
+- **Equality terms derive through `vitaminc-normalize`, so `TextEq` compares
+  text in Unicode 16 NFC.** An equality term is the PRF over the value's
+  normalized bytes under vitaminc's domain for its kind: `café` written with
+  a precomposed `é` and with `e` and a combining accent is one term, every
+  integer width of one number is one term (`34u32` and `34i64` match), both
+  float widths of one number are one term, and a date, timestamp, decimal
+  or uuid derives in a domain of its own. `KeysetCipher::equality_term`,
+  `target::equality`, the `Equality` index and `op::Eq` take an `Encrypt`
+  that is one scalar where they took a `PrfValue`. A boolean, a null or a
+  container has no equality term (`TermError::NoEqualityTerm`); a `bool`
+  satisfies the new bound, so equality on one now fails when the term is
+  derived where it used to fail to compile. Text holding a code point
+  unassigned in Unicode 16 (an emoji newer than it, say) is refused
+  (`TermError::Normalize`), when it is written to an equality or match
+  column as well as when it is queried: the whole record's encrypt fails.
+  Match text is tokenized in the same normal form, and refused the same
+  way. Every equality and match term changes
+  bytes (the domains move to `/v2`); ORE and OPE terms do not. No stored
+  term existed to keep; the record fixture is regenerated. Text order
+  terms are encoded in the same normal form, folded further (see "Order
+  terms encrypt through cllw-ore's vitaminc schemes" above), so equality
+  and ordering agree on two forms of `café`.
+
+- **`dynamic::Value` and `dynamic::Scalar` are gone.** A field lowered from
+  data holds an `FfiValue`, which is now `Clone` (a deep copy into fresh
+  `Protected` payloads, as `Value`'s was) and reads as a context label.
+  `dynamic::term` takes any `Encrypt` (an `&FfiValue`, a transport frame
+  walked in place, a Rust value) and derives at the one scalar it holds;
+  `IndexSpec::defines(value)` replaces `IndexSpec::supports(&scalar)`, and
+  `IndexSpec` is an `Index<FfiValue>`.
+
+- **A boolean has no order term**, on the typed path and through a plan or
+  `dynamic::term`: with two values, an ORE or OPE term would tell anyone
+  holding the column which rows are `true`. An ORE or OPE term of a `bool`
+  (`KeysetCipher::ore_term`, the `Ore` and `Ope` indexes) is refused with
+  the new `TermError::NoOrderTerm`, before any key is minted, where cllw-ore
+  used to order one. `dynamic::admits` now refuses ORE and OPE on `bool`, and
+  admits equality on `float32` and `float64`, which vitaminc gives an
+  equality domain. A 128-bit integer has an equality term and no order
+  term.
+
+- **Values describe themselves with vitaminc's new `Encrypt` and read back
+  with `Decrypt` (vitaminc ADR 0001).** `KeysetCipher::encrypt`,
+  `StackCipher::decrypt` and every target take the new `Encrypt`, a source
+  that describes its value to a sink, where they took the old
+  visitor-driven `Encrypt`, and `Decrypt` where they took
+  `Decrypt<'static>`; derive both with `vitaminc_aead::{Encrypt, Decrypt}`
+  (`stack_encrypt::{Encrypt, Decrypt}` re-exports them). The name is the
+  same and the trait is not: a hand-written impl of the old one does not
+  compile against the new one. `Decipher`, `Element` and `Cipher` are no
+  longer re-exported, and `StackDecipher` and `BoxedPassthrough` are gone.
+  A pending tree is planned rather than driven:
+  `PendingStackCipherText::plan(value, aad)`, then `seal` or
+  `into_pending` as before. The key fetch is unchanged: one batched
+  `generate_keys` per assembly to seal, one `retrieve_keys` per keyset to
+  open.
+
+- **Every leaf records its type, so a Rust field and a data-plan field
+  share leaves.** A Rust `u32` and a data plan's `uint32` field seal the
+  same leaf under the same context, and each opens the other's; a reader of
+  another kind (text for an integer, an integer for bytes) is refused rather
+  than handed changed plaintext, as a bare `String` reader used to read a
+  binding's leaf as `"\nalice"` (#1118). An integer reader accepts an integer
+  leaf of any width whose value fits, and an `f64` reader an `f32` leaf,
+  which change no value.
+  Leaves are vitaminc's wire version 2, so a ciphertext sealed by an
+  earlier build does not open.
+
+- **An absent value is a sealed null leaf**, a `Single` like any other
+  value: the absent marker (`CipherText::None`) and
+  `transcode::Visitor::absent` are gone.
+
+- **A passthrough travels as its frame.** `StackCipherText` is vitaminc's
+  `Node<SealedValue>`: a passthrough subtree is a `PassthroughFrame`, the
+  transport frame of its value, in place of a boxed value, and
+  `transcode::Visitor::passthrough` takes one.
+  A dynamic passthrough value the frame cannot carry is refused when the
+  source is read, before any key is requested, as `Error::Source` naming
+  the field: a repeated key as `Reason::RepeatedKey`, and a value nested
+  deeper, or holding text, bytes or a key longer, than a frame carries as
+  the new `Reason::Unframeable` (`"unframeable"`).
+
+- **`dynamic::FfiValue` and `dynamic::ValueKind` are this crate's own**,
+  with the same variants and kind names, since vitaminc no longer has a
+  value tree. A value crosses a binding's boundary as a transport frame
+  (`FfiValue::to_frame`, `FfiValue::from_frame`), and is read through its
+  `Decrypt` sink: an 8- or 16-bit integer in a frame reads as the 32-bit
+  variant of its sign, and a scalar no variant holds is refused.
+
+- **`StackCipher::query_index` is gone**, with `QueryIndexBuilder` and
+  `QueryIndex`. Every query names an operator now that the orderings have
+  arrived:
+  - `query_index(Ore, &v)` over an integer is `query(op::Lt, &v)` (or any
+    ordering; the term is the same `OreTerm`).
+  - `query_index(Match, text)` is `query(op::Matches, text)`, which is not
+    the same call. It returns a `MatchQuery`, not the stored `MatchTerms`;
+    it refuses text that cuts no token (`TermError::EmptyTermText`); and it
+    compiles only for a configuration that implements `op::MatchCase`. A
+    configuration without one needs that one-line impl to be queried.
+  - `query_index(Ore, text)` and `query_index(Ope, text)` are
+    `query(op::Lt, text)` and `query(op::Lt, text).via(Ope)` (or any
+    ordering), whose term is the text's folded order term (see "Order terms
+    encrypt through cllw-ore's vitaminc schemes" above).
+
+- **`op::Supports`, `op::Answers` and `op::DefaultIndex` are keyed by the
+  query's input**, `Supports<Op, In>` with `In: Input<Op::Arity>`, in
+  place of the plaintext; for every operator but `Between` the input is
+  the plaintext, so `Supports<Eq, S>` reads as before. `Supports::check`
+  takes the input and returns `Error`, and `Supports::query` takes the
+  input's terms (`In::Terms<Self::Term>`: one term, or a pair for a
+  range). `plan::Resolves::resolve` takes the index and the call's context
+  and returns the index and the label.
+
+- **The query chain starts with the operator.** `cipher.query(op, v)`
+  replaces `cipher.query(v)`: `cipher.query(op::Eq, v).on(&plan)` replaces
+  `cipher.query(v).using(&plan).equality()`, and `on` replaces `using` for
+  queries only (a write still runs `using` a plan). An index's own term, for
+  an index no operator answers yet (`Ore`, `Ope`), is
+  `cipher.query_index(Ore, v).on(&plan)`, which goes when the ordering
+  operators arrive. `QueryUsing` is gone; the chain's types are `QueryBuilder`, `QueryVia`,
+  `QueryIndexBuilder`, `QueryIndex` and `QueryOp`, and the plan shapes
+  implement `plan::Chooses` and `plan::Resolves`.
+
+- **`Match::default()` is `Match`.** The match index under the default
+  configuration is the value `Match`, and `Default` is now implemented for
+  every `Match<O>`, so `Match::default()` no longer infers the configuration.
+
+- **Update pattern matches for `dynamic::Error`.** `Context`, `Plan`,
+  `Source`, and `Record` now carry
+  `{ field: Option<String>, reason: Reason }`; `Term` also gains
+  `field: Option<String>`. For example, replace `Error::Plan` with
+  `Error::Plan { .. }`. Messages include the reason and the field when
+  known. Extra input fields are reported as `UnknownField` after the
+  plan's declared fields are checked, replacing the earlier field-count
+  check.
+
+- **Key-management errors pass through directly.** `Error::Kms` now uses
+  the underlying `stack_kms::Error` message, code, and help. The
+  `ZeroKMS data-key operation failed:` prefix is removed, and `source()`
+  returns the underlying error's own cause. ZeroKMS is CipherStash's
+  key-management service.
+
+- **Error messages omit potentially sensitive values.**
+  `Error::ContextMismatch` reports the stored context's length and number
+  of parts instead of its contents. `sem::TermError::Prf` omits the
+  underlying pseudorandom-function implementation's message, and
+  `sem::TermBytesError::MatchPositionOutOfRange` omits the position read
+  from search-index bytes, and `LabelError::Reserved` names the segment
+  but not the reserved character, since a `context_field` label is record
+  data. These details remain available on the Rust
+  error values for callers in the same process, including the `stored`
+  field on `ContextMismatch`. A one-value plan's
+  `PlanError::DuplicateIndex`, `IndexNotDeclared` and `IndexOptions` name
+  `the value` where they used to quote the plan's or the call's context;
+  the caller already holds that context.
+
+- **A data plan field with a term output must declare its `"type"`.** A
+  plan whose indexed field (`"eq"`, `"match"`, `"ore"`, `"ope"`) has no
+  `"type"` is refused when it is built (`Error::UntypedIndex`, naming the
+  field), by `record::plan`,
+  `record::plan_with`, `Plan::new` / `Plan::new_with` and
+  `Plan::with_context_field` alike: the field's
+  terms derive from the one declared kind, with every value checked against
+  it, never from whatever tag each value arrived with. The type stays
+  optional on a field whose only output is `"c"` or `"passthrough"`, and on
+  a target field, whose kind is the EQL type's own. The Go SDK already
+  fills `"type"` on every field from the Go type, and `record.Plan.Validate`
+  refuses an indexed `Untyped` field naming it, so generated code is
+  unaffected; a plan written by hand without types must add them. Declaring
+  a type changes no stored byte, so a row stored as the declared kind opens
+  as before. A row stored as another kind fails to open with
+  `PlanError::FieldType`, and fails any batch that holds it; its terms do
+  not match a query of the declared kind either. Re-encrypt such rows as
+  the declared kind: they are still readable, because a plan that gives the
+  field only `"c"` and no `"type"` remains valid and opens a row of any
+  kind, whatever indexes it was sealed with. Open the rows under that plan,
+  convert each value to the declared kind, and encrypt it again under the
+  typed plan.
+
+- **A target description carries a source mode.** `Encryption` gains a
+  last type parameter, `M: SourceMode = Borrowed`, saying how it is handed
+  its plaintext. Code that names `Encryption<'s, S, T, K, Ctx>` still
+  compiles and means the borrowed mode it always ran in.
+
+- `ciphertext`, `equality`, `matching`, `ore` and `ope` gain a source-mode
+  type parameter, `M`. A turbofish must name it: `ciphertext::<S, K, M>()`,
+  and in `matching` it comes before `O` (`matching::<S, K, M, O>()`). A call
+  whose result type does not fix the mode must name it; `Borrowed` is the
+  old behaviour. In return `ciphertext`, `equality`, `ore` and `ope` no
+  longer ask `S: Clone` themselves: only borrowed mode does.
+
+- `sem::MatchTerm` is renamed `MatchTerms`: a match index produces a set of
+  terms, not one. `MatchTerm` remains as a deprecated alias.
+
+- `TermBytesError::OddMatchTermLength` is renamed `OddMatchTermsLength`. An
+  enum variant cannot be aliased, so a `match` that names it must change.
+
+- `dynamic::TermKind` is gone; `target::IndexSpec` is the one data form of
+  an index. `Output::Term`, `Error::Term`'s `kind`, `Scalar::of` and
+  `dynamic::term` take an `IndexSpec` (the last two by reference), and
+  `Output` is no longer `Copy`. A plan's wire form is unchanged: a bare
+  `"match"` still means the default options.
+
+- **`dynamic::record` is a lowering into the plan builder, not a second
+  executor** (ADR-0007). `record::encrypt` and `record::decrypt` are no
+  longer `async`: each checks and converts its input with no cipher
+  (`Error::Source`, `Error::Term`, `Error::Record`, as before) and returns
+  the plan's `Pending`, whose failure is the crate's `Error`; a typed field
+  that opens to another kind is now `Error::Plan(PlanError::FieldType)` on
+  the await rather than `dynamic::Error::Record`. `dynamic::term` asks
+  `K: 'static`. The stored record shape (`"c"` and the term keys per field)
+  is unchanged, with one addition below.
+
+- **A data plan field's `"context"` must be the field's label** — a list of
+  at least two plain segments (`["users", "age"]`), optionally extended by
+  scalar parts nested to the left (`[["users", "age"], 7]`) — and every
+  field of one plan must share the label's prefix and the extension, which
+  become the plan's one context and its `.extend(..)`. A bare text part
+  (`"users/age"`), an integer, bytes or a one-segment label is refused
+  (`Error::Plan`): a fields plan cannot seal a field outside the record
+  context, and the derive lost that in the same release. Two sealed or
+  indexed fields under one label are refused for the same reason the
+  builder refuses them (`PlanError::SharedIdentity`). A record a Go program
+  wrote with a `label=` tag is unaffected; one written with a `context=`
+  tag is not readable through a plan.
+
+- **Every data plan field seals the tagged `FfiValue` leaf, whatever its
+  `"type"`**, as every field did before; the type admits indexes and checks
+  kinds and changes no bytes, so a row written without a type opens under a
+  plan that declares the kind it was sealed as, and a binding that starts
+  sending `"type"` re-encrypts nothing stored as that kind. A Rust `u32` or `String` field under the same label
+  derives the same terms as the data field but a different leaf, and the
+  two leaves cannot be told apart by inspection (a bare string that begins
+  with U+000A is a valid tagged string), so the lowering does not choose an
+  encoding from the type and a Rust record whose rows a binding must open
+  declares `dynamic::Value` fields, which are the same declaration as a data
+  plan's. One leaf encoding for both authors, or the encoding bound into
+  the leaf's context so the wrong reader fails closed, is a change to the
+  Rust chain's bytes, tracked in #1118.
+
+- `dynamic::Output` gains `Passthrough` (the wire key `"passthrough"`). The
+  enum is exhaustive on purpose, so a match over it must name the variant.
+
+- `target::DeclaredContext` holds several extension parts: `with(part)`
+  appends one, and `under` nests them to the left as `NonEmpty::with` does.
+  One part behaves exactly as before.
+
+- **`stack-encrypt-derive`: a field-level `#[stash(context = "..")]` is
+  removed on every derive form** (0.2.0 accepted it). On a `plaintext = T`
+  record, remove it: all outputs of the record share the caller's context. On
+  a field of a `struct = ..` derive, write `#[stash(identity = "..")]`, which
+  keys the field under `("<context>", "<identity>")` (`users/nickname`), not
+  under the bare literal (`nickname`). Either way the field moves to a
+  different context from the one 0.2.0 used: data written by 0.2.0 does not
+  decrypt under it (ZeroKMS refuses the key, `Error::Kms`) and its equality,
+  match and order terms do not match new query terms, so re-encrypt that
+  data. Before the literal went, a non-plain literal such as
+  `"readings/unit"` was already refused, for the same reason.
+
+- **`stack-encrypt-derive`: `#[stash(nested)]` is removed** (0.2.0 accepted
+  it). Remove it: a record-typed field of a `struct = ..` derive is an
+  ordinary field, keyed under `("<context>", "<field>")`, and its inner
+  fields sit under that (`("user/age", "accounts/user")` where `nested` gave
+  `user/age`). That is a different context from the one 0.2.0 used: data
+  written by 0.2.0 does not decrypt under it and its terms do not match, so
+  re-encrypt that data.
+
+- **`stack-encrypt-derive`: a plaintext field of a `struct = ..` derive has
+  one output.** 0.2.0 accepted several fields `from` one plaintext field
+  (`email: StackCipherText` beside `#[stash(from = email)] email_hm:
+  EqualityTerm`). Write one field of type `Encrypted<Terms>` instead
+  (`email: Encrypted<EqualityTerm>`). Its ciphertext and terms are derived
+  under the same context as before (an equality term is the same bytes), so
+  stored data still opens and its terms still match; what changes is the
+  record's shape, one field where it held two.
+
+- **The plan API listed under Added changes shape before its first
+  release** (none of this is in 0.2.0; it matters only to code built
+  against the unreleased tree). `Plan::fields()` now starts a fields plan,
+  so a built plan's field iterator is `Plan::field_plans()`. A one-value
+  plan is `ValuePlan<S, Indexed<X>>` (from `with`) or
+  `ValuePlan<S, Typed<T>>` (from `encrypt_into`), in place of
+  `ValuePlan<S, X>`. `Plan::label` and `ValuePlan::label` return
+  `Option<&Label>` (`None` for a plan whose context comes from the call or
+  a context field), as `FieldPlan::label` does. `Runs::pending`,
+  `Opens::decryption`, `Plan::encryption`, `Plan::decryption` and
+  `ValuePlan::encryption` take the context the call names (an
+  `Option<Label>`) beside the extension, and `Runs::check` /
+  `Opens::check` take it too. The field verbs take a `FieldRef` (a name or
+  a picker) in place of `&str`; a name still works as before.
+
+- **`stack-encrypt-derive`: every field type of a `struct = ..` record
+  implements `DecryptField<F, CallerContext>`** for the plaintext field `F`
+  it is derived from, even when the record derives `EncryptFrom` alone: the
+  record's plan seals and opens each field. 0.2.0 asked only
+  `EncryptFrom<F>`. Every target in this crate and every record deriving
+  `DecryptInto` qualifies; a borrowed plaintext field (`&'static str`) does
+  not, since nothing opens into a `&str`: derive from an owned field.
+
+- **`stack-encrypt-derive`: a record that declares one index twice compiles
+  and fails when encrypted**, with `Error::Plan(PlanError::DuplicateIndex)`
+  before any key request: two outputs of one index on a `plaintext` record
+  (two `EqualityTerm`s), or a field type that declares one twice. 0.2.0 wrote
+  the same term twice.
+
 ### Added
+
+- **Encrypt a UUID as a UUID** (#1833). `value::Uuid` is vitaminc's
+  wipeable UUID, built from the uuid crate's `Uuid` with `Uuid::new`. It
+  seals as one leaf, and an `Option<Uuid>`'s `None` seals as a null as long
+  as a value. It takes an equality index, whose term never matches the same
+  sixteen bytes stored as a byte string. It takes no order index: one does
+  not compile. The type is behind the new `uuid` feature, on by default
+  beside `jiff` and `rust_decimal`. A data plan declares a UUID field as
+  `"uuid"` (#1918).
+
+- **Read one child of a JSON node, checked against its parent** (#1677).
+  Your app can now read one level of a document without fetching the
+  parent's whole subtree. The read takes three steps.
+  1. Your app derives the parent's token and key, for example with
+     `children(path).encrypt_keyed(&keyset)`. Deriving asks ZeroKMS for
+     nothing.
+  2. The database (EQL) runs `eql_v4.json_tree_children(doc, $1)` with the
+     token. The database returns the parent's direct children as encrypted
+     entries.
+  3. Your app passes each entry to `JsonSubtreeKey::open_child(node)`, and
+     decrypts the `JsonChild` it gets back.
+
+  More detail:
+
+  - A `JsonChild` decrypts into a `JsonPlaintext` for the child's value
+    alone. A `JsonChild` also decrypts into a `JsonChildPlaintext` for the
+    value with the member's `key()` or the element's `index()`.
+  - The database returns an object's members in a random order. So use
+    `JsonChildPlaintext` when your app needs to know which member a value
+    is.
+  - The key or index is encrypted with the value, and authenticated. The
+    key, the index, and the value are wiped on drop. `Debug` hides all
+    three.
+  - Decrypting checks the entry's link to its parent, as a subtree read
+    does. The entry must have a parent tag and sit one level down. The
+    entry's selector must be the parent's path extended by its key or
+    index. The entry's self tag must be the one that key or index gives
+    under the parent's token.
+  - An entry that fails a check is `Error::JsonWrongEntry`. A child with
+    children of its own does not decrypt alone (`Error::JsonNotALeaf`).
+  - Two refusals come before any key is fetched. A key for a path with a
+    wildcard is `Error::Input`, with reason `JsonPathWildcard`. An entry
+    with no parent tag is `JsonWrongEntry`.
+  - For a `JsonDocument` field, the field reference's `children(path)`
+    returns the key, so the token sent and the key are one value. For a
+    field of another type, `children(path).encrypt_keyed` returns the
+    token and the key from one derivation.
+  - `dynamic::json_open` takes the operation `"children"`, with the
+    parent's path and one entry or none per group. Each child opens to a
+    map: `{"key", "json"}` for a member, or `{"index", "json"}` for an
+    element. `dynamic::check_json_open` checks the request.
+  - The stored format is unchanged.
+
+- **A guide to building a language integration**, `dynamic::guide`
+  (`docs/language-integration.md`, in the crate docs under the `dynamic`
+  feature). It covers the binding versus the language SDK; linking the
+  engine natively (PyO3, Rustler, napi-rs), with a WebAssembly guest only
+  for a language that cannot, such as Go; the operations through
+  `dynamic::Planned`; scopes and bindings; JSON documents; the plan
+  grammar; control messages versus plaintext; plaintext hygiene and the
+  tests that prove it; credentials and audit metadata; errors; and
+  versioning. The Go guest's exports, step loop and status table are
+  described as the guest path. It traces one `int32` stored as EQL v4
+  `IntegerEq` through encrypt, query and decrypt, with the bytes from the
+  committed fixtures, and ends with a checklist built on
+  `conformance/stack-encrypt`. The frame format stays in
+  `recipher-frame`'s documentation and is linked, not restated.
+
+- **A credential with each call** (#1708). A server that decrypts as the end
+  user who signed in had to build its cipher inside the first request,
+  because `init` needs a token and a server starting up has no user. It also
+  had to tell the auth strategy which user each call was for through a
+  task-local variable. Both are gone.
+  - Call `.with_credential(credential)` on a call before you await it:
+    `keyset.decrypt(stored).with_credential(jwt).await?`. Every request the
+    call makes is then made with that credential, so ZeroKMS serves and
+    logs it as that caller. The credential is a `kms::SecretToken`. For a
+    `stack_auth::OidcFederationStrategy` it is a JWT, most often the end
+    user's.
+  - Every `Pending` has `.with_credential(..)`. So it works for scalars,
+    trees, values and records sealed through the conversion traits, terms,
+    queries and `dynamic`.
+  - `.with_credential(..)` returns a `WithCredential` call. You can await
+    it, or call `.audit(..)` on it and await that. So attach the credential
+    last, to the whole call: `a.zip(b).with_credential(jwt)`, or
+    `Pending::all(&keyset, calls).with_credential(jwt)`.
+    `a.with_credential(jwt).zip(b)` does not compile. One call therefore
+    has one credential.
+    `.audit(..)` and `.with_credential(..)` go in either order.
+  - A cipher and a keyset hold no credential.
+  - A key source is one of two kinds (`KeySource`), and a call can neither
+    forget a credential nor have one ignored:
+    - A key source that takes a credential with each call
+      (`kms::CredentialKeySource`) has no request without one. A call
+      through its cipher is not a future until `.with_credential(..)`, so
+      `keyset.decrypt(stored).await` does not compile. A ZeroKMS client
+      over `OidcFederationStrategy::credential_per_call(crn)` is this
+      kind.
+    - A key source with an identity of its own makes every request as that
+      identity. A call through its cipher is awaited as it is, and has no
+      `.with_credential(..)`. An access key, a saved login, and an
+      `OidcFederationStrategy` built with a provider callback are this
+      kind.
+  - `init` is the same call for every auth strategy. With an access key or
+    a saved login it loads the default keyset, as before, so wrong
+    credentials still fail at startup. With a key source that takes a
+    credential with each call, `init` has no credential to load the keyset
+    with. It then makes no request and returns the cipher. So a server
+    builds its cipher at startup:
+    `StackCipher::builder().auth_strategy(strategy).key_provider(provider).init().await?`.
+    `init` has a type parameter that says which kind the key source is.
+    You never write it: the compiler works it out.
+  - `default_keyset()` still makes no request and cannot fail. On such a
+    cipher it returns a handle on a keyset that is not loaded yet. Every
+    call on the handle works as usual: the first call that is awaited loads
+    the default keyset, with its own credential, beside its key request.
+    Callers that arrive together make one load between them. A load that
+    fails leaves the cipher as it was, and the next call tries again.
+  - A keyset's index key is still loaded once and kept for every caller,
+    with the credential of the call that needed it first. Data key requests
+    are made as each caller; that one load is not. This changes what the
+    ZeroKMS log shows, not what a caller can reach: a keyset is granted to
+    a client, and a cipher has one client.
+  - A call loads the keyset it works under, and no other. With such a key
+    source, a call on a keyset selected by id or by name does not load the
+    default keyset.
+  - The JSON queries, typed and `dynamic`, and the `dynamic` reads work
+    through a keyset that is not loaded yet too. A query operand is derived
+    when it is awaited. A read (`json_open`) builds its key requests from a
+    key derived under the keyset, so it is built when it is awaited. It
+    still merges with other calls (`zip`, `all`).
+  - This needs the `stack-kms` and `stack-auth` of this change:
+    `kms::CredentialKeySource`, `StackKms::generate_keys_with_credential`,
+    `retrieve_keys_with_credential` and `load_keyset_with_credential`, and
+    in `stack-auth`, `CredentialAuthStrategy` and
+    `OidcFederationStrategy::credential_per_call` (a strategy with no
+    provider callback).
+  - For tests, `kms::FakeCredentialKeySource` is a key source that takes a
+    credential with each call and records it: `credentials_seen()` lists
+    the credential of each request. A test of a request handler built on it
+    does not compile if the handler forgets its caller's credential.
+
+- **Audit metadata for ZeroKMS key requests** (#1705). ZeroKMS logs every
+  key request with the identity that made it. An `AuditMetadata` adds
+  facts about the call to that log, such as its purpose or a request id.
+  To send it, call `.audit(metadata)` on a call before you await it. A
+  call without it sends none, and its request is unchanged.
+  - Build the metadata with `AuditMetadata::new().with(key, value)`. A
+    value is text, a `bool`, a float, or an integer that fits an `i64`.
+    A value can also be an `Option` or a `Vec` of these, or another
+    `AuditMetadata`. There is no conversion from `u64`, because ZeroKMS
+    cannot record a value above `i64::MAX` exactly. A float that is not
+    finite is sent as `null`.
+  - Every `Pending` has `.audit(..)`. So it works for scalars, trees,
+    targets, records, and `dynamic::record`, and for a batch made with
+    `zip` or `Pending::all`.
+  - `.audit(..)` returns an `Audited` call. You can only await an
+    `Audited` call. So attach the metadata last, to the whole call:
+    `a.zip(b).audit(m)`, or `Pending::all(&keyset, vec![a, b]).audit(m)`.
+    Neither `a.audit(m).zip(b)` nor
+    `Pending::all(&keyset, vec![a.audit(m), b])` compiles. A call
+    therefore sends one map, with every key request that it makes.
+  - A call that requests no data key sends no metadata, and still
+    succeeds. A query term is one such call. So is a call over an empty
+    list.
+  - ZeroKMS does not verify the metadata. A decrypt does not need it.
+    ZeroKMS writes the metadata to its logs. Do not send plaintext,
+    anything derived from plaintext, or secrets.
+  - The scalar and tree decrypt methods document this with an example
+    that runs.
+  - `AuditMetadata` implements serde's `Deserialize` (#1067). It reads a
+    map with text keys from any serde format, for a language binding that
+    has the facts as data. A value follows the same rules as a value given
+    to `with`. The reader refuses data that is not a map, bytes, an
+    integer that does not fit an `i64`, a key that is not text, and a key
+    that appears twice in one map. The reader's message does not show a
+    key or a value. `serde_json` reads a JSON number above `u64::MAX` as a
+    float, so that number is sent as a float.
+
+- **`StackCipherBuilder::auth_strategy` and `key_provider`** (#1700).
+  `StackCipher::builder().auth_strategy(strategy).key_provider(provider).init()`
+  builds the ZeroKMS client from an auth strategy and a client key provider
+  that you choose. Before, a caller who wanted another auth strategy had to
+  build the `StackKms` by hand. `kms(..)` is unchanged.
+  - `auth_strategy` takes any strategy `StackKmsBuilder::new` takes: an
+    `OidcFederationStrategy`, an `AccessKeyStrategy`, or an `AuthStrategyFn`.
+  - `key_provider` is required after `auth_strategy`. The builder then reads
+    the client key only from that provider. For example, `EnvKeyProvider`
+    reads `CS_CLIENT_ID` and `CS_CLIENT_KEY`, and `ProfileKeyProvider` reads
+    the key the CLI saved.
+  - `init` loads the default keyset's index key, so call `init` where the
+    strategy can return a token. With an OIDC provider that returns the
+    current request's JWT, that is while your program handles a request.
+  - The builder state is `WithAuthStrategy<C, P>`, behind the `http`
+    feature.
+  - Needs stack-auth 0.44.0 and stack-kms 0.2.0.
+
+- **`predicate!`** (#1459). `predicate!(EncryptedCustomer::PROFILE, "$.age
+  >= $min && $.name == $name", min = 30, name)` checks a SQL/JSON path
+  predicate when the program compiles and sends the same text when it
+  runs: it expands to `predicate(text)` with a `var` for each variable,
+  so its query, its `scope` and `encrypt`, and its operand are the text
+  form's. The text is read with the engine's own parser, now in
+  `stack-encrypt-jsonpath`. Refused at compile time: text that does not
+  parse; a construct the JSON index cannot answer whatever the variables
+  hold; a variable used and not given, given and not used, or given twice;
+  a path the field does not declare (under `ordered` or `paths`), an
+  ordering of a path declared under `paths`, and a member of an array, in
+  a filter of more than one condition, that the array does not order; and
+  a value, variable or literal, of another type than the path's, which
+  for a number literal means one the path's type does not hold (`1.5`,
+  `-1` and `99999999999` for a `u32`). A variable's value is moved into
+  the query. The macro finds a path's accessor by the path's text, through lookups the
+  derive now generates (hidden, in `field_reference::json::predicate_checks`),
+  so a `names` override changes nothing. It is a `macro_rules` wrapper
+  that passes `$crate`, so it works however a program reaches this crate.
+  The predicate parser moved to `stack-encrypt-jsonpath` with no change to
+  what it reads, refuses or derives.
+
+- **Typed JSON queries from a field reference** (#1459, #1687). A field
+  whose type stores a JSON document (`JsonDocument`, or EQL's
+  `JsonTreeDocument`) has one field reference method for each kind of JSON
+  query, in place of the operator methods:
+
+  | Field reference method | Returns, for `JsonDocument` |
+  | --- | --- |
+  | `contains(doc)`, `contained_by(doc)`, `at().age().eq(v)` | `JsonQuery` |
+  | `at().age().lt(v)`, `.lte`, `.gt`, `.gte` | `JsonLeafQuery` |
+  | `at().age().between(lo, hi)` | `(JsonLeafQuery, JsonLeafQuery)`, low then high |
+  | `at().age().is_null()` | `JsonQuery` |
+  | `at().age().selector()` | `JsonSelector` |
+  | `elements().visits().place().eq(v).and().at().gt(v)` | `JsonElementsQuery` |
+  | `predicate(text).var(name, v)` | `JsonPredicateQuery` |
+  | `children(path)` | `JsonSubtreeKey`, which holds the node's one token |
+
+  `EncryptedCustomer::PROFILE.at().age().gt(30).encrypt(&keyset)` derives
+  under the field's column and options, as a scalar field's query does,
+  and takes a scope with `.scope(..)`. Each query derives the operand the
+  dynamic interface derives for the same declaration: the field reference
+  and the data plan read one definition of each input, which no longer
+  needs the `dynamic` feature.
+  - **Typed paths.** `#[stash(json(ordered = { "$.age": u32,
+    "$.visits[*].place": String }, sealed_root = false))]` on the field
+    names the JSON index's options and the type of the values at each
+    ordered path. The derive seals the field under them, and the field
+    queries under them. It parses each path at compile time with the
+    engine's grammar (`stack-encrypt-jsonpath`): a path that does not
+    parse, has no `$`, names an array position or is given twice is a
+    compile error at the path, and a type other than an integer type,
+    `f64` or `String` (`JsonPathType`) is one at the type. Each path gets
+    a method under `at()`, returning a `DeclaredPath` of its type, and
+    each array whose elements have an ordered member gets one under
+    `elements()`, whose methods are the members (`ElementMember`). A
+    path, member or array the field does not declare has no method, a
+    value of another type does not compile (`PathValue`), and `and()`
+    after a condition gives the same array's members, so a member of
+    another array cannot be given. A method is named after the path's
+    keys (`$.visits[*].at` is `visits_at()`); `names = { "key": word }`
+    names a key the rule cannot. `paths = { "$.name": String, "$.vip":
+    bool }` declares a path for equality alone: its type is any
+    `JsonScalarType` (a `JsonPathType` or `bool`), it adds nothing to the
+    field's options, so no stored or derived byte changes, and its
+    `DeclaredPath` (kind `EqualityPath`, where an `ordered` path's is
+    `OrderedPath`) has `eq`, `is_null` and `selector`; an ordering of it
+    does not compile (`OrderedPathKind`). A path under both keys is a
+    compile error. An element-scoped condition compares ordering terms,
+    so `elements()` has ordered members only. The field reference has a fifth type
+    parameter, the field's paths (`DocumentPaths`); a field that declares
+    none has `TextPaths`. A field reached through an outer record
+    (`field`) keeps its paths.
+  - **Paths as text.** `at_text_path(path)` and `elements_text_path(path)`
+    take JSONPath text, for a filter built at run time, and check it when
+    the query is encrypted, before any key is requested, by the dynamic
+    interface's rules: an ordering at a path the field does not order is
+    `TermError::JsonPathNotOrdered`. They derive the operand the typed
+    method derives for the same path and value. A field with no declared
+    paths has only these. A document type that seals under other options
+    when its field names none says so with `JsonQueries::default_options`,
+    which its field queries under.
+  - **Typed values.** An ordering at a text path takes a number or a
+    string (`field_reference::json::JsonOrdered`), equality there a scalar
+    (`JsonScalar`), and containment a document. A boolean ordering, or
+    equality with an object, does not compile. An element predicate with
+    no condition has no `encrypt`. A NaN or an infinity, which no JSON
+    number is, is refused with the new `TermError::JsonNumberNotFinite`
+    (`stack_encrypt::json_number_not_finite`) before any key is requested,
+    rather than becoming `null`. There is no `f32` value: serde_json widens
+    an `f32` when it builds a document, so the query takes the `f64` the
+    document holds (`f64::from(x)` for one built from `x`). A NaN or an
+    infinity inside a `serde_json::Value` given to `contains` is already
+    `null`, and is queried as `null`.
+  - **Predicate variables.** `predicate(text).var("min", 30)` names one
+    variable, which the predicate reads as `$min`; `var_null(name)` names
+    a JSON `null`. A value is a `JsonScalar`. A NaN or an infinity is
+    refused with `TermError::JsonNumberNotFinite`, and a name given twice
+    with `Error::Input` and `Reason::JsonDuplicateKey`, each before any
+    key is requested. The predicate text is checked when the query is
+    encrypted.
+  - **Refusals.** A refusal of the input's own shape (an
+    `elements_text_path` path with no wildcard, a predicate the grammar
+    does not read) is the new `Error::Input`, below.
+  - **New public items.** `json::JsonTarget`, which seals a document under
+    options; `json::JsonQueries`, which converts each operand into the
+    field type's query type; `json::JsonElementsQuery` and
+    `json::JsonPredicateQuery`, the typed element and predicate operands;
+    and `field_reference::json`, the query types: `DeclaredPath`,
+    `ArrayElements`, `ElementMember`, `DocumentPaths`, `ElementArray`,
+    `TextPaths`, `JsonPathType` and `PathValue` among them.
+
+- **A value passed by value is sealed without a copy** (#1687). Sealing
+  a value took a copy of it when the target had no owned form of its own.
+  Both copies were wiped, so nothing leaked, but the copy was not needed.
+  - A `JsonDocument` field marked `#[stash(json(..))]` moves the document
+    out of the `JsonPlaintext` into the seal
+    (`JsonTarget::json_owned_encryption`), as `encrypt_into` already did.
+  - A derived `plaintext = T` record with exactly one field derived from
+    the plaintext has its own `owned_encryption`. It moves the value into
+    the owned form of that field's target. So a record whose one field is a
+    `StackCipherText` seals the value with no copy. When the record's
+    context cannot be stored, or its indexes are refused, the value is
+    wiped. A record with two or more such fields is unchanged.
+  - Three items for generated and binding code, hidden from the docs:
+    `Encryption::storing` in `Owned` mode (requires `S: Zeroize`, and
+    wipes the value when the context cannot be stored),
+    `Encryption::refused_wiping` (requires `S: Zeroize`), and
+    `Encryption::over_json_plaintext`, which turns an owned description of
+    a `serde_json::Value` into one of a `JsonPlaintext` by moving the
+    document across. No item returns the document to its caller.
+  - The stored bytes do not change. A target with search terms keeps its
+    behaviour.
+
+- **`Error::Input`: a refusal of the caller's input** (#1459). A field
+  field reference's JSON query whose input has the wrong shape, and a data plan run
+  through `dynamic::Planned` whose source does not fit it, now fail with
+  `Error::Input`, which holds the dynamic interface's error. Its message,
+  code (`stack_encrypt::dynamic_source`, `stack_encrypt::dynamic_predicate`
+  and the rest) and payload (`reason`, and `field`, `construct` and `at`
+  where it has them) are that error's, so a refusal reports the same way
+  on both paths. They used to be `Error::Other`, whose code
+  (`stack_encrypt::other`) a caller could not tell from an engine fault.
+  The error type is now public without the `dynamic` feature too, as
+  `stack_encrypt::refusal::Error` and `refusal::Reason` (the same types as
+  `dynamic::Error` and `dynamic::Reason`). This module's own bug
+  (`Internal`) and a target resolver's own failure stay `Error::Other`.
+
+- **Two more records derive** (#1661). The owned derives did not accept
+  these shapes, and the removed derives did:
+  - A `plaintext = T` record can have a `struct = ..` record as a field.
+    The caller's context extends each of the inner record's fields.
+  - A record with `context_type = NonEmpty<T>` can have a ciphertext or a
+    term as a field.
+
+- **The JSON targets implement the owned traits** (#1660). The plaintext
+  is `json::JsonPlaintext`, which holds a `serde_json::Value` and wipes it
+  when it is dropped.
+  - `JsonDocument` implements `EncryptTarget<JsonPlaintext>` and
+    `DecryptSource<JsonPlaintext>`. So
+    `profile.encrypt_into_with_context(&keyset, column)` seals a document
+    under the default options, and
+    `JsonPlaintext::decrypt_from_with_context(document, &cipher, column)`
+    opens it.
+  - `JsonExtracted`, the entry `->` returns, implements
+    `DecryptSource<JsonPlaintext>`.
+  - `JsonSubtree`, the rows of a read, implements `DecryptSource` for
+    `JsonPlaintext`, `Option<JsonPlaintext>` and `Vec<JsonPlaintext>`.
+  - The context is required in each case. The stored bytes do not
+    change.
+
+- **A field type that stores its context can be a record field** (#1658).
+  A derived `struct = ..` record gives each field a context of its own:
+  the record's scope, then the field's name. A type that stores its
+  context in the row (`#[stash(context_field)]`), such as an EQL type that
+  stores a table and a column, stores that own context. The stored type
+  implements the new trait `target::ContextFromField`.
+  - `ContextFromField::from_field` builds the stored context from the
+    field's own context, or returns `None` when the type cannot store it.
+  - The scopes and the bindings that the record lists, and the names of a
+    record that holds this one, come after the own context, as they do
+    for a field of any other type. The search terms derive under the own
+    context and the scopes. The data key and the AAD derive under the
+    bindings too. The field does not store them, so the reader supplies
+    them again.
+  - On decrypt, the stored context must equal the field's own, as a
+    standalone decrypt with an expected context checks it.
+  - An own context that the type cannot store is refused before any key
+    is requested, on encrypt and on decrypt, with the new
+    `PlanError::ContextNotStorable`
+    (`stack_encrypt::plan_context_not_storable`), which names that
+    context (`members/email`).
+  - The encrypt input of a `context_field` record is the hidden type
+    `target::StoredContext<T>`, in place of
+    `RequiredContext<NonEmpty<T>>`. A caller passes a `NonEmpty<T>`.
+    Generic code names the input as
+    `ContextInput: AcceptsContext<Value = NonEmpty<T>>`.
+
+- **`json::JsonPlaintext`, a JSON document as one ciphertext** (#1636).
+  `JsonPlaintext` holds a `serde_json::Value` and wipes it when it is
+  dropped. Build one with `JsonPlaintext::from(value)` or
+  `JsonPlaintext::parse(text)`, which applies the strict checks of
+  `json::parse_text`, and read it with `value()`. It is a single value to
+  the cipher, so `keyset.encrypt(document)` returns one `Ciphertext`, and
+  `keyset.decrypt::<JsonPlaintext>(ct)` opens it. A target with a
+  ciphertext field takes it as a plaintext too.
+  - The stored plaintext is the document's JSON text, sealed as one text
+    leaf. It is the text `serde_json` writes, with no whitespace. Key
+    order, whitespace and the spelling of a number are not kept.
+  - A document is sealed only if it will open. Its depth is checked and
+    its text is parsed by the strict rules before it is sealed, so a
+    `Value` nested deeper than 127 levels is refused as `Error::Aead` and
+    no key is requested. The depth check does not recurse past the limit,
+    so a document of any depth is refused and does not overflow the stack.
+  - On decrypt the leaf is authenticated first, then the text is parsed by
+    the same strict rules. A leaf that is not text, or text that is not a
+    document, is `Error::OpenedType`. The ciphertext is authentic in that
+    case: it was sealed as something else.
+  - A target that derives an equality term from a single value derives
+    the term of the document's JSON text. Equal documents have one term
+    while `serde_json` keeps members in key order, its default.
+  - `dynamic::JsonPlaintext` is now this type, re-exported, so
+    `dynamic::read_json` returns it. It gains `Clone`, `Zeroize`, a
+    redacted `Debug`, `From<Value>` and `parse`.
+  - ADR-0013 records the decision.
+
+- **Field references** (#1486, #1590, #1596, #1600). `#[derive(EncryptTarget)]` on
+  a `struct = ..` record emits one `FieldReference` per derived field. It is an
+  associated constant named after the field in upper case:
+  `EncryptedUser::EMAIL`. A field reference is `FieldReference<W, T, C, P>`. `W` is where
+  the field sits: `field_reference::Root<R>` for a field of the record `R`, or
+  `field_reference::Nested<W>` for one reached through a record field. `T` is the
+  field's target type. `C` is the type of the scopes a query takes:
+  `NoScope`, one `Scope<U>`, or `target::Scopes` for a field of a nested
+  record.
+  `P` is the type a query takes: `field_reference::TakesAny`, or `field_reference::Takes<V>`
+  for a field marked `#[stash(query = V)]`.
+  - Its methods are one per operator the field's indexes answer, checked
+    at compile time through `Answers`: `eq`, `lt`, `lte`, `gt`, `gte`,
+    `between`, and `matches`. A field of several indexes,
+    `Encrypted<(EqualityTerm, MatchTerms)>`, answers each operator through
+    the one index that answers it. Each term states its answer with
+    `op::OperatorAnswer`. An operator no index answers, or two answer, has
+    no method. An `Option<..>` field has the methods a present value has.
+  - `EncryptedAccount::ADDRESS.field(EncryptedAddress::STREET)` is the
+    inner field's reference under the outer field's context. `field` accepts
+    only a field reference of the inner record.
+  - A nullable record field, `Option<EncryptedAddress>`, has the same
+    `field` (`field_reference::Holds`). A row whose field is `None` stores nothing
+    to match.
+  - An inner record may list a scope of its own, such as
+    `scope(field = "tenant")`. The query then takes one scope for each
+    record that lists one, outermost first. The new `Scope::scope`
+    chains them: `.scope(Scope::new(outer).scope(inner))`
+    (`field_reference::JoinScope`). The chain returns the new `target::Scopes`,
+    and any number of records can list a scope. Where one record lists a
+    scope, `scope` takes that scope alone.
+  - `#[stash(query = String)]` states the type a field's queries take. The
+    derive checks it against the plaintext struct's field.
+  - A record that lists a scope, `scope(tenant: u64)` or a stored
+    `scope(field = "tenant")` over a `u64`, gives a query with no `encrypt`
+    until `.scope(..)` is given once, with a `Scope<u64>`. A record with no
+    scope gives a query that is ready at once. The query has no `bind`
+    method, and ends with `.encrypt(&keyset)`. The output is the index's
+    query term.
+  - A query from a field reference derives under the declaration the derive wrote,
+    so it is the stored term. No plan is written by hand beside the
+    record. A method takes its value by value, and a string literal as
+    it is (`QueryInput`). The query's value is wiped when it is derived,
+    refused, or dropped. `assert_context!` takes a field reference, and
+    `FieldReference::contexts()` is the record's contexts narrowed to the field.
+    A tuple field has no field reference.
+
+- **Tuples of terms answer a query too** (#1596). The field reference of a field
+  typed `Encrypted<(EqualityTerm, MatchTerms)>` answers `eq` and
+  `matches`. The query uses the one term that answers the operator. `OreBlockTerm` implements `LabelledTarget`, so a block ORE field
+  is queried under its label.
+
+- **`dynamic::Planned`, a value under a plan that is data** (#1486). A
+  record under a `Plan`, or a query value under a `QueryPlan`, each a
+  `ValueFrame`, is a target in the owned API's sense. `StackCipherText`
+  implements `EncryptTarget<Planned<Plan, ValueFrame>>`. `QueryTerm`
+  implements `EncryptTarget<Planned<QueryPlan, ValueFrame>>`.
+  `Planned<Plan, StackCipherText>` implements `DecryptSource<ValueFrame>`.
+  So `encrypt_into`, `decrypt_from`, and their `_with_context` forms run
+  them. The caller's scope and bindings are the one context argument,
+  after the plan's own. A query takes scopes alone, and refuses a binding
+  before any key is requested, as `PlanError::BindInQuery`. A refused
+  term keeps its kind (`Error::Term`); a refusal of the caller's input is
+  `Error::Input`. `Planned::contexts()` shows every field's context with
+  a placeholder for the caller's scope and one for the caller's binding,
+  before any value is encrypted.
+
+- **Query plans and the dynamic field handle** (#1486). `Plan::query(field,
+  op)` and `Plan::query_with(.., &resolver)` narrow a record plan to one
+  field and one operator. They are refused where they are made when none
+  of the field's indexes answers the operator (`operator_not_answered`),
+  or when the plan has no such field. `Plan::field(name)` and
+  `Plan::field_with(name, &resolver)` are the handle a program whose plan
+  is data queries through. It has one method per scalar operator and
+  `op(..)` for any, each checked against the plan where it is called, then
+  `.scope(..)` and `.encrypt(&keyset)`. Neither has a `bind` method.
+
+- `ValueFrame` implements `Zeroize`. `dynamic::query_term` takes any
+  `K: 'static`, as `record::encrypt_with` does. The key source's bounds
+  apply when the pending is awaited, not when the term is described.
 
 - **A declaration and a call show the context they use, before any key is
   requested** (#1568). `Encryption::contexts()` lists the context of each
@@ -1393,16 +2019,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contexts. The views are built by the same combinators that build the key
   descriptor and the AAD, so what a developer sees is what the engine uses.
   The dynamic interface has the same view, `dynamic::record::Plan::contexts`.
+
 - **The `testing` feature adds `assert_context!`**, which pins the context
   of a declaration or a call in a test. It names the first part that
   differs. `assert_contexts!` pins each context a call uses, in order.
   `stack_encrypt::testing` also has `required`, `optional`, `extension`,
   `from_plaintext`, and `list`, which state the caller's parts and a
   one-part list.
+
 - **A context can be passed by reference.** `CallerContext`, `AeadContext`,
   and `DeclaredContext` convert from `&NonEmpty<T>`, so
   `value.encrypt_into_with_context(&keyset, &column)` compiles for a target
   that takes a `CallerContext`, and the column is still usable afterwards.
+
 - **A target can take its context from a field of the plaintext:
   `Encryption::context_from`** (#1586). Some values arrive together with the
   context they are stored under. For example, a value decrypted from an older
@@ -1418,6 +2047,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An empty context fails the encryption. No key is requested.
   - The picked field is sent to ZeroKMS and stored in the clear. The field
     must not be secret.
+
 - **Optional values through the owned API: `Option<T>`** (#1585). An
   `Option<S>` encrypts into an `Option<T>` for any owned target `T`, and
   decrypts back.
@@ -1429,6 +2059,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   A database NULL is not a sealed null. A sealed null is a stored value that
   means "null". An EQL type encrypted from an `Option<String>` writes one.
+
 - **Owned records: `#[derive(EncryptTarget, DecryptSource)]`** (#1483). A
   struct now encrypts field by field into a record type that declares its
   own layout. The crate docs' "Records" section and the derive crate's
@@ -1475,6 +2106,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     decrypted are wiped.
   - `#[derive(DecryptSource)]` also implements `DecryptField`, so a
     record can be a field of another record.
+
 - **A `Ciphertext` decrypts into a `Protected`.** `OpaqueDecode` now covers
   every `Decrypt + Zeroize` type, not only the `FromScalar` ones. So
   `keyset.decrypt::<Protected<String>>(ct)` and
@@ -1482,10 +2114,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the `Protected` wipes the plaintext when it is dropped. A target that is
   not a scalar, such as `Vec<String>`, now compiles too. Opening refuses it
   with `Error::OpenedType`.
+
 - **`Decryption::zip_wiping`**, a `zip` for recovered plaintext. The right
   side can fail after its key arrives, or panic in its conversion. The
   plaintext that the left side recovered is then wiped, not dropped as it
   is. The owned record derive decrypts its fields through this method.
+
 - **`EncryptTarget::owned_encryption` and `EncryptTarget::indexes`.**
   - `owned_encryption` describes the encryption over the plaintext by
     value, in `Owned` source mode. By default, it guards the value with
@@ -1506,6 +2140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `indexes` returns the indexes that a plan field typed with the target
     supports. The terms, `Encrypted<Terms>`, and `plaintext` records report
     their indexes.
+
 - **The core leaves implement the owned declarations.**
   - `StackCipherText` takes a `RequiredContext<AeadContext>`, to encrypt
     and to decrypt. The owned form seals the value without a copy. When the
@@ -1517,10 +2152,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     implement `EncryptTarget` alone.
   - `Ciphertext` implements `Decryptable` and `DecryptField`, so it can be a
     record field.
+
 - **`DeclaredScopes`** is the input of a `struct` record, whose fields have
   their own contexts. The caller passes no context. A record that contains
   the record, or a plan, passes the field's context, which extends each of
   the inner record's contexts.
+
 - **`ExpectedContext<T>` is a `ContextInput`.** If the caller leaves the
   context out, the record decrypts under the context it stores, unchecked.
   If the caller passes a `NonEmpty<T>`, the stored context must equal it.
@@ -1528,6 +2165,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     contexts, `DeclaredContext` and `CallerContext`. So do the
     `RequiredContext` wrappers of the core contexts. This is how a record
     field is given its context.
+
 - **Owned collections: `EncryptInto` encrypts a `Vec<S>` into a `Vec<T>`,
   and `DecryptFrom` decrypts it back** (#1482). `Vec<T>` implements
   `EncryptTarget<Vec<S>>` and `DecryptSource<Vec<P>>` for any owned element
@@ -1559,6 +2197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     string, as the next entry describes.
   - `keyset.encrypt` still takes a single value, and `encrypt_tree` is still
     the structural path.
+
 - **Byte strings encrypt as one value: `Vec<u8>` and `[u8; N]` encrypt into
   one `Ciphertext`, and a `Vec<Vec<u8>>` encrypts into a `Vec<Ciphertext>`.** So
   `keyset.encrypt(vec![1u8, 2, 3])` and
@@ -1575,6 +2214,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `Scalar` and the type implements `Zeroize`.
   - `u8` alone, and a `Vec` of any type other than `u8`, still do not encrypt
     into one `Ciphertext`.
+
 - **`ValueFrame` implements `PartialEq`, comparing frames in constant time.**
   Two frames are equal when their bytes are. So `34u32` and `34u64` are not
   equal. Two maps with their keys in a different order are not equal either. Frames
@@ -1582,6 +2222,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Equatable<Protected<Vec<u8>>>`. Until vitaminc-protected implements
   `ConstantTimeEq` for `Vec<u8>` (cipherstash/vitaminc#602), the bytes are
   compared through `TimingSafeEq`.
+
 - **`OpaqueBlob<T>` encrypts a whole value as one `Ciphertext`** (#1484).
   Use it to store a struct, map, or `Vec` as one ciphertext under one data
   key. Encrypt with `keyset.encrypt(OpaqueBlob::new(value))`, for any
@@ -1611,11 +2252,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     The docs also say what the ciphertext's length reveals: the encoded
     length plus a constant, because nothing is padded. Architecture
     decision record ADR-0011 records the decision.
+
 - **A decrypted `OpaqueBlob<T>` is wiped when it is dropped.** The blob
   stores its value in a `Zeroizing<T>`. `into_inner` returns that
   `Zeroizing<T>`, so the value is still wiped on drop after it leaves the
   blob. `Zeroizing<T>` derefs to `T`. A decrypted scalar is still an ordinary owned value, and nothing
   wipes it on drop.
+
 - **A blob refused part-way through reading wipes the fields it read**
   (#1676). A valid blob of another shape can be refused after some of its
   fields are read, for example when a later field is missing or has another
@@ -1647,6 +2290,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - serde reserves room for at most 1 MiB of a sequence's elements before
     reading them. A longer sequence regrows its buffer as it is read and
     frees each old buffer unwiped, as it did before this change.
+
 - **Encrypting an `OpaqueBlob` wipes the value in every case.** The value is
   wiped before `encrypt` returns the pending request, both on success and
   when the value cannot be encoded. A failed encoding requests no key. A
@@ -1654,6 +2298,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is encoded, as it is for a scalar. The encoded bytes are held in a `Buffer`
   that wipes itself. On decrypt, the opened bytes are held in a `Protected`
   buffer while they are read.
+
 - **`Error::Blob(BlobError)` reports why a blob was refused.** It has one
   variant and one error code for each kind of refusal:
   - `blob_unwritable`: the value cannot be encoded. This error happens
@@ -1682,10 +2327,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   No error names a text value or a map key. A mismatch's payload names the
   declared field. `blob_unsupported_version` includes the blob's version
   byte, and a mismatch can include the length of a sequence.
+
 - **`Ciphertext` converts to and from `SealedValue`.** The bytes are the
   same. A `CipherText::Single` leaf from `encrypt_tree` decrypts through the
   owned API, and an owned `Ciphertext` can give its leaf to the structural
   API.
+
 - **The heap-hygiene tests cover blobs.** They check that encrypting a
   blob, decrypting one, and refusing one of another shape leave no
   plaintext on the heap. A new opt-in check, `watched_for_leaks`, also
@@ -1694,326 +2341,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A derived `Deserialize` might build some fields and then refuse a later
   field. It drops the fields it built without wiping them, because no `T`
   was built.
-
-### Changed
-
-- **A write converts a value to its field's type, as a query does.** A
-  data plan's typed field now reads each value it seals by the rules
-  `dynamic::read` reads a query's input by. A number of another width or
-  kind converts when the conversion is exact: an `int64` 34, a `float64`
-  34.0 or a JavaScript `bigint` 34n written to an `int32` field is stored
-  as the `int32` 34. A conversion that would lose something stays refused
-  with `field_type`: a fraction or an out-of-range number for an integer,
-  a number a float type would round, a NaN to the other float type, a
-  float to a decimal. Nothing converts between a number and a value that
-  is not a number, to or from a date, a timestamp or a UUID, or from text.
-  A container is taken as it is, and nothing in it converts. The value is
-  sealed at the declared width, so stored bytes and terms are the ones
-  the same value sent at that width gives. This covers `record::encrypt`,
-  `encrypt_with`, `check_source`, `dynamic::Planned` and a target field's
-  `record::query`. A binding no longer needs to know a field's type to
-  write to it.
-- **`undefined` on a typed field is refused with a reason of its own.**
-  JavaScript's `undefined` written to a field that declares a type is
-  refused with the new `Reason::Undefined` (`"undefined"`), where it was
-  refused with `field_type`. It is not stored as a null, even on a field
-  with `"null": "sql"` or `"sealed"`: that would hide a property name spelt
-  wrong. A query of `undefined` is refused the same way. In a field that
-  declares no type, and inside a container, `undefined` is kept as it is.
-
-- **`dynamic::ValueKind` is defined in `vitaminc-aead`** (#1907). It is
-  re-exported at the same path, with the same 21 variants and names, so
-  code that names a kind does not change. What moved with it:
-  - `ValueKind::holds` and `name` are unchanged.
-  - `ValueKind::of(ty, &value)` gives the kind of a scalar, and
-    `ValueKind::zero()` a scalar of a kind.
-  - `ValueKind::sealed_null()` is now public, and returns
-    `Option<SealedNull>` (`Plain` or `Typed(FixedType)`) in place of
-    `Option<Option<FixedType>>`.
-  - `ParseValueKindError` is `vitaminc-aead`'s, re-exported at the same
-    path, with the same message.
-
-  No name, stored byte or frame byte changes.
-
-- **In a `wasm32` build, a data plan's batch of records is built a chunk
-  at a time when it settles** (#1768). `dynamic::record::encrypt_with` and
-  `decrypt_with`, given a batch, build its rows 64 data keys' worth at a
-  time, with a yield to the async runtime between two chunks, as a column
-  yields while it is fulfilled. So a host that cannot preempt a running
-  guest call gets control back while a large batch is built. A native
-  build still builds every row before it returns the pending. Fields with
-  an EQL type are not built in chunks: every row's EQL fields are still
-  run through the resolver before the first chunk. A call that succeeds
-  returns the same output. Two things a caller can see change:
-  - In a `wasm32` build, `Pending::context()` on such a batch lists no
-    contexts, and does not say that the batch will fail, until it settles.
-    A native build's batch lists its exact contexts, as before.
-  - A decrypt of a batch with more than one row refused before any key is
-    requested reports the first of those rows in the order they are
-    opened: row order, with the rows that leave out the same fields taken
-    together, in the order the first of them appears. Before, within one
-    such group of rows, a row whose stored values the plan refused (a
-    value of the wrong kind, or a context that is not the expected one)
-    was reported ahead of an earlier row whose context was refused as it
-    was opened. Across groups the order was already the order above, and
-    does not change. This is so in a native build too. In a `wasm32` build
-    the error comes after the yields of the chunks before that row, still
-    with no key requested.
-- **With `MatchOptions::short_words` on, a query asks for its short words
-  only when its whole text is shorter than one n-gram** (#1398). Before
-  this fix, "Mike Ng" did not find "Mike Nguyen". "san fr" did not find
-  "San Francisco" either.
-
-  An n-gram is a run of n characters in a row, such as "mik" in "Mike"
-  under trigrams. A short word is a word shorter than one n-gram, such as
-  "Ng" under trigrams. A stored value contains each short word as a
-  whole-word token, beside its n-grams. Before this fix, a query also asked
-  for each of its short words as a whole word. "Nguyen" contains "ng" only
-  inside a longer word, so "Mike Ng" missed "Mike Nguyen".
-
-  Now a query with an n-gram asks for its n-grams alone, as it does with
-  the option off. A query shorter than one n-gram asks for its short
-  words. Under trigrams, that is one short word: "Ng" finds "Ng" and "Mike
-  Ng", and not "Nguyen". Under longer n-grams it can be several words,
-  such as "Ng Wu" under 6-grams.
-  - Stored values do not change. No stored filter moves, so nothing needs
-    re-encrypting.
-  - Every query path uses the one rule, so a query's filter and its verify
-    agree. The paths are a field query (`Supports::prepare` and the term
-    it derives), `dynamic::query_term`, `dynamic::term`, `dynamic::verify`,
-    and `MatchQuery::verify`.
-  - A field query derives its term through the new `Index::query_operation`
-    (see Breaking). A match index returns the new `target::matching_query`.
-    That function builds the query's filter. Every other index returns its
-    `operation`. An index that wraps another forwards both methods.
-  - A set of indexes derives a query's terms through the new
-    `Indexes::query_operations`. The method calls each index's
-    `query_operation`, as `Indexes::operations` calls each index's
-    `operation`. One index, a tuple, and a `Vec` implement it.
-  - `target::matching_query` refuses text that keeps no token, with
-    `TermError::EmptyTermText`, because an empty filter would match every
-    row. So when you call it on its own, it refuses the text that a field
-    query's `prepare` refuses. `target::matching` still stores such text as
-    the empty filter.
-  - What the option reveals: one more token per short word, in every
-    stored value that contains one. The token is unique to the word.
-    Someone can tell the rows that contain "Ng" from the rows that contain
-    "Nguyen", and count them. A query shorter than one n-gram shows the
-    word tokens it asks for. A query with an n-gram sends no word token.
-- **The JSON path grammar is its own crate, `stack-encrypt-jsonpath`**
-  (#1687). `JsonPath`, `Segment` and `JsonPathError` moved there unchanged,
-  so that the derive can parse a field's declared paths at compile time
-  with the engine's own grammar. `stack_encrypt::json` re-exports all
-  three at the same paths, and `JsonPathError` keeps its code, help and
-  payload. The JSON text parser decodes strings with the same decoder as a
-  path's quoted names, which also moved. No stored byte changes: the
-  selector and token encodings of a path stay in this crate.
-- **A data plan lowers to the combinators directly** (#1488, first part).
-  `dynamic::planned::compose` and `opening` build each field's combinator
-  from the parsed plan, and the dynamic entry points run them:
-  `encrypt_with`, `decrypt_with`, `check_source`, `check_record`, and
-  `Plan::contexts`. The checks a binding asks without a cipher share
-  `check_names`, `check_stored` and `opening_base` with the lowering. The
-  plan builder is no longer in the dynamic path. No stored byte changes:
-  the record shape, the terms, and the contexts are the ones the
-  builder's lowering produced, and the conformance vectors pin them.
-- **`dynamic::record::encrypt_with` and `decrypt_with` build a `Planned`**
-  (#1669). They were a second caller of the lowering beside `Planned`. Now
-  each builds a `Planned` record or stored row and runs it, so a record is
-  encrypted and opened only through `Planned`. `Plan::contexts()` still
-  composes the plan itself, to read the contexts. Their signatures, their
-  refusals and when they report them are unchanged: a refusal of the input
-  still comes back before the pending exists, as a `dynamic::Error`.
-  `decrypt_with`'s `expected` context is checked inside the `Planned`
-  lowering. No stored byte changes.
-- **The `MatchConfig` and `Match` documentation says how a field and its
-  query agree** (#1671), where it said they agree "by construction". A
-  query made from the field's reference answers through the field's own
-  `Match<O>`, and a data plan's query reads the field's one match index. A
-  filter derived directly with `match_terms` matches a stored one only
-  under the field's configuration.
-- **The context parameter of the cipher-directed methods is named
-  `context`, not `aad`** (#1568): `KeysetCipher::encrypt_tree`,
-  `KeysetCipher::decrypt_tree`, `StackCipher::decrypt`,
-  `PendingStackCipherText::plan`, `seal`, and `into_pending`. A positional
-  call does not change. The stored format does not change.
-- `recipher-frame` is now always built, with its `serde` feature.
-  Before, it was built only with the `dynamic` feature. The `dynamic`
-  feature now adds no dependency.
-- The rustdoc of `stack-encrypt` and `stack-encrypt-derive` states each
-  rule itself. It no longer names design records or plans, since those are
-  not published with the crates.
-
-### Fixed
-
-- **A query on an EQL type whose twin carries every term is refused for
-  what any of its indexes refuses, before any key is requested** (#1668).
-  `eql_v4.query_text_ord_ore` requires its `hm` and its `ob` together, so
-  an `eq` query on a `TextOrdOre` field derives both. `dynamic::check_query`
-  and `dynamic::query_term` checked the equality index alone, so `eq` of
-  text that ends in NUL, or is too long for block ORE, passed a binding's
-  boundary and was refused only while its term was derived, after the
-  keyset's index key was loaded. Both now refuse it first, with
-  `TermError::OreBlockTrailingNul` or `TermError::OreBlockTooLong`, as for
-  an ordering.
-  - `TargetDescriptor::query_carries_every_term` says which types do, set
-    with `with_query_carrying_every_term()`. It is not on the wire. A
-    descriptor without it is taken to carry the answering index's term
-    alone, as before.
-
-- **An empty `Vec` of indexes now wipes an owned plaintext when it
-  refuses it** (#1398). `Indexes::operations` and
-  `Indexes::query_operations` refuse an empty `Vec` with
-  `PlanError::EmptyIndexes`. In `Owned` mode, that refusal dropped the
-  plaintext without wiping it. Now the refusal releases the plaintext as
-  an operation does. The refusal wipes an owned value, and leaves a
-  borrowed value with the caller.
-
-- **`Pending::zip` and `Pending::all` wipe the plaintext they recovered
-  before a later failure** (#1666). When one decrypt in a batch failed
-  after its key arrived, for example with the wrong context or another
-  type, the plaintext the batch had already recovered was dropped without
-  being wiped. A `String` from `String::decrypt_from` was one such value.
-  - Every `DecryptFrom` call now marks the `Pending` it returns as
-    plaintext that can be wiped. `zip` wipes a marked left side when the
-    right side fails. `all` wipes each marked item recovered before the
-    item that failed. A pair or a collection of marked values is itself
-    marked, so a batch nested in another batch is wiped too.
-  - A `Pending` from `Pending::ready`, `Pending::request` or `map` is not
-    marked. Its output is dropped as before.
-  - `Decryption::zip` and `Decryption::all` wipe in the same way. A
-    hand-written `DecryptSource` that joined its leaves with them dropped
-    the plaintext of the earlier leaves unwiped when a later leaf failed,
-    because only the outer `Pending` was marked. Now `target::open` and
-    every target's own opening mark the leaf they return. A description
-    from `Decryption::ready` or `Decryption::map` is not marked.
-
-- **A derived record wipes an owned plaintext when a caller's part is
-  empty.** An empty scope or binding is refused where a field is given
-  its context, before the field's own target runs. The plaintext of that
-  field was then dropped without being wiped. The derive now emits the
-  hidden `Encryption::under_field`, which wipes it. `Encryption::under`
-  is unchanged: its plaintext need not be `Zeroize`.
-
-- The docs of `dynamic::read` said the engine never calls it. `dynamic::query_term`
-  does: it reads a query's input as the field's kind.
-- **A refused context no longer drops a copy of the plaintext unwiped**
-  (#1504). `target::ciphertext()` cloned a borrowed plaintext before it
-  checked the context. When the context was too long for a ZeroKMS
-  descriptor, the clone was dropped without being wiped. This affected
-  every target with a `StackCipherText` or `Encrypted<Terms>` field.
-  - `ciphertext()` now checks the context before it takes the plaintext.
-    So a refused context makes no copy.
-  - In `Owned` mode, a refused context still drops the value as it is,
-    because `ciphertext()` does not require `Zeroize`. The owned forms of
-    `StackCipherText` and `Encrypted<Terms>` wipe it instead.
-  - `json_document()` now guards its copy of the document before it checks
-    the context. So a refused context wipes that copy.
-- **Copies of plaintext are no longer freed unwiped** (#1468). Each was
-  made in a buffer that grew, or was dropped, with the plaintext still in
-  it.
-  - A match index folds its text to lower case. Text that is longer
-    folded than it was, such as text holding `İ`, was folded in a buffer
-    that grew. The tokens are the same as before.
-  - A string literal or a quoted key with an escape in a JSON predicate
-    (`$.name == "a\nb"`) was decoded through `serde_json`'s scratch
-    buffer.
-  - A quoted key with an escape in a `JsonPath` (`$["a\nb"]`) was decoded
-    the same way.
-  - A path or a predicate refused after a key was read (`$.secret[abc]`,
-    `$.secret.x()`, an ordering at a wildcard such as `$.secret[*] < 5`)
-    dropped that key unwiped, quoted or not.
-  - A predicate's variable names, and the path and member text of a
-    document operator's input (`eq_at`, `between_at`, `selector`,
-    `children`, `subtree`, `element_match` and a read), were held in plain
-    `String`s.
-  - A JSON index document with a sealed root was parsed by `serde_json`
-    when it was opened, so a string with an escape left a copy behind. It
-    is now parsed by `json::parse_text`.
-- **A JSON index document with a sealed root is sealed only if it will
-  open** (#1468). `json::parse_text`, which now opens a sealed root,
-  refuses a number that is neither a 64-bit integer nor a double. A
-  `serde_json::Value` holds one only with `serde_json`'s
-  `arbitrary_precision` feature. Such a document is now refused as
-  `Error::Aead` before any key is requested. A sealed root that a build
-  with that feature has already stored with such a number no longer
-  opens.
-
-## [0.3.0] - 2026-10-27
-
-### Breaking
-
-- **`KeysetCipher::encrypt` and `decrypt` are the owned scalar API.**
-  `keyset.encrypt(value)` consumes an `OpaqueEncode` value (`bool`, the fixed-width
-  integers except `u8`, `f32`, `f64`, `String`), wipes it, and returns one
-  opaque `Ciphertext`; `keyset.decrypt::<T>(ciphertext)` opens it to an `OpaqueDecode` type.
-  `encrypt_with_context` and `decrypt_with_context` bind a context. The
-  previous structural forms, which take any `Encrypt` value and a context and
-  return a `StackCipherText`, are renamed `encrypt_tree` and `decrypt_tree`.
-  `Ciphertext`'s bytes are the unchanged `SealedValue` v1 envelope, so
-  stored values open through either API.
-  Nullable `Option<T>` values remain on `encrypt_tree` / `decrypt_tree` in this
-  slice, including Vitamin C's padded-null encoding for fixed-width types.
-- **The root `EncryptInto` and `DecryptFrom` are new owned conversion
-  traits** over `EncryptTarget` / `DecryptSource`. The borrowed traits they
-  replace, and that `#[derive(EncryptFrom, DecryptInto)]` types use, are
-  `stack_encrypt::target::legacy::{EncryptInto, DecryptFrom}`; import one
-  pair or the other, not both.
-- **`OpSpec`, `Operand` and the query term's wire form grow for documents**
-  (#1350). `OpSpec` gains twelve operators and `Operand` gains `Text` and
-  `TextList`; a binding that matches on either adds the arms. The query
-  term an `se_query_term`-style export writes has a sixth key,
-  `encoding` (`bytes`, `eql`, `text`, `text_array`), and an operator entry
-  a fifth, `input` (`value`, `pair`, `json`, `path_json`, `path_pair`,
-  `path`, `path_bound`); a reader that checks every key reads the new
-  ones. `TargetDescriptor` has a `leaf_query_sql_domain`, set with
-  `with_leaf_query_sql_domain`.
-
-- **`TargetResolver::encrypt` takes the field's target options** (#1349):
-  `encrypt(name, options: Option<&TargetOptions>, keyset, label,
-  plaintext)`. A resolver implemented outside this crate adds the
-  parameter; one that resolves no document type ignores it.
-- **`dynamic::ValueKind` gains `Json`, and `ValueKind::ALL` holds 21
-  kinds** (#1349). The enum is not `#[non_exhaustive]`, so an exhaustive
-  `match` on it, or a `[ValueKind; 20]` binding of `ALL`, stops compiling.
-### Changed
-
-- **`->` on a JSON index container with members is `Error::JsonNotALeaf`.**
-  Every entry's ciphertext now commits to its children's ciphertexts (the
-  cascade), so a container's entry does not open on its own, and `->`
-  returns one entry. The client cannot tell a container from an altered
-  entry before the open, so the error names both causes and claims
-  neither; the Go guest maps it to `STATUS_ENCODING`, where a container was
-  `OpenedType` before. Read a container with a subtree read
-  (`KeysetCipher::json_subtree_key`). Decrypting a JSON document whose root
-  is open loads the keyset it was sealed under, beside its data key; a load
-  that fails is `Error::KeysetLoad` on those documents alone.
-- **Awaiting a `Pending` needs an `IndexKeySource` as well as a
-  `DataKeySource`.** A root-open JSON document's keyset is loaded through
-  the cipher's own keyset path when the pending settles, so `IntoFuture for
-  Pending`, `StackCipher::decrypt`, `KeysetCipher::encrypt` and the other
-  settling entry points bound `K: DataKeySource + IndexKeySource`. Every
-  `StackCipher` is built over a source that implements both
-  (`StackCipherBuilder::init` requires it), so a concrete call site is
-  unchanged; generic code written over `K: DataKeySource` alone adds the
-  second bound.
-
-### Fixed
-
-- **A float in a JSON index document opens to the value that was sealed**
-  (#1364). A number leaf is stored as its shortest round-trip text and
-  parsed back when its entry or the sealed root opens, and serde_json's
-  default float parser can land one unit in the last place off the `f64`
-  that text names: `-926809.5051008083` opened as `-926809.5051008085`,
-  through `JsonDocument`, `JsonNode` and `JsonSubtree` alike. The crate now
-  builds serde_json with `float_roundtrip`, whose parser returns the
-  nearest `f64`. The trade is slower float parsing and slightly more code.
-  Cargo unifies features, so every serde_json parse in a program that links
-  this crate (the caller's own included) uses that parser. Integers and
-  short decimals were never affected, and the read side derives no term
-  from the value it parses.
-
-### Added
 
 - **A match index can search words too short for its n-grams:
   `MatchOptions::short_words`** (#1309). Off by default. With it on, every
@@ -2238,6 +2565,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"null"` (`Reason::NullPassthrough`), and an unknown mode is
   `Reason::UnknownNull`. A field with no `"null"` is unchanged: every row
   has it, and a typed field refuses a null.
+
 - **A block ORE index, `OreBlock`** (ADR-0002 and ADR-0009, amended
   2026-10-19). It derives ore-rs 0.9.0's 6-bit block ORE under its own key
   domain, over the same order keys as the CLLW indexes:
@@ -2279,6 +2607,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whole integer into a decimal at scale 0). `tests/value_kinds.rs` and its
   fixture hold the record path, the data query path and the typed path to
   the same bytes, and the Go SDK reads the fixture too.
+
 - **A target sealed under a context of its own can opt in to queries on
   its plan** (#1238). `op::LabelledTarget` says a target type's stored terms
   were derived under the context a plan's label names. A typed plan for such
@@ -2296,6 +2625,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `op::Supports::check_label` (defaulted to `Ok`) lets such an index refuse
   a context it cannot record when the query is awaited, before any keyset
   is resolved or term derived.
+
 - **A binding queries by operator** (`dynamic` feature; ADR-0009, ADR-0007
   amended 2026-10-16). `dynamic::query_term(keyset, &plan, field, op,
   input, &resolver)` derives the query term for a field of a data plan, an
@@ -2315,6 +2645,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (a serialized `TargetDescriptor`) lists the operators the engine answers for
   it, each with its fidelity (`dynamic::Fidelity`), arity and index
   (`TargetDescriptor::operators`).
+
 - **An EQL type with a match index answers `matches` through its twin.**
   `TargetDescriptor::with_match_options` gives the engine the options a
   type's match index is built under (`TargetDescriptor::match_options`, not
@@ -2324,6 +2655,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reading the twin's `bf`. A type with a match index and no options still
   answers no probabilistic operator. The Go guest gives `TextMatch` EQL's
   match options, so it answers `matches` through `TextMatchQuery`.
+
 - **A binding asks which operators a field answers.**
   `dynamic::field_operators(&plan, field, &resolver)` lists the operators a
   field of a data plan answers, each with the index that answers it: what
@@ -2332,6 +2664,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dynamic::OperatorEntry` is one entry in the catalog's wire form.
   A generator asks this before the program runs, so it writes one query
   method per operator and holds no copy of the table.
+
 - **A query names an operator, not an index.**
   `cipher.query(op::Eq, "bob@example.com").on(&plan)` and
   `cipher.query(op::Matches, "ali").on(&plan)`: the operator comes first, as
@@ -2351,14 +2684,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a fields plan those are refused when the query is awaited, before any key
   is requested, as is a match configuration whose `op::MatchCase` disagrees
   with its options (`PlanError::MatchCase`).
+
 - **A match query has its own type, `sem::MatchQuery`.** It is the filter over
   the query's value; test a stored filter against it with
   `MatchTerms::matches(&query)`. It comes only from a query chain:
   `op::Supports::query` takes an `op::QueryToken` that only this crate can
   make.
+
 - **`Match` is a value.** `.with((Equality, Match))` declares the match index
   under the default configuration, as `Equality` declares equality;
   `Match::<MyConfig>::new()` is another configuration.
+
 - **`verify` drops a match query's false positives after decrypt.** A
   `MatchQuery` is `op::Probabilistic`: `query.verify(&value)` is `true` when
   every token of the query's value, cut by the index's own tokenizer and
@@ -2368,6 +2704,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copies of the text. An exact term has no `verify`, and none of this
   crate's indexes can answer `op::Matches` but with a probabilistic term
   (`op::TermFor`).
+
 - **The ordering operators, and `Between` as one term.** `op::Lt`, `Lte`,
   `Gt` and `Gte` take one value and `op::Between` a pair of bounds,
   `cipher.query(op::Between, &(18, 65)).on(&age_plan)`, inclusive at both
@@ -2382,6 +2719,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   What a query takes is the operator's `op::Arity` (`op::One` or
   `op::Pair`), and `op::Input` relates the value given to the plaintext the
   plan is checked against (ADR-0009, decision 7).
+
 - **The JSON operators are declared.** `op::Contains` and `op::ContainedBy`
   (`@>` and `<@`) and the accessor `op::AtPath<Op>`, `op::AtPath(op::Eq)`,
   which applies another operator at a JSON path and inherits its fidelity
@@ -2393,6 +2731,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for `AtPath<Eq>`, `Pathed<Pair>` for `AtPath<Between>`), and its
   `op::Input` is the JSON index's `(path, value)` and `(path, (lo, hi))`
   (ADR-0009, decision 1).
+
 - **`target_limit` says how many rows a match query should fetch.**
   `query.target_limit(want, &stats)` is `want` plus the false positives
   expected at the confidence `stats` names (99% by default), as an
@@ -2418,11 +2757,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   matching enum variants.
   The payload policy excludes plaintext, key material, tokens,
   ciphertext, search-index bytes, and raw context values.
+
 - **Data-driven input errors identify the field and the reason.**
   `dynamic::Reason` provides fixed reasons such as `MissingContext`,
   `DuplicateOutput`, and `FieldMissing`, with stable `snake_case` names
   through `as_str()`. Use `dynamic::Error::field()` and `reason()` to
   inspect these details, or `in_field()` to attach a field name.
+
 - **A data plan field may name an EQL type as its target.** Beside the
   output form, `dynamic::record::plan_with` reads `{"context": [...],
   "target": "TextEq", "type"?: ...}` — the two forms are exclusive — and
@@ -2444,545 +2785,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under it. `FieldPlan::with_target`, `FieldPlan::target()`,
   `Plan::new_with`.
 
-### Breaking
-
-- **`IndexSpec` has a sixth variant, `Json(JsonOptions)`** (the JSON index
-  above), so a `match` over it needs an arm for it.
-
-- **The order terms' `from_bytes` takes the buffer.** `OreTerm`, `OpeTerm`
-  and `OreBlockTerm::from_bytes` take a `Vec<u8>` and keep it, copying
-  nothing; each also implements `TryFrom<Vec<u8>>`. `TryFrom<&[u8]>`
-  remains, and copies once. `OpeTerm` now refuses a term whose leading
-  carry byte is not 0 or 1, which clww-ore's comparator already refuses
-  (`TermBytesError::MalformedCllwCiphertext`).
-
-- **stack-encrypt requires stack-kms 0.2 and stack-auth 0.44.** It
-  re-exports `stack_kms::{diagnostic, ErrorPayload}` and stack-kms as
-  `stack_encrypt::kms`, so a crate that names a stack-kms or stack-auth type
-  stack-encrypt takes or returns moves to those versions with it.
-- **stack-encrypt requires the vitaminc 0.8 crates, clww-ore 0.6 and
-  ore-rs 0.10.** A crate that names a vitaminc type stack-encrypt takes or
-  returns moves to 0.8 with it. What changes for a caller:
-  - **Every order term changes.** cllw-ore is now `clww-ore`. Its
-    keystream was fixed, and its schemes' names (`clww-ore`, `clww-ope`),
-    which every term's salt binds, changed, so ORE and OPE terms written
-    before do not compare with new ones. Block ORE goes through ore-rs's
-    single `BlockOre` scheme, which keys its 6-bit and chained engines
-    under a new label, so its terms change too. The wire formats, the key
-    domains of this crate and every sealed ciphertext and equality term are
-    unchanged: a stored row still opens, and its order terms are re-derived.
-    `tests/fixtures/stored_rows_v1.json`'s order terms were re-frozen.
-  - `sem::OreCllw8VariableV1` and `sem::OpeCllw8VariableV1` are renamed
-    `OreClww8VariableV1` and `OpeClww8VariableV1`, as clww-ore names them.
-  - **A sealed `None` of a fixed-width type is as long as a `Some`.**
-    vitaminc 0.8 seals it as a typed null, padded to the type's leaf length,
-    so absent values no longer show in the length of their ciphertexts. A
-    reader on vitaminc 0.7 or older refuses a typed null, so upgrade
-    readers before writers; every null written before still opens. The
-    `dynamic` feature's sinks carry a typed null through the value model,
-    and the frame a binding receives holds the plain null.
-  - **A null has an equality term** (vitaminc-normalize 0.8, #1298), the
-    one term every null of a context shares, on the typed path
-    (`EqualityTerm` of a `None`) and the dynamic one (`IndexSpec::Equality`
-    now defines a null). No other index has a term for a null.
-  - **Block ORE's text ceiling is unchanged, but counted the new way.**
-    `vitaminc-ore` puts the marker byte in front of text itself now, and
-    ore-rs's 1024-byte ceiling counts it, so the fold is still at most 1023
-    bytes.
-
-- **`IndexSpec` has a fifth variant, `OreBlock`** (the block ORE index
-  above). The enum is exhaustive on purpose, since a binding has to be
-  taught each index, so a `match` over it needs an arm for `OreBlock`. The
-  dynamic path answers an ordering through ORE, else block ORE, else OPE,
-  whichever the field declares.
-- **A target's query is handed the index that answers its operator**
-  (`dynamic` feature). `TargetResolver::query` and `record::query` take an
-  `&IndexSpec` after the type's name and the field respectively;
-  `query_term` passes the index `OpSpec::answered_by` picks over the type's
-  indexes. A type whose query carries every term may ignore it. One whose
-  terms are optional derives that index's term alone, so EQL v4's
-  `TextSearch` answers `=` and `<` on text too short to make a match term,
-  and makes one only for `matches`. A resolver adds the parameter; a caller
-  of `record::query` passes the index it queries through.
-- **A ciphertext that opens as the wrong type is `Error::OpenedType`, not
-  `Error::Aead`** (#1118). A typed decrypt of a leaf that authenticates but
-  holds another type (an integer opened as `String`, a value too wide for
-  the target) was reported as `Aead`, the error for a wrong key or a
-  tampered ciphertext, and the Go guest reported it as `STATUS_AUTH`. The new
-  variant names only the type the target reads (`expected`). The Go guest
-  maps it to `STATUS_ENCODING`, as it does a typed record field that opens to
-  another kind. A wrong key, a wrong context and a tampered ciphertext are
-  still `Aead`. A container whose shape the target refuses (a map missing a
-  field) is `OpenedType` too: a container's membership and order are not
-  authenticated, by design, since stored values map to rows and columns a
-  database returns in any order and a query selects in part.
-- **An 8- or 16-bit integer in a dynamic value keeps its width** (`dynamic`
-  feature; #1144). The value model used to widen it to 32 bits before it
-  was sealed; now it is sealed as itself, so a field declared `int16` seals
-  an int16 leaf. A record sealed before under a 32-bit `type` does not open
-  under a plan that declares the narrower kind (`Plan(FieldType)`): the
-  typed decrypt checks the leaf's kind against the plan's. The seal side
-  breaks the same way: a host that sends an 8- or 16-bit leaf for a field
-  whose plan declares a 32-bit `type` is refused (`Reason::FieldType`, naming
-  the field), where the leaf used to be widened. Send the declared width, or
-  declare the narrower kind. The Go SDK converts to the declared width itself,
-  so Go code generated before this change still seals.
-
-- **A dynamic plaintext is a frame, not a value tree** (`dynamic` feature;
-  #1232, vitaminc ADR 0001). vitaminc 0.6 has no shared value type: a value
-  describes itself once, and sinks consume it. `dynamic::ValueFrame` is now
-  the engine's plaintext for a value whose type is known only at run time:
-  one value as its transport frame, in the engine's value model (an 8- or
-  16-bit integer read as the 32-bit integer of its sign, as before; a
-  128-bit integer or a date refused, as before), in a `Protected` buffer
-  wiped when it drops. It walks its own bytes into any sink (`Encrypt`) and
-  is a decrypt target that writes what it opens straight into a frame
-  (`Decrypt`). The plaintext paths walk frames:
-  - `record::encrypt`, `encrypt_with` and `check_source` take the source as
-    any `Encrypt` (a `ValueFrame`, a `vitaminc_aead::Frame`, or a Rust value
-    a test spells), walk it once and write each field's value into a
-    `ValueFrame` of its own, which is all the engine keeps of it. A value
-    refused while the source is split names its field, with the reasons it
-    had (`RepeatedKey`, `Unframeable`, `FieldType`; a value the value model
-    does not hold is `FieldType` inside a passthrough subtree too).
-  - Two refusals changed. The split is one walk of the source that stops
-    at its first fault, so of several faults in one row, those the split
-    finds (a repeated key, a value outside the model) are reported in
-    source order rather than plan order: the walk does not copy the rest of
-    a source it has already refused. And a passthrough value in a field
-    that seals a ciphertext and derives a term is now `Source { reason:
-    Passthrough }` whatever order the field lists its outputs in. It was
-    `Term` when a term output came before `c` in the plan and `Source`
-    otherwise, so the answer depended on how the outputs were spelled.
-  - `record::decrypt` and `decrypt_with` resolve to one `ValueFrame` (the
-    record, or the batch) instead of an `FfiValue`: each field opens into a
-    frame, which is walked into its entry of the record's frame and wiped.
-  - `read`, `query_term`, `check_query` and `verify` take their input as any
-    `Encrypt`, and `read` returns a `ValueFrame`; `verify` takes the page of
-    values as any iterator of sources (`ValueFrame::elements` splits a list
-    a binding handed over).
-  - `ValueFrame::check` checks frame bytes as `ValueFrame::from_bytes` does
-    and hands them back as a `Frame` to walk in place, with no copy: the Go
-    guest encrypts and checks a record source, and reads a query's input,
-    that way, so the only copies of a source's plaintext are the per-field
-    frames the split writes.
-  - `IndexSpec` is an `Index` of `ValueFrame` (it was of `FfiValue`), so a
-    Rust chain over dynamic fields names `ValueFrame` fields.
-  - `TargetResolver::encrypt` and `query` take a `ValueFrame`, and
-    `decrypt` resolves to one.
-
-  `FfiValue` is gone (see the entry after next).
-  Ciphertexts, terms and the cross-language fixtures are byte for byte what
-  they were. The Go guest decodes plaintext as `ValueFrame`s and returns an
-  opened record's frame as it is. Copies of an opened string that remain in
-  the guest's memory after a decrypt were traced to the plaintext output of
-  AES-256-GCM's keystream XOR, left in the unwiped stack temporaries of the
-  RustCrypto crates behind vitaminc-encrypt's wasm32 backend (their number varies
-  with the leaf's length), not to this crate, and
-  `TestPlaintextDoesNotRemainInGuestMemoryAfterDecrypt` stays skipped with
-  that reason (cipherstash/vitaminc#370). The heap is guarded separately:
-  `tests/heap_hygiene.rs` runs the record encrypt (from a `ValueFrame` and
-  from a raw frame), the record decrypt (with a nested field), `query_term`
-  and `verify` under an allocator that fails the test on any freed block
-  still holding plaintext.
-- **Order terms encrypt through cllw-ore's vitaminc schemes, and text is
-  ordered.** An ORE or OPE term is now cllw-ore 0.5.2-rc.1's
-  `vitaminc::Ore`/`vitaminc::Ope` encryption of the value's `vitaminc-ore`
-  order encoding: the engine passes the value through and names its type's
-  target (`sem::Orderable`: integers at their own width, `f32`/`f64` as
-  `F64`, text as `Text`, bytes as `Bytes`), and cllw-ore does the encoding.
-  Text is ordered by the system ADR-0002's fold (Unicode 16 NFC with case
-  and accents folded), so `Café`, `cafe`, `CAFÉ` and `cafe` with a
-  combining accent are one term and tie, `alice` orders before `Zoe`, and
-  `é` orders with `e`, not after `z`. Every order term changes bytes: the
-  key labels move to `/v2`, the column salt binds the scheme and the
-  target, and text and bytes go in behind cllw-ore's marker byte. An order
-  term written by 0.1.0 or 0.2.0 (or by the Go module's v0.1.0-alpha.1)
-  does not compare with one this release derives, and nothing refuses it:
-  a `<`, `BETWEEN` or `ORDER BY` over a column holding the old terms
-  silently misses or misplaces rows. Re-derive a column's ORE and OPE terms
-  (encrypt its rows again) before querying it with this release. Every source type's term is one ciphertext type,
-  `OreCllw8VariableV1` or `OpeCllw8VariableV1`; `OreTerm<T>` and
-  `OpeTerm<T>` keep `T` to name the source, and `new`, `inner` and
-  `into_inner`, `KeysetCipher::ore_term` and `ope_term` take or return those
-  types. `sem::CllwOreEncrypt` and `sem::CllwOpeEncrypt` are no longer
-  re-exported, and the term bounds are `sem::Orderable`: a sealed trait
-  with one item, `const TARGET: OrderTarget`, the `vitaminc-ore` target a
-  type's values are encoded as. The value goes to the scheme as the
-  `vitaminc-aead` `Encrypt` source it is, by reference, and the engine
-  holds the one copy in a `Zeroizing` and wipes it; so an order term's
-  source is an owned `String` or `Vec<u8>`, and `&'static str`,
-  `&'static [u8]`, `Zeroizing<String>` and `Zeroizing<Vec<u8>>` are no
-  longer sources. Text holding a code point Unicode 16 does not assign has
-  no order term (`TermError::Normalize`), on write and on query. The
-  ordering operators are answered on text, on the typed path
-  (`op::Ordered` for `String`) and on the data-plan path, so a binding
-  generates them too.
-- **A `u8` and an `i8` have no order term, as a `bool` has none.** An order
-  term over 256 values ranks every row among 256, which a few known rows
-  resolve to the values, the leak the crate already refuses for a boolean's
-  two. `u8` and `i8` leave `op::Ordered` and `sem::Orderable`, so
-  `OreTerm<u8>`, `OpeTerm<i8>` and an `Ore` or `Ope` index on either do not
-  compile; `dynamic::admits` refuses ORE and OPE on `int8` and `uint8`
-  (`Reason::IndexNotAdmitted`, as for a boolean), and a data plan naming
-  one is refused when it is built. Both keep their equality term. The
-  refusal is a compile error now, so `TermError::NoOrderTerm` (code
-  `stack_encrypt::no_order_term`), which `bool` raised at run time, is
-  gone. The `value_kinds.json` fixture's `i8` and `u8` fields carry
-  equality alone, and the frozen `stored_rows_v1.json` loses its four
-  8-bit order terms under the order-term exception; every other stored
-  byte is as it was.
-- **Floats are ordered.** An `f32` or `f64` is encoded at the `F64`
-  target, whose encoding folds `-0.0` into `0.0` and every NaN into one
-  value above `+Infinity`: Postgres's `float8` order. So the ordering
-  operators are answered over `f32` and `f64` (`op::Ordered`) and over a
-  data plan's `float32` and `float64` fields, which they were not. An `f32`
-  is ordered as the `f64` it widens to: vitaminc widens it exactly, so an
-  `f32` and its `f64` are one term. Float order terms change bytes with
-  every other order term (above).
-
-- **A binding's control data is read from its frame with serde, not
-  decoded into an `FfiValue`** (`dynamic` feature). Each message is a typed
-  value read straight from the frame bytes by `vitaminc_aead_frame::serde`,
-  so no tree is built and every message refuses an unknown key, a repeated
-  key or a wrong type the same way:
-  - `dynamic::context` takes the context's frame bytes. An integer is read
-    at the width the frame carries, and only `i32`, `i64`, `u32` and `u64`
-    are contexts: an 8- or 16-bit integer, which was widened to 32 bits
-    before, and a 128-bit one are `Reason::ContextKind`, as are bytes that
-    are not one frame.
-  - `record::plan` and `record::plan_with` take the plan's frame bytes.
-    `IndexSpec::from_frame` replaces `IndexSpec::from_value`, and
-    `Output::from_value` is gone. Each `Reason` a plan was refused with is
-    unchanged, with two exceptions: a key, a field or a match option given
-    twice is refused by the frame before the plan is read, as
-    `Reason::NotAnObject` naming no field (it was `RepeatedKey` or
-    `DuplicateField`), and so are bytes that are not one frame. An index's
-    payload may be missing or null alike: `{"match": null}` is a bare
-    `"match"`, and `{"eq": null}` a bare `"eq"`.
-  - `Stats::from_frame` replaces `Stats::from_value`.
-  - The engine's answers are `Serialize`, written to a frame by serde,
-    byte for byte what the `FfiValue` encoders wrote (pinned in the tests):
-    `QueryTerm`, `TargetDescriptor` and `IndexSpec` replace their
-    `to_value`, `OperatorEntry::new` replaces `operator_to_value`, and
-    `Limit::rows` replaces `limit_to_value` (`None` writes null).
-
-- **`dynamic::FfiValue` is removed** (`dynamic` feature, #1252). Nothing
-  takes a value tree any more: a plaintext is a `ValueFrame`, and control
-  data is read from its frame by serde (above). Gone with it are
-  `Utf8String`, the tree's sink types (`ValueSink`, `ValueSeq`, `ValueMap`,
-  `Put`, `Root`, `Element`, `Entry`), `ValueKind::holds` and
-  `FfiValue::kind`. `ValueKind` and `ParseValueKindError` are unchanged and
-  still exported from `dynamic`, as is `FromFrameError`, now the error of
-  `ValueFrame::from_bytes` and `ValueFrame::check` alone. A value a test or
-  a caller spelled as an `FfiValue` is a Rust value instead
-  (`ValueFrame::of(34u32)`, `ValueFrame::of(&map)`), or the frame bytes a
-  binding sends. Stored records, terms and the frozen fixtures are byte for
-  byte what they were.
-
-- **A match value with no tokens is stored as the empty filter, so
-  `KeysetCipher::match_terms` is no longer a query.** In 0.2.0 the same call
-  served write time and query time, and refused text that cuts no token
-  under the match index's tokenizer (empty or separator-only text, or text
-  shorter than the n-gram length) with `TermError::EmptyTermText`. Now it
-  derives the stored filter only, and returns the empty filter (`bf: []`)
-  for such text with no error. **Do not send the output of `match_terms` as
-  a query:** EQL treats an empty filter as contained by every stored filter,
-  and its query domains do not refuse one, so that query returns every row
-  with no error anywhere. A query comes from `cipher.query(op::Matches, ..)`,
-  which still refuses such text with `TermError::EmptyTermText`, when the
-  query is awaited, before a term exists and before any keyset is loaded
-  (`op::Supports::check` now takes the query's value); `dynamic::term`
-  refuses it for a match kind the same way. The stored side is the change a
-  caller sees: one two-letter name no longer fails a whole row, the value
-  seals and opens as any other, and the `dynamic` record path stores it the
-  same way. Storing the empty filter tells a reader of the database that the
-  value is empty, separator-only or shorter than the n-gram length
-  (ADR-0009).
-- **stack-encrypt requires the vitaminc 0.6 crates.** They are the first
-  release of vitaminc ADR 0001, which the entries below build on. A crate
-  that names a vitaminc type stack-encrypt takes or returns (`Encrypt`,
-  `Decrypt`, `Protected`) moves to 0.6 with it.
-- **Equality terms derive through `vitaminc-normalize`, so `TextEq` compares
-  text in Unicode 16 NFC.** An equality term is the PRF over the value's
-  normalized bytes under vitaminc's domain for its kind: `café` written with
-  a precomposed `é` and with `e` and a combining accent is one term, every
-  integer width of one number is one term (`34u32` and `34i64` match), both
-  float widths of one number are one term, and a date, timestamp, decimal
-  or uuid derives in a domain of its own. `KeysetCipher::equality_term`,
-  `target::equality`, the `Equality` index and `op::Eq` take an `Encrypt`
-  that is one scalar where they took a `PrfValue`. A boolean, a null or a
-  container has no equality term (`TermError::NoEqualityTerm`); a `bool`
-  satisfies the new bound, so equality on one now fails when the term is
-  derived where it used to fail to compile. Text holding a code point
-  unassigned in Unicode 16 (an emoji newer than it, say) is refused
-  (`TermError::Normalize`), when it is written to an equality or match
-  column as well as when it is queried: the whole record's encrypt fails.
-  Match text is tokenized in the same normal form, and refused the same
-  way. Every equality and match term changes
-  bytes (the domains move to `/v2`); ORE and OPE terms do not. No stored
-  term existed to keep; the record fixture is regenerated. Text order
-  terms are encoded in the same normal form, folded further (see "Order
-  terms encrypt through cllw-ore's vitaminc schemes" above), so equality
-  and ordering agree on two forms of `café`.
-- **`dynamic::Value` and `dynamic::Scalar` are gone.** A field lowered from
-  data holds an `FfiValue`, which is now `Clone` (a deep copy into fresh
-  `Protected` payloads, as `Value`'s was) and reads as a context label.
-  `dynamic::term` takes any `Encrypt` (an `&FfiValue`, a transport frame
-  walked in place, a Rust value) and derives at the one scalar it holds;
-  `IndexSpec::defines(value)` replaces `IndexSpec::supports(&scalar)`, and
-  `IndexSpec` is an `Index<FfiValue>`.
-- **A boolean has no order term**, on the typed path and through a plan or
-  `dynamic::term`: with two values, an ORE or OPE term would tell anyone
-  holding the column which rows are `true`. An ORE or OPE term of a `bool`
-  (`KeysetCipher::ore_term`, the `Ore` and `Ope` indexes) is refused with
-  the new `TermError::NoOrderTerm`, before any key is minted, where cllw-ore
-  used to order one. `dynamic::admits` now refuses ORE and OPE on `bool`, and
-  admits equality on `float32` and `float64`, which vitaminc gives an
-  equality domain. A 128-bit integer has an equality term and no order
-  term.
-
-- **Values describe themselves with vitaminc's new `Encrypt` and read back
-  with `Decrypt` (vitaminc ADR 0001).** `KeysetCipher::encrypt`,
-  `StackCipher::decrypt` and every target take the new `Encrypt`, a source
-  that describes its value to a sink, where they took the old
-  visitor-driven `Encrypt`, and `Decrypt` where they took
-  `Decrypt<'static>`; derive both with `vitaminc_aead::{Encrypt, Decrypt}`
-  (`stack_encrypt::{Encrypt, Decrypt}` re-exports them). The name is the
-  same and the trait is not: a hand-written impl of the old one does not
-  compile against the new one. `Decipher`, `Element` and `Cipher` are no
-  longer re-exported, and `StackDecipher` and `BoxedPassthrough` are gone.
-  A pending tree is planned rather than driven:
-  `PendingStackCipherText::plan(value, aad)`, then `seal` or
-  `into_pending` as before. The key fetch is unchanged: one batched
-  `generate_keys` per assembly to seal, one `retrieve_keys` per keyset to
-  open.
-- **Every leaf records its type, so a Rust field and a data-plan field
-  share leaves.** A Rust `u32` and a data plan's `uint32` field seal the
-  same leaf under the same context, and each opens the other's; a reader of
-  another kind (text for an integer, an integer for bytes) is refused rather
-  than handed changed plaintext, as a bare `String` reader used to read a
-  binding's leaf as `"\nalice"` (#1118). An integer reader accepts an integer
-  leaf of any width whose value fits, and an `f64` reader an `f32` leaf,
-  which change no value.
-  Leaves are vitaminc's wire version 2, so a ciphertext sealed by an
-  earlier build does not open.
-- **An absent value is a sealed null leaf**, a `Single` like any other
-  value: the absent marker (`CipherText::None`) and
-  `transcode::Visitor::absent` are gone.
-- **A passthrough travels as its frame.** `StackCipherText` is vitaminc's
-  `Node<SealedValue>`: a passthrough subtree is a `PassthroughFrame`, the
-  transport frame of its value, in place of a boxed value, and
-  `transcode::Visitor::passthrough` takes one.
-  A dynamic passthrough value the frame cannot carry is refused when the
-  source is read, before any key is requested, as `Error::Source` naming
-  the field: a repeated key as `Reason::RepeatedKey`, and a value nested
-  deeper, or holding text, bytes or a key longer, than a frame carries as
-  the new `Reason::Unframeable` (`"unframeable"`).
-- **`dynamic::FfiValue` and `dynamic::ValueKind` are this crate's own**,
-  with the same variants and kind names, since vitaminc no longer has a
-  value tree. A value crosses a binding's boundary as a transport frame
-  (`FfiValue::to_frame`, `FfiValue::from_frame`), and is read through its
-  `Decrypt` sink: an 8- or 16-bit integer in a frame reads as the 32-bit
-  variant of its sign, and a scalar no variant holds is refused.
-
-- **`StackCipher::query_index` is gone**, with `QueryIndexBuilder` and
-  `QueryIndex`. Every query names an operator now that the orderings have
-  arrived:
-  - `query_index(Ore, &v)` over an integer is `query(op::Lt, &v)` (or any
-    ordering; the term is the same `OreTerm`).
-  - `query_index(Match, text)` is `query(op::Matches, text)`, which is not
-    the same call. It returns a `MatchQuery`, not the stored `MatchTerms`;
-    it refuses text that cuts no token (`TermError::EmptyTermText`); and it
-    compiles only for a configuration that implements `op::MatchCase`. A
-    configuration without one needs that one-line impl to be queried.
-  - `query_index(Ore, text)` and `query_index(Ope, text)` are
-    `query(op::Lt, text)` and `query(op::Lt, text).via(Ope)` (or any
-    ordering), whose term is the text's folded order term (see "Order terms
-    encrypt through cllw-ore's vitaminc schemes" above).
-- **`op::Supports`, `op::Answers` and `op::DefaultIndex` are keyed by the
-  query's input**, `Supports<Op, In>` with `In: Input<Op::Arity>`, in
-  place of the plaintext; for every operator but `Between` the input is
-  the plaintext, so `Supports<Eq, S>` reads as before. `Supports::check`
-  takes the input and returns `Error`, and `Supports::query` takes the
-  input's terms (`In::Terms<Self::Term>`: one term, or a pair for a
-  range). `plan::Resolves::resolve` takes the index and the call's context
-  and returns the index and the label.
-- **The query chain starts with the operator.** `cipher.query(op, v)`
-  replaces `cipher.query(v)`: `cipher.query(op::Eq, v).on(&plan)` replaces
-  `cipher.query(v).using(&plan).equality()`, and `on` replaces `using` for
-  queries only (a write still runs `using` a plan). An index's own term, for
-  an index no operator answers yet (`Ore`, `Ope`), is
-  `cipher.query_index(Ore, v).on(&plan)`, which goes when the ordering
-  operators arrive. `QueryUsing` is gone; the chain's types are `QueryBuilder`, `QueryVia`,
-  `QueryIndexBuilder`, `QueryIndex` and `QueryOp`, and the plan shapes
-  implement `plan::Chooses` and `plan::Resolves`.
-- **`Match::default()` is `Match`.** The match index under the default
-  configuration is the value `Match`, and `Default` is now implemented for
-  every `Match<O>`, so `Match::default()` no longer infers the configuration.
-
-- **Update pattern matches for `dynamic::Error`.** `Context`, `Plan`,
-  `Source`, and `Record` now carry
-  `{ field: Option<String>, reason: Reason }`; `Term` also gains
-  `field: Option<String>`. For example, replace `Error::Plan` with
-  `Error::Plan { .. }`. Messages include the reason and the field when
-  known. Extra input fields are reported as `UnknownField` after the
-  plan's declared fields are checked, replacing the earlier field-count
-  check.
-- **Key-management errors pass through directly.** `Error::Kms` now uses
-  the underlying `stack_kms::Error` message, code, and help. The
-  `ZeroKMS data-key operation failed:` prefix is removed, and `source()`
-  returns the underlying error's own cause. ZeroKMS is CipherStash's
-  key-management service.
-- **Error messages omit potentially sensitive values.**
-  `Error::ContextMismatch` reports the stored context's length and number
-  of parts instead of its contents. `sem::TermError::Prf` omits the
-  underlying pseudorandom-function implementation's message, and
-  `sem::TermBytesError::MatchPositionOutOfRange` omits the position read
-  from search-index bytes, and `LabelError::Reserved` names the segment
-  but not the reserved character, since a `context_field` label is record
-  data. These details remain available on the Rust
-  error values for callers in the same process, including the `stored`
-  field on `ContextMismatch`. A one-value plan's
-  `PlanError::DuplicateIndex`, `IndexNotDeclared` and `IndexOptions` name
-  `the value` where they used to quote the plan's or the call's context;
-  the caller already holds that context.
-- **A data plan field with a term output must declare its `"type"`.** A
-  plan whose indexed field (`"eq"`, `"match"`, `"ore"`, `"ope"`) has no
-  `"type"` is refused when it is built (`Error::UntypedIndex`, naming the
-  field), by `record::plan`,
-  `record::plan_with`, `Plan::new` / `Plan::new_with` and
-  `Plan::with_context_field` alike: the field's
-  terms derive from the one declared kind, with every value checked against
-  it, never from whatever tag each value arrived with. The type stays
-  optional on a field whose only output is `"c"` or `"passthrough"`, and on
-  a target field, whose kind is the EQL type's own. The Go SDK already
-  fills `"type"` on every field from the Go type, and `record.Plan.Validate`
-  refuses an indexed `Untyped` field naming it, so generated code is
-  unaffected; a plan written by hand without types must add them. Declaring
-  a type changes no stored byte, so a row stored as the declared kind opens
-  as before. A row stored as another kind fails to open with
-  `PlanError::FieldType`, and fails any batch that holds it; its terms do
-  not match a query of the declared kind either. Re-encrypt such rows as
-  the declared kind: they are still readable, because a plan that gives the
-  field only `"c"` and no `"type"` remains valid and opens a row of any
-  kind, whatever indexes it was sealed with. Open the rows under that plan,
-  convert each value to the declared kind, and encrypt it again under the
-  typed plan.
-
-- **A target description carries a source mode.** `Encryption` gains a
-  last type parameter, `M: SourceMode = Borrowed`, saying how it is handed
-  its plaintext. Code that names `Encryption<'s, S, T, K, Ctx>` still
-  compiles and means the borrowed mode it always ran in.
-- `ciphertext`, `equality`, `matching`, `ore` and `ope` gain a source-mode
-  type parameter, `M`. A turbofish must name it: `ciphertext::<S, K, M>()`,
-  and in `matching` it comes before `O` (`matching::<S, K, M, O>()`). A call
-  whose result type does not fix the mode must name it; `Borrowed` is the
-  old behaviour. In return `ciphertext`, `equality`, `ore` and `ope` no
-  longer ask `S: Clone` themselves: only borrowed mode does.
-- `sem::MatchTerm` is renamed `MatchTerms`: a match index produces a set of
-  terms, not one. `MatchTerm` remains as a deprecated alias.
-- `TermBytesError::OddMatchTermLength` is renamed `OddMatchTermsLength`. An
-  enum variant cannot be aliased, so a `match` that names it must change.
-- `dynamic::TermKind` is gone; `target::IndexSpec` is the one data form of
-  an index. `Output::Term`, `Error::Term`'s `kind`, `Scalar::of` and
-  `dynamic::term` take an `IndexSpec` (the last two by reference), and
-  `Output` is no longer `Copy`. A plan's wire form is unchanged: a bare
-  `"match"` still means the default options.
-- **`dynamic::record` is a lowering into the plan builder, not a second
-  executor** (ADR-0007). `record::encrypt` and `record::decrypt` are no
-  longer `async`: each checks and converts its input with no cipher
-  (`Error::Source`, `Error::Term`, `Error::Record`, as before) and returns
-  the plan's `Pending`, whose failure is the crate's `Error`; a typed field
-  that opens to another kind is now `Error::Plan(PlanError::FieldType)` on
-  the await rather than `dynamic::Error::Record`. `dynamic::term` asks
-  `K: 'static`. The stored record shape (`"c"` and the term keys per field)
-  is unchanged, with one addition below.
-- **A data plan field's `"context"` must be the field's label** — a list of
-  at least two plain segments (`["users", "age"]`), optionally extended by
-  scalar parts nested to the left (`[["users", "age"], 7]`) — and every
-  field of one plan must share the label's prefix and the extension, which
-  become the plan's one context and its `.extend(..)`. A bare text part
-  (`"users/age"`), an integer, bytes or a one-segment label is refused
-  (`Error::Plan`): a fields plan cannot seal a field outside the record
-  context, and the derive lost that in the same release. Two sealed or
-  indexed fields under one label are refused for the same reason the
-  builder refuses them (`PlanError::SharedIdentity`). A record a Go program
-  wrote with a `label=` tag is unaffected; one written with a `context=`
-  tag is not readable through a plan.
-- **Every data plan field seals the tagged `FfiValue` leaf, whatever its
-  `"type"`**, as every field did before; the type admits indexes and checks
-  kinds and changes no bytes, so a row written without a type opens under a
-  plan that declares the kind it was sealed as, and a binding that starts
-  sending `"type"` re-encrypts nothing stored as that kind. A Rust `u32` or `String` field under the same label
-  derives the same terms as the data field but a different leaf, and the
-  two leaves cannot be told apart by inspection (a bare string that begins
-  with U+000A is a valid tagged string), so the lowering does not choose an
-  encoding from the type and a Rust record whose rows a binding must open
-  declares `dynamic::Value` fields, which are the same declaration as a data
-  plan's. One leaf encoding for both authors, or the encoding bound into
-  the leaf's context so the wrong reader fails closed, is a change to the
-  Rust chain's bytes, tracked in #1118.
-- `dynamic::Output` gains `Passthrough` (the wire key `"passthrough"`). The
-  enum is exhaustive on purpose, so a match over it must name the variant.
-- `target::DeclaredContext` holds several extension parts: `with(part)`
-  appends one, and `under` nests them to the left as `NonEmpty::with` does.
-  One part behaves exactly as before.
-- **`stack-encrypt-derive`: a field-level `#[stash(context = "..")]` is
-  removed on every derive form** (0.2.0 accepted it). On a `plaintext = T`
-  record, remove it: all outputs of the record share the caller's context. On
-  a field of a `struct = ..` derive, write `#[stash(identity = "..")]`, which
-  keys the field under `("<context>", "<identity>")` (`users/nickname`), not
-  under the bare literal (`nickname`). Either way the field moves to a
-  different context from the one 0.2.0 used: data written by 0.2.0 does not
-  decrypt under it (ZeroKMS refuses the key, `Error::Kms`) and its equality,
-  match and order terms do not match new query terms, so re-encrypt that
-  data. Before the literal went, a non-plain literal such as
-  `"readings/unit"` was already refused, for the same reason.
-- **`stack-encrypt-derive`: `#[stash(nested)]` is removed** (0.2.0 accepted
-  it). Remove it: a record-typed field of a `struct = ..` derive is an
-  ordinary field, keyed under `("<context>", "<field>")`, and its inner
-  fields sit under that (`("user/age", "accounts/user")` where `nested` gave
-  `user/age`). That is a different context from the one 0.2.0 used: data
-  written by 0.2.0 does not decrypt under it and its terms do not match, so
-  re-encrypt that data.
-- **`stack-encrypt-derive`: a plaintext field of a `struct = ..` derive has
-  one output.** 0.2.0 accepted several fields `from` one plaintext field
-  (`email: StackCipherText` beside `#[stash(from = email)] email_hm:
-  EqualityTerm`). Write one field of type `Encrypted<Terms>` instead
-  (`email: Encrypted<EqualityTerm>`). Its ciphertext and terms are derived
-  under the same context as before (an equality term is the same bytes), so
-  stored data still opens and its terms still match; what changes is the
-  record's shape, one field where it held two.
-- **The plan API listed under Added changes shape before its first
-  release** (none of this is in 0.2.0; it matters only to code built
-  against the unreleased tree). `Plan::fields()` now starts a fields plan,
-  so a built plan's field iterator is `Plan::field_plans()`. A one-value
-  plan is `ValuePlan<S, Indexed<X>>` (from `with`) or
-  `ValuePlan<S, Typed<T>>` (from `encrypt_into`), in place of
-  `ValuePlan<S, X>`. `Plan::label` and `ValuePlan::label` return
-  `Option<&Label>` (`None` for a plan whose context comes from the call or
-  a context field), as `FieldPlan::label` does. `Runs::pending`,
-  `Opens::decryption`, `Plan::encryption`, `Plan::decryption` and
-  `ValuePlan::encryption` take the context the call names (an
-  `Option<Label>`) beside the extension, and `Runs::check` /
-  `Opens::check` take it too. The field verbs take a `FieldRef` (a name or
-  a picker) in place of `&str`; a name still works as before.
-- **`stack-encrypt-derive`: every field type of a `struct = ..` record
-  implements `DecryptField<F, CallerContext>`** for the plaintext field `F`
-  it is derived from, even when the record derives `EncryptFrom` alone: the
-  record's plan seals and opens each field. 0.2.0 asked only
-  `EncryptFrom<F>`. Every target in this crate and every record deriving
-  `DecryptInto` qualifies; a borrowed plaintext field (`&'static str`) does
-  not, since nothing opens into a `&str`: derive from an owned field.
-- **`stack-encrypt-derive`: a record that declares one index twice compiles
-  and fails when encrypted**, with `Error::Plan(PlanError::DuplicateIndex)`
-  before any key request: two outputs of one index on a `plaintext` record
-  (two `EqualityTerm`s), or a field type that declares one twice. 0.2.0 wrote
-  the same term twice.
-
-### Added
-
 - **A data plan can take its context from a field of the record**, as a
   Rust chain's `FieldsBuilder::context_field` and the derive's
   `#[stash(context_field)]` do: a plan-level `"context_field": "<name>"`
@@ -3002,27 +2804,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Plan::context_field` names the field. `dynamic::Value` implements
   `IntoLabel`, and `LabelError` gains `NotText` for a context read from a
   value that is not a string.
+
 - `KeysetCipher::run`: run a description held in a variable over a value,
   under a context, without an `EncryptFrom` declaration.
+
 - `target::{SourceMode, ConsumeSource, ShareSource, Borrowed, Owned}`. In
   `Owned` mode a description is handed the plaintext by value, so a single
   operation consumes it with no copy and a plaintext that is not `Clone`
   (a zeroizing FFI value) can be sealed or indexed. The traits are sealed.
+
 - Indexes as types: `target::{Index, Indexes, Equality, Match, Ore, Ope}`,
   `indexed`, `Encrypted`, `Select` / `At` / `Whole`. A match index on an
   integer does not compile, and an index set is one index or a tuple of two
   to five, never `()`. `Index::spec` lowers an index to its `IndexSpec`.
+
 - `target::passthrough`: a field carried unsealed and unauthenticated.
+
 - `KeysetCipher::run_decryption` and `StackCipher::run_decryption`: run a
   `Decryption` held in a variable.
+
 - A dynamic plan's match index can carry options, as
   `{"match": {"tokenizer", "downcase", "k", "m"}}`.
+
 - A dynamic plan field may be carried through: `"outputs": ["passthrough"]`
   stores the value as it is under the `"passthrough"` key, unsealed and
   unauthenticated, and it comes back from `decrypt`.
+
 - `dynamic::Value`: an `FfiValue` as a plan field's plaintext, `Clone` by
   deep copy into fresh `Protected` payloads, so the borrowed engine can
   consume it. `dynamic::TermBytes`: a term as its frozen bytes.
+
 - `IndexSpec` implements `Index<Value>`, with `TermBytes` as its term, so
   an index named as data runs through `indexed()` like an index named as a
   type, from a data plan or from a Rust chain over `Value` fields. `Vec<I>`
@@ -3030,12 +2841,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Indexes<S>` for any `I: Index<S>`: an index set sized at run time, whose
   terms are a `Vec`; an empty one is refused when it runs
   (`PlanError::EmptyIndexes`).
+
 - `tests/fixtures/record_lowering.json`: records a Rust chain over `Value`
   fields and the data-plan lowering each sealed under one declaration, with
   their term bytes, under a deterministic key source;
   `tests/record_lowering.rs` opens each with the other. The fixture is the
   proof that the two are one engine (ADR-0007), and a Go test can read it
   later.
+
 - A dynamic plan field may declare its type, as `"type": "<kind>"`. The
   vocabulary is vitaminc's `ValueKind` (re-exported as
   `dynamic::ValueKind`), not a new enum, so this crate now needs vitaminc
@@ -3043,6 +2856,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`dynamic::admits`) and a value of another kind, on encrypt and on
   decrypt. `dynamic::read` reads a query value as a kind;
   `FieldPlan::with_type` and `field_type` set and read the declaration.
+
 - The `plan` module, the chained plan builder: `cipher.encrypt(&value)`,
   `cipher.query(&value)` and `cipher.open(record)`, each finished by
   `.await`, with `.keyset(..)` and `.extend(..)` on every chain. A value is
@@ -3050,6 +2864,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it (`.with(indexes)`), or field by field (`.fields()` then `encrypt`,
   `encrypt_index`, `index`, `passthrough` and `identity`). Every chain lowers
   to the combinators in `target` and produces the same bytes they do.
+
 - Saved plans: `Plan::context(c).fields()...build()` (a fields plan,
   `Plan<S, K>`) and `Plan::context(c).with(indexes).build()` (a one-value
   plan, `ValuePlan<S, X>`), run with `.using(&plan)` over a value, a slice
@@ -3058,29 +2873,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FieldValues` is a fields plan's record; `Fields`, `Field` and
   `FieldSchema` describe a value's fields; `FieldKind` says what a field
   does.
+
 - `all((..))`: two to four chains settled in one ZeroKMS request per
   request kind, under one keyset. Chains from different ciphers are
   refused; an opening that names no keyset still reads any keyset.
+
 - `PlanError`, carried in the new `Error::Plan`: every way a plan, or the
   value, record or query it runs with, is refused. A chain is checked
   (`Operation::check`) before it loads a keyset it names.
+
 - A passthrough field's name may be any text: it is under no label, so
   `FieldPlan::label` is `None` for one.
+
 - `IntoLabel` for `&String`, and `KeysetChoice` from a `&String`.
+
 - `target::TermSet`: a term type, or a tuple of two to five, names the
   indexes that derive it (`MatchTerms<O>` names `Match<O>`, options
   included).
+
 - `Encrypted<Terms>` is a target: it implements `EncryptFrom<S>`
   (described as `indexed(Terms::INDEXES)`), `Decryptable` and
   `DecryptField`, so a derived record can hold a ciphertext and its terms
   in one field.
+
 - `stack-encrypt-derive`: `#[stash(identity = "..")]` on a field of a
   `struct = ..` derive keys it under that segment in place of the plaintext
   field's name, the plan builder's `.identity(segment)`.
+
 - Two plan starts, each with an optional `.context(c)`: `Plan::fields()`
   (field by field) and `Plan::value::<S>()` (one value, then `.with(indexes)`
   or `.encrypt_into::<T>()`). `Plan::context(c).fields()` / `.with(..)` keep
   working.
+
 - A plan's context comes from exactly one place: the plan, the call that
   runs it (`cipher.encrypt(&v).context(c).using(&plan)`, and `.context(c)`
   on `cipher.query(..)` and `cipher.open(..)`), or a field of the value
@@ -3088,6 +2912,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   open against the context the caller expects). Two is
   `PlanError::TwoContextSources`; none is `PlanError::NoContext`, raised
   before any key is requested. `Plan::context_field()` names the field.
+
 - `encrypt_into::<T, _>(field)` on a fields plan, and
   `Plan::value::<S>().encrypt_into::<T>()`: the field or value is laid out by
   the target `T`'s own `EncryptFrom`, under `<context>/<identity>`, and
@@ -3097,24 +2922,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   context (`plan::ValueLayout`); running it through `.using(..)` or
   `ValuePlan::encryption` asks that a `CallerContext` converts into the
   target's context (`plan::ValueShape`).
+
 - `EncryptFrom::indexes()`: the indexes a target's terms answer, as data
   (empty by default; terms, `Encrypted<Terms>` and tuples name theirs).
+
 - A tuple of two to five targets is a target (`EncryptFrom`, `Decryptable`,
   `DecryptInto`, `DecryptField`): each element derived from the one
   plaintext under one context, opened through the element that holds a
   ciphertext. A tuple of terms alone is no field to open a record through.
+
 - Pickers: every field verb takes a `FieldRef`, a name or a name with an
   accessor (`plan::pick("email", |u: &User| &u.email)`), which reads the
   field directly and needs no `Fields` impl or turbofish.
+
 - `FieldPlan::identity()`; a pinned identity lets a field name that is not a
   plain segment (`"0"`, `"2fa_secret"`) be sealed and queried.
+
 - `PlanError::IndexOptions`: a query asked for an index the field declares
   with other match options.
+
 - **`stack-encrypt-derive`: `#[derive(EncryptFrom)]` emits the record's
   plan**, `Record::plan()`, and its `encryption()` runs it: a `struct = ..`
   record a fields plan of `encrypt_into` fields, a `plaintext = T` record
   `Plan::value::<T>().encrypt_into::<(A, B, ..)>()` over its outputs. The
   bytes are the same as before. `DecryptInto` is unchanged.
+
 - `Plan::value::<S>().context_field::<C>()` (`plan::ContextFieldStart`,
   `plan::Stored`): a one-value plan whose output is `(C, T)`, the call's
   context carried out beside the target, run through
@@ -3123,9 +2955,300 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ExpectedContext` before any key request). A `Typed` plan gains
   `encryption_with_context::<K, C>()`, run under a context of any type the
   target accepts.
+
 - `target::JoinContext` (sealed): the context a tuple of targets takes,
   the one every element accepts. A tuple of ciphertexts takes an
   `AeadContext`; a ciphertext beside a term takes a `CallerContext`.
+
+### Changed
+
+- **A write converts a value to its field's type, as a query does.** A
+  data plan's typed field now reads each value it seals by the rules
+  `dynamic::read` reads a query's input by. A number of another width or
+  kind converts when the conversion is exact: an `int64` 34, a `float64`
+  34.0 or a JavaScript `bigint` 34n written to an `int32` field is stored
+  as the `int32` 34. A conversion that would lose something stays refused
+  with `field_type`: a fraction or an out-of-range number for an integer,
+  a number a float type would round, a NaN to the other float type, a
+  float to a decimal. Nothing converts between a number and a value that
+  is not a number, to or from a date, a timestamp or a UUID, or from text.
+  A container is taken as it is, and nothing in it converts. The value is
+  sealed at the declared width, so stored bytes and terms are the ones
+  the same value sent at that width gives. This covers `record::encrypt`,
+  `encrypt_with`, `check_source`, `dynamic::Planned` and a target field's
+  `record::query`. A binding no longer needs to know a field's type to
+  write to it.
+
+- **`undefined` on a typed field is refused with a reason of its own.**
+  JavaScript's `undefined` written to a field that declares a type is
+  refused with the new `Reason::Undefined` (`"undefined"`), where it was
+  refused with `field_type`. It is not stored as a null, even on a field
+  with `"null": "sql"` or `"sealed"`: that would hide a property name spelt
+  wrong. A query of `undefined` is refused the same way. In a field that
+  declares no type, and inside a container, `undefined` is kept as it is.
+
+- **`dynamic::ValueKind` is defined in `vitaminc-aead`** (#1907). It is
+  re-exported at the same path, with the same 21 variants and names, so
+  code that names a kind does not change. What moved with it:
+  - `ValueKind::holds` and `name` are unchanged.
+  - `ValueKind::of(ty, &value)` gives the kind of a scalar, and
+    `ValueKind::zero()` a scalar of a kind.
+  - `ValueKind::sealed_null()` is now public, and returns
+    `Option<SealedNull>` (`Plain` or `Typed(FixedType)`) in place of
+    `Option<Option<FixedType>>`.
+  - `ParseValueKindError` is `vitaminc-aead`'s, re-exported at the same
+    path, with the same message.
+
+  No name, stored byte or frame byte changes.
+
+- **In a `wasm32` build, a data plan's batch of records is built a chunk
+  at a time when it settles** (#1768). `dynamic::record::encrypt_with` and
+  `decrypt_with`, given a batch, build its rows 64 data keys' worth at a
+  time, with a yield to the async runtime between two chunks, as a column
+  yields while it is fulfilled. So a host that cannot preempt a running
+  guest call gets control back while a large batch is built. A native
+  build still builds every row before it returns the pending. Fields with
+  an EQL type are not built in chunks: every row's EQL fields are still
+  run through the resolver before the first chunk. A call that succeeds
+  returns the same output. Two things a caller can see change:
+  - In a `wasm32` build, `Pending::context()` on such a batch lists no
+    contexts, and does not say that the batch will fail, until it settles.
+    A native build's batch lists its exact contexts, as before.
+  - A decrypt of a batch with more than one row refused before any key is
+    requested reports the first of those rows in the order they are
+    opened: row order, with the rows that leave out the same fields taken
+    together, in the order the first of them appears. Before, within one
+    such group of rows, a row whose stored values the plan refused (a
+    value of the wrong kind, or a context that is not the expected one)
+    was reported ahead of an earlier row whose context was refused as it
+    was opened. Across groups the order was already the order above, and
+    does not change. This is so in a native build too. In a `wasm32` build
+    the error comes after the yields of the chunks before that row, still
+    with no key requested.
+
+- **With `MatchOptions::short_words` on, a query asks for its short words
+  only when its whole text is shorter than one n-gram** (#1398). Before
+  this fix, "Mike Ng" did not find "Mike Nguyen". "san fr" did not find
+  "San Francisco" either.
+
+  An n-gram is a run of n characters in a row, such as "mik" in "Mike"
+  under trigrams. A short word is a word shorter than one n-gram, such as
+  "Ng" under trigrams. A stored value contains each short word as a
+  whole-word token, beside its n-grams. Before this fix, a query also asked
+  for each of its short words as a whole word. "Nguyen" contains "ng" only
+  inside a longer word, so "Mike Ng" missed "Mike Nguyen".
+
+  Now a query with an n-gram asks for its n-grams alone, as it does with
+  the option off. A query shorter than one n-gram asks for its short
+  words. Under trigrams, that is one short word: "Ng" finds "Ng" and "Mike
+  Ng", and not "Nguyen". Under longer n-grams it can be several words,
+  such as "Ng Wu" under 6-grams.
+  - Stored values do not change. No stored filter moves, so nothing needs
+    re-encrypting.
+  - Every query path uses the one rule, so a query's filter and its verify
+    agree. The paths are a field query (`Supports::prepare` and the term
+    it derives), `dynamic::query_term`, `dynamic::term`, `dynamic::verify`,
+    and `MatchQuery::verify`.
+  - A field query derives its term through the new `Index::query_operation`
+    (see Breaking). A match index returns the new `target::matching_query`.
+    That function builds the query's filter. Every other index returns its
+    `operation`. An index that wraps another forwards both methods.
+  - A set of indexes derives a query's terms through the new
+    `Indexes::query_operations`. The method calls each index's
+    `query_operation`, as `Indexes::operations` calls each index's
+    `operation`. One index, a tuple, and a `Vec` implement it.
+  - `target::matching_query` refuses text that keeps no token, with
+    `TermError::EmptyTermText`, because an empty filter would match every
+    row. So when you call it on its own, it refuses the text that a field
+    query's `prepare` refuses. `target::matching` still stores such text as
+    the empty filter.
+  - What the option reveals: one more token per short word, in every
+    stored value that contains one. The token is unique to the word.
+    Someone can tell the rows that contain "Ng" from the rows that contain
+    "Nguyen", and count them. A query shorter than one n-gram shows the
+    word tokens it asks for. A query with an n-gram sends no word token.
+
+- **The JSON path grammar is its own crate, `stack-encrypt-jsonpath`**
+  (#1687). `JsonPath`, `Segment` and `JsonPathError` moved there unchanged,
+  so that the derive can parse a field's declared paths at compile time
+  with the engine's own grammar. `stack_encrypt::json` re-exports all
+  three at the same paths, and `JsonPathError` keeps its code, help and
+  payload. The JSON text parser decodes strings with the same decoder as a
+  path's quoted names, which also moved. No stored byte changes: the
+  selector and token encodings of a path stay in this crate.
+
+- **A data plan lowers to the combinators directly** (#1488, first part).
+  `dynamic::planned::compose` and `opening` build each field's combinator
+  from the parsed plan, and the dynamic entry points run them:
+  `encrypt_with`, `decrypt_with`, `check_source`, `check_record`, and
+  `Plan::contexts`. The checks a binding asks without a cipher share
+  `check_names`, `check_stored` and `opening_base` with the lowering. The
+  plan builder is no longer in the dynamic path. No stored byte changes:
+  the record shape, the terms, and the contexts are the ones the
+  builder's lowering produced, and the conformance vectors pin them.
+
+- **`dynamic::record::encrypt_with` and `decrypt_with` build a `Planned`**
+  (#1669). They were a second caller of the lowering beside `Planned`. Now
+  each builds a `Planned` record or stored row and runs it, so a record is
+  encrypted and opened only through `Planned`. `Plan::contexts()` still
+  composes the plan itself, to read the contexts. Their signatures, their
+  refusals and when they report them are unchanged: a refusal of the input
+  still comes back before the pending exists, as a `dynamic::Error`.
+  `decrypt_with`'s `expected` context is checked inside the `Planned`
+  lowering. No stored byte changes.
+
+- **The `MatchConfig` and `Match` documentation says how a field and its
+  query agree** (#1671), where it said they agree "by construction". A
+  query made from the field's reference answers through the field's own
+  `Match<O>`, and a data plan's query reads the field's one match index. A
+  filter derived directly with `match_terms` matches a stored one only
+  under the field's configuration.
+
+- **The context parameter of the cipher-directed methods is named
+  `context`, not `aad`** (#1568): `KeysetCipher::encrypt_tree`,
+  `KeysetCipher::decrypt_tree`, `StackCipher::decrypt`,
+  `PendingStackCipherText::plan`, `seal`, and `into_pending`. A positional
+  call does not change. The stored format does not change.
+
+- `recipher-frame` is now always built, with its `serde` feature.
+  Before, it was built only with the `dynamic` feature. The `dynamic`
+  feature now adds no dependency.
+
+- The rustdoc of `stack-encrypt` and `stack-encrypt-derive` states each
+  rule itself. It no longer names design records or plans, since those are
+  not published with the crates.
+
+- **`->` on a JSON index container with members is `Error::JsonNotALeaf`.**
+  Every entry's ciphertext now commits to its children's ciphertexts (the
+  cascade), so a container's entry does not open on its own, and `->`
+  returns one entry. The client cannot tell a container from an altered
+  entry before the open, so the error names both causes and claims
+  neither; the Go guest maps it to `STATUS_ENCODING`, where a container was
+  `OpenedType` before. Read a container with a subtree read
+  (`KeysetCipher::json_subtree_key`). Decrypting a JSON document whose root
+  is open loads the keyset it was sealed under, beside its data key; a load
+  that fails is `Error::KeysetLoad` on those documents alone.
+
+- **Awaiting a `Pending` needs an `IndexKeySource` as well as a
+  `DataKeySource`.** A root-open JSON document's keyset is loaded through
+  the cipher's own keyset path when the pending settles, so `IntoFuture for
+  Pending`, `StackCipher::decrypt`, `KeysetCipher::encrypt` and the other
+  settling entry points bound `K: DataKeySource + IndexKeySource`. Every
+  `StackCipher` is built over a source that implements both
+  (`StackCipherBuilder::init` requires it), so a concrete call site is
+  unchanged; generic code written over `K: DataKeySource` alone adds the
+  second bound.
+
+### Fixed
+
+- **A query on an EQL type whose twin carries every term is refused for
+  what any of its indexes refuses, before any key is requested** (#1668).
+  `eql_v4.query_text_ord_ore` requires its `hm` and its `ob` together, so
+  an `eq` query on a `TextOrdOre` field derives both. `dynamic::check_query`
+  and `dynamic::query_term` checked the equality index alone, so `eq` of
+  text that ends in NUL, or is too long for block ORE, passed a binding's
+  boundary and was refused only while its term was derived, after the
+  keyset's index key was loaded. Both now refuse it first, with
+  `TermError::OreBlockTrailingNul` or `TermError::OreBlockTooLong`, as for
+  an ordering.
+  - `TargetDescriptor::query_carries_every_term` says which types do, set
+    with `with_query_carrying_every_term()`. It is not on the wire. A
+    descriptor without it is taken to carry the answering index's term
+    alone, as before.
+
+- **An empty `Vec` of indexes now wipes an owned plaintext when it
+  refuses it** (#1398). `Indexes::operations` and
+  `Indexes::query_operations` refuse an empty `Vec` with
+  `PlanError::EmptyIndexes`. In `Owned` mode, that refusal dropped the
+  plaintext without wiping it. Now the refusal releases the plaintext as
+  an operation does. The refusal wipes an owned value, and leaves a
+  borrowed value with the caller.
+
+- **`Pending::zip` and `Pending::all` wipe the plaintext they recovered
+  before a later failure** (#1666). When one decrypt in a batch failed
+  after its key arrived, for example with the wrong context or another
+  type, the plaintext the batch had already recovered was dropped without
+  being wiped. A `String` from `String::decrypt_from` was one such value.
+  - Every `DecryptFrom` call now marks the `Pending` it returns as
+    plaintext that can be wiped. `zip` wipes a marked left side when the
+    right side fails. `all` wipes each marked item recovered before the
+    item that failed. A pair or a collection of marked values is itself
+    marked, so a batch nested in another batch is wiped too.
+  - A `Pending` from `Pending::ready`, `Pending::request` or `map` is not
+    marked. Its output is dropped as before.
+  - `Decryption::zip` and `Decryption::all` wipe in the same way. A
+    hand-written `DecryptSource` that joined its leaves with them dropped
+    the plaintext of the earlier leaves unwiped when a later leaf failed,
+    because only the outer `Pending` was marked. Now `target::open` and
+    every target's own opening mark the leaf they return. A description
+    from `Decryption::ready` or `Decryption::map` is not marked.
+
+- **A derived record wipes an owned plaintext when a caller's part is
+  empty.** An empty scope or binding is refused where a field is given
+  its context, before the field's own target runs. The plaintext of that
+  field was then dropped without being wiped. The derive now emits the
+  hidden `Encryption::under_field`, which wipes it. `Encryption::under`
+  is unchanged: its plaintext need not be `Zeroize`.
+
+- The docs of `dynamic::read` said the engine never calls it. `dynamic::query_term`
+  does: it reads a query's input as the field's kind.
+
+- **A refused context no longer drops a copy of the plaintext unwiped**
+  (#1504). `target::ciphertext()` cloned a borrowed plaintext before it
+  checked the context. When the context was too long for a ZeroKMS
+  descriptor, the clone was dropped without being wiped. This affected
+  every target with a `StackCipherText` or `Encrypted<Terms>` field.
+  - `ciphertext()` now checks the context before it takes the plaintext.
+    So a refused context makes no copy.
+  - In `Owned` mode, a refused context still drops the value as it is,
+    because `ciphertext()` does not require `Zeroize`. The owned forms of
+    `StackCipherText` and `Encrypted<Terms>` wipe it instead.
+  - `json_document()` now guards its copy of the document before it checks
+    the context. So a refused context wipes that copy.
+
+- **Copies of plaintext are no longer freed unwiped** (#1468). Each was
+  made in a buffer that grew, or was dropped, with the plaintext still in
+  it.
+  - A match index folds its text to lower case. Text that is longer
+    folded than it was, such as text holding `İ`, was folded in a buffer
+    that grew. The tokens are the same as before.
+  - A string literal or a quoted key with an escape in a JSON predicate
+    (`$.name == "a\nb"`) was decoded through `serde_json`'s scratch
+    buffer.
+  - A quoted key with an escape in a `JsonPath` (`$["a\nb"]`) was decoded
+    the same way.
+  - A path or a predicate refused after a key was read (`$.secret[abc]`,
+    `$.secret.x()`, an ordering at a wildcard such as `$.secret[*] < 5`)
+    dropped that key unwiped, quoted or not.
+  - A predicate's variable names, and the path and member text of a
+    document operator's input (`eq_at`, `between_at`, `selector`,
+    `children`, `subtree`, `element_match` and a read), were held in plain
+    `String`s.
+  - A JSON index document with a sealed root was parsed by `serde_json`
+    when it was opened, so a string with an escape left a copy behind. It
+    is now parsed by `json::parse_text`.
+
+- **A JSON index document with a sealed root is sealed only if it will
+  open** (#1468). `json::parse_text`, which now opens a sealed root,
+  refuses a number that is neither a 64-bit integer nor a double. A
+  `serde_json::Value` holds one only with `serde_json`'s
+  `arbitrary_precision` feature. Such a document is now refused as
+  `Error::Aead` before any key is requested. A sealed root that a build
+  with that feature has already stored with such a number no longer
+  opens.
+
+- **A float in a JSON index document opens to the value that was sealed**
+  (#1364). A number leaf is stored as its shortest round-trip text and
+  parsed back when its entry or the sealed root opens, and serde_json's
+  default float parser can land one unit in the last place off the `f64`
+  that text names: `-926809.5051008083` opened as `-926809.5051008085`,
+  through `JsonDocument`, `JsonNode` and `JsonSubtree` alike. The crate now
+  builds serde_json with `float_roundtrip`, whose parser returns the
+  nearest `f64`. The trade is slower float parsing and slightly more code.
+  Cargo unifies features, so every serde_json parse in a program that links
+  this crate (the caller's own included) uses that parser. Integers and
+  short decimals were never affected, and the read side derives no term
+  from the value it parses.
 
 ## [0.2.0] - 2026-10-04
 
