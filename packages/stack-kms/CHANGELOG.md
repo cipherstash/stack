@@ -84,7 +84,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CredentialKeySource`. It records the credential of each request, and
   `credentials_seen()` lists them. `FakeDataKeySource` is unchanged.
 
-### Changed
+### Fixes
 
 - A batch now yields to the async runtime every 64 keys while it derives
   data keys. On tokio, the yield reschedules the task. In a wasm guest, it
@@ -95,9 +95,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The next request still goes out as soon as the keys of a response are
   derived, so requests overlap derivation as before. A batch holds the
   wrapped material of at most `max_concurrent_reqs` responses at a time.
-
-### Fixes
-
 - The HTTP client refuses TLS chains carrying the compromised eMudhra CA
   keys, through stack-auth's `tls::client_config`.
 

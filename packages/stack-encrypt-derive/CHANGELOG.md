@@ -7,7 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 This crate holds the derive macros of `stack-encrypt`, and releases with it.
 `stack-encrypt` re-exports the macros, so use them from there. The
-`stack-encrypt` CHANGELOG describes the traits the macros implement.
+`stack-encrypt` CHANGELOG describes the traits the macros implement. Its
+`[0.1.0]` and `[0.2.0]` sections record this crate's changes before 0.3.0.
 
 ## [0.3.0]
 
