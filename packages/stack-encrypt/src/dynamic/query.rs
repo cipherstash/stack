@@ -66,7 +66,7 @@
 //! [`QueryTerm`] serializes to, the statistics the frame object
 //! [`Stats::from_frame`] reads, and a limit [`Limit::rows`]: an unsigned
 //! 64-bit integer, or null for no finite fetch. Each answer is written to a
-//! frame by serde (`vitaminc_aead_frame::serde`) and documented on its
+//! frame by serde (`recipher_frame::serde`) and documented on its
 //! type.
 //!
 //! [`Probabilistic::verify`]: crate::op::Probabilistic::verify
@@ -80,16 +80,15 @@ use std::fmt;
 use super::record::{FieldPlan, Plan};
 use super::term::derive;
 use super::term::OneScalar;
-use super::value_frame::Parts;
 use super::ValueKind;
 use super::{
     admits, read, Error, Reason, TargetDescriptor, TargetError, TargetOptions, TargetResolver,
-    ValueFrame,
 };
 use crate::op::{Limit, Stats};
 use crate::sem::{match_limit, MatchOptions, QueryTokens, Side, TermError};
 use crate::target::IndexSpec;
 use crate::{KeysetCipher, Pending};
+use vitaminc_aead::frame::{Frame, OwnedFrame};
 use vitaminc_aead::plaintext::{Logical, Physical};
 use vitaminc_aead::Encrypt;
 
@@ -406,8 +405,8 @@ struct Answer<'p> {
 
 /// The input of a query, read as its field's kind.
 enum Input {
-    One(ValueFrame),
-    Pair(ValueFrame, ValueFrame),
+    One(OwnedFrame),
+    Pair(OwnedFrame, OwnedFrame),
 }
 
 /// Find `field` in `plan` and the index that answers `operator` for it.
@@ -426,10 +425,7 @@ fn answer<'p>(
     resolver: &(impl TargetResolver + ?Sized),
 ) -> Result<Answer<'p>, Error> {
     let found = find(plan, field)?;
-    let not_answered = || Error::Source {
-        field: Some(field.to_owned()),
-        reason: Reason::OperatorNotAnswered,
-    };
+    let not_answered = || Error::bad_source(Reason::OperatorNotAnswered).in_field(field);
     let kind = found.field_type().ok_or_else(not_answered)?;
     let (operators, target) = answers(found, resolver)?;
     let index = operators
@@ -449,10 +445,7 @@ pub(super) fn find<'p>(plan: &'p Plan, field: &str) -> Result<&'p FieldPlan, Err
     plan.fields()
         .iter()
         .find(|candidate| candidate.name() == field)
-        .ok_or_else(|| Error::Plan {
-            field: Some(field.to_owned()),
-            reason: Reason::NoSuchField,
-        })
+        .ok_or_else(|| Error::bad_plan(Reason::NoSuchField).in_field(field))
 }
 
 /// Operators a field answers, each with the index that answers it.
@@ -521,7 +514,7 @@ fn answers(
 /// use stack_encrypt::target::IndexSpec;
 /// use stack_encrypt::AsProtectedRef;
 ///
-/// let declaration = vitaminc_aead_frame::serde::to_vec(&serde_json::json!({
+/// let declaration = recipher_frame::serde::to_vec(&serde_json::json!({
 ///     "age": { "context": ["users", "age"], "outputs": ["c", "eq", "ore"], "type": "uint32" },
 /// }))?;
 /// let plan = record::plan(declaration.as_protected_ref())?;
@@ -584,10 +577,7 @@ impl OperatorEntry {
 /// [`verify`] and [`target_limit`] derive nothing and take such a plan.
 fn has_context(plan: &Plan, field: &str) -> Result<(), Error> {
     if !plan.bindings().is_empty() {
-        return Err(Error::Plan {
-            field: Some(field.to_owned()),
-            reason: Reason::BindInQuery,
-        });
+        return Err(Error::bad_plan(Reason::BindInQuery).in_field(field));
     }
     names_its_context(plan, field)
 }
@@ -601,10 +591,7 @@ fn has_context(plan: &Plan, field: &str) -> Result<(), Error> {
 /// it again.
 fn names_its_context(plan: &Plan, field: &str) -> Result<(), Error> {
     match plan.context_field() {
-        Some(_) => Err(Error::Plan {
-            field: Some(field.to_owned()),
-            reason: Reason::QueryContextField,
-        }),
+        Some(_) => Err(Error::bad_plan(Reason::QueryContextField).in_field(field)),
         None => Ok(()),
     }
 }
@@ -620,44 +607,32 @@ fn names_its_context(plan: &Plan, field: &str) -> Result<(), Error> {
 fn read_input(answer: &Answer<'_>, operator: Op, input: impl Encrypt) -> Result<Input, Error> {
     let name = answer.field.name();
     if !operator.takes_pair() {
-        let input = ValueFrame::of(input).map_err(|_| Error::Source {
-            field: Some(name.to_owned()),
-            reason: Reason::FieldType,
-        })?;
+        let input = OwnedFrame::of(input)
+            .map_err(|_| Error::bad_source(Reason::FieldType).in_field(name))?;
         // A null is found by its equality term, which a field that seals
         // its nulls stores beside each one (#1298); nothing else has one.
-        if input.is_null() {
+        if input.frame().is_null() {
             let sealed = answer.field.null() == Some(super::NullMode::Sealed);
             return match (sealed, &answer.index) {
                 (true, IndexSpec::Equality) => Ok(Input::One(input)),
-                _ => Err(Error::Source {
-                    field: Some(name.to_owned()),
-                    reason: Reason::NullQuery,
-                }),
+                _ => Err(Error::bad_source(Reason::NullQuery).in_field(name)),
             };
         }
-        return read(answer.kind, &input)
+        return read(answer.kind, input.frame())
             .map(Input::One)
             .map_err(|error| error.in_field(name));
     }
-    let one = |value: ValueFrame| read(answer.kind, value).map_err(|error| error.in_field(name));
-    let bounds = ValueFrame::of(input)
-        .and_then(|input| input.parts())
-        .map_err(|_| not_a_range(name))?;
-    match bounds {
-        Parts::Seq(bounds) => match <[ValueFrame; 2]>::try_from(bounds) {
-            Ok([lo, hi]) => Ok(Input::Pair(one(lo)?, one(hi)?)),
-            Err(_) => Err(not_a_range(name)),
-        },
+    let one = |value: Frame<'_>| read(answer.kind, value).map_err(|error| error.in_field(name));
+    let input = OwnedFrame::of(input).map_err(|_| not_a_range(name))?;
+    let mut bounds = input.frame().elements().ok_or_else(|| not_a_range(name))?;
+    match (bounds.next(), bounds.next(), bounds.next()) {
+        (Some(lo), Some(hi), None) => Ok(Input::Pair(one(lo)?, one(hi)?)),
         _ => Err(not_a_range(name)),
     }
 }
 
 fn not_a_range(field: &str) -> Error {
-    Error::Source {
-        field: Some(field.to_owned()),
-        reason: Reason::NotARange,
-    }
+    Error::bad_source(Reason::NotARange).in_field(field)
 }
 
 /// What a query of `input` through `index` is refused for before any term
@@ -727,7 +702,7 @@ fn prepare_answer(answer: &Answer<'_>, input: &Input) -> Result<(), Error> {
 /// takes ([`crate::sem::query::order_text`]): the fold exists, and under
 /// block ORE (`block`) fits the scheme and does not end in NUL. Anything
 /// but text has nothing to refuse.
-fn order_text(value: &ValueFrame, block: bool) -> Result<(), TermError> {
+fn order_text(value: &OwnedFrame, block: bool) -> Result<(), TermError> {
     value
         .visit(OneScalar::new(
             |ty: Option<Logical>, value: Physical<'_>| match (ty, value) {
@@ -750,7 +725,7 @@ fn order_text(value: &ValueFrame, block: bool) -> Result<(), TermError> {
 /// [`TermError::EmptyTermText`] for text that cuts no token, whose filter
 /// would match every row. [`Error::Internal`] for a value that is not text,
 /// which [`read_input`] has ruled out.
-fn query_tokens(value: &ValueFrame, options: &MatchOptions) -> Result<QueryTokens, Error> {
+fn query_tokens(value: &OwnedFrame, options: &MatchOptions) -> Result<QueryTokens, Error> {
     value
         .visit(OneScalar::new(
             |ty: Option<Logical>, value: Physical<'_>| match (ty, value) {
@@ -773,7 +748,7 @@ fn query_tokens(value: &ValueFrame, options: &MatchOptions) -> Result<QueryToken
 ///
 /// ```
 /// use serde_json::json;
-/// use stack_encrypt::dynamic::{check_query, frame, record, Op, Reason, ValueFrame};
+/// use stack_encrypt::dynamic::{check_query, frame, record, Op, Reason, frame::OwnedFrame};
 /// use stack_encrypt::AsProtectedRef;
 /// # use stack_encrypt::dynamic::{TargetDescriptor, TargetError, TargetOptions, TargetResolver, ValueKind};
 /// # use stack_encrypt::target::{DeclaredContext, IndexSpec};
@@ -790,13 +765,13 @@ fn query_tokens(value: &ValueFrame, options: &MatchOptions) -> Result<QueryToken
 /// #         .with_predicate_query_sql_domain("eql_v4.query_json_predicate")]
 /// #     }
 /// #     fn encrypt<'a, K: 'static>(&self, _: &str, _: Option<&TargetOptions>,
-/// #         _: &'a KeysetCipher<'_, K>, _: &Label, _: &DeclaredContext, _: ValueFrame,
+/// #         _: &'a KeysetCipher<'_, K>, _: &Label, _: &DeclaredContext, _: frame::Frame<'_>,
 /// #     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> { unreachable!() }
 /// #     fn decrypt<'a, K: 'static>(&self, _: &str, _: &'a StackCipher<K>, _: &Label,
 /// #         _: &DeclaredContext, _: &[u8],
-/// #     ) -> Result<Pending<'a, ValueFrame, K>, TargetError> { unreachable!() }
+/// #     ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> { unreachable!() }
 /// #     fn query<'a, K: 'static>(&self, _: &str, _: &IndexSpec, _: &'a KeysetCipher<'_, K>,
-/// #         _: &Label, _: &DeclaredContext, _: ValueFrame,
+/// #         _: &Label, _: &DeclaredContext, _: frame::Frame<'_>,
 /// #     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> { unreachable!() }
 /// # }
 /// // A document field that orders `$.age`.
@@ -809,12 +784,12 @@ fn query_tokens(value: &ValueFrame, options: &MatchOptions) -> Result<QueryToken
 /// // variables as the JSON text of one object.
 /// // Each part goes straight into a protected frame, so no plain buffer
 /// // holds the query's values.
-/// let input = |predicate: &str| -> ValueFrame {
+/// let input = |predicate: &str| -> OwnedFrame {
 ///     let parts = std::collections::BTreeMap::from([
-///         ("predicate", ValueFrame::of(predicate).unwrap()),
-///         ("vars", ValueFrame::of(r#"{"min": 18, "r": "sibling"}"#).unwrap()),
+///         ("predicate", OwnedFrame::of(predicate).unwrap()),
+///         ("vars", OwnedFrame::of(r#"{"min": 18, "r": "sibling"}"#).unwrap()),
 ///     ]);
-///     ValueFrame::of(&parts).unwrap()
+///     OwnedFrame::of(&parts).unwrap()
 /// };
 /// let check = |predicate: &str| {
 ///     check_query(&plan, "profile", Op::Match, input(predicate), &Documents)
@@ -846,8 +821,8 @@ pub fn check_query(
     let answer = answer(plan, field, operator, resolver)?;
     has_context(plan, field)?;
     if operator.is_json() {
-        let input = ValueFrame::of(input).map_err(|_| json_input(field))?;
-        return super::json_query::check(operator, json_options(&answer)?, &input)
+        let input = OwnedFrame::of(input).map_err(|_| json_input(field))?;
+        return super::json_query::check(operator, json_options(&answer)?, input.frame())
             .map_err(|error| error.in_field(field));
     }
     let input = read_input(&answer, operator, input)?;
@@ -865,10 +840,7 @@ fn json_options<'p>(answer: &Answer<'p>) -> Result<&'p crate::json::JsonOptions,
 }
 
 fn json_input(field: &str) -> Error {
-    Error::Source {
-        field: Some(field.to_owned()),
-        reason: Reason::JsonInput,
-    }
+    Error::bad_source(Reason::JsonInput).in_field(field)
 }
 
 /// A JSON operator's term: the operand [`json_query`](super::json_query)
@@ -881,7 +853,7 @@ fn json_term<'a, K: 'static>(
     input: impl Encrypt,
 ) -> Result<Pending<'a, QueryTerm, K>, Error> {
     let field = answer.field.name();
-    let input = ValueFrame::of(input).map_err(|_| json_input(field))?;
+    let input = OwnedFrame::of(input).map_err(|_| json_input(field))?;
     let target = answer.target.as_ref().ok_or(Error::Internal)?;
     // The SQL type each operand binds as, from the target: `answer` lists
     // no operator whose domain the target does not name.
@@ -895,9 +867,14 @@ fn json_term<'a, K: 'static>(
     // Under the field's label, then the plan's scopes, as the document's
     // terms were derived when it was sealed.
     let under = super::json_query::Under::new(answer.field.label(), plan.declared_context());
-    let derived =
-        super::json_query::derive(cipher, &under, json_options(&answer)?, operator, &input)
-            .map_err(|error| error.in_field(field))?;
+    let derived = super::json_query::derive(
+        cipher,
+        &under,
+        json_options(&answer)?,
+        operator,
+        input.frame(),
+    )
+    .map_err(|error| error.in_field(field))?;
     Ok(derived.map(move |operand| QueryTerm {
         operator,
         index,
@@ -922,9 +899,10 @@ pub fn check_json_open(
 ) -> Result<(), Error> {
     let _ = answer(plan, field, Op::Selector, resolver)?;
     names_its_context(plan, field)?;
-    let request = ValueFrame::of(request).map_err(|_| json_input(field))?;
-    let rows = ValueFrame::of(rows).map_err(|_| json_input(field))?;
-    super::json_query::check_open(&request, &rows).map_err(|error| error.in_field(field))
+    let request = OwnedFrame::of(request).map_err(|_| json_input(field))?;
+    let rows = OwnedFrame::of(rows).map_err(|_| json_input(field))?;
+    super::json_query::check_open(request.frame(), rows.frame())
+        .map_err(|error| error.in_field(field))
 }
 
 /// Opens the entries a read of a document field returned, against the
@@ -1003,20 +981,26 @@ pub fn json_open<'a, K>(
     request: impl Encrypt,
     rows: impl Encrypt,
     resolver: &(impl TargetResolver + ?Sized),
-) -> Result<Pending<'a, ValueFrame, K>, Error>
+) -> Result<Pending<'a, OwnedFrame, K>, Error>
 where
     K: Sync + 'static,
 {
     // Answering `selector` is what makes a field a document field.
     let answer = answer(plan, field, Op::Selector, resolver)?;
     names_its_context(plan, field)?;
-    let request = ValueFrame::of(request).map_err(|_| json_input(field))?;
-    let rows = ValueFrame::of(rows).map_err(|_| json_input(field))?;
+    let request = OwnedFrame::of(request).map_err(|_| json_input(field))?;
+    let rows = OwnedFrame::of(rows).map_err(|_| json_input(field))?;
     // Under the field's label, then the plan's scopes and bindings, as
     // the document was sealed.
     let under = super::json_query::Under::new(answer.field.label(), plan.declared_context());
-    super::json_query::open(cipher, &under, json_options(&answer)?, &request, &rows)
-        .map_err(|error| error.in_field(field))
+    super::json_query::open(
+        cipher,
+        &under,
+        json_options(&answer)?,
+        request.frame(),
+        rows.frame(),
+    )
+    .map_err(|error| error.in_field(field))
 }
 
 /// Derive the query term for one field of a plan, an operator and its
@@ -1068,7 +1052,7 @@ where
 ///     .init()
 ///     .await?;
 /// let keyset = cipher.default_keyset();
-/// let declaration = vitaminc_aead_frame::serde::to_vec(&serde_json::json!({
+/// let declaration = recipher_frame::serde::to_vec(&serde_json::json!({
 ///     "age": { "context": ["users", "age"], "outputs": ["c", "ore"], "type": "uint32" },
 /// }))?;
 /// let plan = record::plan(declaration.as_protected_ref())?;
@@ -1145,7 +1129,7 @@ pub fn query_term<'a, K: 'static>(
         );
     }
     let context = answer.field.context();
-    let term = |value: &ValueFrame| {
+    let term = |value: &OwnedFrame| {
         derive(cipher, value, &answer.index, context.clone(), Side::Query)
             .map_err(|error| error.in_field(field))
     };
@@ -1181,10 +1165,7 @@ fn probabilistic(
     // probabilistic operator, so the index says which this is.
     match answer.index {
         IndexSpec::Match(options) => Ok((options, target)),
-        _ => Err(Error::Source {
-            field: Some(field.to_owned()),
-            reason: Reason::ExactOperator,
-        }),
+        _ => Err(Error::bad_source(Reason::ExactOperator).in_field(field)),
     }
 }
 
@@ -1237,10 +1218,7 @@ pub fn verify<V: Encrypt>(
                         _ => Err(None),
                     },
                 ))
-                .map_err(|_| Error::Source {
-                    field: Some(field.to_owned()),
-                    reason: Reason::FieldType,
-                })
+                .map_err(|_| Error::bad_source(Reason::FieldType).in_field(field))
         })
         .collect()
 }
@@ -1282,10 +1260,7 @@ pub fn target_limit(
     } else {
         query_bits(term, &options)
     };
-    let bits = bits.ok_or_else(|| Error::Source {
-        field: Some(field.to_owned()),
-        reason: Reason::NotAQueryTerm,
-    })?;
+    let bits = bits.ok_or_else(|| Error::bad_source(Reason::NotAQueryTerm).in_field(field))?;
     Ok(match_limit(bits, &options, None, want, stats))
 }
 
@@ -1344,7 +1319,7 @@ impl Stats {
     /// frame, not an object, no `rows`, a key given twice or not one of the
     /// three, or a value of another type.
     pub fn from_frame(bytes: vitaminc_protected::ProtectedRef<'_, [u8]>) -> Result<Self, Error> {
-        let wire: StatsWire = vitaminc_aead_frame::serde::from_slice(bytes.risky_ref())
+        let wire: StatsWire = recipher_frame::serde::from_slice(bytes.risky_ref())
             .map_err(|_| Error::bad_source(Reason::NotStats))?;
         let stats = match wire.histogram {
             Some(histogram) => Stats::measured(wire.rows, histogram),
@@ -1439,8 +1414,8 @@ mod tests {
         Tree::String(s.into())
     }
 
-    fn vf(value: &Tree) -> ValueFrame {
-        ValueFrame::of(value).expect("a value")
+    fn vf(value: &Tree) -> OwnedFrame {
+        OwnedFrame::of(value).expect("a value")
     }
 
     /// One field of `users`, as a binding spells it.
@@ -1801,8 +1776,8 @@ mod tests {
             .as_deref(),
         )
         .expect("the plan parses");
-        let one = |text: &str| ValueFrame::of(text).expect("a value");
-        let two = |lo: &str, hi: &str| ValueFrame::of(vec![lo, hi]).expect("a value");
+        let one = |text: &str| OwnedFrame::of(text).expect("a value");
+        let two = |lo: &str, hi: &str| OwnedFrame::of(vec![lo, hi]).expect("a value");
         let longest = "a".repeat(1023);
         let accepted = [
             (Op::Lt, one(&longest)),
@@ -1998,7 +1973,7 @@ mod tests {
             ..MatchOptions::default()
         };
         let context = crate::dynamic::context(
-            vitaminc_aead_frame::serde::to_vec(&("users", "name"))
+            recipher_frame::serde::to_vec(&("users", "name"))
                 .expect("frames")
                 .as_protected_ref(),
         )
@@ -2232,10 +2207,10 @@ mod tests {
         )
         .expect("the plan parses");
         let frame = |ty: Option<Logical>, value: Physical<'_>| {
-            ValueFrame::of(Raw(ty, value)).expect("a value")
+            OwnedFrame::of(Raw(ty, value)).expect("a value")
         };
         let int = |int: Int| frame(None, Physical::Int(int));
-        let ask = |name: &'static str, operator: Op, input: ValueFrame| {
+        let ask = |name: &'static str, operator: Op, input: OwnedFrame| {
             let plan = &plan;
             let keyset = &keyset;
             async move {
@@ -2269,7 +2244,7 @@ mod tests {
             .encrypt(&keyset)
             .await
             .unwrap();
-        let bounds = ValueFrame::of(vec![
+        let bounds = OwnedFrame::of(vec![
             Raw(None, Physical::Int(Int::I128(i128::MIN))),
             Raw(None, Physical::Int(Int::I128(i128::MAX))),
         ])
@@ -2282,7 +2257,7 @@ mod tests {
                 hi: typed.hi().to_bytes(),
             }
         );
-        let inverted = ValueFrame::of(vec![
+        let inverted = OwnedFrame::of(vec![
             Raw(None, Physical::Int(Int::I128(1))),
             Raw(None, Physical::Int(Int::I128(0))),
         ])
@@ -2292,16 +2267,18 @@ mod tests {
             "an inverted 128-bit range is not refused"
         );
 
-        let stored = |value: &ValueFrame, name: &'static str| {
+        let stored = |value: &OwnedFrame, name: &'static str| {
             let keyset = &keyset;
             let ctx = super::super::context(
-                vitaminc_aead_frame::serde::to_vec(&("users", name))
+                recipher_frame::serde::to_vec(&("users", name))
                     .expect("frames")
                     .as_protected_ref(),
             )
             .expect("context");
             // A frame is not `Clone`: the future owns a frame of the same bytes.
-            let value = ValueFrame::from_bytes(value.as_protected_ref()).expect("a frame");
+            let mut bytes = vitaminc_protected::Buffer::new();
+            bytes.extend_from_slice(value.frame().as_bytes());
+            let value = OwnedFrame::from_buffer(bytes).expect("a frame");
             async move {
                 super::super::term(keyset, &value, &IndexSpec::Equality, ctx)
                     .await
@@ -2679,7 +2656,7 @@ mod tests {
             _: &'a KeysetCipher<'_, K>,
             _: &Label,
             _: &crate::target::DeclaredContext,
-            _: ValueFrame,
+            _: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             unreachable!("a query encrypts nothing")
         }
@@ -2690,7 +2667,7 @@ mod tests {
             _: &Label,
             _: &crate::target::DeclaredContext,
             _: &[u8],
-        ) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+        ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
             unreachable!("a query decrypts nothing")
         }
         fn query<'a, K: 'static>(
@@ -2700,7 +2677,7 @@ mod tests {
             keyset: &'a KeysetCipher<'_, K>,
             _: &Label,
             _: &crate::target::DeclaredContext,
-            _: ValueFrame,
+            _: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             Ok(Pending::ready(keyset, Ok(br#"{"bf":[1,5,2047]}"#.to_vec())))
         }
@@ -2840,7 +2817,7 @@ mod tests {
             _: &'a KeysetCipher<'_, K>,
             _: &Label,
             _: &crate::target::DeclaredContext,
-            _: ValueFrame,
+            _: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             unreachable!("a query encrypts nothing")
         }
@@ -2851,7 +2828,7 @@ mod tests {
             _: &Label,
             _: &crate::target::DeclaredContext,
             _: &[u8],
-        ) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+        ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
             unreachable!("a query decrypts nothing")
         }
         fn query<'a, K: 'static>(
@@ -2861,7 +2838,7 @@ mod tests {
             keyset: &'a KeysetCipher<'_, K>,
             _: &Label,
             _: &crate::target::DeclaredContext,
-            _: ValueFrame,
+            _: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             Ok(Pending::ready(keyset, Ok(br#"{"hm":"00"}"#.to_vec())))
         }
@@ -2947,7 +2924,7 @@ mod tests {
             _: &'a KeysetCipher<'_, K>,
             _: &Label,
             _: &crate::target::DeclaredContext,
-            _: ValueFrame,
+            _: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             unreachable!("a query encrypts nothing")
         }
@@ -2958,7 +2935,7 @@ mod tests {
             _: &Label,
             _: &crate::target::DeclaredContext,
             _: &[u8],
-        ) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+        ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
             unreachable!("a query decrypts nothing")
         }
         fn query<'a, K: 'static>(
@@ -2968,7 +2945,7 @@ mod tests {
             keyset: &'a KeysetCipher<'_, K>,
             _: &Label,
             _: &crate::target::DeclaredContext,
-            _: ValueFrame,
+            _: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             Ok(Pending::ready(
                 keyset,
@@ -3071,7 +3048,7 @@ mod tests {
 mod wire_bytes {
     use super::*;
     use crate::sem::{MatchOptions, Tokenizer};
-    use vitaminc_aead_frame::serde::to_vec;
+    use recipher_frame::serde::to_vec;
 
     fn hex<T: Serialize>(value: &T) -> String {
         crate::Controlled::risky_ref(&to_vec(value).expect("frames"))

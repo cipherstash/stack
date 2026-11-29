@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Encrypt a UUID as a UUID** (#1833). `value::Uuid` is vitaminc's
+  wipeable UUID, built from the uuid crate's `Uuid` with `Uuid::new`. It
+  seals as one leaf, and an `Option<Uuid>`'s `None` seals as a null as long
+  as a value. It takes an equality index, whose term never matches the same
+  sixteen bytes stored as a byte string. It takes no order index: one does
+  not compile. The type is behind the new `uuid` feature, on by default
+  beside `jiff` and `rust_decimal`. A data plan declares a UUID field as
+  `"uuid"` (#1918).
+
 - **Read one child of a JSON node, checked against its parent** (#1677).
   Your app can now read one level of a document without fetching the
   parent's whole subtree. The read takes three steps.
@@ -65,7 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IntegerEq` through encrypt, query and decrypt, with the bytes from the
   committed fixtures, and ends with a checklist built on
   `conformance/stack-encrypt`. The frame format stays in
-  `vitaminc-aead-frame`'s documentation and is linked, not restated.
+  `recipher-frame`'s documentation and is linked, not restated.
 - **A credential with each call** (#1708). A server that decrypts as the end
   user who signed in had to build its cipher inside the first request,
   because `init` needs a token and a server starting up has no user. It also
@@ -494,6 +503,197 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   apply when the pending is awaited, not when the term is described.
 
 ### Breaking
+
+- **An error about input that is not an object names the kind of value
+  and the row** (#1985). The input is a plan, a field spec, a record to
+  encrypt, or a stored record. A field spec is the entry in a plan that
+  describes one field. Before, the engine refused each one with the reason
+  `not_an_object` and no more detail. Most of those errors named no field
+  and no row.
+
+  To upgrade, add `..` to a match that names every field of `Error::Plan`,
+  `Error::Source`, or `Error::Record`. `Error::Plan` has a new `found`
+  field. `Error::Source` and `Error::Record` have new `row` and `found`
+  fields. The existing reason codes keep their names. The two new codes
+  are `not_a_frame` and `source_failed`.
+
+  The changes are:
+  - The error names the kind of value that the engine got, and never
+    includes the value. The kind is in `Error::found()`, in the payload
+    field `found`, and in the message. The message is one sentence, such
+    as `row 2 of the records to encrypt is null, not an object of fields`.
+    The new `dynamic::Found` lists the kinds, such as `"null"`, `"array"`,
+    `"string"`, `"uint32"`, `"passthrough"`, and `"sealed"`. The message
+    says `an encrypted value` for the kind `"sealed"`.
+  - An error names a kind only when the engine can read the kind without
+    decrypting anything. That is the kind of a value the caller sent, or
+    the kind of a node in the unencrypted structure of a stored record.
+    An example of the second is a row that is a passthrough or an
+    encrypted value, and not a map. An error about a decrypted value never
+    names the kind that the value decrypted to.
+  - An error about a row of a batch names the row by its position, counted
+    from 0. The position is in `Error::row()`, in the payload field `row`,
+    and in the message. The message also says whether the record was to
+    encrypt or to decrypt. An error names the row in any of these cases:
+    - The row is not an object.
+    - A value in the row returns an error of its own while the engine
+      reads it.
+    - The engine cannot copy a value in the row. The cause is a value
+      that repeats a map key, does not fit its logical type, is nested too
+      deep, or is too long.
+  - An error from comparing a field with the plan names the field and not
+    the row. Examples are a missing field, a field that the plan does not
+    name, and a value of another type.
+  - A source can start a row of a batch and never write it. The engine
+    refuses that batch with the reason `unframeable`, and the error names
+    the row. The engine does not move the later rows up one position.
+  - Bytes given as a plan that are not one transport frame get the new
+    reason `not_a_frame`. A transport frame is the binary encoding of one
+    value. The bytes are empty, are cut short, are JSON text, repeat a
+    key, or continue after the value ends. A frame that is not an object
+    of field specs keeps the reason `not_an_object`, and the error names
+    the kind of value in the frame.
+  - An error about a field spec that is a typed null names the field.
+    Before, the error named no field. A typed null is a null that records
+    a type.
+  - A value that returns an error of its own while the engine reads it
+    gets the new `Error::SourceFailed`. An example is a JSON document that
+    is nested too deep. The code is `stack_encrypt::dynamic_source_failed`.
+    The reason is `source_failed`. Before, the reason was `not_an_object`,
+    and the error named no field.
+    - The error names the row that the engine was reading, and the field
+      whose value the engine was writing. An error between two fields
+      names no field. An error between two rows names no field and no row.
+    - The value's error is the cause, and `source()` returns it. The
+      message leaves the cause out, and `Debug` prints the cause as
+      `SourceError(..)`, because the text of the caller's error can
+      include the value.
+  - The message of an `Error::Source` names the input that the reason is
+    about. Before, every such message started with `record source does not
+    fit the plan`. Now the message starts with one of these:
+    - `the query input does not match the field`, when only the input of a
+      query can cause the reason. Those reasons are about an operator, a
+      range, a term, statistics, a null query, or the input of a JSON
+      operator.
+    - `the record to encrypt or the query input does not match the plan`,
+      for a value of another type and for an `undefined` value, when the
+      error names no row. A record and a query can both cause those
+      reasons.
+    - `the record to encrypt does not match the plan`, for every other
+      reason.
+  - The message of an `Error::Record` starts with `the record to decrypt
+    does not match the plan`. Before, that message started with `stored
+    record does not fit the plan`.
+  - The message of an `Error::SourceFailed` starts with `a value in the
+    record to encrypt returned an error while it was read`. The row and
+    the field follow. For an error that names no field, the message starts
+    with `the record to encrypt`.
+
+- **The `vars` of a `match` query that are not a JSON object get the new
+  reason `json_vars_not_object`** (#1987). Before, the reason was
+  `json_input`. The error had no more detail. `json_input` is the reason
+  for any input that a JSON operator does not take. To upgrade, change
+  code that compares the reason with `json_input` for this case.
+  - The error names the field.
+  - The payload field `found` is the kind of value that the vars are,
+    such as `"array"`, `"uint64"`, or `"null"`.
+  - The message for vars that are null is
+    `the vars of the match are null, not a JSON object`. The field
+    follows.
+  - The engine refuses the vars before it reads the predicate.
+  - Only the dynamic path can get vars that are not an object. A field
+    reference always builds an object.
+
+- **`dynamic::ValueFrame` is removed. The engine reads a plaintext as a
+  borrowed `Frame` and keeps one as vitaminc's `OwnedFrame`** (#1955).
+  `dynamic::frame` re-exports both from vitaminc. A `Frame` is one value's
+  transport frame, checked and borrowed from bytes the caller keeps. An
+  `OwnedFrame` is a buffer, wiped when it drops, that holds exactly one
+  frame: what a record or a target opens into, and a value an async call
+  holds. What changes for a caller:
+  - Replace `dynamic::ValueFrame` with `dynamic::frame::OwnedFrame` where a
+    value is kept, and read bytes a host hands over with
+    `dynamic::frame::Frame::parse(&bytes)`, which borrows them with no
+    copy. `ValueFrame::from_bytes` and `ValueFrame::check` are gone:
+    `Frame::parse` accepts and refuses the same frames, and
+    `OwnedFrame::from_buffer` keeps a `Buffer` that holds one.
+  - `OwnedFrame::of` writes any source, `frame()` lends the frame, and
+    `into_buffer()` hands back the `Buffer`. `kind`, `is_null` and
+    `elements` are on `Frame` (`owned.frame().kind()`); `elements` lends
+    each element as a `Frame` with no copy. `risky_ref` and `into_inner`
+    are gone: read the bytes with `frame().as_bytes()`.
+  - An `OwnedFrame` has no `==`. Compare `a.frame() == b.frame()`, in
+    constant time.
+  - `TargetResolver::encrypt` and `TargetResolver::query` take the
+    plaintext as `Frame<'_>`; `decrypt` still resolves to an `OwnedFrame`.
+    An implementation reads `plaintext.kind()` and walks `plaintext` as
+    before.
+  - `dynamic::read_json` takes a `Frame<'_>`. `IntoLabel` is implemented
+    for `Frame<'_>` and `&OwnedFrame`.
+  - `FieldHandle`'s operator methods take a `dynamic::QueryValue`: an
+    `OwnedFrame`, a `&OwnedFrame` or a borrowed `Frame`. The trait is
+    sealed, because a query holds its value until the term is derived, so
+    only a value whose bytes are wiped is accepted. Write any other value
+    into a frame first with `OwnedFrame::of`. `DynamicQuery` takes the
+    value as a third type parameter, `V`, which defaults to `OwnedFrame`.
+    A borrowed `Frame` is queried with no copy.
+  - `Planned` is a target over an `OwnedFrame` or a borrowed `Frame`: a
+    record under a plan encrypts to the stored row, and a query value to
+    its term, from either. `Planned` is `Zeroize` for those two values
+    alone: an owned frame is wiped, and a borrowed one is its owner's to
+    wipe. Before, `Planned` was `Zeroize` for any value that is `Zeroize`,
+    so a bound such as `Planned<P, V, R>: Zeroize` with another `V` no
+    longer holds.
+  - `ValueFrame::from_bytes` returned `FromFrameError::Frame`;
+    `dynamic::FromFrameError` is removed.
+  - `dynamic::Modeled`, `dynamic::Opening` and `dynamic::Children`, the
+    sinks behind `ValueFrame`, are removed. `OwnedFrame::sink()` (from
+    `Decrypt`) is the sink a ciphertext opens into, and it writes the
+    whole value into one buffer.
+  - A zeroized `OwnedFrame` holds the plain null. It used to hold no bytes
+    and walk as an error.
+  - No stored byte, frame byte or wire name changes.
+
+- **The engine no longer keeps its own list of the value types it
+  accepts; each index says which kinds it takes** (#1918). What changes:
+  - **A field can be declared `"uuid"`.** `dynamic::ValueKind::Uuid` is a
+    new kind, named `"uuid"`: sixteen bytes under vitaminc's UUID logical
+    type. A `uuid` field is sealed, opened and refused like any other
+    typed field: it holds a UUID and nothing else, and a `bytes` field
+    does not hold a UUID. Its null can be sealed (`"null": "sealed"`) as
+    long as a value. It takes an equality index, whose term is the one
+    `vitaminc-normalize` gives a UUID and never matches the same sixteen
+    bytes as a byte string. It takes no order index and no match index:
+    a plan that asks for one is refused with `index_not_admitted`. A
+    `match` on `ValueKind` that lists every variant needs a `Uuid` arm.
+  - **A UUID in an untyped or passthrough field is stored.** It was
+    refused when the source was read. It is sealed, or carried, in the
+    `0xF3` envelope it arrived in, and opens to the same bytes.
+  - **A logical type this build does not know is carried as it is.** An
+    untyped field seals it and a passthrough carries it, and each opens to
+    the bytes it was written as. It has no `ValueKind`, so no typed field
+    holds it and no index takes it, as before.
+  - `ValueFrame::check` and `ValueFrame::from_bytes` refuse only a frame
+    that is not one value, or a scalar its logical type does not admit (a
+    date out of range, a UUID that is not sixteen bytes). Which values a
+    field takes is its declared kind's and its indexes' rule, checked
+    when the record is split.
+  - **`FromFrameError::Value` is removed.** The frame parse refuses a
+    scalar its logical type does not admit, so `from_bytes` refuses it as
+    `FromFrameError::Frame`, as `check` already did. A `match` on
+    `FromFrameError` loses its `Value` arm.
+  - `admits` takes a kind, not a value. The order indexes refuse bytes and
+    a UUID in one place.
+
+  No stored byte or frame byte of a value accepted before changes.
+
+- **A timestamp keeps the unit the host wrote it in** (#1846). A
+  `ValueFrame` no longer rewrites a timestamp in seconds, milliseconds or
+  microseconds to nanoseconds. A passthrough field now stores exactly the
+  bytes the host sent, and opens to them. A sealed timestamp is unchanged:
+  `vitaminc-aead` seals every unit as the same instant in nanoseconds,
+  so the leaves and terms are the bytes they were. Rows stored before
+  this change still open.
 
 - **`KeysetCipher::equality_term`, `match_terms`, `ore_term`,
   `ope_term`, and `ore_block_term` are no longer public** (#1760). Each
@@ -1168,6 +1368,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the key is plaintext. A record source still reports `Reason::RepeatedKey`
     for the field.
 
+- **`kms` takes its keyset types from `zerokms-keyset`** (#1779). stack-kms
+  now depends on `zerokms-keyset` 0.3.4, the `recipher` crate renamed. So
+  the field of `kms::InvalidKeyMaterialError` is now `zerokms_keyset::Error`
+  (was `recipher::errors::RecipherError`), and `kms::GenRandom` and
+  `kms::Iv` come from `zerokms_keyset::key`. Code that reaches these
+  through `kms::` and never names `recipher` needs no change, except a
+  `match` on the error: `zerokms_keyset::Error` is `#[non_exhaustive]`, so
+  it needs a `_` arm. To migrate code that names `recipher`, see the
+  stack-kms CHANGELOG.
+
 ### Added
 
 - **A declaration and a call show the context they use, before any key is
@@ -1379,7 +1589,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `keyset.decrypt::<OpaqueBlob<T>>(ct)`, for any
   `DeserializeOwned + Default + Zeroize` type, then call `into_inner()`.
   - The value is encoded with version 1 of Vitamin C's storage profile
-    (`vitaminc_aead_frame::storage`). The encoded bytes start with a `VCS`
+    (`recipher_frame::storage`). The encoded bytes start with a `VCS`
     header and a version byte, inside the plaintext. The profile has a
     frozen specification and a golden corpus of test vectors.
   - The encoded bytes are sealed as one bytes leaf of the `SealedValue` v1
@@ -1487,6 +1697,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A write converts a value to its field's type, as a query does.** A
+  data plan's typed field now reads each value it seals by the rules
+  `dynamic::read` reads a query's input by. A number of another width or
+  kind converts when the conversion is exact: an `int64` 34, a `float64`
+  34.0 or a JavaScript `bigint` 34n written to an `int32` field is stored
+  as the `int32` 34. A conversion that would lose something stays refused
+  with `field_type`: a fraction or an out-of-range number for an integer,
+  a number a float type would round, a NaN to the other float type, a
+  float to a decimal. Nothing converts between a number and a value that
+  is not a number, to or from a date, a timestamp or a UUID, or from text.
+  A container is taken as it is, and nothing in it converts. The value is
+  sealed at the declared width, so stored bytes and terms are the ones
+  the same value sent at that width gives. This covers `record::encrypt`,
+  `encrypt_with`, `check_source`, `dynamic::Planned` and a target field's
+  `record::query`. A binding no longer needs to know a field's type to
+  write to it.
+- **`undefined` on a typed field is refused with a reason of its own.**
+  JavaScript's `undefined` written to a field that declares a type is
+  refused with the new `Reason::Undefined` (`"undefined"`), where it was
+  refused with `field_type`. It is not stored as a null, even on a field
+  with `"null": "sql"` or `"sealed"`: that would hide a property name spelt
+  wrong. A query of `undefined` is refused the same way. In a field that
+  declares no type, and inside a container, `undefined` is kept as it is.
+
+- **`dynamic::ValueKind` is defined in `vitaminc-aead`** (#1907). It is
+  re-exported at the same path, with the same 21 variants and names, so
+  code that names a kind does not change. What moved with it:
+  - `ValueKind::holds` and `name` are unchanged.
+  - `ValueKind::of(ty, &value)` gives the kind of a scalar, and
+    `ValueKind::zero()` a scalar of a kind.
+  - `ValueKind::sealed_null()` is now public, and returns
+    `Option<SealedNull>` (`Plain` or `Typed(FixedType)`) in place of
+    `Option<Option<FixedType>>`.
+  - `ParseValueKindError` is `vitaminc-aead`'s, re-exported at the same
+    path, with the same message.
+
+  No name, stored byte or frame byte changes.
+
+- **In a `wasm32` build, a data plan's batch of records is built a chunk
+  at a time when it settles** (#1768). `dynamic::record::encrypt_with` and
+  `decrypt_with`, given a batch, build its rows 64 data keys' worth at a
+  time, with a yield to the async runtime between two chunks, as a column
+  yields while it is fulfilled. So a host that cannot preempt a running
+  guest call gets control back while a large batch is built. A native
+  build still builds every row before it returns the pending. Fields with
+  an EQL type are not built in chunks: every row's EQL fields are still
+  run through the resolver before the first chunk. A call that succeeds
+  returns the same output. Two things a caller can see change:
+  - In a `wasm32` build, `Pending::context()` on such a batch lists no
+    contexts, and does not say that the batch will fail, until it settles.
+    A native build's batch lists its exact contexts, as before.
+  - A decrypt of a batch with more than one row refused before any key is
+    requested reports the first of those rows in the order they are
+    opened: row order, with the rows that leave out the same fields taken
+    together, in the order the first of them appears. Before, within one
+    such group of rows, a row whose stored values the plan refused (a
+    value of the wrong kind, or a context that is not the expected one)
+    was reported ahead of an earlier row whose context was refused as it
+    was opened. Across groups the order was already the order above, and
+    does not change. This is so in a native build too. In a `wasm32` build
+    the error comes after the yields of the chunks before that row, still
+    with no key requested.
 - **With `MatchOptions::short_words` on, a query asks for its short words
   only when its whole text is shorter than one n-gram** (#1398). Before
   this fix, "Mike Ng" did not find "Mike Nguyen". "san fr" did not find
@@ -1565,7 +1837,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `KeysetCipher::decrypt_tree`, `StackCipher::decrypt`,
   `PendingStackCipherText::plan`, `seal`, and `into_pending`. A positional
   call does not change. The stored format does not change.
-- `vitaminc-aead-frame` is now always built, with its `serde` feature.
+- `recipher-frame` is now always built, with its `serde` feature.
   Before, it was built only with the `dynamic` feature. The `dynamic`
   feature now adds no dependency.
 - The rustdoc of `stack-encrypt` and `stack-encrypt-derive` states each

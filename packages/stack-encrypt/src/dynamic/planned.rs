@@ -12,11 +12,11 @@
 //! key is requested ([`PlanError::BindInQuery`]).
 //!
 //! ```
-//! use stack_encrypt::dynamic::{record, Op, Planned, QueryTerm, ValueFrame};
+//! use stack_encrypt::dynamic::{record, Op, Planned, QueryTerm, frame::OwnedFrame};
 //! use stack_encrypt::target::Scope;
 //! use stack_encrypt::{AsProtectedRef, DecryptFrom, EncryptInto, StackCipher, StackCipherText};
 //! use std::collections::BTreeMap;
-//! use vitaminc_aead_frame::serde::to_vec;
+//! use recipher_frame::serde::to_vec;
 //!
 //! # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
 //! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -34,12 +34,12 @@
 //!
 //! // Each value goes straight into a frame, which keeps its bytes under
 //! // `Protected` and wipes them when it is dropped. A row is a map of them.
-//! let row = || -> Result<ValueFrame, Box<dyn std::error::Error>> {
+//! let row = || -> Result<OwnedFrame, Box<dyn std::error::Error>> {
 //!     let fields = BTreeMap::from([
-//!         ("email", ValueFrame::of("ada@example.com")?),
-//!         ("age", ValueFrame::of(36u64)?),
+//!         ("email", OwnedFrame::of("ada@example.com")?),
+//!         ("age", OwnedFrame::of(36u64)?),
 //!     ]);
-//!     Ok(ValueFrame::of(&fields)?)
+//!     Ok(OwnedFrame::of(&fields)?)
 //! };
 //!
 //! // A record under the plan, bound to its row. The values are moved in:
@@ -47,17 +47,17 @@
 //! let stored: StackCipherText = Planned::new(&plan, row()?)
 //!     .encrypt_into_with_context(&keyset, Scope::new(42u64).bind(9u128))
 //!     .await?;
-//! let opened = ValueFrame::decrypt_from_with_context(
+//! let opened = OwnedFrame::decrypt_from_with_context(
 //!     Planned::new(&plan, stored),
 //!     &keyset,
 //!     Scope::new(42u64).bind(9u128),
 //! )
 //! .await?;
-//! assert_eq!(opened, row()?);
+//! assert_eq!(opened.frame(), row()?.frame());
 //!
 //! // A query value under a query plan, by the scope alone.
 //! let by_email = plan.query("email", Op::Eq)?;
-//! let term: QueryTerm = Planned::new(&by_email, ValueFrame::of("ada@example.com")?)
+//! let term: QueryTerm = Planned::new(&by_email, OwnedFrame::of("ada@example.com")?)
 //!     .encrypt_into_with_context(&keyset, Scope::new(42u64))
 //!     .await?;
 //! assert_eq!(term.operator(), Op::Eq);
@@ -65,7 +65,7 @@
 //! // Or through the field handle, checked against the plan where it is made.
 //! let same: QueryTerm = plan
 //!     .field("email")?
-//!     .eq(ValueFrame::of("ada@example.com")?)?
+//!     .eq(OwnedFrame::of("ada@example.com")?)?
 //!     .scope(Scope::new(42u64))
 //!     .encrypt(&keyset)
 //!     .await?;
@@ -86,33 +86,35 @@ use super::record::{
     Rows, Verb,
 };
 use super::target::{NoTargets, TargetResolver};
-use super::value_frame::ValueFrame;
 use super::{Error, Op, Reason, TermBytes};
 use crate::contexts::{self, CallerShape, Contexts, LeafContext, Placeholder};
+use crate::kms::MaybeSend;
 use crate::plan::{field_label, join, FieldValues, IntoLabel, Slot, FROM_CALL, FROM_PLAN};
 use crate::target::{
     ciphertext, indexed, inspect, open, AeadContext, Borrowed, CallerContext, DeclaredContext,
     DecryptSource, Decryption, EncryptTarget, Encrypted, Encryption, ExpectedContext, IndexSpec,
     Indexes, OptionalContext, Owned, Pending,
 };
+use crate::target::{Step, YIELD_EVERY};
 use crate::{
     CipherRef, CipherText, Encrypt, KeysetCipher, Label, NonEmpty, PlanError, StackCipherText,
 };
+use vitaminc_aead::frame::{Frame, OwnedFrame};
 
 /// The resolver of a build without EQL types, for [`Plan::field`].
 static NO_TARGETS: NoTargets = NoTargets;
 
 /// One value under one plan: a record under a [`Plan`], or a query value
-/// under a [`QueryPlan`], each a [`ValueFrame`], the dynamic interface's
+/// under a [`QueryPlan`], each an [`OwnedFrame`], the dynamic interface's
 /// value; or a stored row under a [`Plan`]. A target in the owned API's
 /// sense: the stored row implements `EncryptTarget<Planned<Plan,
-/// ValueFrame>>`, a query term implements `EncryptTarget<Planned<QueryPlan,
-/// ValueFrame>>`, and `Planned<Plan, StackCipherText>` implements
-/// `DecryptSource<ValueFrame>`. The resolver `R` runs the EQL type a field
+/// OwnedFrame>>`, a query term implements `EncryptTarget<Planned<QueryPlan,
+/// OwnedFrame>>`, and `Planned<Plan, StackCipherText>` implements
+/// `DecryptSource<OwnedFrame>`. The resolver `R` runs the EQL type a field
 /// names; [`new`](Self::new) takes none, [`with_resolver`](Self::with_resolver)
 /// one.
 ///
-/// A `ValueFrame` is plaintext in a protected buffer: the borrowed form
+/// An `OwnedFrame` is plaintext in a protected buffer: the borrowed form
 /// reads it in place, the owned form consumes it, and the buffer is wiped
 /// as it is dropped. `Planned` prints neither the value nor the plan.
 pub struct Planned<'p, P, V, R = NoTargets> {
@@ -197,18 +199,19 @@ impl<'p, P, V, R> fmt::Debug for Planned<'p, P, V, R> {
     }
 }
 
-impl<'p, P, V: Zeroize, R> Zeroize for Planned<'p, P, V, R> {
+/// Wipes the owned frame the plan holds.
+impl<'p, P, R> Zeroize for Planned<'p, P, OwnedFrame, R> {
     fn zeroize(&mut self) {
         self.value.zeroize();
     }
 }
 
-/// Replace the frame's bytes with none. The protected buffer that held
-/// them wipes them as it is dropped.
-impl Zeroize for ValueFrame {
-    fn zeroize(&mut self) {
-        *self = ValueFrame::empty();
-    }
+/// Wipes nothing: a borrowed frame holds no bytes of its own, and the
+/// buffer it borrows is wiped by its owner. A `Planned` is wiped when the
+/// owned form of an encryption takes it, which for a borrowed frame lets
+/// the borrow go.
+impl<'p, P, R> Zeroize for Planned<'p, P, Frame<'_>, R> {
+    fn zeroize(&mut self) {}
 }
 
 /// A dynamic refusal as the owned path reports it. A binding on a query is
@@ -256,6 +259,7 @@ impl Plan {
             return Err(Error::Plan {
                 field: Some(field.to_owned()),
                 reason: Reason::BindInQuery,
+                found: None,
             });
         }
         if !scopes.is_extended() {
@@ -298,6 +302,8 @@ impl Plan {
             return Err(Error::Source {
                 field: Some(field.to_owned()),
                 reason: Reason::OperatorNotAnswered,
+                found: None,
+                row: None,
             });
         }
         Ok(QueryPlan {
@@ -341,23 +347,25 @@ impl Plan {
 
 /// A record under a plan encrypts to the stored row: every field under its
 /// own context, the caller's scope and then its bindings after the plan's
-/// own. The borrowed form reads the frame in place; the owned form
-/// consumes it.
-impl<'p, R> EncryptTarget<Planned<'p, Plan, ValueFrame, R>> for StackCipherText
+/// own. The value is an [`OwnedFrame`], or a [`Frame`] borrowed from bytes
+/// the caller keeps. The borrowed form reads the frame in place; the owned
+/// form consumes it.
+impl<'p, V, R> EncryptTarget<Planned<'p, Plan, V, R>> for StackCipherText
 where
+    V: Encrypt + 'p,
+    for<'x> &'x V: Encrypt,
+    Planned<'p, Plan, V, R>: Zeroize,
     R: TargetResolver + 'p,
 {
     type ContextInput = OptionalContext<CallerContext>;
     fn encryption<'s, K: 'static>(
-    ) -> Encryption<'s, Planned<'p, Plan, ValueFrame, R>, Self, K, Self::ContextInput>
+    ) -> Encryption<'s, Planned<'p, Plan, V, R>, Self, K, Self::ContextInput>
     where
-        Planned<'p, Plan, ValueFrame, R>: 's,
+        Planned<'p, Plan, V, R>: 's,
     {
         Encryption::from_build(
             contexts::caller_leaf(),
-            move |source: &Planned<'p, Plan, ValueFrame, R>,
-                  cipher,
-                  context: Self::ContextInput| {
+            move |source: &Planned<'p, Plan, V, R>, cipher, context: Self::ContextInput| {
                 encrypt_record(
                     cipher,
                     source.plan,
@@ -369,13 +377,13 @@ where
         )
     }
     fn owned_encryption<'s, K: 'static>(
-    ) -> Encryption<'s, Planned<'p, Plan, ValueFrame, R>, Self, K, Self::ContextInput, Owned>
+    ) -> Encryption<'s, Planned<'p, Plan, V, R>, Self, K, Self::ContextInput, Owned>
     where
-        Planned<'p, Plan, ValueFrame, R>: 's,
+        Planned<'p, Plan, V, R>: 's,
     {
         Encryption::from_owned_build(
             contexts::caller_leaf(),
-            move |source: Planned<'p, Plan, ValueFrame, R>, cipher, context: Self::ContextInput| {
+            move |source: Planned<'p, Plan, V, R>, cipher, context: Self::ContextInput| {
                 let Planned {
                     plan,
                     value,
@@ -412,12 +420,12 @@ fn encrypt_record<'a, K: 'static>(
 /// the cipher runs later, which owns the plan, the row and the resolver,
 /// so the resolver is `Send + Sync + 'static` here where the encrypt side
 /// borrows it.
-impl<'p, R> DecryptSource<ValueFrame> for Planned<'p, Plan, StackCipherText, R>
+impl<'p, R> DecryptSource<OwnedFrame> for Planned<'p, Plan, StackCipherText, R>
 where
     R: TargetResolver + Send + Sync + 'static,
 {
     type ContextInput = OptionalContext<CallerContext>;
-    fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<ValueFrame, K> {
+    fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<OwnedFrame, K> {
         // The opening is a closure the cipher runs later, so it owns its
         // plan: one copy, with the caller's parts applied.
         let plan = match self.plan.under_caller(context.into_inner()) {
@@ -447,6 +455,14 @@ where
     /// resolver. Every term is derived and every key request queued in the
     /// one [`Pending`], so awaiting it is one batched `generate_keys` for
     /// every ciphertext leaf of every row and every target field.
+    ///
+    /// A batch's rows are lowered and run a chunk at a time
+    /// ([`built_in_chunks`]): in a wasm guest when the pending settles, with
+    /// a yield between two chunks. Everything that refuses the call before
+    /// the pending exists still runs here, and so do the target fields:
+    /// every row's target fields run through the resolver before the first
+    /// chunk, which for an EQL type derives all of its terms. The target
+    /// fields are not built in chunks.
     ///
     /// # Errors
     ///
@@ -483,7 +499,7 @@ where
                             cipher,
                             field.label(),
                             &extend,
-                            value,
+                            value.frame(),
                         )
                         .map_err(|error| Error::Target(name_target(error, field.name())))?,
                 );
@@ -518,33 +534,45 @@ where
                 );
                 // One lowered plan per group of rows that leave out the same
                 // fields, every group's requests merged into the one call.
-                let mut runs = Vec::with_capacity(groups.len());
-                let mut positions = Vec::with_capacity(groups.len());
-                for (absent, at, values) in groups {
-                    let mut rows = Vec::with_capacity(values.len());
-                    for values in values {
-                        let description =
-                            compose::<K>(plan, &absent).map_err(|_| Error::Internal)?;
-                        rows.push(cipher.run(description, values, extend.clone()));
-                    }
-                    runs.push(Pending::all(cipher, rows));
-                    positions.push(at);
+                // Each row lowers its own when it is built. Lowering depends
+                // on the plan and the group alone, so a group whose plan
+                // does not lower is refused here, before the pending exists.
+                for (absent, _, _) in &groups {
+                    let _ = compose::<K>(plan, absent).map_err(|_| Error::Internal)?;
                 }
+                let (groups, positions) = BatchRows::new(groups);
+                let plan = plan.clone();
+                let row =
+                    move |absent: &Absent, values: FieldValues| match compose::<K>(&plan, absent) {
+                        Ok(description) => cipher.run(description, values, extend.clone()),
+                        // Not reached: lowering depends on the plan and the
+                        // group alone, and every group lowered above. Each
+                        // row composes its own because a description runs
+                        // once.
+                        Err(_) => Pending::failed(cipher, wrap(Error::Internal)),
+                    };
                 let eql = Pending::all(cipher, pendings);
-                Pending::all(cipher, runs)
-                    .zip(eql)
-                    .try_map(move |(groups, eql)| {
-                        let rows = in_row_order(len, positions.into_iter().zip(groups))?;
-                        let mut eql = eql.into_iter();
-                        rows.into_iter()
-                            .zip(per_row)
-                            .map(|(values, (absent, count))| {
-                                let own: Vec<Vec<u8>> = eql.by_ref().take(count).collect();
-                                shape_record(values, own, &shape, &absent)
-                            })
-                            .collect::<Result<Vec<_>, _>>()
-                            .map(CipherText::Sequence)
-                    })
+                let finish = move |groups: Vec<Vec<Pending<'a, FieldValues, K>>>| {
+                    let runs = groups
+                        .into_iter()
+                        .map(|rows| Pending::all(cipher, rows))
+                        .collect();
+                    Pending::all(cipher, runs)
+                        .zip(eql)
+                        .try_map(move |(groups, eql)| {
+                            let rows = in_row_order(len, positions.into_iter().zip(groups))?;
+                            let mut eql = eql.into_iter();
+                            rows.into_iter()
+                                .zip(per_row)
+                                .map(|(values, (absent, count))| {
+                                    let own: Vec<Vec<u8>> = eql.by_ref().take(count).collect();
+                                    shape_record(values, own, &shape, &absent)
+                                })
+                                .collect::<Result<Vec<_>, _>>()
+                                .map(CipherText::Sequence)
+                        })
+                };
+                built_in_chunks(cipher, groups, row, finish)
             }
         })
     }
@@ -566,6 +594,11 @@ where
     /// any key is requested; `None` opens each row under the context it
     /// stores. The owned entry point passes `None`.
     ///
+    /// A batch's rows are opened a chunk at a time, as
+    /// [`run_encrypt`](Self::run_encrypt)'s are lowered. The target fields
+    /// are not: every row's target fields are opened through the resolver
+    /// here, before the first chunk.
+    ///
     /// # Errors
     ///
     /// As [`record::decrypt_with`].
@@ -573,7 +606,7 @@ where
         self,
         cipher_ref: impl Into<CipherRef<'a, K>>,
         expected: Option<Label>,
-    ) -> Result<Pending<'a, ValueFrame, K>, Error> {
+    ) -> Result<Pending<'a, OwnedFrame, K>, Error> {
         let Planned {
             plan,
             value,
@@ -633,34 +666,41 @@ where
                         })
                         .collect(),
                 );
-                let mut opens = Vec::with_capacity(groups.len());
-                let mut positions = Vec::with_capacity(groups.len());
-                for (absent, at, values) in groups {
-                    let rows = values.into_iter().map(|values| {
-                        opening::<K>(plan, values, expected.clone(), extend.clone(), &absent)
-                    });
-                    opens.push(confine(
-                        cipher.run_decryption(Decryption::all(rows)),
-                        &cipher_ref,
-                    ));
-                    positions.push(at);
-                }
+                let (groups, positions) = BatchRows::new(groups);
+                let plan = plan.clone();
+                let row = move |absent: &Absent, values: FieldValues| {
+                    cipher.run_decryption(opening::<K>(
+                        &plan,
+                        values,
+                        expected.clone(),
+                        extend.clone(),
+                        absent,
+                    ))
+                };
                 let eql = Pending::all(cipher, pendings);
-                Pending::all(cipher, opens)
-                    .zip(eql)
-                    .try_map(move |(groups, eql)| {
-                        let rows = in_row_order(len, positions.into_iter().zip(groups))?;
-                        let mut eql = eql.into_iter();
-                        let rows = rows
-                            .into_iter()
-                            .zip(per_row)
-                            .map(|(values, (absent, count))| {
-                                let own: Vec<ValueFrame> = eql.by_ref().take(count).collect();
-                                open_record(values, own, &shape, &absent)
-                            })
-                            .collect::<Result<Vec<_>, _>>()?;
-                        write_record(Rows::Batch(rows))
-                    })
+                let caller = cipher_ref.clone();
+                let finish = move |groups: Vec<Vec<Pending<'a, FieldValues, K>>>| {
+                    let opens = groups
+                        .into_iter()
+                        .map(|rows| confine(Pending::collect(cipher, rows), &caller))
+                        .collect();
+                    Pending::all(cipher, opens)
+                        .zip(eql)
+                        .try_map(move |(groups, eql)| {
+                            let rows = in_row_order(len, positions.into_iter().zip(groups))?;
+                            let mut eql = eql.into_iter();
+                            let rows = rows
+                                .into_iter()
+                                .zip(per_row)
+                                .map(|(values, (absent, count))| {
+                                    let own: Vec<OwnedFrame> = eql.by_ref().take(count).collect();
+                                    open_record(values, own, &shape, &absent)
+                                })
+                                .collect::<Result<Vec<_>, _>>()?;
+                            write_record(Rows::Batch(rows))
+                        })
+                };
+                built_in_chunks(cipher_ref, groups, row, finish)
             }
         })
     }
@@ -675,6 +715,167 @@ fn confine<'a, T: 'a, K>(
     cipher_ref: &CipherRef<'a, K>,
 ) -> Pending<'a, T, K> {
     pending.confined_to(cipher_ref.keyset())
+}
+
+/// Every row of a batch, in its [`RowGroup`], each row built into its own
+/// pending a chunk at a time ([`build`](Self::build)).
+struct BatchRows<'a, R, T: 'a, K> {
+    groups: Vec<RowGroup<'a, R, T, K>>,
+}
+
+/// The rows of a batch that leave out the same fields ([`by_absent`]): the
+/// rows still to build, and the pendings built for the rows before them.
+struct RowGroup<'a, R, T: 'a, K> {
+    absent: Absent,
+    rows: std::vec::IntoIter<R>,
+    built: Vec<Pending<'a, T, K>>,
+}
+
+impl<'a, R, T: 'a, K> BatchRows<'a, R, T, K> {
+    /// The groups [`by_absent`] makes, to build, and the positions of each
+    /// group's rows in the batch.
+    fn new(groups: Vec<(Absent, Vec<usize>, Vec<R>)>) -> (Self, Vec<Vec<usize>>) {
+        let mut positions = Vec::with_capacity(groups.len());
+        let groups = groups
+            .into_iter()
+            .map(|(absent, at, rows)| {
+                positions.push(at);
+                RowGroup {
+                    absent,
+                    built: Vec::with_capacity(rows.len()),
+                    rows: rows.into_iter(),
+                }
+            })
+            .collect();
+        (Self { groups }, positions)
+    }
+
+    /// Build rows in order through `row`, until the rows this call built
+    /// make `budget` requests or more ([`Pending::key_count`]: one per
+    /// data key, and one per keyset loaded), as a column weighs its items
+    /// between yields ([`YIELD_EVERY`]). A row that makes none weighs
+    /// one, so a batch of rows with no data key is chunked too. Returns
+    /// whether rows are left to build.
+    ///
+    /// A row whose pending already failed ends the build: the batch fails
+    /// with the first such row, as a column stops at it, so the rows after
+    /// it are dropped unbuilt.
+    fn build(
+        &mut self,
+        budget: usize,
+        row: &mut impl FnMut(&Absent, R) -> Pending<'a, T, K>,
+    ) -> bool {
+        let mut weight = 0;
+        let mut failed = false;
+        // A group whose rows are all built yields none, so each chunk
+        // starts where the last one stopped.
+        'build: for group in &mut self.groups {
+            for next in group.rows.by_ref() {
+                let pending = row(&group.absent, next);
+                failed = pending.has_failed();
+                weight += pending.key_count().max(1);
+                group.built.push(pending);
+                if failed || weight >= budget {
+                    break 'build;
+                }
+            }
+        }
+        if failed {
+            for group in &mut self.groups {
+                group.rows.by_ref().for_each(drop);
+            }
+        }
+        self.groups.iter().any(|group| group.rows.len() > 0)
+    }
+
+    /// Whether the batch has no row, built or to build.
+    fn is_empty(&self) -> bool {
+        self.groups
+            .iter()
+            .all(|group| group.rows.len() == 0 && group.built.is_empty())
+    }
+
+    /// The pendings built for each group's rows.
+    fn into_built(self) -> Vec<Vec<Pending<'a, T, K>>> {
+        self.groups.into_iter().map(|group| group.built).collect()
+    }
+}
+
+/// The pendings `row` builds for `rows`, handed to `finish` to merge.
+///
+/// In a wasm guest the rows are built when the pending settles
+/// ([`in_chunks`]), [`YIELD_EVERY`] data keys' worth at a time with
+/// a yield between two chunks, so a host that cannot preempt the guest
+/// (the Go SDK, whose garbage collector waits for a running guest call)
+/// gets control back while a large batch is built. Natively they are all
+/// built now, in one pass with no yield: a step would hold `row`, which
+/// holds the cipher, across the yield, and a native step must be `Send`,
+/// which would ask the key source to be `Sync`.
+///
+/// The rows are built in the same order, into the same pendings, either
+/// way, and nothing is requested until every row is built.
+fn built_in_chunks<'a, R: 'a, T: 'a, U: 'a, K: 'a>(
+    cipher_ref: impl Into<CipherRef<'a, K>>,
+    rows: BatchRows<'a, R, T, K>,
+    row: impl FnMut(&Absent, R) -> Pending<'a, T, K> + 'a,
+    finish: impl FnOnce(Vec<Vec<Pending<'a, T, K>>>) -> Pending<'a, U, K> + 'a,
+) -> Pending<'a, U, K> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        in_chunks(cipher_ref, rows, row, finish)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = cipher_ref.into();
+        let (mut rows, mut row) = (rows, row);
+        // No budget: every row, or every row up to a failed one.
+        let _ = rows.build(usize::MAX, &mut row);
+        finish(rows.into_built())
+    }
+}
+
+/// [`built_in_chunks`] in a wasm guest: a pending whose rows are built
+/// [`chunk`] by chunk when it settles ([`Pending::in_steps`]).
+///
+/// A batch with no row has no chunk to build, so its pending is built now,
+/// as it is natively. Built in steps, it would be confined to the keyset of
+/// `cipher_ref`, and settling it would load that keyset, which a native
+/// decrypt of an empty batch does not do.
+///
+/// Natively only the tests build a batch through it, since a native step
+/// must be `Send`.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn in_chunks<'a, R: 'a, T: 'a, U: 'a, K: 'a>(
+    cipher_ref: impl Into<CipherRef<'a, K>>,
+    rows: BatchRows<'a, R, T, K>,
+    row: impl FnMut(&Absent, R) -> Pending<'a, T, K> + MaybeSend + 'a,
+    finish: impl FnOnce(Vec<Vec<Pending<'a, T, K>>>) -> Pending<'a, U, K> + MaybeSend + 'a,
+) -> Pending<'a, U, K>
+where
+    BatchRows<'a, R, T, K>: MaybeSend,
+{
+    if rows.is_empty() {
+        return finish(rows.into_built());
+    }
+    Pending::in_steps(cipher_ref, move |_| chunk(rows, row, finish))
+}
+
+/// One chunk of [`in_chunks`], and the rest after it: the step of a
+/// [`Pending::in_steps`].
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn chunk<'a, R: 'a, T: 'a, U: 'a, K: 'a>(
+    mut rows: BatchRows<'a, R, T, K>,
+    mut row: impl FnMut(&Absent, R) -> Pending<'a, T, K> + MaybeSend + 'a,
+    finish: impl FnOnce(Vec<Vec<Pending<'a, T, K>>>) -> Pending<'a, U, K> + MaybeSend + 'a,
+) -> Step<'a, U, K>
+where
+    BatchRows<'a, R, T, K>: MaybeSend,
+{
+    if rows.build(YIELD_EVERY, &mut row) {
+        Step::More(Box::new(move |_| chunk(rows, row, finish)))
+    } else {
+        Step::Built(finish(rows.into_built()))
+    }
 }
 
 /// The rows of a batch grouped by the fields they leave out, each group
@@ -760,6 +961,7 @@ impl QueryPlan {
             wrap(Error::Plan {
                 field: Some(self.field.clone()),
                 reason: Reason::NoSuchField,
+                found: None,
             })
         })
     }
@@ -785,23 +987,25 @@ impl QueryPlan {
 
 /// A query value under a query plan encrypts to the query term, as
 /// [`query_term`] derives it: the operand bytes and the SQL type they bind
-/// as. The caller's context is its scope alone; a binding is refused
-/// before any key is requested ([`PlanError::BindInQuery`]).
-impl<'p, R> EncryptTarget<Planned<'p, QueryPlan, ValueFrame, R>> for QueryTerm
+/// as. The value is an [`OwnedFrame`] or a borrowed [`Frame`]. The caller's
+/// context is its scope alone; a binding is refused before any key is
+/// requested ([`PlanError::BindInQuery`]).
+impl<'p, V, R> EncryptTarget<Planned<'p, QueryPlan, V, R>> for QueryTerm
 where
+    V: Encrypt + 'p,
+    for<'x> &'x V: Encrypt,
+    Planned<'p, QueryPlan, V, R>: Zeroize,
     R: TargetResolver + 'p,
 {
     type ContextInput = OptionalContext<CallerContext>;
     fn encryption<'s, K: 'static>(
-    ) -> Encryption<'s, Planned<'p, QueryPlan, ValueFrame, R>, Self, K, Self::ContextInput>
+    ) -> Encryption<'s, Planned<'p, QueryPlan, V, R>, Self, K, Self::ContextInput>
     where
-        Planned<'p, QueryPlan, ValueFrame, R>: 's,
+        Planned<'p, QueryPlan, V, R>: 's,
     {
         Encryption::from_build(
             contexts::caller_leaf(),
-            move |source: &Planned<'p, QueryPlan, ValueFrame, R>,
-                  cipher,
-                  context: Self::ContextInput| {
+            move |source: &Planned<'p, QueryPlan, V, R>, cipher, context: Self::ContextInput| {
                 let scopes = context
                     .into_inner()
                     .map(DeclaredContext::from)
@@ -813,15 +1017,13 @@ where
         )
     }
     fn owned_encryption<'s, K: 'static>(
-    ) -> Encryption<'s, Planned<'p, QueryPlan, ValueFrame, R>, Self, K, Self::ContextInput, Owned>
+    ) -> Encryption<'s, Planned<'p, QueryPlan, V, R>, Self, K, Self::ContextInput, Owned>
     where
-        Planned<'p, QueryPlan, ValueFrame, R>: 's,
+        Planned<'p, QueryPlan, V, R>: 's,
     {
         Encryption::from_owned_build(
             contexts::caller_leaf(),
-            move |source: Planned<'p, QueryPlan, ValueFrame, R>,
-                  cipher,
-                  context: Self::ContextInput| {
+            move |source: Planned<'p, QueryPlan, V, R>, cipher, context: Self::ContextInput| {
                 let scopes = context
                     .into_inner()
                     .map(DeclaredContext::from)
@@ -876,7 +1078,7 @@ macro_rules! handle_methods {
             /// # Errors
             ///
             /// As [`Plan::query_with`].
-            pub fn $method(self, value: ValueFrame) -> Result<DynamicQuery<'p, R>, Error> {
+            pub fn $method<V: QueryValue>(self, value: V) -> Result<DynamicQuery<'p, R, V>, Error> {
                 self.op(Op::$op, value)
             }
         }
@@ -908,7 +1110,11 @@ impl<'p, R: TargetResolver + ?Sized> FieldHandle<'p, R> {
     /// # Errors
     ///
     /// As [`Plan::query_with`].
-    pub fn op(self, operator: Op, value: ValueFrame) -> Result<DynamicQuery<'p, R>, Error> {
+    pub fn op<V: QueryValue>(
+        self,
+        operator: Op,
+        value: V,
+    ) -> Result<DynamicQuery<'p, R, V>, Error> {
         Ok(DynamicQuery {
             plan: self.plan.query_with(&self.name, operator, self.resolver)?,
             value,
@@ -928,17 +1134,37 @@ impl<'p, R: TargetResolver + ?Sized> FieldHandle<'p, R> {
     }
 }
 
+/// A value a [`FieldHandle`] query can hold: an [`OwnedFrame`], wiped when
+/// the query is dropped, or a [`Frame`] or `&OwnedFrame` borrowed from bytes
+/// the caller keeps and wipes.
+///
+/// The trait is sealed. A query holds its plaintext until the term is
+/// derived, so it accepts only a value whose bytes are wiped. To query with
+/// a Rust value, write it into a frame first with [`OwnedFrame::of`].
+pub trait QueryValue: Encrypt + sealed::Sealed {}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+impl sealed::Sealed for OwnedFrame {}
+impl QueryValue for OwnedFrame {}
+impl sealed::Sealed for &OwnedFrame {}
+impl QueryValue for &OwnedFrame {}
+impl sealed::Sealed for Frame<'_> {}
+impl QueryValue for Frame<'_> {}
+
 /// A query from a [`FieldHandle`], ready for the caller's scopes and the
 /// keyset. It has no `bind` method: a binding is in no query context. The
-/// value is a frame, a protected buffer wiped when the query is dropped.
-pub struct DynamicQuery<'p, R: ?Sized = NoTargets> {
+/// value is a [`QueryValue`], read when the term is derived.
+pub struct DynamicQuery<'p, R: ?Sized = NoTargets, V = OwnedFrame> {
     plan: QueryPlan,
-    value: ValueFrame,
+    value: V,
     scopes: DeclaredContext,
     resolver: &'p R,
 }
 
-impl<'p, R: ?Sized> fmt::Debug for DynamicQuery<'p, R> {
+impl<'p, R: ?Sized, V> fmt::Debug for DynamicQuery<'p, R, V> {
     /// Names the field and the operator; the value is plaintext.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DynamicQuery")
@@ -948,7 +1174,7 @@ impl<'p, R: ?Sized> fmt::Debug for DynamicQuery<'p, R> {
     }
 }
 
-impl<'p, R: ?Sized> DynamicQuery<'p, R> {
+impl<'p, R: ?Sized, V> DynamicQuery<'p, R, V> {
     /// Add a scope the stored values were written under. A `Scope`, a
     /// `NonEmpty` or a bare integer converts; a `Bind` does not, and a
     /// context with a binding inside it is refused when the query runs
@@ -964,7 +1190,7 @@ impl<'p, R: ?Sized> DynamicQuery<'p, R> {
     }
 }
 
-impl<'p, R: TargetResolver + ?Sized> DynamicQuery<'p, R> {
+impl<'p, R: TargetResolver + ?Sized, V: QueryValue> DynamicQuery<'p, R, V> {
     /// Derive the query term under `keyset`: [`query_term`] for the plan,
     /// extended by the scopes. Nothing is requested until the pending is
     /// awaited.
@@ -1112,7 +1338,7 @@ pub(super) fn opening<K: 'static>(
                 }
             };
             let sealed_under = extend.clone().under(NonEmpty::from(label));
-            open::<ValueFrame, K>(ciphertext, AeadContext::from(sealed_under)).map(Slot::new)
+            open::<OwnedFrame, K>(ciphertext, AeadContext::from(sealed_under)).map(Slot::new)
         };
         opened =
             opened
@@ -1154,11 +1380,11 @@ fn operation_of<'s, K: 'static>(
     let indexes = field.indexes();
     Some(match field.verb() {
         Verb::Encrypt => lift(
-            ciphertext::<ValueFrame, K, Borrowed>().accepting::<CallerContext>(),
+            ciphertext::<OwnedFrame, K, Borrowed>().accepting::<CallerContext>(),
             name,
         ),
         Verb::EncryptIndex => lift(
-            indexed::<ValueFrame, K, Borrowed, Vec<IndexSpec>>(indexes),
+            indexed::<OwnedFrame, K, Borrowed, Vec<IndexSpec>>(indexes),
             name,
         ),
         Verb::Index => lift(indexes.operations::<K, Borrowed>(), name),
@@ -1166,9 +1392,9 @@ fn operation_of<'s, K: 'static>(
             let name = Arc::clone(name);
             inspect::<FieldValues, K, CallerContext, _>(move |values| {
                 values
-                    .get::<ValueFrame>(&name)
+                    .get::<OwnedFrame>(&name)
                     .map(drop)
-                    .ok_or_else(|| field_type(&name, type_name::<ValueFrame>()))
+                    .ok_or_else(|| field_type(&name, type_name::<OwnedFrame>()))
             })
             .map(|()| None)
         }
@@ -1187,7 +1413,7 @@ fn lowered_fields<'p>(plan: &'p Plan, absent: &'p Absent) -> impl Iterator<Item 
 /// A description over one field's value, lifted to read that field out of
 /// the record by name and to hold its output in a slot.
 fn lift<'s, T, K>(
-    operation: Encryption<'s, ValueFrame, T, K, CallerContext>,
+    operation: Encryption<'s, OwnedFrame, T, K, CallerContext>,
     name: &Arc<str>,
 ) -> Encryption<'s, FieldValues, Option<Slot>, K, CallerContext>
 where
@@ -1198,8 +1424,8 @@ where
     operation
         .project_by(move |values: &FieldValues| {
             values
-                .get::<ValueFrame>(&name)
-                .ok_or_else(|| field_type(&name, type_name::<ValueFrame>()))
+                .get::<OwnedFrame>(&name)
+                .ok_or_else(|| field_type(&name, type_name::<OwnedFrame>()))
         })
         .map(|output| Some(Slot::new(output)))
 }
@@ -1215,8 +1441,8 @@ pub(super) fn check_values(
 ) -> Result<(), crate::Error> {
     check_names(values, &lowered_names(plan, absent))?;
     for field in lowered_fields(plan, absent) {
-        if values.get::<ValueFrame>(field.name()).is_none() {
-            return Err(field_type(field.name(), type_name::<ValueFrame>()));
+        if values.get::<OwnedFrame>(field.name()).is_none() {
+            return Err(field_type(field.name(), type_name::<OwnedFrame>()));
         }
     }
     if let Context::Field(of) = plan.context_source() {
@@ -1246,13 +1472,13 @@ pub(super) fn check_stored(
         };
         let keys_nothing = keys_nothing(field);
         let holds = if keys_nothing {
-            slot.is::<ValueFrame>()
+            slot.is::<OwnedFrame>()
         } else {
             slot.is::<StackCipherText>() || slot.is::<Encrypted<Vec<TermBytes>>>()
         };
         if !holds {
             let expected = if keys_nothing {
-                type_name::<ValueFrame>()
+                type_name::<OwnedFrame>()
             } else {
                 type_name::<StackCipherText>()
             };
@@ -1310,8 +1536,8 @@ fn check_names(values: &FieldValues, names: &[String]) -> Result<(), crate::Erro
 /// copies nothing for it.
 fn context_of(values: &FieldValues, field: &str) -> Result<Label, crate::Error> {
     values
-        .get::<ValueFrame>(field)
-        .ok_or_else(|| field_type(field, type_name::<ValueFrame>()))?
+        .get::<OwnedFrame>(field)
+        .ok_or_else(|| field_type(field, type_name::<OwnedFrame>()))?
         .into_label()
         .map_err(|error| PlanError::ContextLabel(error).into())
 }
@@ -1386,8 +1612,24 @@ mod tests {
         ]);
         record::plan(frame_of(&value).as_protected_ref().as_deref()).expect("parses")
     }
-    fn frame(value: Tree) -> ValueFrame {
-        ValueFrame::from_bytes(frame_of(&value).as_protected_ref().as_deref()).expect("a frame")
+    /// Two sealed fields, so a row that leaves out neither asks for two
+    /// data keys.
+    fn two_sealed() -> Plan {
+        let value = obj(vec![
+            field("age", &["c", "eq"], "uint32"),
+            field("id", &["c"], "uint64"),
+        ]);
+        record::plan(frame_of(&value).as_protected_ref().as_deref()).expect("parses")
+    }
+    async fn cipher() -> StackCipher<FakeDataKeySource> {
+        StackCipher::builder()
+            .kms(FakeDataKeySource::new())
+            .init()
+            .await
+            .expect("build cipher")
+    }
+    fn frame(value: Tree) -> OwnedFrame {
+        OwnedFrame::of(&value).expect("a frame")
     }
     fn values(age: Option<Tree>, id: Option<Tree>) -> FieldValues {
         let mut values = FieldValues::new();
@@ -1404,6 +1646,288 @@ mod tests {
             crate::Error::Plan(error) => error,
             other => panic!("not a plan refusal: {other:?}"),
         }
+    }
+
+    /// Build `rows` a chunk at a time, as a wasm guest does, and say how
+    /// many rows were built once each chunk was. A build that never says it
+    /// is done fails here instead of hanging the test.
+    fn chunks<'a, R, T: 'a, K>(
+        rows: &mut BatchRows<'a, R, T, K>,
+        row: &mut impl FnMut(&Absent, R) -> Pending<'a, T, K>,
+    ) -> Vec<usize> {
+        let mut built = Vec::new();
+        for _ in 0..1_000 {
+            let more = rows.build(YIELD_EVERY, row);
+            built.push(rows.groups.iter().map(|group| group.built.len()).sum());
+            if !more {
+                return built;
+            }
+        }
+        panic!(
+            "the build still had rows to build after {} chunks",
+            built.len()
+        );
+    }
+
+    /// A batch's rows are built a chunk at a time, each chunk ending once
+    /// its rows ask for [`YIELD_EVERY`] data keys: the rows of the shared
+    /// plan seal one value each, so 200 rows are built 64 at a time, and a
+    /// wasm guest yields three times while it builds them. The rows come
+    /// back in order, each group's apart, and settle as one call.
+    #[tokio::test]
+    async fn a_batch_is_built_a_chunk_of_yield_every_keys_at_a_time() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let plan = the_plan();
+        let extend = plan.declared_context();
+        let row = |i: u32| values(Some(Tree::UInt32(i)), Some(Tree::UInt64(i.into())));
+        let mut no_id = Absent::new();
+        let _ = no_id.insert("id".to_owned());
+        // Two groups: 150 whole rows, then 50 that leave out `id`.
+        let (mut rows, positions) = BatchRows::new(vec![
+            (
+                Absent::new(),
+                (0..150).collect(),
+                (0..150).map(row).collect(),
+            ),
+            (
+                no_id,
+                (150..200).collect(),
+                (150..200)
+                    .map(|i| values(Some(Tree::UInt32(i)), None))
+                    .collect(),
+            ),
+        ]);
+        assert_eq!(positions[1], (150..200).collect::<Vec<usize>>());
+        let mut build = |absent: &Absent, values: FieldValues| {
+            let description = compose::<FakeDataKeySource>(&plan, absent).expect("lowers");
+            keyset.run(description, values, extend.clone())
+        };
+        let chunks = chunks(&mut rows, &mut build);
+        assert_eq!(chunks, [64, 128, 192, 200]);
+        let yields = chunks.len() - 1;
+        assert_eq!(yields, 200 / YIELD_EVERY, "a yield between each two chunks");
+
+        let groups = rows.into_built();
+        assert_eq!(groups.iter().map(Vec::len).collect::<Vec<_>>(), [150, 50]);
+        let runs = groups
+            .into_iter()
+            .map(|rows| Pending::all(&keyset, rows))
+            .collect();
+        let sealed = Pending::all(&keyset, runs).await.expect("seals");
+        assert_eq!(sealed[0].len() + sealed[1].len(), 200);
+    }
+
+    /// A chunk is weighed in data keys, not rows: rows that seal two values
+    /// each are built 32 at a time.
+    #[tokio::test]
+    async fn a_chunk_ends_at_yield_every_keys_whatever_each_row_asks_for() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let plan = two_sealed();
+        let extend = plan.declared_context();
+        let (mut rows, _) = BatchRows::new(vec![(
+            Absent::new(),
+            (0..100).collect(),
+            (0..100u32)
+                .map(|i| values(Some(Tree::UInt32(i)), Some(Tree::UInt64(i.into()))))
+                .collect(),
+        )]);
+        let mut build = |absent: &Absent, values: FieldValues| {
+            let description = compose::<FakeDataKeySource>(&plan, absent).expect("lowers");
+            let pending = keyset.run(description, values, extend.clone());
+            assert_eq!(
+                pending.key_count(),
+                2,
+                "a row asks for a key per sealed value"
+            );
+            pending
+        };
+        assert_eq!(chunks(&mut rows, &mut build), [32, 64, 96, 100]);
+    }
+
+    /// A batch that ends on a chunk's boundary is done with that chunk: no
+    /// empty chunk, so no yield, after it.
+    #[tokio::test]
+    async fn a_batch_that_fills_its_last_chunk_is_done_with_it() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let mut build = |_: &Absent, i: usize| Pending::ready(&keyset, Ok(i));
+        let (mut rows, _) = BatchRows::new(vec![
+            (Absent::new(), (0..100).collect(), (0..100).collect()),
+            (Absent::new(), (100..128).collect(), (100..128).collect()),
+        ]);
+        assert_eq!(chunks(&mut rows, &mut build), [64, 128]);
+    }
+
+    /// A row with no data key weighs one, so a batch that seals nothing is
+    /// chunked too; and a row that failed ends the build, with the rows
+    /// after it never built, as a column stops at it.
+    #[tokio::test]
+    async fn a_batch_build_weighs_a_row_with_no_key_and_stops_at_a_failed_row() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let built = std::cell::Cell::new(0);
+        let mut build = |_: &Absent, i: usize| {
+            built.set(built.get() + 1);
+            if i == 100 {
+                Pending::failed(&keyset, crate::Error::ResponseShape)
+            } else {
+                Pending::ready(&keyset, Ok(i))
+            }
+        };
+        let (mut rows, _) = BatchRows::new(vec![(
+            Absent::new(),
+            (0..200).collect(),
+            (0..200).collect(),
+        )]);
+        assert!(
+            rows.build(YIELD_EVERY, &mut build),
+            "64 rows that weigh one each"
+        );
+        assert_eq!(built.get(), 64);
+        assert!(
+            !rows.build(YIELD_EVERY, &mut build),
+            "the failed row ends the build"
+        );
+        assert_eq!(built.get(), 101, "no row after the failed one is built");
+        let column = Pending::all(&keyset, rows.into_built().remove(0)).await;
+        assert!(matches!(column, Err(crate::Error::ResponseShape)));
+    }
+
+    /// A batch built in steps through [`in_chunks`], as a wasm guest builds it:
+    /// no row is built before the pending settles, each step builds a chunk
+    /// of [`YIELD_EVERY`] data keys' worth of rows and then yields, and the
+    /// rows settle in order, each group apart. A row of the first group
+    /// seals two values and a row of the second group one, so the 111 rows
+    /// are built 32, then 32, then the last 47.
+    #[tokio::test]
+    async fn a_batch_built_in_steps_yields_between_chunks_and_settles_in_row_order() {
+        use std::future::IntoFuture as _;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use std::task::{Context, Poll, Waker};
+
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let plan = two_sealed();
+        let extend = plan.declared_context();
+        let mut no_id = Absent::new();
+        let _ = no_id.insert("id".to_owned());
+        // Every third row leaves out `id`, so the two groups interleave.
+        let (whole, part): (Vec<usize>, Vec<usize>) = (0..111).partition(|i| i % 3 != 2);
+        let input = |at: &[usize], id: bool| -> Vec<(usize, FieldValues)> {
+            at.iter()
+                .map(|&i| {
+                    let age = Tree::UInt32(u32::try_from(i).expect("small"));
+                    let id = id.then(|| Tree::UInt64(u64::try_from(i).expect("small")));
+                    (i, values(Some(age), id))
+                })
+                .collect()
+        };
+        let (rows, positions) = BatchRows::new(vec![
+            (Absent::new(), whole.clone(), input(&whole, true)),
+            (no_id.clone(), part.clone(), input(&part, false)),
+        ]);
+        assert_eq!(positions, [whole.clone(), part.clone()]);
+
+        let built = Arc::new(AtomicUsize::new(0));
+        let row = {
+            let (plan, extend, built, keyset) =
+                (plan.clone(), extend.clone(), built.clone(), &keyset);
+            move |absent: &Absent, (at, values): (usize, FieldValues)| {
+                let _ = built.fetch_add(1, SeqCst);
+                let description = compose::<FakeDataKeySource>(&plan, absent).expect("lowers");
+                let pending = keyset.run(description, values, extend.clone());
+                pending.map(move |sealed| (at, sealed))
+            }
+        };
+        let finish = {
+            let keyset = &keyset;
+            move |groups: Vec<Vec<_>>| {
+                let runs = groups
+                    .into_iter()
+                    .map(|rows| Pending::all(keyset, rows))
+                    .collect();
+                Pending::all(keyset, runs)
+            }
+        };
+        let pending = in_chunks(&keyset, rows, row, finish);
+        assert_eq!(built.load(SeqCst), 0, "no row is built before it settles");
+
+        // Settled by hand: each time the future is not ready is a yield
+        // between two chunks. A build that never ends fails here instead of
+        // hanging the test.
+        let mut settle = pending.into_future();
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut chunks = Vec::new();
+        let groups = loop {
+            match settle.as_mut().poll(&mut cx) {
+                Poll::Ready(groups) => break groups.expect("seals"),
+                Poll::Pending => {
+                    chunks.push(built.load(SeqCst));
+                    assert!(chunks.len() < 1_000, "the build never ended");
+                }
+            }
+        };
+        chunks.push(built.load(SeqCst));
+        assert_eq!(chunks, [32, 64, 111]);
+
+        let order = |group: &[(usize, FieldValues)]| -> Vec<usize> {
+            group.iter().map(|(at, _)| *at).collect()
+        };
+        assert_eq!(groups.len(), 2);
+        assert_eq!(order(&groups[0]), whole);
+        assert_eq!(order(&groups[1]), part);
+        // Each sealed row opens to its own row's values.
+        for (absent, group) in [Absent::new(), no_id].iter().zip(groups) {
+            for (at, sealed) in group {
+                let opened = keyset
+                    .run_decryption(opening::<FakeDataKeySource>(
+                        &plan,
+                        sealed,
+                        None,
+                        extend.clone(),
+                        absent,
+                    ))
+                    .await
+                    .expect("opens");
+                let age = Tree::UInt32(u32::try_from(at).expect("small"));
+                assert_eq!(
+                    opened.get::<OwnedFrame>("age").map(OwnedFrame::frame),
+                    Some(frame(age).frame())
+                );
+                let id = (!absent.contains("id"))
+                    .then(|| frame(Tree::UInt64(u64::try_from(at).expect("small"))));
+                assert_eq!(
+                    opened.get::<OwnedFrame>("id").map(OwnedFrame::frame),
+                    id.as_ref().map(OwnedFrame::frame)
+                );
+            }
+        }
+    }
+
+    /// An empty batch built in chunks, as a wasm guest builds a batch, asks
+    /// for nothing, as it does natively: through a keyset handle that is not
+    /// loaded yet, the keyset stays unloaded. A decrypt confines each group
+    /// of rows to the caller's keyset, and an empty batch has no group.
+    #[tokio::test]
+    async fn an_empty_batch_built_in_chunks_loads_no_keyset() {
+        let cipher = cipher().await;
+        let handle = cipher.keyset(stack_kms::IdentifiedBy::Name("acme".to_string().into()));
+        let (rows, positions) = BatchRows::new(Vec::new());
+        assert!(positions.is_empty());
+        let (cipher, handle) = (&cipher, &handle);
+        let finish = move |groups: Vec<Vec<_>>| {
+            let groups = groups
+                .into_iter()
+                .map(|rows| Pending::all(handle, rows))
+                .collect();
+            Pending::all(cipher, groups)
+        };
+        let row = move |_: &Absent, at: usize| Pending::ready(handle, Ok(at));
+        let batch = in_chunks(handle, rows, row, finish).await;
+        assert!(batch.expect("settles").is_empty());
+        assert!(handle.loaded_state().is_none(), "the keyset is not loaded");
     }
 
     /// What `check_source` asks without a cipher refuses what the
@@ -1433,8 +1957,8 @@ mod tests {
         let _ = typed.insert("age", 34u32);
         assert!(matches!(
             reason(check_values(&plan, &typed, &absent).unwrap_err()),
-            PlanError::FieldType { field, expected }
-                if field == "age" && expected == type_name::<ValueFrame>()
+            PlanError::FieldType { field, expected, .. }
+                if field == "age" && expected == type_name::<OwnedFrame>()
         ));
 
         // A field the row leaves out is not expected.
@@ -1449,11 +1973,7 @@ mod tests {
     /// whole `Encrypted` with its terms, and either opens.
     #[tokio::test]
     async fn the_stored_values_are_checked_against_the_plan() {
-        let cipher = StackCipher::builder()
-            .kms(FakeDataKeySource::new())
-            .init()
-            .await
-            .expect("build cipher");
+        let cipher = cipher().await;
         let keyset = cipher.default_keyset();
         let plan = the_plan();
         let absent = Absent::new();
@@ -1496,15 +2016,15 @@ mod tests {
             .await
             .expect("opens");
         assert_eq!(
-            opened.get::<ValueFrame>("age"),
-            Some(&frame(Tree::UInt32(34)))
+            opened.get::<OwnedFrame>("age").map(OwnedFrame::frame),
+            Some(frame(Tree::UInt32(34)).frame())
         );
 
         // A sealed field holding a frame, an extra field, a missing field.
         let swapped = stored(Slot::new(frame(Tree::UInt32(34))));
         assert!(matches!(
             reason(check_stored(&plan, &swapped, &absent).unwrap_err()),
-            PlanError::FieldType { field, expected }
+            PlanError::FieldType { field, expected, .. }
                 if field == "age" && expected == type_name::<StackCipherText>()
         ));
         let mut extra = stored(Slot::new(ciphertext));
@@ -1521,15 +2041,16 @@ mod tests {
         ));
     }
 
-    /// Zeroizing a planned value wipes the value it holds: the frame is
-    /// replaced by the empty one, whose dropped buffer wipes the bytes.
+    /// Zeroizing a planned value wipes the value it holds: the frame's bytes
+    /// are wiped and it is left holding the plain null.
     #[test]
-    fn zeroizing_a_planned_value_empties_its_frame() {
+    fn zeroizing_a_planned_value_leaves_a_null() {
         let plan = the_plan();
         let mut planned = Planned::new(&plan, frame(obj(vec![("age", Tree::UInt32(34))])));
-        assert_ne!(planned.value, ValueFrame::empty());
+        assert!(!planned.value.frame().is_null());
         planned.zeroize();
-        assert_eq!(planned.value, ValueFrame::empty());
+        assert!(planned.value.frame().is_null());
+        assert_eq!(planned.value.frame(), OwnedFrame::null().frame());
     }
 
     /// `Debug` names the wrapper and the handle's field, and shows no value.

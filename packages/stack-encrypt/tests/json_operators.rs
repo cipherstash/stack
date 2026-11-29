@@ -18,8 +18,10 @@ use std::collections::BTreeMap;
 use base64ct::{Base64, Encoding};
 use serde_json::{json, Value};
 use stack_encrypt::dynamic::{
-    self, record, Op, Operand, QueryTerm, Reason, TargetDescriptor, TargetError, TargetOptions,
-    TargetResolver, ValueFrame, ValueKind,
+    self,
+    frame::{Frame, OwnedFrame},
+    record, Op, Operand, QueryTerm, Reason, TargetDescriptor, TargetError, TargetOptions,
+    TargetResolver, ValueKind,
 };
 use stack_encrypt::eql_simulator;
 use stack_encrypt::json::{JsonDocument, Tag};
@@ -64,14 +66,14 @@ impl TargetResolver for Documents {
         keyset: &'a KeysetCipher<'_, K>,
         label: &Label,
         parts: &stack_encrypt::target::DeclaredContext,
-        plaintext: ValueFrame,
+        plaintext: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         let options = options
             .and_then(TargetOptions::json)
             .cloned()
             .unwrap_or_default();
         let document =
-            dynamic::read_json(&plaintext).map_err(|e| TargetError::Other(Box::new(e)))?;
+            dynamic::read_json(plaintext).map_err(|e| TargetError::Other(Box::new(e)))?;
         Ok(keyset
             .run(
                 stack_encrypt::target::json_document::<_, Borrowed>(options),
@@ -90,7 +92,7 @@ impl TargetResolver for Documents {
         _: &Label,
         _: &stack_encrypt::target::DeclaredContext,
         _: &[u8],
-    ) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+    ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         unreachable!("these tests open documents through reads")
     }
 
@@ -101,7 +103,7 @@ impl TargetResolver for Documents {
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
         _: &stack_encrypt::target::DeclaredContext,
-        _: ValueFrame,
+        _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("the JSON operators are the engine's")
     }
@@ -151,18 +153,13 @@ fn parsed(wire: &Value) -> record::Plan {
     .unwrap()
 }
 
-fn frame<T: Encrypt>(value: T) -> ValueFrame {
-    ValueFrame::of(value).unwrap()
+fn frame<T: Encrypt>(value: T) -> OwnedFrame {
+    OwnedFrame::of(value).unwrap()
 }
 
 /// A JSON value as a frame: what a binding sends as an input or a request.
-fn json_frame(value: &Value) -> ValueFrame {
-    ValueFrame::from_bytes(
-        dynamic::frame::serde::to_vec(value)
-            .unwrap()
-            .as_protected_ref(),
-    )
-    .unwrap()
+fn json_frame(value: &Value) -> OwnedFrame {
+    OwnedFrame::from_buffer(dynamic::frame::serde::to_vec(value).unwrap()).unwrap()
 }
 
 async fn term<K: Source>(
@@ -296,7 +293,7 @@ fn open_pending<'a, K: Send + Sync + 'static>(
     plan: &record::Plan,
     request: &Value,
     groups: &Vec<Vec<String>>,
-) -> Pending<'a, ValueFrame, K> {
+) -> Pending<'a, OwnedFrame, K> {
     dynamic::json_open(
         keyset,
         plan,
@@ -309,9 +306,9 @@ fn open_pending<'a, K: Send + Sync + 'static>(
 }
 
 /// The values a read opened, one list for each group of rows.
-fn opened_values(opened: &ValueFrame) -> Vec<Vec<Value>> {
+fn opened_values(opened: &OwnedFrame) -> Vec<Vec<Value>> {
     let groups: Vec<Vec<bytes::Bytes>> =
-        dynamic::frame::serde::from_slice(opened.risky_ref()).unwrap();
+        dynamic::frame::serde::from_slice(opened.frame().as_bytes()).unwrap();
     groups
         .into_iter()
         .map(|g| {
@@ -331,7 +328,8 @@ async fn open_children<K: Source>(
     groups: Vec<Vec<String>>,
 ) -> Result<Vec<Vec<Opened>>, stack_encrypt::Error> {
     let opened = open_pending(keyset, plan, &request, &groups).await?;
-    let groups: Vec<Vec<ChildMap>> = dynamic::frame::serde::from_slice(opened.risky_ref()).unwrap();
+    let groups: Vec<Vec<ChildMap>> =
+        dynamic::frame::serde::from_slice(opened.frame().as_bytes()).unwrap();
     Ok(groups
         .into_iter()
         .map(|group| group.into_iter().map(ChildMap::opened).collect())
@@ -2150,7 +2148,7 @@ mod element_match {
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
                 parts: &stack_encrypt::target::DeclaredContext,
-                plaintext: ValueFrame,
+                plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.encrypt(name, options, keyset, label, parts, plaintext)
             }
@@ -2161,7 +2159,7 @@ mod element_match {
                 label: &Label,
                 parts: &stack_encrypt::target::DeclaredContext,
                 bytes: &[u8],
-            ) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+            ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
                 Documents.decrypt(name, cipher, label, parts, bytes)
             }
             fn query<'a, K: 'static>(
@@ -2171,7 +2169,7 @@ mod element_match {
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
                 scopes: &stack_encrypt::target::DeclaredContext,
-                plaintext: ValueFrame,
+                plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.query(name, index, keyset, label, scopes, plaintext)
             }
@@ -3100,7 +3098,10 @@ mod compiled_match {
                 assert!(payload["construct"].is_string(), "{predicate}: {payload:?}");
             }
             for (input, reason) in [
-                (json!({"predicate": "$.a == 1", "vars": "[]"}), "json_input"),
+                (
+                    json!({"predicate": "$.a == 1", "vars": "[]"}),
+                    "json_vars_not_object",
+                ),
                 (json!({"predicate": "$.a == 1", "vars": "{"}), "json_syntax"),
                 (
                     json!({"predicate": "$.a == 1", "wildcard_bound": 0}),
@@ -3127,6 +3128,110 @@ mod compiled_match {
                 "vars may be absent"
             );
         }
+
+        /// The engine refuses vars that are not a JSON object. The error
+        /// names the field and the kind of value that the vars are, and
+        /// never contains the value. The message says that the vars are of
+        /// that kind, and not a JSON object.
+        #[test]
+        fn refuses_vars_that_are_not_an_object_saying_what_they_are() {
+            for (vars, found, phrase) in [
+                (r#"["secret"]"#, "array", "an array"),
+                ("null", "null", "null"),
+                (r#""secret""#, "string", "a string"),
+                ("7", "uint64", "a uint64"),
+                ("-7", "int64", "an int64"),
+                ("1.5", "float64", "a float64"),
+                ("true", "bool", "a bool"),
+            ] {
+                let request = json!({"predicate": "$.a == $v", "vars": vars});
+                let error = check(&request).unwrap_err();
+                assert_eq!(
+                    error.reason().map(Reason::as_str),
+                    Some("json_vars_not_object"),
+                    "{vars}: the reason"
+                );
+                assert_eq!(error.field(), Some("profile"), "{vars}: the field");
+                assert_eq!(
+                    error.found().map(|found| found.as_str()),
+                    Some(found),
+                    "{vars}: what was found"
+                );
+                let payload = stack_encrypt::ErrorPayload::payload(&error);
+                assert_eq!(
+                    Value::Object(payload.clone()),
+                    json!({"field": "profile", "reason": "json_vars_not_object", "found": found}),
+                    "{vars}: the payload"
+                );
+                let message = error.to_string();
+                assert_eq!(
+                    message,
+                    format!(
+                        r#"the vars of the match are {phrase}, not a JSON object (field "profile")"#
+                    ),
+                    "{vars}: the message"
+                );
+                assert!(!message.contains("secret"), "{vars}: no value: {message}");
+            }
+        }
+
+        /// The engine refuses vars that are not an object before it reads
+        /// the predicate. The input here has a predicate that is not UTF-8,
+        /// and the vars `[]`. The error is about the vars.
+        #[test]
+        fn refuses_vars_before_reading_the_predicate() {
+            /// The input of a match whose predicate is bytes. A binding can
+            /// send the predicate as bytes.
+            struct Input<'a> {
+                predicate: &'a [u8],
+                vars: &'a str,
+            }
+            struct Bytes<'a>(&'a [u8]);
+            impl serde::Serialize for Bytes<'_> {
+                fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                    s.serialize_bytes(self.0)
+                }
+            }
+            impl serde::Serialize for Input<'_> {
+                fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                    use serde::ser::SerializeMap;
+                    let mut map = s.serialize_map(Some(2))?;
+                    map.serialize_entry("predicate", &Bytes(self.predicate))?;
+                    map.serialize_entry("vars", self.vars)?;
+                    map.end()
+                }
+            }
+            let request = |vars| {
+                OwnedFrame::from_buffer(
+                    dynamic::frame::serde::to_vec(&Input {
+                        predicate: &[0xff, 0xfe],
+                        vars,
+                    })
+                    .unwrap(),
+                )
+                .unwrap()
+            };
+            let check = |vars| {
+                dynamic::check_query(&people(), "profile", Op::Match, request(vars), &Documents)
+                    .unwrap_err()
+            };
+            let error = check("[]");
+            assert_eq!(
+                error.reason().map(Reason::as_str),
+                Some("json_vars_not_object"),
+                "the vars are refused first"
+            );
+            assert_eq!(
+                error.found().map(|found| found.as_str()),
+                Some("array"),
+                "what the vars are"
+            );
+            assert_eq!(
+                check("{}").reason().map(Reason::as_str),
+                Some("json_input"),
+                "with object vars, the predicate that is not UTF-8 is refused"
+            );
+        }
     }
 
     mod given_the_fields_type {
@@ -3150,7 +3255,7 @@ mod compiled_match {
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
                 parts: &stack_encrypt::target::DeclaredContext,
-                plaintext: ValueFrame,
+                plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.encrypt(name, options, keyset, label, parts, plaintext)
             }
@@ -3161,7 +3266,7 @@ mod compiled_match {
                 label: &Label,
                 parts: &stack_encrypt::target::DeclaredContext,
                 bytes: &[u8],
-            ) -> Result<Pending<'a, ValueFrame, K>, TargetError> {
+            ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
                 Documents.decrypt(name, cipher, label, parts, bytes)
             }
             fn query<'a, K: 'static>(
@@ -3171,7 +3276,7 @@ mod compiled_match {
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
                 scopes: &stack_encrypt::target::DeclaredContext,
-                plaintext: ValueFrame,
+                plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.query(name, index, keyset, label, scopes, plaintext)
             }

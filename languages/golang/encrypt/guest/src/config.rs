@@ -1,7 +1,7 @@
 //! Parsing of the `se_cipher_init` configuration.
 //!
 //! The config crosses the boundary as one frame object, read by serde
-//! (`vitaminc_aead_frame::serde`), the same format as every other control
+//! (`recipher_frame::serde`), the same format as every other control
 //! message. Recognised keys (all string values):
 //!
 //! | key           | required | meaning |
@@ -136,7 +136,7 @@ mod tests {
     /// A valid v1 client key for fixtures, minted through the real key type
     /// so the hex exercises the actual `from_hex_v1` decoder.
     fn client_key_hex() -> (Uuid, String) {
-        use recipher::keyset::{EncryptionKeySet, ProxyKeySet};
+        use zerokms_keyset::keyset::{EncryptionKeySet, ProxyKeySet};
         let id = Uuid::from_u128(7);
         let authority = EncryptionKeySet::generate().expect("generate");
         let domain = EncryptionKeySet::generate().expect("generate");

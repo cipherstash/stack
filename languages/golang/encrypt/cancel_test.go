@@ -639,14 +639,31 @@ func TestManyCallersCancellingAtRandomShareOneClient(t *testing.T) {
 func TestACallCancelledDuringATokenExchangeLeavesTheProfileOpen(t *testing.T) {
 	var hold atomic.Bool
 	done := make(chan struct{})
+	// The call is cancelled only once its token request is held, so the
+	// test cancels an exchange in flight, not one that never started.
+	arrived := make(chan struct{}, 1)
+	// The server sees a cancelled request only once it notices the client
+	// closed the connection, which it does in the background. The test
+	// waits for that below rather than assuming it has happened.
+	cancelled := make(chan struct{}, 1)
 	var jwt string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		if hold.Load() {
 			select {
+			case arrived <- struct{}{}:
+			default:
+			}
+			select {
 			case <-r.Context().Done():
+				select {
+				case cancelled <- struct{}{}:
+				default:
+				}
 			case <-done:
-				t.Error("a held token request was never cancelled")
+				// Released at cleanup, so server.Close does not block on a
+				// request that was never cancelled. The wait in the test
+				// body reports that case.
 			}
 			return
 		}
@@ -677,14 +694,158 @@ func TestACallCancelledDuringATokenExchangeLeavesTheProfileOpen(t *testing.T) {
 	rt := &switchable{rt: unauthorized}
 	c := cancelClient(t, rt, strategy)
 	hold.Store(true)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := cipherInit(ctx, c); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrState) {
-		t.Fatalf("call cancelled during the exchange: %v, want the deadline", err)
+	result := make(chan error, 1)
+	go func() { result <- cipherInit(ctx, c) }()
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the token request never reached the server")
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) || errors.Is(err, ErrState) {
+			t.Fatalf("call cancelled during the exchange: %v, want the cancellation", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cancelled call never returned")
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a held token request was never cancelled")
 	}
 	hold.Store(false)
 	wantOpen(t, c, rt)
 	if n := rt.sent.Load(); n != 1 {
 		t.Fatalf("%d ZeroKMS request(s), want the one after the token arrived", n)
 	}
+}
+
+// panicking is a RoundTripper that panics, as a caller's may.
+func panicking(*http.Request) (*http.Response, error) { panic("roundtripper panic") }
+
+// initRecovering runs se_cipher_init on c and returns what it panicked
+// with, as a caller that recovers the RoundTripper's panic sees it.
+func initRecovering(c *Client) (p any, err error) {
+	defer func() { p = recover() }()
+	return nil, cipherInit(context.Background(), c)
+}
+
+// A RoundTripper's panic is raised again on the caller's goroutine (see
+// performStep in step.go). The operation paused on the request is aborted
+// on the way, as it is when the caller gives up, so it holds no slot in
+// the guest and the client goes on.
+func TestARecoveredRoundTripperPanicAbortsThePausedOperation(t *testing.T) {
+	rt := &switchable{rt: panicking}
+	c := cancelClient(t, rt, staticToken("t"))
+	if p, err := initRecovering(c); p != "roundtripper panic" {
+		t.Fatalf("got panic %v (err %v), want the RoundTripper's panic", p, err)
+	}
+	// The first operation's handle is 1. Aborted, it is no longer the
+	// guest's to abort.
+	if _, err := c.inst.call(context.Background(), c.inst.abort, scalar(1)); !errors.Is(err, ErrState) {
+		t.Fatalf("aborting the panicked operation again: %v, want ErrState: it was left paused in the guest", err)
+	}
+	wantOpen(t, c, rt)
+}
+
+// A RoundTripper that panics while NewClient loads the default keyset: the
+// panic reaches the caller, and the client it was building, which the
+// caller never gets, is closed on the way, its credentials released.
+func TestNewClientClosesItsClientWhenTheRoundTripperPanics(t *testing.T) {
+	guestOrSkip(t)
+	var released atomic.Int32
+	creds := credentialsFunc(func(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
+		r, err := testCredentials(staticToken("t")).resolve(ctx, opts)
+		if err != nil {
+			return r, err
+		}
+		r.Close = func() error {
+			released.Add(1)
+			return nil
+		}
+		return r, nil
+	})
+	p := func() (p any) {
+		defer func() { p = recover() }()
+		_, _ = NewClient(context.Background(), WithCredentials(creds), withZeroKMSURL("http://zerokms.invalid"), WithTransport(roundTripFunc(panicking)))
+		return nil
+	}()
+	if p != "roundtripper panic" {
+		t.Fatalf("NewClient: got panic %v, want the RoundTripper's panic", p)
+	}
+	if n := released.Load(); n != 1 {
+		t.Fatalf("the credentials were released %d times, want once: the client was left open", n)
+	}
+}
+
+// The application's RoundTripper for the token service can panic or ignore
+// its context, as it can for ZeroKMS. Through the encrypt client either way,
+// a panic reaches the caller of the encrypt call and a hang ends at the
+// caller's deadline, and the client and the auth profile stay open.
+func TestATokenRequestThatPanicsOrHangsLeavesTheClientOpen(t *testing.T) {
+	var jwt string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		fmt.Fprintf(w, `{"accessToken":%q,"expiry":%d}`, jwt, time.Now().Add(time.Hour).Unix())
+	}))
+	t.Cleanup(server.Close)
+	claims, err := json.Marshal(map[string]any{"iss": server.URL, "sub": "CS|test", "workspace": "ZVATKW3VHMFG27DY", "exp": time.Now().Add(time.Hour).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwt = "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".c2ln"
+
+	var mode atomic.Value
+	mode.Store("")
+	release := make(chan struct{})
+	defer close(release)
+	tokenRT := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch mode.Load() {
+		case "panic":
+			panic("token roundtripper panic")
+		case "hang":
+			<-release
+			return nil, errors.New("too late")
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	store, err := auth.OpenWithoutProfile(context.Background(), auth.WithRoundTripper(tokenRT))
+	if errors.Is(err, auth.ErrGuestNotBuilt) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	strategy, err := store.AccessKey(context.Background(), testCRN, testAccessKey, auth.WithBaseURL(server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer strategy.Close()
+	rt := &switchable{rt: unauthorized}
+	c := cancelClient(t, rt, strategy)
+
+	mode.Store("panic")
+	p := func() (p any) {
+		defer func() { p = recover() }()
+		_ = cipherInit(context.Background(), c)
+		return nil
+	}()
+	if p != "token roundtripper panic" {
+		t.Fatalf("a call whose token request panicked: got panic %v, want the RoundTripper's", p)
+	}
+
+	mode.Store("hang")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if err := cipherInit(ctx, c); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrState) {
+		t.Fatalf("a call whose token request hung: %v, want the deadline", err)
+	}
+
+	mode.Store("")
+	wantOpen(t, c, rt)
 }
