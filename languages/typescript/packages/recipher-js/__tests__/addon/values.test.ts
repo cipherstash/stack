@@ -37,8 +37,7 @@ async function encryptOne(
     | RcDate
     | RcTimestamp
     | RcDecimal
-    | RcUuid
-    | null,
+    | RcUuid,
 ) {
   return (await c.defaultKeyset().encrypt(value)).unwrap()
 }
@@ -121,10 +120,6 @@ describe('every value in the mapping round-trips', () => {
     )
     expect(id).toBeInstanceOf(RcUuid)
     expect((id as RcUuid).value).toBe('123e4567-e89b-12d3-a456-426614174abc')
-  })
-
-  it('null', async () => {
-    expect(await roundTrip(null)).toBeNull()
   })
 })
 
@@ -218,9 +213,9 @@ describe('an array of values', () => {
   it('may mix types', async () => {
     const c = await cipher()
     const sealed = (
-      await c.defaultKeyset().encrypt(['a', 1n, true, null] as const)
+      await c.defaultKeyset().encrypt(['a', 1n, true, 1.5] as const)
     ).unwrap()
-    expect((await c.decrypt(sealed)).unwrap()).toEqual(['a', 1n, true, null])
+    expect((await c.decrypt(sealed)).unwrap()).toEqual(['a', 1n, true, 1.5])
   })
 
   it('is empty in, empty out', async () => {
@@ -707,6 +702,95 @@ describe('a ciphertext read back with a kind', () => {
   })
 })
 
+describe('a declared kind', () => {
+  it('stores a whole number as the integer kind, and decrypts as a bigint', async () => {
+    const c = await cipher()
+    const sealed = (
+      await c.defaultKeyset().encrypt(34, { kind: kinds.uint64 })
+    ).unwrap()
+    expect((await c.decrypt(sealed)).unwrap()).toBe(34n)
+    // The stored bytes are those of a uint64, so the kind reads them back.
+    const stored = Ciphertext.fromBytes(sealed.toBytes(), kinds.uint64).unwrap()
+    expect((await c.decrypt(stored)).unwrap()).toBe(34n)
+  })
+
+  it('applies to each value of an array', async () => {
+    const c = await cipher()
+    const sealed = (
+      await c.defaultKeyset().encrypt([1, 2n, 3], { kind: kinds.int32 })
+    ).unwrap()
+    expect((await c.decrypt(sealed)).unwrap()).toEqual([1n, 2n, 3n])
+  })
+
+  it('takes a value of its own type unchanged', async () => {
+    const c = await cipher()
+    const sealed = (
+      await c.defaultKeyset().encrypt('Ada', { kind: kinds.string })
+    ).unwrap()
+    expect((await c.decrypt(sealed)).unwrap()).toBe('Ada')
+    const document = (
+      await c.defaultKeyset().encrypt(json({ a: 1 }), { kind: kinds.json })
+    ).unwrap()
+    expect((await c.decrypt(document)).unwrap()).toEqual({ a: 1 })
+  })
+
+  it('refuses a value that does not convert exactly, without the value', async () => {
+    const keyset = (await cipher()).defaultKeyset()
+    const result = await keyset.encrypt(34.5, { kind: kinds.uint64 })
+    expect(result.isErr()).toBe(true)
+    expect(result.err()?.code).toMatch(/^stack_encrypt::/)
+    expect(result.err()?.message).not.toContain('34.5')
+  })
+
+  it('refuses a null of a fixed-width kind until #2023', async () => {
+    // Issue #2023 changes the engine to encrypt a null declared as a
+    // fixed-width kind as a padded typed null, as a record field with
+    // `"null": "sealed"` stores one. Until that change merges, the engine
+    // refuses it. When it merges, this test fails: change it to check that
+    // the null encrypts and decrypts as null.
+    const keyset = (await cipher()).defaultKeyset()
+    for (const kind of [
+      kinds.int64,
+      kinds.boolean,
+      kinds.timestamp,
+      kinds.uuid,
+    ]) {
+      const result = await keyset.encrypt(null, { kind })
+      expect(result.err()?.code).toBe('recipher_js::null_value')
+    }
+  })
+
+  it('is refused for json when the value is not a json(..)', async () => {
+    const keyset = (await cipher()).defaultKeyset()
+    // @ts-expect-error: only a `json(..)` value has the kind `json`.
+    const text = await keyset.encrypt('{"a":1}', { kind: kinds.json })
+    expect(text.err()?.code).toBe('recipher_js::json_kind')
+    // @ts-expect-error: a `json(..)` value has the kind `json`.
+    const document = await keyset.encrypt(json({ a: 1 }), {
+      kind: kinds.string,
+    })
+    expect(document.err()?.code).toBe('recipher_js::json_kind')
+  })
+
+  it('refuses options other than one kind from kinds', async () => {
+    const keyset = (await cipher()).defaultKeyset()
+    for (const options of [
+      kinds.uint64,
+      'uint64',
+      { kind: kinds.uint64, context: 'users' },
+      {},
+    ]) {
+      // @ts-expect-error: the options are `{ kind }`.
+      const result = await keyset.encrypt(34, options)
+      expect(result.err()?.code).toBe('recipher_js::options')
+    }
+    // The type checker takes any `{ name }` as a kind, so this check is
+    // made when the call runs.
+    const unknown = await keyset.encrypt(34, { kind: { name: 'text' } })
+    expect(unknown.err()?.code).toBe('recipher_js::not_a_kind')
+  })
+})
+
 describe('refusals', () => {
   it('UUID text that is not hyphenated hex, as an Err', async () => {
     const keyset = (await cipher()).defaultKeyset()
@@ -770,6 +854,26 @@ describe('refusals', () => {
     // @ts-expect-error: undefined is not a value.
     const result = await keyset.encrypt(undefined)
     expect(result.err()?.code).toBe('recipher_js::undefined')
+  })
+
+  it('null with no declared kind, alone or in an array', async () => {
+    const keyset = (await cipher()).defaultKeyset()
+    for (const result of [
+      await keyset.encrypt(null),
+      await keyset.encrypt(['fine', null]),
+    ]) {
+      expect(result.err()?.code).toBe('recipher_js::null_value')
+      expect(result.err()?.help).toContain('database `NULL`')
+    }
+  })
+
+  it('null declared as a variable-width kind', async () => {
+    const keyset = (await cipher()).defaultKeyset()
+    for (const kind of [kinds.string, kinds.bytes]) {
+      // @ts-expect-error: a null of a variable-width kind is not a value.
+      const result = await keyset.encrypt(null, { kind })
+      expect(result.err()?.code).toBe('recipher_js::null_value')
+    }
   })
 
   it('a string with an unpaired surrogate', async () => {

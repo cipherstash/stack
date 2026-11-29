@@ -106,3 +106,38 @@ const untyped = Ciphertext.fromBytes(stored)
 check<Exact<typeof untyped, Result<Ciphertext<OpenedScalar>, RecipherError>>>()
 // @ts-expect-error: a kind is one of `kinds`.
 void Ciphertext.fromBytes(stored, 'string')
+
+// A declared kind sets the type the ciphertext decrypts to. A whole
+// `number` declared as an integer kind decrypts as a `bigint`.
+const age = await keyset.encrypt(34, { kind: kinds.uint64 })
+check<Exact<typeof age, Result<Ciphertext<bigint>, RecipherError>>>()
+const ages = await keyset.encrypt([34, 35n], { kind: kinds.int32 })
+check<Exact<typeof ages, Result<Ciphertext<bigint>[], RecipherError>>>()
+const named = await keyset.encrypt('Ada', { kind: kinds.string })
+check<Exact<typeof named, Result<Ciphertext<string>, RecipherError>>>()
+const declaredDocument = await keyset.encrypt(json({ a: 1 }), {
+  kind: kinds.json,
+})
+check<
+  Exact<typeof declaredDocument, Result<Ciphertext<OpenedJson>, RecipherError>>
+>()
+// A null declared as a fixed-width kind decrypts as null. Until the engine
+// change in #2023 merges, encrypting it is an `Err` at run time.
+const absent = await keyset.encrypt(null, { kind: kinds.int64 })
+check<Exact<typeof absent, Result<Ciphertext<null>, RecipherError>>>()
+const absentId = await keyset.encrypt(null, { kind: kinds.uuid })
+check<Exact<typeof absentId, Result<Ciphertext<null>, RecipherError>>>()
+// @ts-expect-error: a null of a variable-width kind is not a value.
+void keyset.encrypt(null, { kind: kinds.string })
+// @ts-expect-error: a null of a variable-width kind is not a value.
+void keyset.encrypt(null, { kind: kinds.bytes })
+// @ts-expect-error: a value of another type than the kind is refused.
+void keyset.encrypt('34', { kind: kinds.uint64 })
+// @ts-expect-error: a number is not a string.
+void keyset.encrypt(34, { kind: kinds.string })
+// @ts-expect-error: only a `json(..)` value has the kind `json`.
+void keyset.encrypt('{"a":1}', { kind: kinds.json })
+// @ts-expect-error: the kind is one of `kinds`, inside `{ kind }`.
+void keyset.encrypt(34, kinds.uint64)
+// @ts-expect-error: the options take only `kind`.
+void keyset.encrypt(34, { kind: kinds.uint64, context: 'users' })

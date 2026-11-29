@@ -44,7 +44,15 @@ export {
   type RecipherErrorFields,
   type Severity,
 } from './error'
-export { type Kind, kinds, type ValueOf } from './kinds'
+export {
+  type Declared,
+  type EncryptOptions,
+  type FixedWidthName,
+  type Kind,
+  kinds,
+  type OpenedAs,
+  type ValueOf,
+} from './kinds'
 export {
   checkDeclarations,
   encrypt,

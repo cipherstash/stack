@@ -64,7 +64,7 @@ The value bridge converts JavaScript values in both directions:
 | `new RcDate('2026-11-23')` | a calendar date | `RcDate` |
 | `new RcDecimal('1.50')` | a decimal, with its scale | `RcDecimal` |
 | `new RcUuid('123e4567-e89b-12d3-a456-426614174000')` | a universally unique identifier (UUID) | `RcUuid` |
-| `null` | null | `null` |
+| `null` | refused with no kind: see [A declared kind](#a-declared-kind) | not applicable |
 | `json(value)` | a JSON document, as its JSON text | the document, from the `Ciphertext` that `encrypt` returned or one read with `kinds.json` |
 
 - `RcTimestamp`, `RcDate`, `RcDecimal`, and `RcUuid` are wrapper classes.
@@ -97,6 +97,41 @@ The whole array needs one key request to ZeroKMS, however long it is:
 const sealed = await keyset.encrypt(['first secret', 'second secret'])
 const opened = await cipher.decrypt(sealed.unwrap())
 ```
+
+### A declared kind
+
+`encrypt` takes a kind in its options, as in `{ kind: kinds.uint64 }`.
+The value is stored as that kind, and its ciphertext decrypts as that kind.
+For an array of values, the kind applies to each value.
+
+```ts
+import { kinds } from '@cipherstash/recipher'
+
+const age = (await keyset.encrypt(34, { kind: kinds.uint64 })).unwrap()
+const opened = (await cipher.decrypt(age)).unwrap()
+// 34n
+```
+
+- A value converts to the declared kind only when the conversion is exact.
+  A record field converts a value by the same rules.
+  `34` declared as `uint64` is stored as the integer `34`.
+  `34.5` declared as `uint64` is refused.
+- A value declared as `kinds.json` must be a `json(..)` value.
+  A `json(..)` value declared as another kind is refused.
+  Each is an `Err` with the code `recipher_js::json_kind`.
+- The options take only `kind`.
+  Any other key is an `Err` with the code `recipher_js::options`, so an option that this version does not have is never ignored.
+- A ciphertext contains one value, and `null` is the absence of a value.
+  So a lone `null` is an `Err` with the code `recipher_js::null_value`.
+  Store a value that is not there as a database `NULL`.
+- A lone `null` needs a declared kind.
+  The kind must be fixed-width: a boolean, an integer, a float, a decimal, a date, a timestamp, or a UUID.
+  The engine will encrypt it as a typed null, padded to the size of a value, as a record field with `"null": "sealed"` stores one.
+  Issue #2023 makes that engine change.
+  The change has not merged yet.
+  Until then, a `null` with a kind is refused too.
+- A `null` of a variable-width kind, such as `kinds.string` or `kinds.bytes`, is always refused.
+  A value of that kind has no fixed size, so a null cannot be padded to look like a value.
 
 ### JSON documents
 

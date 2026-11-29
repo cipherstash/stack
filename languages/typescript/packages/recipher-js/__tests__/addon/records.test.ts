@@ -214,12 +214,9 @@ describe('a UUID field', () => {
     expect(opened.required.value).toBe(text)
 
     // A field with the default null setting accepts no null.
+    const row = { sealed: id, sql: id, required: null }
     // @ts-expect-error: `required` has no null setting, so it accepts no null.
-    const refused = await keyset.encrypt(nullable, {
-      sealed: id,
-      sql: id,
-      required: null,
-    })
+    const refused = await keyset.encrypt(nullable, row)
     expect(refused.err()?.code).toBe('stack_encrypt::dynamic_source')
     expect(refused.err()?.field).toBe('required')
     expect(refused.err()?.record).toBe('nullable_devices')

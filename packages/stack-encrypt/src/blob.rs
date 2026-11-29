@@ -384,13 +384,11 @@
 //! [`Ciphertext`]: crate::Ciphertext
 //! [`SealedValue`]: crate::SealedValue
 
-use std::fmt;
-
 use recipher_frame::serde::PathSegment;
 use recipher_frame::storage::{self, ErrorKind};
 use serde::de::{DeserializeOwned, Deserializer};
 use serde::{Deserialize, Serialize};
-use vitaminc_protected::{AsProtectedRef, Buffer, Controlled, Protected};
+use vitaminc_protected::{AsProtectedRef, Buffer, Controlled, OpaqueDebug, Protected};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::scalar::sealed;
@@ -423,7 +421,7 @@ pub const VERSION: u8 = storage::VERSION;
 /// so that a blob is never written by accident where a `T` was meant.
 ///
 /// [`into_inner`]: OpaqueBlob::into_inner
-#[derive(Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default, OpaqueDebug)]
 pub struct OpaqueBlob<T: Zeroize>(Zeroizing<T>);
 
 impl<T: Zeroize> OpaqueBlob<T> {
@@ -452,12 +450,6 @@ impl<T: Zeroize> OpaqueBlob<T> {
 impl<T: Zeroize> From<T> for OpaqueBlob<T> {
     fn from(value: T) -> Self {
         Self::new(value)
-    }
-}
-
-impl<T: Zeroize> fmt::Debug for OpaqueBlob<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("OpaqueBlob(***)")
     }
 }
 
@@ -760,7 +752,12 @@ mod tests {
             left: "secret".into(),
             right: 7,
         });
-        assert_eq!(format!("{blob:?}"), "OpaqueBlob(***)");
+        let shown = format!("{blob:?}");
+        assert_eq!(
+            shown,
+            format!("{}(\"***\")", std::any::type_name::<OpaqueBlob<Pair>>())
+        );
+        assert!(!shown.contains("secret"), "{shown}");
     }
 
     #[test]

@@ -17,9 +17,8 @@ use stack_encrypt::value::{Decimal, Timestamp, Uuid as EngineUuid};
 use stack_encrypt::{Encrypt, StackCipher};
 use uuid::Uuid;
 
-use crate::cipher::{open_in, seal, unseal, Confined, Engine};
+use crate::cipher::{open_in, seal, unseal, Confined, Engine, Sealable};
 use crate::ciphertext::{Ciphertext, Opened};
-use crate::value::OneValue;
 
 const SEED: [u8; 32] = [7; 32];
 
@@ -31,12 +30,26 @@ async fn engine() -> StackCipher<DeterministicSource> {
         .unwrap()
 }
 
-fn one<P: Encrypt>(value: P) -> OneValue {
-    OneValue::scalar(OwnedFrame::of(value).unwrap()).unwrap()
+/// One value to encrypt with no declared kind, as `keyset.encrypt` reads
+/// any value but a `Json`.
+fn one<P: Encrypt>(value: P) -> Sealable {
+    Sealable {
+        value: OwnedFrame::of(value).unwrap(),
+        kind: None,
+    }
+}
+
+/// A document to encrypt, as `keyset.encrypt(json(..))` passes it: its JSON
+/// text, declared as `json`.
+fn document(text: &str) -> Sealable {
+    Sealable {
+        value: crate::json::text_frame(text.as_bytes()).unwrap(),
+        kind: Some(ValueKind::Json),
+    }
 }
 
 /// Encrypts `values` through the crate, with the test keys.
-async fn sdk_seal(values: Vec<OneValue>) -> Vec<stack_encrypt::Ciphertext> {
+async fn sdk_seal(values: Vec<Sealable>) -> Vec<stack_encrypt::Ciphertext> {
     seal(&engine().await.default_keyset(), values)
         .await
         .unwrap()
@@ -144,8 +157,7 @@ async fn a_json_document_the_engine_sealed_opens_as_that_document() {
 /// text. `keyset.encrypt(json(..))` does the same, after the bridge has
 /// written the text.
 async fn sdk_seal_json(text: &str) -> stack_encrypt::Ciphertext {
-    let document = crate::json::plaintext(text.as_bytes()).unwrap();
-    sdk_seal(vec![OneValue::json(document)]).await.remove(0)
+    sdk_seal(vec![document(text)]).await.remove(0)
 }
 
 #[tokio::test]
@@ -307,5 +319,86 @@ async fn an_empty_array_makes_no_request() {
     let cipher = counting().await;
     let sealed = seal(&cipher.default_keyset(), vec![]).await.unwrap();
     assert!(sealed.is_empty());
+    assert_eq!(cipher.kms().generates.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn text_that_is_not_a_document_is_refused_without_the_text_or_a_request() {
+    let cipher = counting().await;
+    for text in ["{not json", r#"{"a":1,"a":2}"#, "18446744073709551616"] {
+        let refused = seal(&cipher.default_keyset(), vec![document(text)])
+            .await
+            .unwrap_err();
+        assert!(
+            refused.code.starts_with("stack_encrypt::"),
+            "the engine refuses the text: {}",
+            refused.code
+        );
+        assert!(!refused.message.contains("not json"));
+    }
+    assert_eq!(cipher.kms().generates.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_container_is_refused_with_the_sdks_code_before_any_request() {
+    let cipher = counting().await;
+    let cases = [
+        (one(vec!["a", "b"]), "recipher_js::not_a_scalar"),
+        (
+            one(std::collections::BTreeMap::from([("name", "Ada")])),
+            "recipher_js::plain_object",
+        ),
+    ];
+    for (value, code) in cases {
+        // The refused value comes after a value that would encrypt, so no
+        // value of the call is encrypted.
+        let refused = seal(&cipher.default_keyset(), vec![one("fine"), value])
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, code);
+    }
+    assert_eq!(cipher.kms().generates.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_null_with_no_declared_kind_is_refused_before_any_request() {
+    let cipher = counting().await;
+    let null = Sealable {
+        value: OwnedFrame::null(),
+        kind: None,
+    };
+    let refused = seal(&cipher.default_keyset(), vec![null])
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, "recipher_js::null_value");
+    assert!(refused
+        .help
+        .is_some_and(|help| help.contains("database `NULL`")));
+    assert_eq!(cipher.kms().generates.load(Ordering::SeqCst), 0);
+}
+
+/// A null declared as a fixed-width kind. The engine refuses it today.
+/// Issue #2023 changes the engine to encrypt it as a padded typed null, as
+/// a record field with `"null": "sealed"` stores one. When that change
+/// merges, this test fails: change it to check that the null encrypts and
+/// decrypts as null.
+#[tokio::test]
+async fn a_null_declared_as_a_fixed_width_kind_is_refused_until_2023() {
+    let cipher = counting().await;
+    for kind in [
+        ValueKind::Int64,
+        ValueKind::Bool,
+        ValueKind::Timestamp,
+        ValueKind::Uuid,
+    ] {
+        let null = Sealable {
+            value: OwnedFrame::null(),
+            kind: Some(kind),
+        };
+        let refused = seal(&cipher.default_keyset(), vec![null])
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, "recipher_js::null_value", "{kind:?}");
+    }
     assert_eq!(cipher.kms().generates.load(Ordering::SeqCst), 0);
 }

@@ -9,6 +9,7 @@
  * integer kind's values are a `bigint` at every width.
  */
 import type {
+  JsonMarker,
   OpenedJson,
   RcDate,
   RcDecimal,
@@ -30,6 +31,56 @@ function kind<Name extends string, T>(name: Name): Kind<Name, T> {
 
 /** The TypeScript type of a value of kind `K`. */
 export type ValueOf<K> = K extends Kind<string, infer T> ? T : never
+
+/**
+ * The names of the fixed-width kinds. A value of a fixed-width kind always
+ * takes the same number of bytes, so a ciphertext of a `null` declared as
+ * that kind can look like the ciphertext of a value.
+ */
+export type FixedWidthName =
+  | 'bool'
+  | 'int8'
+  | 'int16'
+  | 'int32'
+  | 'int64'
+  | 'int128'
+  | 'uint8'
+  | 'uint16'
+  | 'uint32'
+  | 'uint64'
+  | 'uint128'
+  | 'float32'
+  | 'float64'
+  | 'decimal'
+  | 'date'
+  | 'timestamp'
+  | 'uuid'
+
+/**
+ * The values that `encrypt` takes with the declared kind `K`. A value of an
+ * integer kind is a `bigint`, or a `number` that is a whole number. A
+ * `json` value is a `Json` from `json(..)`. A fixed-width kind also takes
+ * `null`.
+ */
+export type Declared<K extends Kind> =
+  | (K['name'] extends 'json'
+      ? JsonMarker
+      : ValueOf<K> extends bigint
+        ? number | bigint
+        : ValueOf<K>)
+  | (K['name'] extends FixedWidthName ? null : never)
+
+/**
+ * The type that a value of type `V`, encrypted with the declared kind `K`,
+ * decrypts to.
+ */
+export type OpenedAs<K extends Kind, V> = V extends null ? null : ValueOf<K>
+
+/** The options of `encrypt`: the kind declared for the value. */
+export interface EncryptOptions<K extends Kind = Kind> {
+  /** The kind of the value, from `kinds`, such as `kinds.uint64`. */
+  readonly kind: K
+}
 
 /**
  * The kinds, by the engine's names for them. An integer kind's values are a

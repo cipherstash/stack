@@ -66,7 +66,6 @@ mod js;
 mod json;
 mod outcome;
 mod record;
-mod value;
 
 #[cfg(all(test, feature = "testing"))]
 mod engine_tests;

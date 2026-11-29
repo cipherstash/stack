@@ -18,9 +18,9 @@ use napi::bindgen_prelude::{
 };
 use napi::Env;
 use napi_derive::napi;
-use stack_encrypt::dynamic::{frame::OwnedFrame, ValueKind};
+use stack_encrypt::dynamic::{frame::OwnedFrame, value, Found, Reason, ValueKind};
 use stack_encrypt::kms::{DataKeySource, IndexKeySource, StackKms};
-use stack_encrypt::{CipherRef, DecryptFrom, EncryptInto, KeysetCipher, StackCipher};
+use stack_encrypt::{CipherRef, DecryptFrom, KeysetCipher, Pending, StackCipher};
 use vitaminc_protected::OpaqueDebug;
 
 use crate::ciphertext::Ciphertext;
@@ -29,7 +29,6 @@ use crate::js;
 use crate::json::Json;
 use crate::outcome::{not_made, refused, spawn, Outcome};
 use crate::record::{field_value, one_field_row, open_rows, seal_rows, RecordPlan};
-use crate::value::OneValue;
 
 /// The engine's cipher, with the key source it was built with. A napi class
 /// cannot be generic, so each key source is one variant.
@@ -229,13 +228,23 @@ impl Keyset {
     /// long it is. A key request is one request to ZeroKMS for data keys.
     /// If any value is refused, the whole array fails, before any request.
     ///
-    /// A value's type sets how it is encrypted. The package's README lists
-    /// the mapping of JavaScript types. A `Json` from `json(..)` is
-    /// encrypted as a JSON document.
+    /// With no options, a value's type sets how it is encrypted. The
+    /// package's README lists the mapping of JavaScript types. A `Json` from
+    /// `json(..)` is encrypted as a JSON document.
+    ///
+    /// `{ kind }` declares the kind of the value, such as
+    /// `{ kind: kinds.uint64 }`. The value is stored as that kind, and its
+    /// ciphertext decrypts as that kind. A number converts to the kind when
+    /// the conversion is exact, as it does for a record's field: `34`
+    /// declared as `uint64` decrypts as `34n`. A value that does not convert
+    /// exactly is refused. For an array of values, the kind applies to each
+    /// value.
     ///
     /// A value that cannot be encrypted resolves to an `Err`. For example,
     /// a plain object is an `Err` with the code
-    /// `recipher_js::plain_object`.
+    /// `recipher_js::plain_object`. `null` is an `Err` with the code
+    /// `recipher_js::null_value`. Store a value that is not there as a
+    /// database `NULL`.
     ///
     /// With a record declaration as the first argument, `encrypt` encrypts
     /// a row of that record, or an array of rows in one key request. Each
@@ -247,6 +256,8 @@ impl Keyset {
     #[napi(
         ts_type = "<V extends Value>(value: V): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
 encrypt<V extends Value>(values: readonly V[]): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>
+encrypt<K extends Kind, V extends Declared<K>>(value: V, options: EncryptOptions<K>): Promise<Result<Ciphertext<OpenedAs<K, V>>, RecipherError>>
+encrypt<K extends Kind, V extends Declared<K>>(values: readonly V[], options: EncryptOptions<K>): Promise<Result<Ciphertext<OpenedAs<K, V>>[], RecipherError>>
 encrypt<R extends RecordDeclaration>(record: R, row: Plaintext<R>): Promise<Result<Stored<R>, RecipherError>>
 encrypt<R extends RecordDeclaration>(record: R, rows: readonly Plaintext<R>[]): Promise<Result<Stored<R>[], RecipherError>>"
     )]
@@ -262,6 +273,11 @@ encrypt<R extends RecordDeclaration>(record: R, rows: readonly Plaintext<R>[]): 
         if let Some(error) = js::second_without_record(env, &first, second.as_ref()) {
             return refused(env, error);
         }
+        // With a value as the first argument, the second is its options.
+        let declared = match crate::ciphertext::declared_kind(env, second) {
+            Ok(declared) => declared,
+            Err(error) => return refused(env, error),
+        };
         let value = first;
         let (many, values) = match js::elements(env, value) {
             Some(Ok(elements)) => (true, elements),
@@ -271,7 +287,7 @@ encrypt<R extends RecordDeclaration>(record: R, rows: readonly Plaintext<R>[]): 
         let mut sealable = Vec::with_capacity(values.len());
         let mut opens_as = Vec::with_capacity(values.len());
         for value in values {
-            match one_value(env, value) {
+            match one_value(env, value, declared) {
                 Ok((value, kind)) => {
                     sealable.push(value);
                     opens_as.push(kind);
@@ -525,14 +541,19 @@ pub(crate) async fn open_rows_in(
         .await)
 }
 
-/// Returns one value to encrypt, and the kind its ciphertext decrypts as. A
-/// `Json`'s document decrypts as JSON. Any other value decrypts as the type
-/// it was encrypted as.
-fn one_value(env: &Env, value: Unknown<'_>) -> Outcome<(OneValue, Option<ValueKind>)> {
-    if let Some(document) = Json::of(env, value) {
-        return Ok((OneValue::json(document?), Some(ValueKind::Json)));
-    }
-    Ok((OneValue::scalar(js::read(env, value)?)?, None))
+/// One value to encrypt, as the engine's `dynamic::value::encrypt` takes
+/// it: a frame, and the kind declared for the value.
+///
+/// The frame is plaintext. It wipes its bytes when it is dropped, and
+/// `Debug` hides it.
+#[derive(OpaqueDebug)]
+pub(crate) struct Sealable {
+    /// The value, as the bridge read it. A `Json`'s document is its JSON
+    /// text.
+    pub(crate) value: OwnedFrame,
+    /// The kind declared for the value. `None` stores the value as the
+    /// bridge read it.
+    pub(crate) kind: Option<ValueKind>,
 }
 
 /// Checks record declarations with the engine, without credentials and
@@ -802,25 +823,92 @@ fn open_field<'e>(
     )
 }
 
-/// Encrypts values under `keyset`. Each value becomes one ciphertext with
-/// its own data key. All the values use one key request, however many
-/// there are.
+/// Returns one value to encrypt, and the kind its ciphertext decrypts as.
+///
+/// `declared` is the kind the caller declared, if any. A value with a
+/// declared kind decrypts as that kind. A `Json`'s document is declared as
+/// JSON, and decrypts as JSON. Any other value with no declared kind
+/// decrypts as the type it was encrypted as.
+///
+/// # Errors
+///
+/// Returns `recipher_js::json_kind` for a `Json` declared as another kind,
+/// and for `json` declared for a value that is not a `Json`. The engine
+/// would take a string declared as `json` as the text of a document, so a
+/// string could become a document without `json(..)`.
+fn one_value(
+    env: &Env,
+    value: Unknown<'_>,
+    declared: Option<ValueKind>,
+) -> Outcome<(Sealable, Option<ValueKind>)> {
+    if let Some(text) = Json::of(env, value) {
+        if declared.is_some_and(|kind| kind != ValueKind::Json) {
+            return Err(Error::JsonKind.into());
+        }
+        let sealable = Sealable {
+            value: text?,
+            kind: Some(ValueKind::Json),
+        };
+        return Ok((sealable, Some(ValueKind::Json)));
+    }
+    if declared == Some(ValueKind::Json) {
+        return Err(Error::JsonKind.into());
+    }
+    let sealable = Sealable {
+        value: js::read(env, value)?,
+        kind: declared,
+    };
+    Ok((sealable, declared))
+}
+
+/// Encrypts values under `keyset`, with the engine's
+/// `dynamic::value::encrypt`. Each value becomes one ciphertext with its own
+/// data key. Rust's typed `keyset.decrypt` decrypts each ciphertext. The
+/// function merges the calls, so all the values use one key request,
+/// however many there are.
+///
+/// The engine checks each value before any key request. If it refuses one
+/// value, no value is encrypted.
 pub(crate) async fn seal<K>(
     keyset: &KeysetCipher<'_, K>,
-    values: Vec<OneValue>,
+    values: Vec<Sealable>,
 ) -> Outcome<Vec<stack_encrypt::Ciphertext>>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {
-    values
-        .encrypt_into::<Vec<stack_encrypt::Ciphertext>, K>(keyset)
+    let calls = values
+        .iter()
+        .map(|sealable| value::encrypt(keyset, sealable.value.frame(), sealable.kind))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| refusal(&error))?;
+    // The engine has read every value. `drop` wipes the frames, so no value
+    // stays in a frame during the key request.
+    drop(values);
+    Pending::all(keyset, calls)
         .await
-        .map_err(|error| match error {
-            // No ciphertext exists yet, so the value caused this failure,
-            // not a damaged ciphertext.
-            stack_encrypt::Error::Aead => Error::NotSealed.into(),
-            error => RecipherErrorFields::engine(&error),
-        })
+        .map_err(|error| RecipherErrorFields::engine(&error))
+}
+
+/// Returns the failure for a value that the engine refused to encrypt as
+/// one ciphertext.
+///
+/// For three values, the SDK's own error says what to do in JavaScript:
+///
+/// - an array inside an array: `recipher_js::not_a_scalar`;
+/// - a plain object: `recipher_js::plain_object`;
+/// - `null`: `recipher_js::null_value`.
+///
+/// Any other refusal keeps the engine's code.
+fn refusal(error: &stack_encrypt::dynamic::Error) -> RecipherErrorFields {
+    if error.reason() != Some(Reason::NotAScalar) {
+        return RecipherErrorFields::engine(error);
+    }
+    match error.found() {
+        Some(Found::Kind(ValueKind::Array)) => Error::NotAScalar.into(),
+        Some(Found::Kind(ValueKind::Object)) => Error::PlainObject.into(),
+        Some(Found::Null) => Error::NullValue.into(),
+        _ => RecipherErrorFields::engine(error),
+    }
 }
 
 /// Decrypts ciphertexts through `cipher`: a cipher, or one keyset of it.
