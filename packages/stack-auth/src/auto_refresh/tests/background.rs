@@ -195,30 +195,55 @@ async fn an_expired_token_fails_fast_while_refreshes_back_off() {
     );
 }
 
+/// A seed for the refresh plan of a token that expires at `expires_at`,
+/// observed at `now`, whose refresh is then due `ahead` seconds before
+/// expiry.
+fn seed_for(expires_at: u64, now: u64, ahead: u64) -> u64 {
+    (0..10_000)
+        .find(|&seed| {
+            let mut plan = RefreshSchedule::with_seed(seed);
+            plan.observe(&token("t", expires_at), now);
+            let _ = plan.used();
+            plan.next() == NextRefresh::At(expires_at - ahead)
+        })
+        .expect("a seed for that jitter")
+}
+
 /// A token in use is refreshed before it expires, with no caller asking.
+/// The refresh is due 90 to 120 seconds before expiry, whatever the
+/// jitter: at the latest, when the 90-second leeway starts. The plan is
+/// seeded for each end of that window, so the test does not depend on
+/// chance.
 #[tokio::test(start_paused = true)]
 async fn a_token_in_use_is_refreshed_before_it_expires() {
-    let clock = clock();
-    let issuer = Issuer::new(0, false);
-    let now = clock.now_unix_secs();
-    let strategy = strategy(&issuer, &clock, Some(token("current", now + 900)));
+    for ahead in [
+        crate::REFRESH_AHEAD_SECS - crate::REFRESH_JITTER_SECS,
+        crate::REFRESH_AHEAD_SECS,
+    ] {
+        let clock = clock();
+        let issuer = Issuer::new(0, false);
+        let now = clock.now_unix_secs();
+        let strategy = strategy(&issuer, &clock, Some(token("current", now + 900)));
+        strategy.shared.state.try_lock().unwrap().schedule =
+            RefreshSchedule::with_seed(seed_for(now + 900, now, ahead));
 
-    assert_eq!(strategy.get_token().await.unwrap().as_str(), "current");
-    sleep(Duration::from_secs(899)).await;
+        assert_eq!(strategy.get_token().await.unwrap().as_str(), "current");
+        sleep(Duration::from_secs(899)).await;
 
-    assert_eq!(
-        issuer.calls(),
-        1,
-        "nothing refreshed the token before it expired"
-    );
-    let refreshed_at = issuer.attempts.lock().unwrap()[0];
-    // 90 s is the expiry leeway: a call inside it would refresh anyway.
-    assert!(
-        refreshed_at < now + 900 - 90,
-        "the refresh ran at {} s, inside the 90 s leeway",
-        refreshed_at - now
-    );
-    assert_eq!(strategy.get_token().await.unwrap().as_str(), "issued-1");
+        assert_eq!(
+            issuer.calls(),
+            1,
+            "nothing refreshed the token before it expired"
+        );
+        let refreshed_at = issuer.attempts.lock().unwrap()[0];
+        assert_eq!(
+            refreshed_at,
+            now + 900 - ahead,
+            "the refresh ran at {} s, not {ahead} s before expiry",
+            refreshed_at - now
+        );
+        assert_eq!(strategy.get_token().await.unwrap().as_str(), "issued-1");
+    }
 }
 
 /// A token nobody has asked for since its last refresh is not refreshed
