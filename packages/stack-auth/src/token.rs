@@ -15,7 +15,7 @@ impl stack_profile::ProfileData for Token {
 /// This leeway triggers preemptive refresh well before the token becomes
 /// unusable, giving the HTTP refresh call time to complete while concurrent
 /// callers can still use the current token.
-const EXPIRY_LEEWAY_SECS: u64 = 90;
+pub(crate) const EXPIRY_LEEWAY_SECS: u64 = 90;
 
 /// The longest token lifetime this crate accepts from a server, in seconds
 /// (30 days).

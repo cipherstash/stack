@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -87,7 +88,9 @@ func TestATokenInUseIsRefreshedBeforeItExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer profile.Close()
-	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL))
+	// The floor is off. The token lasts less than the default floor, and
+	// this test is about the refresh no caller makes.
+	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL), WithRefreshFloor(0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +261,7 @@ func TestNoRefreshLoopOutlivesItsStrategies(t *testing.T) {
 // deviceSessionWith opens a profile whose workspace holds the session in
 // auth.json, and that workspace's device session strategy against
 // baseURL.
-func deviceSessionWith(t *testing.T, authJSON, baseURL string) *Strategy {
+func deviceSessionWith(t *testing.T, authJSON, baseURL string, opts ...StrategyOption) *Strategy {
 	t.Helper()
 	guestOrSkip(t)
 	dir := t.TempDir()
@@ -276,7 +279,7 @@ func deviceSessionWith(t *testing.T, authJSON, baseURL string) *Strategy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(baseURL))
+	strategy, err := ws.DeviceSession(context.Background(), append([]StrategyOption{WithBaseURL(baseURL)}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,5 +319,108 @@ func TestADeviceSessionWithNoRefreshTokenIsNeverDueARefresh(t *testing.T) {
 	}
 	if _, idle, err := strategy.nextRefresh(context.Background()); err != nil || !idle {
 		t.Fatalf("a refresh is due (idle %v, %v): the token has no refresh token", idle, err)
+	}
+}
+
+// refreshingServer answers a device session's refresh with a fresh token
+// and counts the refreshes.
+func refreshingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		requests.Add(1)
+		fmt.Fprint(w, `{"access_token":"fresh","token_type":"Bearer","expires_in":3600,"refresh_token":"refresh-2"}`)
+	}))
+	t.Cleanup(server.Close)
+	return server, &requests
+}
+
+// deviceSessionExpiringIn is auth.json for a device session whose token
+// expires in left.
+func deviceSessionExpiringIn(left time.Duration) string {
+	return fmt.Sprintf(
+		`{"access_token":"old","refresh_token":"refresh-1","token_type":"Bearer","expires_at":%d,"region":"ap-southeast-2.aws","client_id":"client-1"}`,
+		time.Now().Add(left).Unix())
+}
+
+// A device session token with less than the refresh floor left is
+// refreshed before the caller gets a token. Above the floor the caller
+// gets the token at once.
+func TestADeviceSessionTokenUnderTheFloorIsRefreshedFirst(t *testing.T) {
+	server, requests := refreshingServer(t)
+	under := deviceSessionWith(t, deviceSessionExpiringIn(15*time.Second), server.URL)
+	if token, err := under.Token(context.Background()); err != nil || token != "fresh" {
+		t.Fatalf("under the default floor: %q, %v, want the refreshed token", token, err)
+	}
+
+	above := deviceSessionWith(t, deviceSessionExpiringIn(60*time.Second), server.URL)
+	before := requests.Load()
+	if token, err := above.Token(context.Background()); err != nil || token != "old" {
+		t.Fatalf("above the floor: %q, %v, want the current token", token, err)
+	}
+	if requests.Load() != before {
+		t.Fatal("a caller above the floor refreshed")
+	}
+}
+
+// WithRefreshFloor sets the floor. Under a 5-second floor, a token with 15
+// seconds left is handed out at once. Under a 70-second floor, a token
+// with 60 seconds left is refreshed first. A negative floor is ErrConfig.
+func TestWithRefreshFloorSetsTheFloor(t *testing.T) {
+	server, _ := refreshingServer(t)
+	lower := deviceSessionWith(t, deviceSessionExpiringIn(15*time.Second), server.URL, WithRefreshFloor(5*time.Second))
+	if token, err := lower.Token(context.Background()); err != nil || token != "old" {
+		t.Fatalf("under a 5 s floor: %q, %v, want the current token", token, err)
+	}
+	higher := deviceSessionWith(t, deviceSessionExpiringIn(60*time.Second), server.URL, WithRefreshFloor(70*time.Second))
+	if token, err := higher.Token(context.Background()); err != nil || token != "fresh" {
+		t.Fatalf("under a 70 s floor: %q, %v, want the refreshed token", token, err)
+	}
+
+	tokens, _, _ := shortTokenServer(t, time.Hour, 0)
+	profile, err := Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer profile.Close()
+	if _, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(tokens.URL), WithRefreshFloor(-time.Second)); !errors.Is(err, ErrConfig) {
+		t.Fatalf("a negative floor: %v, want ErrConfig", err)
+	}
+}
+
+// An access key's token with less than the floor left is refreshed by the
+// call that gets it.
+func TestAnAccessKeyTokenUnderTheFloorIsRefreshedFirst(t *testing.T) {
+	guestOrSkip(t)
+	server, _, _ := shortTokenServer(t, 60*time.Second, 0)
+	profile, err := Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer profile.Close()
+	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL), WithRefreshFloor(70*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer strategy.Close()
+	if _, err := strategy.Token(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := strategy.Token(context.Background()); err != nil || jwtSubject(t, token) != "2" {
+		t.Fatalf("the second Token: %q, %v, want the refreshed token", jwtSubject(t, token), err)
+	}
+}
+
+func TestRefreshFloorSecsRoundsUp(t *testing.T) {
+	for _, c := range []struct {
+		floor time.Duration
+		want  uint64
+	}{{0, 0}, {time.Millisecond, 1}, {30 * time.Second, 30}, {30*time.Second + 1, 31}, {math.MaxInt64, uint64(math.MaxInt64/time.Second) + 1}} {
+		floor := c.floor
+		got, err := strategyOptions{refreshFloor: &floor}.refreshFloorSecs()
+		if err != nil || got == nil || *got != c.want {
+			t.Errorf("%v: %v, %v, want %d", c.floor, got, err, c.want)
+		}
 	}
 }

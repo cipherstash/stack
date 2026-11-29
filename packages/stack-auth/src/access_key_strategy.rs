@@ -93,6 +93,7 @@ impl AccessKeyStrategy {
             base_url_override: None,
             token_store: NoStore,
             transport: None,
+            refresh_floor: std::time::Duration::from_secs(crate::REFRESH_FLOOR_SECS),
         }
     }
 }
@@ -145,9 +146,34 @@ pub struct AccessKeyStrategyBuilder<S = NoStore> {
     base_url_override: Option<url::Url>,
     token_store: S,
     transport: Option<SharedTransport>,
+    refresh_floor: std::time::Duration,
 }
 
 impl<S> AccessKeyStrategyBuilder<S> {
+    /// Set the refresh floor: once the token has less than `floor` left,
+    /// the call that gets it refreshes it first. So the call does not get
+    /// back a token that may expire before the request using it is sent.
+    /// Defaults to [`REFRESH_FLOOR_SECS`](crate::REFRESH_FLOOR_SECS), 30
+    /// seconds.
+    ///
+    /// Above the floor, a call gets the token at once while the background
+    /// task refreshes it. Below it, the call refreshes the token itself, or
+    /// waits for the refresh already running.
+    ///
+    /// The floor is whole seconds, rounded up. Zero turns it off: a call
+    /// never waits while its token still works. A floor longer than the
+    /// 90-second refresh window acts as the window.
+    ///
+    /// For short-lived tokens, keep the floor at or below half the token's
+    /// lifetime. The background refresh of a short-lived token is due half
+    /// way through its life, so with a larger floor calls start waiting
+    /// before it runs. Raise the floor if the requests that use a token can
+    /// take longer than 30 seconds to reach the server.
+    pub fn refresh_floor(mut self, floor: std::time::Duration) -> Self {
+        self.refresh_floor = floor;
+        self
+    }
+
     /// Send this strategy's requests through `transport` instead of the
     /// bundled `reqwest` client.
     ///
@@ -206,6 +232,7 @@ impl<S> AccessKeyStrategyBuilder<S> {
             base_url_override: self.base_url_override,
             token_store: store,
             transport: self.transport,
+            refresh_floor: self.refresh_floor,
         }
     }
 }
@@ -233,8 +260,10 @@ impl<S: TokenStore> AccessKeyStrategyBuilder<S> {
             self.audience,
             transport::resolve(self.transport)?,
         );
+        let inner = AutoRefresh::with_store(refresher, self.token_store);
+        inner.set_refresh_floor(self.refresh_floor);
         Ok(AccessKeyStrategy {
-            inner: AutoRefresh::with_store(refresher, self.token_store),
+            inner,
             expected_workspace,
         })
     }
@@ -488,6 +517,28 @@ mod host_refresh_tests {
         .base_url(server.url(""))
         .build()
         .expect("builder")
+    }
+
+    /// The builder's refresh floor reaches the engine: the default, a
+    /// configured one, and one longer than the refresh window, bounded.
+    #[tokio::test]
+    #[allow(clippy::expect_used)]
+    async fn the_builder_sets_the_refresh_floor() {
+        let server = server(true).await;
+        let build = |floor: Option<u64>| {
+            let mut builder = AccessKeyStrategy::builder(
+                crn_with_workspace(WS),
+                "CSAKtestKeyId.testKeySecret".parse().expect("access key"),
+            )
+            .base_url(server.url(""));
+            if let Some(secs) = floor {
+                builder = builder.refresh_floor(std::time::Duration::from_secs(secs));
+            }
+            builder.build().expect("builder")
+        };
+        assert_eq!(build(None).inner.refresh_floor(), crate::REFRESH_FLOOR_SECS);
+        assert_eq!(build(Some(45)).inner.refresh_floor(), 45);
+        assert_eq!(build(Some(600)).inner.refresh_floor(), 90);
     }
 
     fn now() -> u64 {

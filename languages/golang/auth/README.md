@@ -124,7 +124,10 @@ than starting its own.
 An access-key or device-session strategy refreshes its token ahead of its
 expiry from a goroutine of its own, by stack-auth's rule
 (`RefreshSchedule`): between 90 seconds and two minutes before expiry,
-only while the strategy is in use, and with backoff after a failure. The guest keeps the
+only while the strategy is in use, and with backoff after a failure. A
+call whose token has less than the refresh floor left (30 seconds, or
+`WithRefreshFloor`) refreshes it first, as for an expired token. The
+floor does not apply to an OIDC strategy. The guest keeps the
 rule; Go keeps the timer. It asks the guest when the next refresh is due
 (`sa_auth_next_refresh`), sleeps until then, and calls
 `sa_auth_refresh_ahead`, both step operations like a token fetch. The

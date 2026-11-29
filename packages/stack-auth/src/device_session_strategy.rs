@@ -59,6 +59,7 @@ impl DeviceSessionStrategy {
             base_url_override: None,
             transport: None,
             expected_workspace: None,
+            refresh_floor: std::time::Duration::from_secs(crate::REFRESH_FLOOR_SECS),
         }
     }
 
@@ -76,6 +77,7 @@ impl DeviceSessionStrategy {
             base_url_override: None,
             transport: None,
             expected_workspace: None,
+            refresh_floor: std::time::Duration::from_secs(crate::REFRESH_FLOOR_SECS),
         }
     }
 
@@ -90,6 +92,7 @@ impl DeviceSessionStrategy {
             base_url_override: None,
             transport: None,
             expected_workspace: None,
+            refresh_floor: std::time::Duration::from_secs(crate::REFRESH_FLOOR_SECS),
         }
     }
 
@@ -140,6 +143,7 @@ pub struct DeviceSessionStrategyBuilder {
     base_url_override: Option<url::Url>,
     transport: Option<SharedTransport>,
     expected_workspace: Option<WorkspaceId>,
+    refresh_floor: std::time::Duration,
 }
 
 impl DeviceSessionStrategyBuilder {
@@ -188,6 +192,30 @@ impl DeviceSessionStrategyBuilder {
     /// CTS, or a local mock auth server in development — without relying on the
     /// process-wide `CS_CTS_HOST`, which would redirect every other CTS client
     /// sharing the process.
+    /// Set the refresh floor: once the token has less than `floor` left,
+    /// the call that gets it refreshes it first. So the call does not get
+    /// back a token that may expire before the request using it is sent.
+    /// Defaults to [`REFRESH_FLOOR_SECS`](crate::REFRESH_FLOOR_SECS), 30
+    /// seconds.
+    ///
+    /// Above the floor, a call gets the token at once while the background
+    /// task refreshes it. Below it, the call refreshes the token itself, or
+    /// waits for the refresh already running.
+    ///
+    /// The floor is whole seconds, rounded up. Zero turns it off: a call
+    /// never waits while its token still works. A floor longer than the
+    /// 90-second refresh window acts as the window.
+    ///
+    /// For short-lived tokens, keep the floor at or below half the token's
+    /// lifetime. The background refresh of a short-lived token is due half
+    /// way through its life, so with a larger floor calls start waiting
+    /// before it runs. Raise the floor if the requests that use a token can
+    /// take longer than 30 seconds to reach the server.
+    pub fn refresh_floor(mut self, floor: std::time::Duration) -> Self {
+        self.refresh_floor = floor;
+        self
+    }
+
     pub fn base_url(mut self, url: url::Url) -> Self {
         self.base_url_override = Some(url);
         self
@@ -206,9 +234,10 @@ impl DeviceSessionStrategyBuilder {
             base_url_override,
             transport,
             expected_workspace,
+            refresh_floor,
         } = self;
         let transport = transport::resolve(transport)?;
-        match source {
+        let strategy = match source {
             OAuthTokenSource::Token {
                 region,
                 client_id,
@@ -239,7 +268,9 @@ impl DeviceSessionStrategyBuilder {
                 transport,
                 expected_workspace,
             ),
-        }
+        }?;
+        strategy.inner.set_refresh_floor(refresh_floor);
+        Ok(strategy)
     }
 
     /// Build from a token supplied directly (in-memory only, no store).
@@ -470,6 +501,24 @@ mod host_refresh_tests {
             .build()
             .expect("build");
         (server, strategy)
+    }
+
+    /// The builder's refresh floor reaches the engine.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn the_builder_sets_the_refresh_floor() {
+        let build = |floor: Option<u64>| {
+            let region = Region::aws("ap-southeast-2").expect("valid region");
+            let mut builder =
+                DeviceSessionStrategy::with_token(region, "my-client", raw_token("current"))
+                    .base_url("https://cts.example/".parse().expect("url"));
+            if let Some(secs) = floor {
+                builder = builder.refresh_floor(std::time::Duration::from_secs(secs));
+            }
+            builder.build().expect("build")
+        };
+        assert_eq!(build(None).inner.refresh_floor(), crate::REFRESH_FLOOR_SECS);
+        assert_eq!(build(Some(10)).inner.refresh_floor(), 10);
     }
 
     #[tokio::test]

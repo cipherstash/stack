@@ -288,7 +288,10 @@ pub unsafe extern "C" fn sa_auth_validate_crn(ptr: *const u8, len: u32) -> u64 {
 /// [`sa_auth_refresh`] under its lock, and may hand the token to other
 /// callers until that refresh is done. A token past its expiry, which
 /// nothing can use, is `STATUS_AUTH_REFRESH_REQUIRED` instead, or, while
-/// a failed refresh backs off, that refresh's error. The frame
+/// a failed refresh backs off, that refresh's error. A strategy created
+/// with `refresh_ahead` reports a token under its refresh floor the same
+/// way, unless a failed refresh is backing off. Every caller then waits
+/// for the refresh. The frame
 /// carries the token: the host releases it with `se_dealloc`, which wipes
 /// it.
 /// # Safety

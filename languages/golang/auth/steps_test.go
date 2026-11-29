@@ -164,7 +164,9 @@ func TestDeviceSessionCallersDoNotWaitBehindARefreshOfAValidToken(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(server.URL))
+	// The floor is off. The token lasts less than the default floor, and
+	// this test is about callers above it.
+	strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(server.URL), WithRefreshFloor(0))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,6 +21,16 @@ pub const REFRESH_AHEAD_SECS: u64 = 120;
 /// once.
 pub const REFRESH_JITTER_SECS: u64 = 30;
 
+/// The default refresh floor, in seconds. A call whose token has less than
+/// this left refreshes it, or waits for the refresh already running. So it
+/// does not get back a token that may expire before it is used. Above the
+/// floor, a call gets its token at once while a background task or a host
+/// refreshes it. Set it with
+/// [`AccessKeyStrategyBuilder::refresh_floor`](crate::AccessKeyStrategyBuilder::refresh_floor)
+/// or
+/// [`DeviceSessionStrategyBuilder::refresh_floor`](crate::DeviceSessionStrategyBuilder::refresh_floor).
+pub const REFRESH_FLOOR_SECS: u64 = 30;
+
 /// The longest wait between two attempts after refreshes fail. The first
 /// wait is about a second, and each failure doubles it up to this.
 pub const BACKOFF_CAP_SECS: u64 = 30;

@@ -49,7 +49,9 @@ func TestCallersDoNotWaitBehindARefreshOfAValidToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer profile.Close()
-	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL))
+	// The floor is off. The token lasts less than the default floor, and
+	// this test is about callers above it.
+	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL), WithRefreshFloor(0))
 	if err != nil {
 		t.Fatal(err)
 	}

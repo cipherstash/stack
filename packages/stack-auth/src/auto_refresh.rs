@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard};
@@ -65,6 +65,21 @@ struct RefreshState<R, S> {
     clock: SharedClock,
     /// Who refreshes the token ahead of its expiry, if anyone.
     driver: Arc<DriverControl>,
+    /// The refresh floor, in seconds. While a driver is attached, a call
+    /// whose token has less than this left refreshes it, or waits for the
+    /// refresh in flight. See [`refresh_floor_secs`].
+    refresh_floor: AtomicU64,
+}
+
+/// The refresh floor `floor` in whole seconds, rounded up, as the engine
+/// applies it. A floor longer than the 90-second refresh window acts as the
+/// window, since a call outside it never refreshes. Zero turns the floor
+/// off: a call never waits while its token still works.
+pub(crate) fn refresh_floor_secs(floor: std::time::Duration) -> u64 {
+    let secs = floor
+        .as_secs()
+        .saturating_add(u64::from(floor.subsec_nanos() > 0));
+    secs.min(crate::token::EXPIRY_LEEWAY_SECS)
 }
 
 /// Who refreshes a token ahead of its expiry: the background task on a
@@ -118,10 +133,13 @@ impl Drop for TaskAttachment {
 /// A WebAssembly host has no background task in the strategy, so it keeps
 /// the timer itself: it asks the strategy when the next refresh is due
 /// (`next_refresh`), waits until then, and calls `refresh_now`. While a
-/// `RefreshDriver` lives, a call for a token that still works never starts
-/// a refresh: the host does. Drop it when the host stops driving; calls
-/// then refresh in the 90 seconds before expiry, as they do with no
-/// driver.
+/// `RefreshDriver` lives, a call for a token that still works does not
+/// start a refresh: the host does. The one exception is a token with less
+/// than the refresh floor left
+/// ([`AccessKeyStrategyBuilder::refresh_floor`](crate::AccessKeyStrategyBuilder::refresh_floor)).
+/// The call refreshes that token itself. Drop the driver when the host stops
+/// driving; calls then refresh in the 90 seconds before expiry, as they do
+/// with no driver.
 ///
 /// A host that holds a driver and never refreshes loses nothing but time:
 /// once the token expires, the next call exchanges it, as at startup.
@@ -376,6 +394,7 @@ impl<R, S> AutoRefresh<R, S> {
                 refresh_notify: Notify::new(),
                 clock,
                 driver: Arc::default(),
+                refresh_floor: AtomicU64::new(crate::REFRESH_FLOOR_SECS),
             }),
         }
     }
@@ -410,6 +429,20 @@ impl<R, S> AutoRefresh<R, S> {
         #[cfg(not(target_arch = "wasm32"))]
         self.shared.driver.task.store(true, Ordering::Release);
         self
+    }
+
+    /// The refresh floor in effect, in seconds.
+    #[cfg(test)]
+    #[cfg(feature = "http")]
+    pub(crate) fn refresh_floor(&self) -> u64 {
+        self.shared.refresh_floor.load(Ordering::Relaxed)
+    }
+
+    /// Set the refresh floor. See [`refresh_floor_secs`].
+    pub(crate) fn set_refresh_floor(&self, floor: std::time::Duration) {
+        self.shared
+            .refresh_floor
+            .store(refresh_floor_secs(floor), Ordering::Relaxed);
     }
 
     /// Hand refreshing ahead of expiry to the caller's timer. See
@@ -518,13 +551,19 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
             };
         }
 
-        // A token that still works is the driver's to refresh, and while a
-        // failed refresh backs off nobody starts another. A token that has
-        // expired meanwhile fails at once with that refresh's error, rather
-        // than every call making an exchange of its own.
+        // A token that still works is the driver's to refresh. The
+        // exception is a token with less than the floor left: the call
+        // refreshes it rather than get back a token about to expire.
+        // While a failed refresh backs off, nobody starts another. A token
+        // that has expired meanwhile fails at once with that refresh's
+        // error, rather than every call making an exchange of its own.
         let usable = state.token.as_ref().is_some_and(|t| t.is_usable_at(now));
         let driven = self.driver.attached.load(Ordering::Acquire) > 0;
-        if usable && (driven || state.schedule.backing_off(now)) {
+        let above_floor = state
+            .token
+            .as_ref()
+            .is_some_and(|t| self.above_floor(t, now));
+        if usable && ((driven && above_floor) || state.schedule.backing_off(now)) {
             return state.service_token();
         }
         if !usable && state.schedule.backing_off(now) {
@@ -728,8 +767,22 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         service_token
     }
 
-    /// Another caller is already refreshing — return the current token if still
-    /// usable, otherwise wait for the in-flight refresh to complete via `Notify`.
+    /// Whether `token` has at least the refresh floor left at `now`. The
+    /// floor applies only while a driver is attached. With none, as for an
+    /// OIDC engine, every call in the 90-second window refreshes anyway. A
+    /// call during that refresh gets the token while it still works.
+    fn above_floor(&self, token: &Token, now: u64) -> bool {
+        let floor = if self.driver.attached.load(Ordering::Acquire) > 0 {
+            self.refresh_floor.load(Ordering::Relaxed)
+        } else {
+            0
+        };
+        token.expires_at().saturating_sub(now) >= floor
+    }
+
+    /// Another caller is already refreshing. Return the current token if it
+    /// has at least the refresh floor left. Otherwise wait for the in-flight
+    /// refresh to complete via `Notify`.
     ///
     /// Takes `MutexGuard` by value because the lock is dropped before awaiting
     /// the notification.
@@ -739,12 +792,17 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         now: u64,
     ) -> Result<ServiceToken, AutoRefreshError> {
         if let Ok(token) = state.service_token() {
-            if state.token.as_ref().is_some_and(|t| t.is_usable_at(now)) {
+            if state
+                .token
+                .as_ref()
+                .is_some_and(|t| t.is_usable_at(now) && self.above_floor(t, now))
+            {
                 return Ok(token);
             }
         }
-        // Token crossed real expiry during in-flight refresh. Wait for the
-        // refresh to complete rather than returning Expired.
+        // The token is under the floor, or crossed real expiry, during the
+        // in-flight refresh. Wait for the refresh to complete rather than
+        // hand back a token about to expire, or return Expired.
         //
         // `Notified` does not join the notify list until it is first polled,
         // and `notify_waiters` stores no permit for futures that are not yet

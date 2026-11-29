@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
 	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
@@ -21,6 +22,7 @@ type StrategyOption func(*strategyOptions)
 type strategyOptions struct {
 	baseURL       string
 	cacheCapacity *uint32
+	refreshFloor  *time.Duration
 }
 
 // WithBaseURL overrides CTS service discovery for one strategy.
@@ -36,6 +38,42 @@ func WithBaseURL(url string) StrategyOption {
 // CTS token. Zero caches nothing. Only [ProfileStore.OIDC] reads it.
 func WithCacheCapacity(n uint32) StrategyOption {
 	return func(o *strategyOptions) { o.cacheCapacity = &n }
+}
+
+// WithRefreshFloor sets the refresh floor of an access-key or
+// device-session strategy, 30 seconds unless set. When a Token call's
+// token has less than the floor left, the call refreshes it, or waits for
+// the refresh already running. So it does not get back a token that may
+// expire before the request using it is sent. Above the floor, Token
+// returns the token at once while the strategy's goroutine refreshes it.
+//
+// The floor is whole seconds, rounded up. Zero turns it off: Token then
+// never waits while the token still works. A floor longer than the
+// 90-second refresh window acts as the window. A negative floor is
+// [ErrConfig].
+//
+// For short-lived tokens, keep the floor at or below half the token's
+// lifetime: such a token's background refresh is due half way through its
+// life. [ProfileStore.OIDC] does not read the floor. An OIDC strategy
+// refreshes on the calls inside the refresh window.
+func WithRefreshFloor(floor time.Duration) StrategyOption {
+	return func(o *strategyOptions) { o.refreshFloor = &floor }
+}
+
+// refreshFloorSecs is the floor the guest is given: nil for its default,
+// else whole seconds, rounded up.
+func (o strategyOptions) refreshFloorSecs() (*uint64, error) {
+	if o.refreshFloor == nil {
+		return nil, nil
+	}
+	if *o.refreshFloor < 0 {
+		return nil, ErrConfig
+	}
+	secs := uint64(*o.refreshFloor / time.Second)
+	if *o.refreshFloor%time.Second != 0 {
+		secs++
+	}
+	return &secs, nil
 }
 
 func strategyConfig(opts []StrategyOption) strategyOptions {
@@ -108,13 +146,18 @@ func (s *ProfileStore) AccessKey(ctx context.Context, crn, key string, opts ...S
 		return nil, ErrConfig
 	}
 	o := strategyConfig(opts)
+	floor, err := o.refreshFloorSecs()
+	if err != nil {
+		return nil, err
+	}
 	strategy, err := s.newStrategy(ctx, struct {
-		Kind         string `json:"kind"`
-		CRN          string `json:"crn"`
-		Key          string `json:"access_key"`
-		BaseURL      string `json:"base_url,omitempty"`
-		RefreshAhead bool   `json:"refresh_ahead"`
-	}{"access_key", crn, key, o.baseURL, true}, false)
+		Kind         string  `json:"kind"`
+		CRN          string  `json:"crn"`
+		Key          string  `json:"access_key"`
+		BaseURL      string  `json:"base_url,omitempty"`
+		RefreshAhead bool    `json:"refresh_ahead"`
+		RefreshFloor *uint64 `json:"refresh_floor_secs,omitempty"`
+	}{"access_key", crn, key, o.baseURL, true, floor}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -228,12 +271,17 @@ func (s *ProfileStore) DeviceSession(ctx context.Context, opts ...StrategyOption
 		return nil, ErrConfig
 	}
 	o := strategyConfig(opts)
+	floor, err := o.refreshFloorSecs()
+	if err != nil {
+		return nil, err
+	}
 	strategy, err := s.newStrategy(ctx, struct {
-		Kind         string `json:"kind"`
-		Dir          string `json:"workspace_dir"`
-		BaseURL      string `json:"base_url,omitempty"`
-		RefreshAhead bool   `json:"refresh_ahead"`
-	}{"device_session", s.dir, o.baseURL, true}, true)
+		Kind         string  `json:"kind"`
+		Dir          string  `json:"workspace_dir"`
+		BaseURL      string  `json:"base_url,omitempty"`
+		RefreshAhead bool    `json:"refresh_ahead"`
+		RefreshFloor *uint64 `json:"refresh_floor_secs,omitempty"`
+	}{"device_session", s.dir, o.baseURL, true, floor}, true)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +443,8 @@ func (s *Strategy) token(ctx context.Context) (string, error) {
 	out, err := run(ctx, func(i *instance) api.Function { return i.authToken })
 	switch {
 	case errors.Is(err, guest.ErrAuthRefreshRequired):
-		// Past its expiry: every caller waits for the refresh.
+		// Past its expiry, or under the refresh floor: every caller waits
+		// for the refresh.
 		if err := s.refreshing.Acquire(ctx); err != nil {
 			return "", err
 		}

@@ -530,3 +530,213 @@ async fn a_refresh_that_fails_as_the_token_expires_reports_its_error() {
         result.map(|token| token.as_str().to_owned())
     );
 }
+
+/// After a quiet period, nothing has refreshed the token. A call that finds
+/// it with less than the refresh floor left refreshes it, rather than get
+/// back a token with 2 seconds to live.
+#[tokio::test(start_paused = true)]
+async fn a_call_under_the_floor_after_a_quiet_period_refreshes() {
+    let clock = clock();
+    let issuer = Issuer::new(0, false);
+    let now = clock.now_unix_secs();
+    let strategy = strategy(&issuer, &clock, Some(token("current", now + 900)));
+
+    // One use: the token is refreshed ahead once. The plan is then idle
+    // until the next call.
+    strategy.get_token().await.unwrap();
+    sleep(Duration::from_secs(900)).await;
+    assert_eq!(issuer.calls(), 1);
+    let issued_1_expires = issuer.attempts.lock().unwrap()[0] + 900;
+    let left = issued_1_expires - clock.now_unix_secs();
+    sleep(Duration::from_secs(left - 2)).await;
+    assert_eq!(issuer.calls(), 1, "an idle strategy refreshed");
+
+    let got = strategy.get_token().await.unwrap();
+    assert_eq!(
+        got.as_str(),
+        "issued-2",
+        "the call got the token with 2 s left"
+    );
+}
+
+/// A current-thread runtime driven only by `block_on(get_token())` never
+/// runs the background task: each call is ready at once. Under the floor a
+/// call refreshes the token itself.
+#[test]
+fn a_block_on_caller_gets_a_fresh_token_under_the_floor() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let test_clock = crate::clock::TestClock::new(1_000_000);
+    let clock = test_clock.shared();
+    let issuer = Issuer::new(0, false);
+    let strategy = strategy(&issuer, &clock, Some(token("current", 1_000_000 + 900)));
+    assert_eq!(strategy.refresh_floor(), crate::REFRESH_FLOOR_SECS);
+
+    for _ in 0..3 {
+        let got = runtime.block_on(strategy.get_token()).unwrap();
+        assert_eq!(got.as_str(), "current");
+    }
+    // Inside the 90-second window, above the floor: the cached token.
+    test_clock.set(1_000_000 + 900 - 60);
+    let got = runtime.block_on(strategy.get_token()).unwrap();
+    assert_eq!(got.as_str(), "current");
+    assert_eq!(issuer.calls(), 0, "the background task never ran");
+    // Under the floor: a fresh token.
+    test_clock.set(1_000_000 + 900 - 10);
+    let got = runtime.block_on(strategy.get_token()).unwrap();
+    assert_eq!(got.as_str(), "issued-1");
+}
+
+/// A configured floor is the one applied. Under a 70-second floor, a token
+/// with 60 seconds left is refreshed. Under a 10-second floor, a token with
+/// 20 seconds left is not.
+#[tokio::test(start_paused = true)]
+async fn a_configured_floor_is_honoured() {
+    let clock = clock();
+    let now = clock.now_unix_secs();
+
+    let issuer = Issuer::new(0, false);
+    let higher = strategy(&issuer, &clock, Some(token("current", now + 60)));
+    higher.set_refresh_floor(Duration::from_secs(70));
+    assert_eq!(higher.get_token().await.unwrap().as_str(), "issued-1");
+
+    let issuer = Issuer::new(0, true);
+    let lower = strategy(&issuer, &clock, Some(token("current", now + 20)));
+    lower.set_refresh_floor(Duration::from_secs(10));
+    let got = timeout(Duration::from_secs(5), lower.get_token())
+        .await
+        .expect("the caller waited above its floor")
+        .unwrap();
+    assert_eq!(got.as_str(), "current");
+}
+
+/// A floor is whole seconds, rounded up. Zero turns it off, and a floor
+/// longer than the 90-second refresh window acts as the window.
+#[test]
+fn a_floor_out_of_range_is_bounded() {
+    let floor = |d| crate::auto_refresh::refresh_floor_secs(d);
+    assert_eq!(floor(Duration::ZERO), 0);
+    assert_eq!(floor(Duration::from_millis(1)), 1);
+    assert_eq!(floor(Duration::from_millis(30_500)), 31);
+    assert_eq!(floor(Duration::from_secs(90)), 90);
+    assert_eq!(floor(Duration::from_secs(91)), 90);
+    assert_eq!(floor(Duration::MAX), 90);
+}
+
+/// With the floor off, a call never waits while its token still works,
+/// even with a second left.
+#[tokio::test(start_paused = true)]
+async fn a_zero_floor_never_makes_a_call_wait() {
+    let clock = clock();
+    let now = clock.now_unix_secs();
+    let issuer = Issuer::new(0, true);
+    let strategy = strategy(&issuer, &clock, Some(token("current", now + 1)));
+    strategy.set_refresh_floor(Duration::ZERO);
+    let got = timeout(Duration::from_secs(5), strategy.get_token())
+        .await
+        .expect("the caller waited with the floor off")
+        .unwrap();
+    assert_eq!(got.as_str(), "current");
+}
+
+/// Under the floor, a call waits for the refresh already running rather
+/// than get back the old token.
+#[tokio::test(start_paused = true)]
+async fn a_call_under_the_floor_waits_for_the_refresh_in_flight() {
+    let clock = clock();
+    let now = clock.now_unix_secs();
+    let issuer = Issuer::new(0, true);
+    let strategy = Arc::new(strategy(&issuer, &clock, Some(token("current", now + 10))));
+    let first = tokio::spawn({
+        let strategy = Arc::clone(&strategy);
+        async move { strategy.get_token().await.unwrap() }
+    });
+    // Let the first call start its refresh.
+    while !strategy.shared.refresh_in_progress.load(Ordering::Acquire) {
+        sleep(Duration::from_millis(10)).await;
+    }
+    let second = tokio::spawn({
+        let strategy = Arc::clone(&strategy);
+        async move { strategy.get_token().await.unwrap() }
+    });
+    sleep(Duration::from_millis(100)).await;
+    assert!(!second.is_finished(), "the second call got the old token");
+    issuer.gate.add_permits(1);
+    assert_eq!(first.await.unwrap().as_str(), "issued-1");
+    assert_eq!(second.await.unwrap().as_str(), "issued-1");
+    assert_eq!(issuer.calls(), 1);
+}
+
+/// A token that lasts 60 seconds, as a short-lived identity token can, is
+/// inside the 90-second window from the moment it arrives. Its background
+/// refresh is due half way through its life. With the default floor, that
+/// is also when calls start refreshing. A call every second for ten
+/// minutes never gets a token with less than the floor left. The token is
+/// exchanged about once every 30 seconds, not once a call.
+#[tokio::test(start_paused = true)]
+async fn a_60_second_token_is_refreshed_about_once_every_30_seconds() {
+    let clock = clock();
+    let issuer = Arc::new(Issuer {
+        calls: AtomicUsize::new(0),
+        failures: AtomicUsize::new(0),
+        gated: false,
+        gate: Semaphore::new(0),
+        lifetime: 60,
+        attempts: StdMutex::new(Vec::new()),
+    });
+    let strategy = strategy(&issuer, &clock, None);
+
+    for _ in 0..600 {
+        let got = strategy.get_token().await.unwrap();
+        let n: usize = got.as_str().trim_start_matches("issued-").parse().unwrap();
+        let expires_at = issuer.attempts.lock().unwrap()[n - 1] + 60;
+        let left = expires_at - clock.now_unix_secs();
+        assert!(
+            left >= crate::REFRESH_FLOOR_SECS,
+            "a call got a token with {left} s left"
+        );
+        sleep(Duration::from_secs(1)).await;
+    }
+    let exchanges = issuer.calls();
+    assert!(
+        (19..=22).contains(&exchanges),
+        "{exchanges} exchanges in 600 s"
+    );
+}
+
+/// The floor applies only to a strategy with a background task or a host
+/// driving its refresh. An engine refreshed by calls, as an OIDC engine
+/// is, works as before. A call in the 90-second window refreshes, whatever
+/// the floor. A call during that refresh gets the token while it still
+/// works.
+#[tokio::test(start_paused = true)]
+async fn the_floor_does_not_change_an_engine_refreshed_by_calls() {
+    let clock = clock();
+    let now = clock.now_unix_secs();
+    let issuer = Issuer::new(0, true);
+    let strategy =
+        Arc::new(strategy(&issuer, &clock, Some(token("current", now + 60))).refreshed_by_calls());
+    let first = tokio::spawn({
+        let strategy = Arc::clone(&strategy);
+        async move { strategy.get_token().await.unwrap() }
+    });
+    while !strategy.shared.refresh_in_progress.load(Ordering::Acquire) {
+        sleep(Duration::from_millis(10)).await;
+    }
+    clock_forward_to(&clock, now + 50).await;
+    let second = timeout(Duration::from_secs(1), strategy.get_token())
+        .await
+        .expect("a call during the refresh waited")
+        .unwrap();
+    assert_eq!(second.as_str(), "current");
+    issuer.gate.add_permits(1);
+    assert_eq!(first.await.unwrap().as_str(), "issued-1");
+}
+
+/// Sleep until `clock` reads `at`.
+async fn clock_forward_to(clock: &SharedClock, at: u64) {
+    let now = clock.now_unix_secs();
+    sleep(Duration::from_secs(at.saturating_sub(now))).await;
+}

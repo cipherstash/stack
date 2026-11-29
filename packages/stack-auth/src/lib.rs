@@ -124,7 +124,8 @@ pub use oidc_federation_strategy::{
 };
 pub use oidc_refresher::{CredentialPerCall, OidcProvider, OidcProviderFn};
 pub use refresh_schedule::{
-    NextRefresh, RefreshSchedule, BACKOFF_CAP_SECS, REFRESH_AHEAD_SECS, REFRESH_JITTER_SECS,
+    NextRefresh, RefreshSchedule, BACKOFF_CAP_SECS, REFRESH_AHEAD_SECS, REFRESH_FLOOR_SECS,
+    REFRESH_JITTER_SECS,
 };
 pub use service_token::ServiceToken;
 #[cfg(any(test, feature = "test-utils"))]
@@ -284,12 +285,31 @@ pub mod store {
 /// token is refreshed by that user's calls, as described below, so nothing
 /// renews it once their requests stop, and nothing re-exchanges a JWT that
 /// may have expired by then.
+/// The refresh floor described below does not apply to it: a call inside
+/// the 90 seconds before expiry refreshes, as with no task.
+///
+/// ## Short-lived tokens
+///
+/// A token that lasts less than 90 seconds is inside the refresh window
+/// from the moment it arrives. Its background refresh is due half way
+/// through its life, so a 60-second token is refreshed about every 30
+/// seconds while it is in use. With the default floor, calls in the first
+/// half of its life get it at once. Calls in the second half refresh it,
+/// or wait for the background refresh. Keep the floor at or below half
+/// the token's lifetime: with a larger floor, calls start waiting before
+/// the background refresh is due.
 ///
 /// ## What a call does
 ///
 /// - **Its token still works**: it gets that token, at once. With a
-///   background task or a host driving the refresh, it never starts or
-///   waits for one. Without either, the first call within 90 seconds of
+///   background task or a host driving the refresh, it does not start or
+///   wait for one. The exception is a token with less than the refresh
+///   floor left: [`REFRESH_FLOOR_SECS`], 30 seconds unless set with
+///   [`AccessKeyStrategyBuilder::refresh_floor`] or
+///   [`DeviceSessionStrategyBuilder::refresh_floor`]. Under the floor, the
+///   call refreshes the token itself, or waits for the refresh already
+///   running. So it does not get back a token that may expire before it is
+///   used. Without a task or a host, the first call within 90 seconds of
 ///   expiry refreshes and waits for its own refresh, while concurrent
 ///   callers get the current token.
 /// - **The token has expired**: the first caller refreshes, and concurrent

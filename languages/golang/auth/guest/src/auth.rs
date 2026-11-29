@@ -25,7 +25,7 @@ use serde::Deserialize;
 use stack_auth::Crn;
 use stack_auth::{
     AccessKey, AccessKeyStrategy, AuthStrategy, DeviceSessionStrategy, NextRefresh,
-    OidcFederationStrategy, RefreshDriver, RefreshSchedule, Token,
+    OidcFederationStrategy, RefreshDriver, RefreshSchedule, Token, REFRESH_FLOOR_SECS,
 };
 use stack_profile::ProfileStore;
 use zeroize::Zeroizing;
@@ -51,6 +51,10 @@ enum Config {
         /// expiry.
         #[serde(default)]
         refresh_ahead: bool,
+        /// The refresh floor in seconds, while the host refreshes ahead. A
+        /// call whose token has less left refreshes it first. Absent, it is
+        /// stack-auth's default. See `auth.WithRefreshFloor`.
+        refresh_floor_secs: Option<u64>,
     },
     Oidc {
         crn: String,
@@ -66,6 +70,8 @@ enum Config {
         /// As for an access key.
         #[serde(default)]
         refresh_ahead: bool,
+        /// As for an access key.
+        refresh_floor_secs: Option<u64>,
     },
 }
 
@@ -96,6 +102,8 @@ struct DevicePlan {
     schedule: RefreshSchedule,
     /// Whether the host refreshes ahead of expiry.
     driven: bool,
+    /// The refresh floor in seconds, while the host refreshes ahead.
+    floor: u64,
     /// The error itself, so a replay reports the same status and detail.
     last_error: Option<AuthError>,
 }
@@ -158,6 +166,7 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
             access_key,
             base_url,
             refresh_ahead,
+            refresh_floor_secs,
         } => {
             let access_key = Zeroizing::new(access_key);
             let crn: Crn = crn.parse().map_err(|e| fail_auth(&AuthError::from(e)))?;
@@ -167,6 +176,9 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
             let mut builder = AccessKeyStrategy::builder(crn, key).transport(WasiAuthTransport);
             if let Some(url) = parse_base_url(base_url)? {
                 builder = builder.base_url(url);
+            }
+            if let Some(secs) = refresh_floor_secs {
+                builder = builder.refresh_floor(std::time::Duration::from_secs(secs));
             }
             let strategy = builder.build().map_err(|e| fail_auth(&e))?;
             Strategy::AccessKey {
@@ -195,6 +207,7 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
             workspace_dir,
             base_url,
             refresh_ahead,
+            refresh_floor_secs,
         } => {
             if workspace_dir.is_empty() {
                 return Err(malformed("the strategy config's workspace_dir is empty"));
@@ -204,6 +217,7 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
                 base_url: parse_base_url(base_url)?,
                 plan: RefCell::new(DevicePlan {
                     driven: refresh_ahead,
+                    floor: refresh_floor_secs.unwrap_or(REFRESH_FLOOR_SECS),
                     ..DevicePlan::default()
                 }),
             }
@@ -287,7 +301,14 @@ fn cached_device_token(
     }
     // Inside the refresh window the token still works. With no host
     // refreshing ahead, it goes to the host with the flag set, so one
-    // caller refreshes while the others keep using it.
+    // caller refreshes while the others keep using it. With a host
+    // refreshing ahead, a token under the floor is refreshed before any
+    // caller gets it, as an expired one is. The exception is a failed
+    // refresh that is backing off.
+    let left = token.expires_at().saturating_sub(now);
+    if plan.driven && token.is_expired() && left < plan.floor && !plan.schedule.backing_off(now) {
+        return Err(STATUS_AUTH_REFRESH_REQUIRED);
+    }
     device_token_frame(&token, token.is_expired() && !plan.driven)
 }
 
