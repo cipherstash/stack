@@ -78,22 +78,41 @@ pub const EQL_SCHEMA_VERSION: u16 = 3;
 // `V` is the wire version, and `v3::SchemaVersion` / `v4::SchemaVersion` name
 // `SchemaVersion<3>` / `SchemaVersion<4>`. Plain `SchemaVersion` defaults to
 // v3, the version this crate released it as.
+//
+// Rust does not apply a default const parameter in an expression, so a
+// `CURRENT` or `default` written for every `V` would leave
+// `SchemaVersion::CURRENT` with no version to pick (E0284). Both are written
+// on `SchemaVersion<3>` alone, as the released type had them, so plain
+// `SchemaVersion::CURRENT` and `SchemaVersion::default()` are v3 wherever
+// they appear. Every other version is built with `Default`
+// (`v4::SchemaVersion::default()`), whose impl covers every `V`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct SchemaVersion<const V: u16 = EQL_SCHEMA_VERSION>(u16);
 
 impl<const V: u16> SchemaVersion<V> {
-    /// The only wire version this type admits, `V`.
-    pub const CURRENT: Self = Self(V);
-
     /// The wire value.
     pub const fn get(self) -> u16 {
         self.0
     }
 }
 
+impl SchemaVersion<EQL_SCHEMA_VERSION> {
+    /// The v3 wire version, `3`.
+    pub const CURRENT: Self = Self(EQL_SCHEMA_VERSION);
+
+    /// The v3 wire version, `3`, as [`Default`] gives it.
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "`Default` is implemented; this inherent copy lets a call with no type annotation pick v3"
+    )]
+    pub fn default() -> Self {
+        Self::CURRENT
+    }
+}
+
 impl<const V: u16> Default for SchemaVersion<V> {
     fn default() -> Self {
-        Self::CURRENT
+        Self(V)
     }
 }
 
