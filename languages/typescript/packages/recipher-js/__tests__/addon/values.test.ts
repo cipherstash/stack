@@ -326,8 +326,14 @@ describe('a JSON document', () => {
   })
 
   it('stores any other number as a float', async () => {
-    const text = await storedText([1.5, 2 ** 64, 1e20])
-    expect(JSON.parse(text as string)).toEqual([1.5, 2 ** 64, 1e20])
+    const text = await storedText([1.5, 2 ** 64, -(2 ** 64), 1e20, -1e20])
+    expect(JSON.parse(text as string)).toEqual([
+      1.5,
+      2 ** 64,
+      -(2 ** 64),
+      1e20,
+      -1e20,
+    ])
     // Each has a fraction or an exponent, so no reader reads an integer.
     for (const number of (text as string).slice(1, -1).split(',')) {
       expect(number).toMatch(/[.e]/)
@@ -404,13 +410,40 @@ describe('a JSON document', () => {
   })
 
   it('refuses a whole number from 2^53 up to 2^64, and asks for a bigint', async () => {
-    for (const unsafe of [2 ** 53, 2 ** 60, 2 ** 64 - 2048, -(2 ** 53)]) {
+    for (const unsafe of [
+      2 ** 53,
+      2 ** 60,
+      2 ** 64 - 2048,
+      -(2 ** 53),
+      -(2 ** 63),
+    ]) {
       const refused = await refusal({ n: unsafe })
       expect(refused.code).toBe('recipher_js::not_json')
       expect(refused.message).toContain('bigint')
       // The message contains no part of the value.
       expect(refused.message).not.toMatch(/\d{6}/)
     }
+  })
+
+  it('refuses a whole number below -2^63 and above -2^64, and asks for no bigint', async () => {
+    // -2^63 - 1 is not a `number`: it rounds to -2^63. The first `number`
+    // below -2^63 is -2^63 - 2048, and the last above -2^64 is
+    // -2^64 + 2048.
+    for (const number of [-(2 ** 63) - 2048, -1e19, -(2 ** 64) + 2048]) {
+      const refused = await refusal({ n: number })
+      expect(refused.code).toBe('recipher_js::not_json')
+      expect(refused.message).toContain('no exact form')
+      expect(refused.message).not.toContain('Pass a `bigint`')
+      expect(refused.message).not.toMatch(/\d{6}/)
+    }
+    // -2^63 is the least `bigint` a document can contain.
+    const c = await cipher()
+    const sealed = (
+      await c.defaultKeyset().encrypt(json({ n: -(2n ** 63n) }))
+    ).unwrap()
+    expect((await c.decrypt(sealed)).unwrap()).toStrictEqual({
+      n: -(2n ** 63n),
+    })
   })
 
   it('refuses a number that is not finite', async () => {

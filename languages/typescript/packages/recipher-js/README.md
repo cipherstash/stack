@@ -119,7 +119,8 @@ These rules decide how a number is stored and decrypted:
 | In the document | Stored as | Decrypts as |
 |---|---|---|
 | a whole `number` within 2^53 - 1 of zero, such as `5000000000` | the integer `5000000000` | `number` |
-| a whole `number` from 2^53 up to 2^64 | refused | not applicable |
+| a whole `number` from 2^53 up to 2^64, or from -2^53 down to -2^63 | refused: pass a `bigint` | not applicable |
+| a whole `number` below -2^63 and above -2^64 | refused: no exact form | not applicable |
 | any other `number`, such as `1.5` or `1e20` | a float | `number` |
 | a `bigint` within 2^53 - 1 of zero, such as `5n` | the integer `5` | `number` |
 | any other `bigint` from `-(2n ** 63n)` to `2n ** 64n - 1n` | an integer, with its exact digits | `bigint` |
@@ -129,9 +130,11 @@ These rules decide how a number is stored and decrypted:
   A millisecond timestamp from `Date.now()`, such as `1764288000000`, is stored as `1764288000000`.
   The timestamp is never stored as `1764288000000.0`.
   Code in Rust or Go refuses that form for an integer field.
-- A whole `number` from 2^53 up to 2^64 is refused, either side of zero.
+- A whole `number` from 2^53 up to 2^64, or from -2^53 down to -2^63, is refused.
   A `number` that large may not keep the digits you wrote.
   Use a `bigint` instead.
+- A whole `number` below -2^63 and above -2^64 is refused too.
+  An integer in that range has no exact form in a document, because a `bigint` that size is refused as well.
 - A `bigint` must be in the 64-bit range that the engine's parser reads.
 - An integer decrypts as a `number` when it is within 2^53 - 1 of zero, and as a `bigint` otherwise.
   So no digit is lost, and `json({ a: 5n })` decrypts as `{ a: 5 }`.

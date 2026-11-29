@@ -68,7 +68,9 @@ export type Scalar =
  * `encrypt` stores a whole `number` in the safe range as an integer, and any
  * other `number` as a float. `encrypt` refuses a whole `number` from 2^53 up
  * to 2^64, either side of zero. A `number` that large may not keep the
- * digits that were written. `encrypt` also refuses `NaN` and the infinities.
+ * digits that were written. Below -2^63, no `bigint` can take its place, so
+ * an integer below -2^63 and above -2^64 has no exact form in a document.
+ * `encrypt` also refuses `NaN` and the infinities.
  */
 export type JsonValue =
   | null

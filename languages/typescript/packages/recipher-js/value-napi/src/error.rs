@@ -82,13 +82,21 @@ pub enum NoJsonForm {
     /// `NaN`, `Infinity`, or `-Infinity`.
     #[error("a number that is not finite")]
     NonFinite,
-    /// A whole `number` from 2^53 up to 2^64, either side of zero. A
-    /// `number` that large may not have the digits that were written.
+    /// A whole `number` from 2^53 up to 2^64, or from -2^53 down to -2^63.
+    /// A `number` that large may not have the digits that were written. A
+    /// `bigint` stores the integer exactly.
     #[error(
-        "a whole `number` from 2^53 up to 2^64, either side of zero. A `number` that large may \
-         not keep the digits that were written. Pass a `bigint` instead."
+        "a whole `number` from 2^53 up to 2^64, or from -2^53 down to -2^63. A `number` that \
+         large may not keep the digits that were written. Pass a `bigint` instead."
     )]
     UnsafeInteger,
+    /// A whole `number` below -2^63 and above -2^64. A `bigint` that size is
+    /// refused too, so the integer has no exact form in a document.
+    #[error(
+        "a whole `number` below -2^63 and above -2^64. An integer in that range has no exact \
+         form in a JSON document, because a `bigint` that size is refused too."
+    )]
+    NoExactForm,
     /// A `bigint` below -2^63 or above 2^64 - 1.
     #[error("a `bigint` outside the 64-bit range. The range is from -2^63 to 2^64 - 1.")]
     BigIntRange,

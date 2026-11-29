@@ -72,7 +72,7 @@ pub fn read(env: &Env, value: Unknown<'_>) -> Result<OwnedFrame, RecipherErrorFi
 ///
 /// - `recipher_js::not_json` for a value with no JSON form, such as
 ///   `undefined`, bytes, a `Date`, or a whole `number` from 2^53 up to
-///   2^64;
+///   2^64 either side of zero;
 /// - `recipher_js::too_deep` for a document nested past `max_depth`;
 /// - `recipher_js::threw` when reading the value threw;
 /// - the bridge's code, for any other value the bridge refused.
