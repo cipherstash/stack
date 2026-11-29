@@ -412,12 +412,7 @@ fn js_wrapped<S: Sink>(value: Unknown<'_>, wrapper: Wrapper, sink: S) -> Result<
     let env = &Env::from_raw(value.value().env);
     let wrappers = Wrappers::get(env).map_err(js_fault::<S>)?;
     let instance = &Object::from_unknown(value).map_err(js_fault::<S>)?;
-    let invalid = match wrapper {
-        Wrapper::Date => ConversionError::InvalidDate,
-        Wrapper::Timestamp => ConversionError::InvalidTimestamp,
-        Wrapper::Decimal => ConversionError::InvalidDecimal,
-        Wrapper::Uuid => ConversionError::InvalidUuid,
-    };
+    let invalid = wrapper.invalid();
     let text = match wrappers.text(instance).map_err(js_fault::<S>)? {
         Some(text) => lossless_string(text, wrapper.class_name()).map_err(js_fault::<S>)?,
         None => return Err(js_conversion::<S>(env, invalid)),

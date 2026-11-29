@@ -60,15 +60,29 @@ The value bridge converts JavaScript values in both directions:
 | `bigint` | an integer, at the narrowest width that fits it | `bigint` |
 | `Uint8Array`, `Buffer` | bytes | `Uint8Array` |
 | `Date` | a timestamp | `Date` |
-| `new RcTimestamp('2026-11-23T01:02:03.000000001Z')` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `RcTimestamp` |
-| `new RcDate('2026-11-23')` | a calendar date | `RcDate` |
-| `new RcDecimal('1.50')` | a decimal, with its scale | `RcDecimal` |
+| an `RcTimestamp`, from `RcTimestamp.from('2026-11-23T01:02:03.000000001Z')` | a timestamp, in nanoseconds | `Date` when it is whole milliseconds, else `RcTimestamp` |
+| an `RcDate`, from `RcDate.from('2026-11-23')` | a calendar date | `RcDate` |
+| an `RcDecimal`, from `RcDecimal.from('1.50')` | a decimal, with its scale | `RcDecimal` |
 | `null` | refused: see [A declared kind](#a-declared-kind) | `null`, for a null stored another way, read with no kind or with `nullable(..)` |
 | `json(value)` | a JSON document, as its JSON text | the document, from the `Ciphertext` that `encrypt` returned or one read with `kinds.json` |
 
 - `RcTimestamp`, `RcDate`, `RcDecimal`, and `RcUuid` are wrapper classes.
   A wrapper class represents a type that JavaScript does not have.
-  The constructor of a wrapper class accepts the value as text.
+  Make an instance with the class's static `from`.
+  `from` takes the value as text, and returns a `Result`.
+  `from` checks the text with the rule that `encrypt` uses, so an instance that exists is always valid.
+  Text that is not a value of the class, or an argument that is not a string, is an `Err`.
+  The code is the value bridge's, such as `ERR_INVALID_DATE`.
+
+  ```ts
+  import { RcDate } from '@cipherstash/recipher'
+
+  const born = RcDate.from('1815-12-10')
+  if (born.isErr()) {
+    return born // ERR_INVALID_DATE for text that is not a date
+  }
+  const sealed = await keyset.encrypt(born.value)
+  ```
 - Integers are a `bigint`.
   A `number` is a float.
   The `number` `5` does not equal the integer `5n`.
@@ -258,7 +272,9 @@ The other calls return an `Err` in these cases too:
 - a native addon that did not load.
   The native addon is the compiled Rust code that Node loads.
 
-One call throws: a method called without its object.
+Two kinds of call throw.
+
+The first is a method called without its object.
 `ciphertexts.map(cipher.decrypt)` passes `decrypt` on its own, without its cipher.
 The JavaScript engine throws a `TypeError` when it is called, before any of the package's code runs.
 Call the method on its object instead:
@@ -269,12 +285,14 @@ const opened = await Promise.all(
 )
 ```
 
-A static method, such as `Ciphertext.fromBytes`, works on its own.
+A static method, such as `Ciphertext.fromBytes` or `RcDate.from`, works on its own.
 
-A wrapper class's constructor throws too.
-The constructor accepts only a string, so `new RcDate(20261123)` throws a `TypeError`.
-The constructor does not check the text.
-`encrypt` returns an `Err` for text that is not a date.
+The second is `new` on a class whose type has no constructor.
+Those classes are `Cipher`, `Keyset`, `Ciphertext`, and the wrapper classes, such as `RcDate`.
+TypeScript refuses `new RcDate('2026-11-23')` before the code runs.
+Called from JavaScript, or past a cast, `new` throws.
+For a wrapper class, it throws a `TypeError` that names the way in, such as `RcDate.from(text)`.
+Make each one the way [Encrypt and decrypt one value](#encrypt-and-decrypt-one-value) and [Values](#values) describe.
 
 A `RecipherError` is an error report that a call returns as a value.
 Most errors come from the engine.

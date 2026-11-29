@@ -27,7 +27,8 @@
 //! and drops it without copying it. The exception's message may contain
 //! the value.
 
-use napi::bindgen_prelude::{FromNapiValue, JsObjectValue, JsValue, Object, Unknown};
+use napi::bindgen_prelude::{FnArgs, FromNapiValue, JsObjectValue, JsValue, Object, Unknown};
+use napi::sys::napi_value;
 use napi::{Env, Status, ValueType};
 use recipher_value_napi::{JsBuilder, JsFault, JsRef, Refusal, Wrapper, Wrappers};
 use stack_encrypt::dynamic::frame::OwnedFrame;
@@ -35,6 +36,7 @@ use vitaminc_protected::Buffer;
 
 use crate::ciphertext::Opened;
 use crate::error::{Error, RecipherErrorFields};
+use crate::outcome::settle;
 
 /// Reads a JavaScript value into a frame of the engine's value model.
 ///
@@ -173,6 +175,38 @@ fn not_built(env: &Env, fault: &JsFault) -> RecipherErrorFields {
         Some(refusal @ Refusal::ReservedKey) => RecipherErrorFields::diagnostic(&refusal, None),
         _ => Error::BuildValue.into(),
     }
+}
+
+/// Gives the wrapper classes of `env` the factory that their static
+/// `from(text)` calls. The factory returns a `Result`: an `Ok` of a new
+/// instance, or an `Err` with the code the value bridge gives an instance
+/// holding that text when it is encrypted, such as `ERR_INVALID_DATE`. So
+/// `RcDate.from(text)` refuses what `encrypt` would refuse, and never
+/// throws.
+pub fn install_wrapper_from(env: &Env) -> napi::Result<bool> {
+    let from = env.create_function_from_closure::<FnArgs<(String, Unknown<'_>)>, napi_value, _>(
+        "from",
+        |call| {
+            let env = &*call.env;
+            let name: String = call.get(0)?;
+            let text: Unknown<'_> = call.get(1)?;
+            wrapper_from(env, &name, text).map(|result| result.raw())
+        },
+    )?;
+    Wrappers::get(env)?.install_from(from.to_unknown())
+}
+
+/// Returns the `Result` of `from(text)` on the wrapper class `name`.
+fn wrapper_from<'e>(env: &'e Env, name: &str, text: Unknown<'e>) -> napi::Result<Object<'e>> {
+    // Only the classes' own `from` calls the factory, with its class's name.
+    let wrapper = Wrapper::from_class_name(name)
+        .ok_or_else(|| napi::Error::new(Status::InvalidArg, "not a wrapper class"))?;
+    let made = match Wrappers::get(env).and_then(|wrappers| wrappers.from_text(wrapper, text)) {
+        Ok(Ok(instance)) => Ok(instance),
+        Ok(Err(refusal)) => Err(RecipherErrorFields::diagnostic(&refusal, None)),
+        Err(_) => Err(Error::BuildValue.into()),
+    };
+    settle(env, made, |_, instance| Ok(instance))
 }
 
 /// Returns whether `value` is an `RcUuid`.

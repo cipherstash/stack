@@ -59,8 +59,8 @@ const MISSING = `
 const recipher = await import(process.argv[1])
 const testing = await import(process.argv[2])
 const out = {}
-out.date = new recipher.RcDate('2026-11-23').value
-out.dateFrozen = Object.isFrozen(new recipher.RcDate('2026-11-23'))
+out.date = recipher.RcDate.from('2026-11-23').err().code
+out.dateFrozen = Object.isFrozen(recipher.RcDate)
 out.json = String(recipher.json({ a: 1 }))
 out.create = (await recipher.Cipher.create()).err().code
 out.testing = (await testing.testCipher()).err().code
@@ -94,7 +94,7 @@ describe('the package without its native build', () => {
         { encoding: 'utf8' },
       )
       expect(JSON.parse(output)).toEqual({
-        date: '2026-11-23',
+        date: 'recipher_js::load',
         dateFrozen: true,
         json: 'Json(***)',
         create: 'recipher_js::load',

@@ -69,10 +69,11 @@ that goes out. This crate provides both sides of that conversion:
   applies the tree's nesting limit to the payload too.
 - **`Wrappers`** contains the wrapper classes: `RcDate`, `RcTimestamp`,
   `RcDecimal`, and `RcUuid`. The classes are defined once for each
-  environment. An addon exports the classes with `Wrappers::exports`. This
-  crate keeps the classes in its own registry, keyed by the environment. An
-  environment cleanup hook releases them. This crate never reads or changes
-  the addon's instance data.
+  environment. An addon exports the classes with `Wrappers::exports`, and
+  installs the factory that each class's static `from(text)` calls with
+  `Wrappers::install_from`. This crate keeps the classes in its own
+  registry, keyed by the environment. An environment cleanup hook releases
+  them. This crate never reads or changes the addon's instance data.
 
 ## Run a Node example
 
@@ -178,22 +179,38 @@ when the conversion is exact. So `5` and `5n` are both the `int64` 5 on an
 
 JavaScript has no type of its own for a calendar date, a timestamp finer
 than a millisecond, a decimal, or a universally unique identifier (UUID). So
-each one is an instance of a small class that stores the value's text, such
-as `new RcDecimal("1.50")`.
+each one is an instance of a small class that stores the value's text. An
+application makes one with the class's static `from`, such as
+`RcDecimal.from("1.50")`.
 
 Some rules below mention a polluted prototype. A polluted prototype is a
 built-in prototype, such as `Object.prototype`, that other code has added
 properties to.
 
-- **The constructor accepts only a string.** This crate checks the
-  text, and builds the scalar from it, when the value is encrypted. So one
-  rule applies however the instance was made.
+- **`from(text)` is the only way in.** `from` returns what the addon's
+  factory returns. A factory that calls `Wrappers::from_text` checks the
+  text with the rule that applies when the value is encrypted. So an
+  instance that `from` made is valid. `from_text` refuses these with the
+  class's code, such as `ERR_INVALID_DATE`:
+  - a value that is not a string;
+  - text that is not a value of the class.
+
+  `from_text` throws nothing.
+- **`new` throws.** The constructor takes a token that only the classes'
+  script contains. `new RcDate("2024-02-29")` throws a `TypeError` that names
+  `RcDate.from`. `JsBuilder` makes a decrypted value's instance with the
+  token.
+- **The text is checked again when the value is encrypted.**
+  `Object.create(RcDate.prototype)` makes an object that `instanceof`
+  accepts without the constructor. This crate reads the text as an own
+  string property, and checks it with the same rule. So one rule applies
+  however the object was made.
 - **`value` is an own, read-only, enumerable property.** So
   `JSON.stringify`, `structuredClone`, and a deep equality check all read
   it. `JSON.stringify` gets the bare text through `toJSON`.
 - **A clone is not a wrapper.** A clone, or a wrapper posted to a Worker, is
   a plain `{ value }` object, and encrypts as a map. Rebuild the wrapper
-  with the constructor on the other side.
+  with `from` on the other side.
 - **The classes, their prototypes, and every instance are frozen.**
   Construction uses what the class captured when it was defined. So a
   polluted `Object.prototype`, or a later edit of a class, cannot make

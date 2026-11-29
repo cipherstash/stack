@@ -1,15 +1,17 @@
 import { inspect } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import {
-  type Cipher,
+  Cipher,
   Ciphertext,
   json,
+  Keyset,
   kinds,
   nullable,
   RcDate,
   RcDecimal,
   RcTimestamp,
   RcUuid,
+  RecipherError,
 } from '../../src/index'
 import { testCipher } from '../../src/testing'
 import { standInWrapper } from '../../src/values'
@@ -87,21 +89,23 @@ describe('every value in the mapping round-trips', () => {
   })
 
   it('the wrapper classes', async () => {
-    const day = await roundTrip(new RcDate('2026-11-23'))
+    const day = await roundTrip(RcDate.from('2026-11-23').unwrap())
     expect(day).toBeInstanceOf(RcDate)
     expect((day as RcDate).value).toBe('2026-11-23')
 
     const fine = await roundTrip(
-      new RcTimestamp('2026-11-23T01:02:03.000000001Z'),
+      RcTimestamp.from('2026-11-23T01:02:03.000000001Z').unwrap(),
     )
     expect(fine).toBeInstanceOf(RcTimestamp)
     expect((fine as RcTimestamp).value).toBe('2026-11-23T01:02:03.000000001Z')
 
     // A timestamp of whole milliseconds decrypts as a Date.
-    const whole = await roundTrip(new RcTimestamp('2026-11-23T01:02:03.000Z'))
+    const whole = await roundTrip(
+      RcTimestamp.from('2026-11-23T01:02:03.000Z').unwrap(),
+    )
     expect(whole).toBeInstanceOf(Date)
 
-    const price = await roundTrip(new RcDecimal('1.50'))
+    const price = await roundTrip(RcDecimal.from('1.50').unwrap())
     expect(price).toBeInstanceOf(RcDecimal)
     expect((price as RcDecimal).value).toBe('1.50')
   })
@@ -115,53 +119,101 @@ describe('a wrapper class', () => {
     RcDecimal: '1.50',
     RcUuid: '123e4567-e89b-12d3-a456-426614174000',
   }
+  const invalid = {
+    RcDate: ['2023-02-29', 'ERR_INVALID_DATE'],
+    RcTimestamp: ['2016-12-31T23:59:60Z', 'ERR_INVALID_TIMESTAMP'],
+    RcDecimal: ['1e5', 'ERR_INVALID_DECIMAL'],
+    RcUuid: ['not-a-uuid', 'ERR_INVALID_UUID'],
+  } as const
   const names = ['RcDate', 'RcTimestamp', 'RcDecimal', 'RcUuid'] as const
 
-  /** What a caller can observe of a class and one instance of it. */
-  function observed(
-    cls: new (text: string) => object,
-    text: string,
-  ): Record<string, unknown> {
-    const instance = new cls(text)
-    let thrown: unknown
-    try {
-      // @ts-expect-error: the constructor accepts only a string.
-      new cls(20261123)
-    } catch (error) {
-      thrown = error
-    }
-    return {
-      name: cls.name,
-      value: Object.getOwnPropertyDescriptor(instance, 'value'),
-      keys: Object.keys(instance),
-      string: String(instance),
-      json: JSON.stringify(instance),
-      inspected: inspect(instance),
-      frozen: [
-        Object.isFrozen(instance),
-        Object.isFrozen(cls),
-        Object.isFrozen(cls.prototype),
-      ],
-      thrown: [
-        thrown instanceof TypeError,
-        thrown instanceof Error ? thrown.message : thrown,
-      ],
-    }
-  }
-
-  it('accepts only a string, and throws a TypeError for anything else', () => {
+  it('makes an instance with from(text), which returns a Result', () => {
     for (const name of names) {
-      // @ts-expect-error: the constructor accepts only a string.
-      expect(() => new classes[name](20261123)).toThrow(TypeError)
-      expect(new classes[name](texts[name]).value).toBe(texts[name])
+      const made = classes[name].from(texts[name])
+      expect(made.isOk(), name).toBe(true)
+      const instance = made.unwrap()
+      expect(instance).toBeInstanceOf(classes[name])
+      expect(Object.getOwnPropertyDescriptor(instance, 'value')).toEqual({
+        value: texts[name],
+        writable: false,
+        enumerable: true,
+        configurable: false,
+      })
+      expect(Object.keys(instance)).toEqual(['value'])
+      expect(String(instance)).toBe(texts[name])
+      expect(JSON.stringify(instance)).toBe(JSON.stringify(texts[name]))
+      expect(inspect(instance)).toBe(`${name}(${texts[name]})`)
+      expect(Object.isFrozen(instance)).toBe(true)
+      expect(Object.isFrozen(classes[name])).toBe(true)
+      expect(Object.isFrozen(classes[name].prototype)).toBe(true)
     }
   })
 
-  it('has a stand-in that constructs as it does', () => {
+  it('refuses text that encrypt would refuse, with an Err and no throw', () => {
     for (const name of names) {
-      expect(observed(standInWrapper(name), texts[name])).toEqual(
-        observed(classes[name], texts[name]),
-      )
+      const [text, code] = invalid[name]
+      const refused = classes[name].from(text)
+      expect(refused.err()?.code, name).toBe(code)
+      expect(refused.err()?.message).not.toContain(text)
+      for (const notText of [20261123, undefined, null, {}, [text], 1n]) {
+        // @ts-expect-error: `from` takes a string.
+        expect(classes[name].from(notText).err()?.code, name).toBe(code)
+      }
+    }
+    expect(RcDecimal.from('NaN').err()?.code).toBe('ERR_NON_FINITE_DECIMAL')
+    expect(RcDate.from('\uD800').err()?.code).toBe(
+      'recipher_js::unpaired_surrogate',
+    )
+  })
+
+  it('works taken off its class', () => {
+    const days = ['2026-11-23', '2026-11-24'].map(RcDate.from)
+    expect(days.map((day) => day.unwrap().value)).toEqual([
+      '2026-11-23',
+      '2026-11-24',
+    ])
+  })
+
+  it('throws a TypeError that names from(..) for new, for any argument', () => {
+    for (const name of names) {
+      const cls = classes[name] as unknown as new (text: unknown) => object
+      for (const argument of [texts[name], 20261123]) {
+        expect(() => new cls(argument)).toThrow(
+          new TypeError(
+            `${name} has no public constructor. Make one with ${name}.from(text), which returns a Result.`,
+          ),
+        )
+      }
+    }
+  })
+
+  it('is like the native classes, which throw for new too', () => {
+    for (const cls of [Cipher, Keyset, Ciphertext]) {
+      const native = cls as unknown as new () => object
+      expect(() => new native()).toThrow()
+    }
+  })
+
+  it('has a stand-in whose from is the load error, and whose new throws the same', () => {
+    const loadError = new RecipherError({
+      code: 'recipher_js::load',
+      message: 'the native build did not load',
+    })
+    for (const name of names) {
+      const standIn = standInWrapper(name, loadError)
+      expect(standIn.name).toBe(name)
+      expect(standIn.from(texts[name]).err()).toBe(loadError)
+      const cls = classes[name] as unknown as new (text: unknown) => object
+      const stand = standIn as unknown as new (text: unknown) => object
+      let thrown: unknown
+      try {
+        new cls(texts[name])
+      } catch (error) {
+        thrown = error
+      }
+      expect(() => new stand(texts[name])).toThrow(thrown as Error)
+      expect(Object.isFrozen(standIn)).toBe(true)
+      expect(Object.isFrozen(standIn.prototype)).toBe(true)
     }
   })
 })
@@ -469,10 +521,10 @@ describe('a JSON document', () => {
       Buffer.from('4111 1111'),
       new Uint16Array(2),
       new Date('2031-04-01T00:00:00Z'),
-      new RcDate('2031-04-01'),
-      new RcTimestamp('2031-04-01T00:00:00.000000001Z'),
-      new RcDecimal('4111.1111'),
-      new RcUuid('123e4567-e89b-12d3-a456-426614174000'),
+      RcDate.from('2031-04-01').unwrap(),
+      RcTimestamp.from('2031-04-01T00:00:00.000000001Z').unwrap(),
+      RcDecimal.from('4111.1111').unwrap(),
+      RcUuid.from('123e4567-e89b-12d3-a456-426614174000').unwrap(),
     ]) {
       for (const document of [value, [value], { member: value }]) {
         const refused = await refusal(document)
@@ -957,7 +1009,7 @@ describe('a declared kind', () => {
 describe('refusals', () => {
   it('a UUID: this version of the SDK does not encrypt one yet', async () => {
     const keyset = (await cipher()).defaultKeyset()
-    const uuid = new RcUuid('123e4567-e89b-12d3-a456-426614174000')
+    const uuid = RcUuid.from('123e4567-e89b-12d3-a456-426614174000').unwrap()
     // @ts-expect-error: a UUID is not a `Scalar` in this version of the SDK.
     const result = await keyset.encrypt(uuid)
     expect(result.err()?.code).toBe('recipher_js::uuid')

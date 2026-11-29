@@ -2,11 +2,19 @@
 // for. Evaluated once per environment by `wrappers.rs`, which keeps the
 // classes and recognises instances with `instanceof`.
 //
-// A wrapper holds its text and nothing else: the text is checked, and the
-// scalar built from it, in Rust when the value is encrypted, so one rule
-// applies however the instance was made. `value` is an own, enumerable,
+// A wrapper holds its text and nothing else. `value` is an own, enumerable,
 // read-only property, so `JSON.stringify`, `structuredClone` and a deep
 // equality see it.
+//
+// An application makes an instance with the static `from(text)`, which
+// returns what the factory installed from Rust returns: for the SDK, a
+// `Result`. The factory checks the text with the rule `encrypt` uses, so
+// an instance that `from` made is valid. The constructor takes a token that
+// only this script holds, so `new RcDate(..)` is not a way to make one: it
+// throws a `TypeError` that names `from`. Rust makes an instance with
+// `make`, for a decrypted value. The text is still checked when the value
+// is encrypted, because `Object.create` makes an object that `instanceof`
+// accepts without the constructor.
 //
 // Everything the constructor needs from the global object is captured
 // here, when the script is evaluated, and the classes, their prototypes and
@@ -36,6 +44,11 @@
     getter(SharedArrayBuffer.prototype, 'byteLength'),
   ])
   const brandCount = brands.length
+  // The token the constructor takes. Only this script holds it.
+  const token = freeze({ __proto__: null })
+  // The function `from` calls, installed once from Rust. Until then, `from`
+  // throws, as every call of an addon loaded without its package does.
+  let factory = null
   const isSlotted = (value) => {
     for (let i = 0; i < brandCount; i++) {
       try {
@@ -50,9 +63,11 @@
   const define = (name) => {
     const cls = {
       [name]: class {
-        constructor(value) {
-          if (typeof value !== 'string') {
-            throw new TypeError(`${name} accepts only a string`)
+        constructor(key, value) {
+          if (key !== token) {
+            throw new TypeError(
+              `${name} has no public constructor. Make one with ${name}.from(text), which returns a Result.`,
+            )
           }
           defineProperty(this, 'value', {
             __proto__: null,
@@ -60,6 +75,14 @@
             enumerable: true,
           })
           freeze(this)
+        }
+        static from(text) {
+          if (factory === null) {
+            throw new TypeError(
+              `${name}.from needs the factory that @cipherstash/recipher installs when it loads the addon`,
+            )
+          }
+          return factory(name, text)
         }
         toJSON() {
           return this.value
@@ -75,12 +98,31 @@
     freeze(cls.prototype)
     return freeze(cls)
   }
-  return freeze({
+  const classes = freeze({
     __proto__: null,
     RcDate: define('RcDate'),
     RcTimestamp: define('RcTimestamp'),
     RcDecimal: define('RcDecimal'),
     RcUuid: define('RcUuid'),
+  })
+  return freeze({
+    __proto__: null,
+    RcDate: classes.RcDate,
+    RcTimestamp: classes.RcTimestamp,
+    RcDecimal: classes.RcDecimal,
+    RcUuid: classes.RcUuid,
+    // A new instance of the class `name` holding `value`, for Rust only. The
+    // text is not checked here: Rust passes text it built or checked.
+    make: (name, value) => new classes[name](token, value),
+    // Sets the function `from` calls, once. Returns whether it was set: a
+    // second call keeps the first function.
+    install: (fn) => {
+      if (factory !== null || typeof fn !== 'function') {
+        return false
+      }
+      factory = fn
+      return true
+    },
     // Whether a value is a plain object: prototype `Object.prototype` or
     // `null`. Asked through `Object.getPrototypeOf`, not `napi_get_prototype`,
     // because the latter reads a Proxy's own map and reports `null` for

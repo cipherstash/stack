@@ -49,6 +49,10 @@ fn construct<'e>(
 /// The package calls this once, when it loads the addon, so an
 /// application never needs to.
 ///
+/// The call also gives the wrapper classes the factory that their static
+/// `from(text)` calls. `from` returns a `Result`, so it can work only once
+/// the classes are here.
+///
 /// Returns `true` when the classes were installed. Returns `false` when
 /// this JavaScript environment already has them, and keeps the ones it has.
 /// That happens when both the ESM and the CommonJS builds of the package
@@ -71,6 +75,7 @@ pub fn install_result(env: Env, classes: Object<'_>) -> napi::Result<bool> {
         error: class("RecipherError")?,
     };
     env.set_instance_data(installed, (), |_| {})?;
+    crate::js::install_wrapper_from(&env)?;
     Ok(true)
 }
 

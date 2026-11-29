@@ -13,7 +13,16 @@ import type {
   RecipherError,
   Result,
 } from '../src/index'
-import { Ciphertext, json, kinds, nullable } from '../src/index'
+import {
+  Ciphertext,
+  json,
+  kinds,
+  nullable,
+  RcDate as RcDateClass,
+  RcDecimal as RcDecimalClass,
+  RcTimestamp as RcTimestampClass,
+  RcUuid as RcUuidClass,
+} from '../src/index'
 
 declare const keyset: Keyset
 declare const cipher: Cipher
@@ -210,3 +219,25 @@ check<
 void keyset.encrypt('Ada', { kind: intOrText })
 // @ts-expect-error: a boolean is neither an int64 nor a string.
 void keyset.encrypt(true, { kind: intOrText })
+
+// A wrapper is made with its static `from`, which returns a `Result`. The
+// classes have no constructor.
+const madeDay = RcDateClass.from('2026-11-23')
+check<Exact<typeof madeDay, Result<RcDate, RecipherError>>>()
+const madeInstant = RcTimestampClass.from('2026-11-23T01:02:03.000000001Z')
+check<Exact<typeof madeInstant, Result<RcTimestamp, RecipherError>>>()
+const madePrice = RcDecimalClass.from('1.50')
+check<Exact<typeof madePrice, Result<RcDecimal, RecipherError>>>()
+const madeUuid = RcUuidClass.from('123e4567-e89b-12d3-a456-426614174000')
+check<Exact<typeof madeUuid, Result<RcUuid, RecipherError>>>()
+// @ts-expect-error: a wrapper class has no constructor.
+void new RcDateClass('2026-11-23')
+// @ts-expect-error: a wrapper class has no constructor.
+void new RcDecimalClass('1.50')
+// @ts-expect-error: `from` takes a string.
+void RcDateClass.from(20261123)
+// `instanceof` narrows to the class's instances.
+declare const something: unknown
+if (something instanceof RcDateClass) {
+  expectType<RcDate>(something)
+}
