@@ -70,10 +70,14 @@ pub(crate) enum Error {
         help("To encrypt the object as a JSON document, wrap it in `json(..)`.")
     )]
     PlainObject,
-    /// The engine refused to encrypt a value in the form it was given.
-    #[error("the engine could not encrypt the value in the form it was given")]
-    #[diagnostic(code(recipher_js::not_sealed))]
-    NotSealed,
+    /// `null` given as one value. A ciphertext contains one value, and
+    /// `null` is the absence of one.
+    #[error("`null` cannot be encrypted as one value")]
+    #[diagnostic(
+        code(recipher_js::null),
+        help("Store a value that is not there as a database `NULL`. For a fixed-width type, such as a boolean, a number, a date, a timestamp or a decimal, declare its kind, as in `{{ kind: kinds.int64 }}`.")
+    )]
+    Null,
     /// `decrypt` given something that is not a `Ciphertext`.
     #[error("decrypt accepts a Ciphertext, or an array of ciphertexts")]
     #[diagnostic(
@@ -85,6 +89,22 @@ pub(crate) enum Error {
     #[error("a ciphertext is read from a Uint8Array")]
     #[diagnostic(code(recipher_js::not_bytes))]
     NotBytes,
+    /// Options of `encrypt` that are not an object whose only key is
+    /// `kind`.
+    #[error("the options of `encrypt` are an object with one key, `kind`")]
+    #[diagnostic(
+        code(recipher_js::options),
+        help("Pass a kind from `kinds`, as in `{{ kind: kinds.int64 }}`.")
+    )]
+    Options,
+    /// A `Json` declared as another kind than `json`, or `json` declared
+    /// for a value that is not a `Json`.
+    #[error("only a `json(..)` value is encrypted as the kind `json`")]
+    #[diagnostic(
+        code(recipher_js::json_kind),
+        help("Wrap a JSON document in `json(..)`, and declare `kinds.json` or no kind.")
+    )]
+    JsonKind,
     /// A kind that is not one of `kinds`.
     #[error("the kind is not one of `kinds`")]
     #[diagnostic(
@@ -518,9 +538,11 @@ mod tests {
             Error::Threw,
             Error::NotAScalar,
             Error::PlainObject,
-            Error::NotSealed,
+            Error::Null,
             Error::NotACiphertext,
             Error::NotBytes,
+            Error::Options,
+            Error::JsonKind,
             Error::NotAKind,
             Error::OpenedType {
                 kind: ValueKind::String,
@@ -539,9 +561,11 @@ mod tests {
                 | Error::Threw
                 | Error::NotAScalar
                 | Error::PlainObject
-                | Error::NotSealed
+                | Error::Null
                 | Error::NotACiphertext
                 | Error::NotBytes
+                | Error::Options
+                | Error::JsonKind
                 | Error::NotAKind
                 | Error::OpenedType { .. }
                 | Error::NotADocument
@@ -567,6 +591,11 @@ mod tests {
             Error::PlainObject => {
                 Some("To encrypt the object as a JSON document, wrap it in `json(..)`.")
             }
+            Error::Null => Some("Store a value that is not there as a database `NULL`. For a fixed-width type, such as a boolean, a number, a date, a timestamp or a decimal, declare its kind, as in `{ kind: kinds.int64 }`."),
+            Error::Options => Some("Pass a kind from `kinds`, as in `{ kind: kinds.int64 }`."),
+            Error::JsonKind => {
+                Some("Wrap a JSON document in `json(..)`, and declare `kinds.json` or no kind.")
+            }
             Error::NotACiphertext => Some("Read stored bytes with Ciphertext.fromBytes."),
             Error::NotAKind => {
                 Some("Pass a kind that the package exports, such as `kinds.string`.")
@@ -579,7 +608,6 @@ mod tests {
             }
             Error::Value
             | Error::Threw
-            | Error::NotSealed
             | Error::NotBytes
             | Error::OpenedType { .. }
             | Error::NotADocument

@@ -5,7 +5,13 @@
 
 // biome-ignore-start lint/correctness/noUnusedImports: the generated signatures after this header use these imports.
 import type { RecipherError } from './src/error'
-import type { Kind, ValueOf } from './src/kinds'
+import type {
+  Declared,
+  EncryptOptions,
+  Kind,
+  OpenedAs,
+  ValueOf,
+} from './src/kinds'
 import type { Err, Ok, Result } from './src/result'
 import type {
   JsonMarker,
@@ -170,16 +176,27 @@ export declare class Keyset {
    * long it is. A key request is one request to ZeroKMS for data keys. If
    * any value is refused, the whole array fails, before any request.
    *
-   * A value's type sets how it is encrypted. The package's README lists
-   * the mapping of JavaScript types. A `Json` from `json(..)` is
-   * encrypted as a JSON document.
+   * With no options, a value's type sets how it is encrypted. The
+   * package's README lists the mapping of JavaScript types. A `Json` from
+   * `json(..)` is encrypted as a JSON document.
+   *
+   * `{ kind }` declares the kind of the value, such as
+   * `{ kind: kinds.uint64 }`. The value is stored as that kind, and its
+   * ciphertext decrypts as that kind. A number converts to the kind when
+   * the conversion is exact, as it does for a record's field: `34`
+   * declared as `uint64` decrypts as `34n`. A value that does not convert
+   * exactly is refused. For an array of values, the kind applies to each
+   * value.
    *
    * A value that cannot be encrypted resolves to an `Err`. For example, a
    * plain object is an `Err` with the code `recipher_js::plain_object`.
-   * The promise does not reject.
+   * `null` is an `Err` with the code `recipher_js::null`. Store a value
+   * that is not there as a database `NULL`. The promise does not reject.
    */
   encrypt<V extends Value>(value: V): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
   encrypt<V extends Value>(values: readonly V[]): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>
+  encrypt<K extends Kind, V extends Declared<K>>(value: V, options: EncryptOptions<K>): Promise<Result<Ciphertext<OpenedAs<K, V>>, RecipherError>>
+  encrypt<K extends Kind, V extends Declared<K>>(values: readonly V[], options: EncryptOptions<K>): Promise<Result<Ciphertext<OpenedAs<K, V>>[], RecipherError>>
   /**
    * Decrypts a ciphertext made under this keyset, or an array of them. A
    * ciphertext of another keyset fails with the code
