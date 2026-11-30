@@ -312,7 +312,7 @@ mod tests {
     }
 
     /// The same rule applies through a record source. A row of a batch has
-    /// the logical type date and a null value. `split_source` reports the
+    /// the logical type date and a null value. `into_source_records` reports the
     /// row as a null, and not as `Unknown`.
     #[test]
     fn a_row_that_is_a_known_logical_over_a_null_is_a_null() {
@@ -325,7 +325,7 @@ mod tests {
             }
         }
         let Ok(super::super::source::SplitSource::Batch(rows)) =
-            super::super::source::split_source(&Rows)
+            super::super::source::into_source_records(&Rows)
         else {
             panic!("a batch");
         };

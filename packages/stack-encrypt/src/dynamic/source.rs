@@ -6,7 +6,7 @@
 //! encrypts each field on its own, with that field's settings from the
 //! plan, so the engine first needs each field's value separately.
 //!
-//! [`split_source`] reads the value once, from start to end. As the split
+//! [`into_source_records`] reads the value once, from start to end. As the split
 //! reaches each field, it writes that field's value into an
 //! [`OwnedFrame`] of its own. The split copies nothing else.
 //!
@@ -24,7 +24,7 @@
 //! `record::source_rows`, refuses a value that is not a record, a missing
 //! field, an extra field, and a value of the wrong type.
 //!
-//! [`split_source`] returns an error in two cases:
+//! [`into_source_records`] returns an error in two cases:
 //!
 //! * The split cannot write a field's value into a frame. Examples are a
 //!   date out of range, and a map that repeats a key.
@@ -54,7 +54,7 @@ use crate::refusal::Found;
 /// record.
 pub(super) type SourceRecord = Result<Vec<(String, OwnedFrame)>, Found>;
 
-/// A source split by [`split_source`]: one record, or a batch of them.
+/// A source split by [`into_source_records`]: one record, or a batch of them.
 pub(super) enum SplitSource {
     /// The source was a map, or a value that is not a record.
     One(SourceRecord),
@@ -62,7 +62,7 @@ pub(super) enum SplitSource {
     Batch(Vec<SourceRecord>),
 }
 
-/// Why [`split_source`] failed, and where.
+/// Why [`into_source_records`] failed, and where.
 ///
 /// - `error` is the error from [`FrameWriter`], or the error that the
 ///   source returned. `FrameWriter` writes a value into a frame.
@@ -81,7 +81,7 @@ pub(super) struct SplitRefusal {
 /// Split a source into its records, writing each field's value into a
 /// frame of its own. The [module documentation](self) says what counts as
 /// a record and when the split fails.
-pub(super) fn split_source<P: Encrypt>(source: P) -> Result<SplitSource, SplitRefusal> {
+pub(super) fn into_source_records<P: Encrypt>(source: P) -> Result<SplitSource, SplitRefusal> {
     let place = Place::default();
     source.visit(TopSink(&place)).map_err(|error| SplitRefusal {
         row: place.row.get(),
@@ -572,7 +572,7 @@ mod tests {
             ("a", obj(vec![("k", s("v"))])),
             ("b", Tree::Passthrough(Box::new(s("p")))),
         ]);
-        let Ok(SplitSource::One(record)) = split_source(&source) else {
+        let Ok(SplitSource::One(record)) = into_source_records(&source) else {
             panic!("one record");
         };
         assert_eq!(
@@ -602,7 +602,7 @@ mod tests {
             Tree::Undefined,
             Tree::UInt32(7),
         ]);
-        let Ok(SplitSource::Batch(records)) = split_source(&source) else {
+        let Ok(SplitSource::Batch(records)) = into_source_records(&source) else {
             panic!("a batch");
         };
         let records: Vec<_> = records.iter().map(bytes).collect();
@@ -626,7 +626,7 @@ mod tests {
             (Tree::Passthrough(Box::new(obj(vec![]))), Found::Passthrough),
         ] {
             assert!(
-                matches!(split_source(&top), Ok(SplitSource::One(Err(kind))) if kind == found),
+                matches!(into_source_records(&top), Ok(SplitSource::One(Err(kind))) if kind == found),
                 "{found:?} at the top is not a record"
             );
         }
@@ -636,7 +636,10 @@ mod tests {
         vitaminc_aead::leaf::write_typed_null(ty, &mut one);
         let top = Frame::parse(&one).expect("a frame");
         assert!(
-            matches!(split_source(top), Ok(SplitSource::One(Err(Found::Null)))),
+            matches!(
+                into_source_records(top),
+                Ok(SplitSource::One(Err(Found::Null)))
+            ),
             "a typed null at the top is a null"
         );
         let mut batch = vec![ARRAY, 2, 0, 0, 0];
@@ -645,7 +648,7 @@ mod tests {
         let batch = Frame::parse(&batch).expect("a frame");
         assert!(
             matches!(
-                split_source(batch),
+                into_source_records(batch),
                 Ok(SplitSource::Batch(records))
                     if records.len() == 2 && records.iter().all(|r| matches!(r, Err(Found::Null)))
             ),
@@ -657,7 +660,7 @@ mod tests {
     /// that value. For a batch, the error also names the row.
     #[test]
     fn a_refusal_names_the_field_and_row_being_written() {
-        let refused = |source: &Tree| split_source(source).err().expect("refused");
+        let refused = |source: &Tree| into_source_records(source).err().expect("refused");
         let bad_date = Tree::Typed(Logical::Date, Box::new(Tree::Int64(i64::MAX)));
 
         let one = refused(&obj(vec![
@@ -693,7 +696,7 @@ mod tests {
         // A batch element that is not a record is read past, not written:
         // a value inside it that no frame could hold is not refused here.
         // The caller refuses the element itself, as not a record.
-        let Ok(SplitSource::Batch(records)) = split_source(Tree::Array(vec![
+        let Ok(SplitSource::Batch(records)) = into_source_records(Tree::Array(vec![
             obj(vec![("a", Tree::Int32(1))]),
             Tree::Array(vec![bad_date]),
         ])) else {
@@ -743,7 +746,7 @@ mod tests {
             }
         }
 
-        let failed = split_source(&Fails {
+        let failed = into_source_records(&Fails {
             rows: 3,
             after_the_record: false,
         })
@@ -757,7 +760,7 @@ mod tests {
         assert_eq!(failed.field.as_deref(), Some("a"), "the field being read");
         assert_eq!(failed.row, Some(2), "the row being read");
 
-        let after = split_source(&Fails {
+        let after = into_source_records(&Fails {
             rows: 2,
             after_the_record: true,
         })
@@ -834,7 +837,7 @@ mod tests {
             (At::AfterAMap, None, Some(0)),
             (At::BetweenRows, None, None),
         ] {
-            let failed = split_source(&at).err().expect("refused");
+            let failed = into_source_records(&at).err().expect("refused");
             assert!(
                 matches!(failed.error, FrameWriteError::Source(_)),
                 "{at:?}: {:?}",
@@ -871,7 +874,9 @@ mod tests {
             }
         }
         for dropped in [0, 1] {
-            let refused = split_source(&DropsARow { dropped }).err().expect("refused");
+            let refused = into_source_records(&DropsARow { dropped })
+                .err()
+                .expect("refused");
             assert!(
                 matches!(refused.error, FrameWriteError::Unwritten),
                 "row {dropped}: {:?}",
@@ -895,7 +900,7 @@ mod tests {
                 map.end()
             }
         }
-        let refused = split_source(&DropsAnEntry).err().expect("refused");
+        let refused = into_source_records(&DropsAnEntry).err().expect("refused");
         assert_eq!(
             refused.field.as_deref(),
             Some("dropped"),

@@ -150,7 +150,7 @@ use std::fmt;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
-use super::source::{split_source, SourceRecord, SplitRefusal, SplitSource};
+use super::source::{into_source_records, SourceRecord, SplitRefusal, SplitSource};
 use super::term::{IndexWire, JsonWire, MatchWire};
 use super::{TargetOptions, ValueKind};
 use vitaminc_aead::frame::{Frame, FrameWriteError, FrameWriter, OwnedFrame};
@@ -2170,7 +2170,7 @@ fn check_tree<T: RecordTree>(tree: &T, field: &str) -> Result<(), Error> {
 /// field is present exactly once in every row and no row carries a field
 /// the plan does not name, and each value fits its field ([`check_field`]).
 ///
-/// The source is walked once ([`split_source`]): each field's value is written
+/// The source is walked once ([`into_source_records`]): each field's value is written
 /// into an [`OwnedFrame`] of its own as the walk reaches it, and nothing else
 /// is copied. A value the frame cannot carry, or that holds a repeated key,
 /// is refused naming its field.
@@ -2184,7 +2184,7 @@ pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<Rows<Row>
             found: Some(found),
         }),
     };
-    match split_source(source).map_err(split_refusal)? {
+    match into_source_records(source).map_err(split_refusal)? {
         SplitSource::One(one) => Ok(Rows::One(row(None, one)?)),
         SplitSource::Batch(rows) => Ok(Rows::Batch(
             rows.into_iter()
@@ -2195,7 +2195,7 @@ pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<Rows<Row>
     }
 }
 
-/// Converts the error from [`split_source`] into the [`Error`] that the
+/// Converts the error from [`into_source_records`] into the [`Error`] that the
 /// caller gets. The result keeps the field and the row that the split
 /// names.
 ///
