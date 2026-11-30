@@ -507,6 +507,32 @@ cd languages/golang/encrypt/example
 CGO_ENABLED=0 go run .
 """
 
+[tasks."go:example:s3"]
+description = "Run the Go S3 example's tests (languages/golang/examples/s3) end to end through the AWS SDK, against S3Mock in Docker; S3_EXAMPLE_ZEROKMS=1 encrypts with real ZeroKMS"
+shell = "bash -c"
+# The deterministic guest for encrypttest's offline client; the production
+# and auth guests for S3_EXAMPLE_ZEROKMS=1, which reads the profile.
+depends = ["wasm:guest:build", "wasm:auth-guest:build", "wasm:guest:build:deterministic"]
+run = """
+set -euo pipefail
+name=stack-go-s3-example-s3mock
+docker rm -f "$name" >/dev/null 2>&1 || true
+docker run -d --rm --name "$name" -p 127.0.0.1:9090:9090 \
+  -e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=s3-example \
+  adobe/s3mock:5.2.3@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92 >/dev/null
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+for _ in $(seq 1 60); do
+  curl -sf http://127.0.0.1:9090/ >/dev/null && break
+  sleep 1
+done
+cd languages/golang/examples/s3
+# S3Mock accepts any credentials; these keep a developer's own AWS
+# credentials out of the run.
+AWS_ENDPOINT_URL_S3=http://127.0.0.1:9090 AWS_REGION=us-east-1 \
+  AWS_ACCESS_KEY_ID=s3mock AWS_SECRET_ACCESS_KEY=s3mock AWS_PROFILE= \
+  S3_EXAMPLE_BUCKET=s3-example CGO_ENABLED=0 go test -count=1 -v ./...
+"""
+
 [tasks."test:conformance:eql"]
 description = "Required EQL/JSON profiles over native Rust and Go (build both deterministic guests first)"
 run = "node scripts/stack-eql-conformance.mjs fast"

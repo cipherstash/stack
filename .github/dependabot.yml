@@ -356,7 +356,7 @@ updates:
           - version-update:semver-major
 
   # ── Go (languages/golang) ──────────────────────────────────────
-  # One entry for the three modules, grouped by dependency name, so one PR
+  # One entry for the four modules, grouped by dependency name, so one PR
   # moves a dependency in all of them. The nested modules replace the SDK
   # with ../.. and build against its dependencies, so a bump to the SDK's
   # go.sum alone would break their builds.
@@ -365,6 +365,7 @@ updates:
       - /languages/golang
       - /languages/golang/encrypt/encrypttest
       - /languages/golang/encrypt/example
+      - /languages/golang/examples/s3
     groups:
       go-modules:
         group-by: dependency-name

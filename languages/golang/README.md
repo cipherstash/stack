@@ -9,7 +9,9 @@ Start with the [SDK guide](encrypt/README.md) for installation, credentials,
 generation and PostgreSQL storage. The [stashgen reference](cmd/stashgen/README.md)
 explains tags, supported field types and generated methods. The
 [typed JSON document example](encrypt/example/json/README.md) walks through
-an EQL v4 table, queries and partial reads. The [credential guide](auth/README.md)
+an EQL v4 table, queries and partial reads. The
+[S3 example](examples/s3/README.md) encrypts whole objects for Amazon S3, with
+no EQL type and no database. The [credential guide](auth/README.md)
 covers profile, access key and federation strategies. See the
 [Go changelog](CHANGELOG.md) for release and compatibility notes.
 
