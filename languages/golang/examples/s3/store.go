@@ -24,7 +24,8 @@ import (
 // service.
 const MaxObjectSize = 64 << 20 // 64 MiB
 
-// ErrTooLarge is returned for a body larger than MaxObjectSize.
+// ErrTooLarge is returned by Put for a body larger than MaxObjectSize, and by
+// Get for a stored object that is larger than Put would have written.
 var ErrTooLarge = errors.New("s3example: object larger than MaxObjectSize")
 
 // Store puts and gets encrypted objects in one bucket.
@@ -90,10 +91,16 @@ func (s *Store) Get(ctx context.Context, objectKey string) ([]byte, error) {
 	}
 	defer out.Body.Close()
 
-	// The ciphertext is about 100 bytes longer than the body it holds.
-	ciphertext, err := io.ReadAll(io.LimitReader(out.Body, MaxObjectSize+4<<10))
+	// The ciphertext is about 100 bytes longer than the body it holds. Read
+	// one byte past the allowance, so a larger object is refused rather than
+	// cut short and reported as tampered with.
+	const maxCiphertext = MaxObjectSize + 4<<10
+	ciphertext, err := io.ReadAll(io.LimitReader(out.Body, maxCiphertext+1))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", objectKey, err)
+	}
+	if len(ciphertext) > maxCiphertext {
+		return nil, fmt.Errorf("get %s: %w", objectKey, ErrTooLarge)
 	}
 
 	opened, err := object.Decrypt(ctx, s.cipher.Bind(objectKey), []object.EncryptedObject{
@@ -102,5 +109,9 @@ func (s *Store) Get(ctx context.Context, objectKey string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decrypt %s: %w", objectKey, err)
 	}
-	return opened[0].Body, nil
+	body := opened[0].Body
+	if len(body) > MaxObjectSize {
+		return nil, fmt.Errorf("get %s: %w", objectKey, ErrTooLarge)
+	}
+	return body, nil
 }

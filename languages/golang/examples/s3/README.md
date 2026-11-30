@@ -171,7 +171,8 @@ S3_EXAMPLE_ZEROKMS=1 mise run go:example:s3
 ```
 
 They check the round trip, an 8 MiB object, an empty body, an object copied
-to another key with `CopyObject`, a changed byte, and another tenant's keyset.
+to another key with `CopyObject`, a changed byte, another tenant's keyset, and
+objects over the size limit.
 Without `S3_EXAMPLE_BUCKET` set, `go test` skips every test that needs a
 bucket.
 

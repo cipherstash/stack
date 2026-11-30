@@ -15,6 +15,7 @@ import (
 	"github.com/cipherstash/stack/languages/golang/encrypt/encrypttest"
 
 	s3example "github.com/cipherstash/stack/languages/golang/examples/s3"
+	"github.com/cipherstash/stack/languages/golang/examples/s3/object"
 )
 
 // These tests run end to end through the AWS SDK, against the bucket that
@@ -202,6 +203,43 @@ func TestOtherKeysetDoesNotOpen(t *testing.T) {
 	}
 	if _, err := b.Get(t.Context(), key); !errors.Is(err, encrypt.ErrForeignKeyset) {
 		t.Fatalf("got %v, want ErrForeignKeyset", err)
+	}
+}
+
+// Get refuses a stored object larger than Put would have written: one whose
+// bytes are too long to be a ciphertext of a body within MaxObjectSize, and
+// one that opens to a body over MaxObjectSize.
+func TestGetRefusesTooLarge(t *testing.T) {
+	e := setup(t)
+	cipher := e.client.DefaultKeyset()
+	store := s3example.New(e.s3, e.bucket, cipher)
+
+	put := func(key string, b []byte) {
+		t.Helper()
+		_, err := e.s3.PutObject(t.Context(), &s3.PutObjectInput{
+			Bucket: aws.String(e.bucket),
+			Key:    aws.String(key),
+			Body:   bytes.NewReader(b),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	long := e.objectKey(t, "long.bin")
+	put(long, make([]byte, s3example.MaxObjectSize+4<<10+1))
+	if _, err := store.Get(t.Context(), long); !errors.Is(err, s3example.ErrTooLarge) {
+		t.Fatalf("an over-long object: got %v, want ErrTooLarge", err)
+	}
+
+	big := e.objectKey(t, "big.bin")
+	sealed, err := object.Encrypt(t.Context(), cipher.Bind(big), []object.Object{{Body: make([]byte, s3example.MaxObjectSize+1)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(big, sealed[0].Body.Ciphertext)
+	if _, err := store.Get(t.Context(), big); !errors.Is(err, s3example.ErrTooLarge) {
+		t.Fatalf("a body one byte over the limit: got %v, want ErrTooLarge", err)
 	}
 }
 

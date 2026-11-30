@@ -12,6 +12,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
 
@@ -49,7 +50,7 @@ func main() {
 		if len(os.Args) != 5 {
 			log.Fatal("usage: s3example put <bucket> <object key> <file>")
 		}
-		body, err := os.ReadFile(os.Args[4]) //nolint:gosec // the user names the file to upload
+		body, err := readFile(os.Args[4])
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -68,4 +69,22 @@ func main() {
 	default:
 		log.Fatalf("unknown command %q", cmd) //nolint:gosec // %q quotes the argument, so it cannot forge a log line
 	}
+}
+
+// readFile reads the file at path. It refuses a file larger than
+// s3example.MaxObjectSize without reading the rest of it into memory.
+func readFile(path string) ([]byte, error) {
+	f, err := os.Open(path) //nolint:gosec // the user names the file to upload
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	body, err := io.ReadAll(io.LimitReader(f, s3example.MaxObjectSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > s3example.MaxObjectSize {
+		return nil, fmt.Errorf("%s: %w", path, s3example.ErrTooLarge)
+	}
+	return body, nil
 }
