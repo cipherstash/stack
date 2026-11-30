@@ -108,7 +108,6 @@ mod one_or_many;
 pub mod planned;
 mod query;
 pub mod record;
-mod source;
 
 /// How to build a language integration on this module: the binding, what
 /// crosses it, the operations, the plan grammar, plaintext hygiene, keys and

@@ -150,8 +150,8 @@ use std::fmt;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
+use self::source::{into_source_records, NotARecord, SourceRecord, SourceRecordError};
 use super::one_or_many::OneOrMany;
-use super::source::{into_source_records, NotARecord, SourceRecord, SourceRecordError};
 use super::term::{IndexWire, JsonWire, MatchWire};
 use super::{TargetOptions, ValueKind};
 use vitaminc_aead::frame::{Frame, FrameWriteError, FrameWriter, OwnedFrame};
@@ -171,6 +171,8 @@ use crate::{
     StackCipherText,
 };
 use vitaminc_aead::IntoContext as _;
+
+mod source;
 
 /// The map key a target field's EQL value rides under in a stored record:
 /// wire format, like the output keys (see the

@@ -43,7 +43,7 @@ use vitaminc_aead::plaintext::{
 };
 use vitaminc_protected::Buffer;
 
-use super::one_or_many::OneOrMany;
+use crate::dynamic::one_or_many::OneOrMany;
 use crate::refusal::Found;
 
 /// One entry of the result: a record, or the error for a value that is not
@@ -924,6 +924,28 @@ mod tests {
             matches!(refused.error, FrameWriteError::Unwritten),
             "{:?}",
             refused.error
+        );
+    }
+
+    /// The same rule applies through a record source. A row of a batch has
+    /// the logical type date and a null value. `into_source_records` reports the
+    /// row as a null, and not as `Unknown`.
+    #[test]
+    fn a_row_that_is_a_known_logical_over_a_null_is_a_null() {
+        struct Rows;
+        impl vitaminc_aead::plaintext::Encrypt for &Rows {
+            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                let mut seq = sink.seq(Some(1))?;
+                Raw(Some(Logical::Date), Physical::Null).visit(seq.element()?)?;
+                seq.end()
+            }
+        }
+        let Ok(OneOrMany::Many(rows)) = into_source_records(&Rows) else {
+            panic!("a batch");
+        };
+        assert!(
+            matches!(rows.as_slice(), [Err(NotARecord(Found::Null))]),
+            "the row is a null"
         );
     }
 }
