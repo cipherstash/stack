@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -138,6 +140,31 @@ func TestEmptyBody(t *testing.T) {
 	}
 }
 
+// A key of S3's maximum length, 1024 bytes, with '/' in it, round trips.
+// The key itself would not fit in the encryption context; its digest does.
+func TestLongObjectKey(t *testing.T) {
+	e := setup(t)
+	store := s3example.New(e.s3, e.bucket, e.client.DefaultKeyset())
+	// objectKey adds a 42-byte prefix: "s3example-test/", 26 random
+	// characters and "/".
+	key := e.objectKey(t, strings.Repeat("a/", 491))
+	if len(key) != 1024 {
+		t.Fatalf("the key is %d bytes, not 1024", len(key))
+	}
+
+	body := []byte("a long key")
+	if err := store.Put(t.Context(), key, body); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, body) {
+		t.Fatalf("got %q", got)
+	}
+}
+
 // An object copied to another key with S3 CopyObject does not decrypt
 // there: the ciphertext is bound to the key it was written to.
 func TestCopiedObjectDoesNotOpen(t *testing.T) {
@@ -232,8 +259,11 @@ func TestGetRefusesTooLarge(t *testing.T) {
 		t.Fatalf("an over-long object: got %v, want ErrTooLarge", err)
 	}
 
+	// Sealed as Put seals it, under the digest of the object key, but with
+	// a body Put would refuse.
 	big := e.objectKey(t, "big.bin")
-	sealed, err := object.Encrypt(t.Context(), cipher.Bind(big), []object.Object{{Body: make([]byte, s3example.MaxObjectSize+1)}})
+	digest := sha256.Sum256([]byte(big))
+	sealed, err := object.Encrypt(t.Context(), cipher.Bind(digest[:]), []object.Object{{Body: make([]byte, s3example.MaxObjectSize+1)}})
 	if err != nil {
 		t.Fatal(err)
 	}

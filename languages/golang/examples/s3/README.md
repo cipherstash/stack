@@ -53,10 +53,10 @@ What you get:
   object. A `Put` or a `Get` makes one ZeroKMS request, plus one the first time
   the process uses a keyset.
 - **An object only decrypts under its own object key.** `Put` and `Get` bind
-  the ciphertext to the S3 object key with `cipher.Bind(objectKey)`. If the
-  bytes of `invoices/0001.pdf` are copied to `invoices/0002.pdf`, reading
-  `0002.pdf` fails with `encrypt.ErrForbidden`. It does not return the wrong
-  invoice.
+  the ciphertext to a SHA-256 digest of the S3 object key with `cipher.Bind`.
+  If the bytes of `invoices/0001.pdf` are copied to `invoices/0002.pdf`,
+  reading `0002.pdf` fails with `encrypt.ErrForbidden`. It does not return the
+  wrong invoice.
 - **Changed bytes are caught.** If an object is changed in the bucket, `Get`
   fails with `encrypt.ErrAuthentication`.
 - **Tenants are kept apart.** Use one keyset per tenant:
@@ -73,7 +73,13 @@ Check errors with `errors.Is`. No error or log line contains plaintext.
 The example binds to the object key only, so an object still decrypts after S3
 replication or a backup copies it to another bucket under the same object key.
 
-- To tie an object to one bucket as well, use `Bind(s.bucket, objectKey)`.
+- To tie an object to one bucket as well, bind the bucket name beside the
+  digest: `Bind(s.bucket, objectKeyDigest(objectKey))`.
+- The example binds a digest because the object key itself does not always
+  fit. S3 allows keys of up to 1024 bytes, but ZeroKMS allows 512 bytes for a
+  ciphertext's whole encryption context. A key containing `/` also takes more
+  room there, because it is written out in base64. The digest is always 32
+  bytes.
 - To rename an object, decrypt it and encrypt it again under the new object
   key. An S3 `CopyObject` to a new key gives an object that does not decrypt.
 - If your object keys can change, bind to a stable ID of your own instead,
@@ -170,9 +176,9 @@ npx stash auth login          # or set the CS_* environment variables
 S3_EXAMPLE_ZEROKMS=1 mise run go:example:s3
 ```
 
-They check the round trip, an 8 MiB object, an empty body, an object copied
-to another key with `CopyObject`, a changed byte, another tenant's keyset, and
-objects over the size limit.
+They check the round trip, an 8 MiB object, an empty body, a 1024-byte object
+key, an object copied to another key with `CopyObject`, a changed byte, another
+tenant's keyset, and objects over the size limit.
 Without `S3_EXAMPLE_BUCKET` set, `go test` skips every test that needs a
 bucket.
 
