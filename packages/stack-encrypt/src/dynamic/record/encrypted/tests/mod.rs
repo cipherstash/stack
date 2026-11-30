@@ -183,6 +183,15 @@ fn assert_refused(
     assert_eq!(error.field(), field, "{error}");
     assert_eq!(error.output(), output, "{error}");
     assert_eq!(error.row(), row, "{error}");
+    // The message names the output, as the error does.
+    let message = error.to_string();
+    match output {
+        Some(output) => assert!(
+            message.contains(&format!(" (output {output:?})")),
+            "{message}"
+        ),
+        None => assert!(!message.contains("(output "), "{message}"),
+    }
     let shown = format!("{error} {error:?}");
     assert!(!shown.contains(SECRET), "{shown}");
 }
@@ -804,6 +813,22 @@ async fn a_passthrough_too_deep_for_the_frame_is_refused_naming_its_place() {
     );
 }
 
+/// Another serde format reads a record too, and its errors say what each
+/// part of the record should be.
+#[test]
+fn another_format_says_what_it_expected() {
+    for (json, expected) in [
+        ("1", "an object of fields"),
+        (r#"{"f":{"c":1}}"#, "a sealed value's bytes"),
+        (r#"{"f":{"eq":1}}"#, "a term's bytes"),
+    ] {
+        let Err(error) = serde_json::from_str::<EncryptedRecord>(json) else {
+            panic!("{json} read as a record");
+        };
+        assert!(error.to_string().contains(expected), "{json}: {error}");
+    }
+}
+
 // ---- any record, any frame ------------------------------------------------------
 
 /// Any value a frame holds: scalars, logical scalars, and lists and maps.
@@ -873,12 +898,17 @@ fn any_record_round_trips_through_its_frame() {
                 }
                 for (key, bytes) in terms {
                     prop_assert!(field.set_term(key, TermBytes::from_bytes(bytes.clone())));
+                    prop_assert_eq!(
+                        field.term(key).map(|term| term.as_bytes().to_vec()),
+                        Some(bytes.clone())
+                    );
                 }
                 if let Some(value) = passthrough {
                     field.set_passthrough(PassthroughFrame(frame_of(value).risky_unwrap()));
                 }
                 if let Some(bytes) = target {
                     field.set_target(bytes.clone());
+                    prop_assert_eq!(field.target(), Some(bytes.as_slice()));
                 }
                 outputs.push((name.clone(), field));
             }

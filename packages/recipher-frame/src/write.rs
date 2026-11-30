@@ -429,7 +429,7 @@ impl<'o, P: Profiled> ser::Serializer for Writer<'o, P> {
     ) -> Result<(), Error> {
         self.scalar(Physical::Text(variant))
     }
-    /// A raw node ([`raw`](crate::serde::raw)) is written as its bytes, in
+    /// A raw node ([`raw`]) is written as its bytes, in
     /// the transport format only. The bytes are first checked to be one
     /// node that fits the depth left. Any other newtype is written as the
     /// value inside it.

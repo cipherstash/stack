@@ -142,3 +142,124 @@ fn any_frame_reads_as_a_row_or_is_refused(bytes: Vec<u8>) -> bool {
     let _ = from_slice::<Row>(&bytes);
     true
 }
+
+/// A value that serde writes through one of its own calls, never as bytes.
+#[derive(Clone, Copy, Debug)]
+enum NotBytes {
+    Bool,
+    I8,
+    I16,
+    I32,
+    I64,
+    U8,
+    U16,
+    U32,
+    U64,
+    F32,
+    F64,
+    Char,
+    Str,
+    None,
+    Some,
+    Unit,
+    UnitStruct,
+    UnitVariant,
+    NewtypeStruct,
+    NewtypeVariant,
+    Seq,
+    Map,
+}
+
+impl NotBytes {
+    const ALL: [NotBytes; 22] = [
+        NotBytes::Bool,
+        NotBytes::I8,
+        NotBytes::I16,
+        NotBytes::I32,
+        NotBytes::I64,
+        NotBytes::U8,
+        NotBytes::U16,
+        NotBytes::U32,
+        NotBytes::U64,
+        NotBytes::F32,
+        NotBytes::F64,
+        NotBytes::Char,
+        NotBytes::Str,
+        NotBytes::None,
+        NotBytes::Some,
+        NotBytes::Unit,
+        NotBytes::UnitStruct,
+        NotBytes::UnitVariant,
+        NotBytes::NewtypeStruct,
+        NotBytes::NewtypeVariant,
+        NotBytes::Seq,
+        NotBytes::Map,
+    ];
+}
+
+impl Serialize for NotBytes {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeMap, SerializeSeq};
+        match self {
+            NotBytes::Bool => s.serialize_bool(true),
+            NotBytes::I8 => s.serialize_i8(1),
+            NotBytes::I16 => s.serialize_i16(1),
+            NotBytes::I32 => s.serialize_i32(1),
+            NotBytes::I64 => s.serialize_i64(1),
+            NotBytes::U8 => s.serialize_u8(1),
+            NotBytes::U16 => s.serialize_u16(1),
+            NotBytes::U32 => s.serialize_u32(1),
+            NotBytes::U64 => s.serialize_u64(1),
+            NotBytes::F32 => s.serialize_f32(1.0),
+            NotBytes::F64 => s.serialize_f64(1.0),
+            NotBytes::Char => s.serialize_char('x'),
+            NotBytes::Str => s.serialize_str("x"),
+            NotBytes::None => s.serialize_none(),
+            NotBytes::Some => s.serialize_some(&1u8),
+            NotBytes::Unit => s.serialize_unit(),
+            NotBytes::UnitStruct => s.serialize_unit_struct("U"),
+            NotBytes::UnitVariant => s.serialize_unit_variant("E", 0, "V"),
+            NotBytes::NewtypeStruct => s.serialize_newtype_struct("N", &1u8),
+            NotBytes::NewtypeVariant => s.serialize_newtype_variant("E", 0, "V", &1u8),
+            NotBytes::Seq => s.serialize_seq(Some(0))?.end(),
+            NotBytes::Map => s.serialize_map(Some(0))?.end(),
+        }
+    }
+}
+
+/// Writes `NotBytes` where a raw node's bytes go.
+struct RawOf(NotBytes);
+
+impl Serialize for RawOf {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_newtype_struct(crate::serde::raw::TOKEN, &self.0)
+    }
+}
+
+#[test]
+fn a_raw_node_takes_bytes_and_nothing_else() {
+    for value in NotBytes::ALL {
+        let error = to_vec(&RawOf(value)).expect_err("refused");
+        let message = error.to_string();
+        assert!(
+            message.contains("holds its bytes and nothing else"),
+            "{value:?}: {message}"
+        );
+    }
+}
+
+#[test]
+fn another_format_still_refuses_a_raw_node_after_one_is_written() {
+    let node = to_frame(1u32).expect("a number");
+    to_vec(&row(node.risky_ref())).expect("written");
+    let error = serde_json::to_string(&row(node.risky_ref())).expect_err("refused");
+    assert!(error.to_string().contains("raw frame node"), "{error}");
+}
+
+#[test]
+fn another_format_says_it_expected_a_frame_node() {
+    let Err(error) = serde_json::from_str::<Row>(r#"{"name":"n","value":[1]}"#) else {
+        panic!("a raw node read from JSON");
+    };
+    assert!(error.to_string().contains("a frame node"), "{error}");
+}
