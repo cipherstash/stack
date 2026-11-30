@@ -149,6 +149,8 @@ use vitaminc_protected::Buffer;
 
 use crate::write::{write, AsTransport};
 
+pub mod raw;
+
 // =============================================================================
 // Errors
 // =============================================================================
@@ -750,12 +752,25 @@ impl<'de> de::Deserializer<'de> for &mut Deserializer<'de> {
         }
     }
 
+    /// A raw node ([`raw`]) is handed over as its bytes, in the transport
+    /// format only. Any other newtype is read as the value inside it.
     fn deserialize_newtype_struct<V: Visitor<'de>>(
         self,
-        _name: &'static str,
+        name: &'static str,
         visitor: V,
     ) -> Result<V::Value, Error> {
-        visitor.visit_newtype_struct(self)
+        if name != raw::TOKEN {
+            return visitor.visit_newtype_struct(self);
+        }
+        if self.profile != Profile::Transport {
+            return Err(Error::new(
+                "a raw frame node is not read from a storage blob",
+            ));
+        }
+        let start = self.pos;
+        self.skip()?;
+        let node = self.buf.get(start..self.pos).ok_or_else(malformed_frame)?;
+        raw::handing_over(|| visitor.visit_borrowed_bytes(node))
     }
 
     fn deserialize_struct<V: Visitor<'de>>(

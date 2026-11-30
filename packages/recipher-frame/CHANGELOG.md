@@ -10,6 +10,11 @@
 
 - `OwnedFrame` is re-exported from `vitaminc-aead`, with the rest of the frame.
 - `Entries` is re-exported from `vitaminc-aead`, beside `Elements`: what `Frame::entries` returns.
+- `serde::raw` writes and reads one frame node as it is.
+  It is for a value that serde has no model for, such as a date, a timestamp, a decimal, a UUID, or a passthrough.
+  Use it with `#[serde(with = "recipher_frame::serde::raw")]` on a `Buffer` field, or call `serialize`, `serialize_bytes`, and `deserialize` from a `with` module of your own.
+  Writing checks that the bytes are one well-formed node, and counts the node's depth from where it is written.
+  The storage profile and every other serde format refuse a raw node, so it never becomes another value by mistake.
 
 
 ## [0.10.0] - 2026-11-19

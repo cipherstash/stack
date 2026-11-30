@@ -32,9 +32,10 @@ use vitaminc_aead::frame::{FrameWriteError, ARRAY, MAX_DEPTH, OBJECT};
 use vitaminc_aead::leaf::{self, Form, ScalarError};
 use vitaminc_aead::plaintext::{Float, Int, Physical};
 use vitaminc_aead::tags::{self, STORAGE_MAP, STORAGE_SOME};
+use vitaminc_aead::Frame;
 use vitaminc_protected::{Buffer, Controlled};
 
-use crate::serde::{At, Error, Profile};
+use crate::serde::{raw, At, Error, Profile};
 use crate::storage::{distinct, Invalid, MapKey};
 
 /// A [`Profile`] as a type, so the writer is compiled once for each
@@ -428,12 +429,33 @@ impl<'o, P: Profiled> ser::Serializer for Writer<'o, P> {
     ) -> Result<(), Error> {
         self.scalar(Physical::Text(variant))
     }
+    /// A raw node ([`raw`](crate::serde::raw)) is written as its bytes, in
+    /// the transport format only. The bytes are first checked to be one
+    /// node that fits the depth left. Any other newtype is written as the
+    /// value inside it.
     fn serialize_newtype_struct<T: Serialize + ?Sized>(
         self,
-        _name: &'static str,
+        name: &'static str,
         value: &T,
     ) -> Result<(), Error> {
-        value.serialize(self)
+        if name != raw::TOKEN {
+            return value.serialize(self);
+        }
+        if P::PROFILE != Profile::Transport {
+            return Err(Error::new(
+                "a raw frame node is not written in a storage blob",
+            ));
+        }
+        self.check_depth()?;
+        let start = self.out.len();
+        raw::handing_over(|| value.serialize(Raw { out: self.out }))?;
+        let node = self.out.risky_ref().get(start..).unwrap_or_default();
+        match Frame::parse_nested(node, self.depth) {
+            Ok((_, [])) => Ok(()),
+            _ => Err(Error::new(
+                "a raw frame node is not one well-formed node within the depth limit",
+            )),
+        }
     }
     fn serialize_newtype_variant<T: Serialize + ?Sized>(
         self,
@@ -932,6 +954,141 @@ impl ser::Serializer for TextKeyWriter<'_> {
         _len: usize,
     ) -> Result<NoKey, Error> {
         Err(key_not_text())
+    }
+}
+
+/// Takes a raw node's bytes onto the end of the frame, and refuses any
+/// other value: a raw node holds bytes and nothing else.
+struct Raw<'o> {
+    out: &'o mut Buffer,
+}
+
+/// The refusal of anything but bytes in a raw node.
+fn not_raw() -> Error {
+    Error::new("a raw frame node holds its bytes and nothing else")
+}
+
+impl ser::Serializer for Raw<'_> {
+    type Ok = ();
+    type Error = Error;
+    type SerializeSeq = ser::Impossible<(), Error>;
+    type SerializeTuple = ser::Impossible<(), Error>;
+    type SerializeTupleStruct = ser::Impossible<(), Error>;
+    type SerializeTupleVariant = ser::Impossible<(), Error>;
+    type SerializeMap = ser::Impossible<(), Error>;
+    type SerializeStruct = ser::Impossible<(), Error>;
+    type SerializeStructVariant = ser::Impossible<(), Error>;
+
+    fn serialize_bytes(self, v: &[u8]) -> Result<(), Error> {
+        self.out.extend_from_slice(v);
+        Ok(())
+    }
+    fn serialize_bool(self, _: bool) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_i8(self, _: i8) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_i16(self, _: i16) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_i32(self, _: i32) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_i64(self, _: i64) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_u8(self, _: u8) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_u16(self, _: u16) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_u32(self, _: u32) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_u64(self, _: u64) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_f32(self, _: f32) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_f64(self, _: f64) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_char(self, _: char) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_str(self, _: &str) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_none(self) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_some<T: Serialize + ?Sized>(self, _: &T) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_unit(self) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_unit_struct(self, _: &'static str) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_unit_variant(self, _: &'static str, _: u32, _: &'static str) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_newtype_struct<T: Serialize + ?Sized>(
+        self,
+        _: &'static str,
+        _: &T,
+    ) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_newtype_variant<T: Serialize + ?Sized>(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: &T,
+    ) -> Result<(), Error> {
+        Err(not_raw())
+    }
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, Error> {
+        Err(not_raw())
+    }
+    fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, Error> {
+        Err(not_raw())
+    }
+    fn serialize_tuple_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleStruct, Error> {
+        Err(not_raw())
+    }
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleVariant, Error> {
+        Err(not_raw())
+    }
+    fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, Error> {
+        Err(not_raw())
+    }
+    fn serialize_struct(self, _: &'static str, _: usize) -> Result<Self::SerializeStruct, Error> {
+        Err(not_raw())
+    }
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStructVariant, Error> {
+        Err(not_raw())
     }
 }
 
