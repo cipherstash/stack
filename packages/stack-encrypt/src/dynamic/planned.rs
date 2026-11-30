@@ -80,6 +80,7 @@ use std::sync::Arc;
 
 use zeroize::Zeroize;
 
+use super::label::{field_label, join, IntoLabel, FROM_CALL, FROM_PLAN};
 use super::one_or_many::OneOrMany;
 use super::query::{field_operators, find, query_term, QueryTerm};
 use super::record::{
@@ -87,10 +88,10 @@ use super::record::{
     Verb,
 };
 use super::target::{NoTargets, TargetResolver};
+use super::values::{FieldValues, Slot};
 use super::{Error, Op, Reason, TermBytes};
 use crate::contexts::{self, CallerShape, Contexts, LeafContext, Placeholder};
 use crate::kms::MaybeSend;
-use crate::plan::{field_label, join, FieldValues, IntoLabel, Slot, FROM_CALL, FROM_PLAN};
 use crate::target::{
     ciphertext, indexed, inspect, open, AeadContext, Borrowed, CallerContext, DeclaredContext,
     DecryptSource, Decryption, EncryptTarget, Encrypted, Encryption, ExpectedContext, IndexSpec,

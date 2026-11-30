@@ -44,8 +44,8 @@ use common::{deterministic_cipher, DeterministicSource};
 use recipher_frame::serde::from_slice;
 use serde_json::{json, Map, Value as Json};
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};
+use stack_encrypt::dynamic::IntoLabel;
 use stack_encrypt::dynamic::{frame::OwnedFrame, TermBytes, ValueKind};
-use stack_encrypt::plan::IntoLabel;
 use stack_encrypt::sem::MatchOptions;
 use stack_encrypt::target::{
     ciphertext, indexed, open, passthrough as carried, Borrowed, DeclaredContext, Encrypted,

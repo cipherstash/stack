@@ -47,8 +47,8 @@ use vitaminc_protected::Buffer;
 use super::{absence, take, Absent, FieldPlan, NullMode, Output, Plan};
 use crate::dynamic::kind::convert;
 use crate::dynamic::one_or_many::OneOrMany;
+use crate::dynamic::values::FieldValues;
 use crate::dynamic::{Error, Reason, TargetError};
-use crate::plan::FieldValues;
 use crate::refusal::Found;
 use vitaminc_aead::plaintext::SealedNull;
 

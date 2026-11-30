@@ -160,8 +160,8 @@ use vitaminc_aead::Encrypt;
 use vitaminc_protected::{Controlled, Protected};
 
 use super::planned::{check_stored, check_values, opening_base, Planned};
+use super::values::FieldValues;
 use super::{Error, Found, NoTargets, Reason, TargetError, TargetResolver, TermBytes};
-use crate::plan::FieldValues;
 #[cfg(test)]
 use crate::target::{CallerContext, DeclaredContext};
 use crate::target::{Encrypted, IndexSpec};
@@ -1031,8 +1031,8 @@ mod tests {
     use vitaminc_aead::frame::MAX_DEPTH;
     use vitaminc_protected::Controlled;
 
+    use crate::dynamic::label::join;
     use crate::dynamic::term;
-    use crate::plan::join;
     use crate::sem::EqualityTerm;
     use crate::target::{ciphertext, indexed, AeadContext, Borrowed, DecryptSource, EncryptTarget};
     use crate::{nonempty, DecryptFrom, EncryptInto, Equality, Indexes, PlanError, StackCipher};

@@ -9,9 +9,9 @@ use serde::Deserialize;
 use vitaminc_aead::frame::{Frame, OwnedFrame};
 use vitaminc_aead::plaintext::{Encrypt, Logical, Physical};
 
+use super::label::IntoLabel;
 use super::term::OneScalar;
 use super::{Error, Reason};
-use crate::plan::IntoLabel;
 use crate::{ContextPiece, Label, LabelError, NonEmpty};
 
 /// A context arrives from a binding as a frame and becomes a

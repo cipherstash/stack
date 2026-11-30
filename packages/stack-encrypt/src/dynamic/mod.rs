@@ -104,6 +104,7 @@ mod found;
 mod json;
 mod json_query;
 mod kind;
+mod label;
 mod one_or_many;
 mod plan;
 pub mod planned;
@@ -123,6 +124,7 @@ mod term;
 #[cfg(test)]
 mod test_frame;
 pub mod value;
+mod values;
 
 /// The document a `json` field's value holds, as [`read_json`] returns it:
 /// [`crate::json::JsonPlaintext`], named here for a binding that reaches
@@ -131,6 +133,7 @@ pub use crate::json::JsonPlaintext;
 pub use context::{borrowed, context};
 pub use json::{json_frame, read_json, JsonValueError};
 pub use kind::{admits, not_admitted, read};
+pub use label::IntoLabel;
 pub use planned::{DynamicQuery, FieldHandle, Planned, QueryPlan, QueryValue};
 pub use query::{
     check_json_open, check_query, field_operators, json_open, query_term, target_limit, verify,
