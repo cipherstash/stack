@@ -73,7 +73,7 @@ else
   CGO_ENABLED=0 GOOS=linux GOARCH=386 go vet ./...
 fi
 
-# Nested modules (encrypt/encrypttest, encrypt/example): `./...` stops at a
+# Nested modules (encrypt/encrypttest, encrypt/example, examples/s3): `./...` stops at a
 # directory with its own go.mod, so each is vetted and tested in turn.
 # go-nested-modules.sh lists them for every tool that needs to. gofmt above
 # already walked their files.

@@ -31,6 +31,7 @@ describe('go-nested-modules.sh', () => {
     expect(list(join(REPO_ROOT, 'languages/golang'))).toEqual([
       'encrypt/encrypttest',
       'encrypt/example',
+      'examples/s3',
     ])
   })
 

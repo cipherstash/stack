@@ -231,6 +231,10 @@ const CI_EXEMPT_TASKS = new Map([
     'go:encrypt:example',
     'A walkthrough against real ZeroKMS for a developer who has run `stash auth login`. CI exercises the same client through the Go live tests in tests-golang.yml `live`.',
   ],
+  [
+    'go:example:s3',
+    'Needs Docker for S3Mock. CI builds, vets and lints the module through go-binding-test.sh and `go:lint`, and checks its generated code; its tests skip there, with no S3_EXAMPLE_BUCKET.',
+  ],
 ])
 
 describe('the scan sees every task mise sees', () => {
