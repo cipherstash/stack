@@ -5,8 +5,10 @@ import type { MatchIndexOpts } from './index'
  *
  * `MatchIndexOpts` (the user-facing tuning input) has all fields optional —
  * each is `.optional()` in the zod schema, which fills in no defaults, so its
- * inferred type is `T | undefined`. Defaults come from {@link defaultMatchOpts}. This type pins the BUILT/resolved shape explicitly via
- * `NonNullable<...>`, which states the non-null intent directly and is robust
+ * inferred type is `T | undefined`. Defaults come from
+ * {@link defaultMatchOpts}. This type pins the BUILT/resolved shape
+ * explicitly via `NonNullable<...>`, which states the non-null intent
+ * directly and is robust
  * regardless of `Required<>`'s subtle, `exactOptionalPropertyTypes`-dependent
  * stripping semantics.
  */
