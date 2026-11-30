@@ -46,7 +46,7 @@ these rules.
 | `record-raw-frames-v1.cases.json` | cases | `tests/raw_frame_conformance.rs` | `raw_frame_conformance_test.go` |
 | `single-value-v1.cases.json` | cases | `tests/single_value_conformance.rs` | — (pending, issue #2010) |
 | `single-value-v1.expected.rust-native.json` | expected | `tests/single_value_conformance.rs` (writes it) | — (pending, issue #2010) |
-| `record-stored-frames-v1.cases.json` | cases | `tests/stored_frame_conformance.rs` | — (pending: the Go guest does not use the frame form yet) |
+| `record-encrypted-v1.cases.json` | cases | `tests/encrypted_record_conformance.rs` | — (pending: the Go guest does not use typed records yet) |
 | `artifact-exchange-v1.cases.json` | cases | `tests/exchange_conformance.rs`, run by `scripts/stack-exchange-conformance.mjs` | `exchange_conformance_test.go`, run by `scripts/stack-exchange-conformance.mjs` |
 | `eql-json-v1.cases.json` | cases | `tests/json_operators.rs`; EQL's `tests/encryption/tests/json_tree_data_plan.rs` | `json_conformance_test.go` |
 | `eql-json-v1.enrollment.json` | enrollment | `scripts/stack-eql-conformance.mjs` runs the tests it names | `scripts/stack-eql-conformance.mjs` runs the tests it names |
@@ -93,7 +93,7 @@ fixtures described below. It ends with the fresh artifact exchange in both
 directions (`test:conformance:exchange`, which also needs the deterministic
 EQL guest). Set no fixture-update variables when checking conformance.
 
-The task runs the single-value cases and the stored-frame cases in native
+The task runs the single-value cases and the encrypted-record cases in native
 Rust only, because the Go runners of those profiles are pending.
 
 The Rust runner is `packages/stack-encrypt/tests/conformance.rs`; the Go runner
@@ -208,24 +208,27 @@ The native runner is `single_value_conformance` in the Rust crate.
 with the typed interface. The Go runner is pending. The Go runner will be
 written with the single-value calls of the Go SDK (issue #2010).
 
-## A stored record as a frame
+## An encrypted record as typed values
 
-The [stored-frame contract](stored-frames-contract.md) defines
-`record-stored-frames-v1` in `v1/record-stored-frames-v1.cases.json`. A
-binding moves a stored record to its language and back as a frame. Each
-case encrypts rows under a plan, writes the stored record as a frame, and
-checks the frame's form. It then reads the frame back, after a change where
-the case has one, and decrypts it or checks the refusal. The cases cover:
+The [encrypted-record contract](encrypted-records-contract.md) defines
+`record-encrypted-v1` in `v1/record-encrypted-v1.cases.json`. A binding
+asks for an encrypted record as an `EncryptedRecord`, and moves it to its
+language and back as a frame.
+
+Each case encrypts rows under a plan, writes
+the record as a frame, and checks the frame's form. It then reads the frame
+back, after a change where the case has one. It decrypts the frame, or
+checks the refusal at the stage the case names. The cases cover:
 
 - every output kind, and a passthrough field of each value kind
 - a batch, and an empty batch
-- both null modes, and a `"null": "sql"` field left out or sent as null
-- lists and maps under `c`, and the markers of an empty list and map
+- both null modes, and a `"null": "sql"` field left out
+- one sealed value under `c`: a list, a map, or an empty one is refused
 - the refusals, with the field, the output, and the row they name
 
-The native runner is `stored_frame_conformance` in the Rust crate, and
+The native runner is `encrypted_record_conformance` in the Rust crate, and
 `test:conformance` runs it. The Go runner is pending until the Go guest uses
-the frame form.
+typed records.
 
 ## `record-reads-v1` contract
 

@@ -79,19 +79,19 @@ describe('shared Stack Encrypt conformance is required in CI', () => {
     )
   })
 
-  it('the conformance task runs the stored-frame profile in Rust, which has no Go runner yet', () => {
+  it('the conformance task runs the encrypted-record profile in Rust, which has no Go runner yet', () => {
     const script = conformanceScript()
     expect(script).toMatch(
-      /cargo nextest run[^\n]*--test stored_frame_conformance/,
+      /cargo nextest run[^\n]*--test encrypted_record_conformance/,
     )
-    // When the Go guest uses the frame form, write its runner, add it to
+    // When the Go guest uses typed records, write its runner, add it to
     // `coreGoTests`, move the assertion above into the test of both
     // languages, and delete this one.
     const selected = goSelection(script)
-    expect(coreGoTests.some((test) => /StoredFrame/.test(test))).toBe(false)
-    expect(selected.test('TestStoredFrameConformance')).toBe(false)
+    expect(coreGoTests.some((test) => /EncryptedRecord/.test(test))).toBe(false)
+    expect(selected.test('TestEncryptedRecordConformance')).toBe(false)
     expect(readRepo('conformance/stack-encrypt/README.md')).toMatch(
-      /record-stored-frames-v1\.cases\.json[^\n]*pending/,
+      /record-encrypted-v1\.cases\.json[^\n]*pending/,
     )
   })
 
