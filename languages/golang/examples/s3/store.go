@@ -7,7 +7,6 @@ package s3example
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -45,20 +44,24 @@ func New(client *s3.Client, bucket string, cipher *encrypt.Cipher) *Store {
 
 // Put encrypts body and uploads the ciphertext to objectKey.
 //
-// The ciphertext is bound to objectKey: a digest of the key is part of its
-// encryption context, so it opens only when it is read from objectKey.
-// Bytes copied to another key, by mistake or by someone with write access
-// to the bucket, do not decrypt there.
+// The ciphertext is bound to objectKey: the key is part of its encryption
+// context, so it opens only when it is read from objectKey. Bytes copied to
+// another key, by mistake or by someone with write access to the bucket,
+// do not decrypt there.
 //
 // The bucket name is deliberately left out, so replication and backups to
-// another bucket still decrypt. Bind it too
-// (Bind(s.bucket, objectKeyDigest(objectKey))) if an object must only ever
-// open in this bucket.
+// another bucket still decrypt. Bind it too (Bind(s.bucket, objectKey)) if
+// an object must only ever open in this bucket.
+//
+// The object key is bound as it is, so it appears in ZeroKMS's audit log
+// of each decryption. For now the whole encryption context, the key
+// included, must fit in 512 bytes, so a long key is refused with an error
+// matching encrypt.ErrEncoding: see "Object key length" in the README.
 func (s *Store) Put(ctx context.Context, objectKey string, body []byte) error {
 	if len(body) > MaxObjectSize {
 		return ErrTooLarge
 	}
-	sealed, err := object.Encrypt(ctx, s.cipher.Bind(objectKeyDigest(objectKey)), []object.Object{{Body: body}})
+	sealed, err := object.Encrypt(ctx, s.cipher.Bind(objectKey), []object.Object{{Body: body}})
 	if err != nil {
 		return fmt.Errorf("encrypt %s: %w", objectKey, err)
 	}
@@ -105,7 +108,7 @@ func (s *Store) Get(ctx context.Context, objectKey string) ([]byte, error) {
 		return nil, fmt.Errorf("get %s: %w", objectKey, ErrTooLarge)
 	}
 
-	opened, err := object.Decrypt(ctx, s.cipher.Bind(objectKeyDigest(objectKey)), []object.EncryptedObject{
+	opened, err := object.Decrypt(ctx, s.cipher.Bind(objectKey), []object.EncryptedObject{
 		{Body: object.EncryptedObjectBody{Ciphertext: ciphertext}},
 	})
 	if err != nil {
@@ -116,15 +119,4 @@ func (s *Store) Get(ctx context.Context, objectKey string) ([]byte, error) {
 		return nil, fmt.Errorf("get %s: %w", objectKey, ErrTooLarge)
 	}
 	return body, nil
-}
-
-// objectKeyDigest is what Put and Get bind a ciphertext to: the SHA-256
-// digest of the object key, which differs for every key. The key itself
-// does not always fit. S3 allows keys of up to 1024 bytes, and ZeroKMS
-// allows 512 bytes for a ciphertext's whole encryption context, in which a
-// key containing '/' is also written out in base64. The digest is always
-// 32 bytes.
-func objectKeyDigest(objectKey string) []byte {
-	digest := sha256.Sum256([]byte(objectKey))
-	return digest[:]
 }

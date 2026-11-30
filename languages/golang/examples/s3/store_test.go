@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
@@ -140,9 +139,10 @@ func TestEmptyBody(t *testing.T) {
 	}
 }
 
-// A key of S3's maximum length, 1024 bytes, with '/' in it, round trips.
-// The key itself would not fit in the encryption context; its digest does.
-func TestLongObjectKey(t *testing.T) {
+// A key too long for the encryption context is refused with ErrEncoding,
+// before anything is uploaded. S3 allows keys of up to 1024 bytes; this one
+// has a '/' in it, which the context writes out in base64.
+func TestLongObjectKeyRefused(t *testing.T) {
 	e := setup(t)
 	store := s3example.New(e.s3, e.bucket, e.client.DefaultKeyset())
 	// objectKey adds a 42-byte prefix: "s3example-test/", 26 random
@@ -152,16 +152,11 @@ func TestLongObjectKey(t *testing.T) {
 		t.Fatalf("the key is %d bytes, not 1024", len(key))
 	}
 
-	body := []byte("a long key")
-	if err := store.Put(t.Context(), key, body); err != nil {
-		t.Fatal(err)
+	if err := store.Put(t.Context(), key, []byte("a long key")); !errors.Is(err, encrypt.ErrEncoding) {
+		t.Fatalf("got %v, want ErrEncoding", err)
 	}
-	got, err := store.Get(t.Context(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, body) {
-		t.Fatalf("got %q", got)
+	if _, err := e.s3.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: aws.String(e.bucket), Key: aws.String(key)}); err == nil {
+		t.Fatal("the refused object was uploaded")
 	}
 }
 
@@ -259,11 +254,8 @@ func TestGetRefusesTooLarge(t *testing.T) {
 		t.Fatalf("an over-long object: got %v, want ErrTooLarge", err)
 	}
 
-	// Sealed as Put seals it, under the digest of the object key, but with
-	// a body Put would refuse.
 	big := e.objectKey(t, "big.bin")
-	digest := sha256.Sum256([]byte(big))
-	sealed, err := object.Encrypt(t.Context(), cipher.Bind(digest[:]), []object.Object{{Body: make([]byte, s3example.MaxObjectSize+1)}})
+	sealed, err := object.Encrypt(t.Context(), cipher.Bind(big), []object.Object{{Body: make([]byte, s3example.MaxObjectSize+1)}})
 	if err != nil {
 		t.Fatal(err)
 	}
