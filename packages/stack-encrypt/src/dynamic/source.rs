@@ -81,7 +81,7 @@ pub(super) fn into_source_records<P: Encrypt>(
 ) -> Result<OneOrMany<SourceRecord>, SourceRecordError> {
     let cursor = Cursor::default();
     source
-        .visit(TopSink(&cursor))
+        .visit(SourceSink(&cursor))
         .map_err(|error| SourceRecordError {
             row: cursor.row.get(),
             field: cursor.field.take(),
@@ -147,9 +147,9 @@ impl PutRecord for BatchRecord<'_> {
 }
 
 /// The top of a source.
-struct TopSink<'f>(&'f Cursor);
+struct SourceSink<'f>(&'f Cursor);
 
-impl<'f> Sink for TopSink<'f> {
+impl<'f> Sink for SourceSink<'f> {
     type Ok = OneOrMany<SourceRecord>;
     type Error = FrameWriteError;
     type Seq = BatchSink<'f>;
