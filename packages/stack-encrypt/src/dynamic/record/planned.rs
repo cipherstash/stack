@@ -80,17 +80,18 @@ use std::sync::Arc;
 
 use zeroize::Zeroize;
 
-use super::label::{field_label, join, IntoLabel, FROM_CALL, FROM_PLAN};
-use super::one_or_many::OneOrMany;
-use super::query::{field_operators, find, query_term, QueryTerm};
-use super::record::{
-    self, name_target, open_record, shape_record, write_record, Absent, Context, FieldPlan, Plan,
-    Verb,
-};
-use super::target::{NoTargets, TargetResolver};
+use super::plan::{Context, Verb};
 use super::values::{FieldValues, Slot};
-use super::{Error, Op, Reason, TermBytes};
+use super::{
+    into_source_records, name_target, open_record, record_rows, shape_record, write_record, Absent,
+    EncryptedRecord, FieldPlan, Plan, SourceRecord,
+};
 use crate::contexts::{self, CallerShape, Contexts, LeafContext, Placeholder};
+use crate::dynamic::label::{field_label, join, IntoLabel, FROM_CALL, FROM_PLAN};
+use crate::dynamic::one_or_many::OneOrMany;
+use crate::dynamic::query::{field_operators, find, query_term, QueryTerm};
+use crate::dynamic::target::{NoTargets, TargetResolver};
+use crate::dynamic::{Error, Op, Reason, TermBytes};
 use crate::kms::MaybeSend;
 use crate::target::{
     ciphertext, indexed, inspect, open, AeadContext, Borrowed, CallerContext, DeclaredContext,
@@ -468,7 +469,7 @@ where
     ///
     /// # Errors
     ///
-    /// As [`record::encrypt_with`].
+    /// As [`encrypt_with`](super::encrypt_with).
     pub(super) fn run_encrypt<'a, K: 'static>(
         self,
         cipher: &'a KeysetCipher<'_, K>,
@@ -478,7 +479,7 @@ where
             value,
             resolver,
         } = self;
-        let rows = record::into_source_records(value, plan)?;
+        let rows = into_source_records(value, plan)?;
         let extend = plan.declared_context();
         let shape = plan.shape();
         // Every target field of every row, in row-major order, run by the
@@ -486,30 +487,29 @@ where
         // below. A row runs the target fields it does not leave out, so each
         // row's count is its own.
         let mut pendings = Vec::new();
-        let mut targets =
-            |row: record::SourceRecord| -> Result<(Absent, FieldValues, usize), Error> {
-                let fields = plan
-                    .target_fields()
-                    .filter(|field| !row.absent.contains(field.name()));
-                let mut count = 0;
-                for (field, value) in fields.zip(row.targets) {
-                    let name = field.target().unwrap_or_default();
-                    pendings.push(
-                        resolver
-                            .encrypt(
-                                name,
-                                field.target_options(),
-                                cipher,
-                                field.label(),
-                                &extend,
-                                value.frame(),
-                            )
-                            .map_err(|error| Error::Target(name_target(error, field.name())))?,
-                    );
-                    count += 1;
-                }
-                Ok((row.absent, row.values, count))
-            };
+        let mut targets = |row: SourceRecord| -> Result<(Absent, FieldValues, usize), Error> {
+            let fields = plan
+                .target_fields()
+                .filter(|field| !row.absent.contains(field.name()));
+            let mut count = 0;
+            for (field, value) in fields.zip(row.targets) {
+                let name = field.target().unwrap_or_default();
+                pendings.push(
+                    resolver
+                        .encrypt(
+                            name,
+                            field.target_options(),
+                            cipher,
+                            field.label(),
+                            &extend,
+                            value.frame(),
+                        )
+                        .map_err(|error| Error::Target(name_target(error, field.name())))?,
+                );
+                count += 1;
+            }
+            Ok((row.absent, row.values, count))
+        };
         Ok(match rows {
             OneOrMany::One(row) => {
                 let (absent, values, _) = targets(row)?;
@@ -604,7 +604,7 @@ where
     ///
     /// # Errors
     ///
-    /// As [`record::decrypt_with`].
+    /// As [`decrypt_with`](super::decrypt_with).
     pub(super) fn run_decrypt<'a, K: 'static>(
         self,
         cipher_ref: impl Into<CipherRef<'a, K>>,
@@ -616,32 +616,31 @@ where
             resolver,
         } = self;
         let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
-        let rows = record::record_rows(value, plan)?;
+        let rows = record_rows(value, plan)?;
         let extend = plan.declared_context();
         let shape = plan.shape();
         let cipher = cipher_ref.cipher();
         let mut pendings = Vec::new();
-        let mut targets =
-            |row: record::EncryptedRecord| -> Result<(Absent, FieldValues, usize), Error> {
-                let fields = plan
-                    .target_fields()
-                    .filter(|field| !row.absent.contains(field.name()));
-                let mut count = 0;
-                for (field, stored) in fields.zip(row.targets) {
-                    let name = field.target().unwrap_or_default();
-                    // Confined to the caller's keyset, as the lowered plan's
-                    // leaves are: a target value sealed under another keyset is
-                    // refused before any key is retrieved.
-                    pendings.push(confine(
-                        resolver
-                            .decrypt(name, cipher, field.label(), &extend, &stored)
-                            .map_err(|error| Error::Target(name_target(error, field.name())))?,
-                        &cipher_ref,
-                    ));
-                    count += 1;
-                }
-                Ok((row.absent, row.values, count))
-            };
+        let mut targets = |row: EncryptedRecord| -> Result<(Absent, FieldValues, usize), Error> {
+            let fields = plan
+                .target_fields()
+                .filter(|field| !row.absent.contains(field.name()));
+            let mut count = 0;
+            for (field, stored) in fields.zip(row.targets) {
+                let name = field.target().unwrap_or_default();
+                // Confined to the caller's keyset, as the lowered plan's
+                // leaves are: a target value sealed under another keyset is
+                // refused before any key is retrieved.
+                pendings.push(confine(
+                    resolver
+                        .decrypt(name, cipher, field.label(), &extend, &stored)
+                        .map_err(|error| Error::Target(name_target(error, field.name())))?,
+                    &cipher_ref,
+                ));
+                count += 1;
+            }
+            Ok((row.absent, row.values, count))
+        };
         Ok(match rows {
             OneOrMany::One(row) => {
                 let (absent, values, _) = targets(row)?;
@@ -1436,7 +1435,7 @@ where
 
 /// The values' fields against the plan's, both ways, and each at the type
 /// the plan reads: what running the plan checks before any key is
-/// requested, and what [`check_source`](super::record::check_source) asks
+/// requested, and what [`check_source`](super::check_source) asks
 /// without a cipher.
 pub(super) fn check_values(
     plan: &Plan,
@@ -1614,7 +1613,8 @@ mod tests {
             field("age", &["c", "eq"], "uint32"),
             field("id", &["passthrough"], "uint64"),
         ]);
-        record::plan(frame_of(&value).as_protected_ref().as_deref()).expect("parses")
+        crate::dynamic::record::plan(frame_of(&value).as_protected_ref().as_deref())
+            .expect("parses")
     }
     /// Two sealed fields, so a row that leaves out neither asks for two
     /// data keys.
@@ -1623,7 +1623,8 @@ mod tests {
             field("age", &["c", "eq"], "uint32"),
             field("id", &["c"], "uint64"),
         ]);
-        record::plan(frame_of(&value).as_protected_ref().as_deref()).expect("parses")
+        crate::dynamic::record::plan(frame_of(&value).as_protected_ref().as_deref())
+            .expect("parses")
     }
     async fn cipher() -> StackCipher<FakeDataKeySource> {
         StackCipher::builder()

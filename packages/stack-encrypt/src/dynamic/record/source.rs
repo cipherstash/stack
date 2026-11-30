@@ -44,10 +44,10 @@ use vitaminc_aead::plaintext::{
 };
 use vitaminc_protected::Buffer;
 
+use super::values::FieldValues;
 use super::{absence, take, Absent, FieldPlan, NullMode, Output, Plan};
 use crate::dynamic::kind::convert;
 use crate::dynamic::one_or_many::OneOrMany;
-use crate::dynamic::values::FieldValues;
 use crate::dynamic::{Error, Reason, TargetError};
 use crate::refusal::Found;
 use vitaminc_aead::plaintext::SealedNull;
@@ -62,10 +62,10 @@ use vitaminc_aead::plaintext::SealedNull;
 /// - `targets` holds the value of each target field, in plan order, for
 ///   the resolver.
 /// - `absent` names the fields that the record leaves out.
-pub(in crate::dynamic) struct SourceRecord {
-    pub(in crate::dynamic) values: FieldValues,
-    pub(in crate::dynamic) targets: Vec<OwnedFrame>,
-    pub(in crate::dynamic) absent: Absent,
+pub(super) struct SourceRecord {
+    pub(super) values: FieldValues,
+    pub(super) targets: Vec<OwnedFrame>,
+    pub(super) absent: Absent,
 }
 
 /// The rows of a record source, each as the [`FieldValues`] the lowered
@@ -78,7 +78,7 @@ pub(in crate::dynamic) struct SourceRecord {
 /// into an [`OwnedFrame`] of its own as the walk reaches it, and nothing else
 /// is copied. A value the frame cannot carry, or that holds a repeated key,
 /// is refused naming its field.
-pub(in crate::dynamic) fn into_source_records(
+pub(super) fn into_source_records(
     source: impl Encrypt,
     plan: &Plan,
 ) -> Result<OneOrMany<SourceRecord>, Error> {

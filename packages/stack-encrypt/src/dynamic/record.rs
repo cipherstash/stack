@@ -3,7 +3,7 @@
 //!
 //! A binding has no types to name, so it declares a record as data: per
 //! field, a context, what to produce and, optionally, what type the values
-//! are. This module reads that declaration ([`plan`]) and *lowers* it to
+//! are. This module reads that declaration ([`plan`](plan())) and *lowers* it to
 //! the combinators the derive's generated code is made of
 //! (`super::planned::compose`): `ciphertext`, `indexed`, the indexes'
 //! `operations` or `passthrough` per field, each under the field's label.
@@ -66,7 +66,7 @@
 //! own plan through the [`TargetResolver`] the host installed
 //! ([`plan_with`], [`encrypt_with`], [`decrypt_with`], [`query`]), zipping
 //! its [`Pending`] into the record's so the whole record is still one
-//! ZeroKMS request. The bare entry points ([`plan`], [`encrypt`],
+//! ZeroKMS request. The bare entry points ([`plan`](plan()), [`encrypt`],
 //! [`decrypt`]) run with [`NoTargets`], the resolver of a build without EQL
 //! types, which refuses every target name when the plan is built: a plan
 //! that parses there has no target field.
@@ -149,7 +149,7 @@ use std::collections::BTreeSet;
 use self::source::check_field;
 #[cfg(test)]
 use self::source::SourceRecordError;
-pub(super) use self::source::{into_source_records, SourceRecord};
+use self::source::{into_source_records, SourceRecord};
 use super::one_or_many::OneOrMany;
 use super::ValueKind;
 #[cfg(test)]
@@ -159,8 +159,8 @@ use vitaminc_aead::plaintext::{Logical, MapSink, Physical, SeqSink, Sink};
 use vitaminc_aead::Encrypt;
 use vitaminc_protected::{Controlled, Protected};
 
-use super::planned::{check_stored, check_values, opening_base, Planned};
-use super::values::FieldValues;
+use self::planned::{check_stored, check_values, opening_base, Planned};
+use self::values::FieldValues;
 use super::{Error, Found, NoTargets, Reason, TargetError, TargetResolver, TermBytes};
 #[cfg(test)]
 use crate::target::{CallerContext, DeclaredContext};
@@ -171,11 +171,14 @@ use crate::{
 #[cfg(test)]
 use crate::{ContextPiece, NonEmpty};
 
+mod plan;
+pub mod planned;
 mod source;
+mod values;
 
-use super::plan::refusal;
-pub use super::plan::{plan, plan_with, FieldPlan, NullMode, Output, Plan, EQL_KEY};
-pub(super) use super::plan::{Context, Verb};
+use self::plan::refusal;
+use self::plan::Verb;
+pub use self::plan::{plan, plan_with, FieldPlan, NullMode, Output, Plan, EQL_KEY};
 
 /// Encrypt a record — or a batch of records — per a plan.
 ///
@@ -344,7 +347,7 @@ pub fn query<'a, K: 'static>(
 /// A resolver's refusal, with the field named where the resolver could not
 /// name it: a resolver sees a type and a label, the lowering knows the
 /// field.
-pub(super) fn name_target(error: TargetError, field: &str) -> TargetError {
+fn name_target(error: TargetError, field: &str) -> TargetError {
     match error {
         TargetError::Column { label, reason, .. } => TargetError::Column {
             name: field.to_owned(),
@@ -598,10 +601,10 @@ impl RecordTree for StackCipherText {
 /// - `targets` holds the stored bytes of each target field, in plan order,
 ///   for the resolver.
 /// - `absent` names the fields that the record leaves out.
-pub(super) struct EncryptedRecord {
-    pub(super) values: FieldValues,
-    pub(super) targets: Vec<Vec<u8>>,
-    pub(super) absent: Absent,
+struct EncryptedRecord {
+    values: FieldValues,
+    targets: Vec<Vec<u8>>,
+    absent: Absent,
 }
 
 /// The `"null": "sql"` fields a row leaves out: null in a source, or with
@@ -609,7 +612,7 @@ pub(super) struct EncryptedRecord {
 /// opened for them, so a row is run by the plan composed without them
 /// (`super::planned::compose`), with the other rows that leave out the same
 /// fields.
-pub(super) type Absent = BTreeSet<String>;
+type Absent = BTreeSet<String>;
 
 /// Take the one entry named `name` out of a row, whatever order the row had
 /// it in. `None` if the row has no such entry — or has it twice: the maps
@@ -685,12 +688,12 @@ fn check_tree<T: RecordTree>(tree: &T, field: &str) -> Result<(), Error> {
 
 /// What the adapters know of a field once the engine has run.
 #[derive(Clone, Debug)]
-pub(super) struct FieldShape {
-    pub(super) name: String,
-    pub(super) verb: Verb,
-    pub(super) keys: Vec<&'static str>,
-    pub(super) kind: Option<ValueKind>,
-    pub(super) null: Option<NullMode>,
+struct FieldShape {
+    name: String,
+    verb: Verb,
+    keys: Vec<&'static str>,
+    kind: Option<ValueKind>,
+    null: Option<NullMode>,
 }
 
 /// A slot of the record the engine built from the plan, at the type the
@@ -747,7 +750,7 @@ fn passthrough_bytes(payload: &PassthroughFrame) -> Option<Vec<u8>> {
 
 /// The record the plan produced, in the stored shape: per field, in plan
 /// order, its output map.
-pub(super) fn shape_record(
+fn shape_record(
     mut values: FieldValues,
     eql: Vec<Vec<u8>>,
     shape: &[FieldShape],
@@ -813,7 +816,7 @@ fn take_leaf(values: &mut FieldValues, name: &str) -> Result<OwnedFrame, crate::
 /// each as the frame it was opened into and checked against its declared
 /// kind. The tag is authenticated, so a mismatch is not tampering: the row
 /// was sealed as another type than the plan now declares.
-pub(super) fn open_record(
+fn open_record(
     mut values: FieldValues,
     eql: Vec<OwnedFrame>,
     shape: &[FieldShape],
@@ -857,9 +860,7 @@ pub(super) fn open_record(
 /// straight into its entry of the record's [`FrameWriter`], and dropped,
 /// which wipes it; the result is the only copy of the record's plaintext
 /// left.
-pub(super) fn write_record(
-    rows: OneOrMany<Vec<(String, OwnedFrame)>>,
-) -> Result<OwnedFrame, crate::Error> {
+fn write_record(rows: OneOrMany<Vec<(String, OwnedFrame)>>) -> Result<OwnedFrame, crate::Error> {
     fn row<S: MapSink<Error = vitaminc_aead::frame::FrameWriteError>>(
         mut map: S,
         fields: Vec<(String, OwnedFrame)>,
@@ -902,10 +903,7 @@ pub(super) fn write_record(
 /// each passthrough field is present exactly once with exactly one
 /// `"passthrough"` node carrying a value of the field's kind. Terms, and
 /// entries the plan does not open, are ignored: comparands, not ciphertext.
-pub(super) fn record_rows(
-    tree: StackCipherText,
-    plan: &Plan,
-) -> Result<OneOrMany<EncryptedRecord>, Error> {
+fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<OneOrMany<EncryptedRecord>, Error> {
     let not_an_object = |row, tree: &StackCipherText| Error::Record {
         field: None,
         row,

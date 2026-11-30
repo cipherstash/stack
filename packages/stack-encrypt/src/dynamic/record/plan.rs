@@ -2,7 +2,7 @@
 //! that reads a plan from a frame.
 //!
 //! The grammar of a plan and what each key decides are described in the
-//! [`record`](super::record) module's documentation.
+//! [`record`](super) module's documentation.
 
 use std::fmt;
 
@@ -10,10 +10,10 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
 use super::planned::compose;
-use super::record::{Absent, FieldShape};
-use super::term::{IndexWire, JsonWire, MatchWire};
-use super::{not_admitted, Error, Found, NoTargets, Reason, TargetError, TargetResolver};
-use super::{TargetOptions, ValueKind};
+use super::{Absent, FieldShape};
+use crate::dynamic::term::{IndexWire, JsonWire, MatchWire};
+use crate::dynamic::{not_admitted, Error, Found, NoTargets, Reason, TargetError, TargetResolver};
+use crate::dynamic::{TargetOptions, ValueKind};
 use crate::target::{CallerContext, DeclaredContext, IndexSpec};
 use crate::{ContextPiece, Label, NonEmpty};
 use vitaminc_aead::frame::Frame;
@@ -117,7 +117,7 @@ impl NullMode {
 /// A field may declare the type of its values (a [`ValueKind`]), and must
 /// when it has a term output: [`Plan::new_with`] refuses the plan otherwise
 /// ([`Error::UntypedIndex`]). A typed field admits only the indexes that
-/// kind is defined for ([`admits`](super::admits), checked when the plan is built), seals
+/// kind is defined for ([`admits`](crate::dynamic::admits), checked when the plan is built), seals
 /// only values of that kind and opens only to one (checked per value), so
 /// the engine verifies what a binding hands it rather than trusting the
 /// binding's tagging. A field that only seals, or only carries its value
@@ -143,7 +143,7 @@ impl FieldPlan {
     /// label, a list of plain segments, extended by zero or more scalar
     /// parts nested to the left (see the
     /// [module docs](crate::dynamic::record#what-a-fields-context-must-be)). Build one from a
-    /// value with [`super::context`](super::context()). How many segments
+    /// value with [`crate::dynamic::context`](crate::dynamic::context()). How many segments
     /// the label needs is the plan's rule, not the field's: two or more
     /// under a plan with a context of its own ([`Plan::new`]), exactly one
     /// under a plan that takes its context from a field
@@ -263,7 +263,7 @@ impl FieldPlan {
     /// # Errors
     ///
     /// [`Error::Plan`] if the field asks for an index the kind is not
-    /// defined for ([`admits`](super::admits)), with the reason [`not_admitted`] gives:
+    /// defined for ([`admits`](crate::dynamic::admits)), with the reason [`not_admitted`] gives:
     /// [`Reason::IndexNotAdmitted`] for match on an integer, equality or an
     /// order index on a boolean, an order index on an 8-bit integer or on
     /// bytes, any index on a composite.
@@ -364,7 +364,7 @@ impl FieldPlan {
     }
 
     /// The indexes the field declares, in output order.
-    pub(super) fn indexes(&self) -> Vec<IndexSpec> {
+    pub(in crate::dynamic) fn indexes(&self) -> Vec<IndexSpec> {
         self.outputs
             .iter()
             .filter_map(|output| match output {
@@ -969,7 +969,7 @@ impl Plan {
 
     /// The context every field's label is run under: the scopes, then the
     /// bindings.
-    pub(super) fn declared_context(&self) -> DeclaredContext {
+    pub(in crate::dynamic) fn declared_context(&self) -> DeclaredContext {
         self.bindings
             .iter()
             .cloned()
@@ -1083,7 +1083,7 @@ pub fn plan(frame: vitaminc_protected::ProtectedRef<'_, [u8]>) -> Result<Plan, E
 /// is built ([`Error::UntypedIndex`], naming the field). It is optional on a
 /// field whose only output is `"c"` or
 /// `"passthrough"`, and on a target field, whose kind is the EQL type's own.
-/// Declared, it is checked against the field's outputs here ([`admits`](super::admits)) and
+/// Declared, it is checked against the field's outputs here ([`admits`](crate::dynamic::admits)) and
 /// decides nothing about the bytes (see the
 /// [module docs](crate::dynamic::record#what-a-fields-type-decides-and-what-it-does-not)).
 ///
@@ -1099,7 +1099,7 @@ pub fn plan(frame: vitaminc_protected::ProtectedRef<'_, [u8]>) -> Result<Plan, E
 /// or a missing field, so the host's columns hold SQL `NULL`; any field but
 /// a passthrough takes it.
 ///
-/// `<context>` is read by [`super::context`](super::context()) and must be
+/// `<context>` is read by [`crate::dynamic::context`](crate::dynamic::context()) and must be
 /// the field's label, optionally extended; the
 /// [module docs](crate::dynamic::record#what-a-fields-context-must-be) give the shape.
 ///
@@ -1164,7 +1164,8 @@ pub fn plan_with(
     for (name, spec) in wire.fields {
         let spec =
             FieldSpec::try_from(spec).map_err(|reason| Error::bad_plan(reason).in_field(&name))?;
-        let context = super::context::non_empty(spec.context.0).map_err(|e| e.in_field(&name))?;
+        let context =
+            crate::dynamic::context::non_empty(spec.context.0).map_err(|e| e.in_field(&name))?;
         let field = match spec.what {
             What::Outputs(outputs) => FieldPlan::new(name, context, outputs)?,
             What::Target(target, options) => {
@@ -1231,13 +1232,13 @@ impl<'de> Deserialize<'de> for PlanWire {
                 let mut plan = PlanWire {
                     context_field: None,
                     bindings: None,
-                    fields: Vec::with_capacity(super::context::reserved(map.size_hint())),
+                    fields: Vec::with_capacity(crate::dynamic::context::reserved(map.size_hint())),
                 };
                 while let Some(name) = map.next_key::<&'de str>()? {
                     if name == CONTEXT_FIELD {
                         plan.context_field = Some(map.next_value()?);
                     } else if name == BIND {
-                        let parts: Vec<super::context::Context> = map.next_value()?;
+                        let parts: Vec<crate::dynamic::context::Context> = map.next_value()?;
                         plan.bindings = Some(parts.into_iter().map(|part| part.0).collect());
                     } else {
                         plan.fields.push((name.to_owned(), map.next_value()?));
@@ -1254,7 +1255,9 @@ impl<'de> Deserialize<'de> for PlanWire {
 /// when it is not an object of that many entries.
 fn entry_key(frame: &[u8], position: usize) -> Option<String> {
     let root = Frame::parse(frame).ok()?;
-    super::found::object_keys(root)?.into_iter().nth(position)
+    crate::dynamic::found::object_keys(root)?
+        .into_iter()
+        .nth(position)
 }
 
 /// The keys a field's spec reads ([`FieldSpecWire`]).
@@ -1263,7 +1266,7 @@ const SPEC_KEYS: [&str; 5] = ["context", "outputs", "target", "type", "null"];
 /// The plan-level key naming the field a plan takes its context from.
 const CONTEXT_FIELD: &str = "context_field";
 /// The plan-level key listing the caller's bindings: a list of parts, each
-/// a context as [`context`](super::context()) reads one.
+/// a context as [`context`](crate::dynamic::context()) reads one.
 const BIND: &str = "bind";
 
 /// One field's spec: a context, and exactly one of `"outputs"` and
@@ -1271,7 +1274,7 @@ const BIND: &str = "bind";
 /// refusal names it), and optionally a `"type"`. A key that is present must
 /// hold its kind of value: a null is refused.
 struct FieldSpec {
-    context: super::context::Context,
+    context: crate::dynamic::context::Context,
     what: What,
     field_type: Option<KindName>,
     null: Option<NullName>,
@@ -1285,7 +1288,7 @@ enum What {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FieldSpecWire {
-    context: super::context::Context,
+    context: crate::dynamic::context::Context,
     #[serde(default, deserialize_with = "present")]
     outputs: Option<Vec<OutputWire>>,
     #[serde(default, deserialize_with = "present")]
@@ -1342,7 +1345,7 @@ enum TargetWire {
 struct ConfiguredTarget {
     name: String,
     #[serde(default, deserialize_with = "present")]
-    options: Option<super::term::JsonWire>,
+    options: Option<crate::dynamic::term::JsonWire>,
 }
 
 /// Absent is `None`. Present, a value must be of its kind: a null is
