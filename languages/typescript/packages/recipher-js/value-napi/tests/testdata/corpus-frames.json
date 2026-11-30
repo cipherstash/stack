@@ -1,5 +1,5 @@
 {
-  "_comment": "A copy of the conformance corpus frames tests/frames.cjs compares against, so the suite reads nothing outside this package. scripts/__tests__/recipher-js-frame-parity.test.mjs holds it to conformance/stack-encrypt/v1. Regenerate with RECIPHER_UPDATE_FIXTURES=1; never edit by hand.",
+  "_comment": "A copy of the conformance corpus frames tests/frames.cjs compares against, and of the text and spellings of each UUID case it writes a frame from, so the suite reads nothing outside this package. scripts/__tests__/recipher-js-frame-parity.test.mjs holds it to conformance/stack-encrypt/v1. Regenerate with RECIPHER_UPDATE_FIXTURES=1; never edit by hand.",
   "frames": {
     "record-scalars-v1/above-js-safe-integer": "050100000000002000",
     "record-scalars-v1/i32-max": "04ffffff7f",
@@ -9,6 +9,9 @@
     "record-scalars-v1/text-empty": "0a00000000",
     "record-scalars-v1/text-unicode": "0a11000000636166c3a920e69db1e4baac20f09f9490",
     "record-scalars-v1/u64-max": "07ffffffffffffffff",
+    "record-scalars-v1/uuid": "f305000b10000000123e4567e89b12d3a456426614174000",
+    "record-scalars-v1/uuid-max": "f305000b10000000ffffffffffffffffffffffffffffffff",
+    "record-scalars-v1/uuid-nil": "f305000b1000000000000000000000000000000000000000",
     "record-values-v1/bool-false": "02",
     "record-values-v1/bool-true": "03",
     "record-values-v1/bytes-binary": "0b0300000000ff10",
@@ -52,5 +55,22 @@
     "record-values-v1/u32-zero": "0600000000",
     "record-values-v1/u8-max": "0dff",
     "record-values-v1/u8-zero": "0d00"
+  },
+  "uuids": {
+    "record-scalars-v1/uuid": {
+      "text": "123e4567-e89b-12d3-a456-426614174000",
+      "spellings": [
+        "123E4567-E89B-12D3-A456-426614174000",
+        "123e4567-E89B-12d3-A456-426614174000"
+      ]
+    },
+    "record-scalars-v1/uuid-nil": {
+      "text": "00000000-0000-0000-0000-000000000000",
+      "spellings": []
+    },
+    "record-scalars-v1/uuid-max": {
+      "text": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+      "spellings": ["FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"]
+    }
   }
 }

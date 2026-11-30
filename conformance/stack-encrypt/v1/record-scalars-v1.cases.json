@@ -76,6 +76,35 @@
       }
     },
     {
+      "id": "uuid",
+      "kind": "uuid",
+      "input": {
+        "type": "uuid",
+        "text": "123e4567-e89b-12d3-a456-426614174000"
+      },
+      "spellings": [
+        "123E4567-E89B-12D3-A456-426614174000",
+        "123e4567-E89B-12d3-A456-426614174000"
+      ]
+    },
+    {
+      "id": "uuid-nil",
+      "kind": "uuid",
+      "input": {
+        "type": "uuid",
+        "text": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    {
+      "id": "uuid-max",
+      "kind": "uuid",
+      "input": {
+        "type": "uuid",
+        "text": "ffffffff-ffff-ffff-ffff-ffffffffffff"
+      },
+      "spellings": ["FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"]
+    },
+    {
       "id": "query-text-for-integer",
       "kind": "int64",
       "input": {
@@ -97,6 +126,66 @@
       "expected_error": {
         "code": "stack_encrypt::dynamic_source",
         "reason": "field_type"
+      }
+    },
+    {
+      "id": "query-text-for-uuid",
+      "kind": "uuid",
+      "input": {
+        "type": "string",
+        "text": "123e4567-e89b-12d3-a456-426614174000"
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_source",
+        "reason": "field_type"
+      }
+    },
+    {
+      "id": "query-bytes-for-uuid",
+      "kind": "uuid",
+      "input": {
+        "type": "bytes",
+        "text": "123e4567e89b12d3a456426614174000"
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_source",
+        "reason": "field_type"
+      }
+    },
+    {
+      "id": "query-uuid-for-bytes",
+      "kind": "bytes",
+      "input": {
+        "type": "uuid",
+        "text": "123e4567-e89b-12d3-a456-426614174000"
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_source",
+        "reason": "field_type"
+      }
+    },
+    {
+      "id": "query-uuid-for-string",
+      "kind": "string",
+      "input": {
+        "type": "uuid",
+        "text": "123e4567-e89b-12d3-a456-426614174000"
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_source",
+        "reason": "field_type"
+      }
+    },
+    {
+      "id": "query-uuid-null",
+      "kind": "uuid",
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_source",
+        "reason": "null_query"
       }
     },
     {
