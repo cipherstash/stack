@@ -45,7 +45,7 @@ async function publishAdminPort(target, port, network, resources) {
     '64m',
     '-p',
     `127.0.0.1::${port}`,
-    'node:22-bookworm-slim',
+    'public.ecr.aws/docker/library/node:22-bookworm-slim',
     'node',
     '-e',
     `const net = require('node:net');
@@ -121,7 +121,7 @@ async function initializePostgres(actor, eqlBundle, postgresV2) {
       `POSTGRES_PASSWORD=${password}`,
       '--tmpfs',
       '/var/lib/postgresql/data:rw,nosuid,nodev,size=512m',
-      'postgres:17-alpine',
+      'public.ecr.aws/docker/library/postgres:17-alpine',
     ])
     resources.push(pg)
     const pgPort = await publishAdminPort(pg, 5432, network, resources)

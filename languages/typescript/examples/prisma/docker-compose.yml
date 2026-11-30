@@ -12,7 +12,7 @@
 
 services:
   postgres:
-    image: postgres:16
+    image: public.ecr.aws/docker/library/postgres:16
     container_name: cipherstash-prisma-example-pg
     restart: unless-stopped
     environment:
