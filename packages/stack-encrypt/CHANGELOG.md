@@ -9,36 +9,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **A stored record as a frame, and back** (#2029). Every binding moves the
-  stored record to its language and back with these functions, so no
-  binding walks the tree or renames a key itself.
-  - `dynamic::record::stored_frame(&stored, &plan)` writes a stored record,
-    or a batch, as a frame in a buffer wiped when it drops. Each field is an
-    object of its outputs, under the record's own keys (`c`, `eq`, `match`,
-    `ore`, `ope`, `passthrough`, `eql`). A sealed value is its bytes
-    (`SealedValue::to_bytes`). A term or an EQL value is its bytes, and a
-    passthrough field's value is the value. A list or a map under `c` is an
-    array or an object. The marker of an empty list or map is the array
-    `["empty_seq", <bytes>]` or `["empty_map", <bytes>]`.
-  - `dynamic::record::read_stored(frame, &plan)` reads the frame back as the
-    `StackCipherText` to decrypt. It takes the plan, because only the plan
-    says which output is sealed and which is in the clear. A
-    `"null": "sql"` field that is left out, or given as null, has no entry.
-  - `dynamic::record::stored_field_frame` and `read_stored_field` do the
-    same for one field's node, the map of its outputs.
+- **An encrypted record as typed values** (#2029). A language binding asks
+  for the encrypted record as typed values, and moves it to its language
+  and back as a frame. No binding walks a tree or renames a key itself.
+  - `dynamic::record::EncryptedRecord` has one `EncryptedField` for each
+    field, in the plan's order. A field with `"null": "sql"` and no value
+    has no entry. A field has its outputs under Stack Encrypt's keys:
+    - `c`, a `Ciphertext`
+    - `eq`, `match`, `ore`, `ope`, and `ore_block`, each a `TermBytes`
+    - `passthrough`, a `PassthroughFrame`
+    - `target`, the bytes that a target type returned
+  - `record::encrypt` and `encrypt_with` return the form the caller names:
+    `StackCipherText`, `EncryptedRecord`, or `Vec<EncryptedRecord>` for a
+    batch (`EncryptedForm`). `record::decrypt` and `decrypt_with` take any
+    of them (`StoredForm`). So does the owned API, through `Planned`.
+  - A typed record has one sealed value under `c`. A sealed field whose
+    value is a list or a map is refused before any key is requested. An
+    empty list or map is refused too. The new reason is `not_one_value`.
+    The stored tree still takes such a value.
+  - Three pairs of functions move a record, a batch, or one field as a
+    frame:
+    - `EncryptedRecord::to_frame` and `EncryptedRecord::from_frame`
+    - `EncryptedRecord::batch_to_frame` and `batch_from_frame`
+    - `EncryptedField::to_frame` and `EncryptedField::from_frame`
+
+    They use `recipher_frame::serde`. `c` is the sealed
+    value's stable bytes. A term and a target value are their bytes. A
+    passthrough is its frame node, as it is.
   - The frame is a transport form, not a storage format. Store the bytes
     inside it.
-  - A refusal of the caller's input is `Error::Record`. It names the
-    field, the output, and the row of a batch, where there is one. Two new
-    reasons say what was wrong. `undeclared_output` is for an output that
-    the field does not declare. `not_sealed` is for a node under `c` that is
-    not in the frame form. A term or an EQL value that is not bytes is
-    `not_passthrough`.
+  - Reading a frame checks its structure only. A refusal names the field,
+    the output, and the row of a batch, where there is one. Three new
+    reasons say what was wrong:
+    - `not_an_output`: a key that is not an output
+    - `not_sealed`: anything under `c` but one sealed value's bytes
+    - `batch_shape`: one record where a batch is asked for, or a batch
+      where one record is
   - `Error::Record` has a new field, `output`: the key of the output at
     fault, such as `c` or `eq`. `Error::output` returns it, and the payload
-    has it as `output`. The new functions set it. `decrypt` and
-    `check_record` leave it `None`, so their payloads do not change. Code
-    that builds an `Error::Record` must set the new field.
+    has it as `output`. A typed record sets it. `decrypt` and
+    `check_record` leave it `None` for the stored tree, so their payloads
+    do not change. Code that builds an `Error::Record` must set the new
+    field.
+  - A call that does not name its form, and passes the result only to
+    `decrypt`, now needs one: `record::encrypt::<StackCipherText, _>(..)`,
+    or a type on the variable.
 - **Encrypt and decrypt one value whose type is known only at run time**
   (#2009). `dynamic::value` has two functions for a value in a frame. The
   two functions are the run-time counterparts of the typed `keyset.encrypt`

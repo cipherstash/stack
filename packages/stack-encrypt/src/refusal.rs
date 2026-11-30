@@ -93,10 +93,9 @@ use crate::target::IndexSpec;
 /// An error from comparing the fields of a row with the plan names the
 /// field and no row. Examples are a missing field, a field that the plan
 /// does not name, and a value of another type than the field declares. The
-/// one exception is a stored record converted to a frame or back
-/// ([`record::stored_frame`](crate::dynamic::record::stored_frame),
-/// [`record::read_stored`](crate::dynamic::record::read_stored)). In a
-/// batch, every refusal of those functions names the row.
+/// one exception is a batch of typed records
+/// ([`EncryptedRecord`](crate::dynamic::record::EncryptedRecord)): every
+/// refusal of one of its rows names the row.
 ///
 /// Not every variant has a [`Reason`]. These variants have one:
 /// [`Context`](Error::Context), [`Plan`](Error::Plan),
@@ -319,11 +318,9 @@ pub enum Error {
         /// The stored field at fault, if the fault is one field's.
         field: Option<String>,
         /// The position of the row in a batch, counted from 0. `Some` when
-        /// the row is not a map. The functions that convert a stored record
-        /// to a frame and back
-        /// ([`record::stored_frame`](crate::dynamic::record::stored_frame),
-        /// [`record::read_stored`](crate::dynamic::record::read_stored)) also
-        /// name the row for every other refusal in a batch.
+        /// the row is not a map, and for every refusal of a row of a batch
+        /// of typed records
+        /// ([`EncryptedRecord`](crate::dynamic::record::EncryptedRecord)).
         row: Option<usize>,
         /// What was wrong with the stored record.
         reason: Reason,
@@ -332,9 +329,10 @@ pub enum Error {
         /// [`Reason::NotAnObject`].
         found: Option<Found>,
         /// The key of the field's output at fault, such as `"c"` or `"eq"`,
-        /// when the fault is one output's. The functions that convert a
-        /// stored record to a frame and back set it. `decrypt` and
-        /// `check_record` leave it `None`.
+        /// when the fault is one output's. A record read from or written to
+        /// a frame
+        /// ([`EncryptedRecord`](crate::dynamic::record::EncryptedRecord))
+        /// sets it. `decrypt` and `check_record` leave it `None`.
         output: Option<String>,
     },
 
@@ -773,8 +771,7 @@ impl Error {
     /// - A value in the row returned an error of its own
     ///   ([`SourceFailed`](Error::SourceFailed)).
     /// - The engine could not copy a value in the row of a record source.
-    /// - A stored record converted to a frame or back is refused, in a
-    ///   batch.
+    /// - A row of a batch of typed records is refused.
     ///
     /// `None` when the input is one record and not a batch, and for every
     /// other error.
@@ -1003,8 +1000,8 @@ reasons! {
         Passthrough => "passthrough", "a passthrough where a sealed value must be";
         /// A value cannot be written as a frame, because it nests too deep,
         /// or has text, bytes, or a key that is too long. The value is a
-        /// value to encrypt, or a stored record written as a frame
-        /// ([`record::stored_frame`](crate::dynamic::record::stored_frame)).
+        /// value to encrypt, or a record written as a frame
+        /// ([`EncryptedRecord::to_frame`](crate::dynamic::record::EncryptedRecord::to_frame)).
         Unframeable => "unframeable", "a value nests deeper, or holds a longer value, than a frame carries";
         /// A value to encrypt as one ciphertext is not a scalar that is
         /// present. The value is an array, an object, a null, a
@@ -1133,21 +1130,24 @@ reasons! {
         /// are a list, a number, a string, a boolean, or the JSON `null`.
         /// [`Error::found`] returns the kind.
         JsonVarsNotObject => "json_vars_not_object", "the vars of a match must be a JSON object";
-        /// A stored field has an output that it does not declare. The
-        /// output's key is not one of the field's outputs, or is not
-        /// `"eql"` for a field that names an EQL type. Only the plan says
-        /// what an output contains. So a stored record with such an output
-        /// is not written as a frame
-        /// ([`record::stored_frame`](crate::dynamic::record::stored_frame)),
-        /// or read back from one
-        /// ([`record::read_stored`](crate::dynamic::record::read_stored)).
-        UndeclaredOutput => "undeclared_output", "a stored output that the field does not declare";
-        /// A node under `"c"` in a stored record's frame is not in the
-        /// frame form that
-        /// [`record::read_stored`](crate::dynamic::record::read_stored)
-        /// reads. Under `c`, the form has sealed values' bytes, arrays and
-        /// objects of sealed nodes, and the markers of empty lists and maps.
-        NotSealed => "not_sealed", r#"a node under "c" is not a sealed value, a list or map of them, or an empty list's or map's marker"#;
+        /// The bytes under `"c"` in a record's frame are not one sealed
+        /// value's
+        /// ([`EncryptedRecord::from_frame`](crate::dynamic::record::EncryptedRecord::from_frame)).
+        NotSealed => "not_sealed", r#"the node under "c" is not one sealed value's bytes"#;
+        /// A field of a record's frame has a key that is not one of Stack
+        /// Encrypt's outputs
+        /// ([`EncryptedRecord::from_frame`](crate::dynamic::record::EncryptedRecord::from_frame)).
+        /// The key is not repeated in the error.
+        NotAnOutput => "not_an_output", r#"a key of a stored field is not "c", an index, "passthrough" or "target""#;
+        /// A sealed field's value is a list, a map, or an empty container.
+        /// A typed record
+        /// ([`EncryptedRecord`](crate::dynamic::record::EncryptedRecord))
+        /// has one sealed value for each field. Refused before any key is
+        /// requested.
+        NotOneValue => "not_one_value", "a sealed field's value is a list or a map, and a field seals as one value";
+        /// One record was given where a batch is asked for, or a batch
+        /// where one record is.
+        BatchShape => "batch_shape", "one record where a batch is asked for, or a batch where one record is";
     }
 }
 

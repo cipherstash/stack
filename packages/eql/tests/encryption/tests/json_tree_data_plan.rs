@@ -175,10 +175,15 @@ async fn a_batch_of_documents_round_trips_in_one_request() {
         .iter()
         .map(|text| BTreeMap::from([("profile", text.as_str())]))
         .collect();
-    let sealed = record::encrypt_with(&keyset, frame(&source), &plan, &EqlTargets)
-        .unwrap()
-        .await
-        .unwrap();
+    let sealed = record::encrypt_with::<stack_encrypt::StackCipherText, _>(
+        &keyset,
+        frame(&source),
+        &plan,
+        &EqlTargets,
+    )
+    .unwrap()
+    .await
+    .unwrap();
     assert_eq!(
         calls.lock().unwrap().generate.len(),
         1,
@@ -331,7 +336,7 @@ async fn a_document_does_not_open_under_another_column() {
     let (cipher, calls) = common::cipher().await;
     let keyset = cipher.default_keyset();
     let text = documents()[0].to_string();
-    let sealed = record::encrypt_with(
+    let sealed = record::encrypt_with::<stack_encrypt::StackCipherText, _>(
         &keyset,
         frame(BTreeMap::from([("profile", text.as_str())])),
         &plan(),
@@ -383,7 +388,12 @@ async fn text_that_is_not_a_document_is_refused_before_any_key() {
         let text = case["text"].as_str().unwrap();
         let code = case["reason"].as_str().unwrap();
         let source = BTreeMap::from([("profile", text)]);
-        let error = match record::encrypt_with(&keyset, frame(&source), &plan, &EqlTargets) {
+        let error = match record::encrypt_with::<stack_encrypt::StackCipherText, _>(
+            &keyset,
+            frame(&source),
+            &plan,
+            &EqlTargets,
+        ) {
             Err(error) => error,
             Ok(_) => panic!("{text:?} was accepted"),
         };
@@ -399,7 +409,13 @@ async fn text_that_is_not_a_document_is_refused_before_any_key() {
     }
     // A value of another kind is not a document either.
     let source = BTreeMap::from([("profile", 7u32)]);
-    assert!(record::encrypt_with(&keyset, frame(&source), &plan, &EqlTargets).is_err());
+    assert!(record::encrypt_with::<stack_encrypt::StackCipherText, _>(
+        &keyset,
+        frame(&source),
+        &plan,
+        &EqlTargets
+    )
+    .is_err());
     assert!(
         calls.lock().unwrap().generate.is_empty(),
         "no key was requested"

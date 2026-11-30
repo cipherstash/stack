@@ -144,93 +144,50 @@
 //! reported as a successful decrypt. The encrypt-side refusal is what makes
 //! that a round-trip invariant rather than data loss.
 //!
-//! # The stored record as a frame
+//! # An encrypted record as a type
 //!
-//! [`encrypt`] returns a stored record, a
-//! [`StackCipherText`], and [`decrypt`] takes one. A binding
-//! moves the stored record to its language and back as a frame. A frame is
-//! the encoding that a value crosses in. [`stored_frame`] writes the frame,
-//! and [`read_stored`] reads it back. [`stored_field_frame`] and
-//! [`read_stored_field`] do the same for one field's node.
+//! [`encrypt`] returns the record in the form the caller names, and
+//! [`decrypt`] takes any of them back:
 //!
-//! The binding builds its language's value from the frame, as it does for
-//! any value. So the binding walks no tree and renames no key.
+//! - [`StackCipherText`], the stored tree.
+//! - [`EncryptedRecord`], one record of typed outputs.
+//! - `Vec<EncryptedRecord>`, a batch of them.
 //!
-//! ## The frame form
+//! An [`EncryptedRecord`] has one [`EncryptedField`] for each field, in the
+//! plan's order. A field has its outputs under Stack Encrypt's keys: `c`,
+//! `eq`, `match`, `ore`, `ope`, `ore_block`, `passthrough`, and `target`. A
+//! field with `"null": "sql"` and no value has no entry.
 //!
-//! | In the stored record | In the frame |
-//! |---|---|
-//! | the record | an object with one entry for each field, in the record's order |
-//! | a batch | an array of records |
-//! | a field | an object with one entry for each output, under the stored record's key: `c`, an index key such as `eq` or `ore`, `passthrough`, or `eql` |
-//! | a term, a passthrough field's value, or an EQL value | the value in the node, as it is: bytes for a term or an EQL value, and the field's value for `passthrough` |
-//! | a sealed value under `c` | its bytes ([`SealedValue::to_bytes`](crate::SealedValue::to_bytes)) |
-//! | a list of sealed nodes under `c` | an array of them |
-//! | a map of sealed nodes under `c` | an object of them, in the stored order |
-//! | the marker of an empty list under `c` | the array `["empty_seq", <the marker's bytes>]` |
-//! | the marker of an empty map under `c` | the array `["empty_map", <the marker's bytes>]` |
+//! A typed record has one sealed value under `c`. A sealed field whose
+//! value is a list or a map, an empty one included, is refused before any
+//! key is requested ([`Reason::NotOneValue`]). The stored tree takes such a
+//! value as it is.
 //!
-//! Take a plan that seals and indexes `email`, and passes `id` through. A
-//! row sealed from `{ "email": "ada@example.com", "id": "u-7" }` has this
-//! frame:
+//! A language binding moves a typed record to its language and back as a
+//! frame, with [`EncryptedRecord::to_frame`] and
+//! [`EncryptedRecord::from_frame`]. It builds its language's value from the
+//! frame, as it does for any value. So it walks no tree and renames no
+//! key. Take a plan that seals and indexes `email`, and passes `id`
+//! through. A row sealed from `{ "email": "ada@example.com", "id": "u-7" }`
+//! has this frame:
 //!
 //! ```text
 //! { "email": { "c": <bytes>, "eq": <bytes> }, "id": { "passthrough": "u-7" } }
 //! ```
 //!
-//! An array under `c` that starts with the text `empty_seq` or `empty_map`
-//! is a marker. A sealed node is never text, so the form has only one
-//! reading.
+//! - `c` is the sealed value's stable bytes
+//!   ([`Ciphertext::to_bytes`](crate::Ciphertext::to_bytes)).
+//! - A term, and a `target` value, is its bytes.
+//! - `passthrough` is the field's value, as it is.
 //!
 //! The frame is a transport form, not a storage format. A binding stores
-//! the bytes inside the frame. A sealed value's bytes and a term's bytes
-//! are stable. The frame around them can change between releases, as any
-//! frame can.
+//! the bytes inside it. The sealed value's bytes and a term's bytes are
+//! stable. The frame around them can change between releases, as any frame
+//! can.
 //!
-//! ## Why the plan is an argument
-//!
-//! A sealed value and a term are both bytes in the frame. Only the plan says
-//! which output of a field is sealed. The sealed output is `c`. Every other
-//! output is in the clear.
-//!
-//! So [`read_stored`] takes the plan, and never decides what a node is from
-//! its bytes. [`stored_frame`] takes the plan too, and refuses a record that
-//! the plan could not read back.
-//!
-//! ## A field with no value
-//!
-//! A field with `"null": "sql"` has no entry in a stored record when it has
-//! no value. So it has no entry in the frame. [`read_stored`] reads such a
-//! field as a missing entry when the frame leaves it out, or gives it as
-//! null. [`decrypt`] opens a missing entry as a null.
-//!
-//! So for a column that contains SQL `NULL`, a binding leaves the field out
-//! or sends a null. [`read_stored`] refuses a null for any other field.
-//!
-//! ## Refusals
-//!
-//! A refusal of the caller's input is [`Error::Record`]. It names what is
-//! at fault, where there is one:
-//!
-//! - the field ([`Error::field`]),
-//! - the output, such as `c` or `eq` ([`Error::output`]), and
-//! - the row of a batch ([`Error::row`]).
-//!
-//! A refusal of a whole record or row names no field, such as a record
-//! that is not a map. Two errors are not [`Error::Record`]:
-//!
-//! - [`Error::Plan`], for a field that the plan does not have, given to a
-//!   function for one field.
-//! - [`Error::Internal`], for a defect in this crate, never the caller's
-//!   input.
-//!
-//! No refusal contains a value, or the text of a key inside a sealed node.
-//!
-//! [`read_stored`] refuses a frame that is not in the frame form. It also
-//! refuses a field or output that the plan does not declare, because it
-//! cannot tell what that node is. [`decrypt`] makes every
-//! other check, once. For example, `decrypt` refuses a sealed field with no
-//! `c`, and a passthrough value of the wrong type.
+//! Reading a frame checks its structure only. [`decrypt`] checks whether the
+//! record fits a plan. It ignores outputs that the plan does not open, as it
+//! does for the stored tree.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -259,8 +216,10 @@ use crate::{
 };
 use vitaminc_aead::IntoContext as _;
 
-mod stored;
-pub use stored::{read_stored, read_stored_field, stored_field_frame, stored_frame};
+pub(super) mod encrypted;
+use encrypted::form::{Shape, Shaped, Stored};
+use encrypted::in_row;
+pub use encrypted::{EncryptedField, EncryptedForm, EncryptedRecord, StoredForm};
 
 /// The map key a target field's EQL value rides under in a stored record:
 /// wire format, like the output keys (see the
@@ -1757,15 +1716,22 @@ fn plan_refusal(error: &recipher_frame::serde::Error, frame: &[u8]) -> Error {
 /// awaited, however many rows and fields there are. Its failure is the
 /// engine's [`Error`](crate::Error).
 ///
-/// The result is per record a map of `field → { output-key → node }` (see
-/// the [module docs](self#the-stored-record-is-wire-format)): `"c"` first,
-/// then each term in the order the plan named its indexes. A batch is a
-/// sequence of such maps.
+/// The caller names the form of the result `T` ([`EncryptedForm`]):
+///
+/// - [`StackCipherText`]: for each record, a map from each field to a map
+///   of its outputs (see the
+///   [module docs](self#the-stored-record-is-wire-format)). `"c"` is first,
+///   then each term in the order the plan named its indexes. A batch is a
+///   sequence of such maps.
+/// - [`EncryptedRecord`]: one record of typed outputs, for a source that is
+///   one record.
+/// - `Vec<EncryptedRecord>`: a batch of them, for a source that is a batch.
 ///
 /// # Examples
 ///
 /// ```
-/// use stack_encrypt::dynamic::{record, frame::OwnedFrame};
+/// use stack_encrypt::dynamic::record::{self, EncryptedRecord};
+/// use stack_encrypt::dynamic::frame::OwnedFrame;
 /// use stack_encrypt::{AsProtectedRef, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
@@ -1787,7 +1753,12 @@ fn plan_refusal(error: &recipher_frame::serde::Error, frame: &[u8]) -> Error {
 /// // map writes it; a binding's codec writes the same bytes.
 /// let row = std::collections::BTreeMap::from([("age", 34u32)]);
 /// let frame = OwnedFrame::of(&row)?;
-/// let sealed = record::encrypt(&keyset, &frame, &plan)?.await?;
+/// let sealed: EncryptedRecord = record::encrypt(&keyset, &frame, &plan)?.await?;
+///
+/// // A language binding builds its value from the record's frame. Here
+/// // the frame is read straight back.
+/// let stored = sealed.to_frame()?;
+/// let sealed = EncryptedRecord::from_frame(stored.frame())?;
 ///
 /// // Only the ciphertext comes back, as the record's frame; the term is
 /// // one-way.
@@ -1806,14 +1777,19 @@ fn plan_refusal(error: &recipher_frame::serde::Error, frame: &[u8]) -> Error {
 /// declares its kind and the kind check comes first. Decided here, before
 /// the pending exists. A failure of the pending itself is the engine's.
 ///
+/// For a typed form, also [`Error::Source`] with [`Reason::BatchShape`] for
+/// a batch given for one [`EncryptedRecord`], or one record for a batch,
+/// and with [`Reason::NotOneValue`] for a sealed field whose value is a list
+/// or a map, naming the field and the row of a batch.
+///
 /// A plan with a target field needs the resolver that built it:
 /// [`encrypt_with`]. This runs under [`NoTargets`], so such a plan is
 /// refused ([`Error::Target`]).
-pub fn encrypt<'a, K: 'static>(
+pub fn encrypt<'a, T: EncryptedForm, K: 'static>(
     cipher: &'a KeysetCipher<'_, K>,
     source: impl Encrypt,
     plan: &Plan,
-) -> Result<Pending<'a, StackCipherText, K>, Error> {
+) -> Result<Pending<'a, T, K>, Error> {
     encrypt_with(cipher, source, plan, &NoTargets)
 }
 
@@ -1834,13 +1810,23 @@ pub fn encrypt<'a, K: 'static>(
 ///
 /// As [`encrypt`], plus [`Error::Target`] for a target value of another
 /// kind than the type takes, or a name the resolver refuses.
-pub fn encrypt_with<'a, K: 'static>(
+pub fn encrypt_with<'a, T: EncryptedForm, K: 'static>(
     cipher: &'a KeysetCipher<'_, K>,
     source: impl Encrypt,
     plan: &Plan,
     resolver: &(impl TargetResolver + ?Sized),
-) -> Result<Pending<'a, StackCipherText, K>, Error> {
-    Planned::with_resolver(plan, source, resolver).run_encrypt(cipher)
+) -> Result<Pending<'a, T, K>, Error> {
+    Planned::with_resolver(plan, source, resolver)
+        .run_encrypt(cipher, T::SHAPE)
+        .map(in_form)
+}
+
+/// A record path's result, as the form `T` the caller asked for. The path
+/// shapes its result as `T` asked, so another form is a defect here.
+pub(super) fn in_form<'a, T: EncryptedForm, K: 'static>(
+    pending: Pending<'a, Shaped, K>,
+) -> Pending<'a, T, K> {
+    pending.try_map(|shaped| T::from_shaped(shaped).ok_or(crate::Error::ResponseShape))
 }
 
 /// Derive the EQL query value of one target field for one plaintext: the
@@ -1940,6 +1926,11 @@ pub(super) fn name_target(error: TargetError, field: &str) -> TargetError {
 /// Decrypt a record — or a batch — produced by [`encrypt`] under the same
 /// plan.
 ///
+/// `record` is in any of the forms [`encrypt`] returns ([`StoredForm`]):
+/// the stored tree, one [`EncryptedRecord`], or a batch of them. A typed
+/// record is checked against the plan as the stored tree is. A refusal of a
+/// row of a typed batch names the row.
+///
 /// Only the `"c"` and `"passthrough"` outputs participate: terms are
 /// one-way. The stored tree is checked and read here, with no cipher: that
 /// is [`check_record`], and it is where [`Error::Record`] comes from. What
@@ -1988,7 +1979,7 @@ pub(super) fn name_target(error: TargetError, field: &str) -> TargetError {
 /// refused ([`Error::Target`]).
 pub fn decrypt<'a, K: 'static>(
     cipher_ref: impl Into<CipherRef<'a, K>>,
-    record: StackCipherText,
+    record: impl StoredForm,
     plan: &Plan,
     expected: Option<Label>,
 ) -> Result<Pending<'a, OwnedFrame, K>, Error> {
@@ -2016,7 +2007,7 @@ pub fn decrypt<'a, K: 'static>(
 /// the type, or a name the resolver refuses.
 pub fn decrypt_with<'a, K: 'static>(
     cipher_ref: impl Into<CipherRef<'a, K>>,
-    record: StackCipherText,
+    record: impl StoredForm,
     plan: &Plan,
     expected: Option<Label>,
     resolver: &(impl TargetResolver + ?Sized),
@@ -2551,6 +2542,103 @@ pub(super) fn shape_record(
     Ok(CipherText::Map(fields))
 }
 
+/// The record the plan produced, as an [`EncryptedRecord`]: per field, in
+/// plan order, its outputs. A sealed value is one leaf. The source was
+/// checked for that before any key was requested ([`check_form`]). So a
+/// tree here is a defect in Stack Encrypt.
+pub(super) fn shape_encrypted(
+    mut values: FieldValues,
+    eql: Vec<Vec<u8>>,
+    shape: &[FieldShape],
+    absent: &Absent,
+) -> Result<EncryptedRecord, crate::Error> {
+    let mut fields = Vec::with_capacity(shape.len());
+    let mut eql = eql.into_iter();
+    for field in shape.iter().filter(|field| !absent.contains(&field.name)) {
+        let mut outputs = EncryptedField::default();
+        match field.verb {
+            Verb::Target => outputs.set_target(eql.next().ok_or(crate::Error::ResponseShape)?),
+            Verb::Encrypt => outputs.set_ciphertext(one_leaf(slot(&mut values, &field.name)?)?),
+            Verb::EncryptIndex => {
+                let sealed: Encrypted<Vec<TermBytes>> = slot(&mut values, &field.name)?;
+                outputs.set_ciphertext(one_leaf(sealed.ciphertext)?);
+                set_terms(&mut outputs, sealed.terms, &field.keys)?;
+            }
+            Verb::Index => set_terms(&mut outputs, slot(&mut values, &field.name)?, &field.keys)?,
+            Verb::Passthrough => {
+                let value = take_leaf(&mut values, &field.name)?;
+                outputs.set_passthrough(PassthroughFrame(value.frame().as_bytes().to_vec()));
+            }
+        }
+        fields.push((field.name.clone(), outputs));
+    }
+    Ok(EncryptedRecord::new(fields))
+}
+
+/// The one sealed value under `c`.
+fn one_leaf(tree: StackCipherText) -> Result<crate::Ciphertext, crate::Error> {
+    match tree {
+        CipherText::Single(leaf) => Ok(leaf.into()),
+        _ => Err(crate::Error::ResponseShape),
+    }
+}
+
+/// Each term under its index key. The counts cannot disagree, as for
+/// [`keyed_terms`].
+fn set_terms(
+    outputs: &mut EncryptedField,
+    terms: Vec<TermBytes>,
+    keys: &[&'static str],
+) -> Result<(), crate::Error> {
+    if terms.len() != keys.len() {
+        return Err(crate::Error::ResponseShape);
+    }
+    for (key, term) in keys.iter().zip(terms) {
+        if !outputs.set_term(key, term) {
+            return Err(crate::Error::ResponseShape);
+        }
+    }
+    Ok(())
+}
+
+/// One row the plan produced, in the form `form` asks for.
+pub(super) fn shape_row(
+    form: Shape,
+    values: FieldValues,
+    eql: Vec<Vec<u8>>,
+    shape: &[FieldShape],
+    absent: &Absent,
+) -> Result<Shaped, crate::Error> {
+    match form {
+        Shape::Tree => shape_record(values, eql, shape, absent).map(Shaped::Tree),
+        Shape::Record | Shape::Records => {
+            shape_encrypted(values, eql, shape, absent).map(Shaped::Record)
+        }
+    }
+}
+
+/// A batch's rows, each shaped by [`shape_row`], in the form `form` asks
+/// for.
+pub(super) fn shape_batch(form: Shape, rows: Vec<Shaped>) -> Result<Shaped, crate::Error> {
+    if form == Shape::Tree {
+        return rows
+            .into_iter()
+            .map(|row| match row {
+                Shaped::Tree(tree) => Ok(tree),
+                _ => Err(crate::Error::ResponseShape),
+            })
+            .collect::<Result<_, _>>()
+            .map(|rows| Shaped::Tree(CipherText::Sequence(rows)));
+    }
+    rows.into_iter()
+        .map(|row| match row {
+            Shaped::Record(record) => Ok(record),
+            _ => Err(crate::Error::ResponseShape),
+        })
+        .collect::<Result<_, _>>()
+        .map(Shaped::Records)
+}
+
 /// Each term under its index key, in the order the plan named the indexes.
 /// The counts cannot disagree: both come from the plan's indexes; if they
 /// did, the engine answered with a different shape than it was asked.
@@ -2686,6 +2774,126 @@ pub(super) fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<Rows<Sto
                 .collect::<Result<Vec<_>, _>>()?,
         )),
         other => Err(not_an_object(None, &other)),
+    }
+}
+
+/// The rows of a stored record in any form. The tree is read by
+/// [`record_rows`]. Typed records are lowered straight into rows. A refusal
+/// of a row of a typed batch names the row.
+pub(super) fn stored_rows(stored: Stored, plan: &Plan) -> Result<Rows<StoredRow>, Error> {
+    match stored {
+        Stored::Tree(tree) => record_rows(tree, plan),
+        Stored::Record(record) => Ok(Rows::One(encrypted_row(record, plan)?)),
+        Stored::Records(records) => records
+            .into_iter()
+            .enumerate()
+            .map(|(at, record)| encrypted_row(record, plan).map_err(|error| in_row(error, at)))
+            .collect::<Result<_, _>>()
+            .map(Rows::Batch),
+    }
+}
+
+/// One typed record as the row that the lowered plan opens. It is checked
+/// as [`record_row`] checks a stored tree's row. Each field that the plan
+/// opens is present once, or left out for `"null": "sql"`. Each has the
+/// output that it opens from. Outputs that the plan does not open are
+/// ignored.
+fn encrypted_row(record: EncryptedRecord, plan: &Plan) -> Result<StoredRow, Error> {
+    let mut row = record.into_fields();
+    let mut values = FieldValues::new();
+    let mut targets = Vec::new();
+    let mut absent = Absent::new();
+    for field in plan.fields.iter().filter(|field| field.opens()) {
+        let misfit = |reason| Error::bad_record(reason).in_field(&field.name);
+        let Some((_, mut outputs)) = take(&mut row, &field.name) else {
+            let reason = absence(
+                &row,
+                &field.name,
+                Reason::FieldMissing,
+                Reason::FieldRepeated,
+            );
+            if reason == Reason::FieldMissing && field.null == Some(NullMode::Sql) {
+                let _ = absent.insert(field.name.clone());
+                continue;
+            }
+            return Err(misfit(reason));
+        };
+        match field.verb() {
+            Verb::Target => targets.push(
+                outputs
+                    .take_target()
+                    .ok_or_else(|| misfit(Reason::NoEqlNode))?,
+            ),
+            Verb::Passthrough => {
+                let payload = outputs
+                    .take_passthrough()
+                    .ok_or_else(|| misfit(Reason::NoPassthroughNode))?;
+                let value =
+                    passthrough_value(&payload).ok_or_else(|| misfit(Reason::NotPassthrough))?;
+                if field
+                    .field_type
+                    .is_some_and(|kind| !kind.holds(value.frame().kind()))
+                {
+                    return Err(misfit(Reason::FieldType));
+                }
+                let _ = values.insert(&field.name, value);
+            }
+            Verb::Encrypt | Verb::EncryptIndex | Verb::Index => {
+                let ciphertext = outputs
+                    .take_ciphertext()
+                    .ok_or_else(|| misfit(Reason::NoCiphertextNode))?;
+                let _ = values.insert(
+                    &field.name,
+                    StackCipherText::Single(crate::SealedValue::from(ciphertext)),
+                );
+            }
+        }
+    }
+    Ok(StoredRow {
+        values,
+        targets,
+        absent,
+    })
+}
+
+/// Whether the rows fit the form that `form` asks for. This is checked
+/// before any key is requested.
+///
+/// - A typed form takes one record or a batch, as it is.
+/// - A typed form takes a sealed value that is one leaf. A sealed field
+///   whose value is a list or a map, an empty one included, is refused. The
+///   refusal names the field and the row of a batch, and never the value.
+/// - The tree takes any row as it is.
+pub(super) fn check_form(rows: &Rows<Row>, plan: &Plan, form: Shape) -> Result<(), Error> {
+    match (form, rows) {
+        (Shape::Tree, _) => return Ok(()),
+        (Shape::Record, Rows::Batch(_)) | (Shape::Records, Rows::One(_)) => {
+            return Err(Error::bad_source(Reason::BatchShape))
+        }
+        _ => {}
+    }
+    let check = |row: &Row| -> Result<(), Error> {
+        let sealed = plan
+            .fields
+            .iter()
+            .filter(|field| field.has_ciphertext() && !row.absent.contains(&field.name));
+        for field in sealed {
+            let kind = row
+                .values
+                .get::<OwnedFrame>(&field.name)
+                .and_then(|value| value.frame().kind());
+            if matches!(kind, Some(ValueKind::Array | ValueKind::Object)) {
+                return Err(Error::bad_source(Reason::NotOneValue).in_field(&field.name));
+            }
+        }
+        Ok(())
+    };
+    match rows {
+        Rows::One(row) => check(row),
+        Rows::Batch(rows) => rows
+            .iter()
+            .enumerate()
+            .try_for_each(|(at, row)| check(row).map_err(|error| in_row(error, at))),
     }
 }
 
@@ -3753,7 +3961,7 @@ mod tests {
             }
             let mut entries = object(row(1));
             entries[1].1 = Tree::Passthrough(Box::new(s("a@x")));
-            let err = encrypt(&keyset, Tree::Object(entries), &plan).err();
+            let err = encrypt::<StackCipherText, _>(&keyset, Tree::Object(entries), &plan).err();
             assert!(
                 matches!(err, Some(Error::Source { .. })),
                 "encrypt refuses a passthrough under a sealed field: {err:?}"
@@ -3788,7 +3996,7 @@ mod tests {
             )]))
             .expect("plan");
             let source = obj(vec![("flag", Tree::Bool(true))]);
-            let err = encrypt(&keyset, source, &as_u32).err();
+            let err = encrypt::<StackCipherText, _>(&keyset, source, &as_u32).err();
             assert!(
                 matches!(err, Some(Error::Source { .. })),
                 "a boolean is not the declared kind: {err:?}"
@@ -5300,7 +5508,7 @@ mod tests {
                 Err(Error::Source { .. })
             ));
             assert!(matches!(
-                encrypt(&keyset, not_text(), &plan),
+                encrypt::<StackCipherText, _>(&keyset, not_text(), &plan),
                 Err(Error::Source { .. })
             ));
 
@@ -5309,7 +5517,7 @@ mod tests {
                 check_source(not_a_label(), &plan),
                 Err(Error::Source { .. })
             ));
-            let failed = encrypt(&keyset, not_a_label(), &plan)
+            let failed = encrypt::<StackCipherText, _>(&keyset, not_a_label(), &plan)
                 .expect("the source fits the plan's shape")
                 .await;
             assert!(
@@ -6152,14 +6360,16 @@ mod tests {
                 ("a bool for a uint64 field", Tree::Bool(true)),
                 ("null for a uint64 field", Tree::Null),
             ] {
-                let result = encrypt(&keyset, obj(vec![("age", value)]), &u64_plan).err();
+                let result =
+                    encrypt::<StackCipherText, _>(&keyset, obj(vec![("age", value)]), &u64_plan)
+                        .err();
                 assert!(
                     matches!(&result, Some(Error::Source { field: Some(field), reason: Reason::FieldType, .. }) if field == "age"),
                     "{label_}: {result:?}"
                 );
             }
             let as_u32 = age_plan("uint32");
-            let result = encrypt(
+            let result = encrypt::<StackCipherText, _>(
                 &keyset,
                 obj(vec![("age", Tree::UInt64(u64::from(u32::MAX) + 1))]),
                 &as_u32,
@@ -6171,7 +6381,12 @@ mod tests {
             );
             let as_string =
                 plan(obj(vec![("age", typed(label("age"), &["c"], "string"))])).expect("plan");
-            let result = encrypt(&keyset, obj(vec![("age", Tree::UInt32(34))]), &as_string).err();
+            let result = encrypt::<StackCipherText, _>(
+                &keyset,
+                obj(vec![("age", Tree::UInt32(34))]),
+                &as_string,
+            )
+            .err();
             assert!(
                 matches!(result, Some(Error::Source { .. })),
                 "a u32 for a string field: {result:?}"
@@ -6548,7 +6763,7 @@ mod tests {
                 ("id", typed(label("id"), &["passthrough"], "uint64")),
             ]))
             .expect("plan");
-            let refused = encrypt(
+            let refused = encrypt::<StackCipherText, _>(
                 &keyset,
                 obj(vec![("age", Tree::UInt32(1)), ("id", s("7"))]),
                 &plan,
@@ -6839,7 +7054,9 @@ mod tests {
             ];
             for (ty, sent) in refused {
                 let plan = plan_of(ty, &["c"]);
-                let result = encrypt(&keyset, obj(vec![("v", sent.clone())]), &plan).err();
+                let result =
+                    encrypt::<StackCipherText, _>(&keyset, obj(vec![("v", sent.clone())]), &plan)
+                        .err();
                 assert!(
                     matches!(&result, Some(Error::Source { field: Some(field), reason: Reason::FieldType, .. }) if field == "v"),
                     "{ty} from {sent:?}: {result:?}"
@@ -6894,7 +7111,12 @@ mod tests {
             let keyset = cipher.default_keyset();
             for kind in ValueKind::ALL.into_iter().filter(|k| *k != ValueKind::Json) {
                 let plan = plan_of(kind.name(), &["c"]);
-                let result = encrypt(&keyset, obj(vec![("v", Tree::Undefined)]), &plan).err();
+                let result = encrypt::<StackCipherText, _>(
+                    &keyset,
+                    obj(vec![("v", Tree::Undefined)]),
+                    &plan,
+                )
+                .err();
                 assert!(
                     matches!(&result, Some(Error::Source { field: Some(field), reason: Reason::Undefined, .. }) if field == "v"),
                     "{kind}: {result:?}"
@@ -6917,7 +7139,12 @@ mod tests {
                     ]),
                 )]))
                 .expect("plan");
-                let result = encrypt(&keyset, obj(vec![("v", Tree::Undefined)]), &plan).err();
+                let result = encrypt::<StackCipherText, _>(
+                    &keyset,
+                    obj(vec![("v", Tree::Undefined)]),
+                    &plan,
+                )
+                .err();
                 assert_eq!(
                     result.and_then(|e| e.reason()),
                     Some(Reason::Undefined),
@@ -7624,7 +7851,7 @@ mod tests {
                 mixed_row(2, "two"),
                 mixed_row(3, "three"),
             ]);
-            let sealed = encrypt_with(&keyset, rows, &plan, &FakeEql)
+            let sealed = encrypt_with::<StackCipherText, _>(&keyset, rows, &plan, &FakeEql)
                 .expect("the rows fit")
                 .await
                 .expect("seals");
@@ -7659,10 +7886,15 @@ mod tests {
                 &FakeEql,
             )
             .expect("parses");
-            let sealed = encrypt_with(&keyset, obj(vec![("email", s("a@x"))]), &plan, &FakeEql)
-                .expect("fits")
-                .await
-                .expect("seals");
+            let sealed = encrypt_with::<StackCipherText, _>(
+                &keyset,
+                obj(vec![("email", s("a@x"))]),
+                &plan,
+                &FakeEql,
+            )
+            .expect("fits")
+            .await
+            .expect("seals");
             assert_eq!(generates(&cipher), 1);
             let opened = decrypt_with(&cipher, sealed, &plan, None, &FakeEql)
                 .expect("fits")
@@ -7701,7 +7933,11 @@ mod tests {
             let cipher = cipher().await;
             let keyset = cipher.default_keyset();
             let plan = mixed_plan();
-            let error = target_error(refused(encrypt(&keyset, mixed_row(1, "a@x"), &plan)));
+            let error = target_error(refused(encrypt::<StackCipherText, _>(
+                &keyset,
+                mixed_row(1, "a@x"),
+                &plan,
+            )));
             assert!(matches!(error, TargetError::NoTargets { .. }), "{error}");
             assert_eq!(generates(&cipher), 0, "nothing minted");
             let sealed = CipherText::Map(seal_mixed(&keyset, &plan).await);
@@ -7854,8 +8090,15 @@ mod tests {
             let queried = |value: Tree| {
                 query(&keyset, &plan, "f", &IndexSpec::Equality, value, &FakeEql).err()
             };
-            let written =
-                |value: Tree| encrypt_with(&keyset, obj(vec![("f", value)]), &plan, &FakeEql).err();
+            let written = |value: Tree| {
+                encrypt_with::<StackCipherText, _>(
+                    &keyset,
+                    obj(vec![("f", value)]),
+                    &plan,
+                    &FakeEql,
+                )
+                .err()
+            };
             assert!(handed_an_int32(queried(Tree::Int64(34))), "a query");
             assert!(handed_an_int32(written(Tree::Int64(34))), "a write");
             for (reason, value) in [
@@ -7937,10 +8180,15 @@ mod tests {
                 &FakeEql,
             )
             .unwrap();
-            let sealed = encrypt_with(&acme, obj(vec![("email", s("a@x"))]), &plan, &FakeEql)
-                .unwrap()
-                .await
-                .unwrap();
+            let sealed = encrypt_with::<StackCipherText, _>(
+                &acme,
+                obj(vec![("email", s("a@x"))]),
+                &plan,
+                &FakeEql,
+            )
+            .unwrap()
+            .await
+            .unwrap();
             let result = decrypt_with(globex, sealed, &plan, None, &FakeEql)
                 .expect("the record fits")
                 .await;
@@ -7955,10 +8203,15 @@ mod tests {
                 "refused before any key was retrieved"
             );
             // acme's own keyset, and the client, still open it.
-            let sealed = encrypt_with(&acme, obj(vec![("email", s("a@x"))]), &plan, &FakeEql)
-                .unwrap()
-                .await
-                .unwrap();
+            let sealed = encrypt_with::<StackCipherText, _>(
+                &acme,
+                obj(vec![("email", s("a@x"))]),
+                &plan,
+                &FakeEql,
+            )
+            .unwrap()
+            .await
+            .unwrap();
             let opened = decrypt_with(acme, sealed, &plan, None, &FakeEql)
                 .unwrap()
                 .await
@@ -8102,13 +8355,17 @@ mod tests {
             ));
             let wrong = obj(vec![("email", Tree::UInt32(7))]);
             assert!(matches!(
-                refused(encrypt_with(&keyset, wrong, &plan, &FakeEql)),
+                refused(encrypt_with::<StackCipherText, _>(
+                    &keyset, wrong, &plan, &FakeEql
+                )),
                 Error::Source { .. }
             ));
             // A passthrough is refused as it is for any sealed field.
             let forged = obj(vec![("email", Tree::Passthrough(Box::new(s("a@x"))))]);
             assert!(matches!(
-                refused(encrypt_with(&keyset, forged, &plan, &FakeEql)),
+                refused(encrypt_with::<StackCipherText, _>(
+                    &keyset, forged, &plan, &FakeEql
+                )),
                 Error::Source { .. }
             ));
             assert_eq!(generates(&cipher), 0);
@@ -8504,10 +8761,15 @@ mod tests {
             async fn a_row_sealed_by_encrypt_with_opens_through_planned() {
                 let (cipher, plan) = scenario().await;
                 let keyset = cipher.default_keyset();
-                let sealed = encrypt_with(&keyset, mixed_row(AGE, EMAIL), &plan, &FakeEql)
-                    .expect("the row fits the plan")
-                    .await
-                    .expect("encrypt_with seals the row");
+                let sealed = encrypt_with::<StackCipherText, _>(
+                    &keyset,
+                    mixed_row(AGE, EMAIL),
+                    &plan,
+                    &FakeEql,
+                )
+                .expect("the row fits the plan")
+                .await
+                .expect("encrypt_with seals the row");
 
                 let opened = OwnedFrame::decrypt_from(
                     Planned::with_resolver(&plan, sealed, FakeEql),
@@ -9090,7 +9352,7 @@ mod tests {
             let mut source = object(row(34));
             let _ = take(&mut source, "id");
             source.push(("id".to_string(), nested(MAX_DEPTH + 1)));
-            let refused = encrypt(&keyset, Tree::Object(source), &the_plan())
+            let refused = encrypt::<StackCipherText, _>(&keyset, Tree::Object(source), &the_plan())
                 .err()
                 .expect("refused before the pending exists");
             expect(&refused, "Source", Some("id"), Reason::Unframeable);

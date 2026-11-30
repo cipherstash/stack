@@ -142,7 +142,7 @@ async fn dropping_unpolled_work_releases_captures_without_key_io() {
     let keyset = cipher.default_keyset();
     let drops = Arc::new(AtomicUsize::new(0));
     let pending = observed(
-        record::encrypt(&keyset, rows(2), &plan()).unwrap(),
+        record::encrypt::<StackCipherText, _>(&keyset, rows(2), &plan()).unwrap(),
         drops.clone(),
     );
     assert_eq!(drops.load(Ordering::SeqCst), 0);
@@ -159,7 +159,7 @@ async fn cancelling_in_flight_work_drops_provider_and_captures() {
     let keyset = cipher.default_keyset();
     let drops = Arc::new(AtomicUsize::new(0));
     let mut future = observed(
-        record::encrypt(&keyset, rows(3), &plan()).unwrap(),
+        record::encrypt::<StackCipherText, _>(&keyset, rows(3), &plan()).unwrap(),
         drops.clone(),
     )
     .into_future();
@@ -175,7 +175,7 @@ async fn cancelling_in_flight_work_drops_provider_and_captures() {
     assert_eq!(calls.provider_drops.load(Ordering::SeqCst), 1);
     // Cancellation does not poison the cipher or execute the abandoned work.
     calls.block.store(false, Ordering::SeqCst);
-    record::encrypt(&keyset, rows(1), &plan())
+    record::encrypt::<StackCipherText, _>(&keyset, rows(1), &plan())
         .unwrap()
         .await
         .unwrap();
@@ -190,7 +190,7 @@ async fn success_and_provider_failure_release_captures_once() {
         let keyset = cipher.default_keyset();
         let drops = Arc::new(AtomicUsize::new(0));
         let result = observed(
-            record::encrypt(&keyset, rows(4), &plan()).unwrap(),
+            record::encrypt::<StackCipherText, _>(&keyset, rows(4), &plan()).unwrap(),
             drops.clone(),
         )
         .await;

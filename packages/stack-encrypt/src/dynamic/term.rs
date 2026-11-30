@@ -548,6 +548,11 @@ fn prepare_probe<P: Encrypt>(kind: &IndexSpec, value: P) -> Result<(), Error> {
 pub struct TermBytes(Vec<u8>);
 
 impl TermBytes {
+    /// A term read back from its bytes, as a stored record has it.
+    pub(crate) fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
     /// The bytes.
     pub fn as_bytes(&self) -> &[u8] {
         &self.0

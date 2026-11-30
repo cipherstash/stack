@@ -204,7 +204,7 @@ async fn binding_conformance() {
 
         // The key is requested under the stored context's descriptor.
         let (recording, sent) = common::recording_cipher().await;
-        record::encrypt(&recording.default_keyset(), source(), &bound)
+        let _: StackCipherText = record::encrypt(&recording.default_keyset(), source(), &bound)
             .unwrap()
             .await
             .unwrap();

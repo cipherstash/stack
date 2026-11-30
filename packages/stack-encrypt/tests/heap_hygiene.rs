@@ -437,7 +437,7 @@ fn a_record_encrypted_from_a_value_frame_leaves_no_plaintext_on_the_heap() {
     let source = row();
     watched("record::encrypt (OwnedFrame)", || {
         rt.block_on(async {
-            record::encrypt(&keyset, &source, &plan)
+            record::encrypt::<stack_encrypt::StackCipherText, _>(&keyset, &source, &plan)
                 .unwrap()
                 .await
                 .unwrap()
@@ -456,7 +456,7 @@ fn a_record_encrypted_from_a_raw_frame_leaves_no_plaintext_on_the_heap() {
     watched("record::encrypt (Frame)", || {
         let frame = Frame::parse(source.frame().as_bytes()).unwrap();
         rt.block_on(async {
-            record::encrypt(&keyset, frame, &plan)
+            record::encrypt::<stack_encrypt::StackCipherText, _>(&keyset, frame, &plan)
                 .unwrap()
                 .await
                 .unwrap()
@@ -472,7 +472,7 @@ fn a_record_decrypted_with_a_nested_field_leaves_no_plaintext_on_the_heap() {
     let keyset = cipher.default_keyset();
     let plan = plan();
     let sealed = rt.block_on(async {
-        record::encrypt(&keyset, row(), &plan)
+        record::encrypt::<stack_encrypt::StackCipherText, _>(&keyset, row(), &plan)
             .unwrap()
             .await
             .unwrap()
@@ -517,7 +517,11 @@ fn a_late_read_type_failure_leaves_no_plaintext_on_the_heap() {
         object(vec![("value", frame(marked("first-row")))]),
         object(vec![("value", frame(true))]),
     ]);
-    let sealed = rt.block_on(async { record::encrypt(&keyset, source, &writer).unwrap().await });
+    let sealed = rt.block_on(async {
+        record::encrypt::<stack_encrypt::StackCipherText, _>(&keyset, source, &writer)
+            .unwrap()
+            .await
+    });
     let sealed = sealed.unwrap();
     watched("late authenticated read type failure", || {
         let result = rt.block_on(async {
@@ -1148,7 +1152,7 @@ fn a_word_that_lengthens_when_folded_leaves_no_plaintext_on_the_heap() {
     ]);
     watched("record::encrypt (a word that lengthens)", || {
         rt.block_on(async {
-            record::encrypt(&keyset, &source, &plan)
+            record::encrypt::<stack_encrypt::StackCipherText, _>(&keyset, &source, &plan)
                 .unwrap()
                 .await
                 .unwrap()
@@ -1507,7 +1511,11 @@ mod cancellation {
         let plan = plan();
         let source = row();
         watched("record::encrypt, dropped unpolled", || {
-            drop_unpolled(record::encrypt(&keyset, &source, &plan).unwrap(), &requests);
+            drop_unpolled(
+                record::encrypt::<stack_encrypt::StackCipherText, _>(&keyset, &source, &plan)
+                    .unwrap(),
+                &requests,
+            );
         });
         drop(source);
         let column = vec![marked("first"), marked("second")];
@@ -1563,7 +1571,7 @@ mod cancellation {
         let keyset = cipher.default_keyset();
         let plan = plan();
         let stored = rt.block_on(async {
-            record::encrypt(&keyset, row(), &plan)
+            record::encrypt::<stack_encrypt::StackCipherText, _>(&keyset, row(), &plan)
                 .unwrap()
                 .await
                 .unwrap()
@@ -1576,7 +1584,11 @@ mod cancellation {
 
         let source = row();
         in_flight("record::encrypt, dropped in flight", &mut || {
-            drop_in_flight(record::encrypt(&keyset, &source, &plan).unwrap(), &requests);
+            drop_in_flight(
+                record::encrypt::<stack_encrypt::StackCipherText, _>(&keyset, &source, &plan)
+                    .unwrap(),
+                &requests,
+            );
         });
         drop(source);
         let mut column = Some(vec![marked("first"), marked("second")]);
@@ -2851,7 +2863,7 @@ fn a_batch_of_records_leaves_no_plaintext_on_the_heap() {
     let source = frame(vec![row(), row(), row()]);
     let sealed = watched("record::encrypt (a batch)", || {
         let sealed = rt.block_on(async {
-            record::encrypt(&keyset, &source, &plan)
+            record::encrypt::<stack_encrypt::StackCipherText, _>(&keyset, &source, &plan)
                 .unwrap()
                 .await
                 .unwrap()

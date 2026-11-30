@@ -201,9 +201,13 @@ async fn shared_record_value_profile() {
             assert!(
                 case.companion.is_none() && case.equal_query.is_none() && case.stored.is_none()
             );
-            let error = record::encrypt(&keyset, frame(vec![row(&case.input)]), &plan)
-                .err()
-                .expect("refused before any pending operation");
+            let error = record::encrypt::<StackCipherText, _>(
+                &keyset,
+                frame(vec![row(&case.input)]),
+                &plan,
+            )
+            .err()
+            .expect("refused before any pending operation");
             refusal(&error, &expected.code, &expected.reason, &expected.field);
             assert_eq!(generates.load(Ordering::SeqCst), 0, "{}", case.id);
             assert_eq!(retrieves.load(Ordering::SeqCst), 0, "{}", case.id);

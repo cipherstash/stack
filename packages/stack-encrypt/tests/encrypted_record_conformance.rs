@@ -1,10 +1,11 @@
-//! The runner for the shared stored-frame conformance profile.
+//! The runner for the shared encrypted-record conformance profile.
 //!
-//! Each case seals rows under a plan, writes the stored record as a frame
-//! (`record::stored_frame`), and checks the frame's form. It then reads the
-//! frame back (`record::read_stored`), after a mutation where the case has
-//! one, and decrypts it, or checks the refusal. See
-//! `conformance/stack-encrypt/stored-frames-contract.md`.
+//! Each case encrypts rows under a plan as typed records
+//! (`EncryptedRecord`), writes them as a frame, and checks the frame's form.
+//! It then reads the frame back, after a mutation where the case has one.
+//! It decrypts the record, or checks the refusal at the stage the case
+//! names. See
+//! `conformance/stack-encrypt/encrypted-records-contract.md`.
 #![cfg(feature = "dynamic")]
 mod common;
 
@@ -16,11 +17,11 @@ use miette::Diagnostic as _;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use stack_encrypt::dynamic::frame::{Frame, OwnedFrame, ARRAY, OBJECT, PASSTHROUGH};
-use stack_encrypt::dynamic::record;
+use stack_encrypt::dynamic::record::{self, EncryptedRecord};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::{AsProtectedRef as _, ErrorPayload as _, SealedValue, StackCipher};
 
-const PROFILE: &str = "record-stored-frames-v1";
+const PROFILE: &str = "record-encrypted-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,8 +61,25 @@ struct Mutation {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExpectedError {
-    code: String,
-    fields: Map<String, Value>,
+    stage: String,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    fields: Option<Map<String, Value>>,
+}
+
+/// Check a refusal against the case's `code` and payload `fields`.
+fn refused(id: &str, error: &stack_encrypt::dynamic::Error, expected: &ExpectedError) {
+    assert_eq!(
+        error.code().map(|code| code.to_string()).as_deref(),
+        expected.code.as_deref(),
+        "{id}: {error}"
+    );
+    assert_eq!(
+        Some(&error.payload()),
+        expected.fields.as_ref(),
+        "{id}: {error}"
+    );
 }
 
 /// A frame, split into its containers. A scalar, or a passthrough node,
@@ -319,6 +337,10 @@ fn mutate(root: &mut Node, mutation: &Mutation, sealed: &[u8]) {
                 ("remove", Some(at)) => {
                     let _ = entries.remove(at);
                 }
+                ("duplicate", Some(at)) => {
+                    let entry = entries[at].clone();
+                    entries.push(entry);
+                }
                 ("set", found) => {
                     let node = shaped(&mutation.value, sealed);
                     match found {
@@ -338,16 +360,16 @@ fn owned(bytes: &[u8]) -> OwnedFrame {
 }
 
 #[tokio::test]
-async fn stored_frame_conformance() {
+async fn encrypted_record_conformance() {
     let corpus: Corpus = serde_json::from_str(include_str!(
-        "../../../conformance/stack-encrypt/v1/record-stored-frames-v1.cases.json"
+        "../../../conformance/stack-encrypt/v1/record-encrypted-v1.cases.json"
     ))
     .expect("the corpus parses");
     assert_eq!(corpus.version, 1);
     assert_eq!(corpus.profile, PROFILE);
     assert_eq!(
         corpus.required_capabilities,
-        ["records", "stored-frames", "refusals"]
+        ["records", "encrypted-records", "refusals"]
     );
     let mut ids = BTreeSet::new();
     let cipher = StackCipher::builder()
@@ -369,6 +391,14 @@ async fn stored_frame_conformance() {
             case.opened.is_none(),
             "{id}: a case either opens or is refused"
         );
+        let stage = case
+            .expected_error
+            .as_ref()
+            .map(|expected| expected.stage.as_str());
+        assert!(
+            matches!(stage, None | Some("encrypt" | "frame" | "read" | "decrypt")),
+            "{id}: a known stage"
+        );
         let declaration = recipher_frame::serde::to_vec(&case.plan).expect("a plan frame");
         let plan = record::plan(declaration.as_protected_ref()).expect("the plan parses");
 
@@ -378,11 +408,33 @@ async fn stored_frame_conformance() {
         } else {
             rows.into_iter().next().expect("one row")
         };
-        let stored = record::encrypt(&keyset, owned(&source.bytes()), &plan)
-            .expect("the rows fit the plan")
-            .await
-            .expect("encrypt");
-        let written = record::stored_frame(&stored, &plan).expect("written");
+        let source = owned(&source.bytes());
+
+        // Encrypt, as one record or a batch.
+        let written = if case.batch {
+            match record::encrypt::<Vec<EncryptedRecord>, _>(&keyset, &source, &plan) {
+                Ok(pending) => {
+                    let records = pending.await.expect("encrypt");
+                    EncryptedRecord::batch_to_frame(&records).expect("written")
+                }
+                Err(error) => {
+                    assert_eq!(stage, Some("encrypt"), "{id}: {error}");
+                    refused(id, &error, case.expected_error.as_ref().expect("a refusal"));
+                    continue;
+                }
+            }
+        } else {
+            match record::encrypt::<EncryptedRecord, _>(&keyset, &source, &plan) {
+                Ok(pending) => pending.await.expect("encrypt").to_frame().expect("written"),
+                Err(error) => {
+                    assert_eq!(stage, Some("encrypt"), "{id}: {error}");
+                    refused(id, &error, case.expected_error.as_ref().expect("a refusal"));
+                    continue;
+                }
+            }
+        };
+        assert_ne!(stage, Some("encrypt"), "{id}: encrypt accepted the rows");
+
         let mut node = Node::of(written.frame());
         if let Some(shape) = &case.frame {
             check(id, shape, &node, "frame");
@@ -397,36 +449,56 @@ async fn stored_frame_conformance() {
             let sealed = first_sealed(&node).unwrap_or_default();
             mutate(&mut node, mutation, &sealed);
         }
-        let sent = owned(&node.bytes());
-        let read = record::read_stored(sent.frame(), &plan);
-
-        if let Some(expected) = &case.expected_error {
-            let error = match read {
-                Ok(_) => panic!("{id}: read_stored accepted the frame"),
-                Err(error) => error,
-            };
-            assert_eq!(
-                error.code().map(|code| code.to_string()).as_deref(),
-                Some(expected.code.as_str()),
-                "{id}: {error}"
-            );
-            assert_eq!(error.payload(), expected.fields, "{id}: {error}");
+        let bytes = node.bytes();
+        let Ok(sent) = Frame::parse(&bytes) else {
+            assert_eq!(stage, Some("frame"), "{id}: the frame does not parse");
             continue;
-        }
+        };
+        assert_ne!(stage, Some("frame"), "{id}: the frame parsed");
 
-        let read = read.unwrap_or_else(|error| panic!("{id}: {error}"));
-        if case.mutation.is_none() {
-            assert_eq!(
-                record::stored_frame(&read, &plan)
-                    .expect("written again")
-                    .frame()
-                    .as_bytes(),
-                written.frame().as_bytes(),
-                "{id}: the record read back writes the same frame"
-            );
-        }
-        let opened = record::decrypt(&cipher, read, &plan, None)
-            .expect("the record fits the plan")
+        // Read back, and decrypt.
+        let decrypted = if case.batch {
+            match EncryptedRecord::batch_from_frame(sent) {
+                Ok(records) => {
+                    if case.mutation.is_none() {
+                        let again = EncryptedRecord::batch_to_frame(&records).expect("written");
+                        assert_eq!(again.frame().as_bytes(), bytes, "{id}: written again");
+                    }
+                    record::decrypt(&cipher, records, &plan, None)
+                }
+                Err(error) => {
+                    assert_eq!(stage, Some("read"), "{id}: {error}");
+                    refused(id, &error, case.expected_error.as_ref().expect("a refusal"));
+                    continue;
+                }
+            }
+        } else {
+            match EncryptedRecord::from_frame(sent) {
+                Ok(record) => {
+                    if case.mutation.is_none() {
+                        let again = record.to_frame().expect("written");
+                        assert_eq!(again.frame().as_bytes(), bytes, "{id}: written again");
+                    }
+                    record::decrypt(&cipher, record, &plan, None)
+                }
+                Err(error) => {
+                    assert_eq!(stage, Some("read"), "{id}: {error}");
+                    refused(id, &error, case.expected_error.as_ref().expect("a refusal"));
+                    continue;
+                }
+            }
+        };
+        assert_ne!(stage, Some("read"), "{id}: the frame was read");
+        let pending = match decrypted {
+            Ok(pending) => pending,
+            Err(error) => {
+                assert_eq!(stage, Some("decrypt"), "{id}: {error}");
+                refused(id, &error, case.expected_error.as_ref().expect("a refusal"));
+                continue;
+            }
+        };
+        assert_eq!(stage, None, "{id}: decrypt accepted the record");
+        let opened = pending
             .await
             .unwrap_or_else(|error| panic!("{id}: {error}"));
         let expected: Vec<Node> = case

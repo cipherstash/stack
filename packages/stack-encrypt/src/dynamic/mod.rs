@@ -45,8 +45,8 @@
 //!   language is the same bytes. The one step that stays dynamic is
 //!   dispatching a value whose type is known only at run time to the typed
 //!   term operation, which [`IndexSpec`](crate::target::IndexSpec)'s `Index` impls do.
-//! * [`record::stored_frame`] and [`record::read_stored`] — a stored record
-//!   as a frame, for a binding to move to its language, and back.
+//! * [`record::EncryptedRecord`] — an encrypted record as typed outputs. A
+//!   binding moves it to its language and back as a frame.
 //! * [`read_json`] and [`json_frame`] — a `json` field's document, from
 //!   the JSON text a binding hands over and back to it.
 //! * [`TargetResolver`] — the EQL types a build holds, installed by the host

@@ -471,7 +471,7 @@ async fn a_value_of_another_width_seals_at_the_declared_width() {
 
     let bytes = source_with_i8_as(int(Int::I32(300)));
     let source = vitaminc_aead::Frame::parse(bytes.risky_ref()).expect("a frame");
-    let refused = record::encrypt(&keyset, source, &plan);
+    let refused = record::encrypt::<StackCipherText, _>(&keyset, source, &plan);
     assert!(
         matches!(&refused, Err(error) if error.field() == Some("i8") && error.reason() == Some(Reason::FieldType)),
         "300 is not an int8: {:?}",

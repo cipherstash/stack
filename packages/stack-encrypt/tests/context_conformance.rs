@@ -293,7 +293,7 @@ async fn shared_context_composition() {
             contexts: plan.contexts().unwrap().to_string(),
         };
         let (recording, sent) = common::recording_cipher().await;
-        record::encrypt(&recording.default_keyset(), source(&case), &plan)
+        record::encrypt::<StackCipherText, _>(&recording.default_keyset(), source(&case), &plan)
             .unwrap()
             .await
             .unwrap();

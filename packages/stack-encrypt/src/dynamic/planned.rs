@@ -81,9 +81,10 @@ use std::sync::Arc;
 use zeroize::Zeroize;
 
 use super::query::{field_operators, find, query_term, QueryTerm};
+use super::record::encrypted::form::{Shape, Shaped};
 use super::record::{
-    self, name_target, open_record, shape_record, write_record, Absent, Context, FieldPlan, Plan,
-    Rows, Verb,
+    self, in_form, name_target, open_record, shape_batch, shape_row, write_record, Absent, Context,
+    EncryptedForm, EncryptedRecord, FieldPlan, Plan, Rows, StoredForm, Verb,
 };
 use super::target::{NoTargets, TargetResolver};
 use super::{Error, Op, Reason, TermBytes};
@@ -96,9 +97,7 @@ use crate::target::{
     Indexes, OptionalContext, Owned, Pending,
 };
 use crate::target::{Step, YIELD_EVERY};
-use crate::{
-    CipherRef, CipherText, Encrypt, KeysetCipher, Label, NonEmpty, PlanError, StackCipherText,
-};
+use crate::{CipherRef, Encrypt, KeysetCipher, Label, NonEmpty, PlanError, StackCipherText};
 use vitaminc_aead::frame::{Frame, OwnedFrame};
 
 /// The resolver of a build without EQL types, for [`Plan::field`].
@@ -345,83 +344,96 @@ impl Plan {
     }
 }
 
-/// A record under a plan encrypts to the stored row: every field under its
-/// own context, the caller's scope and then its bindings after the plan's
-/// own. The value is an [`OwnedFrame`], or a [`Frame`] borrowed from bytes
-/// the caller keeps. The borrowed form reads the frame in place; the owned
-/// form consumes it.
-impl<'p, V, R> EncryptTarget<Planned<'p, Plan, V, R>> for StackCipherText
-where
-    V: Encrypt + 'p,
-    for<'x> &'x V: Encrypt,
-    Planned<'p, Plan, V, R>: Zeroize,
-    R: TargetResolver + 'p,
-{
-    type ContextInput = OptionalContext<CallerContext>;
-    fn encryption<'s, K: 'static>(
-    ) -> Encryption<'s, Planned<'p, Plan, V, R>, Self, K, Self::ContextInput>
-    where
-        Planned<'p, Plan, V, R>: 's,
-    {
-        Encryption::from_build(
-            contexts::caller_leaf(),
-            move |source: &Planned<'p, Plan, V, R>, cipher, context: Self::ContextInput| {
-                encrypt_record(
-                    cipher,
-                    source.plan,
-                    &source.value,
-                    &source.resolver,
-                    context,
+/// A record under a plan encrypts to a stored record, in the form that the
+/// caller names. The form is the stored tree ([`StackCipherText`]), one
+/// typed record ([`EncryptedRecord`]), or a batch of them
+/// (`Vec<EncryptedRecord>`). Every field is sealed under its own context,
+/// then the caller's scope, and then its bindings after the plan's own.
+///
+/// The value is an [`OwnedFrame`], or a
+/// [`Frame`] borrowed from bytes the caller keeps. The borrowed form reads
+/// the frame in place; the owned form consumes it.
+macro_rules! encrypts_to {
+    ($form:ty) => {
+        impl<'p, V, R> EncryptTarget<Planned<'p, Plan, V, R>> for $form
+        where
+            V: Encrypt + 'p,
+            for<'x> &'x V: Encrypt,
+            Planned<'p, Plan, V, R>: Zeroize,
+            R: TargetResolver + 'p,
+        {
+            type ContextInput = OptionalContext<CallerContext>;
+            fn encryption<'s, K: 'static>(
+            ) -> Encryption<'s, Planned<'p, Plan, V, R>, Self, K, Self::ContextInput>
+            where
+                Planned<'p, Plan, V, R>: 's,
+            {
+                Encryption::from_build(
+                    contexts::caller_leaf(),
+                    move |source: &Planned<'p, Plan, V, R>, cipher, context: Self::ContextInput| {
+                        encrypt_record(
+                            cipher,
+                            source.plan,
+                            &source.value,
+                            &source.resolver,
+                            context,
+                        )
+                    },
                 )
-            },
-        )
-    }
-    fn owned_encryption<'s, K: 'static>(
-    ) -> Encryption<'s, Planned<'p, Plan, V, R>, Self, K, Self::ContextInput, Owned>
-    where
-        Planned<'p, Plan, V, R>: 's,
-    {
-        Encryption::from_owned_build(
-            contexts::caller_leaf(),
-            move |source: Planned<'p, Plan, V, R>, cipher, context: Self::ContextInput| {
-                let Planned {
-                    plan,
-                    value,
-                    resolver,
-                } = source;
-                encrypt_record(cipher, plan, value, &resolver, context)
-            },
-        )
-    }
+            }
+            fn owned_encryption<'s, K: 'static>(
+            ) -> Encryption<'s, Planned<'p, Plan, V, R>, Self, K, Self::ContextInput, Owned>
+            where
+                Planned<'p, Plan, V, R>: 's,
+            {
+                Encryption::from_owned_build(
+                    contexts::caller_leaf(),
+                    move |source: Planned<'p, Plan, V, R>, cipher, context: Self::ContextInput| {
+                        let Planned {
+                            plan,
+                            value,
+                            resolver,
+                        } = source;
+                        encrypt_record(cipher, plan, value, &resolver, context)
+                    },
+                )
+            }
+        }
+    };
 }
 
-/// The record lowered under the plan extended by the caller's context, or
-/// the refusal.
-fn encrypt_record<'a, K: 'static>(
+encrypts_to!(StackCipherText);
+encrypts_to!(EncryptedRecord);
+encrypts_to!(Vec<EncryptedRecord>);
+
+/// The record lowered under the plan extended by the caller's context, in
+/// the form `T`, or the refusal.
+fn encrypt_record<'a, K: 'static, T: EncryptedForm>(
     cipher: &'a KeysetCipher<'_, K>,
     plan: &Plan,
     value: impl Encrypt,
     resolver: &(impl TargetResolver + ?Sized),
     context: OptionalContext<CallerContext>,
-) -> Pending<'a, StackCipherText, K> {
+) -> Pending<'a, T, K> {
     let plan = match plan.under_caller(context.into_inner()) {
         Ok(plan) => plan,
         Err(error) => return Pending::failed(cipher, wrap(error)),
     };
-    match Planned::with_resolver(&*plan, value, resolver).run_encrypt(cipher) {
-        Ok(pending) => pending,
+    match Planned::with_resolver(&*plan, value, resolver).run_encrypt(cipher, T::SHAPE) {
+        Ok(pending) => in_form(pending),
         Err(error) => Pending::failed(cipher, wrap(error)),
     }
 }
 
-/// A stored row under a plan decrypts to its values, under the caller's
-/// scope and bindings. A row from another keyset than the one the call
+/// A stored record under a plan, in any of its forms ([`StoredForm`]),
+/// decrypts to its values, under the caller's scope and bindings. A row from another keyset than the one the call
 /// names is refused before any key is retrieved. The opening is a closure
 /// the cipher runs later, which owns the plan, the row and the resolver,
 /// so the resolver is `Send + Sync + 'static` here where the encrypt side
 /// borrows it.
-impl<'p, R> DecryptSource<OwnedFrame> for Planned<'p, Plan, StackCipherText, R>
+impl<'p, S, R> DecryptSource<OwnedFrame> for Planned<'p, Plan, S, R>
 where
+    S: StoredForm,
     R: TargetResolver + Send + Sync + 'static,
 {
     type ContextInput = OptionalContext<CallerContext>;
@@ -470,13 +482,15 @@ where
     pub(super) fn run_encrypt<'a, K: 'static>(
         self,
         cipher: &'a KeysetCipher<'_, K>,
-    ) -> Result<Pending<'a, StackCipherText, K>, Error> {
+        form: Shape,
+    ) -> Result<Pending<'a, Shaped, K>, Error> {
         let Planned {
             plan,
             value,
             resolver,
         } = self;
         let rows = record::source_rows(value, plan)?;
+        record::check_form(&rows, plan, form)?;
         let extend = plan.declared_context();
         let shape = plan.shape();
         // Every target field of every row, in row-major order, run by the
@@ -515,7 +529,7 @@ where
                 cipher
                     .run(description, values, extend)
                     .zip(eql)
-                    .try_map(move |(values, eql)| shape_record(values, eql, &shape, &absent))
+                    .try_map(move |(values, eql)| shape_row(form, values, eql, &shape, &absent))
             }
             Rows::Batch(rows) => {
                 let rows = rows
@@ -566,10 +580,10 @@ where
                                 .zip(per_row)
                                 .map(|(values, (absent, count))| {
                                     let own: Vec<Vec<u8>> = eql.by_ref().take(count).collect();
-                                    shape_record(values, own, &shape, &absent)
+                                    shape_row(form, values, own, &shape, &absent)
                                 })
                                 .collect::<Result<Vec<_>, _>>()
-                                .map(CipherText::Sequence)
+                                .and_then(|rows| shape_batch(form, rows))
                         })
                 };
                 built_in_chunks(cipher, groups, row, finish)
@@ -578,8 +592,9 @@ where
     }
 }
 
-impl<'p, 'r, R> Planned<'p, Plan, StackCipherText, &'r R>
+impl<'p, 'r, S, R> Planned<'p, Plan, S, &'r R>
 where
+    S: StoredForm,
     R: TargetResolver + ?Sized,
 {
     /// Lower the plan and open the stored row, or batch of rows, through
@@ -613,7 +628,7 @@ where
             resolver,
         } = self;
         let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
-        let rows = record::record_rows(value, plan)?;
+        let rows = record::stored_rows(value.into_stored(), plan)?;
         let extend = plan.declared_context();
         let shape = plan.shape();
         let cipher = cipher_ref.cipher();

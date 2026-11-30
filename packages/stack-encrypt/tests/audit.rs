@@ -539,11 +539,15 @@ mod dynamic_path {
         .expect("the record is a frame");
         let user = OwnedFrame::from_buffer(user).expect("the record is a value");
 
-        let sealed = record::encrypt(&cipher.default_keyset(), user, &plan)
-            .expect("the record fits the plan")
-            .audit(list_issues())
-            .await
-            .expect("the record seals");
+        let sealed = record::encrypt::<stack_encrypt::StackCipherText, _>(
+            &cipher.default_keyset(),
+            user,
+            &plan,
+        )
+        .expect("the record fits the plan")
+        .audit(list_issues())
+        .await
+        .expect("the record seals");
         assert_eq!(
             source.take(),
             vec![(Call::Generate, Some(list_issues_json()))]

@@ -244,7 +244,7 @@ async fn a_batch_through_a_context_field_plan_seals_each_record_under_its_own_te
             tenant_record("tenants/globex"),
         ])
     };
-    let written = record::encrypt(&keyset, records(), &plan)
+    let written = record::encrypt::<StackCipherText, _>(&keyset, records(), &plan)
         .unwrap()
         .await
         .unwrap();
@@ -258,7 +258,7 @@ async fn a_batch_through_a_context_field_plan_seals_each_record_under_its_own_te
         .unwrap();
     assert_eq!(back.frame(), records().frame());
 
-    let written = record::encrypt(&keyset, records(), &plan)
+    let written = record::encrypt::<StackCipherText, _>(&keyset, records(), &plan)
         .unwrap()
         .await
         .unwrap();
@@ -444,7 +444,7 @@ async fn a_context_given_twice_is_refused_at_the_call_before_any_key_request() {
     assert_eq!(plan_error(refused), two("the plan", "the call"));
 
     // A batch of them is refused the same way.
-    let batch = record::encrypt(&keyset, frame(vec![user(), user()]), &plan)
+    let batch = record::encrypt::<StackCipherText, _>(&keyset, frame(vec![user(), user()]), &plan)
         .unwrap()
         .await
         .unwrap();
@@ -472,9 +472,10 @@ async fn a_context_field_that_is_not_a_label_or_missing_is_refused() {
     let keyset = cipher.default_keyset();
     let plan = records_plan();
     for not_a_label in ["acme corp/(x)", "tenants//acme", ""] {
-        let refused = record::encrypt(&keyset, tenant_record(not_a_label), &plan)
-            .expect("the record has the plan's shape")
-            .await;
+        let refused =
+            record::encrypt::<StackCipherText, _>(&keyset, tenant_record(not_a_label), &plan)
+                .expect("the record has the plan's shape")
+                .await;
         assert!(
             matches!(plan_error(refused), PlanError::ContextLabel(_)),
             "{not_a_label:?}"
