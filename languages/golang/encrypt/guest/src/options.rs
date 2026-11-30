@@ -27,7 +27,7 @@
 //!
 //! `context` is the context the host expects a record's context field to
 //! hold, for a plan that takes its context from a field (the plan-level
-//! `"context_field"` key of `dynamic::record::plan`): a string that parses
+//! `"context_field"` key of `dynamic::record::Plan::from_frame`): a string that parses
 //! as a plain label, `"tenants/acme"`, which the engine checks against each
 //! record's stored context field before any key is retrieved and refuses
 //! with [`STATUS_CONTEXT_MISMATCH`](crate::status::STATUS_CONTEXT_MISMATCH).

@@ -466,7 +466,7 @@ mod query {
                 }
             }
         });
-        let plan = record::plan_with(
+        let plan = record::Plan::from_frame_with(
             dynamic::frame::serde::to_vec(&wire)
                 .unwrap()
                 .as_protected_ref(),

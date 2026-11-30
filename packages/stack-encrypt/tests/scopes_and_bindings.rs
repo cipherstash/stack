@@ -641,7 +641,7 @@ mod a_binding_in_a_query {
             "email": { "context": ["users", "email"], "outputs": ["c", "eq"], "type": "string" },
         }))
         .unwrap();
-        record::plan(declaration.as_protected_ref()).unwrap()
+        record::Plan::from_frame(declaration.as_protected_ref()).unwrap()
     }
 
     #[tokio::test]

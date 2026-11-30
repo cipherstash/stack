@@ -3,7 +3,7 @@
 //!
 //! A binding has no types to name, so it declares a record as data: per
 //! field, a context, what to produce and, optionally, what type the values
-//! are. This module reads that declaration ([`plan`](plan())) and *lowers* it to
+//! are. This module reads that declaration ([`Plan::from_frame`]) and *lowers* it to
 //! the combinators the derive's generated code is made of
 //! (`super::planned::compose`): `ciphertext`, `indexed`, the indexes'
 //! `operations` or `passthrough` per field, each under the field's label.
@@ -64,9 +64,9 @@
 //! `{"context": [...], "target": "TextEq"}`. The two forms are exclusive —
 //! a field with both is refused — and the lowering runs the named type's
 //! own plan through the [`TargetResolver`] the host installed
-//! ([`plan_with`], [`encrypt_with`], [`decrypt_with`], [`query`]), zipping
+//! ([`Plan::from_frame_with`], [`encrypt_with`], [`decrypt_with`], [`query`]), zipping
 //! its [`Pending`] into the record's so the whole record is still one
-//! ZeroKMS request. The bare entry points ([`plan`](plan()), [`encrypt`],
+//! ZeroKMS request. The bare entry points ([`Plan::from_frame`], [`encrypt`],
 //! [`decrypt`]) run with [`NoTargets`], the resolver of a build without EQL
 //! types, which refuses every target name when the plan is built: a plan
 //! that parses there has no target field.
@@ -178,7 +178,7 @@ mod values;
 
 use self::plan::refusal;
 use self::plan::Verb;
-pub use self::plan::{plan, plan_with, FieldPlan, NullMode, Output, Plan, EQL_KEY};
+pub use self::plan::{FieldPlan, NullMode, Output, Plan, EQL_KEY};
 
 /// Encrypt a record — or a batch of records — per a plan.
 ///
@@ -223,7 +223,7 @@ pub use self::plan::{plan, plan_with, FieldPlan, NullMode, Output, Plan, EQL_KEY
 /// let declaration = recipher_frame::serde::to_vec(&serde_json::json!({
 ///     "age": { "context": ["users", "age"], "outputs": ["c", "eq"], "type": "uint32" },
 /// }))?;
-/// let plan = record::plan(declaration.as_protected_ref())?;
+/// let plan = record::Plan::from_frame(declaration.as_protected_ref())?;
 ///
 /// // The row as a binding hands it over: one transport frame. Here a Rust
 /// // map writes it; a binding's codec writes the same bytes.
@@ -1122,7 +1122,7 @@ mod tests {
 
     /// The plan `value` spells, read from its frame as a binding sends it.
     fn plan(value: Tree) -> Result<Plan, Error> {
-        super::plan(
+        Plan::from_frame(
             crate::dynamic::test_frame::frame_of(&value)
                 .as_protected_ref()
                 .as_deref(),
@@ -1131,7 +1131,7 @@ mod tests {
 
     /// [`plan`], under `resolver`.
     fn plan_with(value: Tree, resolver: &(impl TargetResolver + ?Sized)) -> Result<Plan, Error> {
-        super::plan_with(
+        Plan::from_frame_with(
             crate::dynamic::test_frame::frame_of(&value)
                 .as_protected_ref()
                 .as_deref(),
@@ -1381,7 +1381,7 @@ mod tests {
         fn a_plan_that_declares_more_fields_than_it_holds_is_refused() {
             let mut bytes = vec![vitaminc_aead::frame::OBJECT];
             bytes.extend_from_slice(&u32::MAX.to_le_bytes());
-            assert!(crate::dynamic::record::plan(
+            assert!(crate::dynamic::record::Plan::from_frame(
                 Protected::new(bytes.to_vec()).as_protected_ref().as_deref()
             )
             .is_err());
@@ -7233,7 +7233,7 @@ mod tests {
             }
             let json = br#"{"age": {"context": ["users", "age"], "outputs": ["c"]}}"#;
             for bytes in [&[][..], &[0xff, 1, 2], &json[..], &repeated] {
-                let error = super::super::plan(
+                let error = super::super::Plan::from_frame(
                     Protected::new(bytes.to_vec()).as_protected_ref().as_deref(),
                 )
                 .expect_err("refused");
@@ -7284,9 +7284,10 @@ mod tests {
             typed_null.extend_from_slice(&3u32.to_le_bytes());
             typed_null.extend_from_slice(b"age");
             vitaminc_aead::leaf::write_typed_null(ty, &mut typed_null);
-            let error =
-                super::super::plan(Protected::new(typed_null).as_protected_ref().as_deref())
-                    .expect_err("a typed null spec");
+            let error = super::super::Plan::from_frame(
+                Protected::new(typed_null).as_protected_ref().as_deref(),
+            )
+            .expect_err("a typed null spec");
             expect_shape(&error, "Plan", Some("age"), None, Found::Null);
             // A field spec can be an object with a key that a spec does not
             // take. The reason is then the one for an unknown key, and not

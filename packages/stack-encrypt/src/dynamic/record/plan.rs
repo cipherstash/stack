@@ -45,7 +45,7 @@ pub enum Output {
 impl Output {
     /// The output a bare key names, or `None` for a key that is not one. A
     /// `"match"` key names the match index under default options; a plan
-    /// spells other options in the object form (see [`plan`]).
+    /// spells other options in the object form (see [`Plan::from_frame`]).
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "c" => Some(Output::Ciphertext),
@@ -522,7 +522,7 @@ pub(super) fn refusal(error: crate::Error) -> (Option<String>, Reason) {
 /// field, no two fields share a name, every field's label sits under the
 /// one plan context (or, under a context field, is its identity alone) and
 /// carries the one extension, and no two keyed fields share an identity,
-/// so the whole composes. Both the parser ([`plan`]) and the
+/// so the whole composes. Both the parser ([`Plan::from_frame`]) and the
 /// manual constructors ([`Plan::new`], [`Plan::with_context_field`]) go
 /// through the one check, so a plan in hand is a plan that holds them,
 /// whichever way it was built.
@@ -820,7 +820,7 @@ impl Plan {
     ///
     /// # Errors
     ///
-    /// Unreachable for a plan from [`plan`], [`Plan::new`] or
+    /// Unreachable for a plan from [`Plan::from_frame`], [`Plan::new`] or
     /// [`Plan::with_context_field`]: a parsed plan always composes.
     pub fn contexts(&self) -> Result<crate::Contexts, crate::Error> {
         let shapes = self.placed(compose::<()>(self, &Absent::new())?.shapes());
@@ -914,7 +914,7 @@ impl Plan {
     /// let declaration = to_vec(&serde_json::json!({
     ///     "email": { "context": ["users", "email"], "outputs": ["c"], "type": "string" },
     /// }))?;
-    /// let plan = record::plan(declaration.as_protected_ref())?;
+    /// let plan = record::Plan::from_frame(declaration.as_protected_ref())?;
     /// let values = OwnedFrame::from_buffer(to_vec(&serde_json::json!({"email": "ada@example.com"}))?)?;
     /// let call: Pending<'_, StackCipherText, _> =
     ///     Planned::new(&plan, values).encrypt_into_with_context(&keyset, Scope::new(42u64));
@@ -988,223 +988,225 @@ impl Plan {
     }
 }
 
-/// Read a record plan from its frame, for a build without EQL types:
-/// [`plan_with`] under [`NoTargets`], so a field that names a `"target"` is
-/// refused ([`TargetError::NoTargets`]).
-///
-/// # Errors
-///
-/// As [`plan_with`].
-pub fn plan(frame: vitaminc_protected::ProtectedRef<'_, [u8]>) -> Result<Plan, Error> {
-    plan_with(frame, &NoTargets)
-}
-
-/// Read a record plan from its frame, resolving each target field's name
-/// through `resolver`.
-///
-/// The plan is a frame object, read by serde
-/// (`recipher_frame::serde`):
-///
-/// ```text
-/// { <field>: { "context": <context>, "outputs": [ "c" | "passthrough" | <index>, ... ], "type": <type> }, ... }
-/// ```
-///
-/// with one optional key beside the field specs, `"context_field":
-/// "<field name>"`, which makes the plan take its context from that field
-/// of each record ([`Plan::with_context_field`]; the
-/// [module docs](crate::dynamic::record#a-plan-whose-context-is-a-field-of-the-record) give
-/// the shape), and one more, `"bind": [<part>, ...]`, the caller's
-/// bindings ([`Plan::with_bindings`]). Both keys are reserved: a top-level
-/// `"context_field"` whose value is not a string, or a `"bind"` whose
-/// value is not a list of context parts, is refused rather than read as a
-/// field of that name ([`Reason::ContextField`], [`Reason::Bind`]).
-///
-/// A field may name an EQL type as its target instead of outputs:
-///
-/// ```text
-/// { <field>: { "context": <context>, "target": "<EQL type name>", "type": <type> }, ... }
-/// ```
-///
-/// A field has `"outputs"` or `"target"`, never both. `"target"` is the
-/// type's name as the resolver lists it (`"TextEq"`), resolved when the plan
-/// is built so a name the build cannot run fails here and not at the first
-/// value; its `"type"`, when given, must be the kind the type is produced
-/// from. See the [module docs](crate::dynamic::record#a-field-that-names-an-eql-type). A
-/// target field needs a column for its label, so it is refused under a
-/// context field ([`TargetError::ContextField`]).
-///
-/// `"target"` may instead be an object of the name and the options of the
-/// index the type carries: a type that stores a JSON document
-/// (`JsonSearch`) takes the JSON index's options object, as the
-/// `{"json": ...}` output spells it, and no other type takes any.
-///
-/// ```text
-/// "target": { "name": "JsonSearch",
-///             "options": { "sealed_root": <bool>, "ordered": [<path>, ...] } }
-/// ```
-///
-/// Such a field declares the `"json"` type (or leaves it to the target),
-/// hands each document over as UTF-8 JSON text, and stores a null as SQL
-/// `NULL` (`"null": "sql"`): a document has no length to pad.
-///
-/// `<index>` is an index in its wire form, which is its key — `"eq"`,
-/// `"match"`, `"ore"` or `"ope"` — save for a match index with options other
-/// than the defaults, which is a one-entry object mapping `"match"` to them:
-///
-/// ```text
-/// { "match": { "tokenizer": "standard" | { "ngram": <length> },
-///              "downcase": <bool>, "short_words": <bool>,
-///              "k": <int>, "m": <int> } }
-/// ```
-///
-/// A bare `"match"` is the default options ([`MatchOptions::default`]:
-/// 3-grams, downcased, no short-word tokens, `k = 3`, `m = 256`), so a plan
-/// written before options had a wire form means what it always meant. In
-/// the object form each option is optional and defaults the same way; an
-/// unknown or repeated option, or a set the match scheme refuses (`k`
-/// outside `3..=16`, `m` not a power of two in `32..=65536`, a zero n-gram
-/// length, `short_words` beside the standard tokenizer or an n-gram length
-/// under 3), is refused. The
-/// other three indexes have no options and no object form. A field names
-/// each output key at most once, so it carries at most one match index.
-/// [`IndexSpec`] serializes to this form and [`IndexSpec::from_frame`]
-/// reads it. `"passthrough"` is a field's only output when it has it.
-///
-/// [`MatchOptions::default`]: crate::sem::MatchOptions::default
-///
-/// `"type"` names a [`ValueKind`] (`"int64"`, `"string"`, …; see
-/// [`ValueKind::name`]): vitaminc's vocabulary, not one of this crate's. It
-/// is **required on every field with a term output** (`"eq"`, `"match"`,
-/// `"ore"`, `"ope"`): the field's terms derive from that one kind, and every
-/// value is checked against it on the way in and on the way out, so a
-/// binding is never trusted to have tagged each value alike (a `34` sent once
-/// as a `Float64` and once as an `Int64` would store two terms under one
-/// field). A field with term outputs and no `"type"` is refused when the plan
-/// is built ([`Error::UntypedIndex`], naming the field). It is optional on a
-/// field whose only output is `"c"` or
-/// `"passthrough"`, and on a target field, whose kind is the EQL type's own.
-/// Declared, it is checked against the field's outputs here ([`admits`](crate::dynamic::admits)) and
-/// decides nothing about the bytes (see the
-/// [module docs](crate::dynamic::record#what-a-fields-type-decides-and-what-it-does-not)).
-///
-/// `"null"`, when given, is `"sealed"` or `"sql"`: how the field stores a
-/// value that is not there ([`NullMode`]). Without it a row must
-/// have the field, and a typed field refuses a null. `"sealed"` seals a
-/// null as a typed null as long as a value, so the stored record does not
-/// show it, and beside an equality index stores a null's equality term, the
-/// one every null of the field shares, which an `eq` query of a null finds.
-/// The field must declare a type of fixed width: a bool, a number, a date, a
-/// timestamp, a decimal, or a UUID. Equality must be the only index of the
-/// field, or of a target field's EQL type. `"sql"` stores nothing for a null
-/// or a missing field, so the host's columns hold SQL `NULL`; any field but
-/// a passthrough takes it.
-///
-/// `<context>` is read by [`crate::dynamic::context`](crate::dynamic::context()) and must be
-/// the field's label, optionally extended; the
-/// [module docs](crate::dynamic::record#what-a-fields-context-must-be) give the shape.
-///
-/// # Examples
-///
-/// ```
-/// use stack_encrypt::dynamic::{record, NoTargets, Output};
-/// use stack_encrypt::target::IndexSpec;
-/// use stack_encrypt::AsProtectedRef;
-///
-/// // As a binding sends it: seal `age` under the label users/age and index
-/// // it for equality.
-/// let frame = recipher_frame::serde::to_vec(&serde_json::json!({
-///     "age": {
-///         "context": ["users", "age"],
-///         "outputs": ["c", "eq"],
-///         "type": "uint32",
-///     },
-/// }))?;
-/// let plan = record::plan_with(frame.as_protected_ref(), &NoTargets)?;
-///
-/// assert_eq!(plan.fields().len(), 1);
-/// assert_eq!(plan.fields()[0].name(), "age");
-/// assert_eq!(plan.label().map(ToString::to_string).as_deref(), Some("users"));
-/// assert_eq!(
-///     plan.fields()[0].outputs(),
-///     [Output::Ciphertext, Output::Term(IndexSpec::Equality)]
-/// );
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Plan`] for a plan that is not an object of field specs
-/// (including bytes that are not one frame, which is how a field or key
-/// given twice is refused: the frame refuses it), an empty plan, a spec with
-/// a key other than `"context"`, `"outputs"`, `"target"`, `"type"` and
-/// `"null"`, a `"null"` other than `"sealed"` or `"sql"`, a field that cannot
-/// store a null as its `"null"` says ([`NullMode`]),
-/// missing `"context"`, having neither `"outputs"` nor `"target"` or having
-/// both, an output list that is not a list of outputs (above), is empty,
-/// names an output key twice or names `"passthrough"` beside another
-/// output, a `"target"` that is not a non-empty string, a `"type"` that is
-/// not a string naming a [`ValueKind`], a type that does not admit one of
-/// the field's index outputs, a context that is not a label of at least two
-/// segments (optionally extended), fields under different contexts or
-/// extensions, or a plan [`Plan::new`] refuses; with
-/// `"context_field"`, a value that is not a string, naming no field of the
-/// plan, or a plan [`Plan::with_context_field`] refuses.
-/// [`Error::UntypedIndex`], naming the field, for a field with a term output
-/// and no `"type"`. [`Error::Context`] for a `"context"` that is present but
-/// is not a context at all, or renders empty. [`Error::Target`] for a
-/// target the resolver refuses ([`Plan::new_with`]).
-pub fn plan_with(
-    frame: vitaminc_protected::ProtectedRef<'_, [u8]>,
-    resolver: &(impl TargetResolver + ?Sized),
-) -> Result<Plan, Error> {
-    let frame = frame.risky_ref();
-    let wire: PlanWire =
-        recipher_frame::serde::from_slice(frame).map_err(|e| plan_refusal(&e, frame))?;
-    let mut fields: Vec<FieldPlan> = Vec::with_capacity(wire.fields.len());
-    for (name, spec) in wire.fields {
-        let spec =
-            FieldSpec::try_from(spec).map_err(|reason| Error::bad_plan(reason).in_field(&name))?;
-        let context =
-            crate::dynamic::context::non_empty(spec.context.0).map_err(|e| e.in_field(&name))?;
-        let field = match spec.what {
-            What::Outputs(outputs) => FieldPlan::new(name, context, outputs)?,
-            What::Target(target, options) => {
-                let field = FieldPlan::with_target(name, context, target)?;
-                match options {
-                    Some(options) => field.with_target_options(options),
-                    None => field,
-                }
-            }
-        };
-        let field = match spec.field_type {
-            Some(KindName(field_type)) => field.with_type(field_type)?,
-            None => field,
-        };
-        fields.push(match spec.null {
-            Some(NullName(null)) => field.with_null(null),
-            None => field,
-        });
+impl Plan {
+    /// Read a record plan from its frame, for a build without EQL types:
+    /// [`from_frame_with`](Self::from_frame_with) under [`NoTargets`], so a field that names a `"target"` is
+    /// refused ([`TargetError::NoTargets`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`from_frame_with`](Self::from_frame_with).
+    pub fn from_frame(frame: vitaminc_protected::ProtectedRef<'_, [u8]>) -> Result<Self, Error> {
+        Self::from_frame_with(frame, &NoTargets)
     }
-    // The whole-plan rules are the constructors', so a parsed plan and a
-    // hand-built one are refused alike.
-    let plan = match wire.context_field {
-        Some(name) => Plan::with_context_field(name, fields),
-        None => Plan::new_with(fields, resolver),
-    }?;
-    // The grammar's `bind` is a nonempty list of scalar parts: an explicit
-    // empty list is not an absent key, and a grouped part is not a part Go
-    // can supply through `Bind`.
-    match wire.bindings {
-        None => Ok(plan),
-        Some(parts) if parts.is_empty() => Err(Error::bad_plan(Reason::EmptyBinding)),
-        Some(parts)
-            if parts
-                .iter()
-                .any(|part| matches!(part, ContextPiece::List(_))) =>
-        {
-            Err(Error::bad_plan(Reason::Bind))
+
+    /// Read a record plan from its frame, resolving each target field's name
+    /// through `resolver`.
+    ///
+    /// The plan is a frame object, read by serde
+    /// (`recipher_frame::serde`):
+    ///
+    /// ```text
+    /// { <field>: { "context": <context>, "outputs": [ "c" | "passthrough" | <index>, ... ], "type": <type> }, ... }
+    /// ```
+    ///
+    /// with one optional key beside the field specs, `"context_field":
+    /// "<field name>"`, which makes the plan take its context from that field
+    /// of each record ([`Plan::with_context_field`]; the
+    /// [module docs](crate::dynamic::record#a-plan-whose-context-is-a-field-of-the-record) give
+    /// the shape), and one more, `"bind": [<part>, ...]`, the caller's
+    /// bindings ([`Plan::with_bindings`]). Both keys are reserved: a top-level
+    /// `"context_field"` whose value is not a string, or a `"bind"` whose
+    /// value is not a list of context parts, is refused rather than read as a
+    /// field of that name ([`Reason::ContextField`], [`Reason::Bind`]).
+    ///
+    /// A field may name an EQL type as its target instead of outputs:
+    ///
+    /// ```text
+    /// { <field>: { "context": <context>, "target": "<EQL type name>", "type": <type> }, ... }
+    /// ```
+    ///
+    /// A field has `"outputs"` or `"target"`, never both. `"target"` is the
+    /// type's name as the resolver lists it (`"TextEq"`), resolved when the plan
+    /// is built so a name the build cannot run fails here and not at the first
+    /// value; its `"type"`, when given, must be the kind the type is produced
+    /// from. See the [module docs](crate::dynamic::record#a-field-that-names-an-eql-type). A
+    /// target field needs a column for its label, so it is refused under a
+    /// context field ([`TargetError::ContextField`]).
+    ///
+    /// `"target"` may instead be an object of the name and the options of the
+    /// index the type carries: a type that stores a JSON document
+    /// (`JsonSearch`) takes the JSON index's options object, as the
+    /// `{"json": ...}` output spells it, and no other type takes any.
+    ///
+    /// ```text
+    /// "target": { "name": "JsonSearch",
+    ///             "options": { "sealed_root": <bool>, "ordered": [<path>, ...] } }
+    /// ```
+    ///
+    /// Such a field declares the `"json"` type (or leaves it to the target),
+    /// hands each document over as UTF-8 JSON text, and stores a null as SQL
+    /// `NULL` (`"null": "sql"`): a document has no length to pad.
+    ///
+    /// `<index>` is an index in its wire form, which is its key — `"eq"`,
+    /// `"match"`, `"ore"` or `"ope"` — save for a match index with options other
+    /// than the defaults, which is a one-entry object mapping `"match"` to them:
+    ///
+    /// ```text
+    /// { "match": { "tokenizer": "standard" | { "ngram": <length> },
+    ///              "downcase": <bool>, "short_words": <bool>,
+    ///              "k": <int>, "m": <int> } }
+    /// ```
+    ///
+    /// A bare `"match"` is the default options ([`MatchOptions::default`]:
+    /// 3-grams, downcased, no short-word tokens, `k = 3`, `m = 256`), so a plan
+    /// written before options had a wire form means what it always meant. In
+    /// the object form each option is optional and defaults the same way; an
+    /// unknown or repeated option, or a set the match scheme refuses (`k`
+    /// outside `3..=16`, `m` not a power of two in `32..=65536`, a zero n-gram
+    /// length, `short_words` beside the standard tokenizer or an n-gram length
+    /// under 3), is refused. The
+    /// other three indexes have no options and no object form. A field names
+    /// each output key at most once, so it carries at most one match index.
+    /// [`IndexSpec`] serializes to this form and [`IndexSpec::from_frame`]
+    /// reads it. `"passthrough"` is a field's only output when it has it.
+    ///
+    /// [`MatchOptions::default`]: crate::sem::MatchOptions::default
+    ///
+    /// `"type"` names a [`ValueKind`] (`"int64"`, `"string"`, …; see
+    /// [`ValueKind::name`]): vitaminc's vocabulary, not one of this crate's. It
+    /// is **required on every field with a term output** (`"eq"`, `"match"`,
+    /// `"ore"`, `"ope"`): the field's terms derive from that one kind, and every
+    /// value is checked against it on the way in and on the way out, so a
+    /// binding is never trusted to have tagged each value alike (a `34` sent once
+    /// as a `Float64` and once as an `Int64` would store two terms under one
+    /// field). A field with term outputs and no `"type"` is refused when the plan
+    /// is built ([`Error::UntypedIndex`], naming the field). It is optional on a
+    /// field whose only output is `"c"` or
+    /// `"passthrough"`, and on a target field, whose kind is the EQL type's own.
+    /// Declared, it is checked against the field's outputs here ([`admits`](crate::dynamic::admits)) and
+    /// decides nothing about the bytes (see the
+    /// [module docs](crate::dynamic::record#what-a-fields-type-decides-and-what-it-does-not)).
+    ///
+    /// `"null"`, when given, is `"sealed"` or `"sql"`: how the field stores a
+    /// value that is not there ([`NullMode`]). Without it a row must
+    /// have the field, and a typed field refuses a null. `"sealed"` seals a
+    /// null as a typed null as long as a value, so the stored record does not
+    /// show it, and beside an equality index stores a null's equality term, the
+    /// one every null of the field shares, which an `eq` query of a null finds.
+    /// The field must declare a type of fixed width: a bool, a number, a date, a
+    /// timestamp, a decimal, or a UUID. Equality must be the only index of the
+    /// field, or of a target field's EQL type. `"sql"` stores nothing for a null
+    /// or a missing field, so the host's columns hold SQL `NULL`; any field but
+    /// a passthrough takes it.
+    ///
+    /// `<context>` is read by [`crate::dynamic::context`](crate::dynamic::context()) and must be
+    /// the field's label, optionally extended; the
+    /// [module docs](crate::dynamic::record#what-a-fields-context-must-be) give the shape.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use stack_encrypt::dynamic::{record, NoTargets, Output};
+    /// use stack_encrypt::target::IndexSpec;
+    /// use stack_encrypt::AsProtectedRef;
+    ///
+    /// // As a binding sends it: seal `age` under the label users/age and index
+    /// // it for equality.
+    /// let frame = recipher_frame::serde::to_vec(&serde_json::json!({
+    ///     "age": {
+    ///         "context": ["users", "age"],
+    ///         "outputs": ["c", "eq"],
+    ///         "type": "uint32",
+    ///     },
+    /// }))?;
+    /// let plan = record::Plan::from_frame_with(frame.as_protected_ref(), &NoTargets)?;
+    ///
+    /// assert_eq!(plan.fields().len(), 1);
+    /// assert_eq!(plan.fields()[0].name(), "age");
+    /// assert_eq!(plan.label().map(ToString::to_string).as_deref(), Some("users"));
+    /// assert_eq!(
+    ///     plan.fields()[0].outputs(),
+    ///     [Output::Ciphertext, Output::Term(IndexSpec::Equality)]
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Plan`] for a plan that is not an object of field specs
+    /// (including bytes that are not one frame, which is how a field or key
+    /// given twice is refused: the frame refuses it), an empty plan, a spec with
+    /// a key other than `"context"`, `"outputs"`, `"target"`, `"type"` and
+    /// `"null"`, a `"null"` other than `"sealed"` or `"sql"`, a field that cannot
+    /// store a null as its `"null"` says ([`NullMode`]),
+    /// missing `"context"`, having neither `"outputs"` nor `"target"` or having
+    /// both, an output list that is not a list of outputs (above), is empty,
+    /// names an output key twice or names `"passthrough"` beside another
+    /// output, a `"target"` that is not a non-empty string, a `"type"` that is
+    /// not a string naming a [`ValueKind`], a type that does not admit one of
+    /// the field's index outputs, a context that is not a label of at least two
+    /// segments (optionally extended), fields under different contexts or
+    /// extensions, or a plan [`Plan::new`] refuses; with
+    /// `"context_field"`, a value that is not a string, naming no field of the
+    /// plan, or a plan [`Plan::with_context_field`] refuses.
+    /// [`Error::UntypedIndex`], naming the field, for a field with a term output
+    /// and no `"type"`. [`Error::Context`] for a `"context"` that is present but
+    /// is not a context at all, or renders empty. [`Error::Target`] for a
+    /// target the resolver refuses ([`Plan::new_with`]).
+    pub fn from_frame_with(
+        frame: vitaminc_protected::ProtectedRef<'_, [u8]>,
+        resolver: &(impl TargetResolver + ?Sized),
+    ) -> Result<Self, Error> {
+        let frame = frame.risky_ref();
+        let wire: PlanWire =
+            recipher_frame::serde::from_slice(frame).map_err(|e| plan_refusal(&e, frame))?;
+        let mut fields: Vec<FieldPlan> = Vec::with_capacity(wire.fields.len());
+        for (name, spec) in wire.fields {
+            let spec = FieldSpec::try_from(spec)
+                .map_err(|reason| Error::bad_plan(reason).in_field(&name))?;
+            let context = crate::dynamic::context::non_empty(spec.context.0)
+                .map_err(|e| e.in_field(&name))?;
+            let field = match spec.what {
+                What::Outputs(outputs) => FieldPlan::new(name, context, outputs)?,
+                What::Target(target, options) => {
+                    let field = FieldPlan::with_target(name, context, target)?;
+                    match options {
+                        Some(options) => field.with_target_options(options),
+                        None => field,
+                    }
+                }
+            };
+            let field = match spec.field_type {
+                Some(KindName(field_type)) => field.with_type(field_type)?,
+                None => field,
+            };
+            fields.push(match spec.null {
+                Some(NullName(null)) => field.with_null(null),
+                None => field,
+            });
         }
-        Some(parts) => plan.with_bindings(parts),
+        // The whole-plan rules are the constructors', so a parsed plan and a
+        // hand-built one are refused alike.
+        let plan = match wire.context_field {
+            Some(name) => Plan::with_context_field(name, fields),
+            None => Plan::new_with(fields, resolver),
+        }?;
+        // The grammar's `bind` is a nonempty list of scalar parts: an explicit
+        // empty list is not an absent key, and a grouped part is not a part Go
+        // can supply through `Bind`.
+        match wire.bindings {
+            None => Ok(plan),
+            Some(parts) if parts.is_empty() => Err(Error::bad_plan(Reason::EmptyBinding)),
+            Some(parts)
+                if parts
+                    .iter()
+                    .any(|part| matches!(part, ContextPiece::List(_))) =>
+            {
+                Err(Error::bad_plan(Reason::Bind))
+            }
+            Some(parts) => plan.with_bindings(parts),
+        }
     }
 }
 

@@ -112,7 +112,7 @@ fn plan(column: &Column) -> record::Plan {
             }
         }
     });
-    record::plan_with(
+    record::Plan::from_frame_with(
         dynamic::frame::serde::to_vec(&wire)
             .expect("the plan is a frame")
             .as_protected_ref(),

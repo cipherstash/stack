@@ -317,7 +317,8 @@ fn frame_of_json(value: &Json) -> vitaminc_protected::Buffer {
 }
 
 fn plan_of(json: &Json) -> DataPlan {
-    record::plan(frame_of_json(json).as_protected_ref()).expect("the frozen plan parses")
+    record::Plan::from_frame(frame_of_json(json).as_protected_ref())
+        .expect("the frozen plan parses")
 }
 
 // ---- sealing and opening ----------------------------------------------------

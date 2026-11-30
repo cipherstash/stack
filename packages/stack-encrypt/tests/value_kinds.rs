@@ -188,7 +188,8 @@ fn data_plan() -> DataPlan {
             )
         })
         .collect();
-    record::plan(object(fields).into_buffer().as_protected_ref()).expect("the data plan parses")
+    record::Plan::from_frame(object(fields).into_buffer().as_protected_ref())
+        .expect("the data plan parses")
 }
 
 /// The source as a binding hands it over: one frame, a map of the fields in

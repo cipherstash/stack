@@ -103,7 +103,7 @@ async fn shared_record_runtime_profile() {
         if !case.null.is_empty() {
             spec["null"] = json!(case.null);
         }
-        let plan = record::plan(
+        let plan = record::Plan::from_frame(
             recipher_frame::serde::to_vec(&json!({"value":spec}))
                 .unwrap()
                 .as_protected_ref(),

@@ -517,7 +517,7 @@ fn answers(
 /// let declaration = recipher_frame::serde::to_vec(&serde_json::json!({
 ///     "age": { "context": ["users", "age"], "outputs": ["c", "eq", "ore"], "type": "uint32" },
 /// }))?;
-/// let plan = record::plan(declaration.as_protected_ref())?;
+/// let plan = record::Plan::from_frame(declaration.as_protected_ref())?;
 ///
 /// let operators = field_operators(&plan, "age", &NoTargets)?;
 /// assert_eq!(operators[0], (Op::Eq, IndexSpec::Equality));
@@ -779,7 +779,7 @@ fn query_tokens(value: &OwnedFrame, options: &MatchOptions) -> Result<QueryToken
 ///     "context": ["users", "profile"], "type": "json", "null": "sql",
 ///     "target": {"name": "JsonSearch", "options": {"ordered": ["$.age"]}}
 /// }}))?;
-/// let plan = record::plan_with(declaration.as_protected_ref(), &Documents)?;
+/// let plan = record::Plan::from_frame_with(declaration.as_protected_ref(), &Documents)?;
 /// // What `jsonb_path_match(col, $1, $2)` takes: the predicate, and its
 /// // variables as the JSON text of one object.
 /// // Each part goes straight into a protected frame, so no plain buffer
@@ -1055,7 +1055,7 @@ where
 /// let declaration = recipher_frame::serde::to_vec(&serde_json::json!({
 ///     "age": { "context": ["users", "age"], "outputs": ["c", "ore"], "type": "uint32" },
 /// }))?;
-/// let plan = record::plan(declaration.as_protected_ref())?;
+/// let plan = record::Plan::from_frame(declaration.as_protected_ref())?;
 ///
 /// let term = query_term(&keyset, &plan, "age", Op::Lt, 40u32, &NoTargets)?.await?;
 ///
@@ -1441,7 +1441,7 @@ mod tests {
             "match".into(),
             Tree::Object(vec![("downcase".into(), Tree::Bool(false))]),
         )]);
-        record::plan(
+        record::Plan::from_frame(
             frame_of(&Tree::Object(vec![
                 field("email", "string", vec![text("c"), text("eq")]),
                 field("name", "string", vec![text("c"), text("match")]),
@@ -1766,7 +1766,7 @@ mod tests {
     async fn accepted_block_ore_text_derives_a_block_ore_term() {
         let cipher = cipher().await;
         let keyset = cipher.default_keyset();
-        let plan = record::plan(
+        let plan = record::Plan::from_frame(
             frame_of(&Tree::Object(vec![field(
                 "title",
                 "string",
@@ -1812,7 +1812,7 @@ mod tests {
                 ]),
             )
         };
-        let plan = record::plan(
+        let plan = record::Plan::from_frame(
             frame_of(&Tree::Object(vec![
                 ("context_field".into(), text("tenant")),
                 one("tenant", "string", "passthrough"),
@@ -2194,7 +2194,7 @@ mod tests {
         use vitaminc_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
         let cipher = cipher().await;
         let keyset = cipher.default_keyset();
-        let plan = record::plan(
+        let plan = record::Plan::from_frame(
             frame_of(&Tree::Object(vec![
                 field("tiny", "int16", vec![text("c"), text("ore")]),
                 field("huge", "int128", vec![text("c"), text("ope")]),
@@ -2684,7 +2684,7 @@ mod tests {
     }
 
     fn match_type_plan() -> Plan {
-        record::plan_with(
+        record::Plan::from_frame_with(
             frame_of(&Tree::Object(vec![(
                 "name".into(),
                 Tree::Object(vec![
@@ -2848,7 +2848,7 @@ mod tests {
     async fn a_target_field_answers_with_its_types_query_and_domain() {
         let cipher = cipher().await;
         let keyset = cipher.default_keyset();
-        let plan = record::plan_with(
+        let plan = record::Plan::from_frame_with(
             frame_of(&Tree::Object(vec![(
                 "email".into(),
                 Tree::Object(vec![
@@ -2956,7 +2956,7 @@ mod tests {
 
     /// A plan with one field, `email`, naming [`OrderedText`]'s type.
     fn ordered_text_plan(resolver: &OrderedText) -> Plan {
-        record::plan_with(
+        record::Plan::from_frame_with(
             frame_of(&Tree::Object(vec![(
                 "email".into(),
                 Tree::Object(vec![

@@ -59,7 +59,7 @@ fn field(context: &[&str], outputs: &[&str], kind: &str) -> OwnedFrame {
 }
 
 fn plan_of(declaration: Vec<(&str, OwnedFrame)>) -> Result<record::Plan, dynamic::Error> {
-    record::plan(object(declaration).into_buffer().as_protected_ref())
+    record::Plan::from_frame(object(declaration).into_buffer().as_protected_ref())
 }
 
 /// A plan whose context is in the declaration: `email` sealed and indexed

@@ -76,7 +76,7 @@ fn plan(corpus: &Corpus, case: &Case) -> record::Plan {
     let declaration = json!({corpus.field.clone(): {
         "context": context, "outputs": ["c", "eq"], "type": case.kind,
     }});
-    record::plan(
+    record::Plan::from_frame(
         recipher_frame::serde::to_vec(&declaration)
             .unwrap()
             .as_protected_ref(),

@@ -79,7 +79,7 @@ by hand.
   another field's label does not open, as it would not under ZeroKMS. The
   index key is `FakeDataKeySource`'s: `SHA-256("stack-kms::FakeDataKeySource::index-key::v1"
   ‖ keyset_id)`, the same every test in the repository derives terms under.
-- **`plan`.** The declaration in the data grammar `dynamic::record::plan`
+- **`plan`.** The declaration in the data grammar `dynamic::record::Plan::from_frame`
   parses: per field its label (a list of plain segments), its outputs (`"c"`,
   `"passthrough"`, or an index key `"eq"`, `"match"`, `"ore"`, `"ope"`) and its
   `"type"` (a vitaminc `ValueKind` name). The typed author writes the same

@@ -31,7 +31,7 @@ use super::targets::{self, decrypt_under, encrypt_under, query_under, Target, Ta
 /// label's column alone.
 ///
 /// Pass `&EqlTargets` wherever the dynamic interface accepts a resolver,
-/// such as `stack_encrypt::dynamic::record::plan_with`.
+/// such as `stack_encrypt::dynamic::record::Plan::from_frame_with`.
 ///
 /// ```
 /// use eql_bindings::encryption::EqlTargets;
@@ -296,7 +296,8 @@ mod tests {
                 }
             });
             let frame = dynamic::frame::serde::to_vec(&wire).expect("plan frame");
-            let plan = record::plan_with(frame.as_protected_ref(), &EqlTargets).expect("plan");
+            let plan =
+                record::Plan::from_frame_with(frame.as_protected_ref(), &EqlTargets).expect("plan");
             dynamic::field_operators(&plan, "profile", &EqlTargets)
                 .expect("operators")
                 .into_iter()
@@ -397,7 +398,8 @@ mod tests {
             }
         });
         let frame = dynamic::frame::serde::to_vec(&wire).expect("plan frame");
-        let error = record::plan_with(frame.as_protected_ref(), &EqlTargets).unwrap_err();
+        let error =
+            record::Plan::from_frame_with(frame.as_protected_ref(), &EqlTargets).unwrap_err();
         assert_eq!(
             error.reason(),
             Some(dynamic::Reason::TargetOptions),

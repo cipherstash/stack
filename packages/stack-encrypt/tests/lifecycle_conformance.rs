@@ -109,7 +109,7 @@ async fn cipher() -> (StackCipher<Source>, Arc<Observations>) {
 }
 
 fn plan() -> record::Plan {
-    record::plan(
+    record::Plan::from_frame(
         (recipher_frame::serde::to_vec(&serde_json::json!({
             "value": {"context": ["lifecycle", "value"], "outputs": ["c"], "type": "string"}
         }))

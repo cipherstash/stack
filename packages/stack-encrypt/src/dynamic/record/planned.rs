@@ -30,7 +30,7 @@
 //!     "email": { "context": ["users", "email"], "outputs": ["c", "eq"], "type": "string" },
 //!     "age": { "context": ["users", "age"], "outputs": ["c", "ore"], "type": "uint64" },
 //! }))?;
-//! let plan = record::plan(declaration.as_protected_ref())?;
+//! let plan = record::Plan::from_frame(declaration.as_protected_ref())?;
 //!
 //! // Each value goes straight into a frame, which keeps its bytes under
 //! // `Protected` and wipes them when it is dropped. A row is a map of them.
@@ -1613,7 +1613,7 @@ mod tests {
             field("age", &["c", "eq"], "uint32"),
             field("id", &["passthrough"], "uint64"),
         ]);
-        crate::dynamic::record::plan(frame_of(&value).as_protected_ref().as_deref())
+        crate::dynamic::record::Plan::from_frame(frame_of(&value).as_protected_ref().as_deref())
             .expect("parses")
     }
     /// Two sealed fields, so a row that leaves out neither asks for two
@@ -1623,7 +1623,7 @@ mod tests {
             field("age", &["c", "eq"], "uint32"),
             field("id", &["c"], "uint64"),
         ]);
-        crate::dynamic::record::plan(frame_of(&value).as_protected_ref().as_deref())
+        crate::dynamic::record::Plan::from_frame(frame_of(&value).as_protected_ref().as_deref())
             .expect("parses")
     }
     async fn cipher() -> StackCipher<FakeDataKeySource> {

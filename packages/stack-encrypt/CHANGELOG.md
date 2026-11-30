@@ -571,6 +571,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- **A plan is read with `Plan::from_frame`.** Three paths have moved too.
+  The code is the same. Only the names and the paths have changed.
+  - `dynamic::record::plan(frame)` is now `Plan::from_frame(frame)`.
+    `dynamic::record::plan_with(frame, resolver)` is now
+    `Plan::from_frame_with(frame, resolver)`. `Plan` is at
+    `dynamic::Plan` and `dynamic::record::Plan`, as before.
+  - `plan::IntoLabel` is now `dynamic::IntoLabel`. The trait needs the
+    `dynamic` feature, because only the dynamic interface uses it. The
+    `plan` module keeps `PlanError`.
+  - The module `dynamic::planned` is now `dynamic::record::planned`.
+    `Planned`, `QueryPlan`, `FieldHandle`, `DynamicQuery` and `QueryValue`
+    are still at `dynamic::`, so code that uses those paths needs no
+    change.
+
 - **A `Ciphertext` decrypts only into a type that is built from one scalar**
   (#2009). `OpaqueDecode` was implemented for every `Decrypt` type that is
   `Zeroize`. So `keyset.decrypt::<Vec<String>>(ciphertext)` compiled,

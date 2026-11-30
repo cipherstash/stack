@@ -135,7 +135,10 @@ fn shared_declaration_grammar() {
             assert!(boundary.fields.is_empty());
         }
         // No cipher/key source exists: declaration checking cannot do key I/O.
-        match (record::plan(frame.as_protected_ref()), case.expected_error) {
+        match (
+            record::Plan::from_frame(frame.as_protected_ref()),
+            case.expected_error,
+        ) {
             (Ok(plan), None) => {
                 if let Some(expected) = case.normalized {
                     let actual = normalized(&plan);

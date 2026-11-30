@@ -165,7 +165,7 @@ fn parse_term(value: Frame<'_>, kind: u32) -> Result<IndexSpec, u32> {
 /// Encrypt a record — or a batch of records — per a plan.
 ///
 /// Both arguments are codec-encoded: the plan is the object
-/// [`dynamic::record::plan`] parses, the source an object of
+/// [`dynamic::record::Plan::from_frame`] parses, the source an object of
 /// `{ field: value }` (one record) or an array of them (a batch). The
 /// result is a codec-encoded ciphertext tree — per record a map of
 /// `field → { output-key → node }`.
@@ -442,7 +442,7 @@ fn parse_query<'f>(
 /// input's are, before the plan's own grammar.
 fn parse_plan(plan: &Bytes) -> Result<dynamic::record::Plan, u32> {
     let _ = parse_frame(plan)?;
-    dynamic::record::plan_with(lend(plan), &resolver()).map_err(|e| fail_dynamic(&e))
+    dynamic::record::Plan::from_frame_with(lend(plan), &resolver()).map_err(|e| fail_dynamic(&e))
 }
 
 // =============================================================================
@@ -450,7 +450,7 @@ fn parse_plan(plan: &Bytes) -> Result<dynamic::record::Plan, u32> {
 // =============================================================================
 
 /// Check a codec-encoded plan without a cipher: everything
-/// [`dynamic::record::plan`] refuses — a malformed object, an unknown output,
+/// [`dynamic::record::Plan::from_frame`] refuses — a malformed object, an unknown output,
 /// a type that does not admit one of its indexes, a context that is not a
 /// label of two or more segments, two fields under one identity — is
 /// [`STATUS_ENCODING`]. The Go generator (`stashgen`) asks this for every

@@ -26,8 +26,8 @@ SDK syntax. It is an experimental conformance profile, not a new production wire
 version. The input is a Vitamin C **typed transport frame**. JSON below is a
 readable projection; it cannot distinguish every integer width or carry bytes.
 
-The executable authority is `stack_encrypt::dynamic::record::plan_with`, with the
-selected target resolver. Native `record::plan` and the Go guest without EQL use
+The executable authority is `stack_encrypt::dynamic::record::Plan::from_frame_with`, with the
+selected target resolver. Native `record::Plan::from_frame` and the Go guest without EQL use
 `NoTargets`. The corpus fixes that resolver explicitly as `none`. It checks
 target syntax and unavailable-target refusals; it does not certify EQL targets.
 

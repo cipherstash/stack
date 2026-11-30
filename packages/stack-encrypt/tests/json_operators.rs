@@ -144,7 +144,7 @@ fn scoped_plan_of(target: Value, scope: u64, binding: Option<u64>) -> record::Pl
 }
 
 fn parsed(wire: &Value) -> record::Plan {
-    record::plan_with(
+    record::Plan::from_frame_with(
         dynamic::frame::serde::to_vec(wire)
             .unwrap()
             .as_protected_ref(),
@@ -1337,7 +1337,7 @@ async fn rows_that_are_not_the_reads_are_refused() {
     // An entry of another field of the plan, under another column: the
     // selector is derived under this field's column, so it is not the
     // one asked for.
-    let two = record::plan_with(
+    let two = record::Plan::from_frame_with(
         (dynamic::frame::serde::to_vec(&json!({
             "profile": {"context": ["users", "profile"], "type": "json", "null": "sql",
                         "target": {"name": "JsonSearch", "options": {"ordered": ["$.age"]}}},
@@ -1554,7 +1554,7 @@ fn a_malformed_read_is_refused_before_any_key() {
     // A field that does not store a document has no reads.
     let wire =
         json!({"email": {"context": ["users", "email"], "type": "string", "outputs": ["c"]}});
-    let scalar = record::plan_with(
+    let scalar = record::Plan::from_frame_with(
         dynamic::frame::serde::to_vec(&wire)
             .unwrap()
             .as_protected_ref(),
@@ -2234,7 +2234,7 @@ mod element_match {
                 "profile": {"context": ["users", "profile"], "type": "json", "null": "sql",
                             "target": {"name": "JsonSearch", "options": {"ordered": ["$.a[*].b"]}}}
             });
-            let plan = record::plan_with(
+            let plan = record::Plan::from_frame_with(
                 dynamic::frame::serde::to_vec(&wire)
                     .unwrap()
                     .as_protected_ref(),
@@ -3315,7 +3315,7 @@ mod compiled_match {
                 "profile": {"context": ["users", "profile"], "type": "json", "null": "sql",
                             "target": "JsonSearch"}
             });
-            let plan = record::plan_with(
+            let plan = record::Plan::from_frame_with(
                 dynamic::frame::serde::to_vec(&wire)
                     .unwrap()
                     .as_protected_ref(),

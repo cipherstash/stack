@@ -133,7 +133,7 @@ fn plan(case: &Case) -> record::Plan {
             ("type", frame("string")),
         ]),
     ));
-    record::plan(object(fields).into_buffer().as_protected_ref()).unwrap()
+    record::Plan::from_frame(object(fields).into_buffer().as_protected_ref()).unwrap()
 }
 fn source(case: &Case) -> OwnedFrame {
     let mut fields = vec![];
@@ -301,7 +301,7 @@ async fn shared_context_composition() {
             sent.lock().unwrap().generated(),
             std::slice::from_ref(&vector.descriptor)
         );
-        let query_plan = record::plan(
+        let query_plan = record::Plan::from_frame(
             object(vec![(
                 "text",
                 object(vec![
@@ -638,7 +638,7 @@ async fn shared_context_boundaries() {
                 .map(str::to_owned)
                 .collect::<Vec<_>>();
             label.push("text".into());
-            record::plan(
+            record::Plan::from_frame(
                 object(vec![(
                     "text",
                     object(vec![
@@ -730,7 +730,7 @@ async fn a_grouped_extension_remains_one_part_when_appended() {
             ("outputs", frame(vec!["c"])),
         ]),
     )]);
-    assert!(record::plan(declaration.into_buffer().as_protected_ref()).is_err());
+    assert!(record::Plan::from_frame(declaration.into_buffer().as_protected_ref()).is_err());
 }
 
 /// A record the removed plan chain sealed when a second `.extend` replaced

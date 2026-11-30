@@ -1,7 +1,7 @@
 //! EQL types as plan field targets: what the host that holds them installs.
 //!
 //! A data plan field may name an EQL type instead of its outputs
-//! (`{"target": "TextEq", "context": [...]}`; see [`record::plan`]). The
+//! (`{"target": "TextEq", "context": [...]}`; see [`record::Plan::from_frame`]). The
 //! engine knows no EQL type: `eql-bindings` depends on this crate, so this
 //! crate cannot depend on it. A host that has the EQL types resolves the
 //! name, as the Go guest's EQL build does. This module is the seam: a
@@ -23,7 +23,7 @@
 //! crate that owns the data grammar, and `eql-bindings` is tested to spell
 //! its table the same way.
 //!
-//! [`record::plan`]: super::record::plan()
+//! [`record::Plan::from_frame`]: super::record::Plan::from_frame()
 
 use std::fmt;
 
@@ -665,7 +665,7 @@ pub trait TargetResolver {
 
 /// The resolver of a build that holds no EQL types: every name is refused
 /// with [`TargetError::NoTargets`], so a plan naming a target fails when it
-/// is built ([`record::plan`](super::record::plan())), before any value is
+/// is built ([`record::Plan::from_frame`](super::record::Plan::from_frame())), before any value is
 /// read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NoTargets;

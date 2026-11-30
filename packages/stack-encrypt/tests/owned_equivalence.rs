@@ -128,7 +128,7 @@ fn data_plan() -> DataPlan {
         "email": { "context": ["users", "email"], "outputs": ["c", "eq"],     "type": "string" },
     });
     let declaration = recipher_frame::serde::to_vec(&json).expect("frames");
-    record::plan(declaration.as_protected_ref()).expect("a plan")
+    record::Plan::from_frame(declaration.as_protected_ref()).expect("a plan")
 }
 fn dynamic_source(user: &User) -> OwnedFrame {
     object(vec![
