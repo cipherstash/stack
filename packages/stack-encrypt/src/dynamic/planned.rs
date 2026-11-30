@@ -620,26 +620,27 @@ where
         let shape = plan.shape();
         let cipher = cipher_ref.cipher();
         let mut pendings = Vec::new();
-        let mut targets = |row: record::StoredRow| -> Result<(Absent, FieldValues, usize), Error> {
-            let fields = plan
-                .target_fields()
-                .filter(|field| !row.absent.contains(field.name()));
-            let mut count = 0;
-            for (field, stored) in fields.zip(row.targets) {
-                let name = field.target().unwrap_or_default();
-                // Confined to the caller's keyset, as the lowered plan's
-                // leaves are: a target value sealed under another keyset is
-                // refused before any key is retrieved.
-                pendings.push(confine(
-                    resolver
-                        .decrypt(name, cipher, field.label(), &extend, &stored)
-                        .map_err(|error| Error::Target(name_target(error, field.name())))?,
-                    &cipher_ref,
-                ));
-                count += 1;
-            }
-            Ok((row.absent, row.values, count))
-        };
+        let mut targets =
+            |row: record::EncryptedRecord| -> Result<(Absent, FieldValues, usize), Error> {
+                let fields = plan
+                    .target_fields()
+                    .filter(|field| !row.absent.contains(field.name()));
+                let mut count = 0;
+                for (field, stored) in fields.zip(row.targets) {
+                    let name = field.target().unwrap_or_default();
+                    // Confined to the caller's keyset, as the lowered plan's
+                    // leaves are: a target value sealed under another keyset is
+                    // refused before any key is retrieved.
+                    pendings.push(confine(
+                        resolver
+                            .decrypt(name, cipher, field.label(), &extend, &stored)
+                            .map_err(|error| Error::Target(name_target(error, field.name())))?,
+                        &cipher_ref,
+                    ));
+                    count += 1;
+                }
+                Ok((row.absent, row.values, count))
+            };
         Ok(match rows {
             OneOrMany::One(row) => {
                 let (absent, values, _) = targets(row)?;

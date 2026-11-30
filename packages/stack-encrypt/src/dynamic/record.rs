@@ -1995,7 +1995,7 @@ pub fn check_record(
     expected: Option<&Label>,
 ) -> Result<(), Error> {
     let rows = record_rows(record, plan)?;
-    let check = |row: &StoredRow| {
+    let check = |row: &EncryptedRecord| {
         check_stored(plan, &row.values, &row.absent)
             .and_then(|()| opening_base(plan, &row.values, expected.cloned()).map(drop))
             .map_err(|error| match error {
@@ -2068,10 +2068,14 @@ impl RecordTree for StackCipherText {
     }
 }
 
-/// One stored row: the lowered plan's ciphertexts, each target field's EQL
-/// bytes in plan order, for the resolver, and the fields the row leaves
-/// out.
-pub(super) struct StoredRow {
+/// One encrypted record, after it is compared with the plan.
+///
+/// - `values` holds the ciphertext of each field that the lowered plan
+///   opens.
+/// - `targets` holds the stored bytes of each target field, in plan order,
+///   for the resolver.
+/// - `absent` names the fields that the record leaves out.
+pub(super) struct EncryptedRecord {
     pub(super) values: FieldValues,
     pub(super) targets: Vec<Vec<u8>>,
     pub(super) absent: Absent,
@@ -2378,7 +2382,7 @@ pub(super) fn write_record(
 pub(super) fn record_rows(
     tree: StackCipherText,
     plan: &Plan,
-) -> Result<OneOrMany<StoredRow>, Error> {
+) -> Result<OneOrMany<EncryptedRecord>, Error> {
     let not_an_object = |row, tree: &StackCipherText| Error::Record {
         field: None,
         row,
@@ -2414,7 +2418,10 @@ fn stored_kind(tree: &StackCipherText) -> Found {
     }
 }
 
-fn record_row(mut row: Vec<(String, StackCipherText)>, plan: &Plan) -> Result<StoredRow, Error> {
+fn record_row(
+    mut row: Vec<(String, StackCipherText)>,
+    plan: &Plan,
+) -> Result<EncryptedRecord, Error> {
     let mut values = FieldValues::new();
     let mut targets = Vec::new();
     let mut absent = Absent::new();
@@ -2478,7 +2485,7 @@ fn record_row(mut row: Vec<(String, StackCipherText)>, plan: &Plan) -> Result<St
             }
         }
     }
-    Ok(StoredRow {
+    Ok(EncryptedRecord {
         values,
         targets,
         absent,
