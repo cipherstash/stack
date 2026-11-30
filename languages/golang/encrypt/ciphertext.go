@@ -17,9 +17,11 @@ import (
 // A sealed field is one scalar: a string, number, bool, or []byte, a type
 // defined over one, or a pointer to either. The field seals as vitaminc's
 // tagged leaf. A nil pointer is sealed as a null the same length as a sealed
-// value, or stored as SQL NULL. A Rust record opens the leaf whether its
-// field is a Value or a bare type such as u32 or String. Rust seals the same
-// tagged leaf for each.
+// value, or stored as SQL NULL.
+//
+// A Rust field of the same kind opens the leaf, whether it is a bare type
+// such as u32 or String, or an OwnedFrame. To open a sealed null, the Rust
+// field must be an Option.
 //
 // A struct, slice, or map is not a Ciphertext field. Such a value seals in
 // one of two ways. As part of an opaque struct, it crosses as one storage

@@ -38,9 +38,9 @@ import (
 // seals. A field lowered from data seals in vitaminc's self-describing
 // tagged leaf encoding whatever its kind.
 //
-// A Rust record derives the same terms. Rust seals the same tagged leaf
-// whether the field is a Value or a bare type such as u32 or String. So each
-// side opens the leaves the other sealed.
+// A Rust record derives the same terms. A Rust field of the same kind opens
+// the leaf, whether it is a bare type such as u32 or String, or an
+// OwnedFrame. To open a sealed null, the Rust field must be an Option.
 type Kind string
 
 // The kinds. The names are vitaminc's ValueKind names, frozen.

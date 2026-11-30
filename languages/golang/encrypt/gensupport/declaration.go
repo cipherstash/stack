@@ -12,15 +12,18 @@ import (
 
 // Kind is a field's wire type: the data form of the Rust chain's `::<F>`,
 // chosen by stashgen from the field's Go type. A kind decides the terms a
-// field derives. Every field seals as vitaminc's tagged leaf whatever its
-// kind. A Rust record opens that leaf whether its field is a Value or a bare
-// type such as u32 or String.
+// field derives. A field of every kind but JSON seals as vitaminc's tagged
+// leaf. A Rust field of the same kind opens that leaf, whether it is a bare
+// type such as u32 or String, or an OwnedFrame. To open a sealed null, the
+// Rust field must be an Option.
 //
-// Every sealed field has a scalar kind, because stashgen refuses a struct,
-// slice, or map outside an opaque struct. An opaque struct seals as Bytes
-// (one storage blob). Untyped names a field with no declared type; generated
-// code never writes it, and the engine refuses a plan whose indexed field has
-// no type.
+// A field of the JSON kind is a JSON document. Such a field names an EQL
+// type that stores one (encrypt_into=Json or encrypt_into=JsonSearch). Every
+// other sealed field has a scalar kind, because stashgen refuses a struct,
+// slice, or map outside an opaque struct or a JSON field. An opaque struct
+// seals as Bytes (one storage blob). Untyped names a field with no declared
+// type; generated code never writes it, and stack-encrypt refuses a plan
+// whose indexed field has no type.
 type Kind string
 
 // The kinds. Each Go integer type has the kind of its own width: int8 is
