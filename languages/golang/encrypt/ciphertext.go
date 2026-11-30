@@ -14,17 +14,21 @@ import (
 // own leaf on purpose: a stack-encrypt leaf is not decryptable by
 // vitaminc-encrypt and must never scan or marshal where one belongs.
 //
-// A sealed field is one scalar — a string, a number, a bool or a []byte, or
-// a type defined over one, or a pointer to either, whose nil is sealed as a
-// null as long as a value or stored as SQL NULL — and seals as vitaminc's
-// tagged leaf, which a
-// Rust record opens when its field is a Value (not a bare u32 or String). A
-// struct, slice or map is not a Ciphertext field. It seals as part of an
-// opaque struct, which crosses as one storage blob and is one leaf, or as a
-// JSON document in a field that names an EQL type which holds one
-// (encrypt_into=Json or encrypt_into=JsonSearch). stashgen refuses it
-// anywhere else, because the engine would seal it as a tree of leaves and a
-// column holds one.
+// A sealed field is one scalar: a string, number, bool, or []byte, a type
+// defined over one, or a pointer to either. The field seals as vitaminc's
+// tagged leaf. A nil pointer is sealed as a null the same length as a sealed
+// value, or stored as SQL NULL.
+//
+// A Rust field of the same kind opens the leaf, whether it is a bare type
+// such as u32 or String, or an OwnedFrame. To open a sealed null, the Rust
+// field must be an Option.
+//
+// A struct, slice, or map is not a Ciphertext field. Such a value seals in
+// one of two ways. As part of an opaque struct, it crosses as one storage
+// blob and is one leaf. In a field that names an EQL type for JSON
+// (encrypt_into=Json or encrypt_into=JsonSearch), it seals as a JSON
+// document. Anywhere else, stashgen refuses it: stack-encrypt would seal it
+// as a tree of leaves, and a column stores one leaf.
 type Ciphertext []byte
 
 // Value implements driver.Valuer, binding the leaf as a byte column.
