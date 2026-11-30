@@ -6,7 +6,7 @@
 //
 // AWS credentials and region come from the usual AWS SDK sources. The
 // CipherStash credentials come from the CS_* environment variables, else the
-// profile `stash auth login` writes.
+// profile `npx stash auth login` writes.
 package main
 
 import (

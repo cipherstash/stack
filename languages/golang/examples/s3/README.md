@@ -166,7 +166,7 @@ The tests use the offline test client from `encrypttest`, so they need no
 CipherStash credentials. To encrypt with real ZeroKMS instead, log in first:
 
 ```sh
-stash auth login              # or set the CS_* environment variables
+npx stash auth login          # or set the CS_* environment variables
 S3_EXAMPLE_ZEROKMS=1 mise run go:example:s3
 ```
 

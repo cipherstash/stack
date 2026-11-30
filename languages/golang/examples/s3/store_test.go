@@ -25,7 +25,7 @@ import (
 // Encryption uses encrypttest's offline client, which needs no CipherStash
 // credentials. Set S3_EXAMPLE_ZEROKMS=1 to use real ZeroKMS instead, with
 // the credentials encrypt.NewClient finds: the CS_* environment variables,
-// else the profile `stash auth login` writes.
+// else the profile `npx stash auth login` writes.
 
 type env struct {
 	s3     *s3.Client
