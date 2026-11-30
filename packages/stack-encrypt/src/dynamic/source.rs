@@ -79,12 +79,12 @@ pub(super) struct SourceRecordError {
 pub(super) fn into_source_records<P: Encrypt>(
     source: P,
 ) -> Result<OneOrMany<SourceRecord>, SourceRecordError> {
-    let place = Place::default();
+    let cursor = Cursor::default();
     source
-        .visit(TopSink(&place))
+        .visit(TopSink(&cursor))
         .map_err(|error| SourceRecordError {
-            row: place.row.get(),
-            field: place.field.take(),
+            row: cursor.row.get(),
+            field: cursor.field.take(),
             error,
         })
 }
@@ -97,17 +97,17 @@ pub(super) fn into_source_records<P: Encrypt>(
 /// The split sets each one when the source starts it, and clears it when
 /// the source finishes it. So an error between two rows names no row, and
 /// an error between two fields names no field. Every sink in one split
-/// shares one `Place`.
+/// shares one `Cursor`.
 ///
 /// Field names are not secret. The plan and the stored record both contain
 /// them unencrypted. So the code does not wipe the name.
 #[derive(Default)]
-struct Place {
+struct Cursor {
     row: Cell<Option<usize>>,
     field: RefCell<Option<String>>,
 }
 
-impl Place {
+impl Cursor {
     /// Clears the field, because the source has finished writing its value.
     fn field_done(&self) {
         *self.field.borrow_mut() = None;
@@ -132,22 +132,22 @@ impl PutRecord for TopRecord {
 }
 
 /// The next record of a batch. [`put`](PutRecord::put) adds the record to
-/// the batch and clears the row in [`Place`], because the row is finished.
+/// the batch and clears the row in [`Cursor`], because the row is finished.
 struct BatchRecord<'s> {
     records: &'s mut Vec<SourceRecord>,
-    place: &'s Place,
+    cursor: &'s Cursor,
 }
 
 impl PutRecord for BatchRecord<'_> {
     type Ok = ();
     fn put(self, record: SourceRecord) {
         self.records.push(record);
-        self.place.row.set(None);
+        self.cursor.row.set(None);
     }
 }
 
 /// The top of a source.
-struct TopSink<'f>(&'f Place);
+struct TopSink<'f>(&'f Cursor);
 
 impl<'f> Sink for TopSink<'f> {
     type Ok = OneOrMany<SourceRecord>;
@@ -169,7 +169,7 @@ impl<'f> Sink for TopSink<'f> {
 
     fn seq(self, _: Option<usize>) -> Result<BatchSink<'f>, FrameWriteError> {
         Ok(BatchSink {
-            place: self.0,
+            cursor: self.0,
             records: Vec::new(),
             begun: 0,
         })
@@ -195,7 +195,7 @@ impl<'f> Sink for TopSink<'f> {
 /// split returns an error for that batch instead
 /// ([`check_written`](Self::check_written)).
 struct BatchSink<'f> {
-    place: &'f Place,
+    cursor: &'f Cursor,
     records: Vec<SourceRecord>,
     begun: usize,
 }
@@ -208,7 +208,7 @@ impl BatchSink<'_> {
         if self.records.len() == self.begun {
             return Ok(());
         }
-        self.place.row.set(Some(self.records.len()));
+        self.cursor.row.set(Some(self.records.len()));
         Err(FrameWriteError::Unwritten)
     }
 }
@@ -223,13 +223,13 @@ impl<'f> SeqSink for BatchSink<'f> {
 
     fn element(&mut self) -> Result<ElementSink<'f, '_>, FrameWriteError> {
         self.check_written()?;
-        self.place.row.set(Some(self.begun));
+        self.cursor.row.set(Some(self.begun));
         self.begun += 1;
         Ok(ElementSink {
-            place: self.place,
+            cursor: self.cursor,
             record: BatchRecord {
                 records: &mut self.records,
-                place: self.place,
+                cursor: self.cursor,
             },
         })
     }
@@ -243,7 +243,7 @@ impl<'f> SeqSink for BatchSink<'f> {
 /// One element of a batch. A map is a record. Anything else is not a
 /// record, and the sink reads past its content.
 struct ElementSink<'f, 's> {
-    place: &'f Place,
+    cursor: &'f Cursor,
     record: BatchRecord<'s>,
 }
 
@@ -270,7 +270,7 @@ impl<'f, 's> Sink for ElementSink<'f, 's> {
     }
 
     fn map(self, _: Option<usize>) -> Result<RecordMap<'f, BatchRecord<'s>>, FrameWriteError> {
-        Ok(RecordMap::new(self.place, self.record))
+        Ok(RecordMap::new(self.cursor, self.record))
     }
 
     fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), FrameWriteError> {
@@ -372,7 +372,7 @@ impl MapSink for Discard {
 
 /// One record's fields, each value written into its own frame.
 struct RecordMap<'f, O> {
-    place: &'f Place,
+    cursor: &'f Cursor,
     out: O,
     // The keys are field names. Field names are not secret, so they are
     // not wiped.
@@ -380,9 +380,9 @@ struct RecordMap<'f, O> {
 }
 
 impl<'f, O> RecordMap<'f, O> {
-    fn new(place: &'f Place, out: O) -> Self {
+    fn new(cursor: &'f Cursor, out: O) -> Self {
         Self {
-            place,
+            cursor,
             out,
             entries: Vec::new(),
         }
@@ -398,7 +398,7 @@ impl<'f, O: PutRecord> MapSink for RecordMap<'f, O> {
         Self: 's;
 
     fn entry(&mut self, key: &str) -> Result<FieldWriter<'_, 'f>, FrameWriteError> {
-        *self.place.field.borrow_mut() = Some(key.to_owned());
+        *self.cursor.field.borrow_mut() = Some(key.to_owned());
         self.entries.push((key.to_owned(), Buffer::new()));
         let buffer = match self.entries.last_mut() {
             Some((_, buffer)) => buffer,
@@ -407,7 +407,7 @@ impl<'f, O: PutRecord> MapSink for RecordMap<'f, O> {
         };
         Ok(FieldWriter {
             writer: FrameWriter::new(buffer),
-            place: self.place,
+            cursor: self.cursor,
         })
     }
 
@@ -417,7 +417,7 @@ impl<'f, O: PutRecord> MapSink for RecordMap<'f, O> {
             // A source that dropped an entry's sink without writing to it
             // left no frame.
             let value = OwnedFrame::from_buffer(buffer).map_err(|_| {
-                *self.place.field.borrow_mut() = Some(key.clone());
+                *self.cursor.field.borrow_mut() = Some(key.clone());
                 FrameWriteError::Unwritten
             })?;
             record.push((key, value));
@@ -429,11 +429,11 @@ impl<'f, O: PutRecord> MapSink for RecordMap<'f, O> {
 /// Writes the value of one field into a frame of its own.
 ///
 /// The writer passes every call on to [`FrameWriter`]. When the value is
-/// complete, the writer clears the field in [`Place`]. So an error after
+/// complete, the writer clears the field in [`Cursor`]. So an error after
 /// the value of one field and before the next names no field.
 struct FieldWriter<'s, 'f> {
     writer: FrameWriter<'s>,
-    place: &'f Place,
+    cursor: &'f Cursor,
 }
 
 impl<'s, 'f> Sink for FieldWriter<'s, 'f> {
@@ -444,33 +444,33 @@ impl<'s, 'f> Sink for FieldWriter<'s, 'f> {
 
     fn scalar(self, logical: Option<Logical>, value: Physical<'_>) -> Result<(), FrameWriteError> {
         self.writer.scalar(logical, value)?;
-        self.place.field_done();
+        self.cursor.field_done();
         Ok(())
     }
 
     fn typed_null(self, ty: FixedType) -> Result<(), FrameWriteError> {
         self.writer.typed_null(ty)?;
-        self.place.field_done();
+        self.cursor.field_done();
         Ok(())
     }
 
     fn seq(self, len: Option<usize>) -> Result<FieldSeq<'s, 'f>, FrameWriteError> {
         Ok(FieldSeq {
             inner: self.writer.seq(len)?,
-            place: self.place,
+            cursor: self.cursor,
         })
     }
 
     fn map(self, len: Option<usize>) -> Result<FieldMap<'s, 'f>, FrameWriteError> {
         Ok(FieldMap {
             inner: self.writer.map(len)?,
-            place: self.place,
+            cursor: self.cursor,
         })
     }
 
     fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<(), FrameWriteError> {
         self.writer.passthrough(value)?;
-        self.place.field_done();
+        self.cursor.field_done();
         Ok(())
     }
 }
@@ -479,7 +479,7 @@ impl<'s, 'f> Sink for FieldWriter<'s, 'f> {
 /// sequence ends.
 struct FieldSeq<'s, 'f> {
     inner: FrameSeq<'s>,
-    place: &'f Place,
+    cursor: &'f Cursor,
 }
 
 impl<'s> SeqSink for FieldSeq<'s, '_> {
@@ -496,7 +496,7 @@ impl<'s> SeqSink for FieldSeq<'s, '_> {
 
     fn end(self) -> Result<(), FrameWriteError> {
         self.inner.end()?;
-        self.place.field_done();
+        self.cursor.field_done();
         Ok(())
     }
 }
@@ -505,7 +505,7 @@ impl<'s> SeqSink for FieldSeq<'s, '_> {
 /// ends.
 struct FieldMap<'s, 'f> {
     inner: FrameMap<'s>,
-    place: &'f Place,
+    cursor: &'f Cursor,
 }
 
 impl<'s> MapSink for FieldMap<'s, '_> {
@@ -522,7 +522,7 @@ impl<'s> MapSink for FieldMap<'s, '_> {
 
     fn end(self) -> Result<(), FrameWriteError> {
         self.inner.end()?;
-        self.place.field_done();
+        self.cursor.field_done();
         Ok(())
     }
 }
