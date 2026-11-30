@@ -35,8 +35,9 @@ import (
 
 // Kind is a plan field's declared type: the data form of the Rust chain's
 // `::<F>`. A kind decides which terms the field derives, not how the field
-// seals. A field lowered from data seals in vitaminc's self-describing
-// tagged leaf encoding whatever its kind.
+// seals. A field of every kind but JSON seals in vitaminc's self-describing
+// tagged leaf encoding. A JSON field is a document, stored through the
+// target that the field names.
 //
 // A Rust record derives the same terms. A Rust field of the same kind opens
 // the leaf, whether it is a bare type such as u32 or String, or an
