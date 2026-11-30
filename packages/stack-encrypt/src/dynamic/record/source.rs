@@ -151,23 +151,23 @@ fn source_record(mut row: RawFields, plan: &Plan) -> Result<SourceRecord, Error>
     let mut values = FieldValues::new();
     let mut targets = Vec::new();
     let mut absent = Absent::new();
-    for field in &plan.fields {
-        let Some((_, value)) = take(&mut row, &field.name) else {
+    for field in plan.fields() {
+        let Some((_, value)) = take(&mut row, field.name()) else {
             let reason = absence(
                 &row,
-                &field.name,
+                field.name(),
                 Reason::FieldMissing,
                 Reason::FieldRepeated,
             );
-            if reason == Reason::FieldMissing && field.null == Some(NullMode::Sql) {
-                let _ = absent.insert(field.name.clone());
+            if reason == Reason::FieldMissing && field.null() == Some(NullMode::Sql) {
+                let _ = absent.insert(field.name().to_owned());
                 continue;
             }
-            return Err(misfit(&field.name, reason));
+            return Err(misfit(field.name(), reason));
         };
-        let value = match field.null {
+        let value = match field.null() {
             Some(NullMode::Sql) if value.frame().is_null() => {
-                let _ = absent.insert(field.name.clone());
+                let _ = absent.insert(field.name().to_owned());
                 continue;
             }
             // A null the field seals: as a typed null of its type, as long
@@ -176,7 +176,7 @@ fn source_record(mut row: RawFields, plan: &Plan) -> Result<SourceRecord, Error>
             // null on any other type, and on a field with a term other than
             // equality's, which a null has.
             Some(NullMode::Sealed) if value.frame().is_null() => {
-                match field.field_type.and_then(ValueKind::sealed_null) {
+                match field.field_type().and_then(ValueKind::sealed_null) {
                     Some(SealedNull::Typed(ty)) => OwnedFrame::typed_null(ty),
                     _ => value,
                 }
@@ -186,7 +186,7 @@ fn source_record(mut row: RawFields, plan: &Plan) -> Result<SourceRecord, Error>
         if field.is_target() {
             targets.push(value);
         } else {
-            let _ = values.insert(&field.name, value);
+            let _ = values.insert(field.name(), value);
         }
     }
     // Every plan field is taken; anything left is a field the plan does not
@@ -215,10 +215,10 @@ fn source_record(mut row: RawFields, plan: &Plan) -> Result<SourceRecord, Error>
 /// too. What comes back is what is sealed: a value already of the type,
 /// as it came, or the converted one, with the value it came as wiped.
 pub(super) fn check_field(value: OwnedFrame, field: &FieldPlan) -> Result<OwnedFrame, Error> {
-    let misfit = |reason| Error::bad_source(reason).in_field(&field.name);
-    let value = match field.field_type {
+    let misfit = |reason| Error::bad_source(reason).in_field(field.name());
+    let value = match field.field_type() {
         Some(declared) => convert(declared, value.frame())
-            .map_err(|error| error.in_field(&field.name))?
+            .map_err(|error| error.in_field(field.name()))?
             .unwrap_or(value),
         None => value,
     };
@@ -231,10 +231,10 @@ pub(super) fn check_field(value: OwnedFrame, field: &FieldPlan) -> Result<OwnedF
     // any key or keyset load and needs no resolver, and a resolver takes
     // the field's value as a frame, as it does for every target, so it
     // reads the text it is handed.
-    if field.field_type == Some(ValueKind::Json) {
+    if field.field_type() == Some(ValueKind::Json) {
         if let Err(error) = crate::dynamic::read_json(frame) {
             return Err(Error::Target(TargetError::Json {
-                name: field.name.clone(),
+                name: field.name().to_owned(),
                 target: field.target().unwrap_or_default().to_owned(),
                 reason: error.code(),
             }));
@@ -242,15 +242,15 @@ pub(super) fn check_field(value: OwnedFrame, field: &FieldPlan) -> Result<OwnedF
     }
     // A target field's value is sealed by the type's own plan, which
     // refuses a passthrough as any ciphertext does.
-    let sealed = field.is_target() || field.outputs.contains(&Output::Ciphertext);
+    let sealed = field.is_target() || field.outputs().contains(&Output::Ciphertext);
     if sealed && frame.has_passthrough() {
         return Err(misfit(Reason::Passthrough));
     }
-    for output in &field.outputs {
+    for output in field.outputs() {
         if let Output::Term(kind) = output {
             if !kind.defines(frame) {
                 return Err(Error::Term {
-                    field: Some(field.name.clone()),
+                    field: Some(field.name().to_owned()),
                     kind: kind.clone(),
                 });
             }

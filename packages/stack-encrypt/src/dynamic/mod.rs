@@ -105,6 +105,7 @@ mod json;
 mod json_query;
 mod kind;
 mod one_or_many;
+mod plan;
 pub mod planned;
 mod query;
 pub mod record;
