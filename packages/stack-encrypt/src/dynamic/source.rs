@@ -71,23 +71,27 @@ pub(super) enum SplitSource {
 ///   between two rows.
 /// - `field` is the field whose value the split was writing. `None` when
 ///   the split was not writing the value of a field.
-#[derive(Debug)]
-pub(super) struct SplitRefusal {
+#[derive(Debug, thiserror::Error)]
+#[error("the source could not be read into records")]
+pub(super) struct SourceRecordError {
     pub(super) row: Option<usize>,
     pub(super) field: Option<String>,
+    #[source]
     pub(super) error: FrameWriteError,
 }
 
 /// Split a source into its records, writing each field's value into a
 /// frame of its own. The [module documentation](self) says what counts as
 /// a record and when the split fails.
-pub(super) fn into_source_records<P: Encrypt>(source: P) -> Result<SplitSource, SplitRefusal> {
+pub(super) fn into_source_records<P: Encrypt>(source: P) -> Result<SplitSource, SourceRecordError> {
     let place = Place::default();
-    source.visit(TopSink(&place)).map_err(|error| SplitRefusal {
-        row: place.row.get(),
-        field: place.field.take(),
-        error,
-    })
+    source
+        .visit(TopSink(&place))
+        .map_err(|error| SourceRecordError {
+            row: place.row.get(),
+            field: place.field.take(),
+            error,
+        })
 }
 
 /// The current position of the split in the source.

@@ -150,7 +150,7 @@ use std::fmt;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
-use super::source::{into_source_records, SourceRecord, SplitRefusal, SplitSource};
+use super::source::{into_source_records, SourceRecord, SourceRecordError, SplitSource};
 use super::term::{IndexWire, JsonWire, MatchWire};
 use super::{TargetOptions, ValueKind};
 use vitaminc_aead::frame::{Frame, FrameWriteError, FrameWriter, OwnedFrame};
@@ -2184,7 +2184,7 @@ pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<Rows<Row>
             found: Some(found),
         }),
     };
-    match into_source_records(source).map_err(split_refusal)? {
+    match into_source_records(source)? {
         SplitSource::One(one) => Ok(Rows::One(row(None, one)?)),
         SplitSource::Batch(rows) => Ok(Rows::Batch(
             rows.into_iter()
@@ -2195,7 +2195,7 @@ pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<Rows<Row>
     }
 }
 
-/// Converts the error from [`into_source_records`] into the [`Error`] that the
+/// Converts the error from `into_source_records` into the [`Error`] that the
 /// caller gets. The result keeps the field and the row that the split
 /// names.
 ///
@@ -2219,21 +2219,23 @@ pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<Rows<Row>
 /// - The source started a row and never wrote it.
 /// - The source kept an error from the frame writer and returned it after
 ///   the field ended.
-fn split_refusal(SplitRefusal { row, field, error }: SplitRefusal) -> Error {
-    let error = match error {
-        FrameWriteError::Source(cause) => return Error::SourceFailed { field, row, cause },
-        error => error,
-    };
-    let reason = match (error, field.is_some()) {
-        (FrameWriteError::DuplicateKey, true) => Reason::RepeatedKey,
-        (FrameWriteError::Invalid, true) => Reason::FieldType,
-        _ => Reason::Unframeable,
-    };
-    Error::Source {
-        field,
-        row,
-        reason,
-        found: None,
+impl From<SourceRecordError> for Error {
+    fn from(SourceRecordError { row, field, error }: SourceRecordError) -> Self {
+        let error = match error {
+            FrameWriteError::Source(cause) => return Error::SourceFailed { field, row, cause },
+            error => error,
+        };
+        let reason = match (error, field.is_some()) {
+            (FrameWriteError::DuplicateKey, true) => Reason::RepeatedKey,
+            (FrameWriteError::Invalid, true) => Reason::FieldType,
+            _ => Reason::Unframeable,
+        };
+        Error::Source {
+            field,
+            row,
+            reason,
+            found: None,
+        }
     }
 }
 
@@ -9138,16 +9140,16 @@ mod tests {
         /// kept an error from the frame writer and returned it after the
         /// field ended.
         #[test]
-        fn a_split_refusal_names_its_field_and_cause() {
+        fn a_source_record_error_names_its_field_and_cause() {
             let refusal = |field: Option<&str>, error| {
-                split_refusal(SplitRefusal {
+                Error::from(SourceRecordError {
                     row: None,
                     field: field.map(str::to_owned),
                     error,
                 })
             };
             let in_row = |row, error| {
-                split_refusal(SplitRefusal {
+                Error::from(SourceRecordError {
                     row: Some(row),
                     field: Some("age".to_owned()),
                     error,
@@ -9182,7 +9184,7 @@ mod tests {
             // An error for a row that the source left unwritten names no
             // field. The error is still about the caller's input. The error
             // is not a bug in this module.
-            let unwritten = split_refusal(SplitRefusal {
+            let unwritten = Error::from(SourceRecordError {
                 row: Some(1),
                 field: None,
                 error: FrameWriteError::Unwritten,
