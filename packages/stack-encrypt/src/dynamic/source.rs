@@ -260,7 +260,7 @@ struct ElementSink<'f, 's> {
 impl<'f, 's> Sink for ElementSink<'f, 's> {
     type Ok = ();
     type Error = FrameWriteError;
-    type Seq = RecordSequence<'s>;
+    type Seq = RecordSeq<'s>;
     type Map = RecordMap<'f, BatchRecord<'s>>;
 
     fn scalar(self, logical: Option<Logical>, value: Physical<'_>) -> Result<(), FrameWriteError> {
@@ -274,8 +274,8 @@ impl<'f, 's> Sink for ElementSink<'f, 's> {
         Ok(())
     }
 
-    fn seq(self, _: Option<usize>) -> Result<RecordSequence<'s>, FrameWriteError> {
-        Ok(RecordSequence {
+    fn seq(self, _: Option<usize>) -> Result<RecordSeq<'s>, FrameWriteError> {
+        Ok(RecordSeq {
             record: self.record,
         })
     }
@@ -294,11 +294,11 @@ impl<'f, 's> Sink for ElementSink<'f, 's> {
 /// describes its elements, and [`Discard`] reads past them without copying
 /// them. When the sequence ends, the batch records that the element was an
 /// array.
-struct RecordSequence<'s> {
+struct RecordSeq<'s> {
     record: BatchRecord<'s>,
 }
 
-impl SeqSink for RecordSequence<'_> {
+impl SeqSink for RecordSeq<'_> {
     type Ok = ();
     type Error = FrameWriteError;
     type Element<'e>
