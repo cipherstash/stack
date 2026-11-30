@@ -150,16 +150,20 @@ use std::fmt;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
-use self::source::{into_source_records, NotARecord, SourceRecord, SourceRecordError};
+use self::source::check_field;
+#[cfg(test)]
+use self::source::SourceRecordError;
+pub(super) use self::source::{into_source_records, SourceRecord};
 use super::one_or_many::OneOrMany;
 use super::term::{IndexWire, JsonWire, MatchWire};
 use super::{TargetOptions, ValueKind};
-use vitaminc_aead::frame::{Frame, FrameWriteError, FrameWriter, OwnedFrame};
-use vitaminc_aead::plaintext::{Logical, MapSink, Physical, SealedNull, SeqSink, Sink};
+#[cfg(test)]
+use vitaminc_aead::frame::FrameWriteError;
+use vitaminc_aead::frame::{Frame, FrameWriter, OwnedFrame};
+use vitaminc_aead::plaintext::{Logical, MapSink, Physical, SeqSink, Sink};
 use vitaminc_aead::Encrypt;
 use vitaminc_protected::{Controlled, Protected};
 
-use super::kind::convert;
 use super::planned::{check_stored, check_values, compose, opening_base, Planned};
 use super::{
     not_admitted, Error, Found, NoTargets, Reason, TargetError, TargetResolver, TermBytes,
@@ -1949,8 +1953,8 @@ pub fn decrypt_with<'a, K: 'static>(
 ///
 /// As [`encrypt`], minus the cipher.
 pub fn check_source(source: impl Encrypt, plan: &Plan) -> Result<(), Error> {
-    let rows = source_rows(source, plan)?;
-    let check = |row: &Row| {
+    let rows = into_source_records(source, plan)?;
+    let check = |row: &SourceRecord| {
         check_values(plan, &row.values, &row.absent).map_err(|error| {
             let (field, reason) = refusal(error);
             Error::Source {
@@ -2064,14 +2068,6 @@ impl RecordTree for StackCipherText {
     }
 }
 
-/// One source row: the lowered plan's values, each target field's value in
-/// plan order, for the resolver, and the fields the row leaves out.
-pub(super) struct Row {
-    pub(super) values: FieldValues,
-    pub(super) targets: Vec<OwnedFrame>,
-    pub(super) absent: Absent,
-}
-
 /// One stored row: the lowered plan's ciphertexts, each target field's EQL
 /// bytes in plan order, for the resolver, and the fields the row leaves
 /// out.
@@ -2154,198 +2150,6 @@ fn check_tree<T: RecordTree>(tree: &T, field: &str) -> Result<(), Error> {
         }
         Children::None => Ok(()),
     }
-}
-
-// =============================================================================
-// Encrypt side: the source as the engine's record
-// =============================================================================
-
-/// The rows of a record source, each as the [`FieldValues`] the lowered
-/// plan runs over, with everything that can be checked without a cipher
-/// checked: the source is one object or an array of objects, every plan
-/// field is present exactly once in every row and no row carries a field
-/// the plan does not name, and each value fits its field ([`check_field`]).
-///
-/// The source is walked once ([`into_source_records`]): each field's value is written
-/// into an [`OwnedFrame`] of its own as the walk reaches it, and nothing else
-/// is copied. A value the frame cannot carry, or that holds a repeated key,
-/// is refused naming its field.
-pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<OneOrMany<Row>, Error> {
-    let row = |at: Option<usize>, record: SourceRecord| match record {
-        Ok(fields) => source_row(fields, plan),
-        Err(NotARecord(found)) => Err(Error::Source {
-            field: None,
-            row: at,
-            reason: Reason::NotAnObject,
-            found: Some(found),
-        }),
-    };
-    match into_source_records(source)? {
-        OneOrMany::One(one) => Ok(OneOrMany::One(row(None, one)?)),
-        OneOrMany::Many(rows) => Ok(OneOrMany::Many(
-            rows.into_iter()
-                .enumerate()
-                .map(|(at, record)| row(Some(at), record))
-                .collect::<Result<Vec<_>, _>>()?,
-        )),
-    }
-}
-
-/// Converts the error from `into_source_records` into the [`Error`] that the
-/// caller gets. The result keeps the field and the row that the split
-/// names.
-///
-/// An error that the source returned becomes [`Error::SourceFailed`], with
-/// the source's error as its cause.
-///
-/// An error from the frame writer becomes [`Error::Source`]. When the
-/// split names a field, the reason is:
-///
-/// - [`Reason::RepeatedKey`] for a map that repeats a key.
-/// - [`Reason::FieldType`] for a scalar that its logical type does not
-///   allow.
-/// - [`Reason::Unframeable`] for anything else. Examples are a value that
-///   is nested too deep or is too long for a frame, and a value that the
-///   source never wrote.
-///
-/// When the split names no field, the reason is always
-/// [`Reason::Unframeable`], with the row, because the error cannot name
-/// the value at fault. That happens in two cases:
-///
-/// - The source started a row and never wrote it.
-/// - The source kept an error from the frame writer and returned it after
-///   the field ended.
-impl From<SourceRecordError> for Error {
-    fn from(SourceRecordError { row, field, error }: SourceRecordError) -> Self {
-        let error = match error {
-            FrameWriteError::Source(cause) => return Error::SourceFailed { field, row, cause },
-            error => error,
-        };
-        let reason = match (error, field.is_some()) {
-            (FrameWriteError::DuplicateKey, true) => Reason::RepeatedKey,
-            (FrameWriteError::Invalid, true) => Reason::FieldType,
-            _ => Reason::Unframeable,
-        };
-        Error::Source {
-            field,
-            row,
-            reason,
-            found: None,
-        }
-    }
-}
-
-fn source_row(mut row: Vec<(String, OwnedFrame)>, plan: &Plan) -> Result<Row, Error> {
-    let misfit = |field: &str, reason| Error::bad_source(reason).in_field(field);
-    let mut values = FieldValues::new();
-    let mut targets = Vec::new();
-    let mut absent = Absent::new();
-    for field in &plan.fields {
-        let Some((_, value)) = take(&mut row, &field.name) else {
-            let reason = absence(
-                &row,
-                &field.name,
-                Reason::FieldMissing,
-                Reason::FieldRepeated,
-            );
-            if reason == Reason::FieldMissing && field.null == Some(NullMode::Sql) {
-                let _ = absent.insert(field.name.clone());
-                continue;
-            }
-            return Err(misfit(&field.name, reason));
-        };
-        let value = match field.null {
-            Some(NullMode::Sql) if value.frame().is_null() => {
-                let _ = absent.insert(field.name.clone());
-                continue;
-            }
-            // A null the field seals: as a typed null of its type, as long
-            // as a value of it, or as the plain null for a boolean, which
-            // is already as long as one. `Plan::build` refuses a sealed
-            // null on any other type, and on a field with a term other than
-            // equality's, which a null has.
-            Some(NullMode::Sealed) if value.frame().is_null() => {
-                match field.field_type.and_then(ValueKind::sealed_null) {
-                    Some(SealedNull::Typed(ty)) => OwnedFrame::typed_null(ty),
-                    _ => value,
-                }
-            }
-            _ => check_field(value, field)?,
-        };
-        if field.is_target() {
-            targets.push(value);
-        } else {
-            let _ = values.insert(&field.name, value);
-        }
-    }
-    // Every plan field is taken; anything left is a field the plan does not
-    // name, which would otherwise be dropped unencrypted.
-    if let Some((extra, _)) = row.first() {
-        return Err(misfit(extra, Reason::UnknownField));
-    }
-    Ok(Row {
-        values,
-        targets,
-        absent,
-    })
-}
-
-/// A source value against its plan field, as the value the field takes: a
-/// typed field's value is read as its type, converted when the conversion
-/// is exact ([`read`](super::read)); every term output needs a scalar the
-/// scheme defines the term for ([`IndexSpec::defines`]); and a ciphertext
-/// refuses a passthrough anywhere in the value. An [`OwnedFrame`] holds no
-/// repeated key, and is a frame already, so a passthrough output needs
-/// nothing more.
-///
-/// This is where a write meets its field's type, once: every write path
-/// (`encrypt`, `encrypt_with`, `check_source`, [`Planned`]) splits its
-/// source into rows here, and a target field's query reads its value here
-/// too. What comes back is what is sealed: a value already of the type,
-/// as it came, or the converted one, with the value it came as wiped.
-fn check_field(value: OwnedFrame, field: &FieldPlan) -> Result<OwnedFrame, Error> {
-    let misfit = |reason| Error::bad_source(reason).in_field(&field.name);
-    let value = match field.field_type {
-        Some(declared) => convert(declared, value.frame())
-            .map_err(|error| error.in_field(&field.name))?
-            .unwrap_or(value),
-        None => value,
-    };
-    let frame = value.frame();
-    // A document is read by the engine's rules here, before any key, so a
-    // check refuses what encrypt refuses, and no resolver has to. The
-    // parse is kept to a check and the document dropped (wiped, as every
-    // `JsonPlaintext` is): the resolver parses it again when it seals, so
-    // a large document is parsed twice. Deliberate: the check runs before
-    // any key or keyset load and needs no resolver, and a resolver takes
-    // the field's value as a frame, as it does for every target, so it
-    // reads the text it is handed.
-    if field.field_type == Some(ValueKind::Json) {
-        if let Err(error) = super::read_json(frame) {
-            return Err(Error::Target(TargetError::Json {
-                name: field.name.clone(),
-                target: field.target().unwrap_or_default().to_owned(),
-                reason: error.code(),
-            }));
-        }
-    }
-    // A target field's value is sealed by the type's own plan, which
-    // refuses a passthrough as any ciphertext does.
-    let sealed = field.is_target() || field.outputs.contains(&Output::Ciphertext);
-    if sealed && frame.has_passthrough() {
-        return Err(misfit(Reason::Passthrough));
-    }
-    for output in &field.outputs {
-        if let Output::Term(kind) = output {
-            if !kind.defines(frame) {
-                return Err(Error::Term {
-                    field: Some(field.name.clone()),
-                    kind: kind.clone(),
-                });
-            }
-        }
-    }
-    Ok(value)
 }
 
 // =============================================================================
@@ -6654,7 +6458,7 @@ mod tests {
             /// The frame a record's slot holds for `sent` under a field of
             /// type `ty`.
             fn slot(ty: &str, sent: Tree) -> Vec<u8> {
-                let rows = source_rows(obj(vec![("v", sent)]), &plan_of(ty, &["c"]))
+                let rows = into_source_records(obj(vec![("v", sent)]), &plan_of(ty, &["c"]))
                     .expect("the value converts");
                 let OneOrMany::One(mut row) = rows else {
                     panic!("one row")

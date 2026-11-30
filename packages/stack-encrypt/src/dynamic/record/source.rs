@@ -1,4 +1,4 @@
-//! Splits the value a caller asks to encrypt into one value per field.
+//! Reads the value a caller asks to encrypt into records that fit the plan.
 //!
 //! A language SDK hands the engine a record as one value: a map from field
 //! names to values, such as `{"email": "a@example.com", "age": 34}`. The
@@ -6,8 +6,8 @@
 //! encrypts each field on its own, with that field's settings from the
 //! plan, so the engine first needs each field's value separately.
 //!
-//! [`into_source_records`] reads the value once, from start to end. As the split
-//! reaches each field, it writes that field's value into an
+//! The module works in two steps. `into_raw_fields` reads the value once,
+//! from start to end. As the split reaches each field, it writes that field's value into an
 //! [`OwnedFrame`] of its own. The split copies nothing else.
 //!
 //! The result has one entry for each record:
@@ -20,11 +20,12 @@
 //!   kind of the value, as a [`Found`]. Nothing inside the value is copied
 //!   or checked.
 //!
-//! This module does not compare the fields with the plan. The caller,
-//! `record::source_rows`, refuses a value that is not a record, a missing
-//! field, an extra field, and a value of the wrong type.
+//! The first step does not compare the fields with the plan. The second
+//! step does: [`into_source_records`] refuses a value that is not a
+//! record, a missing field, an extra field, and a value of the wrong type.
+//! What it returns for each record is a [`SourceRecord`].
 //!
-//! [`into_source_records`] returns an error in two cases:
+//! `into_raw_fields` returns an error in two cases:
 //!
 //! * The split cannot write a field's value into a frame. Examples are a
 //!   date out of range, and a map that repeats a key.
@@ -43,16 +44,230 @@ use vitaminc_aead::plaintext::{
 };
 use vitaminc_protected::Buffer;
 
+use super::{absence, take, Absent, FieldPlan, NullMode, Output, Plan};
+use crate::dynamic::kind::convert;
 use crate::dynamic::one_or_many::OneOrMany;
+use crate::dynamic::{Error, Reason, TargetError};
+use crate::plan::FieldValues;
 use crate::refusal::Found;
+use vitaminc_aead::plaintext::SealedNull;
 
-/// One entry of the result: a record, or the error for a value that is not
-/// a record.
+// =============================================================================
+// The source as records that fit the plan
+// =============================================================================
+
+/// One record of a source, after it is compared with the plan.
 ///
-/// `Ok` contains the fields of one record, in the order the source lists
-/// them. Each field is a name and a value. Each value is in a frame of its
-/// own. `Err` is [`NotARecord`], for a value that is not a map.
-pub(super) type SourceRecord = Result<Vec<(String, OwnedFrame)>, NotARecord>;
+/// - `values` holds the value of each field that the lowered plan runs.
+/// - `targets` holds the value of each target field, in plan order, for
+///   the resolver.
+/// - `absent` names the fields that the record leaves out.
+pub(in crate::dynamic) struct SourceRecord {
+    pub(in crate::dynamic) values: FieldValues,
+    pub(in crate::dynamic) targets: Vec<OwnedFrame>,
+    pub(in crate::dynamic) absent: Absent,
+}
+
+/// The rows of a record source, each as the [`FieldValues`] the lowered
+/// plan runs over, with everything that can be checked without a cipher
+/// checked: the source is one object or an array of objects, every plan
+/// field is present exactly once in every row and no row carries a field
+/// the plan does not name, and each value fits its field ([`check_field`]).
+///
+/// The source is walked once (`into_raw_fields`): each field's value is written
+/// into an [`OwnedFrame`] of its own as the walk reaches it, and nothing else
+/// is copied. A value the frame cannot carry, or that holds a repeated key,
+/// is refused naming its field.
+pub(in crate::dynamic) fn into_source_records(
+    source: impl Encrypt,
+    plan: &Plan,
+) -> Result<OneOrMany<SourceRecord>, Error> {
+    let row = |at: Option<usize>, record: Result<RawFields, NotARecord>| match record {
+        Ok(fields) => source_record(fields, plan),
+        Err(NotARecord(found)) => Err(Error::Source {
+            field: None,
+            row: at,
+            reason: Reason::NotAnObject,
+            found: Some(found),
+        }),
+    };
+    match into_raw_fields(source)? {
+        OneOrMany::One(one) => Ok(OneOrMany::One(row(None, one)?)),
+        OneOrMany::Many(rows) => Ok(OneOrMany::Many(
+            rows.into_iter()
+                .enumerate()
+                .map(|(at, record)| row(Some(at), record))
+                .collect::<Result<Vec<_>, _>>()?,
+        )),
+    }
+}
+
+/// Converts the error from `into_raw_fields` into the [`Error`] that the
+/// caller gets. The result keeps the field and the row that the split
+/// names.
+///
+/// An error that the source returned becomes [`Error::SourceFailed`], with
+/// the source's error as its cause.
+///
+/// An error from the frame writer becomes [`Error::Source`]. When the
+/// split names a field, the reason is:
+///
+/// - [`Reason::RepeatedKey`] for a map that repeats a key.
+/// - [`Reason::FieldType`] for a scalar that its logical type does not
+///   allow.
+/// - [`Reason::Unframeable`] for anything else. Examples are a value that
+///   is nested too deep or is too long for a frame, and a value that the
+///   source never wrote.
+///
+/// When the split names no field, the reason is always
+/// [`Reason::Unframeable`], with the row, because the error cannot name
+/// the value at fault. That happens in two cases:
+///
+/// - The source started a row and never wrote it.
+/// - The source kept an error from the frame writer and returned it after
+///   the field ended.
+impl From<SourceRecordError> for Error {
+    fn from(SourceRecordError { row, field, error }: SourceRecordError) -> Self {
+        let error = match error {
+            FrameWriteError::Source(cause) => return Error::SourceFailed { field, row, cause },
+            error => error,
+        };
+        let reason = match (error, field.is_some()) {
+            (FrameWriteError::DuplicateKey, true) => Reason::RepeatedKey,
+            (FrameWriteError::Invalid, true) => Reason::FieldType,
+            _ => Reason::Unframeable,
+        };
+        Error::Source {
+            field,
+            row,
+            reason,
+            found: None,
+        }
+    }
+}
+
+fn source_record(mut row: RawFields, plan: &Plan) -> Result<SourceRecord, Error> {
+    let misfit = |field: &str, reason| Error::bad_source(reason).in_field(field);
+    let mut values = FieldValues::new();
+    let mut targets = Vec::new();
+    let mut absent = Absent::new();
+    for field in &plan.fields {
+        let Some((_, value)) = take(&mut row, &field.name) else {
+            let reason = absence(
+                &row,
+                &field.name,
+                Reason::FieldMissing,
+                Reason::FieldRepeated,
+            );
+            if reason == Reason::FieldMissing && field.null == Some(NullMode::Sql) {
+                let _ = absent.insert(field.name.clone());
+                continue;
+            }
+            return Err(misfit(&field.name, reason));
+        };
+        let value = match field.null {
+            Some(NullMode::Sql) if value.frame().is_null() => {
+                let _ = absent.insert(field.name.clone());
+                continue;
+            }
+            // A null the field seals: as a typed null of its type, as long
+            // as a value of it, or as the plain null for a boolean, which
+            // is already as long as one. `Plan::build` refuses a sealed
+            // null on any other type, and on a field with a term other than
+            // equality's, which a null has.
+            Some(NullMode::Sealed) if value.frame().is_null() => {
+                match field.field_type.and_then(ValueKind::sealed_null) {
+                    Some(SealedNull::Typed(ty)) => OwnedFrame::typed_null(ty),
+                    _ => value,
+                }
+            }
+            _ => check_field(value, field)?,
+        };
+        if field.is_target() {
+            targets.push(value);
+        } else {
+            let _ = values.insert(&field.name, value);
+        }
+    }
+    // Every plan field is taken; anything left is a field the plan does not
+    // name, which would otherwise be dropped unencrypted.
+    if let Some((extra, _)) = row.first() {
+        return Err(misfit(extra, Reason::UnknownField));
+    }
+    Ok(SourceRecord {
+        values,
+        targets,
+        absent,
+    })
+}
+
+/// A source value against its plan field, as the value the field takes: a
+/// typed field's value is read as its type, converted when the conversion
+/// is exact ([`read`](crate::dynamic::read)); every term output needs a scalar the
+/// scheme defines the term for ([`IndexSpec::defines`](crate::target::IndexSpec::defines)); and a ciphertext
+/// refuses a passthrough anywhere in the value. An [`OwnedFrame`] holds no
+/// repeated key, and is a frame already, so a passthrough output needs
+/// nothing more.
+///
+/// This is where a write meets its field's type, once: every write path
+/// (`encrypt`, `encrypt_with`, `check_source`, [`Planned`](crate::dynamic::Planned)) splits its
+/// source into rows here, and a target field's query reads its value here
+/// too. What comes back is what is sealed: a value already of the type,
+/// as it came, or the converted one, with the value it came as wiped.
+pub(super) fn check_field(value: OwnedFrame, field: &FieldPlan) -> Result<OwnedFrame, Error> {
+    let misfit = |reason| Error::bad_source(reason).in_field(&field.name);
+    let value = match field.field_type {
+        Some(declared) => convert(declared, value.frame())
+            .map_err(|error| error.in_field(&field.name))?
+            .unwrap_or(value),
+        None => value,
+    };
+    let frame = value.frame();
+    // A document is read by the engine's rules here, before any key, so a
+    // check refuses what encrypt refuses, and no resolver has to. The
+    // parse is kept to a check and the document dropped (wiped, as every
+    // `JsonPlaintext` is): the resolver parses it again when it seals, so
+    // a large document is parsed twice. Deliberate: the check runs before
+    // any key or keyset load and needs no resolver, and a resolver takes
+    // the field's value as a frame, as it does for every target, so it
+    // reads the text it is handed.
+    if field.field_type == Some(ValueKind::Json) {
+        if let Err(error) = crate::dynamic::read_json(frame) {
+            return Err(Error::Target(TargetError::Json {
+                name: field.name.clone(),
+                target: field.target().unwrap_or_default().to_owned(),
+                reason: error.code(),
+            }));
+        }
+    }
+    // A target field's value is sealed by the type's own plan, which
+    // refuses a passthrough as any ciphertext does.
+    let sealed = field.is_target() || field.outputs.contains(&Output::Ciphertext);
+    if sealed && frame.has_passthrough() {
+        return Err(misfit(Reason::Passthrough));
+    }
+    for output in &field.outputs {
+        if let Output::Term(kind) = output {
+            if !kind.defines(frame) {
+                return Err(Error::Term {
+                    field: Some(field.name.clone()),
+                    kind: kind.clone(),
+                });
+            }
+        }
+    }
+    Ok(value)
+}
+
+// =============================================================================
+// The source as raw fields, before the plan
+// =============================================================================
+
+/// The fields of one record as the source lists them, before they are
+/// compared with the plan. Each field is a name and a value, and each
+/// value is in a frame of its own. A field name that the source gives
+/// twice is here twice.
+type RawFields = Vec<(String, OwnedFrame)>;
 
 /// A value in the place of a record that is not a record. A record is a
 /// map, and this value is not one.
@@ -61,9 +276,9 @@ pub(super) type SourceRecord = Result<Vec<(String, OwnedFrame)>, NotARecord>;
 /// contains the value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("expected a record, found {0}")]
-pub(super) struct NotARecord(pub(super) Found);
+struct NotARecord(Found);
 
-/// Why [`into_source_records`] failed, and where.
+/// Why [`into_raw_fields`] failed, and where.
 ///
 /// - `error` is the error from [`FrameWriter`], or the error that the
 ///   source returned. `FrameWriter` writes a value into a frame.
@@ -84,9 +299,9 @@ pub(super) struct SourceRecordError {
 /// Split a source into its records, writing each field's value into a
 /// frame of its own. The [module documentation](self) says what counts as
 /// a record and when the split fails.
-pub(super) fn into_source_records<P: Encrypt>(
+fn into_raw_fields<P: Encrypt>(
     source: P,
-) -> Result<OneOrMany<SourceRecord>, SourceRecordError> {
+) -> Result<OneOrMany<Result<RawFields, NotARecord>>, SourceRecordError> {
     let cursor = Cursor::default();
     source
         .visit(SourceSink(&cursor))
@@ -126,15 +341,18 @@ impl Cursor {
 /// batch.
 trait PutRecord {
     type Ok;
-    fn put(self, record: SourceRecord) -> Self::Ok;
+    fn put(self, record: Result<RawFields, NotARecord>) -> Self::Ok;
 }
 
 /// The top of a source: the record is the result.
 struct TopRecord;
 
 impl PutRecord for TopRecord {
-    type Ok = OneOrMany<SourceRecord>;
-    fn put(self, record: SourceRecord) -> OneOrMany<SourceRecord> {
+    type Ok = OneOrMany<Result<RawFields, NotARecord>>;
+    fn put(
+        self,
+        record: Result<RawFields, NotARecord>,
+    ) -> OneOrMany<Result<RawFields, NotARecord>> {
         OneOrMany::One(record)
     }
 }
@@ -142,13 +360,13 @@ impl PutRecord for TopRecord {
 /// The next record of a batch. [`put`](PutRecord::put) adds the record to
 /// the batch and clears the row in [`Cursor`], because the row is finished.
 struct BatchRecord<'s> {
-    records: &'s mut Vec<SourceRecord>,
+    records: &'s mut Vec<Result<RawFields, NotARecord>>,
     cursor: &'s Cursor,
 }
 
 impl PutRecord for BatchRecord<'_> {
     type Ok = ();
-    fn put(self, record: SourceRecord) {
+    fn put(self, record: Result<RawFields, NotARecord>) {
         self.records.push(record);
         self.cursor.row.set(None);
     }
@@ -158,7 +376,7 @@ impl PutRecord for BatchRecord<'_> {
 struct SourceSink<'f>(&'f Cursor);
 
 impl<'f> Sink for SourceSink<'f> {
-    type Ok = OneOrMany<SourceRecord>;
+    type Ok = OneOrMany<Result<RawFields, NotARecord>>;
     type Error = FrameWriteError;
     type Seq = BatchSink<'f>;
     type Map = RecordMap<'f, TopRecord>;
@@ -167,13 +385,16 @@ impl<'f> Sink for SourceSink<'f> {
         self,
         logical: Option<Logical>,
         value: Physical<'_>,
-    ) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
+    ) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::scalar(
             logical, &value,
         )))))
     }
 
-    fn typed_null(self, _: FixedType) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
+    fn typed_null(
+        self,
+        _: FixedType,
+    ) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::Null))))
     }
 
@@ -192,7 +413,7 @@ impl<'f> Sink for SourceSink<'f> {
     fn passthrough<P: ?Sized + EncryptRef>(
         self,
         _: &P,
-    ) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
+    ) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::Passthrough))))
     }
 }
@@ -206,7 +427,7 @@ impl<'f> Sink for SourceSink<'f> {
 /// ([`check_written`](Self::check_written)).
 struct BatchSink<'f> {
     cursor: &'f Cursor,
-    records: Vec<SourceRecord>,
+    records: Vec<Result<RawFields, NotARecord>>,
     begun: usize,
 }
 
@@ -224,7 +445,7 @@ impl BatchSink<'_> {
 }
 
 impl<'f> SeqSink for BatchSink<'f> {
-    type Ok = OneOrMany<SourceRecord>;
+    type Ok = OneOrMany<Result<RawFields, NotARecord>>;
     type Error = FrameWriteError;
     type Element<'s>
         = ElementSink<'f, 's>
@@ -244,7 +465,7 @@ impl<'f> SeqSink for BatchSink<'f> {
         })
     }
 
-    fn end(self) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
+    fn end(self) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
         self.check_written()?;
         Ok(OneOrMany::Many(self.records))
     }
@@ -561,7 +782,7 @@ mod tests {
 
     /// The fields of a record as the bytes of their frames, in source
     /// order. For a value that is not a record, the kind of that value.
-    fn bytes(record: &SourceRecord) -> Result<Vec<(String, Vec<u8>)>, NotARecord> {
+    fn bytes(record: &Result<RawFields, NotARecord>) -> Result<Vec<(String, Vec<u8>)>, NotARecord> {
         record.as_ref().map_err(|error| *error).map(|entries| {
             entries
                 .iter()
@@ -586,7 +807,7 @@ mod tests {
             ("a", obj(vec![("k", s("v"))])),
             ("b", Tree::Passthrough(Box::new(s("p")))),
         ]);
-        let Ok(OneOrMany::One(record)) = into_source_records(&source) else {
+        let Ok(OneOrMany::One(record)) = into_raw_fields(&source) else {
             panic!("one record");
         };
         assert_eq!(
@@ -616,7 +837,7 @@ mod tests {
             Tree::Undefined,
             Tree::UInt32(7),
         ]);
-        let Ok(OneOrMany::Many(records)) = into_source_records(&source) else {
+        let Ok(OneOrMany::Many(records)) = into_raw_fields(&source) else {
             panic!("a batch");
         };
         let records: Vec<_> = records.iter().map(bytes).collect();
@@ -640,7 +861,7 @@ mod tests {
             (Tree::Passthrough(Box::new(obj(vec![]))), Found::Passthrough),
         ] {
             assert!(
-                matches!(into_source_records(&top), Ok(OneOrMany::One(Err(NotARecord(kind)))) if kind == found),
+                matches!(into_raw_fields(&top), Ok(OneOrMany::One(Err(NotARecord(kind)))) if kind == found),
                 "{found:?} at the top is not a record"
             );
         }
@@ -651,7 +872,7 @@ mod tests {
         let top = Frame::parse(&one).expect("a frame");
         assert!(
             matches!(
-                into_source_records(top),
+                into_raw_fields(top),
                 Ok(OneOrMany::One(Err(NotARecord(Found::Null))))
             ),
             "a typed null at the top is a null"
@@ -662,7 +883,7 @@ mod tests {
         let batch = Frame::parse(&batch).expect("a frame");
         assert!(
             matches!(
-                into_source_records(batch),
+                into_raw_fields(batch),
                 Ok(OneOrMany::Many(records))
                     if records.len() == 2 && records.iter().all(|r| matches!(r, Err(NotARecord(Found::Null))))
             ),
@@ -674,7 +895,7 @@ mod tests {
     /// that value. For a batch, the error also names the row.
     #[test]
     fn a_refusal_names_the_field_and_row_being_written() {
-        let refused = |source: &Tree| into_source_records(source).err().expect("refused");
+        let refused = |source: &Tree| into_raw_fields(source).err().expect("refused");
         let bad_date = Tree::Typed(Logical::Date, Box::new(Tree::Int64(i64::MAX)));
 
         let one = refused(&obj(vec![
@@ -710,7 +931,7 @@ mod tests {
         // A batch element that is not a record is read past, not written:
         // a value inside it that no frame could hold is not refused here.
         // The caller refuses the element itself, as not a record.
-        let Ok(OneOrMany::Many(records)) = into_source_records(Tree::Array(vec![
+        let Ok(OneOrMany::Many(records)) = into_raw_fields(Tree::Array(vec![
             obj(vec![("a", Tree::Int32(1))]),
             Tree::Array(vec![bad_date]),
         ])) else {
@@ -760,7 +981,7 @@ mod tests {
             }
         }
 
-        let failed = into_source_records(&Fails {
+        let failed = into_raw_fields(&Fails {
             rows: 3,
             after_the_record: false,
         })
@@ -774,7 +995,7 @@ mod tests {
         assert_eq!(failed.field.as_deref(), Some("a"), "the field being read");
         assert_eq!(failed.row, Some(2), "the row being read");
 
-        let after = into_source_records(&Fails {
+        let after = into_raw_fields(&Fails {
             rows: 2,
             after_the_record: true,
         })
@@ -851,7 +1072,7 @@ mod tests {
             (At::AfterAMap, None, Some(0)),
             (At::BetweenRows, None, None),
         ] {
-            let failed = into_source_records(&at).err().expect("refused");
+            let failed = into_raw_fields(&at).err().expect("refused");
             assert!(
                 matches!(failed.error, FrameWriteError::Source(_)),
                 "{at:?}: {:?}",
@@ -888,7 +1109,7 @@ mod tests {
             }
         }
         for dropped in [0, 1] {
-            let refused = into_source_records(&DropsARow { dropped })
+            let refused = into_raw_fields(&DropsARow { dropped })
                 .err()
                 .expect("refused");
             assert!(
@@ -914,7 +1135,7 @@ mod tests {
                 map.end()
             }
         }
-        let refused = into_source_records(&DropsAnEntry).err().expect("refused");
+        let refused = into_raw_fields(&DropsAnEntry).err().expect("refused");
         assert_eq!(
             refused.field.as_deref(),
             Some("dropped"),
@@ -928,7 +1149,7 @@ mod tests {
     }
 
     /// The same rule applies through a record source. A row of a batch has
-    /// the logical type date and a null value. `into_source_records` reports the
+    /// the logical type date and a null value. `into_raw_fields` reports the
     /// row as a null, and not as `Unknown`.
     #[test]
     fn a_row_that_is_a_known_logical_over_a_null_is_a_null() {
@@ -940,7 +1161,7 @@ mod tests {
                 seq.end()
             }
         }
-        let Ok(OneOrMany::Many(rows)) = into_source_records(&Rows) else {
+        let Ok(OneOrMany::Many(rows)) = into_raw_fields(&Rows) else {
             panic!("a batch");
         };
         assert!(

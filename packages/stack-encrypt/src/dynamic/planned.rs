@@ -477,7 +477,7 @@ where
             value,
             resolver,
         } = self;
-        let rows = record::source_rows(value, plan)?;
+        let rows = record::into_source_records(value, plan)?;
         let extend = plan.declared_context();
         let shape = plan.shape();
         // Every target field of every row, in row-major order, run by the
@@ -485,29 +485,30 @@ where
         // below. A row runs the target fields it does not leave out, so each
         // row's count is its own.
         let mut pendings = Vec::new();
-        let mut targets = |row: record::Row| -> Result<(Absent, FieldValues, usize), Error> {
-            let fields = plan
-                .target_fields()
-                .filter(|field| !row.absent.contains(field.name()));
-            let mut count = 0;
-            for (field, value) in fields.zip(row.targets) {
-                let name = field.target().unwrap_or_default();
-                pendings.push(
-                    resolver
-                        .encrypt(
-                            name,
-                            field.target_options(),
-                            cipher,
-                            field.label(),
-                            &extend,
-                            value.frame(),
-                        )
-                        .map_err(|error| Error::Target(name_target(error, field.name())))?,
-                );
-                count += 1;
-            }
-            Ok((row.absent, row.values, count))
-        };
+        let mut targets =
+            |row: record::SourceRecord| -> Result<(Absent, FieldValues, usize), Error> {
+                let fields = plan
+                    .target_fields()
+                    .filter(|field| !row.absent.contains(field.name()));
+                let mut count = 0;
+                for (field, value) in fields.zip(row.targets) {
+                    let name = field.target().unwrap_or_default();
+                    pendings.push(
+                        resolver
+                            .encrypt(
+                                name,
+                                field.target_options(),
+                                cipher,
+                                field.label(),
+                                &extend,
+                                value.frame(),
+                            )
+                            .map_err(|error| Error::Target(name_target(error, field.name())))?,
+                    );
+                    count += 1;
+                }
+                Ok((row.absent, row.values, count))
+            };
         Ok(match rows {
             OneOrMany::One(row) => {
                 let (absent, values, _) = targets(row)?;
