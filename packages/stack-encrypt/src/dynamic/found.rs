@@ -324,7 +324,7 @@ mod tests {
                 seq.end()
             }
         }
-        let Ok(super::super::source::SplitSource::Batch(rows)) =
+        let Ok(super::super::one_or_many::OneOrMany::Many(rows)) =
             super::super::source::into_source_records(&Rows)
         else {
             panic!("a batch");

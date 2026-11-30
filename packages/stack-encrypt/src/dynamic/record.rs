@@ -150,7 +150,8 @@ use std::fmt;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
-use super::source::{into_source_records, SourceRecord, SourceRecordError, SplitSource};
+use super::one_or_many::OneOrMany;
+use super::source::{into_source_records, SourceRecord, SourceRecordError};
 use super::term::{IndexWire, JsonWire, MatchWire};
 use super::{TargetOptions, ValueKind};
 use vitaminc_aead::frame::{Frame, FrameWriteError, FrameWriter, OwnedFrame};
@@ -1959,8 +1960,8 @@ pub fn check_source(source: impl Encrypt, plan: &Plan) -> Result<(), Error> {
         })
     };
     match &rows {
-        Rows::One(row) => check(row),
-        Rows::Batch(rows) => rows.iter().try_for_each(check),
+        OneOrMany::One(row) => check(row),
+        OneOrMany::Many(rows) => rows.iter().try_for_each(check),
     }
 }
 
@@ -2005,8 +2006,8 @@ pub fn check_record(
             })
     };
     match &rows {
-        Rows::One(row) => check(row),
-        Rows::Batch(rows) => rows.iter().try_for_each(check),
+        OneOrMany::One(row) => check(row),
+        OneOrMany::Many(rows) => rows.iter().try_for_each(check),
     }
 }
 
@@ -2059,13 +2060,6 @@ impl RecordTree for StackCipherText {
             | CipherText::EmptyMap(_) => Children::None,
         }
     }
-}
-
-/// The rows of a call, as the engine's records: one, or a batch, so the
-/// result takes the shape the input had.
-pub(super) enum Rows<R> {
-    One(R),
-    Batch(Vec<R>),
 }
 
 /// One source row: the lowered plan's values, each target field's value in
@@ -2174,7 +2168,7 @@ fn check_tree<T: RecordTree>(tree: &T, field: &str) -> Result<(), Error> {
 /// into an [`OwnedFrame`] of its own as the walk reaches it, and nothing else
 /// is copied. A value the frame cannot carry, or that holds a repeated key,
 /// is refused naming its field.
-pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<Rows<Row>, Error> {
+pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<OneOrMany<Row>, Error> {
     let row = |at: Option<usize>, record: SourceRecord| match record {
         Ok(fields) => source_row(fields, plan),
         Err(found) => Err(Error::Source {
@@ -2185,8 +2179,8 @@ pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<Rows<Row>
         }),
     };
     match into_source_records(source)? {
-        SplitSource::One(one) => Ok(Rows::One(row(None, one)?)),
-        SplitSource::Batch(rows) => Ok(Rows::Batch(
+        OneOrMany::One(one) => Ok(OneOrMany::One(row(None, one)?)),
+        OneOrMany::Many(rows) => Ok(OneOrMany::Many(
             rows.into_iter()
                 .enumerate()
                 .map(|(at, record)| row(Some(at), record))
@@ -2531,7 +2525,7 @@ pub(super) fn open_record(
 /// which wipes it; the result is the only copy of the record's plaintext
 /// left.
 pub(super) fn write_record(
-    rows: Rows<Vec<(String, OwnedFrame)>>,
+    rows: OneOrMany<Vec<(String, OwnedFrame)>>,
 ) -> Result<OwnedFrame, crate::Error> {
     fn row<S: MapSink<Error = vitaminc_aead::frame::FrameWriteError>>(
         mut map: S,
@@ -2545,10 +2539,10 @@ pub(super) fn write_record(
     let mut out = vitaminc_protected::Buffer::new();
     let writer = FrameWriter::new(&mut out);
     let written = match rows {
-        Rows::One(fields) => writer
+        OneOrMany::One(fields) => writer
             .map(Some(fields.len()))
             .and_then(|map| row(map, fields)),
-        Rows::Batch(rows) => writer.seq(Some(rows.len())).and_then(|mut seq| {
+        OneOrMany::Many(rows) => writer.seq(Some(rows.len())).and_then(|mut seq| {
             for fields in rows {
                 let element = seq.element()?;
                 row(element.map(Some(fields.len()))?, fields)?;
@@ -2575,7 +2569,10 @@ pub(super) fn write_record(
 /// each passthrough field is present exactly once with exactly one
 /// `"passthrough"` node carrying a value of the field's kind. Terms, and
 /// entries the plan does not open, are ignored: comparands, not ciphertext.
-pub(super) fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<Rows<StoredRow>, Error> {
+pub(super) fn record_rows(
+    tree: StackCipherText,
+    plan: &Plan,
+) -> Result<OneOrMany<StoredRow>, Error> {
     let not_an_object = |row, tree: &StackCipherText| Error::Record {
         field: None,
         row,
@@ -2583,8 +2580,8 @@ pub(super) fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<Rows<Sto
         found: Some(stored_kind(tree)),
     };
     match tree {
-        CipherText::Map(row) => Ok(Rows::One(record_row(row, plan)?)),
-        CipherText::Sequence(items) => Ok(Rows::Batch(
+        CipherText::Map(row) => Ok(OneOrMany::One(record_row(row, plan)?)),
+        CipherText::Sequence(items) => Ok(OneOrMany::Many(
             items
                 .into_iter()
                 .enumerate()
@@ -6657,7 +6654,7 @@ mod tests {
             fn slot(ty: &str, sent: Tree) -> Vec<u8> {
                 let rows = source_rows(obj(vec![("v", sent)]), &plan_of(ty, &["c"]))
                     .expect("the value converts");
-                let Rows::One(mut row) = rows else {
+                let OneOrMany::One(mut row) = rows else {
                     panic!("one row")
                 };
                 let value: OwnedFrame = row.values.take("v").expect("a slot");

@@ -43,6 +43,7 @@ use vitaminc_aead::plaintext::{
 };
 use vitaminc_protected::Buffer;
 
+use super::one_or_many::OneOrMany;
 use crate::refusal::Found;
 
 /// One entry of the result: a record, or the kind of a value that is not
@@ -53,14 +54,6 @@ use crate::refusal::Found;
 /// own. `Err` contains the kind of a value that is not a map, so is not a
 /// record.
 pub(super) type SourceRecord = Result<Vec<(String, OwnedFrame)>, Found>;
-
-/// A source split by [`into_source_records`]: one record, or a batch of them.
-pub(super) enum SplitSource {
-    /// The source was a map, or a value that is not a record.
-    One(SourceRecord),
-    /// The source was a sequence. Each element is one record.
-    Batch(Vec<SourceRecord>),
-}
 
 /// Why [`into_source_records`] failed, and where.
 ///
@@ -83,7 +76,9 @@ pub(super) struct SourceRecordError {
 /// Split a source into its records, writing each field's value into a
 /// frame of its own. The [module documentation](self) says what counts as
 /// a record and when the split fails.
-pub(super) fn into_source_records<P: Encrypt>(source: P) -> Result<SplitSource, SourceRecordError> {
+pub(super) fn into_source_records<P: Encrypt>(
+    source: P,
+) -> Result<OneOrMany<SourceRecord>, SourceRecordError> {
     let place = Place::default();
     source
         .visit(TopSink(&place))
@@ -130,9 +125,9 @@ trait PutRecord {
 struct TopRecord;
 
 impl PutRecord for TopRecord {
-    type Ok = SplitSource;
-    fn put(self, record: SourceRecord) -> SplitSource {
-        SplitSource::One(record)
+    type Ok = OneOrMany<SourceRecord>;
+    fn put(self, record: SourceRecord) -> OneOrMany<SourceRecord> {
+        OneOrMany::One(record)
     }
 }
 
@@ -155,7 +150,7 @@ impl PutRecord for BatchRecord<'_> {
 struct TopSink<'f>(&'f Place);
 
 impl<'f> Sink for TopSink<'f> {
-    type Ok = SplitSource;
+    type Ok = OneOrMany<SourceRecord>;
     type Error = FrameWriteError;
     type Seq = BatchSink<'f>;
     type Map = RecordMap<'f, TopRecord>;
@@ -164,12 +159,12 @@ impl<'f> Sink for TopSink<'f> {
         self,
         logical: Option<Logical>,
         value: Physical<'_>,
-    ) -> Result<SplitSource, FrameWriteError> {
-        Ok(SplitSource::One(Err(Found::scalar(logical, &value))))
+    ) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
+        Ok(OneOrMany::One(Err(Found::scalar(logical, &value))))
     }
 
-    fn typed_null(self, _: FixedType) -> Result<SplitSource, FrameWriteError> {
-        Ok(SplitSource::One(Err(Found::Null)))
+    fn typed_null(self, _: FixedType) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
+        Ok(OneOrMany::One(Err(Found::Null)))
     }
 
     fn seq(self, _: Option<usize>) -> Result<BatchSink<'f>, FrameWriteError> {
@@ -184,8 +179,11 @@ impl<'f> Sink for TopSink<'f> {
         Ok(RecordMap::new(self.0, TopRecord))
     }
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<SplitSource, FrameWriteError> {
-        Ok(SplitSource::One(Err(Found::Passthrough)))
+    fn passthrough<P: ?Sized + EncryptRef>(
+        self,
+        _: &P,
+    ) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
+        Ok(OneOrMany::One(Err(Found::Passthrough)))
     }
 }
 
@@ -216,7 +214,7 @@ impl BatchSink<'_> {
 }
 
 impl<'f> SeqSink for BatchSink<'f> {
-    type Ok = SplitSource;
+    type Ok = OneOrMany<SourceRecord>;
     type Error = FrameWriteError;
     type Element<'s>
         = ElementSink<'f, 's>
@@ -236,9 +234,9 @@ impl<'f> SeqSink for BatchSink<'f> {
         })
     }
 
-    fn end(self) -> Result<SplitSource, FrameWriteError> {
+    fn end(self) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
         self.check_written()?;
-        Ok(SplitSource::Batch(self.records))
+        Ok(OneOrMany::Many(self.records))
     }
 }
 
@@ -576,7 +574,7 @@ mod tests {
             ("a", obj(vec![("k", s("v"))])),
             ("b", Tree::Passthrough(Box::new(s("p")))),
         ]);
-        let Ok(SplitSource::One(record)) = into_source_records(&source) else {
+        let Ok(OneOrMany::One(record)) = into_source_records(&source) else {
             panic!("one record");
         };
         assert_eq!(
@@ -606,7 +604,7 @@ mod tests {
             Tree::Undefined,
             Tree::UInt32(7),
         ]);
-        let Ok(SplitSource::Batch(records)) = into_source_records(&source) else {
+        let Ok(OneOrMany::Many(records)) = into_source_records(&source) else {
             panic!("a batch");
         };
         let records: Vec<_> = records.iter().map(bytes).collect();
@@ -630,7 +628,7 @@ mod tests {
             (Tree::Passthrough(Box::new(obj(vec![]))), Found::Passthrough),
         ] {
             assert!(
-                matches!(into_source_records(&top), Ok(SplitSource::One(Err(kind))) if kind == found),
+                matches!(into_source_records(&top), Ok(OneOrMany::One(Err(kind))) if kind == found),
                 "{found:?} at the top is not a record"
             );
         }
@@ -642,7 +640,7 @@ mod tests {
         assert!(
             matches!(
                 into_source_records(top),
-                Ok(SplitSource::One(Err(Found::Null)))
+                Ok(OneOrMany::One(Err(Found::Null)))
             ),
             "a typed null at the top is a null"
         );
@@ -653,7 +651,7 @@ mod tests {
         assert!(
             matches!(
                 into_source_records(batch),
-                Ok(SplitSource::Batch(records))
+                Ok(OneOrMany::Many(records))
                     if records.len() == 2 && records.iter().all(|r| matches!(r, Err(Found::Null)))
             ),
             "a typed null in a batch is a null"
@@ -700,7 +698,7 @@ mod tests {
         // A batch element that is not a record is read past, not written:
         // a value inside it that no frame could hold is not refused here.
         // The caller refuses the element itself, as not a record.
-        let Ok(SplitSource::Batch(records)) = into_source_records(Tree::Array(vec![
+        let Ok(OneOrMany::Many(records)) = into_source_records(Tree::Array(vec![
             obj(vec![("a", Tree::Int32(1))]),
             Tree::Array(vec![bad_date]),
         ])) else {

@@ -80,10 +80,11 @@ use std::sync::Arc;
 
 use zeroize::Zeroize;
 
+use super::one_or_many::OneOrMany;
 use super::query::{field_operators, find, query_term, QueryTerm};
 use super::record::{
     self, name_target, open_record, shape_record, write_record, Absent, Context, FieldPlan, Plan,
-    Rows, Verb,
+    Verb,
 };
 use super::target::{NoTargets, TargetResolver};
 use super::{Error, Op, Reason, TermBytes};
@@ -508,7 +509,7 @@ where
             Ok((row.absent, row.values, count))
         };
         Ok(match rows {
-            Rows::One(row) => {
+            OneOrMany::One(row) => {
                 let (absent, values, _) = targets(row)?;
                 let description = compose::<K>(plan, &absent).map_err(|_| Error::Internal)?;
                 let eql = Pending::all(cipher, pendings);
@@ -517,7 +518,7 @@ where
                     .zip(eql)
                     .try_map(move |(values, eql)| shape_record(values, eql, &shape, &absent))
             }
-            Rows::Batch(rows) => {
+            OneOrMany::Many(rows) => {
                 let rows = rows
                     .into_iter()
                     .map(&mut targets)
@@ -639,7 +640,7 @@ where
             Ok((row.absent, row.values, count))
         };
         Ok(match rows {
-            Rows::One(row) => {
+            OneOrMany::One(row) => {
                 let (absent, values, _) = targets(row)?;
                 let eql = Pending::all(cipher, pendings);
                 confine(
@@ -648,10 +649,10 @@ where
                 )
                 .zip(eql)
                 .try_map(move |(values, eql)| {
-                    write_record(Rows::One(open_record(values, eql, &shape, &absent)?))
+                    write_record(OneOrMany::One(open_record(values, eql, &shape, &absent)?))
                 })
             }
-            Rows::Batch(rows) => {
+            OneOrMany::Many(rows) => {
                 let rows = rows
                     .into_iter()
                     .map(&mut targets)
@@ -697,7 +698,7 @@ where
                                     open_record(values, own, &shape, &absent)
                                 })
                                 .collect::<Result<Vec<_>, _>>()?;
-                            write_record(Rows::Batch(rows))
+                            write_record(OneOrMany::Many(rows))
                         })
                 };
                 built_in_chunks(cipher_ref, groups, row, finish)

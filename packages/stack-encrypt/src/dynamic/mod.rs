@@ -104,6 +104,7 @@ mod found;
 mod json;
 mod json_query;
 mod kind;
+mod one_or_many;
 pub mod planned;
 mod query;
 pub mod record;
