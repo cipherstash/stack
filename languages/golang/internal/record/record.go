@@ -34,11 +34,13 @@ import (
 )
 
 // Kind is a plan field's declared type: the data form of the Rust chain's
-// `::<F>`. It decides which terms the field derives, not how it seals:
-// a field lowered from data seals in vitaminc's self-describing tagged leaf
-// encoding whatever its kind. A Rust record derives the same terms, and
-// opens the leaf only when its field is a Value; a Rust record over a bare
-// u32 or String writes a different leaf, which neither side can open.
+// `::<F>`. A kind decides which terms the field derives, not how the field
+// seals. A field lowered from data seals in vitaminc's self-describing
+// tagged leaf encoding whatever its kind.
+//
+// A Rust record derives the same terms. Rust seals the same tagged leaf
+// whether the field is a Value or a bare type such as u32 or String. So each
+// side opens the leaves the other sealed.
 type Kind string
 
 // The kinds. The names are vitaminc's ValueKind names, frozen.
