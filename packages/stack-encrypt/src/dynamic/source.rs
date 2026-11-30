@@ -46,14 +46,22 @@ use vitaminc_protected::Buffer;
 use super::one_or_many::OneOrMany;
 use crate::refusal::Found;
 
-/// One entry of the result: a record, or the kind of a value that is not
+/// One entry of the result: a record, or the error for a value that is not
 /// a record.
 ///
 /// `Ok` contains the fields of one record, in the order the source lists
 /// them. Each field is a name and a value. Each value is in a frame of its
-/// own. `Err` contains the kind of a value that is not a map, so is not a
-/// record.
-pub(super) type SourceRecord = Result<Vec<(String, OwnedFrame)>, Found>;
+/// own. `Err` is [`NotARecord`], for a value that is not a map.
+pub(super) type SourceRecord = Result<Vec<(String, OwnedFrame)>, NotARecord>;
+
+/// A value in the place of a record that is not a record. A record is a
+/// map, and this value is not one.
+///
+/// The error contains the kind of the value, as a [`Found`]. It never
+/// contains the value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("expected a record, found {0}")]
+pub(super) struct NotARecord(pub(super) Found);
 
 /// Why [`into_source_records`] failed, and where.
 ///
@@ -160,11 +168,13 @@ impl<'f> Sink for SourceSink<'f> {
         logical: Option<Logical>,
         value: Physical<'_>,
     ) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
-        Ok(OneOrMany::One(Err(Found::scalar(logical, &value))))
+        Ok(OneOrMany::One(Err(NotARecord(Found::scalar(
+            logical, &value,
+        )))))
     }
 
     fn typed_null(self, _: FixedType) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
-        Ok(OneOrMany::One(Err(Found::Null)))
+        Ok(OneOrMany::One(Err(NotARecord(Found::Null))))
     }
 
     fn seq(self, _: Option<usize>) -> Result<BatchSink<'f>, FrameWriteError> {
@@ -183,7 +193,7 @@ impl<'f> Sink for SourceSink<'f> {
         self,
         _: &P,
     ) -> Result<OneOrMany<SourceRecord>, FrameWriteError> {
-        Ok(OneOrMany::One(Err(Found::Passthrough)))
+        Ok(OneOrMany::One(Err(NotARecord(Found::Passthrough))))
     }
 }
 
@@ -254,12 +264,13 @@ impl<'f, 's> Sink for ElementSink<'f, 's> {
     type Map = RecordMap<'f, BatchRecord<'s>>;
 
     fn scalar(self, logical: Option<Logical>, value: Physical<'_>) -> Result<(), FrameWriteError> {
-        self.record.put(Err(Found::scalar(logical, &value)));
+        self.record
+            .put(Err(NotARecord(Found::scalar(logical, &value))));
         Ok(())
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), FrameWriteError> {
-        self.record.put(Err(Found::Null));
+        self.record.put(Err(NotARecord(Found::Null)));
         Ok(())
     }
 
@@ -274,7 +285,7 @@ impl<'f, 's> Sink for ElementSink<'f, 's> {
     }
 
     fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), FrameWriteError> {
-        self.record.put(Err(Found::Passthrough));
+        self.record.put(Err(NotARecord(Found::Passthrough)));
         Ok(())
     }
 }
@@ -300,7 +311,8 @@ impl SeqSink for RecordSequence<'_> {
     }
 
     fn end(self) -> Result<(), FrameWriteError> {
-        self.record.put(Err(Found::Kind(ValueKind::Array)));
+        self.record
+            .put(Err(NotARecord(Found::Kind(ValueKind::Array))));
         Ok(())
     }
 }
@@ -549,8 +561,8 @@ mod tests {
 
     /// The fields of a record as the bytes of their frames, in source
     /// order. For a value that is not a record, the kind of that value.
-    fn bytes(record: &SourceRecord) -> Result<Vec<(String, Vec<u8>)>, Found> {
-        record.as_ref().map_err(|found| *found).map(|entries| {
+    fn bytes(record: &SourceRecord) -> Result<Vec<(String, Vec<u8>)>, NotARecord> {
+        record.as_ref().map_err(|error| *error).map(|entries| {
             entries
                 .iter()
                 .map(|(key, value)| (key.clone(), value.frame().as_bytes().to_vec()))
@@ -612,13 +624,13 @@ mod tests {
             records,
             [
                 Ok(vec![("a".to_owned(), owned(&Tree::Int32(1)))]),
-                Err(Found::Kind(ValueKind::String)),
-                Err(Found::Kind(ValueKind::Array)),
-                Err(Found::Passthrough),
+                Err(NotARecord(Found::Kind(ValueKind::String))),
+                Err(NotARecord(Found::Kind(ValueKind::Array))),
+                Err(NotARecord(Found::Passthrough)),
                 Ok(vec![]),
-                Err(Found::Null),
-                Err(Found::Undefined),
-                Err(Found::Kind(ValueKind::UInt32)),
+                Err(NotARecord(Found::Null)),
+                Err(NotARecord(Found::Undefined)),
+                Err(NotARecord(Found::Kind(ValueKind::UInt32))),
             ],
             "a record per map, and the kind of every other element"
         );
@@ -628,7 +640,7 @@ mod tests {
             (Tree::Passthrough(Box::new(obj(vec![]))), Found::Passthrough),
         ] {
             assert!(
-                matches!(into_source_records(&top), Ok(OneOrMany::One(Err(kind))) if kind == found),
+                matches!(into_source_records(&top), Ok(OneOrMany::One(Err(NotARecord(kind)))) if kind == found),
                 "{found:?} at the top is not a record"
             );
         }
@@ -640,7 +652,7 @@ mod tests {
         assert!(
             matches!(
                 into_source_records(top),
-                Ok(OneOrMany::One(Err(Found::Null)))
+                Ok(OneOrMany::One(Err(NotARecord(Found::Null))))
             ),
             "a typed null at the top is a null"
         );
@@ -652,7 +664,7 @@ mod tests {
             matches!(
                 into_source_records(batch),
                 Ok(OneOrMany::Many(records))
-                    if records.len() == 2 && records.iter().all(|r| matches!(r, Err(Found::Null)))
+                    if records.len() == 2 && records.iter().all(|r| matches!(r, Err(NotARecord(Found::Null))))
             ),
             "a typed null in a batch is a null"
         );
@@ -707,7 +719,7 @@ mod tests {
         assert!(
             matches!(
                 records.as_slice(),
-                [Ok(_), Err(Found::Kind(ValueKind::Array))]
+                [Ok(_), Err(NotARecord(Found::Kind(ValueKind::Array)))]
             ),
             "the second element is an array"
         );

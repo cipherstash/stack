@@ -330,7 +330,10 @@ mod tests {
             panic!("a batch");
         };
         assert!(
-            matches!(rows.as_slice(), [Err(Found::Null)]),
+            matches!(
+                rows.as_slice(),
+                [Err(super::super::source::NotARecord(Found::Null))]
+            ),
             "the row is a null"
         );
     }

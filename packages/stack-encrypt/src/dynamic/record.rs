@@ -151,7 +151,7 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
 use super::one_or_many::OneOrMany;
-use super::source::{into_source_records, SourceRecord, SourceRecordError};
+use super::source::{into_source_records, NotARecord, SourceRecord, SourceRecordError};
 use super::term::{IndexWire, JsonWire, MatchWire};
 use super::{TargetOptions, ValueKind};
 use vitaminc_aead::frame::{Frame, FrameWriteError, FrameWriter, OwnedFrame};
@@ -2171,7 +2171,7 @@ fn check_tree<T: RecordTree>(tree: &T, field: &str) -> Result<(), Error> {
 pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<OneOrMany<Row>, Error> {
     let row = |at: Option<usize>, record: SourceRecord| match record {
         Ok(fields) => source_row(fields, plan),
-        Err(found) => Err(Error::Source {
+        Err(NotARecord(found)) => Err(Error::Source {
             field: None,
             row: at,
             reason: Reason::NotAnObject,
