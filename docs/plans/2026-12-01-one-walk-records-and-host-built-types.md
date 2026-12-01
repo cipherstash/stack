@@ -84,7 +84,7 @@ one walk. The dynamic record path builds one operation for each field, and
 
 The pieces for one walk exist in `vitaminc-aead`: `Sink`, `Tee`
 (`packages/vitaminc-aead/src/plaintext/tee.rs`), `EncryptSink::root`
-(`packages/vitaminc-aead/src/encrypt_sink.rs:131`), and `Either`
+(`packages/vitaminc-aead/src/encrypt_sink.rs:273`), and `Either`
 (`packages/vitaminc-aead/src/typed.rs:856`). The first decision record of
 `vitaminc-aead` says "Encrypt-plus-terms is `Tee(EncryptSink, Terms)` with
 no special wrapper". Stack Encrypt runs each piece alone, once for each
@@ -107,11 +107,12 @@ a type that Rust has.
 
 ### A query has its own output form
 
-`dynamic::query_term` returns a `QueryTerm` in one of four fixed shapes
-(`packages/stack-encrypt/src/dynamic/query.rs:290`). The answer crosses
-through serde. Each binding has a second reader for the answer, such as Go's
-`parseQueryTerm` (`languages/golang/encrypt/query.go:177`). A query with
-more structure than those four shapes has no form to use.
+`dynamic::query_term` returns a `QueryTerm`
+(`packages/stack-encrypt/src/dynamic/query.rs:281`). Its operand has one of
+four fixed shapes (`:290`). The answer crosses through serde. Each binding
+has a second reader for the answer, such as Go's `parseQueryTerm`
+(`languages/golang/encrypt/query.go:177`). A query with more structure than
+those four shapes has no form to use.
 
 ## The design
 
@@ -200,7 +201,7 @@ the resolver for the JSON types until that is settled.
 | 1.1 | Go's plan carries match options | Nothing |
 | 1.2 | The tree codec takes any leaf | Nothing |
 | 1.3 | A term node, and a length on a passthrough node | #2003, 1.2 |
-| 1.4 | One walk of a record | Nothing. The walk writes term nodes once 1.3 is in |
+| 1.4 | One walk of a record | Nothing. Its first task is a check of the seal. The walk writes term nodes once 1.3 is in |
 | 1.5 | A deserializer and a visitor in Go and TypeScript | #2003, 1.3 |
 | 1.6 | The stored types in each language, and the resolver removed | 1.1, 1.5, the checks above |
 
@@ -220,14 +221,21 @@ that asks for it.
 
 Rust's plan accepts the options in an object form
 (`packages/stack-encrypt/src/dynamic/record.rs:1206`). Go's plan cannot send
-them. `encrypt.Match` takes options and drops them
-(`languages/golang/encrypt/term.go:63`). `Plan.Wire()` writes each output as
-a string (`languages/golang/internal/record/record.go:544`).
+them, for two reasons:
 
+- Go has no option to give. `MatchOption` is an interface with no
+  implementation, and `encrypt.Match` ignores its arguments
+  (`languages/golang/encrypt/term.go:53` and `:63`).
+- `Plan.Wire()` writes each output as a string
+  (`languages/golang/internal/record/record.go:544`).
+
+The step makes three changes:
+
+- Go's public API defines the match options.
 - Go's plan model keeps the options and writes the object form.
-- The comment on `encrypt.Match` says the guest derives a query under the
-  defaults only. The experiment showed that the query call uses the plan's
-  options. The comment is corrected.
+- The comment on `MatchOption` is corrected. The comment says the guest
+  derives a query under the defaults only. The experiment showed that the
+  query call uses the plan's options.
 
 Issue #1673 proposes one analyzer pipeline in place of the fixed option
 struct. This step sends whatever form the plan has when the step is built.
@@ -304,12 +312,24 @@ Changes:
 - `recipher-frame`: the new kind and the length, in both directions. The
   encoder still refuses what the decoder would refuse.
 - `stack-encrypt`: `shape_record` writes a term node in place of
-  `bytes_node`. The Rust `Visitor`
-  (`packages/stack-encrypt/src/target/transcode.rs:96`) has a new method
-  that the tree calls for a term.
+  `bytes_node`. The Rust `Visitor` has a new method for a term's bytes,
+  described below.
 - `languages/golang/internal/frame/ciphertext.go`: the same two changes. The
   SDK's hand-written mapping reads the new node until step 1.5 replaces
   that mapping.
+
+**The Rust `Visitor`.** The visitor already has five methods that each take
+a typed term: `equality`, `matching`, `ore`, `ope`, and `ore_block`
+(`packages/stack-encrypt/src/target/transcode.rs:96`). The typed term
+readers call those methods (`:194` to `:215`). Nothing in the tree calls
+them, and they stay as they are.
+
+The new method takes a term's bytes. Only the tree's reader calls it
+(`:182`). Its default refuses, as the default of every other method does.
+
+This plan adds no conversion from a tree's bytes to a typed term. The types
+that read a term from a tree are in Go and TypeScript. A Rust type that has
+to read one needs that conversion first.
 
 No stored data changes. The transport codec's own documentation says "This
 encoding has no stability guarantee". The storage profile encodes values,
@@ -349,6 +369,15 @@ What has to be built beyond the experiment:
 
 The walk needs no key for any term. A sink produces a normalised encoding,
 and the keyed step runs afterwards with the keyset.
+
+**The seal is checked first.** The experiment did not seal one tree. It
+sealed each field through its own pending and merged the pendings, as
+today's code does. That merge already makes one key request.
+
+One seal of the whole tree needs the descriptor change in the table above.
+Nobody has tried that change, so step 1.4 starts by trying it. If the change
+does not work, step 1.4 keeps the merge. The result is still one tree and
+one key request.
 
 Two parts stay as they are and join the record's one key request:
 
@@ -393,10 +422,11 @@ visitor does not read. The reader refuses a repeated key.
 
 Rules for both:
 
-- **One parser for each language.** In Go, `UnmarshalCipherText` has one
-  caller outside tests (`languages/golang/encrypt/records.go:93`).
-  `UnmarshalCipherText` becomes a visitor on the new reader, or it is
-  removed when that caller moves.
+- **One parser for each language.** Outside tests, Go decodes the tree in
+  one place (`languages/golang/encrypt/records.go:93`, through a wrapper).
+  After #2003, the function that call reaches is `UnmarshalCipherText` in
+  `internal/frame`. That function becomes a visitor on the new reader, or it
+  is removed when the caller moves.
 - **Hostile input.** The bytes come from the guest. Both directions are
   still treated as input an attacker can reach, as the Rust codec treats
   them. The reader refuses every truncation, a repeated key, a tree deeper
@@ -418,7 +448,10 @@ type, `eql-codegen` now also writes:
 
 - the outputs the type asks for, with their options;
 - the visitor that builds the stored value;
-- the function that returns the sealed leaf.
+- the function that returns the sealed leaf;
+- the query types. In this step a query type is a function of a term's
+  bytes, because a query still comes back as a `QueryTerm`. Phase 2 makes it
+  a visitor.
 
 A small hand-written part in each language has what every type shares:
 
@@ -448,7 +481,10 @@ Then the resolver is removed:
 
 - the second form of every dynamic entry point, and `Verb::Target`;
 - about 730 lines of `packages/stack-encrypt/src/dynamic/target.rs`;
-- the three resolver files of `eql-bindings`, about 3,000 lines;
+- the resolver files of `eql-bindings`, about 2,300 lines: `resolver.rs`,
+  `targets.rs`, and `query.rs` under `src/encryption/`;
+- the SQL domain and the `eql` encoding in a query's answer. They exist
+  because a resolver returns finished EQL JSON;
 - the Go guest built with the EQL types, and its test build. A Go release
   then carries three guests, not five;
 - every mention of EQL in `stack-encrypt`.
@@ -468,7 +504,9 @@ Done when all of these are true:
 | 2.2 | Query types read it with a visitor, in each language |
 | 2.3 | `QueryTerm` and each binding's second reader are removed |
 
-Phase 2 needs steps 1.3 and 1.5. Phase 2 does not need step 1.4.
+Phase 2 needs steps 1.3, 1.5, and 1.6. After step 1.6 no resolver builds a
+query, so the answer has one form to change. Phase 2 does not need step
+1.4.
 
 ### 2.1 The dynamic query path returns a tree
 
@@ -486,8 +524,7 @@ sequences.
 The operator, the fidelity, and the index leave the answer. They describe
 the plan, not one query. Go's checker already reads them from the catalog
 (`languages/golang/encrypt/checker.go:295`). The SQL domain and the `eql`
-encoding leave the answer too. They exist because a resolver returns
-finished EQL JSON.
+encoding left the answer in step 1.6, with the resolver.
 
 The form allows a query far larger than today's. A query of 131,072 tokens
 was built by hand and read in TypeScript in two forms:
@@ -504,9 +541,10 @@ choice for that index's design, not for this plan.
 
 A query type is a visitor, as a stored type is. In Rust a query type is
 already a target: `TextEqQuery` derives `EncryptTarget`
-(`packages/eql/crates/eql-bindings/src/v4/text.rs:457`). `eql-codegen`
-writes the query types beside the stored types. Two checks that use today's
-answer stay as calls: `target_limit` and `verify`.
+(`packages/eql/crates/eql-bindings/src/v4/text.rs:457`). Step 1.6 generated
+each query type as a function of a term's bytes. `eql-codegen` now writes
+each one as a visitor. Two checks that use today's answer stay as calls:
+`target_limit` and `verify`.
 
 ### 2.3 The fixed shapes are removed
 
@@ -518,9 +556,11 @@ Removed:
 - the generated code that takes only a term's bytes
   (`languages/golang/encrypt/gensupport/field.go:121`).
 
-This is not a small change. `QueryTerm` and its operand are public. Ten
-source files use them, across `stack-encrypt`, `eql-bindings`, and the Go
-guest. Three conformance suites read the operand.
+This is not a small change. `QueryTerm` and its operand are public. Outside
+tests, 12 Rust source files name `QueryTerm` today: seven in
+`stack-encrypt`, two in `eql-bindings`, and three in the Go guest.
+`packages/eql/crates/eql-codegen/src/targets.rs` names it too, and so do six
+files of the Go SDK. Three conformance suites read the operand.
 
 Done when each binding has one reader for records and queries, and the
 query conformance suites pass on the new form.
@@ -546,7 +586,7 @@ query conformance suites pass on the new form.
 |---|---|---|
 | `conformance/stack-encrypt/v1/record-raw-frames-v1.cases.json` | 1.3 | Its cases are transport bytes, so they are regenerated |
 | The `ciphertext_malformed` section of `conformance/vitaminc-aead/value-conformance.json` | 1.3 | Has new cases for the new kind and the length |
-| Go's `FuzzUnmarshalCipherText` and its seeds | 1.3, 1.5 | Covers the new reader |
+| Go's `FuzzUnmarshalCipherText` and its seeds, which #2003 adds | 1.3, 1.5 | Covers the new reader |
 | The record suites' expected files | 1.4 | Must not change |
 | The tests that count key requests | 1.4 | Must not change |
 | A shared corpus of trees and refused inputs | 1.5 | New. Run by Rust, Go, and TypeScript |
