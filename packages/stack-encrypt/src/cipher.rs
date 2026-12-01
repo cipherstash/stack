@@ -1783,22 +1783,30 @@ impl SealedValue {
     /// long for the `u16` length field ([`LeafBytesError::TagTooLong`]), so a
     /// value that exists always encodes.
     pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.encoded_len());
+        self.write_bytes(&mut out);
+        out
+    }
+
+    /// How many bytes [`to_bytes`](Self::to_bytes) writes.
+    fn encoded_len(&self) -> usize {
+        1 + 16 + self.iv.len() + 2 + self.tag.len() + self.ciphertext.as_ref().len()
+    }
+
+    /// Appends the bytes [`to_bytes`](Self::to_bytes) returns.
+    fn write_bytes(&self, out: &mut Vec<u8>) {
         // Exact by the `tag_fits_length_field` check every construction site
         // applies — `from_parts`, serde deserialisation, and the seal path
         // (which guards against a `DataKeySource` returning an oversized tag).
         // The saturating fallback is unreachable, and asserted so in tests.
         let tag_len = u16::try_from(self.tag.len()).unwrap_or(u16::MAX);
         debug_assert_eq!(usize::from(tag_len), self.tag.len());
-        let ciphertext = self.ciphertext.as_ref();
-        let mut out =
-            Vec::with_capacity(1 + 16 + self.iv.len() + 2 + self.tag.len() + ciphertext.len());
         out.push(Self::FORMAT_VERSION);
         out.extend_from_slice(self.keyset_id.as_bytes());
         out.extend_from_slice(&self.iv);
         out.extend_from_slice(&tag_len.to_le_bytes());
         out.extend_from_slice(&self.tag);
-        out.extend_from_slice(ciphertext);
-        out
+        out.extend_from_slice(self.ciphertext.as_ref());
     }
 
     /// Decode the frozen v1 byte layout — the inverse of
@@ -1909,6 +1917,17 @@ impl Clone for SealedValue {
 
 /// [`SealedValue::from_bytes`] as a std conversion — the same decoder, for
 /// callers who prefer the std trait.
+/// A spike: the transport codec writes a sealed value's bytes itself, so a
+/// tree of sealed values is encoded with no second tree of byte strings.
+impl recipher_frame::LeafBytes for SealedValue {
+    fn leaf_len(&self) -> usize {
+        self.encoded_len()
+    }
+    fn write_leaf(&self, out: &mut Vec<u8>) {
+        self.write_bytes(out);
+    }
+}
+
 impl TryFrom<&[u8]> for SealedValue {
     type Error = LeafBytesError;
 

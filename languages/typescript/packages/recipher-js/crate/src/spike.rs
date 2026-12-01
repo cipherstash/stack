@@ -17,8 +17,7 @@ use napi_derive::napi;
 use stack_encrypt::dynamic::{self, frame};
 use stack_encrypt::kms::{DataKeySource, IndexKeySource};
 use stack_encrypt::{
-    AsProtectedRef, CipherText, Controlled, KeysetCipher, Node, Protected, SealedValue,
-    StackCipherText,
+    AsProtectedRef, Controlled, KeysetCipher, Protected, SealedValue, StackCipherText,
 };
 
 use super::{Engine, Keyset};
@@ -75,6 +74,33 @@ impl Keyset {
             |env, records: String| records.into_unknown(env).map_err(not_made),
         )
     }
+
+    /// Derives the query term for `operator` on `field` of `plan`, from
+    /// `input`, a JSON value. Resolves to Stack Encrypt's answer as JSON
+    /// text. The term's bytes are a JSON array of numbers.
+    #[napi(
+        js_name = "spikeQueryTerm",
+        ts_return_type = "Promise<Result<string, RecipherError>>"
+    )]
+    pub fn spike_query_term<'e>(
+        &self,
+        env: &'e Env,
+        plan: String,
+        field: String,
+        operator: String,
+        input: String,
+    ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
+        let engine = Arc::clone(&self.engine);
+        spawn(
+            env,
+            async move {
+                with_engine!(&*engine, |cipher| {
+                    query_term(&cipher.default_keyset(), &plan, &field, &operator, &input).await
+                })
+            },
+            |env, answer: String| answer.into_unknown(env).map_err(not_made),
+        )
+    }
 }
 
 /// The spike has one error for an input it cannot read.
@@ -110,10 +136,10 @@ where
         .map_err(|error| RecipherErrorFields::engine(&error))?
         .await
         .map_err(|error| RecipherErrorFields::engine(&error))?;
-    let tree = map_leaves(tree, &mut |leaf: SealedValue| {
-        Ok::<_, RecipherErrorFields>(leaf.to_bytes())
-    })?;
-    let mut out = Vec::new();
+    // The codec writes each sealed value itself, into a buffer of the exact
+    // length: a passthrough can hold plaintext, so the buffer must not grow.
+    let len = frame::encoded_len(&tree).ok_or_else(|| unreadable(()))?;
+    let mut out = Vec::with_capacity(len);
     frame::encode_ciphertext(&tree, &mut out).map_err(unreadable)?;
     Ok(out)
 }
@@ -127,10 +153,10 @@ where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {
     let plan = plan_of(plan)?;
-    let tree: Node<Vec<u8>> = frame::decode_ciphertext(tree).map_err(unreadable)?;
-    let tree: StackCipherText = map_leaves(tree, &mut |leaf: Vec<u8>| {
-        SealedValue::from_bytes(&leaf).map_err(unreadable)
-    })?;
+    let tree: StackCipherText = frame::decode_ciphertext_with(tree, |leaf| {
+        SealedValue::from_bytes(leaf).map_err(|_| frame::CodecError)
+    })
+    .map_err(unreadable)?;
     let opened = dynamic::record::decrypt(keyset, tree, &plan, None)
         .map_err(|error| RecipherErrorFields::engine(&error))?
         .await
@@ -139,27 +165,23 @@ where
     serde_json::to_string(&value).map_err(unreadable)
 }
 
-/// Rebuilds a tree with every leaf run through `leaf`.
-fn map_leaves<A, B, E>(
-    tree: Node<A>,
-    leaf: &mut impl FnMut(A) -> Result<B, E>,
-) -> Result<Node<B>, E> {
-    Ok(match tree {
-        CipherText::Single(l) => CipherText::Single(leaf(l)?),
-        CipherText::EmptySequence(l) => CipherText::EmptySequence(leaf(l)?),
-        CipherText::EmptyMap(l) => CipherText::EmptyMap(leaf(l)?),
-        CipherText::Sequence(items) => CipherText::Sequence(
-            items
-                .into_iter()
-                .map(|item| map_leaves(item, leaf))
-                .collect::<Result<_, E>>()?,
-        ),
-        CipherText::Map(entries) => CipherText::Map(
-            entries
-                .into_iter()
-                .map(|(key, value)| Ok((key, map_leaves(value, leaf)?)))
-                .collect::<Result<_, E>>()?,
-        ),
-        CipherText::Passthrough(frame) => CipherText::Passthrough(frame),
-    })
+async fn query_term<K>(
+    keyset: &KeysetCipher<'_, K>,
+    plan: &str,
+    field: &str,
+    operator: &str,
+    input: &str,
+) -> Outcome<String>
+where
+    K: DataKeySource + IndexKeySource + Sync + 'static,
+{
+    let plan = plan_of(plan)?;
+    let operator = dynamic::Op::parse(operator).ok_or_else(|| unreadable(()))?;
+    let input = frame_of(input)?;
+    let input = frame::Frame::parse(input.risky_ref()).map_err(unreadable)?;
+    let answer = dynamic::query_term(keyset, &plan, field, operator, input, &dynamic::NoTargets)
+        .map_err(|error| RecipherErrorFields::engine(&error))?
+        .await
+        .map_err(|error| RecipherErrorFields::engine(&error))?;
+    serde_json::to_string(&answer).map_err(unreadable)
 }

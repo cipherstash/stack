@@ -6,6 +6,7 @@ import (
 
 	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
 
+	"github.com/cipherstash/stack/languages/golang/internal/guest"
 	"github.com/cipherstash/stack/languages/golang/internal/record"
 )
 
@@ -61,4 +62,32 @@ func (cph *Cipher) SealWire(ctx context.Context, wire any, source []any) ([]byte
 	return cph.client.callKMS(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
 		return inst.call(ctx, inst.encryptRecord, buf(encodedSource), buf(encodedPlan), buf(opts))
 	})
+}
+
+// QueryTermWire is QueryTerm for a plan already in its wire form.
+func (cph *Cipher) QueryTermWire(ctx context.Context, wire any, field, operator string, input any) (QueryTerm, error) {
+	encodedInput, err := vcffi.Marshal(input)
+	if err != nil {
+		return QueryTerm{}, fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	defer wipe(encodedInput)
+	encodedPlan, err := vcffi.Marshal(wire)
+	if err != nil {
+		return QueryTerm{}, fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	opts, err := cph.termCall().marshal()
+	if err != nil {
+		return QueryTerm{}, err
+	}
+	out, err := cph.client.callKMS(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
+		return inst.call(ctx, inst.queryTerm, buf(encodedInput), buf(encodedPlan), buf([]byte(field)), buf([]byte(operator)), buf(opts))
+	})
+	if err != nil {
+		return QueryTerm{}, err
+	}
+	decoded, err := guest.DecodeAnswer("se_query_term", out)
+	if err != nil {
+		return QueryTerm{}, err
+	}
+	return parseQueryTerm(decoded)
 }

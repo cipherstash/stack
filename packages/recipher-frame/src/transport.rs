@@ -189,6 +189,54 @@ fn decode_key(reader: &mut Reader<'_>) -> Result<String, CodecError> {
     String::from_utf8(bytes.to_vec()).map_err(|_| CodecError)
 }
 
+/// A sealed leaf that writes its stored bytes straight into the codec's
+/// output. A leaf that is one byte string has this through `AsRef<[u8]>`. A
+/// leaf made of several fields implements it, so the codec needs no second
+/// tree whose leaves are byte strings.
+///
+/// A spike: see the branch.
+pub trait LeafBytes {
+    /// How many bytes [`write_leaf`](Self::write_leaf) appends.
+    fn leaf_len(&self) -> usize;
+    /// Appends the leaf's stored bytes.
+    fn write_leaf(&self, out: &mut Vec<u8>);
+}
+
+impl<T: AsRef<[u8]>> LeafBytes for T {
+    fn leaf_len(&self) -> usize {
+        self.as_ref().len()
+    }
+    fn write_leaf(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self.as_ref());
+    }
+}
+
+fn write_leaf<Leaf: LeafBytes>(out: &mut Vec<u8>, leaf: &Leaf) -> Result<(), CodecError> {
+    write_len(out, leaf.leaf_len())?;
+    leaf.write_leaf(out);
+    Ok(())
+}
+
+/// The exact length of [`encode_ciphertext`]'s output for `ct`, or `None`
+/// for a length the codec cannot write. A caller that must not reallocate,
+/// because a passthrough can hold plaintext, reserves this much first.
+pub fn encoded_len<Leaf: LeafBytes>(ct: &Node<Leaf>) -> Option<usize> {
+    let framed = |len: usize| u32::try_from(len).ok().and_then(|_| len.checked_add(5));
+    match ct {
+        CipherText::Single(l) | CipherText::EmptySequence(l) | CipherText::EmptyMap(l) => {
+            framed(l.leaf_len())
+        }
+        CipherText::Sequence(items) => items
+            .iter()
+            .try_fold(5usize, |acc, item| acc.checked_add(encoded_len(item)?)),
+        CipherText::Map(entries) => entries.iter().try_fold(5usize, |acc, (key, value)| {
+            acc.checked_add(framed(key.len())?.checked_sub(1)?)?
+                .checked_add(encoded_len(value)?)
+        }),
+        CipherText::Passthrough(p) => p.0.len().checked_add(1),
+    }
+}
+
 /// Encode a ciphertext tree. A `Passthrough` node carries its payload as one
 /// embedded frame. The tree is held to the decoder's rules, so what is
 /// written always decodes: a tree nested deeper than [`MAX_DEPTH`], a map
@@ -197,7 +245,7 @@ fn decode_key(reader: &mut Reader<'_>) -> Result<String, CodecError> {
 /// marker has no node to be written from: a `None` is a null leaf.
 pub fn encode_ciphertext<Leaf>(ct: &Node<Leaf>, out: &mut Vec<u8>) -> Result<(), CodecError>
 where
-    Leaf: AsRef<[u8]>,
+    Leaf: LeafBytes,
 {
     let start = out.len();
     encode_ciphertext_inner(ct, out, 0).inspect_err(|_| out.truncate(start))
@@ -209,7 +257,7 @@ fn encode_ciphertext_inner<Leaf>(
     depth: usize,
 ) -> Result<(), CodecError>
 where
-    Leaf: AsRef<[u8]>,
+    Leaf: LeafBytes,
 {
     if depth > MAX_DEPTH {
         return Err(CodecError);
@@ -217,15 +265,15 @@ where
     match ct {
         CipherText::Single(leaf) => {
             out.push(CT_SINGLE);
-            write_bytes(out, leaf.as_ref())?;
+            write_leaf(out, leaf)?;
         }
         CipherText::EmptySequence(leaf) => {
             out.push(CT_EMPTY_SEQ);
-            write_bytes(out, leaf.as_ref())?;
+            write_leaf(out, leaf)?;
         }
         CipherText::EmptyMap(leaf) => {
             out.push(CT_EMPTY_MAP);
-            write_bytes(out, leaf.as_ref())?;
+            write_leaf(out, leaf)?;
         }
         CipherText::Sequence(items) => {
             out.push(CT_SEQ);
@@ -262,8 +310,17 @@ pub fn decode_ciphertext<Leaf>(bytes: &[u8]) -> Result<Node<Leaf>, CodecError>
 where
     Leaf: From<Vec<u8>>,
 {
+    decode_ciphertext_with(bytes, |leaf| Ok(Leaf::from(leaf.to_vec())))
+}
+
+/// [`decode_ciphertext`] for a leaf that is read from its stored bytes and
+/// can refuse them: `leaf` reads each one. A spike: see the branch.
+pub fn decode_ciphertext_with<Leaf>(
+    bytes: &[u8],
+    mut leaf: impl FnMut(&[u8]) -> Result<Leaf, CodecError>,
+) -> Result<Node<Leaf>, CodecError> {
     let mut reader = Reader::new(bytes);
-    let ct = decode_ciphertext_inner(&mut reader, 0)?;
+    let ct = decode_ciphertext_inner(&mut reader, 0, &mut leaf)?;
     if !reader.finished() {
         return Err(CodecError);
     }
@@ -273,10 +330,8 @@ where
 fn decode_ciphertext_inner<Leaf>(
     reader: &mut Reader<'_>,
     depth: usize,
-) -> Result<Node<Leaf>, CodecError>
-where
-    Leaf: From<Vec<u8>>,
-{
+    leaf: &mut dyn FnMut(&[u8]) -> Result<Leaf, CodecError>,
+) -> Result<Node<Leaf>, CodecError> {
     if depth > MAX_DEPTH {
         return Err(CodecError);
     }
@@ -285,7 +340,7 @@ where
             let count = reader.count()?;
             let mut items = Vec::with_capacity(eager_capacity(count));
             for _ in 0..count {
-                items.push(decode_ciphertext_inner(reader, depth + 1)?);
+                items.push(decode_ciphertext_inner(reader, depth + 1, leaf)?);
             }
             Ok(CipherText::Sequence(items))
         }
@@ -299,7 +354,7 @@ where
                 if !seen.insert(key.clone()) {
                     return Err(CodecError);
                 }
-                entries.push((key, decode_ciphertext_inner(reader, depth + 1)?));
+                entries.push((key, decode_ciphertext_inner(reader, depth + 1, leaf)?));
             }
             Ok(CipherText::Map(entries))
         }
@@ -311,17 +366,18 @@ where
                 depth + 1,
             )?))
         }
-        tag => decode_ciphertext_leaf(tag, reader),
+        tag => decode_ciphertext_leaf(tag, reader, leaf),
     }
 }
 
 /// Decode a leaf-shaped ciphertext node — the three variants that carry one
 /// sealed byte string and no children. Split out of
 /// [`decode_ciphertext_inner`] so neither function carries every branch.
-fn decode_ciphertext_leaf<Leaf>(tag: u8, reader: &mut Reader<'_>) -> Result<Node<Leaf>, CodecError>
-where
-    Leaf: From<Vec<u8>>,
-{
+fn decode_ciphertext_leaf<Leaf>(
+    tag: u8,
+    reader: &mut Reader<'_>,
+    leaf: &mut dyn FnMut(&[u8]) -> Result<Leaf, CodecError>,
+) -> Result<Node<Leaf>, CodecError> {
     // Every leaf variant is framed identically; only the variant differs.
     let wrap: fn(Leaf) -> Node<Leaf> = match tag {
         CT_SINGLE => CipherText::Single,
@@ -332,7 +388,7 @@ where
         _ => return Err(CodecError),
     };
     let len = reader.count()?;
-    Ok(wrap(Leaf::from(reader.take(len)?.to_vec())))
+    Ok(wrap(leaf(reader.take(len)?)?))
 }
 
 #[cfg(test)]

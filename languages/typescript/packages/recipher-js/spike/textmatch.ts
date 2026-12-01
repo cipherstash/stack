@@ -29,7 +29,7 @@ export interface TextMatch {
 // positions, each a little-endian `u16`, in ascending order. EQL stores each
 // as a `smallint`, so a position above 32767 is refused. Text that cuts no
 // token has an empty term and no filter, and is refused too.
-function filterOf(bytes: Uint8Array): number[] {
+export function filterOf(bytes: Uint8Array): number[] {
   if (bytes.length === 0 || bytes.length % 2 !== 0) unsupported()
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const out: number[] = []

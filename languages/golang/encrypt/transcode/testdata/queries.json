@@ -1,0 +1,53 @@
+{
+  "comment": "A spike's test vector. Query values that Rust's EQL types built under the Go binding's test seed. A binding must build the same bytes.",
+  "queries": [
+    {
+      "type": "TextEqQuery",
+      "table": "users",
+      "column": "email",
+      "operator": "eq",
+      "input": "bob@example.com",
+      "rust_json": "{\"v\":4,\"i\":{\"t\":\"users\",\"c\":\"email\"},\"hm\":\"0cf708c07acaaa169e84e4adf7081f0433d87760bd7e9c63bd7a58c000b8d33b\"}"
+    },
+    {
+      "type": "TextEqQuery",
+      "table": "users",
+      "column": "email",
+      "operator": "eq",
+      "input": "alice@example.com",
+      "rust_json": "{\"v\":4,\"i\":{\"t\":\"users\",\"c\":\"email\"},\"hm\":\"202d386160edc0e17bb69ac6165a4ec208fb8924225d0f801d79e105dc04a273\"}"
+    },
+    {
+      "type": "TextMatchQuery",
+      "table": "profiles",
+      "column": "name",
+      "operator": "matches",
+      "input": "Ada",
+      "rust_json": "{\"v\":4,\"i\":{\"t\":\"profiles\",\"c\":\"name\"},\"bf\":[602,624,1052,1377,1569,1607]}"
+    },
+    {
+      "type": "TextMatchQuery",
+      "table": "profiles",
+      "column": "name",
+      "operator": "matches",
+      "input": "lovelace",
+      "rust_json": "{\"v\":4,\"i\":{\"t\":\"profiles\",\"c\":\"name\"},\"bf\":[29,76,132,181,184,493,556,592,671,705,715,776,798,815,848,851,907,936,1039,1092,1167,1203,1237,1312,1353,1367,1425,1494,1531,1540,1572,1646,1782,1889,1901,1950]}"
+    },
+    {
+      "type": "TextMatchQuery",
+      "table": "profiles",
+      "column": "name",
+      "operator": "matches",
+      "input": "Ada Lovelace",
+      "rust_json": "{\"v\":4,\"i\":{\"t\":\"profiles\",\"c\":\"name\"},\"bf\":[29,76,95,107,112,132,181,184,296,341,493,556,592,602,624,671,705,715,753,776,782,798,815,848,851,907,936,1039,1052,1092,1167,1200,1203,1237,1276,1312,1353,1365,1367,1377,1425,1494,1531,1540,1569,1572,1607,1641,1646,1782,1837,1850,1889,1901,1915,1946,1950,1960,2006]}"
+    },
+    {
+      "type": "TextMatchQuery",
+      "table": "profiles",
+      "column": "name",
+      "operator": "matches",
+      "input": "Li",
+      "rust_json": "{\"v\":4,\"i\":{\"t\":\"profiles\",\"c\":\"name\"},\"bf\":[96,589,1174,1202,1887,2026]}"
+    }
+  ]
+}
