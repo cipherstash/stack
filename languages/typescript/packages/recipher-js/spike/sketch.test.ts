@@ -10,12 +10,20 @@ import { type Encrypted, type Opened, type Plain, record, sealed } from './recor
 import { TextEq } from './texteq.ts'
 import { TextMatch } from './textmatch.ts'
 
-// A record, declared field by field. No separate `fields` value is needed.
-const Profile = record('profiles')
-  .field('email', TextEq) // an EQL type: its indexes and options are fixed
-  .field('name', TextMatch)
-  .field('notes', sealed(kinds.string)) // one argument: the kind
+// A record, declared once as an object of fields.
+const Profile = record('profiles', {
+  email: TextEq, // an EQL type: its indexes and options are fixed
+  name: TextMatch,
+  notes: sealed(kinds.string), // one argument: the kind
   // A field that is not an EQL type, built step by step.
+  nickname: field(kinds.string).equality().match({ k: 6, m: 2048 }),
+})
+
+// The field-by-field form gives the same record.
+const SameProfile = record('profiles')
+  .field('email', TextEq)
+  .field('name', TextMatch)
+  .field('notes', sealed(kinds.string))
   .field('nickname', field(kinds.string).equality().match({ k: 6, m: 2048 }))
 
 // The types come from the declared record.
@@ -51,6 +59,10 @@ test('the sketched API encrypts, queries and decrypts', async () => {
   assert.ok(decrypted.ok)
   const read: ReadProfile = decrypted.value[0] ?? assert.fail()
   assert.deepEqual(read, ada)
+})
+
+test('both forms of a record give the same plan', () => {
+  assert.deepEqual(SameProfile.plan, Profile.plan)
 })
 
 test('the kind gives the plaintext types', () => {
