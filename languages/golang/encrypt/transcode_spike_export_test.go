@@ -1,0 +1,42 @@
+package encrypt
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
+
+	"github.com/cipherstash/stack/languages/golang/internal/record"
+)
+
+// SealTree is Seal up to the guest's answer: the encrypted rows as the
+// transport bytes of one ciphertext tree, not decoded. A spike, for the
+// test of package transcode's deserializer.
+func (cph *Cipher) SealTree(ctx context.Context, plan *record.Plan, rows []record.Source) ([]byte, error) {
+	p, err := cph.plan(plan)
+	if err != nil {
+		return nil, err
+	}
+	source := make([]any, len(rows))
+	for i, row := range rows {
+		if source[i], err = sourceRow(p, row); err != nil {
+			return nil, fmt.Errorf("%w: row %d: %w", ErrEncoding, i, err)
+		}
+	}
+	encodedSource, err := vcffi.Marshal(source)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	defer wipe(encodedSource)
+	encodedPlan, err := vcffi.Marshal(p.Wire())
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	opts, err := cph.dataKeyCall().marshal()
+	if err != nil {
+		return nil, err
+	}
+	return cph.client.callKMS(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
+		return inst.call(ctx, inst.encryptRecord, buf(encodedSource), buf(encodedPlan), buf(opts))
+	})
+}
