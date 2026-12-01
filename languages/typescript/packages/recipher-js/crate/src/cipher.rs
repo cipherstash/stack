@@ -598,3 +598,7 @@ mod tests {
         assert!(error.help.is_some_and(|help| help.contains("build:debug")));
     }
 }
+
+// A spike, not for merging: see the module.
+#[path = "spike.rs"]
+mod spike;
