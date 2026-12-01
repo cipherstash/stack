@@ -1,7 +1,28 @@
-// A spike, not for merging. A query value is not built from a ciphertext
-// tree. Stack Encrypt answers a query with one term's bytes, so these are
-// plain functions, with no visitor.
+// A spike, not for merging. A query type builds itself from a tree, with a
+// visitor, as an encrypted type does. For these two the tree is a map with
+// one term. A query with a larger structure needs a visitor for that
+// structure and nothing else.
 import { filterOf } from './textmatch.ts'
+import { type MapAccess, Refuse, term, unsupported, type Visitor } from './transcode.ts'
+
+// Reads a map with the one key `key`, whose value `read` builds from.
+class OneTerm<Q> extends Refuse<Q> {
+  readonly #key: string
+  readonly #build: (term: Uint8Array) => Q
+
+  constructor(key: string, build: (term: Uint8Array) => Q) {
+    super()
+    this.#key = key
+    this.#build = build
+  }
+
+  override map(entries: MapAccess): Q {
+    if (entries.nextKey() !== this.#key) return unsupported()
+    const out = this.#build(entries.nextValue(term))
+    if (entries.nextKey() !== undefined) return unsupported()
+    return out
+  }
+}
 
 /** The EQL v4 value that finds a `TextEq` by equality. */
 export interface TextEqQuery {
@@ -10,9 +31,13 @@ export interface TextEqQuery {
   hm: string
 }
 
-/** Builds the query value for a column from an equality term. */
-export function textEqQueryOf(table: string, column: string, term: Uint8Array): TextEqQuery {
-  return { v: 4, i: { t: table, c: column }, hm: Buffer.from(term).toString('hex') }
+/** Builds the equality query value for a column. */
+export function textEqQuery(table: string, column: string): Visitor<TextEqQuery> {
+  return new OneTerm('eq', (term) => ({
+    v: 4,
+    i: { t: table, c: column },
+    hm: Buffer.from(term).toString('hex'),
+  }))
 }
 
 /** The EQL v4 value that finds a `TextMatch` by its text. */
@@ -22,14 +47,11 @@ export interface TextMatchQuery {
   bf: number[]
 }
 
-/**
- * Builds the query value for a column from a match term. The term must be
- * derived under EQL's match options, as the stored filter was.
- */
-export function textMatchQueryOf(
-  table: string,
-  column: string,
-  term: Uint8Array,
-): TextMatchQuery {
-  return { v: 4, i: { t: table, c: column }, bf: filterOf(term) }
+/** Builds the match query value for a column. */
+export function textMatchQuery(table: string, column: string): Visitor<TextMatchQuery> {
+  return new OneTerm('match', (term) => ({
+    v: 4,
+    i: { t: table, c: column },
+    bf: filterOf(term),
+  }))
 }

@@ -9,7 +9,7 @@ import { TextEq } from './texteq.ts'
 import { decode, seq } from './transcode.ts'
 
 // All a developer writes for a custom type.
-const fields = { email: TextEq, notes: sealed('string') }
+const fields = { email: TextEq, notes: sealed<string>('string') }
 const Contact = record('users', fields)
 type EncryptedContact = Encrypted<typeof fields>
 
@@ -51,7 +51,7 @@ test('a record refuses a field it does not declare, and a missing one', () => {
     ok: false,
     failure: 'unsupported_shape',
   })
-  const more = record('users', { ...fields, phone: sealed('string') })
+  const more = record('users', { ...fields, phone: sealed<string>('string') })
   assert.deepEqual(decode(tree, seq(more.visitor)), {
     ok: false,
     failure: 'unsupported_shape',

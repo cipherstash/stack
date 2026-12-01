@@ -1,6 +1,7 @@
 // A spike, not for merging.
-import type { Target } from './record.ts'
-import { CIPHERTEXT_PREFIX } from './texteq.ts'
+import { type TextMatchQuery, textMatchQuery } from './queries.ts'
+import type { QueryTarget, Target } from './record.ts'
+import { CIPHERTEXT_PREFIX, leafOf } from './texteq.ts'
 import {
   leaf,
   type MapAccess,
@@ -78,7 +79,7 @@ export function textMatchOf(table: string, column: string): Visitor<TextMatch> {
  * are not in the tree, so the type that reads the filter is the one that
  * asks for it: a filter built under other options matches nothing.
  */
-export const TextMatch: Target<TextMatch> = {
+export const TextMatch: Target<TextMatch, string, { matches: QueryTarget<TextMatchQuery> }> = {
   type: 'string',
   outputs: [
     'c',
@@ -93,4 +94,6 @@ export const TextMatch: Target<TextMatch> = {
     },
   ],
   visitor: textMatchOf,
+  leaf: leafOf,
+  queries: { matches: { visitor: textMatchQuery } },
 }

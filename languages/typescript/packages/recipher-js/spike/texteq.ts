@@ -1,5 +1,6 @@
 // A spike, not for merging.
-import type { Target } from './record.ts'
+import { type TextEqQuery, textEqQuery } from './queries.ts'
+import type { QueryTarget, Target } from './record.ts'
 import {
   leaf,
   type MapAccess,
@@ -77,11 +78,14 @@ export function leafOf(value: { c: string }): Uint8Array | undefined {
 }
 
 /**
- * `TextEq` as a field's target: the outputs it needs, and its visitor. The
- * name is the type's, so a record is declared as `{ email: TextEq }`.
+ * `TextEq` as a field's target: the outputs it needs, its visitor, and the
+ * query it answers. The name is the type's, so a record is declared as
+ * `{ email: TextEq }`.
  */
-export const TextEq: Target<TextEq> = {
+export const TextEq: Target<TextEq, string, { eq: QueryTarget<TextEqQuery> }> = {
   type: 'string',
   outputs: ['c', 'eq'],
   visitor: textEqOf,
+  leaf: leafOf,
+  queries: { eq: { visitor: textEqQuery } },
 }

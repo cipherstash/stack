@@ -17,7 +17,8 @@ use napi_derive::napi;
 use stack_encrypt::dynamic::{self, frame};
 use stack_encrypt::kms::{DataKeySource, IndexKeySource};
 use stack_encrypt::{
-    AsProtectedRef, Controlled, KeysetCipher, Protected, SealedValue, StackCipherText,
+    AsProtectedRef, CipherText, Controlled, KeysetCipher, PassthroughFrame, Protected, SealedValue,
+    StackCipherText,
 };
 
 use super::{Engine, Keyset};
@@ -75,14 +76,19 @@ impl Keyset {
         )
     }
 
-    /// Derives the query term for `operator` on `field` of `plan`, from
-    /// `input`, a JSON value. Resolves to Stack Encrypt's answer as JSON
-    /// text. The term's bytes are a JSON array of numbers.
+    /// Derives the query for `operator` on `field` of `plan`, from `input`,
+    /// a JSON value. Resolves to the query as the transport bytes of a
+    /// tree, in the form a record's field has: a map from the index's
+    /// output key to its term. A range is a sequence of two terms.
+    ///
+    /// Stack Encrypt answers a query with a flat value today. The spike
+    /// builds the tree here, to show a query read by the same deserializer
+    /// and visitor as a record.
     #[napi(
-        js_name = "spikeQueryTerm",
-        ts_return_type = "Promise<Result<string, RecipherError>>"
+        js_name = "spikeQueryTree",
+        ts_return_type = "Promise<Result<Uint8Array, RecipherError>>"
     )]
-    pub fn spike_query_term<'e>(
+    pub fn spike_query_tree<'e>(
         &self,
         env: &'e Env,
         plan: String,
@@ -95,10 +101,10 @@ impl Keyset {
             env,
             async move {
                 with_engine!(&*engine, |cipher| {
-                    query_term(&cipher.default_keyset(), &plan, &field, &operator, &input).await
+                    query_tree(&cipher.default_keyset(), &plan, &field, &operator, &input).await
                 })
             },
-            |env, answer: String| answer.into_unknown(env).map_err(not_made),
+            |env, tree: Vec<u8>| Uint8Array::from(tree).into_unknown(env).map_err(not_made),
         )
     }
 }
@@ -165,13 +171,13 @@ where
     serde_json::to_string(&value).map_err(unreadable)
 }
 
-async fn query_term<K>(
+async fn query_tree<K>(
     keyset: &KeysetCipher<'_, K>,
     plan: &str,
     field: &str,
     operator: &str,
     input: &str,
-) -> Outcome<String>
+) -> Outcome<Vec<u8>>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {
@@ -183,5 +189,24 @@ where
         .map_err(|error| RecipherErrorFields::engine(&error))?
         .await
         .map_err(|error| RecipherErrorFields::engine(&error))?;
-    serde_json::to_string(&answer).map_err(unreadable)
+    let term = match answer.operand() {
+        dynamic::Operand::One(term) => term_node(term)?,
+        dynamic::Operand::Range { lo, hi } => {
+            CipherText::Sequence(vec![term_node(lo)?, term_node(hi)?])
+        }
+        _ => return Err(unreadable(())),
+    };
+    let tree: StackCipherText = CipherText::Map(vec![(answer.index().key().to_owned(), term)]);
+    let len = frame::encoded_len(&tree).ok_or_else(|| unreadable(()))?;
+    let mut out = Vec::with_capacity(len);
+    frame::encode_ciphertext(&tree, &mut out).map_err(unreadable)?;
+    Ok(out)
+}
+
+/// A term's bytes as a passthrough node, as a record's field has them.
+fn term_node(term: &[u8]) -> Outcome<StackCipherText> {
+    let frame = frame::to_frame(term.to_vec()).map_err(unreadable)?;
+    Ok(CipherText::Passthrough(PassthroughFrame(
+        frame.risky_unwrap(),
+    )))
 }
