@@ -8,6 +8,7 @@ import {
   unsupported,
   type Visitor,
 } from './transcode.ts'
+import type { Declared, Kind, ReadAs } from '../src/kinds.ts'
 
 /**
  * A query one type answers. Its visitor builds the query value `Q` from
@@ -23,11 +24,13 @@ export interface QueryTarget<Q> {
 export type Queries = Readonly<Record<string, QueryTarget<unknown>>>
 
 /**
- * What one field is encrypted into. `T` is the encrypted type, `In` is the
- * plaintext type, and `Q` is the queries the type answers. An EQL type is
- * a `Target`. So is a custom type that a developer or a library writes.
+ * What one field is encrypted into. `T` is the encrypted type. `In` is the
+ * plaintext a caller may pass, and `Out` is the plaintext a caller reads
+ * back: for a 64-bit integer, `number | bigint` goes in and `bigint` comes
+ * out. `Q` is the queries the type answers. An EQL type is a `Target`. So
+ * is a custom type that a developer or a library writes.
  */
-export interface Target<T, In = unknown, Q extends Queries = Queries> {
+export interface Target<T, In = unknown, Q extends Queries = Queries, Out = In> {
   /** The kind of plaintext the field takes, as the plan names it. */
   readonly type: string
   /**
@@ -41,14 +44,20 @@ export interface Target<T, In = unknown, Q extends Queries = Queries> {
   leaf(value: T): Uint8Array | undefined
   /** The queries this type answers. */
   readonly queries: Q
-  /** Carries `In` for the compiler. It is never set. */
-  readonly plaintext?: In
+  /** Carries `In` and `Out` for the compiler. It is never set. */
+  readonly plaintext?: { in: In; out: Out }
 }
 
-/** A field encrypted into its sealed leaf, with no index and no query. */
-export function sealed<In>(type: string): Target<Uint8Array, In, Record<never, never>> {
+/**
+ * A field encrypted into its sealed leaf, with no index and no query. The
+ * kind is a value, such as `kinds.string`: the plan needs its name at run
+ * time, and the compiler reads the plaintext types from it.
+ */
+export function sealed<K extends Kind>(
+  kind: K,
+): Target<Uint8Array, Declared<K>, Record<never, never>, ReadAs<K>> {
   return {
-    type,
+    type: kind.name,
     outputs: ['c'],
     visitor: () => sealedField,
     leaf: (value) => value,
@@ -59,14 +68,35 @@ export function sealed<In>(type: string): Target<Uint8Array, In, Record<never, n
 /** The fields of a record, each by its name. */
 export type Fields = Readonly<Record<string, Target<unknown>>>
 
-/** The encrypted form of a record: each field as the type its target builds. */
-export type Encrypted<F extends Fields> = {
-  [K in keyof F]: F[K] extends Target<infer T, infer _In, infer _Q> ? T : never
+// The fields of a declared record, or the fields themselves.
+type FieldsOf<R> = R extends { readonly fields: infer F extends Fields }
+  ? F
+  : R extends Fields
+    ? R
+    : never
+
+/**
+ * The encrypted form of a record: each field as the type its target builds.
+ * Takes the declared record: `Encrypted<typeof Profile>`.
+ */
+export type Encrypted<R> = {
+  [K in keyof FieldsOf<R>]: FieldsOf<R>[K] extends Target<infer T, infer _I, infer _Q, infer _O>
+    ? T
+    : never
 }
 
-/** The plaintext form of a record: each field as the type its target takes. */
-export type Plain<F extends Fields> = {
-  [K in keyof F]: F[K] extends Target<infer _T, infer In, infer _Q> ? In : never
+/** The plaintext a caller passes to encrypt a record. */
+export type Plain<R> = {
+  [K in keyof FieldsOf<R>]: FieldsOf<R>[K] extends Target<infer _T, infer In, infer _Q, infer _O>
+    ? In
+    : never
+}
+
+/** The plaintext a caller reads back from a decrypted record. */
+export type Opened<R> = {
+  [K in keyof FieldsOf<R>]: FieldsOf<R>[K] extends Target<infer _T, infer _I, infer _Q, infer Out>
+    ? Out
+    : never
 }
 
 /** A declared record. */
@@ -108,7 +138,14 @@ class RecordVisitor<F extends Fields> extends Refuse<Encrypted<F>> {
  * Declares a record of `table`. The result carries the plan and the
  * visitor, and `Encrypted<F>` is the type of an encrypted record.
  */
-export function record<F extends Fields>(table: string, fields: F): RecordType<F> {
+export function record<F extends Fields>(table: string, fields: F): RecordBuilder<F>
+/** Starts a record of `table` with no fields. Add each with `.field(..)`. */
+export function record(table: string): RecordBuilder<Record<never, never>>
+export function record(table: string, fields: Fields = {}): unknown {
+  return declare(table, fields)
+}
+
+function declare(table: string, fields: Fields): unknown {
   const plan: Record<string, unknown> = {}
   for (const [name, target] of Object.entries(fields)) {
     plan[name] = {
@@ -117,5 +154,24 @@ export function record<F extends Fields>(table: string, fields: F): RecordType<F
       type: target.type,
     }
   }
-  return { table, fields, plan, visitor: new RecordVisitor(table, fields) }
+  return {
+    table,
+    fields,
+    plan,
+    visitor: new RecordVisitor(table, fields),
+    field: (name: string, target: Target<unknown>) =>
+      declare(table, { ...fields, [name]: target }),
+  }
+}
+
+/**
+ * A declared record that can take another field. Each `.field(..)` returns
+ * a new record whose type has the field, so the compiler knows the record
+ * at every step. A name that is already a field is refused by the compiler.
+ */
+export interface RecordBuilder<F extends Fields> extends RecordType<F> {
+  field<N extends string, T extends Target<unknown>>(
+    name: N extends keyof F ? never : N,
+    target: T,
+  ): RecordBuilder<F & Readonly<Record<N, T>>>
 }

@@ -6,7 +6,7 @@ import { filterOf } from './textmatch.ts'
 import { type MapAccess, Refuse, term, unsupported, type Visitor } from './transcode.ts'
 
 // Reads a map with the one key `key`, whose value `read` builds from.
-class OneTerm<Q> extends Refuse<Q> {
+export class OneTerm<Q> extends Refuse<Q> {
   readonly #key: string
   readonly #build: (term: Uint8Array) => Q
 

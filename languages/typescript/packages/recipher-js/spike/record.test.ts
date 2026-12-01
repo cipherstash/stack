@@ -5,11 +5,12 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { contact } from './contact.ts'
 import { record, sealed, type Encrypted } from './record.ts'
+import { kinds } from '../src/kinds.ts'
 import { TextEq } from './texteq.ts'
 import { decode, seq } from './transcode.ts'
 
 // All a developer writes for a custom type.
-const fields = { email: TextEq, notes: sealed<string>('string') }
+const fields = { email: TextEq, notes: sealed(kinds.string) }
 const Contact = record('users', fields)
 type EncryptedContact = Encrypted<typeof fields>
 
@@ -51,7 +52,7 @@ test('a record refuses a field it does not declare, and a missing one', () => {
     ok: false,
     failure: 'unsupported_shape',
   })
-  const more = record('users', { ...fields, phone: sealed<string>('string') })
+  const more = record('users', { ...fields, phone: sealed(kinds.string) })
   assert.deepEqual(decode(tree, seq(more.visitor)), {
     ok: false,
     failure: 'unsupported_shape',

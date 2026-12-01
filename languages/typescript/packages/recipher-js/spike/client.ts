@@ -4,6 +4,7 @@
 import type {
   Encrypted,
   Fields,
+  Opened,
   Plain,
   QueryTarget,
   RecordType,
@@ -28,7 +29,7 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; failure: string }
 
 /** The query methods of one field: one for each operator its type answers. */
 export type FieldQueries<T> =
-  T extends Target<infer _T, infer In, infer Q>
+  T extends Target<infer _T, infer In, infer Q, infer _O>
     ? {
         [Op in keyof Q]: (
           input: In,
@@ -41,7 +42,7 @@ export interface Client<F extends Fields> {
   /** Encrypts records, with one key request for the batch. */
   encrypt(records: readonly Plain<F>[]): Promise<Outcome<Encrypted<F>[]>>
   /** Decrypts records, with one key request for the batch. */
-  decrypt(records: readonly Encrypted<F>[]): Promise<Outcome<Plain<F>[]>>
+  decrypt(records: readonly Encrypted<F>[]): Promise<Outcome<Opened<F>[]>>
   /** Builds a query value: `query.<field>.<operator>(input)`. */
   readonly query: { [K in keyof F]: FieldQueries<F[K]> }
 }

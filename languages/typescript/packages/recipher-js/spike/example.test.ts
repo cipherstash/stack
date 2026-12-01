@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { testKeyset } from './addon.ts'
 import { client } from './client.ts'
 import { type Encrypted, record, sealed } from './record.ts'
+import { kinds } from '../src/kinds.ts'
 import { TextEq } from './texteq.ts'
 import { TextMatch } from './textmatch.ts'
 
@@ -12,7 +13,7 @@ import { TextMatch } from './textmatch.ts'
 const fields = {
   email: TextEq, // found by equality
   name: TextMatch, // found by text match
-  notes: sealed<string>('string'), // encrypted, and not searchable
+  notes: sealed(kinds.string), // encrypted, and not searchable
 }
 const Profile = record('profiles', fields)
 
