@@ -1,4 +1,5 @@
 // A spike, not for merging.
+import type { Target } from './record.ts'
 import {
   leaf,
   type MapAccess,
@@ -73,4 +74,14 @@ export function textEqOf(table: string, column: string): Visitor<TextEq> {
 export function leafOf(value: TextEq): Uint8Array | undefined {
   if (!value.c.startsWith(CIPHERTEXT_PREFIX)) return undefined
   return new Uint8Array(Buffer.from(value.c.slice(CIPHERTEXT_PREFIX.length), 'base64'))
+}
+
+/**
+ * `TextEq` as a field's target: the outputs it needs, and its visitor. The
+ * name is the type's, so a record is declared as `{ email: TextEq }`.
+ */
+export const TextEq: Target<TextEq> = {
+  type: 'string',
+  outputs: ['c', 'eq'],
+  visitor: textEqOf,
 }
