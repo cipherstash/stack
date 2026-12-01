@@ -57,8 +57,8 @@ After this plan:
 - A stored type, such as EQL's `TextEq`, is defined in the language that
   uses it. Its visitor builds the stored value from the tree. `eql-codegen`
   writes these types from the EQL catalog.
-- Stack Encrypt has no resolver. Stack Encrypt does not name EQL. The Go SDK
-  has one encryption guest, not two.
+- Stack Encrypt has no resolver. Its record form and its query form do not
+  name EQL. The Go SDK has one encryption guest, not two.
 - A query is a tree of terms, read by the same deserializer.
 
 Rust still does the sealing, the term derivation, and the context binding.
@@ -100,7 +100,7 @@ things follow from the resolver:
 
 - every entry point has a second form that takes a resolver;
 - the Go SDK builds, embeds, and releases a second guest with the EQL types;
-- Stack Encrypt names EQL.
+- Stack Encrypt's record form and query form name EQL.
 
 A language cannot define a stored type of its own. A language can only name
 a type that Rust has.
@@ -109,9 +109,9 @@ a type that Rust has.
 
 `dynamic::query_term` returns a `QueryTerm`
 (`packages/stack-encrypt/src/dynamic/query.rs:281`). Its operand has one of
-four fixed shapes (`:290`). The answer crosses through serde. Each binding
-has a second reader for the answer, such as Go's `parseQueryTerm`
-(`languages/golang/encrypt/query.go:177`). A query with more structure than
+four fixed shapes (`:290`). The answer crosses through serde. Each language
+SDK has a second reader for the answer, such as Go's `parseQueryTerm`
+(`languages/golang/encrypt/query.go:184`). A query with more structure than
 those four shapes has no form to use.
 
 ## The design
@@ -135,9 +135,13 @@ A stored type is three things in the host language:
 The field's context is the plan's, as it is today. The resolver uses the
 plan's parts under the field's label
 (`packages/eql/crates/eql-bindings/src/encryption/targets.rs:448`). So a
-plain field `email` under `users` derives the same term as the EQL type
-`TextEq` for `users.email`. A plan with no resolver therefore reads and
-writes the data stored today.
+plain field `email` under `users` has the same context as the EQL type
+`TextEq` for `users.email`. Its equality term is therefore the same.
+
+A match term is the same only when the plan field asks for the options that
+the type fixes. That is why step 1.1 comes first. The experiments checked
+equality and match only. The order types, `TextSearch`, and the JSON types
+are in the checks to make first.
 
 ## What was checked
 
@@ -158,7 +162,7 @@ Two experiments ran. Both are on local branches that are not for merging.
 
 | Check | Result |
 |---|---|
-| Go's and TypeScript's stored values against Rust's | The same bytes, once `c` is set aside. `c` is sealed under a new key each time |
+| Go's and TypeScript's stored values against Rust's | The same bytes, once `c` is set aside. `c` is sealed under a new key each time. For `TextMatch`, Go sent EQL's match options through a test-only call, because Go's plan cannot send them yet (step 1.1) |
 | Rust's decryption of a value Go built | The value opens |
 | A plan with no EQL type, on a value Rust built | The value opens, from the leaf inside `c` |
 | Query values against Rust's | The same bytes, with nothing set aside |
@@ -179,20 +183,31 @@ Neither experiment checked these:
 
 ## Checks to make first
 
-Three checks decide whether step 1.6 can remove the whole resolver. Each
-check needs only today's tree and the experiment's deserializer. So the
-checks can run before any step below, and steps 1.1 to 1.5 do not wait for
-them.
+Three checks decide which types step 1.6 covers, and whether step 1.7 can
+remove the resolver. Steps 1.1 to 1.5 do not wait for them.
 
-| Check | Why it is first |
+| Check | What is known |
 |---|---|
-| A JSON search type built in Go or TypeScript | The hard case: 1,050 hand-written lines in `packages/eql/crates/eql-bindings/src/v4/json_tree.rs`. Nobody has looked at what the tree contains for a JSON index today, or whether that is enough to build the stored value |
-| The order types: `ob`, `op`, and `between` with its two terms | A second kind of term, and a query of two terms |
-| `TextSearch` | Its filter differs from the filter of `TextMatch` |
+| A JSON search type built in Go or TypeScript | The hard case. `packages/eql/crates/eql-bindings/src/v4/json_tree.rs` is 1,050 lines, about 880 of them outside tests. Today's tree has nothing to build the type from. See below |
+| The order types: `ob`, `op`, and `between` with its two terms | A second kind of term, and a query of two terms. The check needs only today's tree and the experiment's deserializer |
+| `TextSearch` | Its filter differs from the filter of `TextMatch`. The check needs only today's tree and the experiment's deserializer |
 
-Each check is done when the host type builds the bytes Rust builds. If the
-JSON check fails, it must report what else has to cross. Step 1.6 then keeps
-the resolver for the JSON types until that is settled.
+The JSON check has to change Stack Encrypt before a host type can be tried:
+
+- A plan that lists the JSON index as an output is refused today
+  (`JsonIndexPending`, `packages/stack-encrypt/src/refusal.rs:923`). The
+  index is reached only through a target that stores a document.
+- A JSON operator is answered only through a target
+  (`packages/stack-encrypt/src/dynamic/query.rs:833`).
+
+So the check first admits the JSON index on a plain field, and returns the
+document in the tree. The check then has to say what form the document has
+there.
+
+Each check is done when the host type builds the bytes Rust builds.
+
+If the JSON check fails, step 1.6 still covers every other type. Step 1.7
+and phase 2 then wait, and this plan is revised with what the check found.
 
 ## Phase 1: the record path
 
@@ -200,10 +215,11 @@ the resolver for the JSON types until that is settled.
 |---:|---|---|
 | 1.1 | Go's plan carries match options | Nothing |
 | 1.2 | The tree codec takes any leaf | Nothing |
-| 1.3 | A term node, and a length on a passthrough node | #2003, 1.2 |
+| 1.3 | A term node, and a length on a passthrough node | #2003, 1.2, and an answer to open question 3 |
 | 1.4 | One walk of a record | Nothing. Its first task is a check of the seal. The walk writes term nodes once 1.3 is in |
 | 1.5 | A deserializer and a visitor in Go and TypeScript | #2003, 1.3 |
-| 1.6 | The stored types in each language, and the resolver removed | 1.1, 1.5, the checks above |
+| 1.6 | The stored types in each language | 1.1, 1.5, and each type's check above |
+| 1.7 | The resolver removed | 1.6 done for every EQL v4 type |
 
 PR #2003 moves vitaminc's Go codec into this repository as
 `languages/golang/internal/frame`. Every Go step here is written against
@@ -286,10 +302,10 @@ What the node gives every reader:
 
 - A term stops looking like plaintext. Today a term and a passthrough field
   are the same kind of node. Only a passthrough can contain plaintext.
-- Decrypt skips a term by its kind. Today decrypt works out from the plan
-  that terms are one-way
-  (`packages/stack-encrypt/src/dynamic/record.rs:1852`).
-- A binding reads a length and takes the bytes.
+- A reader can tell a term by its kind. Record decrypt does not change in
+  this plan. It takes the `c` and `passthrough` outputs by the plan's keys
+  today (`packages/stack-encrypt/src/dynamic/record.rs:1852`).
+- A reader takes a length and then the bytes.
 
 A new kind of term needs no change to the codec in any language. The limit
 is that nothing in the tree refuses a type that reads the wrong entry. The
@@ -309,6 +325,16 @@ language skip a passthrough node.
 Changes:
 
 - `vitaminc-aead`: the variant, and what each sink and reader does with it.
+  Two parts need care:
+  - A term is not a sealed leaf. Two rules count every node that is not a
+    passthrough as sealed: `check_shape`
+    (`packages/vitaminc-aead/src/seal.rs:293`) and `sealed_any`
+    (`packages/vitaminc-aead/src/walk.rs:146`). Both have to leave out a
+    term too. Otherwise a container of terms alone passes the rule that
+    refuses a container with no sealed leaf.
+  - `walk` (`packages/vitaminc-aead/src/walk.rs:162`) has to do something
+    with a term node. Open question 3 asks what. This step cannot start
+    until that question has an answer.
 - `recipher-frame`: the new kind and the length, in both directions. The
   encoder still refuses what the decoder would refuse.
 - `stack-encrypt`: `shape_record` writes a term node in place of
@@ -317,6 +343,10 @@ Changes:
 - `languages/golang/internal/frame/ciphertext.go`: the same two changes. The
   SDK's hand-written mapping reads the new node until step 1.5 replaces
   that mapping.
+- `languages/typescript/packages/recipher-js/value-napi/src/ciphertext.rs`:
+  `node_to_js` matches every variant of `CipherText` (`:193` to `:225`), so
+  it has to handle the new one. The package's CI runs when `vitaminc-aead`
+  changes.
 
 **The Rust `Visitor`.** The visitor already has five methods that each take
 a typed term: `equality`, `matching`, `ore`, `ope`, and `ore_block`
@@ -385,7 +415,7 @@ Two parts stay as they are and join the record's one key request:
   selectors and tokens under the index key
   (`packages/stack-encrypt/src/json/derive.rs:848`). To the record's walk, a
   JSON document is one scalar.
-- **A field that names a stored type**, until step 1.6 removes the resolver.
+- **A field that names a stored type**, until step 1.7 removes the resolver.
 
 Decrypt is not changed in this step. Today's `record::decrypt` opened every
 tree the experiment built.
@@ -398,7 +428,14 @@ Done when:
 - the record conformance suites pass with their expected files unchanged;
 - a record sealed before the change opens after it, and the reverse;
 - the tests that count key requests still count one for a batch;
-- no field's value is copied into a frame of its own.
+- no field's value is copied into a frame of its own;
+- in a record of several fields, a leaf moved to another field's position
+  does not open;
+- a field sealed under one descriptor or lock context does not open under
+  another.
+
+The last two are refusals. Without them, a field sealed and opened under the
+wrong field's context passes every other item on the list.
 
 ### 1.5 A deserializer and a visitor in Go and TypeScript
 
@@ -420,6 +457,19 @@ visitor does not read. The reader refuses a repeated key.
 | Failures | Two errors: malformed bytes, and a shape the type does not store | The same two, as a result value. Nothing throws |
 | The way back | `MarshalCipherText` exists | A small encoder, for the tree a decrypt sends |
 
+**TypeScript needs the tree first.** Today the package gives TypeScript one
+opaque `Ciphertext`, for a single value
+(`languages/typescript/packages/recipher-js/crate/src/ciphertext.rs:34`). No
+call returns a record's tree.
+
+So the TypeScript half of this step starts with two native calls:
+
+- one that returns a record's tree as transport bytes;
+- one that takes a tree back, for decrypt.
+
+PR #1776 adds records to the package in another form. See the open
+questions.
+
 Rules for both:
 
 - **One parser for each language.** Outside tests, Go decodes the tree in
@@ -440,7 +490,7 @@ Rules for both:
 Done when the three codecs pass one shared corpus of trees and refused
 inputs, and the Go and TypeScript readers are fuzzed.
 
-### 1.6 Stored types in each language, and no resolver
+### 1.6 Stored types in each language
 
 `eql-codegen` already writes Go's EQL types from the catalog
 (`languages/golang/encrypt/eql/eql_gen.go`). For each language and each
@@ -477,17 +527,59 @@ The order of work is the scalar text types, the order types, `TextSearch`,
 then the JSON search types. The experiment covered two of the scalar text
 types.
 
-Then the resolver is removed:
+**The type catalog.** Today the list of EQL types comes from the resolver
+(`packages/stack-encrypt/src/dynamic/target.rs:563`). Go's
+`Checker.Targets` asks the guest for the list
+(`languages/golang/encrypt/checker.go:73`), and `stashgen` reads it from
+there (`languages/golang/stashgen/engine.go:102`).
 
-- the second form of every dynamic entry point, and `Verb::Target`;
-- about 730 lines of `packages/stack-encrypt/src/dynamic/target.rs`;
-- the resolver files of `eql-bindings`, about 2,300 lines: `resolver.rs`,
-  `targets.rs`, and `query.rs` under `src/encryption/`;
-- the SQL domain and the `eql` encoding in a query's answer. They exist
-  because a resolver returns finished EQL JSON;
-- the Go guest built with the EQL types, and its test build. A Go release
-  then carries three guests, not five;
-- every mention of EQL in `stack-encrypt`.
+After step 1.7, no resolver answers. This plan proposes that `eql-codegen`
+writes the catalog into each language, beside the types. See the open
+questions.
+
+A type is done when its generated Go and TypeScript types pass the
+conformance suite. The step is done when every type whose check passed is
+done.
+
+### 1.7 The resolver removed
+
+This step starts when step 1.6 is done for every EQL v4 type.
+
+Removed from `stack-encrypt`:
+
+- `TargetResolver`, the second form of every dynamic entry point, and
+  `Verb::Target`. That is about 730 lines of
+  `packages/stack-encrypt/src/dynamic/target.rs`.
+- The `resolver` parameter of `field_operators`, `check_query`,
+  `query_term`, `verify`, and `target_limit`
+  (`packages/stack-encrypt/src/dynamic/query.rs:534`, `:815`, `:1093`,
+  `:1196`, and `:1248`). The branch of `target_limit` for an EQL type's
+  match options is removed too.
+- The record's `eql` output key (`EQL_KEY`,
+  `packages/stack-encrypt/src/dynamic/record.rs:177`), and the refusal
+  `NoEqlNode`.
+- The `"eql"` form of a query's answer (`query.rs:392`), and the SQL domain
+  in the answer. Both exist because a resolver returns finished EQL JSON.
+
+Issue #2033 asks for the `eql` key, the refusal, and the query form to be
+renamed. This step removes all three. Under this plan the TypeScript SDK
+never reads the `eql` key, because its types ask for plain outputs.
+
+Two mentions of EQL stay in `stack-encrypt`. This plan does not change them,
+and #2033 says to leave both:
+
+- The JSON query operands. They serialize to EQL's `eql_v4.query_json_*`
+  forms (`packages/stack-encrypt/src/json/query.rs:403` and `:434`).
+- The module `eql_simulator` (`packages/stack-encrypt/src/lib.rs:739`), a
+  test copy of EQL's read functions.
+
+Removed elsewhere:
+
+- The resolver files of `eql-bindings`, about 2,300 lines: `resolver.rs`,
+  `targets.rs`, and `query.rs` under `src/encryption/`. Two of them are
+  public modules. See "What this changes elsewhere".
+- The Go guest built with the EQL types, and its test build. A Go release
+  then carries three guests, not five.
 
 Done when all of these are true:
 
@@ -502,9 +594,9 @@ Done when all of these are true:
 |---:|---|
 | 2.1 | The dynamic query path returns a `StackCipherText` |
 | 2.2 | Query types read it with a visitor, in each language |
-| 2.3 | `QueryTerm` and each binding's second reader are removed |
+| 2.3 | `QueryTerm` and each SDK's second reader are removed |
 
-Phase 2 needs steps 1.3, 1.5, and 1.6. After step 1.6 no resolver builds a
+Phase 2 needs steps 1.3, 1.5, and 1.7. After step 1.7 no resolver builds a
 query, so the answer has one form to change. Phase 2 does not need step
 1.4.
 
@@ -522,9 +614,10 @@ sequences.
 | Text, and a list of text (the JSON operators) | Not settled. See the open questions |
 
 The operator, the fidelity, and the index leave the answer. They describe
-the plan, not one query. Go's checker already reads them from the catalog
+the plan, not one query. An SDK already asks for them in a separate call,
+`field_operators`. Go parses that answer in `parseOperators`
 (`languages/golang/encrypt/checker.go:295`). The SQL domain and the `eql`
-encoding left the answer in step 1.6, with the resolver.
+encoding left the answer in step 1.7, with the resolver.
 
 The form allows a query far larger than today's. A query of 131,072 tokens
 was built by hand and read in TypeScript in two forms:
@@ -562,8 +655,8 @@ tests, 12 Rust source files name `QueryTerm` today: seven in
 `packages/eql/crates/eql-codegen/src/targets.rs` names it too, and so do six
 files of the Go SDK. Three conformance suites read the operand.
 
-Done when each binding has one reader for records and queries, and the
-query conformance suites pass on the new form.
+Done when each SDK has one reader for records and queries, and the query
+conformance suites pass on the new form.
 
 ## What does not change
 
@@ -590,7 +683,12 @@ query conformance suites pass on the new form.
 | The record suites' expected files | 1.4 | Must not change |
 | The tests that count key requests | 1.4 | Must not change |
 | A shared corpus of trees and refused inputs | 1.5 | New. Run by Rust, Go, and TypeScript |
-| A stored-type conformance suite against Rust | 1.6 | New |
+| Refusal tests for one field of a record of several fields | 1.4 | New: a leaf under another field's root, and a wrong descriptor or lock context |
+| A stored-type conformance suite against Rust | 1.6 | New. It covers the two refusals that move to the host type |
+| A drift check for the generated TypeScript types | 1.6 | New, like `types:check` for Go (`.github/workflows/test-eql.yml:768`) |
+| `scripts/__tests__/go-release-artifact.test.mjs` | 1.7 | It expects five guests (`:166`). The number becomes three |
+| `scripts/__tests__/stack-exchange-conformance.test.mjs` and `scripts/__tests__/go-binding-test.test.mjs` | 1.7 | Both require the task `wasm:guest:build:eql:deterministic` (`:378` and `:124`) |
+| The EQL guest builds in `.github/workflows/tests-golang.yml` | 1.7 | Removed (`:242` and `:245`) |
 | The suites that read a query's operand | 2.3 | Move to the tree form |
 | The mutation gate on `stack-encrypt` | 1.4 | New sinks need tests that fail under each mutant |
 
@@ -606,10 +704,27 @@ codec. After step 1.3, that fuzzing covers the new node.
   a `QueryTerm`. The plan says that a `match` index takes no options. That
   is no longer true for a type that fixes them.
 - **The Go SDK.** `encrypt/eql` no longer embeds a guest. The release
-  workflow's list of guests changes in step 1.6, and so does the
+  workflow's list of guests changes in step 1.7, and so does the
   description of the guests in `AGENTS.md`.
+- **The `eql-bindings` crate.** Step 1.7 removes its public modules
+  `encryption::query` and `encryption::targets`. `targets` is public on
+  `main` too. The crate is published at one version with the other four EQL
+  artefacts. See the open questions.
+- **The SDK design principles** (`docs/sdk-design-principles.md`).
+  Principle 1 says that nothing is rebuilt from parts, and that an SDK
+  "holds no copy of the engine's rules". The same principle lets an SDK
+  assemble a wire format in the host language "only when a cross-language
+  test compares the bytes". This plan uses that for every stored type. The
+  stored-type conformance suite is the test.
+
+  Two refusals also move from Rust into generated host code: empty match
+  text (`EmptyTermText`,
+  `packages/eql/crates/eql-bindings/src/encryption.rs:420`) and the stored
+  `i`. They are rules of the EQL types. Each language then has a copy, so
+  the conformance suite has to cover both.
 - **Decision records.** This plan needs a record of its own. That record
-  changes what three others describe:
+  changes what three records of `stack-encrypt` describe
+  (`packages/stack-encrypt/docs/adr`):
   - the target model (0003);
   - how a binding enters (0007, with its amendment for the EQL guest);
   - the query term (0009).
@@ -641,7 +756,8 @@ codec. After step 1.3, that fuzzing covers the new node.
 2. Passthrough: does a passthrough node get a length? Step 1.3 proposes
    one.
 3. A term outside a record: what does opening a tree do with a term node
-   when no plan says to skip it?
+   when no plan says to skip it? Step 1.3 cannot start until this has an
+   answer.
 4. The stored `i`: does the host type check it on decrypt, or is the check
    dropped? Authenticated encryption still binds the leaf to its field.
 5. `eql-codegen`: where does it read each type's outputs, its match
@@ -661,3 +777,10 @@ codec. After step 1.3, that fuzzing covers the new node.
 10. Draft PR #2031: does it close?
 11. The readability refactor of the dynamic record path: does it merge
     before step 1.4? Step 1.4 rewrites much of that code.
+12. The type catalog: where does an SDK read the list of EQL types once no
+    resolver answers? Step 1.6 proposes the generated code.
+13. `eql-bindings`: is the removal of its public modules `encryption::query`
+    and `encryption::targets` a major release of the five EQL artefacts?
+14. PR #1776: does the TypeScript half of step 1.5 build on its record path
+    or replace it? That PR adds records to the TypeScript package through
+    `dynamic::Planned`.
