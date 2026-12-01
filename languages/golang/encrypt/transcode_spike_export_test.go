@@ -40,3 +40,25 @@ func (cph *Cipher) SealTree(ctx context.Context, plan *record.Plan, rows []recor
 		return inst.call(ctx, inst.encryptRecord, buf(encodedSource), buf(encodedPlan), buf(opts))
 	})
 }
+
+// SealWire is SealTree for a plan already in its wire form, and rows
+// already in theirs. The spike uses it to send match options, which
+// record.Plan cannot carry.
+func (cph *Cipher) SealWire(ctx context.Context, wire any, source []any) ([]byte, error) {
+	encodedSource, err := vcffi.Marshal(source)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	defer wipe(encodedSource)
+	encodedPlan, err := vcffi.Marshal(wire)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	opts, err := cph.dataKeyCall().marshal()
+	if err != nil {
+		return nil, err
+	}
+	return cph.client.callKMS(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
+		return inst.call(ctx, inst.encryptRecord, buf(encodedSource), buf(encodedPlan), buf(opts))
+	})
+}

@@ -26,7 +26,7 @@ export interface TextEq {
 }
 
 // Marks an EQL `c` as a Stack Encrypt sealed leaf.
-const CIPHERTEXT_PREFIX = 'stack-encrypt:1:'
+export const CIPHERTEXT_PREFIX = 'stack-encrypt:1:'
 
 class TextEqVisitor extends Refuse<TextEq> {
   readonly #table: string
@@ -67,11 +67,11 @@ export function textEqOf(table: string, column: string): Visitor<TextEq> {
 }
 
 /**
- * The sealed leaf inside the value's `c`: what the type hands back to
+ * The sealed leaf inside an EQL value's `c`: what the type hands back to
  * Stack Encrypt to decrypt. Returns `undefined` for a `c` from another
  * producer or version.
  */
-export function leafOf(value: TextEq): Uint8Array | undefined {
+export function leafOf(value: { c: string }): Uint8Array | undefined {
   if (!value.c.startsWith(CIPHERTEXT_PREFIX)) return undefined
   return new Uint8Array(Buffer.from(value.c.slice(CIPHERTEXT_PREFIX.length), 'base64'))
 }

@@ -1,17 +1,17 @@
 // A spike, not for merging. A record declared as a value builds the same
-// stored records as the hand-written visitor, and gives the same plan.
+// encrypted records as the hand-written visitor, and gives the same plan.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { contact } from './contact.ts'
-import { record, sealed, type Stored } from './record.ts'
+import { record, sealed, type Encrypted } from './record.ts'
 import { TextEq } from './texteq.ts'
 import { decode, seq } from './transcode.ts'
 
 // All a developer writes for a custom type.
 const fields = { email: TextEq, notes: sealed('string') }
 const Contact = record('users', fields)
-type EncryptedContact = Stored<typeof fields>
+type EncryptedContact = Encrypted<typeof fields>
 
 const vector: { tree_hex: string } = JSON.parse(
   readFileSync(
@@ -30,7 +30,7 @@ test('a declared record decodes as the hand-written visitor does', () => {
   assert.ok(declared.ok)
   assert.deepEqual(declared, byHand)
 
-  // The compiler knows each field's stored type from the declaration.
+  // The compiler knows each field's encrypted type from the declaration.
   const first: EncryptedContact | undefined = declared.value[0]
   const email: TextEq | undefined = first?.email
   const notes: Uint8Array | undefined = first?.notes

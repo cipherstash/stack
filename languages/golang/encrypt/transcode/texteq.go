@@ -82,8 +82,11 @@ func (v textEqVisitor) Map(entries *MapAccess) (TextEq, error) {
 
 // Leaf is the sealed leaf inside the value's "c": what the type hands
 // back to stack-encrypt to decrypt.
-func (t TextEq) Leaf() ([]byte, error) {
-	body, ok := strings.CutPrefix(t.C, ciphertextPrefix)
+func (t TextEq) Leaf() ([]byte, error) { return leafOfC(t.C) }
+
+// leafOfC reads an EQL "c" as the sealed leaf it encodes.
+func leafOfC(c string) ([]byte, error) {
+	body, ok := strings.CutPrefix(c, ciphertextPrefix)
 	if !ok {
 		return nil, errors.New("transcode: the EQL ciphertext is from another producer or version")
 	}
