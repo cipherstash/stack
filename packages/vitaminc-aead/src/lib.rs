@@ -72,7 +72,7 @@ pub use vitaminc_aead_derive::Encrypt;
 #[doc(inline)]
 pub use encrypt_sink::{encrypt, encrypt_async, plan, EncryptError, EncryptSink};
 #[doc(inline)]
-pub use seal::{AsyncCipher, Cipher, Node, Opened, Pending};
+pub use seal::{AsyncCipher, Cipher, Node, Opened, Pending, Unsealed};
 #[doc(inline)]
 pub use shape::{Refusal, Unencryptable};
 // Decryption: typed targets, and sinks of any kind.

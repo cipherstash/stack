@@ -40,7 +40,8 @@ use crate::plaintext::{
     Step,
 };
 use crate::seal::{
-    seal_all, seal_all_async, AsyncCipher, Cipher, LeafCount, Node, Pending, SealError,
+    place, seal_all, seal_all_async, AsyncCipher, Cipher, LeafCount, Node, Pending, SealError,
+    Unsealed,
 };
 use crate::shape::{
     self, refuse, Locate, MapRules, Refusal, Root, SeqRules, Settle, Unencryptable,
@@ -189,18 +190,36 @@ where
 /// also knows where the node sits, for a refusal.
 pub trait Slot: Locate {
     type Ok;
-    fn put(self, node: Node<Pending>) -> Self::Ok;
+    fn put(self, node: Unsealed) -> Self::Ok;
 }
 
 impl Slot for Root {
-    type Ok = Node<Pending>;
-    fn put(self, node: Node<Pending>) -> Node<Pending> {
+    type Ok = Unsealed;
+    fn put(self, node: Unsealed) -> Unsealed {
         node
     }
 }
 
+/// SPIKE, kept for one caller. The root slot of [`EncryptSink::root`]:
+/// when the walk ends, it gives every leaf the AAD its place derives under
+/// this context. The published `vitaminc-normalize` 0.10.0 calls
+/// `EncryptSink::root(aad)` and expects a tree of [`Pending`] leaves, so
+/// that form stays until that crate is released against the new one.
+pub struct Under(Context<'static>);
+
+impl Locate for Under {
+    fn locate(&self, _: &mut Vec<Step>) {}
+}
+
+impl Slot for Under {
+    type Ok = Node<Pending>;
+    fn put(self, node: Unsealed) -> Node<Pending> {
+        place(node, &self.0)
+    }
+}
+
 /// Tell a container's rules how its child ended.
-fn settle(settle: Settle<'_>, node: &Node<Pending>) {
+fn settle(settle: Settle<'_>, node: &Unsealed) {
     if matches!(node, CipherText::Passthrough(_)) {
         settle.passthrough();
     } else {
@@ -211,7 +230,7 @@ fn settle(settle: Settle<'_>, node: &Node<Pending>) {
 /// An element slot in a parent sequence: the parent's items, this
 /// element's hold on the parent's rules, and the parent's place.
 pub struct Push<'s> {
-    items: &'s mut Vec<Node<Pending>>,
+    items: &'s mut Vec<Unsealed>,
     settle: Settle<'s>,
     parent: &'s dyn Locate,
 }
@@ -224,7 +243,7 @@ impl Locate for Push<'_> {
 
 impl Slot for Push<'_> {
     type Ok = ();
-    fn put(self, node: Node<Pending>) {
+    fn put(self, node: Unsealed) {
         settle(self.settle, &node);
         self.items.push(node);
     }
@@ -234,7 +253,7 @@ impl Slot for Push<'_> {
 /// on the parent's rules, which also lends it the key, and the parent's
 /// place.
 pub struct Entry<'s> {
-    entries: &'s mut Vec<(String, Node<Pending>)>,
+    entries: &'s mut Vec<(String, Unsealed)>,
     settle: Settle<'s>,
     parent: &'s dyn Locate,
 }
@@ -249,19 +268,23 @@ impl Slot for Entry<'_> {
     type Ok = ();
     /// The key stays in the parent's rules until the map ends, and the
     /// entry holds an empty string in its place, which does not allocate.
-    fn put(self, node: Node<Pending>) {
+    fn put(self, node: Unsealed) {
         settle(self.settle, &node);
         self.entries.push((String::new(), node));
     }
 }
 
-/// The encrypting sink.
+/// The sink that walks a value into a tree of plaintext leaves.
+///
+/// It holds no context and calls no cipher. A leaf's AAD comes from its
+/// place in the tree, and the function that seals derives it
+/// ([`seal_with`](crate::seal::seal_with)), as the function that opens
+/// does.
 ///
 /// `E` is the cipher's error type, so this sink can be teed with others
 /// before any cipher is involved; the sink itself never produces
 /// `EncryptError::Cipher`.
-pub struct EncryptSink<E, O = Root> {
-    aad: Context<'static>,
+pub struct EncryptSink<E, O = Under> {
     out: O,
     /// How far below the root this node sits.
     depth: usize,
@@ -269,14 +292,37 @@ pub struct EncryptSink<E, O = Root> {
 }
 
 impl<E> EncryptSink<E, Root> {
-    /// A sink for a whole value under `aad`. Its `Ok` is the planned tree.
-    pub fn root<'a>(aad: impl IntoAad<'a>) -> Self {
+    /// A sink for a whole value. Its `Ok` is the value as a tree of
+    /// plaintext leaves, with nothing sealed.
+    pub fn new() -> Self {
+        Self::at(Root)
+    }
+}
+
+impl<E> Default for EncryptSink<E, Root> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<E, O: Slot> EncryptSink<E, O> {
+    /// A sink for a whole value, whose tree goes to `out` when the walk
+    /// ends. A caller that walks several values in one pass (the fields of
+    /// a record) gives each one a slot of its own.
+    pub fn at(out: O) -> Self {
         Self {
-            aad: aad.into_aad().into_owned(),
-            out: Root,
+            out,
             depth: 0,
             _error: PhantomData,
         }
+    }
+}
+
+impl<E> EncryptSink<E, Under> {
+    /// SPIKE, kept for one caller: see [`Under`]. A sink for a whole value
+    /// under `aad`. Its `Ok` is a tree of [`Pending`] leaves.
+    pub fn root<'a>(aad: impl IntoAad<'a>) -> Self {
+        Self::at(Under(aad.into_aad().into_owned()))
     }
 }
 
@@ -295,10 +341,7 @@ impl<E, O: Slot> EncryptSink<E, O> {
                 },
             )
         })?;
-        Ok(self.out.put(CipherText::Single(Pending {
-            plaintext,
-            aad: self.aad,
-        })))
+        Ok(self.out.put(CipherText::Single(plaintext)))
     }
 
     /// Plan an absent value of a fixed-width type as one leaf: a typed
@@ -310,18 +353,13 @@ impl<E, O: Slot> EncryptSink<E, O> {
         let ty = leaf::sealed_null_type(ty);
         let mut plaintext = Protected::new(Vec::with_capacity(leaf::typed_null_len(ty)));
         leaf::write_typed_null(ty, plaintext.risky_inner_mut());
-        Ok(self.out.put(CipherText::Single(Pending {
-            plaintext,
-            aad: self.aad,
-        })))
+        Ok(self.out.put(CipherText::Single(plaintext)))
     }
 }
 
-fn marker(aad: Context<'static>) -> Pending {
-    Pending {
-        plaintext: Protected::new(Vec::new()),
-        aad,
-    }
+/// The plaintext of an empty container's marker leaf: nothing.
+fn marker() -> Protected<Vec<u8>> {
+    Protected::new(Vec::new())
 }
 
 impl<E, O: Slot> Sink for EncryptSink<E, O> {
@@ -341,8 +379,6 @@ impl<E, O: Slot> Sink for EncryptSink<E, O> {
     fn seq(self, len: Option<usize>) -> Result<Self::Seq, Self::Error> {
         shape::container(self.depth, &self.out)?;
         Ok(EncryptSeq {
-            element_aad: self.aad.for_sequence_element(),
-            aad: self.aad,
             items: Vec::with_capacity(len.unwrap_or(0).min(1024)),
             rules: SeqRules::new(),
             out: self.out,
@@ -354,7 +390,6 @@ impl<E, O: Slot> Sink for EncryptSink<E, O> {
     fn map(self, _len: Option<usize>) -> Result<Self::Map, Self::Error> {
         shape::container(self.depth, &self.out)?;
         Ok(EncryptMap {
-            aad: self.aad,
             entries: Vec::new(),
             rules: MapRules::new(),
             out: self.out,
@@ -376,9 +411,7 @@ impl<E, O: Slot> Sink for EncryptSink<E, O> {
 }
 
 pub struct EncryptSeq<E, O> {
-    aad: Context<'static>,
-    element_aad: Context<'static>,
-    items: Vec<Node<Pending>>,
+    items: Vec<Unsealed>,
     rules: SeqRules,
     out: O,
     depth: usize,
@@ -395,7 +428,6 @@ impl<E, O: Slot> SeqSink for EncryptSeq<E, O> {
 
     fn element(&mut self) -> Result<Self::Element<'_>, Self::Error> {
         Ok(EncryptSink {
-            aad: self.element_aad.clone(),
             out: Push {
                 settle: self.rules.element(&self.out)?,
                 items: &mut self.items,
@@ -409,7 +441,7 @@ impl<E, O: Slot> SeqSink for EncryptSeq<E, O> {
     fn end(self) -> Result<O::Ok, Self::Error> {
         self.rules.end(&self.out)?;
         let node = if self.items.is_empty() {
-            CipherText::EmptySequence(marker(self.aad.for_empty_sequence()))
+            CipherText::EmptySequence(marker())
         } else {
             CipherText::Sequence(self.items)
         };
@@ -418,9 +450,8 @@ impl<E, O: Slot> SeqSink for EncryptSeq<E, O> {
 }
 
 pub struct EncryptMap<E, O> {
-    aad: Context<'static>,
     /// Each entry's node, in order, with an empty key until the map ends.
-    entries: Vec<(String, Node<Pending>)>,
+    entries: Vec<(String, Unsealed)>,
     /// The only copy of each key, which `end` moves into `entries`.
     rules: MapRules,
     out: O,
@@ -438,7 +469,6 @@ impl<E, O: Slot> MapSink for EncryptMap<E, O> {
 
     fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, Self::Error> {
         Ok(EncryptSink {
-            aad: self.aad.for_map_entry(key),
             out: Entry {
                 settle: self.rules.entry(key, &self.out)?,
                 entries: &mut self.entries,
@@ -457,7 +487,7 @@ impl<E, O: Slot> MapSink for EncryptMap<E, O> {
             }
         }
         let node = if self.entries.is_empty() {
-            CipherText::EmptyMap(marker(self.aad.for_empty_map()))
+            CipherText::EmptyMap(marker())
         } else {
             CipherText::Map(self.entries)
         };
@@ -580,7 +610,6 @@ mod tests {
     fn a_typed_null_too_deep_is_refused_like_a_scalar() {
         use crate::plaintext::{FixedType, Width};
         let sink = EncryptSink::<Refused, Root> {
-            aad: "ctx".into_aad().into_owned(),
             out: Root,
             depth: crate::frame::MAX_DEPTH + 1,
             _error: PhantomData,

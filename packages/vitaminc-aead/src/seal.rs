@@ -41,6 +41,12 @@ pub struct Pending {
 /// A leaf after opening: its tagged plaintext.
 pub type Opened = Protected<Vec<u8>>;
 
+/// A value walked into a tree, with nothing sealed: every leaf is its
+/// tagged plaintext, or an empty buffer for an empty-container marker.
+/// [`EncryptSink`](crate::EncryptSink) builds it, and [`seal_with`] seals
+/// it.
+pub type Unsealed = Node<Protected<Vec<u8>>>;
+
 /// Seal and open one leaf, synchronously.
 ///
 /// The `aad` is the caller-visible context for the leaf's position. The
@@ -242,15 +248,7 @@ pub fn open_all<'a, C: Cipher>(
     node: Node<C::Leaf>,
     aad: &Context<'a>,
 ) -> Result<Node<Opened>, OpenError<C::Error>> {
-    check_shape(&node)?;
-    let mut sealed = Vec::new();
-    let shape = split_with_aad(node, aad, &mut sealed);
-    let opened = sealed
-        .into_iter()
-        .map(|(leaf, aad)| cipher.open(leaf, &aad))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(OpenError::Cipher)?;
-    fill(shape, opened).map_err(OpenError::Count)
+    open_with(node, aad, |leaf, aad| cipher.open(leaf, aad))
 }
 
 /// Open every leaf in one `open_many` call, after the same structural
@@ -346,45 +344,124 @@ fn split<L>(node: Node<L>, leaves: &mut Vec<L>) -> Node<()> {
     }
 }
 
-/// A tree's shape with its leaves taken out, each paired with the AAD its
-/// position derives. The derivations are the ones `EncryptSink` used.
-fn split_with_aad<L>(
+/// Every leaf of a tree mapped through `leaf`, which is given the AAD the
+/// leaf's place derives under `aad`. Leaves are visited in walk order.
+///
+/// This is the one place a leaf's AAD is derived from its place. Sealing
+/// and opening both come here.
+pub(crate) fn map_under<L, M, E>(
     node: Node<L>,
     aad: &Context<'_>,
-    leaves: &mut Vec<(L, Context<'static>)>,
-) -> Node<()> {
-    match node {
-        CipherText::Single(leaf) => {
-            leaves.push((leaf, aad.clone().into_owned()));
-            CipherText::Single(())
-        }
+    leaf: &mut impl FnMut(L, &Context<'_>) -> Result<M, E>,
+) -> Result<Node<M>, E> {
+    Ok(match node {
+        CipherText::Single(l) => CipherText::Single(leaf(l, aad)?),
         CipherText::Sequence(items) => {
             let element_aad = aad.for_sequence_element();
             CipherText::Sequence(
                 items
                     .into_iter()
-                    .map(|n| split_with_aad(n, &element_aad, leaves))
-                    .collect(),
+                    .map(|n| map_under(n, &element_aad, leaf))
+                    .collect::<Result<_, _>>()?,
             )
         }
-        CipherText::EmptySequence(leaf) => {
-            leaves.push((leaf, aad.for_empty_sequence()));
-            CipherText::EmptySequence(())
+        CipherText::EmptySequence(l) => {
+            CipherText::EmptySequence(leaf(l, &aad.for_empty_sequence())?)
         }
         CipherText::Map(entries) => CipherText::Map(
             entries
                 .into_iter()
                 .map(|(k, n)| {
-                    let shape = split_with_aad(n, &aad.for_map_entry(&k), leaves);
-                    (k, shape)
+                    let node = map_under(n, &aad.for_map_entry(&k), leaf)?;
+                    Ok((k, node))
                 })
-                .collect(),
+                .collect::<Result<_, _>>()?,
         ),
-        CipherText::EmptyMap(leaf) => {
-            leaves.push((leaf, aad.for_empty_map()));
-            CipherText::EmptyMap(())
-        }
+        CipherText::EmptyMap(l) => CipherText::EmptyMap(leaf(l, &aad.for_empty_map())?),
         CipherText::Passthrough(p) => CipherText::Passthrough(p),
+    })
+}
+
+/// Seal every leaf of a walked value with `seal`, which is given the leaf's
+/// plaintext and the AAD its place derives under `aad`. Leaves are sealed
+/// in walk order, the order [`leaves`] lists them in.
+///
+/// # Errors
+///
+/// The first error `seal` returns. No partial tree is returned.
+pub fn seal_with<L, E>(
+    node: Unsealed,
+    aad: &Context<'_>,
+    mut seal: impl FnMut(Protected<Vec<u8>>, &Context<'_>) -> Result<L, E>,
+) -> Result<Node<L>, E> {
+    map_under(node, aad, &mut seal)
+}
+
+/// Open every leaf of a sealed value with `open`, which is given the leaf
+/// and the AAD its place derives under `aad`. The tree's structure is
+/// checked before any leaf is opened. Leaves are opened in walk order, the
+/// order [`leaves`] lists them in.
+///
+/// # Errors
+///
+/// [`OpenError::Malformed`] for a tree that breaks a container rule, or the
+/// first error `open` returns, as [`OpenError::Cipher`].
+pub fn open_with<L, E>(
+    node: Node<L>,
+    aad: &Context<'_>,
+    mut open: impl FnMut(L, &Context<'_>) -> Result<Opened, E>,
+) -> Result<Node<Opened>, OpenError<E>> {
+    check_shape(&node)?;
+    map_under(node, aad, &mut open).map_err(OpenError::Cipher)
+}
+
+/// Every leaf of a tree, in walk order: the order [`seal_with`] and
+/// [`open_with`] visit them in. A passthrough is not a leaf.
+pub fn leaves<L>(node: &Node<L>) -> Vec<&L> {
+    fn collect<'n, L>(node: &'n Node<L>, out: &mut Vec<&'n L>) {
+        match node {
+            CipherText::Single(leaf)
+            | CipherText::EmptySequence(leaf)
+            | CipherText::EmptyMap(leaf) => out.push(leaf),
+            CipherText::Sequence(items) => items.iter().for_each(|n| collect(n, out)),
+            CipherText::Map(entries) => entries.iter().for_each(|(_, n)| collect(n, out)),
+            CipherText::Passthrough(_) => {}
+        }
+    }
+    let mut out = Vec::new();
+    collect(node, &mut out);
+    out
+}
+
+/// A tree's shape with its leaves taken out, each paired with the AAD its
+/// position derives.
+fn split_with_aad<L>(
+    node: Node<L>,
+    aad: &Context<'_>,
+    leaves: &mut Vec<(L, Context<'static>)>,
+) -> Node<()> {
+    let split = map_under(node, aad, &mut |leaf, aad| {
+        leaves.push((leaf, aad.clone().into_owned()));
+        Ok::<_, core::convert::Infallible>(())
+    });
+    match split {
+        Ok(shape) => shape,
+        Err(never) => match never {},
+    }
+}
+
+/// SPIKE, kept for one caller: see `encrypt_sink::Under`. Give every leaf
+/// the AAD its place derives under `aad`.
+pub(crate) fn place(node: Unsealed, aad: &Context<'_>) -> Node<Pending> {
+    let placed = map_under(node, aad, &mut |plaintext, aad| {
+        Ok::<_, core::convert::Infallible>(Pending {
+            plaintext,
+            aad: aad.clone().into_owned(),
+        })
+    });
+    match placed {
+        Ok(node) => node,
+        Err(never) => match never {},
     }
 }
 
