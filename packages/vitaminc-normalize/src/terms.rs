@@ -16,11 +16,11 @@
 use core::marker::PhantomData;
 
 use vitaminc_aead::plaintext::{Error, Path, Step};
-use vitaminc_aead::seal::{seal_all, Cipher};
+use vitaminc_aead::seal::Cipher;
 use vitaminc_aead::shape::{self, Locate, MapRules, SeqRules, Settle};
 use vitaminc_aead::{
     Encrypt, EncryptError, EncryptRef, EncryptSink, FixedType, IntoAad, Logical, MapSink, Node,
-    Pending, Physical, Refusal, SeqSink, Sink, SourceError, Tee,
+    Physical, Plaintext, Refusal, SeqSink, Sink, SourceError, Tee,
 };
 
 use vitaminc_protected::OpaqueDebug;
@@ -743,25 +743,20 @@ where
     Ok(out)
 }
 
-/// A ciphertext tree and the terms of the value it was sealed from, in
-/// walk order.
+/// A value's tree and the terms of the value, in walk order.
 pub type WithTerms<L> = (Node<L>, Vec<Term>);
 
 /// Walk `value` into the encrypting sink and the terms sink at once,
-/// without sealing: the planned tree of pending leaves, and every term.
+/// without sealing: the value staged for encryption, and every term.
 ///
 /// # Errors
 ///
 /// Everything [`EncryptSink`] refuses, plus what [`Terms`] refuses, which
 /// arrives as [`EncryptError::Source`] carrying a [`TermError`].
-pub fn plan_with_terms<'a, P, E, A>(value: P, aad: A) -> Result<WithTerms<Pending>, EncryptError<E>>
-where
-    P: Encrypt,
-    A: IntoAad<'a>,
-{
+pub fn plan_with_terms<P: Encrypt, E>(value: P) -> Result<WithTerms<Plaintext>, EncryptError<E>> {
     let mut terms = Vec::new();
     let (planned, ()) = value.visit(Tee(
-        EncryptSink::root(aad),
+        EncryptSink::new(),
         Terms::beside_encryption(&mut terms),
     ))?;
     Ok((planned, terms))
@@ -783,7 +778,10 @@ where
     C: Cipher,
     A: IntoAad<'a>,
 {
-    let (planned, terms) = plan_with_terms(value, aad)?;
-    Ok((seal_all(cipher, planned)?, terms))
+    let (planned, terms) = plan_with_terms(value)?;
+    let sealed = planned
+        .seal(&aad.into_aad(), cipher)
+        .map_err(EncryptError::Cipher)?;
+    Ok((sealed, terms))
 }
 

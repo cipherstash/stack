@@ -5,7 +5,7 @@ use crate::{Descriptor, Error, KeysetCipher, StackCipher, StackCipherText};
 use vitaminc_aead::seal::leaves;
 use vitaminc_aead::shape::Root;
 use vitaminc_aead::{
-    pending, Context, Decrypt, Encrypt, EncryptSink, IntoAad, IntoContext, Unspecified,
+    Context, Decrypt, Encrypt, EncryptSink, IntoAad, IntoContext, Node, Plaintext, Unspecified,
 };
 use vitaminc_protected::NonEmpty;
 
@@ -88,7 +88,7 @@ pub(crate) fn open_opaque<'a, 'c, P: Decrypt + Send + 'static, K, T: IntoContext
 /// AAD its place derives from `aad`.
 pub(crate) fn seal_pending<'a, K>(
     cipher: &'a KeysetCipher<'_, K>,
-    tree: pending::Pending,
+    tree: Node<Plaintext>,
     aad: Context<'static>,
     descriptor: Descriptor,
 ) -> Pending<'a, StackCipherText, K> {

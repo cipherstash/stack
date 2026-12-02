@@ -55,7 +55,7 @@ impl<T: Full> Full for HashMap<String, T> {
 
 /// Whether the encrypting sink accepts `value`, or refuses it as too deep.
 fn accepted<P: Encrypt>(value: P) -> bool {
-    match plan::<_, (), _>(value, "aad") {
+    match plan::<_, ()>(value) {
         Ok(_) => true,
         Err(EncryptError::Shape(refusal)) if refusal.reason() == Unencryptable::TooDeep => false,
         Err(other) => panic!("refused for another reason: {other:?}"),

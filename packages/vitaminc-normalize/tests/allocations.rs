@@ -58,10 +58,10 @@ fn a_walk_with_no_terms_allocates_only_the_key_buffer() {
         doc.insert(key, vec![inner.clone(), inner.clone()]);
     }
     let encrypting = allocations(|| {
-        plan::<_, (), _>(doc.clone(), "ctx").expect("plans");
+        plan::<_, ()>(doc.clone()).expect("plans");
     });
     let with_terms = allocations(|| {
-        let (_, terms) = plan_with_terms::<_, (), _>(doc.clone(), "ctx").expect("plans");
+        let (_, terms) = plan_with_terms::<_, ()>(doc.clone()).expect("plans");
         assert!(terms.is_empty());
     });
     assert_eq!(with_terms, encrypting + 1);

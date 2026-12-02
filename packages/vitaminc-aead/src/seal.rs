@@ -11,8 +11,8 @@
 //! whose keys come from something that has to be awaited (a remote key
 //! provider, a KMS) fetches the keys first and then seals or opens here,
 //! with the keys in hand. The walk itself is never awaited: encryption
-//! plans a tree of [`Pending`] leaves first, and decryption opens every
-//! leaf before the sink sees anything.
+//! walks the value into a tree of [`Plaintext`] leaves first, and
+//! decryption opens every leaf before the sink sees anything.
 //!
 //! The trait is re-exported from the crate root.
 
@@ -24,23 +24,16 @@ use crate::{CipherText, Context};
 
 pub use crate::container::Node;
 
-/// A leaf the walk has planned but nobody has sealed: its tagged plaintext
-/// and the AAD derived for its place in the tree.
-pub struct Pending {
-    /// Owned tagged scalar bytes, or an empty buffer for an empty-container marker.
-    /// Dropping this wrapper wipes its buffer.
-    pub plaintext: Protected<Vec<u8>>,
-    /// Owned tree context before the cipher adds its leaf wire version.
-    pub aad: Context<'static>,
-}
+/// A leaf that is not sealed: its tagged plaintext, or an empty buffer for
+/// an empty-container marker. Dropping it wipes its buffer.
+///
+/// A `Node<Plaintext>` is a value staged for encryption:
+/// [`EncryptSink`](crate::EncryptSink) builds one, and [`Node::seal`] seals
+/// it. Opening a sealed value gives one too.
+pub type Plaintext = Protected<Vec<u8>>;
 
-/// A leaf after opening: its tagged plaintext.
-pub type Opened = Protected<Vec<u8>>;
-
-/// The tree inside a [`Pending`](crate::pending::Pending): every leaf is
-/// its tagged plaintext, or an empty buffer for an empty-container marker.
-/// Outside this crate a plaintext tree is only ever a `Pending`.
-pub(crate) type Unsealed = Node<Protected<Vec<u8>>>;
+/// A leaf after opening. It is a [`Plaintext`], under its earlier name.
+pub type Opened = Plaintext;
 
 /// Seal and open one leaf, synchronously.
 ///
@@ -91,44 +84,89 @@ pub trait Cipher {
     fn open(&self, leaf: Self::Leaf, aad: &Context<'_>) -> Result<Protected<Vec<u8>>, Self::Error>;
 }
 
-/// A cipher returned a different number of leaves than it was given.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum LeafCount {
-    /// Fewer results than the planned tree requires.
-    #[error("too few leaves")]
-    TooFew,
-    /// Results remain after every planned position has been filled.
-    #[error("too many leaves")]
-    TooMany,
-}
-
-/// Seal every pending leaf, one at a time.
-pub fn seal_all<C: Cipher>(
-    cipher: &C,
-    node: Node<Pending>,
-) -> Result<Node<C::Leaf>, SealError<C::Error>> {
-    let mut pending = Vec::new();
-    let shape = split(node, &mut pending);
-    let leaves = pending
-        .into_iter()
-        .map(|p| cipher.seal(p.plaintext, &p.aad))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(SealError::Cipher)?;
-    fill(shape, leaves).map_err(SealError::Count)
-}
-
-/// Why sealing failed.
+/// Seals the leaves of a value staged for encryption, one at a time.
 ///
-/// A cipher's own error is printed in the message rather than chained as
-/// the `source()`, so a cipher error type need not implement `Error`.
-#[derive(Debug, thiserror::Error)]
-pub enum SealError<E> {
-    /// A leaf operation or batch failed; no completed tree is returned.
-    #[error("cipher failed: {0}")]
-    Cipher(E),
-    /// A batch violated the one-result-per-input contract.
-    #[error("cipher returned {0}")]
-    Count(LeafCount),
+/// `seal_leaf` takes `&mut self`, so an implementation can use up state as
+/// it goes: the next of a batch of data keys, say. A [`Cipher`] seals
+/// through a shared reference, so `&cipher` implements this trait.
+///
+/// The obligations are those of [`Cipher::seal`]: authenticate `context`
+/// and the complete plaintext, keep the exact plaintext bytes, and wipe any
+/// plaintext moved out of its `Protected` wrapper.
+pub trait SealLeaf {
+    /// The sealed leaf.
+    type Leaf;
+    /// Why a leaf was not sealed.
+    type Error;
+
+    /// Consume and seal one leaf under `context`.
+    ///
+    /// # Errors
+    ///
+    /// Return an error if randomness, key access, or encryption fails. The
+    /// plaintext is consumed on failure too.
+    fn seal_leaf(
+        &mut self,
+        plaintext: Plaintext,
+        context: &Context<'_>,
+    ) -> Result<Self::Leaf, Self::Error>;
+}
+
+/// A sealer that is lent: one sealer for several values, the fields of a
+/// record, say.
+impl<S: SealLeaf + ?Sized> SealLeaf for &mut S {
+    type Leaf = S::Leaf;
+    type Error = S::Error;
+
+    fn seal_leaf(
+        &mut self,
+        plaintext: Plaintext,
+        context: &Context<'_>,
+    ) -> Result<S::Leaf, S::Error> {
+        (**self).seal_leaf(plaintext, context)
+    }
+}
+
+/// Any cipher seals a staged value.
+impl<C: Cipher> SealLeaf for &C {
+    type Leaf = C::Leaf;
+    type Error = C::Error;
+
+    fn seal_leaf(
+        &mut self,
+        plaintext: Plaintext,
+        context: &Context<'_>,
+    ) -> Result<C::Leaf, C::Error> {
+        self.seal(plaintext, context)
+    }
+}
+
+impl<L> Node<L> {
+    /// How many leaves the tree has: every scalar and every
+    /// empty-container marker. A passthrough is not a leaf.
+    pub fn leaf_count(&self) -> usize {
+        leaves(self).len()
+    }
+}
+
+impl Node<Plaintext> {
+    /// Seal every leaf with `with`, which is given the leaf's plaintext
+    /// and the context its place derives under `context`. Leaves are sealed
+    /// in walk order, the order [`leaves`] lists the sealed tree in.
+    ///
+    /// # Errors
+    ///
+    /// The first error `with` returns. No partial tree is returned, and the
+    /// leaves not yet sealed are wiped.
+    pub fn seal<S: SealLeaf>(
+        self,
+        context: &Context<'_>,
+        mut with: S,
+    ) -> Result<Node<S::Leaf>, S::Error> {
+        map_under(self, context, &mut |plaintext, context| {
+            with.seal_leaf(plaintext, context)
+        })
+    }
 }
 
 /// Open every leaf, one at a time.
@@ -156,9 +194,6 @@ pub enum OpenError<E> {
     /// in it, a repeated map key, or a passthrough that is not a frame.
     #[error("malformed ciphertext")]
     Malformed,
-    /// The cipher returned the wrong number of leaves.
-    #[error("cipher returned {0}")]
-    Count(LeafCount),
 }
 
 /// The container rules `EncryptSink` enforced, checked on the sealed tree
@@ -190,34 +225,6 @@ fn check_shape<L, E>(node: &Node<L>) -> Result<(), OpenError<E>> {
             frame.parse().map(|_| ()).map_err(|_| OpenError::Malformed)
         }
         CipherText::Single(_) | CipherText::EmptySequence(_) | CipherText::EmptyMap(_) => Ok(()),
-    }
-}
-
-/// A tree's shape with its leaves taken out, in walk order.
-fn split<L>(node: Node<L>, leaves: &mut Vec<L>) -> Node<()> {
-    match node {
-        CipherText::Single(leaf) => {
-            leaves.push(leaf);
-            CipherText::Single(())
-        }
-        CipherText::Sequence(items) => {
-            CipherText::Sequence(items.into_iter().map(|n| split(n, leaves)).collect())
-        }
-        CipherText::EmptySequence(leaf) => {
-            leaves.push(leaf);
-            CipherText::EmptySequence(())
-        }
-        CipherText::Map(entries) => CipherText::Map(
-            entries
-                .into_iter()
-                .map(|(k, n)| (k, split(n, leaves)))
-                .collect(),
-        ),
-        CipherText::EmptyMap(leaf) => {
-            leaves.push(leaf);
-            CipherText::EmptyMap(())
-        }
-        CipherText::Passthrough(p) => CipherText::Passthrough(p),
     }
 }
 
@@ -277,9 +284,8 @@ pub fn open_with<L, E>(
     map_under(node, aad, &mut open).map_err(OpenError::Cipher)
 }
 
-/// Every leaf of a tree, in walk order: the order
-/// [`Pending::seal`](crate::pending::Pending::seal) and [`open_with`] visit
-/// them in. A passthrough is not a leaf.
+/// Every leaf of a tree, in walk order: the order [`Node::seal`] and
+/// [`open_with`] visit them in. A passthrough is not a leaf.
 pub fn leaves<L>(node: &Node<L>) -> Vec<&L> {
     fn collect<'n, L>(node: &'n Node<L>, out: &mut Vec<&'n L>) {
         match node {
@@ -296,75 +302,18 @@ pub fn leaves<L>(node: &Node<L>) -> Vec<&L> {
     out
 }
 
-/// A tree's shape with its leaves taken out, each paired with the AAD its
-/// position derives.
-fn split_with_aad<L>(
-    node: Node<L>,
-    aad: &Context<'_>,
-    leaves: &mut Vec<(L, Context<'static>)>,
-) -> Node<()> {
-    let split = map_under(node, aad, &mut |leaf, aad| {
-        leaves.push((leaf, aad.clone().into_owned()));
-        Ok::<_, core::convert::Infallible>(())
-    });
-    match split {
-        Ok(shape) => shape,
-        Err(never) => match never {},
-    }
-}
-
-/// SPIKE, kept for one caller: see `encrypt_sink::Under`. Give every leaf
-/// the AAD its place derives under `aad`.
-pub(crate) fn place(node: Unsealed, aad: &Context<'_>) -> Node<Pending> {
-    let placed = map_under(node, aad, &mut |plaintext, aad| {
-        Ok::<_, core::convert::Infallible>(Pending {
-            plaintext,
-            aad: aad.clone().into_owned(),
-        })
-    });
-    match placed {
-        Ok(node) => node,
-        Err(never) => match never {},
-    }
-}
-
-/// Put leaves back into a shape, in walk order.
-fn fill<L>(shape: Node<()>, leaves: Vec<L>) -> Result<Node<L>, LeafCount> {
-    let mut leaves = leaves.into_iter();
-    let node = fill_from(shape, &mut leaves).ok_or(LeafCount::TooFew)?;
-    if leaves.next().is_some() {
-        return Err(LeafCount::TooMany);
-    }
-    Ok(node)
-}
-
-fn fill_from<L>(shape: Node<()>, leaves: &mut impl Iterator<Item = L>) -> Option<Node<L>> {
-    Some(match shape {
-        CipherText::Single(()) => CipherText::Single(leaves.next()?),
-        CipherText::Sequence(items) => CipherText::Sequence(
-            items
-                .into_iter()
-                .map(|n| fill_from(n, leaves))
-                .collect::<Option<_>>()?,
-        ),
-        CipherText::EmptySequence(()) => CipherText::EmptySequence(leaves.next()?),
-        CipherText::Map(entries) => CipherText::Map(
-            entries
-                .into_iter()
-                .map(|(k, n)| fill_from(n, leaves).map(|n| (k, n)))
-                .collect::<Option<_>>()?,
-        ),
-        CipherText::EmptyMap(()) => CipherText::EmptyMap(leaves.next()?),
-        CipherText::Passthrough(p) => CipherText::Passthrough(p),
-    })
-}
-
 /// Every leaf of a tree, in walk order, with the AAD its position derives.
 /// For tests and for ciphers that inspect a plan.
 pub fn leaves_with_aad<L>(node: Node<L>, aad: &Context<'_>) -> Vec<(L, Context<'static>)> {
     let mut out = Vec::new();
-    split_with_aad(node, aad, &mut out);
-    out
+    let walked = map_under(node, aad, &mut |leaf, aad| {
+        out.push((leaf, aad.clone().into_owned()));
+        Ok::<_, core::convert::Infallible>(())
+    });
+    match walked {
+        Ok(_) => out,
+        Err(never) => match never {},
+    }
 }
 
 /// A cipher that stores the plaintext and AAD in the clear, for tests of
@@ -426,7 +375,7 @@ mod tests {
 
     #[test]
     fn leaves_come_out_in_walk_order_with_their_own_aad() {
-        let planned = plan::<_, Refused, _>(sample(), "ctx").expect("plans");
+        let planned = plan::<_, Refused>(sample()).expect("plans");
         let leaves = leaves_with_aad(planned, &"ctx".into_aad());
         // a: three elements, b: one empty marker, c: one element.
         assert_eq!(leaves.len(), 5);
@@ -444,9 +393,9 @@ mod tests {
         );
         // The marker is empty; the absent `u32` is a typed null, as long
         // as the `u32` leaves beside it.
-        assert!(leaves[3].0.plaintext.risky_ref().is_empty());
-        assert_eq!(leaves[1].0.plaintext.risky_ref(), &[0x15, 0x06, 0, 0, 0]);
-        assert_eq!(leaves[0].0.plaintext.risky_ref().len(), 5);
+        assert!(leaves[3].0.risky_ref().is_empty());
+        assert_eq!(leaves[1].0.risky_ref(), &[0x15, 0x06, 0, 0, 0]);
+        assert_eq!(leaves[0].0.risky_ref().len(), 5);
         // And the plan's AAD is what the sealed leaf is bound under.
         let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
         let sealed = leaves_with_aad(sealed, &"ctx".into_aad());
@@ -521,17 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn seal_and_open_errors_say_what_failed() {
-        assert_eq!(LeafCount::TooFew.to_string(), "too few leaves");
-        assert_eq!(LeafCount::TooMany.to_string(), "too many leaves");
-        assert_eq!(
-            SealError::<&str>::Cipher("down").to_string(),
-            "cipher failed: down"
-        );
-        assert_eq!(
-            SealError::<&str>::Count(LeafCount::TooMany).to_string(),
-            "cipher returned too many leaves"
-        );
+    fn open_errors_say_what_failed() {
         assert_eq!(
             OpenError::<&str>::Cipher("down").to_string(),
             "cipher failed: down"
@@ -540,12 +479,7 @@ mod tests {
             OpenError::<&str>::Malformed.to_string(),
             "malformed ciphertext"
         );
-        assert_eq!(
-            OpenError::<&str>::Count(LeafCount::TooFew).to_string(),
-            "cipher returned too few leaves"
-        );
         fn is_error<E: core::error::Error>(_: &E) {}
-        is_error(&SealError::<&str>::Cipher("down"));
         is_error(&OpenError::<&str>::Malformed);
     }
 
@@ -586,5 +520,61 @@ mod tests {
             encrypt(34u32, &Down, ()),
             Err(EncryptError::Cipher("key provider unavailable"))
         ));
+    }
+
+    /// A sealer that uses up a list of numbers, one for each leaf.
+    struct Numbered(Vec<u8>);
+
+    impl SealLeaf for Numbered {
+        type Leaf = u8;
+        type Error = &'static str;
+
+        fn seal_leaf(&mut self, _: Plaintext, _: &Context<'_>) -> Result<u8, Self::Error> {
+            self.0.pop().ok_or("no number left")
+        }
+    }
+
+    mod given_a_value_staged_for_encryption {
+        use super::*;
+
+        fn staged() -> Node<Plaintext> {
+            plan::<_, Refused>(sample()).expect("walks")
+        }
+
+        #[test]
+        fn the_leaf_count_is_the_number_of_leaves_sealed() {
+            let staged = staged();
+
+            let count = staged.leaf_count();
+            let sealed = staged.seal(&"ctx".into_aad(), &Mock).expect("seals");
+
+            assert_eq!(count, 5, "four elements, and the marker of `b`");
+            assert_eq!(
+                sealed.leaf_count(),
+                count,
+                "the sealed tree has a leaf for each one counted"
+            );
+        }
+
+        #[test]
+        fn a_sealer_with_state_is_called_once_for_each_leaf() {
+            let mut sealer = Numbered(vec![5, 4, 3, 2, 1]);
+
+            let sealed = staged().seal(&"ctx".into_aad(), &mut sealer);
+
+            assert!(sealed.is_ok(), "five numbers seal five leaves");
+            assert!(sealer.0.is_empty(), "every number was used");
+        }
+
+        #[test]
+        fn a_sealer_that_runs_out_fails_the_whole_value() {
+            let sealed = staged().seal(&"ctx".into_aad(), Numbered(vec![1]));
+
+            assert_eq!(
+                sealed.err(),
+                Some("no number left"),
+                "no partial tree is returned"
+            );
+        }
     }
 }

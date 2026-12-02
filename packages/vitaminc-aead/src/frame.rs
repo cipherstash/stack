@@ -909,7 +909,7 @@ mod tests {
             }
         }
         assert!(matches!(
-            crate::plan::<_, (), _>(Doc, "ctx"),
+            crate::plan::<_, ()>(Doc),
             Err(crate::EncryptError::Shape(_))
         ));
     }

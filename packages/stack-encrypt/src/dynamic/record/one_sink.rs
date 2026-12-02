@@ -17,10 +17,9 @@
 //! the opening both call it.
 use vitaminc_aead::frame::{FrameWriteError, FrameWriter, OwnedFrame};
 use vitaminc_aead::plaintext::{EncryptRef, Error as _, FixedType, SourceError};
-use vitaminc_aead::pending;
 use vitaminc_aead::shape::Root;
 use vitaminc_aead::{
-    ContextPiece, EncryptError, EncryptSink, IntoAad, Tee, Unspecified,
+    ContextPiece, EncryptError, EncryptSink, IntoAad, Node, Plaintext, Tee, Unspecified,
 };
 use vitaminc_normalize::{Term, Terms};
 use vitaminc_protected::{AsProtectedRef as _, Buffer};
@@ -149,7 +148,7 @@ impl SeqSink for NotASequence {
 struct WalkedField {
     name: String,
     /// The value staged for encryption, for a field the plan seals.
-    sealed: Option<pending::Pending>,
+    sealed: Option<Node<Plaintext>>,
     /// The value normalized, for a field the plan indexes.
     terms: Vec<Term>,
     /// The value as a frame, for a field the plan stores in the clear.
@@ -166,7 +165,7 @@ pub(crate) struct RecordFields<'p> {
 /// and the sink that keeps it in the clear, each present if the plan says
 /// so. Each writes into its place in the field's [`WalkedField`].
 type FieldSink<'s> = Tee<
-    Option<EncryptSink<&'s mut Option<pending::Pending>, Unspecified>>,
+    Option<EncryptSink<&'s mut Option<Node<Plaintext>>, Unspecified>>,
     Tee<Option<Terms<'s, WalkError>>, Option<FrameWriter<'s, WalkError>>>,
 >;
 
@@ -288,7 +287,7 @@ struct PendingField {
     /// What the field is sealed under and its terms are keyed under.
     /// `None` for a field stored in the clear.
     context: Option<ContextPiece<'static>>,
-    sealed: Option<pending::Pending>,
+    sealed: Option<Node<Plaintext>>,
     terms: Vec<Term>,
     clear: Option<OwnedFrame>,
 }

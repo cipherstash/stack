@@ -102,11 +102,10 @@ use stack_kms::{EnvKeyProvider, KeyProvider, StackKms, StackKmsBuilder};
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 use stack_kms::{FallbackKeyProvider, ProfileKeyProvider};
 use uuid::Uuid;
-use vitaminc_aead::pending::SealLeaf;
 use vitaminc_aead::seal::{open_with, OpenError};
 use vitaminc_aead::{
     Cipher, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
-    LocalCipherText, Node, Opened, Unspecified,
+    LocalCipherText, Node, Opened, SealLeaf, Unspecified,
 };
 use vitaminc_encrypt::{Aes256Cipher, Key as AesKey};
 use vitaminc_protected::Protected;
@@ -1950,7 +1949,7 @@ impl TryFrom<SealedValueRepr> for SealedValue {
 // Sealing and opening a tree: one pass each, with the keys in hand
 // =============================================================================
 
-/// Seals the leaves of a pending value: each under the next of the data
+/// Seals the leaves of a staged value: each under the next of the data
 /// keys ZeroKMS generated for it. vitaminc derives each leaf's AAD and
 /// visits the leaves. This type decides only where each leaf's key comes
 /// from. A leaf with no key left is refused.

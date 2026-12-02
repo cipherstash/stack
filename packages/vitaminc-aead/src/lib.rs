@@ -39,7 +39,6 @@ pub mod frame;
 pub mod hlist;
 pub mod leaf;
 mod nonce;
-pub mod pending;
 pub mod plaintext;
 pub mod seal;
 pub mod shape;
@@ -70,7 +69,7 @@ pub use vitaminc_aead_derive::Encrypt;
 #[doc(inline)]
 pub use encrypt_sink::{encrypt, plan, EncryptError, EncryptSink};
 #[doc(inline)]
-pub use seal::{Cipher, Node, Opened, Pending};
+pub use seal::{Cipher, Node, Opened, Plaintext, SealLeaf};
 #[doc(inline)]
 pub use shape::{Refusal, Unencryptable};
 // Decryption: typed targets, and sinks of any kind.
