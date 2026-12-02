@@ -260,8 +260,8 @@ names, and not before. In order:
 2. Rename `vitaminc-aead` to `recipher-aead`, and `stack-encrypt` to
    `recipher`. Settle `vitaminc-aead-derive` (open question 2).
 3. Publish `recipher` with `recipher-aead`, `recipher-frame`, and the
-   derive crate or crates that open question 2 leaves. The names are new on crates.io, so this needs trusted
-   publishing set up for them here.
+   derive crate or crates that open question 2 leaves. The names are new
+   on crates.io, so this needs trusted publishing set up for them here.
 
 Until then, the three crates keep `publish = false` and their
 `release = false` entries in `release-plz.toml`.
