@@ -1,13 +1,12 @@
-/// The ciphertext tree [`encrypt`](crate::encrypt) produces and
-/// [`decrypt`](crate::decrypt) consumes.
+/// A value as a tree. One shape for every stage of a value: staged for
+/// encryption, sealed, and opened. The leaf type says which stage it is.
 ///
-/// The shape mirrors the structure of the plaintext that was encrypted: a
-/// scalar yields [`Single`](CipherText::Single), while non-empty sequences
-/// and maps yield [`Sequence`](CipherText::Sequence) and
-/// [`Map`](CipherText::Map). Empty composites use the authenticated marker
-/// variants [`EmptySequence`](CipherText::EmptySequence) and
-/// [`EmptyMap`](CipherText::EmptyMap), since they contain no element
-/// ciphertexts to authenticate the supplied AAD. Nested structures are
+/// The shape mirrors the structure of the value: a scalar is a
+/// [`Single`](Node::Single), while non-empty sequences and maps are a
+/// [`Sequence`](Node::Sequence) and a [`Map`](Node::Map). Empty composites
+/// use the marker variants [`EmptySequence`](Node::EmptySequence) and
+/// [`EmptyMap`](Node::EmptyMap), whose leaf authenticates the supplied AAD,
+/// since they have no element to authenticate it. Nested structures are
 /// represented recursively. An absent value (`Option::None`, a host null)
 /// is a null leaf, a `Single` like any other scalar: the plain null, or a
 /// typed null padded to its type's length (see
@@ -15,25 +14,25 @@
 ///
 /// The two parameters:
 ///
-/// - `Leaf` is the sealed leaf the cipher produces
-///   ([`Cipher::Leaf`](crate::Cipher::Leaf)) — e.g. [`LocalCipherText`](crate::LocalCipherText)
-///   for a local AES cipher, or an envelope leaf that additionally carries
-///   a wrapped data key.
-/// - `P` is the passthrough payload. For the sink-based path it is a
-///   [`PassthroughFrame`](crate::PassthroughFrame): [`Node`](crate::Node)
-///   is this tree with that payload.
+/// - `Leaf` is what a leaf holds. For a sealed value it is the leaf the
+///   cipher produces ([`Cipher::Leaf`](crate::Cipher::Leaf)): a
+///   [`LocalCipherText`](crate::LocalCipherText) for a local AES cipher, or
+///   an envelope leaf that also carries a wrapped data key. For a value
+///   staged for encryption, or opened, it is plaintext.
+/// - `P` is the passthrough payload: a
+///   [`PassthroughFrame`](crate::PassthroughFrame) unless it is named.
 ///
 /// Only the `Leaf` type carries a byte-level format commitment (and should
-/// implement `serde` where ciphertexts are persisted). The container itself
+/// implement `serde` where ciphertexts are persisted). The tree itself
 /// has no canonical byte representation: hosts project it onto their native
 /// structures (a JS object tree, the Go binding's transport codec), with
 /// leaves as opaque byte strings.
 #[derive(Debug)]
-pub enum CipherText<Leaf, P> {
+pub enum Node<Leaf, P = crate::frame::PassthroughFrame> {
     /// A single sealed value.
     Single(Leaf),
     /// A sequence of ciphertexts produced from a sequence-shaped plaintext.
-    Sequence(Vec<CipherText<Leaf, P>>),
+    Sequence(Vec<Node<Leaf, P>>),
     /// An empty sequence, authenticated under domain-separated AAD
     /// ([`Context::for_empty_sequence`](crate::Context::for_empty_sequence))
     /// by a marker leaf.
@@ -43,7 +42,7 @@ pub enum CipherText<Leaf, P> {
     /// each value's AAD via [`Context::for_map_entry`](crate::Context::for_map_entry),
     /// so they cannot be swapped or renamed undetected (passthrough entries
     /// excepted).
-    Map(Vec<(String, CipherText<Leaf, P>)>),
+    Map(Vec<(String, Node<Leaf, P>)>),
     /// An empty map, authenticated under domain-separated AAD
     /// ([`Context::for_empty_map`](crate::Context::for_empty_map)) by a
     /// marker leaf.
@@ -53,3 +52,8 @@ pub enum CipherText<Leaf, P> {
     /// [`Sink::passthrough`](crate::Sink::passthrough).
     Passthrough(P),
 }
+
+/// The tree's earlier name. A tree is a ciphertext only when its leaves are
+/// sealed, so the name is [`Node`]. This alias stays for code that still
+/// says `CipherText`.
+pub type CipherText<Leaf, P> = Node<Leaf, P>;

@@ -22,11 +22,9 @@ use std::collections::HashSet;
 use futures_util::stream::{self, StreamExt, TryStreamExt};
 use vitaminc_protected::Protected;
 
-use crate::frame::PassthroughFrame;
 use crate::{CipherText, Context};
 
-/// A ciphertext tree whose passthrough subtrees are frames.
-pub type Node<L> = CipherText<L, PassthroughFrame>;
+pub use crate::container::Node;
 
 /// A leaf the walk has planned but nobody has sealed: its tagged plaintext
 /// and the AAD derived for its place in the tree.
