@@ -23,6 +23,8 @@ members = [
   "packages/vitaminc-aead",
   "packages/recipher-frame",
   "packages/vitaminc-aead-derive",
+  # SPIKE: see the patch table at the end.
+  "packages/vitaminc-normalize",
   "languages/typescript/packages/auth",
   "languages/typescript/packages/profile",
   "languages/typescript/packages/stack-auth-wasm",
@@ -186,3 +188,7 @@ vitaminc-protected = "0.10.0"
 [patch.crates-io]
 vitaminc-aead = { path = "./packages/vitaminc-aead" }
 vitaminc-aead-derive = { path = "./packages/vitaminc-aead-derive" }
+# SPIKE, not for merging. A copy of the published vitaminc-normalize 0.10.0,
+# so that the spike can show what that crate has to change. The crate lives
+# in cipherstash/vitaminc, and the real change is a release from there.
+vitaminc-normalize = { path = "./packages/vitaminc-normalize" }
