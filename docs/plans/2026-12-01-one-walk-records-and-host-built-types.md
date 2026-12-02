@@ -190,24 +190,73 @@ remove the resolver. Steps 1.1 to 1.5 do not wait for them.
 |---|---|
 | A JSON search type built in Go or TypeScript | The hard case. `packages/eql/crates/eql-bindings/src/v4/json_tree.rs` is 1,050 lines, about 880 of them outside tests. Today's tree has nothing to build the type from. See below |
 | The order types: `ob`, `op`, and `between` with its two terms | A second kind of term, and a query of two terms. The check needs only today's tree and the experiment's deserializer |
-| `TextSearch` | Its filter differs from the filter of `TextMatch`. The check needs only today's tree and the experiment's deserializer |
-
-The JSON check has to change Stack Encrypt before a host type can be tried:
-
-- A plan that lists the JSON index as an output is refused today
-  (`JsonIndexPending`, `packages/stack-encrypt/src/refusal.rs:923`). The
-  index is reached only through a target that stores a document.
-- A JSON operator is answered only through a target
-  (`packages/stack-encrypt/src/dynamic/query.rs:833`).
-
-So the check first admits the JSON index on a plain field, and returns the
-document in the tree. The check then has to say what form the document has
-there.
+| `TextSearch` | Its filter is the filter of `TextMatch`, with one difference: text that cuts no token. See below. The check needs only today's tree and the experiment's deserializer |
 
 Each check is done when the host type builds the bytes Rust builds.
 
+### The JSON check
+
+The JSON check has to change Stack Encrypt before a host type can be tried.
+The reason is the route a JSON document takes to a stored type today.
+
+A scalar type has a route through the tree. The type's plan field lists
+the outputs the type is made of. `TextEq` asks for `outputs: ["c", "eq"]`, and
+the field comes back as a map with those two keys. The host type reads the
+map.
+
+A JSON document has no such route:
+
+- **A plan cannot list the JSON index as an output.** A `json` field has to
+  name a target that stores a document, such as `JsonSearch`. A plan that
+  lists the index as an output is refused with `JsonIndexPending`
+  (`packages/stack-encrypt/src/refusal.rs:923`,
+  `packages/stack-encrypt/src/dynamic/kind.rs:116`).
+- **The target builds the stored value in Rust.** The JSON index returns one
+  document: a key header `h`, the entries `sv`, and the containment
+  projection `q`. Rust's EQL type is that document's JSON with `v` and `i`
+  added (`packages/eql/crates/eql-bindings/src/v4/json_tree.rs:481`). The
+  resolver returns the result as finished JSON bytes. The document is never
+  a node of the tree.
+- **A JSON operator needs the target too.** A query reads the index's
+  options from the field's target, and a field with no target has none
+  (`packages/stack-encrypt/src/dynamic/query.rs:833`).
+
+So the check has two parts, in this order:
+
+1. Stack Encrypt admits the JSON index as an output of a plain `json` field,
+   and returns the document in the tree. The check has to say what form the
+   document has there. No node of today's tree fits a document. A document
+   is not one sealed leaf with terms beside it: each entry in `sv` has a
+   ciphertext of its own (`json_tree.rs:125`).
+2. A Go or TypeScript type builds the stored value from that form, and the
+   check compares the value with Rust's.
+
 If the JSON check fails, step 1.6 still covers every other type. Step 1.7
 and phase 2 then wait, and this plan is revised with what the check found.
+
+### The `TextSearch` check
+
+`TextSearch` and `TextMatch` build a filter the same way. Both use EQL's
+match options (`packages/eql/crates/eql-bindings/src/encryption.rs:472` and
+`:517`), and both write the positions as the same list (`:443`). The two
+filters have one JSON schema
+(`packages/eql/crates/eql-bindings/src/v4/mod.rs:126`).
+
+The types differ only for text that cuts no token: empty text, one letter,
+or separators alone.
+
+| Type | Text that cuts no token |
+|---|---|
+| `TextMatch` | Refused with `EmptyTermText` (`encryption.rs:434`) |
+| `TextSearch` and `TextSearchOre` | Stored with an empty filter (`encryption.rs:498`) |
+
+The rustdoc gives a reason (`v4/mod.rs:104`). `=` and `<` still find a
+search value through `hm` and its order term. A `TextMatch` value with an
+empty filter is a row that no operator can find.
+
+So the two host types differ by one rule. `TextMatch` refuses a match term
+that has no positions, and `TextSearch` accepts it. The check covers that
+rule, and a value that is built from three terms.
 
 ## Phase 1: the record path
 
@@ -514,7 +563,9 @@ A small hand-written part in each language has what every type shares:
 Two rules move to the host type, because the guest no longer has the type:
 
 - **Empty match text.** Rust's `TextMatch` refuses it in the guest. A plain
-  plan seals it and returns an empty term, so the host type refuses it.
+  plan seals it and returns an empty term, so the host's `TextMatch` refuses
+  it. The host's `TextSearch` stores it with an empty filter, as Rust's
+  does.
 - **The stored `i`.** Rust's `TextEq` refuses a stored value whose `i` names
   another column. See the open questions.
 
