@@ -3,45 +3,40 @@
 //!
 //! `StackCipher` belongs to one ZeroKMS client; a [`KeysetCipher`] — the
 //! cipher bound to one of that client's keysets — seals values whose
-//! per-leaf keys are ZeroKMS data keys, minted under that keyset, rather
+//! per-leaf keys are ZeroKMS data keys, generated under that keyset, rather
 //! than one fixed key. The value side is vitaminc's: a value describes
-//! itself once ([`Encrypt`]), vitaminc plans it into a tree of pending
-//! leaves, each with its tagged plaintext and the AAD its place derives,
-//! and a bytes-only [`Cipher`] seals and opens one leaf at a time. The
-//! result is a ciphertext tree ([`StackCipherText`], the analog of
-//! `AesCipherText`) whose leaves ([`SealedValue`]) each carry the ZeroKMS
-//! metadata for their own data key — the keyset it was minted under
-//! included, which is why decrypting needs no keyset named and lives on the
-//! client's `StackCipher`.
+//! itself once ([`Encrypt`]), and one walk stages it for encryption as a
+//! tree of plaintext leaves (`Node<Plaintext>`). The result of the seal is
+//! a tree of the same shape ([`StackCipherText`]) whose leaves
+//! ([`SealedValue`]) each record the ZeroKMS metadata of their own data
+//! key. The keyset the key was generated under is part of that metadata,
+//! which is why decrypting needs no keyset named and is on the client's
+//! `StackCipher`.
 //!
-//! ## Batching the key fetch
+//! ## One key for each leaf, fetched together
 //!
-//! Data-key generation/retrieval is an async ZeroKMS round-trip, and each
-//! leaf needs its own key, so the keys are fetched for the whole tree
-//! before any leaf is sealed or opened. The AES work stays in vitaminc's
-//! synchronous walk:
+//! Generating or retrieving a data key is an async ZeroKMS round trip, and
+//! each leaf needs its own key. So the keys for a whole tree are fetched
+//! first, in one request, and the AES work is done afterwards, with the
+//! keys in hand and nothing awaited:
 //!
-//! * **Encrypt** — [`PendingStackCipherText::plan`] walks the value into
-//!   vitaminc's pending tree and does no I/O. A single
-//!   [`PendingStackCipherText::into_pending`] (or the [`KeysetCipher::encrypt_tree`]
-//!   convenience) then batches **one** `generate_keys` call for the whole
-//!   tree, under the handle's keyset, and seals every leaf through
-//!   `MintedKeys`, the sealing half of this crate's [`Cipher`], one key per
-//!   leaf in walk order.
-//! * **Decrypt** — [`StackCipher::decrypt`] batches **one** `retrieve_keys`
-//!   call per keyset the leaves were sealed under and zips each key onto
-//!   its leaf. vitaminc's [`decrypt`](vitaminc_aead::decrypt) then opens
-//!   every leaf through `BoundKeys`, the opening half, and walks the opened
-//!   tree into the value's [`Decrypt`] sink.
+//! * **Encrypt.** [`KeysetCipher::encrypt_tree`] walks the value, with no
+//!   I/O, and asks for one data key for each leaf. When the keys arrive,
+//!   `seal_tree` seals every leaf in one pass, each under the next key.
+//! * **Decrypt.** [`StackCipher::decrypt`] asks for each leaf's data key,
+//!   in one request for each keyset the leaves were sealed under. When the
+//!   keys arrive, `open_tree` opens every leaf in one pass, each under the
+//!   next key, and walks the opened tree into the value's [`Decrypt`]
+//!   sink.
 //!
-//! Neither half is vitaminc's `AsyncCipher`. Its `seal_many` batches the
-//! leaves of one document, but a ZeroKMS request names the descriptor of
-//! the context the whole tree is sealed under, which a leaf's derived AAD
-//! does not carry, and the target layer merges the key requests of many
-//! documents (the fields of a record, the rows of a column) into one call
-//! (RFC 0002). So the fetch is the target layer's
-//! [`Pending`](crate::target::Pending), and the cipher vitaminc drives is
-//! the synchronous one.
+//! Every leaf has its own key, so every leaf has its own cipher: an
+//! `Aes256Cipher`, built from that leaf's data key. Nothing in this crate
+//! is a cipher for a whole tree.
+//!
+//! The fetch is the target layer's [`Pending`](crate::target::Pending): a
+//! list of requests that can be joined with the requests of other values
+//! (the fields of a record, the rows of a column) before any is sent, so
+//! they share one ZeroKMS call.
 //!
 //! ## AAD derivation
 //!

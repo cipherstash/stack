@@ -7,7 +7,6 @@ use vitaminc_aead::shape::Root;
 use vitaminc_aead::{
     Context, Decrypt, Encrypt, EncryptSink, IntoAad, IntoContext, Node, Plaintext, Unspecified,
 };
-use vitaminc_protected::NonEmpty;
 
 /// Internal term operation. It is deliberately inaccessible to target authors.
 ///
@@ -24,30 +23,19 @@ pub(crate) trait Term<S, K, Ctx>: Sized {
         Self: 'a;
 }
 
-/// Seal `source` into the native tree. It is consumed, as Vitamin C's
-/// by-value [`Encrypt`] walk consumes it: a caller holding only a borrow
-/// clones before it gets here (see [`ConsumeSource`](super::ConsumeSource)),
-/// and one holding the value hands it over without a copy. The walk happens
-/// here, before any request exists, so the pending holds only the planned
-/// leaves.
-pub(crate) fn encrypt_native<'a, 'c, S: Encrypt, K, T: IntoContext<'c>>(
-    source: S,
-    cipher: &'a KeysetCipher<'_, K>,
-    context: NonEmpty<T>,
-) -> Pending<'a, StackCipherText, K> {
-    encrypt_opaque(source, cipher, context)
-}
-/// The opening half of [`encrypt_native`]; the context is nonempty.
-pub(crate) fn open_native<'a, 'c, P: Decrypt + Send + 'static, K, T: IntoContext<'c>>(
-    tree: StackCipherText,
-    cipher: &'a StackCipher<K>,
-    context: NonEmpty<T>,
-) -> Pending<'a, P, K> {
-    open_opaque(tree, cipher, context)
-}
-/// [`encrypt_native`] for the opaque scalar operation, whose context may
-/// be empty. Mapping its encrypted output preserves that policy. Structural
-/// target operations use `encrypt_native` and retain its nonempty requirement.
+/// Walk `source` and seal it under `context`.
+///
+/// The walk consumes the source. A caller that has only a borrow clones
+/// before it gets here (see [`ConsumeSource`](super::ConsumeSource)). A
+/// caller that has the value hands it over without a copy.
+///
+/// The walk happens here, before any request exists. So the result holds
+/// only the staged value.
+///
+/// The context may be empty: the opaque scalar operation allows that. An
+/// operation that needs a context that is not empty passes a
+/// [`NonEmpty`](crate::NonEmpty) one, as [`ciphertext`](super::ciphertext)
+/// does.
 ///
 /// A refused context drops `source` as it is. Every caller passes a borrow,
 /// or checks the context first ([`ciphertext`](super::ciphertext) does), so
