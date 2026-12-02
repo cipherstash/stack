@@ -9,22 +9,6 @@
 
 pub use vitaminc_context::{Context, ContextPiece, IntoContext};
 
-/// The associated data a context is authenticated as. Kept as a name for
-/// the transition; it is [`Context`].
-#[deprecated(
-    since = "0.5.0",
-    note = "renamed to `Context`, re-exported here from `vitaminc_context`"
-)]
-pub type Aad<'a> = Context<'a>;
-
-/// The parts view of a context. Kept as a name for the transition; it is
-/// [`ContextPiece`].
-#[deprecated(
-    since = "0.5.0",
-    note = "renamed to `ContextPiece`, re-exported here from `vitaminc_context`"
-)]
-pub type AadPiece<'a> = ContextPiece<'a>;
-
 /// Types that can be used as the associated data of an AEAD call.
 ///
 /// This is the AEAD's view of a context. It is implemented for every type
