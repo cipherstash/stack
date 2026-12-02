@@ -20,7 +20,7 @@ pub use scalar::{
     uuid, NormalizeError, Normalized,
 };
 pub use terms::{
-    encrypt_with_terms, encrypt_with_terms_async, plan_with_terms, terms, terms_by, Equality,
+    encrypt_with_terms, plan_with_terms, terms, terms_by, Equality,
     Normalize, Term, TermError, Terms, TermsError, TermsMap, TermsSeq, WithTerms,
 };
 pub use vitaminc_aead::plaintext::{Path, Step};
