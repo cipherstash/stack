@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
 	"github.com/cipherstash/stack/languages/golang/internal/record"
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 )
 
 // Checker asks the embedded engine about declarations, with no credentials,
@@ -53,7 +53,7 @@ func (k *Checker) Check(ctx context.Context, plan *record.Plan) error {
 // engineCheck asks se_plan_check alone, with no host rule first: the half
 // of Check that reaches the engine.
 func (k *Checker) engineCheck(ctx context.Context, plan *record.Plan) error {
-	encoded, err := vcffi.Marshal(plan.Wire())
+	encoded, err := frame.Marshal(plan.Wire())
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrEncoding, err)
 	}
@@ -94,7 +94,7 @@ func (k *Checker) Operators(ctx context.Context, plan *record.Plan, field string
 	if err := plan.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrEncoding, err)
 	}
-	encoded, err := vcffi.Marshal(plan.Wire())
+	encoded, err := frame.Marshal(plan.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrEncoding, err)
 	}
@@ -133,7 +133,7 @@ func (k *Checker) Contexts(ctx context.Context, plan *record.Plan) (string, erro
 // contextsOf asks se_contexts about a lowered plan: the half of
 // [Checker.Contexts] and [Cipher.Contexts] that reaches the engine.
 func contextsOf(ctx context.Context, c *Client, plan *record.Plan) (string, error) {
-	encoded, err := vcffi.Marshal(plan.Wire())
+	encoded, err := frame.Marshal(plan.Wire())
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrEncoding, err)
 	}
@@ -161,7 +161,7 @@ func contextsOf(ctx context.Context, c *Client, plan *record.Plan) (string, erro
 // ErrInternal: a decoder that kept a zero value would let stashgen decide an
 // encrypt_into on a type with no kind or no indexes.
 func parseTargets(decoded any) ([]record.Target, error) {
-	obj, ok := decoded.(vcvalue.Object)
+	obj, ok := decoded.(value.Object)
 	if !ok {
 		return nil, guest.BadAnswer("se_targets", fmt.Errorf("it is %s, not an object", guest.KindOf(decoded)))
 	}
@@ -174,7 +174,7 @@ func parseTargets(decoded any) ([]record.Target, error) {
 	}
 	targets := make([]record.Target, 0, len(items))
 	for i, item := range items {
-		entry, ok := item.(vcvalue.Object)
+		entry, ok := item.(value.Object)
 		if !ok {
 			return nil, guest.BadAnswer("se_targets", fmt.Errorf("target %d is %s, not an object", i, guest.KindOf(item)))
 		}
@@ -187,7 +187,7 @@ func parseTargets(decoded any) ([]record.Target, error) {
 	return targets, nil
 }
 
-func parseTarget(entry vcvalue.Object) (record.Target, error) {
+func parseTarget(entry value.Object) (record.Target, error) {
 	var t record.Target
 	seen := map[string]bool{}
 	for _, f := range entry {
@@ -266,14 +266,14 @@ func parseTarget(entry vcvalue.Object) (record.Target, error) {
 // parseOperators reads a list of operators, an se_targets entry's or
 // se_operators's: a list of objects, each with exactly the keys operator,
 // fidelity, arity, index and input, every value one the engine writes.
-func parseOperators(value any) ([]record.Operator, error) {
-	list, ok := value.([]any)
+func parseOperators(val any) ([]record.Operator, error) {
+	list, ok := val.([]any)
 	if !ok {
-		return nil, fmt.Errorf("operators is %s, not a list", guest.KindOf(value))
+		return nil, fmt.Errorf("operators is %s, not a list", guest.KindOf(val))
 	}
 	operators := make([]record.Operator, 0, len(list))
 	for i, item := range list {
-		entry, ok := item.(vcvalue.Object)
+		entry, ok := item.(value.Object)
 		if !ok {
 			return nil, fmt.Errorf("operator %d is %s, not an object", i, guest.KindOf(item))
 		}
@@ -361,7 +361,7 @@ func parseOperatorIndex(s string) (record.Output, error) {
 	return "", fmt.Errorf("unknown index %q", s)
 }
 
-func targetString(f vcvalue.Field) (string, error) {
+func targetString(f value.Field) (string, error) {
 	s, ok := f.Value.(string)
 	if !ok {
 		return "", fmt.Errorf("%s is %s, not a string", f.Key, guest.KindOf(f.Value))
@@ -369,7 +369,7 @@ func targetString(f vcvalue.Field) (string, error) {
 	return s, nil
 }
 
-func targetOptionalString(f vcvalue.Field) (string, error) {
+func targetOptionalString(f value.Field) (string, error) {
 	if f.Value == nil {
 		return "", nil
 	}

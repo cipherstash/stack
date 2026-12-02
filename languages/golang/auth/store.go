@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 	"github.com/tetratelabs/wazero/api"
 )
 
@@ -546,7 +546,7 @@ func (s *ProfileStore) DeviceIdentity(ctx context.Context) (DeviceIdentity, erro
 // the export. Every error about the answer names that export.
 type fields struct {
 	export string
-	obj    vcvalue.Object
+	obj    value.Object
 }
 
 // object decodes the answer of export as an object. For an answer that is
@@ -558,7 +558,7 @@ func object(export string, encoded []byte) (fields, error) {
 	if err != nil {
 		return fields{}, err
 	}
-	obj, ok := decoded.(vcvalue.Object)
+	obj, ok := decoded.(value.Object)
 	if !ok {
 		return fields{}, guest.BadAnswer(export, fmt.Errorf("it is %s, not an object", guest.KindOf(decoded)))
 	}

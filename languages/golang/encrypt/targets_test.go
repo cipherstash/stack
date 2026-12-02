@@ -6,37 +6,37 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
 	"github.com/cipherstash/stack/languages/golang/internal/record"
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 )
 
 // The se_targets entry shape is shared with eql-bindings' serialiser; this
 // reader is strict about it, so the next build's entries are read whole or
 // refused, never half-read.
 func TestParseTargetsReadsEachEntry(t *testing.T) {
-	entry := func(fields ...vcvalue.Field) vcvalue.Object { return vcvalue.Object(fields) }
+	entry := func(fields ...value.Field) value.Object { return value.Object(fields) }
 	textEq := entry(
-		vcvalue.Field{Key: "name", Value: "TextEq"}, vcvalue.Field{Key: "family", Value: "Text"}, vcvalue.Field{Key: "suffix", Value: "Eq"},
-		vcvalue.Field{Key: "plaintext", Value: "string"}, vcvalue.Field{Key: "sql_domain", Value: "eql_v4_text_eq"},
-		vcvalue.Field{Key: "indexes", Value: []any{"eq"}}, vcvalue.Field{Key: "query", Value: "TextEqQuery"},
-		vcvalue.Field{Key: "query_sql_domain", Value: "eql_v4.query_text_eq"}, vcvalue.Field{Key: "producible", Value: true}, vcvalue.Field{Key: "reason", Value: nil},
-		vcvalue.Field{Key: "operators", Value: []any{operator("eq", "exact", "one", "eq")}},
+		value.Field{Key: "name", Value: "TextEq"}, value.Field{Key: "family", Value: "Text"}, value.Field{Key: "suffix", Value: "Eq"},
+		value.Field{Key: "plaintext", Value: "string"}, value.Field{Key: "sql_domain", Value: "eql_v4_text_eq"},
+		value.Field{Key: "indexes", Value: []any{"eq"}}, value.Field{Key: "query", Value: "TextEqQuery"},
+		value.Field{Key: "query_sql_domain", Value: "eql_v4.query_text_eq"}, value.Field{Key: "producible", Value: true}, value.Field{Key: "reason", Value: nil},
+		value.Field{Key: "operators", Value: []any{operator("eq", "exact", "one", "eq")}},
 	)
 	notYet := entry(
-		vcvalue.Field{Key: "name", Value: "JSON"}, vcvalue.Field{Key: "family", Value: "JSON"}, vcvalue.Field{Key: "suffix", Value: ""},
-		vcvalue.Field{Key: "plaintext", Value: nil}, vcvalue.Field{Key: "sql_domain", Value: "eql_v4_json"},
-		vcvalue.Field{Key: "indexes", Value: []any{"json"}}, vcvalue.Field{Key: "query", Value: nil}, vcvalue.Field{Key: "query_sql_domain", Value: nil},
-		vcvalue.Field{Key: "producible", Value: false}, vcvalue.Field{Key: "reason", Value: "the JSON index is a new operation in the engine"},
-		vcvalue.Field{Key: "operators", Value: []any{}},
+		value.Field{Key: "name", Value: "JSON"}, value.Field{Key: "family", Value: "JSON"}, value.Field{Key: "suffix", Value: ""},
+		value.Field{Key: "plaintext", Value: nil}, value.Field{Key: "sql_domain", Value: "eql_v4_json"},
+		value.Field{Key: "indexes", Value: []any{"json"}}, value.Field{Key: "query", Value: nil}, value.Field{Key: "query_sql_domain", Value: nil},
+		value.Field{Key: "producible", Value: false}, value.Field{Key: "reason", Value: "the JSON index is a new operation in the engine"},
+		value.Field{Key: "operators", Value: []any{}},
 	)
 	ordered := entry(
-		vcvalue.Field{Key: "name", Value: "IntegerOrdOre"}, vcvalue.Field{Key: "plaintext", Value: "int64"},
-		vcvalue.Field{Key: "indexes", Value: []any{"ore"}}, vcvalue.Field{Key: "producible", Value: true},
-		vcvalue.Field{Key: "operators", Value: []any{operator("lt", "exact", "one", "ore"), operator("between", "exact", "pair", "ore"), operator("matches", "probabilistic", "one", "match")}},
+		value.Field{Key: "name", Value: "IntegerOrdOre"}, value.Field{Key: "plaintext", Value: "int64"},
+		value.Field{Key: "indexes", Value: []any{"ore"}}, value.Field{Key: "producible", Value: true},
+		value.Field{Key: "operators", Value: []any{operator("lt", "exact", "one", "ore"), operator("between", "exact", "pair", "ore"), operator("matches", "probabilistic", "one", "match")}},
 	)
-	got, err := parseTargets(vcvalue.Object{{Key: "targets", Value: []any{textEq, notYet, ordered}}})
+	got, err := parseTargets(value.Object{{Key: "targets", Value: []any{textEq, notYet, ordered}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,38 +53,38 @@ func TestParseTargetsReadsEachEntry(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseTargets =\n%+v\nwant\n%+v", got, want)
 	}
-	empty, err := parseTargets(vcvalue.Object{{Key: "targets", Value: []any{}}})
+	empty, err := parseTargets(value.Object{{Key: "targets", Value: []any{}}})
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty list: %v %v", empty, err)
 	}
 	for name, bad := range map[string]any{
 		"not an object":       "targets",
-		"another key":         vcvalue.Object{{Key: "types", Value: []any{}}},
-		"list not a list":     vcvalue.Object{{Key: "targets", Value: "x"}},
-		"entry not object":    vcvalue.Object{{Key: "targets", Value: []any{"TextEq"}}},
-		"numeric plaintext":   vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "name", Value: "TextEq"}, vcvalue.Field{Key: "plaintext", Value: int64(1)}, vcvalue.Field{Key: "indexes", Value: []any{}}, vcvalue.Field{Key: "producible", Value: true})}}},
-		"misspelled kind":     vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "name", Value: "TextEq"}, vcvalue.Field{Key: "plaintext", Value: "strng"}, vcvalue.Field{Key: "indexes", Value: []any{}}, vcvalue.Field{Key: "producible", Value: true})}}},
-		"misspelled index":    vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "name", Value: "TextEq"}, vcvalue.Field{Key: "indexes", Value: []any{"equality"}}, vcvalue.Field{Key: "producible", Value: true})}}},
-		"unknown key":         vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "name", Value: "TextEq"}, vcvalue.Field{Key: "kind", Value: "string"}, vcvalue.Field{Key: "indexes", Value: []any{}}, vcvalue.Field{Key: "producible", Value: true})}}},
-		"no name":             vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "indexes", Value: []any{}}, vcvalue.Field{Key: "producible", Value: true})}}},
-		"no producible":       vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "name", Value: "TextEq"}, vcvalue.Field{Key: "indexes", Value: []any{}})}}},
-		"index not string":    vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "name", Value: "TextEq"}, vcvalue.Field{Key: "indexes", Value: []any{int64(1)}}, vcvalue.Field{Key: "producible", Value: true})}}},
-		"producible string":   vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "name", Value: "TextEq"}, vcvalue.Field{Key: "indexes", Value: []any{}}, vcvalue.Field{Key: "producible", Value: "yes"})}}},
-		"key twice":           vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "name", Value: "A"}, vcvalue.Field{Key: "name", Value: "B"}, vcvalue.Field{Key: "indexes", Value: []any{}}, vcvalue.Field{Key: "producible", Value: true})}}},
-		"no operators":        vcvalue.Object{{Key: "targets", Value: []any{entry(vcvalue.Field{Key: "name", Value: "TextEq"}, vcvalue.Field{Key: "indexes", Value: []any{}}, vcvalue.Field{Key: "producible", Value: true})}}},
+		"another key":         value.Object{{Key: "types", Value: []any{}}},
+		"list not a list":     value.Object{{Key: "targets", Value: "x"}},
+		"entry not object":    value.Object{{Key: "targets", Value: []any{"TextEq"}}},
+		"numeric plaintext":   value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "name", Value: "TextEq"}, value.Field{Key: "plaintext", Value: int64(1)}, value.Field{Key: "indexes", Value: []any{}}, value.Field{Key: "producible", Value: true})}}},
+		"misspelled kind":     value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "name", Value: "TextEq"}, value.Field{Key: "plaintext", Value: "strng"}, value.Field{Key: "indexes", Value: []any{}}, value.Field{Key: "producible", Value: true})}}},
+		"misspelled index":    value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "name", Value: "TextEq"}, value.Field{Key: "indexes", Value: []any{"equality"}}, value.Field{Key: "producible", Value: true})}}},
+		"unknown key":         value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "name", Value: "TextEq"}, value.Field{Key: "kind", Value: "string"}, value.Field{Key: "indexes", Value: []any{}}, value.Field{Key: "producible", Value: true})}}},
+		"no name":             value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "indexes", Value: []any{}}, value.Field{Key: "producible", Value: true})}}},
+		"no producible":       value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "name", Value: "TextEq"}, value.Field{Key: "indexes", Value: []any{}})}}},
+		"index not string":    value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "name", Value: "TextEq"}, value.Field{Key: "indexes", Value: []any{int64(1)}}, value.Field{Key: "producible", Value: true})}}},
+		"producible string":   value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "name", Value: "TextEq"}, value.Field{Key: "indexes", Value: []any{}}, value.Field{Key: "producible", Value: "yes"})}}},
+		"key twice":           value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "name", Value: "A"}, value.Field{Key: "name", Value: "B"}, value.Field{Key: "indexes", Value: []any{}}, value.Field{Key: "producible", Value: true})}}},
+		"no operators":        value.Object{{Key: "targets", Value: []any{entry(value.Field{Key: "name", Value: "TextEq"}, value.Field{Key: "indexes", Value: []any{}}, value.Field{Key: "producible", Value: true})}}},
 		"operators not list":  withOperators("eq"),
 		"operator not object": withOperators([]any{"eq"}),
 		"unknown fidelity":    withOperators([]any{operator("eq", "approximate", "one", "eq")}),
 		"unknown arity":       withOperators([]any{operator("eq", "exact", "three", "eq")}),
 		"unknown op index":    withOperators([]any{operator("eq", "exact", "one", "equality")}),
-		"unknown op input":    withOperators([]any{append(operator("eq", "exact", "one", "eq")[:4], vcvalue.Field{Key: "input", Value: "path_value"})}),
+		"unknown op input":    withOperators([]any{append(operator("eq", "exact", "one", "eq")[:4], value.Field{Key: "input", Value: "path_value"})}),
 		"no op name":          withOperators([]any{operator("", "exact", "one", "eq")}),
 		"unknown operator":    withOperators([]any{operator("like", "exact", "one", "eq")}),
 		"operator case":       withOperators([]any{operator("Eq", "exact", "one", "eq")}),
-		"op key missing":      withOperators([]any{vcvalue.Object{{Key: "operator", Value: "eq"}}}),
-		"op unknown key":      withOperators([]any{append(operator("eq", "exact", "one", "eq"), vcvalue.Field{Key: "case", Value: "insensitive"})}),
-		"op key twice":        withOperators([]any{append(operator("eq", "exact", "one", "eq"), vcvalue.Field{Key: "index", Value: "eq"})}),
-		"op value not text":   withOperators([]any{vcvalue.Object{{Key: "operator", Value: int64(1)}, {Key: "fidelity", Value: "exact"}, {Key: "arity", Value: "one"}, {Key: "index", Value: "eq"}, {Key: "input", Value: "value"}}}),
+		"op key missing":      withOperators([]any{value.Object{{Key: "operator", Value: "eq"}}}),
+		"op unknown key":      withOperators([]any{append(operator("eq", "exact", "one", "eq"), value.Field{Key: "case", Value: "insensitive"})}),
+		"op key twice":        withOperators([]any{append(operator("eq", "exact", "one", "eq"), value.Field{Key: "index", Value: "eq"})}),
+		"op value not text":   withOperators([]any{value.Object{{Key: "operator", Value: int64(1)}, {Key: "fidelity", Value: "exact"}, {Key: "arity", Value: "one"}, {Key: "index", Value: "eq"}, {Key: "input", Value: "value"}}}),
 	} {
 		_, err := parseTargets(bad)
 		if !errors.Is(err, ErrInternal) {
@@ -102,8 +102,8 @@ func TestParseTargetsReadsEachEntry(t *testing.T) {
 		want   string
 	}{
 		{"secret", "it is a string, not an object"},
-		{vcvalue.Object{{Key: "targets", Value: "secret"}}, "targets is a string, not a list"},
-		{vcvalue.Object{{Key: "targets", Value: []any{"secret"}}}, "target 0 is a string, not an object"},
+		{value.Object{{Key: "targets", Value: "secret"}}, "targets is a string, not a list"},
+		{value.Object{{Key: "targets", Value: []any{"secret"}}}, "target 0 is a string, not an object"},
 		{withOperators([]any{"secret"}), "target 0: operator 0 is a string, not an object"},
 	} {
 		_, err := parseTargets(tc.answer)
@@ -114,18 +114,18 @@ func TestParseTargetsReadsEachEntry(t *testing.T) {
 }
 
 // operator is one se_targets operators entry.
-func operator(name, fidelity, arity, index string) vcvalue.Object {
+func operator(name, fidelity, arity, index string) value.Object {
 	input := "value"
 	if arity == "pair" {
 		input = "pair"
 	}
-	return vcvalue.Object{{Key: "operator", Value: name}, {Key: "fidelity", Value: fidelity}, {Key: "arity", Value: arity}, {Key: "index", Value: index}, {Key: "input", Value: input}}
+	return value.Object{{Key: "operator", Value: name}, {Key: "fidelity", Value: fidelity}, {Key: "arity", Value: arity}, {Key: "index", Value: index}, {Key: "input", Value: input}}
 }
 
 // withOperators is a well-formed TextEq entry whose operators are value.
-func withOperators(value any) vcvalue.Object {
-	return vcvalue.Object{{Key: "targets", Value: []any{vcvalue.Object{
-		{Key: "name", Value: "TextEq"}, {Key: "indexes", Value: []any{}}, {Key: "producible", Value: true}, {Key: "operators", Value: value},
+func withOperators(val any) value.Object {
+	return value.Object{{Key: "targets", Value: []any{value.Object{
+		{Key: "name", Value: "TextEq"}, {Key: "indexes", Value: []any{}}, {Key: "producible", Value: true}, {Key: "operators", Value: val},
 	}}}}
 }
 
@@ -133,8 +133,8 @@ func withOperators(value any) vcvalue.Object {
 // operator, fidelity or index the catalog would refuse is refused here too,
 // and every name the engine writes is read by both.
 func TestParseQueryTermTakesOnlyWhatTheEngineWrites(t *testing.T) {
-	term := func(operator, fidelity, index string) vcvalue.Object {
-		return vcvalue.Object{
+	term := func(operator, fidelity, index string) value.Object {
+		return value.Object{
 			{Key: "operator", Value: operator}, {Key: "fidelity", Value: fidelity}, {Key: "index", Value: index},
 			{Key: "domain", Value: nil}, {Key: "encoding", Value: "bytes"}, {Key: "term", Value: []byte{1, 2}},
 		}
@@ -165,7 +165,7 @@ func TestParseQueryTermTakesOnlyWhatTheEngineWrites(t *testing.T) {
 			t.Errorf("parseQueryTerm(%T) = %v, want %q", tc.answer, err, tc.want)
 		}
 	}
-	for name, bad := range map[string]vcvalue.Object{
+	for name, bad := range map[string]value.Object{
 		"unknown operator": term("like", "exact", "eq"),
 		"operator case":    term("Eq", "exact", "eq"),
 		"unknown fidelity": term("eq", "approximate", "eq"),
@@ -182,13 +182,13 @@ func TestParseQueryTermTakesOnlyWhatTheEngineWrites(t *testing.T) {
 // writes them; a term that mixes them is a wire bug, refused.
 func TestParseQueryTermRefusesAMixedShape(t *testing.T) {
 	domain := "eql_v4.query_json"
-	shaped := func(encoding string, domain any, term any) vcvalue.Object {
-		return vcvalue.Object{
+	shaped := func(encoding string, domain any, term any) value.Object {
+		return value.Object{
 			{Key: "operator", Value: "contains"}, {Key: "fidelity", Value: "exact"}, {Key: "index", Value: "json"},
 			{Key: "domain", Value: domain}, {Key: "encoding", Value: encoding}, {Key: "term", Value: term},
 		}
 	}
-	for name, ok := range map[string]vcvalue.Object{
+	for name, ok := range map[string]value.Object{
 		"bytes":       shaped("bytes", nil, []byte{1}),
 		"bytes range": shaped("bytes", nil, []any{[]byte{1}, []byte{2}}),
 		"eql":         shaped("eql", domain, []byte{1}),
@@ -201,7 +201,7 @@ func TestParseQueryTermRefusesAMixedShape(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for name, bad := range map[string]vcvalue.Object{
+	for name, bad := range map[string]value.Object{
 		"text array as one string": shaped("text_array", "text[]", "dA=="),
 		"text as a list":           shaped("text", "text", []any{"dA=="}),
 		"eql with no domain":       shaped("eql", nil, []byte{1}),
@@ -270,18 +270,18 @@ func TestVerifyAndLimitAnswersSayWhatTheyAre(t *testing.T) {
 // For an index, a producible flag, or a name of the wrong kind, the error
 // names the kind of value that it is.
 func TestATargetFieldOfTheWrongKindSaysWhatItIs(t *testing.T) {
-	entry := func(fields ...vcvalue.Field) vcvalue.Object {
-		return vcvalue.Object{{Key: "targets", Value: []any{vcvalue.Object(fields)}}}
+	entry := func(fields ...value.Field) value.Object {
+		return value.Object{{Key: "targets", Value: []any{value.Object(fields)}}}
 	}
-	name := vcvalue.Field{Key: "name", Value: "TextEq"}
+	name := value.Field{Key: "name", Value: "TextEq"}
 	for _, tc := range []struct {
-		answer vcvalue.Object
+		answer value.Object
 		want   string
 	}{
-		{entry(name, vcvalue.Field{Key: "indexes", Value: "secret"}, vcvalue.Field{Key: "producible", Value: true}), "indexes is a string, not a list"},
-		{entry(name, vcvalue.Field{Key: "indexes", Value: []any{int64(1)}}, vcvalue.Field{Key: "producible", Value: true}), "an index is a number, not a string"},
-		{entry(name, vcvalue.Field{Key: "indexes", Value: []any{}}, vcvalue.Field{Key: "producible", Value: "secret"}), "producible is a string, not a bool"},
-		{entry(vcvalue.Field{Key: "name", Value: int64(1)}), "name is a number, not a string"},
+		{entry(name, value.Field{Key: "indexes", Value: "secret"}, value.Field{Key: "producible", Value: true}), "indexes is a string, not a list"},
+		{entry(name, value.Field{Key: "indexes", Value: []any{int64(1)}}, value.Field{Key: "producible", Value: true}), "an index is a number, not a string"},
+		{entry(name, value.Field{Key: "indexes", Value: []any{}}, value.Field{Key: "producible", Value: "secret"}), "producible is a string, not a bool"},
+		{entry(value.Field{Key: "name", Value: int64(1)}), "name is a number, not a string"},
 	} {
 		_, err := parseTargets(tc.answer)
 		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "secret") {
@@ -293,7 +293,7 @@ func TestATargetFieldOfTheWrongKindSaysWhatItIs(t *testing.T) {
 // mustMarshal returns v as transport bytes.
 func mustMarshal(t *testing.T, v any) []byte {
 	t.Helper()
-	out, err := vcffi.Marshal(v)
+	out, err := frame.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestAnOpenedChildOfTheWrongShapeNamesNoKind(t *testing.T) {
 		want string
 	}{
 		{"secret", `it is not an object with "json" and either "key" or "index"`},
-		{vcvalue.Object{{Key: "key", Value: "k"}, {Key: "json", Value: int64(7)}}, `the value at "json" is not text, an integer, or bytes`},
+		{value.Object{{Key: "key", Value: "k"}, {Key: "json", Value: int64(7)}}, `the value at "json" is not text, an integer, or bytes`},
 	} {
 		_, err := jsonChildValue(tc.item)
 		if err == nil || err.Error() != tc.want {

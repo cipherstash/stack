@@ -3,14 +3,17 @@ package encrypt
 import (
 	"time"
 
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
-// The value types a struct field can hold beside Go's own, each sealed as
-// vitaminc's leaf of that kind (ADR-0002). They are vitaminc's Go value
-// types (module vcvalue), not copies: the transport codec writes each one as
-// its leaf byte for byte, and an opened value comes back as the same type, so
-// a field of one of these types needs no conversion either way.
+// The types below are the value types that a struct field can have, in
+// addition to Go's own types. Each value is sealed as the leaf of its kind.
+// A leaf is one encrypted value. An opened value has the same type, so a
+// field of one of these types needs no conversion in either direction.
+//
+// Each type is declared in package value, the package of the values that the
+// codec reads and writes. The names here are aliases, so encrypt.Date and
+// value.Date are the same type.
 //
 // A time.Time field is a timestamp: it seals the instant to the nanosecond,
 // in UTC, and opens as a time.Time in UTC. Its location and monotonic
@@ -26,7 +29,7 @@ import (
 // ErrEncoding, naming the field. An optional date is a *Date field: nil is
 // stored as a sealed null as long as a date, or, with the tag's null=sql, as
 // SQL NULL (see stashgen's README, "Optional fields").
-type Date = vcvalue.Date
+type Date = value.Date
 
 // DateOf is the calendar day t falls on in its own location: what t.Date()
 // returns. A local midnight east of UTC is that day, not the UTC day before
@@ -38,34 +41,55 @@ func DateOf(t time.Time) Date {
 
 // Int128 is a signed 128-bit integer, two's complement, little-endian.
 // ParseInt128 reads one from its decimal text, and String writes it.
-type Int128 = vcvalue.Int128
+type Int128 = value.Int128
 
 // Uint128 is an unsigned 128-bit integer, little-endian. ParseUint128 reads
 // one from its decimal text, and String writes it.
-type Uint128 = vcvalue.Uint128
+type Uint128 = value.Uint128
 
 // ParseInt128 reads a signed 128-bit integer from decimal text, refusing a
 // value outside its range.
-func ParseInt128(s string) (Int128, error) { return vcvalue.ParseInt128(s) }
+func ParseInt128(s string) (Int128, error) { return value.ParseInt128(s) }
 
 // ParseUint128 reads an unsigned 128-bit integer from decimal text, refusing
 // a negative value or one outside its range.
-func ParseUint128(s string) (Uint128, error) { return vcvalue.ParseUint128(s) }
+func ParseUint128(s string) (Uint128, error) { return value.ParseUint128(s) }
 
-// Decimal is a finite decimal number with its scale: "1.50" is not "1.5",
-// and opens as it was sealed, except that a zero has no sign: -0.00 opens as
-// 0.00, at the same scale. Its mantissa fits 96 bits and its scale is at
-// most 28, rust_decimal's range. There is no NaN and no infinity: the type
-// cannot hold one, and ParseDecimal refuses one. An equality term normalises
-// the scale, so 1.5, 1.50 and 1.500 match each other.
-type Decimal = vcvalue.Decimal
+// Decimal is a finite decimal number that keeps its scale. "1.50" is not
+// "1.5", and each opens as it was sealed. A zero is the exception, because a
+// zero has no sign: -0.00 opens as 0.00, at the same scale.
+//
+// The value is Coefficient times 10 to the power of -Scale. The value is
+// negative when Negative is set. Coefficient is an unsigned 96-bit integer
+// in little-endian byte order. Scale is at most 28. That is the limit of the
+// Rust crate rust_decimal.
+//
+// A Decimal cannot be NaN or an infinity, and [ParseDecimal] refuses both.
+// An equality term normalises the scale, so 1.5, 1.50, and 1.500 match each
+// other.
+type Decimal = value.Decimal
 
 // ErrNonFiniteDecimal is the error ParseDecimal returns for NaN or an
 // infinity.
-var ErrNonFiniteDecimal = vcvalue.ErrNonFiniteDecimal
+var ErrNonFiniteDecimal = value.ErrNonFiniteDecimal
 
 // ParseDecimal reads a decimal from its fixed-point text ("-1234.5600"),
 // keeping its scale, without rounding. NaN and the infinities are
 // ErrNonFiniteDecimal; a value with more than 28 digits after the point or a
 // mantissa past 96 bits is refused too.
-func ParseDecimal(s string) (Decimal, error) { return vcvalue.ParseDecimal(s) }
+func ParseDecimal(s string) (Decimal, error) { return value.ParseDecimal(s) }
+
+// UUID is the sixteen bytes of a UUID. A UUID is sealed with the logical
+// type UUID, so Rust and Node open it as a UUID. [ParseUUID] reads the
+// hyphenated form, and String writes it.
+//
+// A field of the kind "uuid" (gensupport.UUID) also accepts a value of
+// another type whose underlying type is [16]byte. One such type is
+// github.com/google/uuid.UUID. The SDK converts that value to a UUID.
+// Anywhere else, such a value is sealed as sixteen bytes. Convert it with
+// UUID(id) first.
+type UUID = value.UUID
+
+// ParseUUID reads a UUID in its hyphenated form: groups of 8, 4, 4, 4, and
+// 12 hexadecimal digits. The digits can be in upper or lower case.
+func ParseUUID(s string) (UUID, error) { return value.ParseUUID(s) }

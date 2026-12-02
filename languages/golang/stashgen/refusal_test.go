@@ -50,6 +50,11 @@ func user(fields string) string {
 	return "package users\n\nimport (\n\t\"time\"\n\n\t\"example.com/app/crm\"\n\t\"github.com/cipherstash/stack/languages/golang/encrypt\"\n\t\"gorm.io/gorm\"\n)\n\nvar (\n\t_ time.Time\n\t_ crm.Contact\n\t_ encrypt.Cipher\n\t_ gorm.Model\n)\n\ntype User struct {\n" + fields + "\n}\n"
 }
 
+// userWithValue is user, with package value imported too.
+func userWithValue(fields string) string {
+	return strings.Replace(user(fields), "\t\"github.com/cipherstash/stack/languages/golang/encrypt\"\n", "\t\"github.com/cipherstash/stack/languages/golang/encrypt\"\n\t\"github.com/cipherstash/stack/languages/golang/encrypt/value\"\n", 1) + "\nvar _ value.Date\n"
+}
+
 const ctx = "\t_ struct{} `stash:\"context=users\"`\n"
 
 // TestRefusals covers every entry of the refusal list in the plan's stashgen
@@ -107,6 +112,7 @@ func TestRefusals(t *testing.T) {
 		{"an opaque struct with a type that writes itself only as JSON", user("\t_ struct{} `stash:\"context=users,opaque\"`\n\tTx jsonOnly") + "\ntype jsonOnly struct {\n\tA int\n\tb int\n}\n\nfunc (j jsonOnly) MarshalJSON() ([]byte, error) { return nil, nil }\n\nfunc (j *jsonOnly) UnmarshalJSON([]byte) error { return nil }\n", stashgen.Request{Type: "User"}, "Tx", "a storage blob would drop"},
 		{"an opaque struct with a decimal", user("\t_ struct{} `stash:\"context=users,opaque\"`\n\tAmount encrypt.Decimal"), stashgen.Request{Type: "User"}, "Amount", "has no storage form"},
 		{"an opaque struct with a date in a slice", user("\t_ struct{} `stash:\"context=users,opaque\"`\n\tDays []encrypt.Date"), stashgen.Request{Type: "User"}, "Days", "has no storage form"},
+		{"an opaque struct with a date of package value", userWithValue("\t_ struct{} `stash:\"context=users,opaque\"`\n\tDays []value.Date"), stashgen.Request{Type: "User"}, "Days", "has no storage form"},
 		{"an opaque struct with a type that writes text it cannot read", user("\t_ struct{} `stash:\"context=users,opaque\"`\n\tL level") + "\ntype level int\n\nfunc (l level) MarshalText() ([]byte, error) { return nil, nil }\n", stashgen.Request{Type: "User"}, "L", "MarshalText but no UnmarshalText"},
 		{"an opaque struct with a pointer to a type that writes text it cannot read", user("\t_ struct{} `stash:\"context=users,opaque\"`\n\tL *level") + "\ntype level int\n\nfunc (l level) MarshalText() ([]byte, error) { return nil, nil }\n", stashgen.Request{Type: "User"}, "L", "MarshalText but no UnmarshalText"},
 		{"an opaque struct with a type that reads text it does not write", user("\t_ struct{} `stash:\"context=users,opaque\"`\n\tL level") + "\ntype level int\n\nfunc (l *level) UnmarshalText([]byte) error { return nil }\n", stashgen.Request{Type: "User"}, "L", "UnmarshalText but no MarshalText"},
