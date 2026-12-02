@@ -54,8 +54,8 @@ use zeroize::Zeroize;
 use crate::plaintext::{
     EncryptRef, Error, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
 };
-use crate::seal::{AsyncCipher, Cipher, Node};
-use crate::walk::{decrypt_into, decrypt_into_async, DecryptError};
+use crate::seal::{Cipher, Node};
+use crate::walk::{decrypt_into, DecryptError};
 use crate::IntoAad;
 
 /// Derive [`Decrypt`] for a struct or a fieldless enum: the sink that builds
@@ -147,25 +147,6 @@ where
     A: IntoAad<'a>,
 {
     decrypt_into(cipher, node, aad, T::sink())
-}
-
-/// Decrypt into `T` through an async cipher. Gives the same result as
-/// [`decrypt`] for the same ciphertext.
-///
-/// Reports the same categories of errors as [`decrypt`]. All opening awaits
-/// finish before the target receives plaintext. Dropping the future drops its
-/// owned state but does not guarantee cancellation of remote cipher work.
-pub async fn decrypt_async<'a, T, C, A>(
-    cipher: &C,
-    node: Node<C::Leaf>,
-    aad: A,
-) -> Result<T, DecryptError<DecodeError, C::Error>>
-where
-    T: Decrypt,
-    C: AsyncCipher,
-    A: IntoAad<'a>,
-{
-    decrypt_into_async(cipher, node, aad, T::sink()).await
 }
 
 /// A type that decodes from one scalar.
@@ -1669,9 +1650,8 @@ mod tests {
     use super::*;
     use crate::plaintext::Encrypt;
     use crate::plaintext::{Int, Raw, Width};
-    use crate::seal::mock::{Mock, Remote};
-    use crate::{encrypt, encrypt_async};
-    use futures_executor::block_on;
+    use crate::encrypt;
+    use crate::seal::mock::Mock;
 
     fn round_trip<T: Decrypt>(
         p: impl Encrypt,
@@ -1913,31 +1893,6 @@ mod tests {
             [Some(1), None]
         );
         assert_eq!(expected(round_trip::<Option<u32>>("x")), "u32");
-    }
-
-    #[test]
-    fn a_typed_target_works_through_an_async_cipher() {
-        let remote = Remote::new(true);
-        let sealed = block_on(encrypt_async(vec![1u32, 2], &remote, ())).expect("encrypts");
-        let out: Vec<u32> = block_on(decrypt_async(&remote, sealed, ())).expect("decrypts");
-        assert_eq!(out, [1, 2]);
-        assert_eq!(remote.calls(), 2);
-    }
-
-    #[test]
-    fn sync_and_async_decrypt_agree() {
-        let mut value = BTreeMap::new();
-        value.insert(String::from("a"), vec![Some(1u32), None]);
-        value.insert(String::from("b"), vec![]);
-        // The mock is deterministic, so both are the same ciphertext.
-        let sealed = || encrypt(value.clone(), &Mock, "ctx").expect("encrypts");
-        let sync: BTreeMap<String, Vec<Option<u32>>> =
-            decrypt(&Mock, sealed(), "ctx").expect("sync");
-        let remote = Remote::new(true);
-        let async_: BTreeMap<String, Vec<Option<u32>>> =
-            block_on(decrypt_async(&remote, sealed(), "ctx")).expect("async");
-        assert_eq!(sync, async_);
-        assert_eq!(sync, value);
     }
 
     #[test]
@@ -2276,17 +2231,12 @@ mod tests {
             decrypt::<Vec<u32>, _, _>(&Mock, sealed(), "other"),
             Err(DecryptError::Cipher(_))
         ));
-        let remote = Remote::new(true);
-        // With the right AAD the async path decrypts, so the next
-        // assertion is about the AAD and nothing else.
+        // With the right AAD the value decrypts, so the assertions above
+        // are about the AAD and nothing else.
         assert_eq!(
-            block_on(decrypt_async::<u32, _, _>(&remote, sealed(), "ctx")).expect("decrypts"),
+            decrypt::<u32, _, _>(&Mock, sealed(), "ctx").expect("decrypts"),
             34
         );
-        assert!(matches!(
-            block_on(decrypt_async::<String, _, _>(&remote, sealed(), "other")),
-            Err(DecryptError::Cipher(_))
-        ));
     }
 
     #[test]

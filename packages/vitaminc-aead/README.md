@@ -26,7 +26,7 @@ This crate provides the data model and the traversals for encrypting structured 
 ## Key Features
 
 - **One data model**: a value is described once, as an [`Encrypt`] that walks itself into a [`Sink`]. Encryption, decryption, the transport frame, index terms and host bindings are all sinks or sources of the same model, so there is no intermediate value type to convert through.
-- **A cipher is `seal` and `open`**: the [`Cipher`] trait seals and opens one leaf; every rule about the *shape* of a value (how map entries are bound to their keys, how sequence elements are bound to their sequence but not to their index or count, how empty containers are authenticated, the refusal of a container with nothing sealed) lives once in the encrypting sink and the opening walk. [`AsyncCipher`] is the same for a cipher that has to be awaited, with batching hooks for a remote key service.
+- **A cipher is `seal` and `open`**: the [`Cipher`] trait seals and opens one leaf; every rule about the *shape* of a value (how map entries are bound to their keys, how sequence elements are bound to their sequence but not to their index or count, how empty containers are authenticated, the refusal of a container with nothing sealed) lives once in the encrypting sink and the opening walk.
 - **Typed decryption names a sink**: a [`Decrypt`] target is any type that names the sink that builds it, so a ciphertext is decoded straight into a struct, a `Vec`, an `Option`, a `Protected<T>`, or a host value. Decoding is strict.
 - **Self-describing leaves**: every scalar seals as a tagged leaf (`[tag] ++ payload`), with an optional logical type (a date, a timestamp, a decimal, a UUID) over its physical kind, so a value encrypted from Rust, Go or JavaScript opens from any of them.
 - **Flexible AAD handling**: the [`IntoAad`] trait lets strings, byte slices, integers, tuples, and `()` all be used as additional authenticated data, and [`ContextTag`] moves the obligation to supply it into the type system.
@@ -100,8 +100,6 @@ impl Cipher for ClearTextForExamplesOnly {
     }
 }
 ```
-
-A cipher that has to be awaited implements [`AsyncCipher`] instead, and drives [`encrypt_async`] and [`decrypt_async`]. The walk of the value finishes before the first await, so the future holds only the planned leaves and is `Send` even when the source is not. `seal_many` and `open_many` take every leaf of one document at once, for a provider with a batch API.
 
 ### Encrypting data
 
@@ -453,7 +451,6 @@ Vitamin C is brought to you by the team at [CipherStash](https://cipherstash.com
 License: MIT
 
 <!-- GitHub API links target the latest release; src/lib.rs resolves these for rustdoc. -->
-[`AsyncCipher`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.AsyncCipher.html
 [`CipherText`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/enum.CipherText.html
 [`Cipher`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Cipher.html
 [`ContextTag`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/struct.ContextTag.html
@@ -469,9 +466,7 @@ License: MIT
 [`Sink`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Sink.html
 [`Tee`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/struct.Tee.html
 [`Unspecified`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/struct.Unspecified.html
-[`decrypt_async`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/fn.decrypt_async.html
 [`decrypt_into`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/fn.decrypt_into.html
 [`decrypt`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/fn.decrypt.html
-[`encrypt_async`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/fn.encrypt_async.html
 [`encrypt`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/fn.encrypt.html
 [`to_frame`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/fn.to_frame.html

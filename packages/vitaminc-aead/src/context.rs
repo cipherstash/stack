@@ -49,11 +49,10 @@
 //! encoded bytes of each leaf's derived context ([`Context::for_map_entry`]
 //! and the rest apply on top, as for any AAD), not the parts.
 
-use core::future::Future;
 
 use vitaminc_protected::OpaqueDebug;
 
-use crate::seal::{AsyncCipher, Cipher, Node};
+use crate::seal::{Cipher, Node};
 use crate::typed::{DecodeError, Decrypt};
 use crate::walk::DecryptError;
 use crate::{Context, ContextPiece, Encrypt, EncryptError, IntoAad, IntoContext};
@@ -161,15 +160,6 @@ where
 ///     let _ = ContextTag::new(ContextTag::new("secret", "a"), "b").encrypt(cipher);
 /// }
 /// ```
-///
-/// # Async ciphers
-///
-/// [`encrypt_async`](ContextTag::encrypt_async),
-/// [`encrypt_with_aad_async`](ContextTag::encrypt_with_aad_async),
-/// [`decrypt_async`](ContextTag::decrypt_async) and
-/// [`decrypt_with_aad_async`](ContextTag::decrypt_with_aad_async) are the
-/// same methods over an [`AsyncCipher`], binding the same AAD, for a key
-/// service that has to be awaited.
 #[derive(Clone, OpaqueDebug)]
 pub struct ContextTag<Tag, T> {
     inner: T,
@@ -255,39 +245,6 @@ where
         crate::encrypt(inner, cipher, fold_tag_aad(tag, extra_aad))
     }
 
-    /// [`encrypt`](ContextTag::encrypt) through an async cipher: the same
-    /// AAD, `((), tag)`. The value is walked before this returns, so the
-    /// future holds only the planned leaves and is `Send`.
-    pub fn encrypt_async<'c, C>(
-        self,
-        cipher: &'c C,
-    ) -> impl Future<Output = Result<Node<C::Leaf>, EncryptError<C::Error>>>
-           + Send
-           + 'c
-           + use<'c, Tag, T, C>
-    where
-        C: AsyncCipher,
-    {
-        self.encrypt_with_aad_async(cipher, Context::empty())
-    }
-
-    /// [`encrypt_with_aad`](ContextTag::encrypt_with_aad) through an async
-    /// cipher: the same AAD, `(extra_aad, tag)`.
-    pub fn encrypt_with_aad_async<'a, 'c, C, A>(
-        self,
-        cipher: &'c C,
-        extra_aad: A,
-    ) -> impl Future<Output = Result<Node<C::Leaf>, EncryptError<C::Error>>>
-           + Send
-           + 'c
-           + use<'a, 'c, Tag, T, C, A>
-    where
-        C: AsyncCipher,
-        A: IntoAad<'a>,
-    {
-        let ContextTag { inner, tag } = self;
-        crate::encrypt_async(inner, cipher, fold_tag_aad(tag, extra_aad))
-    }
 }
 
 impl<Tag> ContextTag<Tag, ()> {
@@ -401,35 +358,6 @@ where
         crate::decrypt(cipher, node, fold_tag_aad(self.tag, extra_aad))
     }
 
-    /// [`decrypt`](ContextTag::decrypt) through an async cipher.
-    pub async fn decrypt_async<T, C>(
-        self,
-        cipher: &C,
-        node: Node<C::Leaf>,
-    ) -> Result<T, DecryptError<DecodeError, C::Error>>
-    where
-        T: Decrypt,
-        C: AsyncCipher,
-    {
-        self.decrypt_with_aad_async(cipher, node, Context::empty())
-            .await
-    }
-
-    /// [`decrypt_with_aad`](ContextTag::decrypt_with_aad) through an async
-    /// cipher: the bound AAD is `(extra_aad, tag)`, as on the sync path.
-    pub async fn decrypt_with_aad_async<'a, T, C, A>(
-        self,
-        cipher: &C,
-        node: Node<C::Leaf>,
-        extra_aad: A,
-    ) -> Result<T, DecryptError<DecodeError, C::Error>>
-    where
-        T: Decrypt,
-        C: AsyncCipher,
-        A: IntoAad<'a>,
-    {
-        crate::typed::decrypt_async(cipher, node, fold_tag_aad(self.tag, extra_aad)).await
-    }
 }
 
 #[cfg(test)]
@@ -629,76 +557,6 @@ mod tests {
         ] {
             assert!(matches!(attempt, Err(DecryptError::Cipher(Refused))));
         }
-    }
-
-    #[test]
-    fn the_async_methods_bind_the_same_aad_as_the_sync_ones() {
-        use crate::seal::mock::Remote;
-        use futures_executor::block_on;
-
-        let remote = Remote::new(false);
-        let sync_leaf = sealed_with(ContextTag::new("secret", "user:42"), "row:7");
-        let async_node =
-            block_on(ContextTag::new("secret", "user:42").encrypt_with_aad_async(&remote, "row:7"))
-                .expect("the mock cannot fail");
-        let CipherText::Single(async_leaf) = async_node else {
-            panic!("a scalar seals as one leaf");
-        };
-        assert_eq!(async_leaf.aad, sync_leaf.aad);
-        assert_eq!(async_leaf.plaintext, sync_leaf.plaintext);
-
-        // And the async decrypt mirrors it, with and without extra AAD.
-        let back: String = block_on(ContextTag::context("user:42").decrypt_with_aad_async(
-            &remote,
-            CipherText::Single(async_leaf),
-            "row:7",
-        ))
-        .expect("decrypts");
-        assert_eq!(back, "secret");
-        let node = block_on(ContextTag::new("secret", "user:42").encrypt_async(&remote))
-            .expect("the mock cannot fail");
-        let back: String = block_on(ContextTag::context("user:42").decrypt_async(&remote, node))
-            .expect("decrypts");
-        assert_eq!(back, "secret");
-        let node = block_on(ContextTag::new("secret", "user:42").encrypt_async(&remote))
-            .expect("the mock cannot fail");
-        assert!(
-            block_on(ContextTag::context("other").decrypt_async::<String, _>(&remote, node))
-                .is_err(),
-            "a different tag is a different AAD"
-        );
-    }
-
-    #[test]
-    fn the_async_decrypt_futures_are_send() {
-        use crate::seal::mock::Remote;
-        use futures_executor::block_on;
-
-        fn assert_send<F: Send>(future: F) -> F {
-            future
-        }
-        let remote = Remote::new(false);
-        let node =
-            block_on(ContextTag::new("secret", "user:42").encrypt_with_aad_async(&remote, "row:7"))
-                .expect("the mock cannot fail");
-        let future = assert_send(
-            ContextTag::context("user:42")
-                .decrypt_with_aad_async::<String, _, _>(&remote, node, "row:7"),
-        );
-        assert_eq!(block_on(future).expect("decrypts"), "secret");
-
-        let node = block_on(ContextTag::new("secret", "user:42").encrypt_async(&remote))
-            .expect("the mock cannot fail");
-        let future =
-            assert_send(ContextTag::context("user:42").decrypt_async::<String, _>(&remote, node));
-        assert_eq!(block_on(future).expect("decrypts"), "secret");
-
-        let node = block_on(crate::encrypt_async("secret", &remote, "user:42"))
-            .expect("the mock cannot fail");
-        let future = assert_send(crate::decrypt_async::<String, _, _>(
-            &remote, node, "user:42",
-        ));
-        assert_eq!(block_on(future).expect("decrypts"), "secret");
     }
 
     #[test]

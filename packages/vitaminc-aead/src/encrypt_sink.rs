@@ -24,11 +24,10 @@
 //!
 //! The sink never calls a cipher. It plans a tree of [`Pending`] leaves,
 //! each with its plaintext and the AAD its position derives, and
-//! [`seal_all`] or [`seal_all_async`] seals them afterwards. So the walk
+//! [`seal_all`] seals them afterwards. So the walk
 //! is synchronous whatever the cipher is, and terms collected by a sink
 //! teed with this one are complete before the first await.
 
-use core::future::Future;
 use core::marker::PhantomData;
 
 use vitaminc_protected::{Controlled, Protected};
@@ -41,7 +40,7 @@ use crate::plaintext::{
     Step,
 };
 use crate::seal::{
-    place, seal_all_async, AsyncCipher, Cipher, LeafCount, Node, Pending, SealError,
+    place, Cipher, LeafCount, Node, Pending, SealError,
     Unsealed,
 };
 use crate::shape::{
@@ -169,33 +168,6 @@ where
     pending
         .seal(&aad.into_aad(), cipher)
         .map_err(EncryptError::Cipher)
-}
-
-/// Encrypt any source through an async cipher. A cipher with a batch API
-/// seals the document in one round trip.
-///
-/// The walk happens here, before this returns, and the future holds only
-/// the planned leaves. So the future is `Send` even when the source is not
-/// (a JavaScript object behind a host binding).
-///
-/// # Errors and cancellation
-///
-/// Planning failures are stored in the returned future and reported when it is
-/// polled. Sealing errors and incorrect batch result counts return no tree.
-/// Dropping the future drops its plan and protected buffers; any remote work
-/// already submitted by the cipher may still finish. See [`AsyncCipher`].
-pub fn encrypt_async<'a, 'c, P, C, A>(
-    value: P,
-    cipher: &'c C,
-    aad: A,
-) -> impl Future<Output = Result<Node<C::Leaf>, EncryptError<C::Error>>> + Send + 'c
-where
-    P: Encrypt,
-    C: AsyncCipher,
-    A: IntoAad<'a>,
-{
-    let planned = plan(value, aad);
-    async move { Ok(seal_all_async(cipher, planned?).await?) }
 }
 
 /// Where a finished node goes: back to the caller, or into a parent. It

@@ -7,19 +7,17 @@
 //! [`EncryptSink`](crate::EncryptSink) and [`walk`](crate::walk()), so a
 //! second cipher cannot diverge on it.
 //!
-//! [`Cipher`] is synchronous. [`AsyncCipher`] is for anything that has to
-//! be awaited: a remote key provider, a KMS, a cloud HSM. Its `seal_many`
-//! and `open_many` take every leaf of one document at once, so a provider
-//! with a batch API makes one round trip per document. The walk itself is
-//! never awaited: encryption plans a tree of [`Pending`] leaves first, and
-//! decryption opens every leaf before the sink sees anything.
+//! [`Cipher`] is synchronous, and it is the only cipher trait. A caller
+//! whose keys come from something that has to be awaited (a remote key
+//! provider, a KMS) fetches the keys first and then seals or opens here,
+//! with the keys in hand. The walk itself is never awaited: encryption
+//! plans a tree of [`Pending`] leaves first, and decryption opens every
+//! leaf before the sink sees anything.
 //!
-//! Both traits are re-exported from the crate root.
+//! The trait is re-exported from the crate root.
 
-use core::future::Future;
 use std::collections::HashSet;
 
-use futures_util::stream::{self, StreamExt, TryStreamExt};
 use vitaminc_protected::Protected;
 
 use crate::{CipherText, Context};
@@ -93,87 +91,6 @@ pub trait Cipher {
     fn open(&self, leaf: Self::Leaf, aad: &Context<'_>) -> Result<Protected<Vec<u8>>, Self::Error>;
 }
 
-/// Seal and open leaves through something that has to be awaited.
-///
-/// `seal_many` and `open_many` take every leaf of one document in walk
-/// order. The defaults seal each leaf concurrently, at most
-/// [`DEFAULT_CONCURRENCY`] at a time; a provider with a batch API
-/// overrides them to make one round trip per document. Either way the
-/// cipher must return exactly one leaf per leaf it was given, in the same
-/// order, or the document is refused.
-///
-/// `Sync`, because an async cipher is shared across tasks.
-/// The authentication and plaintext-handling obligations are those of [`Cipher`].
-///
-/// # Failure and cancellation
-///
-/// The default batch methods return the first error observed in input order
-/// and drop pending futures and collected outputs. They expose no partial
-/// result. Dropping the batch future also drops its owned state, including
-/// protected plaintext buffers. Work already submitted to a remote service
-/// may still complete; there is no rollback or exactly-once guarantee.
-/// Overrides must document any additional side effects or retry requirements.
-pub trait AsyncCipher: Sync {
-    /// Owned sealed leaf, transferable between tasks.
-    type Leaf: Send;
-    /// Authentication, format, randomness, or backend failure.
-    type Error: Send;
-
-    /// Seal one owned plaintext with owned AAD; see [`Cipher::seal`] for the
-    /// authentication, nonce, ownership, and error contract.
-    /// Dropping the future abandons the result, not necessarily remote work.
-    fn seal(
-        &self,
-        plaintext: Protected<Vec<u8>>,
-        aad: Context<'static>,
-    ) -> impl Future<Output = Result<Self::Leaf, Self::Error>> + Send;
-
-    /// Open one owned leaf with owned AAD; see [`Cipher::open`] for the
-    /// authentication and error contract. Only authenticated plaintext may
-    /// be returned. Dropping the future need not cancel remote work.
-    fn open(
-        &self,
-        leaf: Self::Leaf,
-        aad: Context<'static>,
-    ) -> impl Future<Output = Result<Protected<Vec<u8>>, Self::Error>> + Send;
-
-    /// Every pending leaf of one document, in walk order.
-    ///
-    /// Return exactly one sealed leaf per input in the same order. The default
-    /// handles an empty batch without calling [`seal`](Self::seal). On error,
-    /// return no partial vector; see the trait's cancellation contract.
-    fn seal_many(
-        &self,
-        leaves: Vec<Pending>,
-    ) -> impl Future<Output = Result<Vec<Self::Leaf>, Self::Error>> + Send {
-        stream::iter(leaves)
-            .map(|p| self.seal(p.plaintext, p.aad))
-            .buffered(DEFAULT_CONCURRENCY)
-            .try_collect()
-    }
-
-    /// Every sealed leaf of one document with the AAD its position derives,
-    /// in walk order.
-    ///
-    /// Return exactly one authenticated plaintext per input in the same order.
-    /// The default handles an empty batch without calling [`open`](Self::open).
-    /// On error, return no partial vector; see the trait's cancellation contract.
-    fn open_many(
-        &self,
-        leaves: Vec<(Self::Leaf, Context<'static>)>,
-    ) -> impl Future<Output = Result<Vec<Protected<Vec<u8>>>, Self::Error>> + Send {
-        stream::iter(leaves)
-            .map(|(leaf, aad)| self.open(leaf, aad))
-            .buffered(DEFAULT_CONCURRENCY)
-            .try_collect()
-    }
-}
-
-/// How many leaves the default `seal_many` and `open_many` have in flight
-/// at once, so a large document does not send every leaf to a remote
-/// provider at the same moment.
-pub const DEFAULT_CONCURRENCY: usize = 32;
-
 /// A cipher returned a different number of leaves than it was given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum LeafCount {
@@ -197,25 +114,6 @@ pub fn seal_all<C: Cipher>(
         .map(|p| cipher.seal(p.plaintext, &p.aad))
         .collect::<Result<Vec<_>, _>>()
         .map_err(SealError::Cipher)?;
-    fill(shape, leaves).map_err(SealError::Count)
-}
-
-/// Seal every pending leaf in one `seal_many` call.
-///
-/// A tree with no leaves (a top-level passthrough) makes no call at all,
-/// as the sync path and the per-leaf defaults would not, so a batching
-/// provider is never asked for an empty batch.
-pub async fn seal_all_async<C: AsyncCipher>(
-    cipher: &C,
-    node: Node<Pending>,
-) -> Result<Node<C::Leaf>, SealError<C::Error>> {
-    let mut pending = Vec::new();
-    let shape = split(node, &mut pending);
-    let leaves = if pending.is_empty() {
-        Vec::new()
-    } else {
-        cipher.seal_many(pending).await.map_err(SealError::Cipher)?
-    };
     fill(shape, leaves).map_err(SealError::Count)
 }
 
@@ -246,24 +144,6 @@ pub fn open_all<'a, C: Cipher>(
     aad: &Context<'a>,
 ) -> Result<Node<Opened>, OpenError<C::Error>> {
     open_with(node, aad, |leaf, aad| cipher.open(leaf, aad))
-}
-
-/// Open every leaf in one `open_many` call, after the same structural
-/// check as [`open_all`]. A tree with no leaves makes no call.
-pub async fn open_all_async<'a, C: AsyncCipher>(
-    cipher: &C,
-    node: Node<C::Leaf>,
-    aad: &Context<'a>,
-) -> Result<Node<Opened>, OpenError<C::Error>> {
-    check_shape(&node)?;
-    let mut sealed = Vec::new();
-    let shape = split_with_aad(node, aad, &mut sealed);
-    let opened = if sealed.is_empty() {
-        Vec::new()
-    } else {
-        cipher.open_many(sealed).await.map_err(OpenError::Cipher)?
-    };
-    fill(shape, opened).map_err(OpenError::Count)
 }
 
 /// Why opening failed.
@@ -492,8 +372,6 @@ pub fn leaves_with_aad<L>(node: Node<L>, aad: &Context<'_>) -> Vec<(L, Context<'
 #[cfg(test)]
 pub(crate) mod mock {
     use super::*;
-    use core::sync::atomic::{AtomicUsize, Ordering};
-    use futures_util::future::try_join_all;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct Leaf {
@@ -526,85 +404,15 @@ pub(crate) mod mock {
         }
     }
 
-    /// The mock behind an await, counting calls. `batch` decides whether
-    /// `seal_many`/`open_many` are one call or the per-leaf defaults.
-    pub struct Remote {
-        pub calls: AtomicUsize,
-        pub batch: bool,
-    }
-
-    impl Remote {
-        pub fn new(batch: bool) -> Self {
-            Self {
-                calls: AtomicUsize::new(0),
-                batch,
-            }
-        }
-
-        pub fn calls(&self) -> usize {
-            self.calls.load(Ordering::SeqCst)
-        }
-    }
-
-    impl AsyncCipher for Remote {
-        type Leaf = Leaf;
-        type Error = Refused;
-
-        async fn seal(
-            &self,
-            plaintext: Protected<Vec<u8>>,
-            aad: Context<'static>,
-        ) -> Result<Leaf, Refused> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            Cipher::seal(&Mock, plaintext, &aad)
-        }
-
-        async fn open(
-            &self,
-            leaf: Leaf,
-            aad: Context<'static>,
-        ) -> Result<Protected<Vec<u8>>, Refused> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            Cipher::open(&Mock, leaf, &aad)
-        }
-
-        async fn seal_many(&self, leaves: Vec<Pending>) -> Result<Vec<Leaf>, Refused> {
-            if !self.batch {
-                return try_join_all(leaves.into_iter().map(|p| self.seal(p.plaintext, p.aad)))
-                    .await;
-            }
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            leaves
-                .into_iter()
-                .map(|p| Cipher::seal(&Mock, p.plaintext, &p.aad))
-                .collect()
-        }
-
-        async fn open_many(
-            &self,
-            leaves: Vec<(Leaf, Context<'static>)>,
-        ) -> Result<Vec<Protected<Vec<u8>>>, Refused> {
-            if !self.batch {
-                return try_join_all(leaves.into_iter().map(|(l, aad)| self.open(l, aad))).await;
-            }
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            leaves
-                .into_iter()
-                .map(|(l, aad)| Cipher::open(&Mock, l, &aad))
-                .collect()
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::mock::{Leaf, Mock, Refused, Remote};
+    use super::mock::{Leaf, Mock, Refused};
     use super::*;
     use crate::frame::PassthroughFrame;
-    use crate::plaintext::record::{record, Event, Owned};
-    use crate::{decrypt_into, encrypt, encrypt_async, plan, walk, EncryptError, Int, IntoAad};
-    use core::sync::atomic::{AtomicUsize, Ordering};
-    use futures_executor::block_on;
+    use crate::plaintext::record::record;
+    use crate::{decrypt_into, encrypt, plan, walk, EncryptError, IntoAad};
     use std::collections::BTreeMap;
     use vitaminc_protected::Controlled;
 
@@ -713,168 +521,6 @@ mod tests {
     }
 
     #[test]
-    fn a_provider_error_on_open_is_not_reported_as_tampering() {
-        struct Down;
-        impl AsyncCipher for Down {
-            type Leaf = Leaf;
-            type Error = &'static str;
-            async fn seal(
-                &self,
-                p: Protected<Vec<u8>>,
-                aad: Context<'static>,
-            ) -> Result<Leaf, &'static str> {
-                Mock.seal(p, &aad).map_err(|_| "refused")
-            }
-            async fn open(
-                &self,
-                _: Leaf,
-                _: Context<'static>,
-            ) -> Result<Protected<Vec<u8>>, &'static str> {
-                Err("kms unavailable")
-            }
-        }
-        let sealed = encrypt(34u32, &Mock, ()).expect("encrypts");
-        let mut log = Vec::new();
-        assert!(matches!(
-            block_on(crate::decrypt_into_async(
-                &Down,
-                sealed,
-                (),
-                crate::plaintext::record::Record(&mut log)
-            )),
-            Err(crate::DecryptError::Cipher("kms unavailable"))
-        ));
-    }
-
-    /// Tracks how many leaves are in flight at once through the default
-    /// `seal_many`/`open_many`. Each call yields once, so the stream has to
-    /// hold several open to make progress.
-    #[derive(Default)]
-    struct Concurrency {
-        now: AtomicUsize,
-        max: AtomicUsize,
-    }
-
-    struct YieldOnce(bool);
-
-    impl Future for YieldOnce {
-        type Output = ();
-        fn poll(
-            mut self: core::pin::Pin<&mut Self>,
-            cx: &mut core::task::Context<'_>,
-        ) -> core::task::Poll<()> {
-            if self.0 {
-                return core::task::Poll::Ready(());
-            }
-            self.0 = true;
-            cx.waker().wake_by_ref();
-            core::task::Poll::Pending
-        }
-    }
-
-    impl Concurrency {
-        async fn one<T>(&self, f: impl FnOnce() -> T) -> T {
-            let now = self.now.fetch_add(1, Ordering::SeqCst) + 1;
-            self.max.fetch_max(now, Ordering::SeqCst);
-            YieldOnce(false).await;
-            self.now.fetch_sub(1, Ordering::SeqCst);
-            f()
-        }
-    }
-
-    impl AsyncCipher for Concurrency {
-        type Leaf = Leaf;
-        type Error = Refused;
-        async fn seal(
-            &self,
-            p: Protected<Vec<u8>>,
-            aad: Context<'static>,
-        ) -> Result<Leaf, Refused> {
-            self.one(|| Mock.seal(p, &aad)).await
-        }
-        async fn open(
-            &self,
-            l: Leaf,
-            aad: Context<'static>,
-        ) -> Result<Protected<Vec<u8>>, Refused> {
-            self.one(|| Mock.open(l, &aad)).await
-        }
-    }
-
-    /// Each call waits longer than the one after it, so leaves finish in
-    /// the reverse of the order they started.
-    struct LastFirst(AtomicUsize);
-
-    impl LastFirst {
-        async fn one<T>(&self, f: impl FnOnce() -> T) -> T {
-            let wait = 64usize.saturating_sub(self.0.fetch_add(1, Ordering::SeqCst));
-            for _ in 0..wait {
-                YieldOnce(false).await;
-            }
-            f()
-        }
-    }
-
-    impl AsyncCipher for LastFirst {
-        type Leaf = Leaf;
-        type Error = Refused;
-        async fn seal(
-            &self,
-            p: Protected<Vec<u8>>,
-            aad: Context<'static>,
-        ) -> Result<Leaf, Refused> {
-            self.one(|| Mock.seal(p, &aad)).await
-        }
-        async fn open(
-            &self,
-            l: Leaf,
-            aad: Context<'static>,
-        ) -> Result<Protected<Vec<u8>>, Refused> {
-            self.one(|| Mock.open(l, &aad)).await
-        }
-    }
-
-    #[test]
-    fn the_default_batch_keeps_walk_order_when_leaves_finish_out_of_order() {
-        let values = vec![1u32, 2, 3, 4];
-        let cipher = LastFirst(AtomicUsize::new(0));
-        let sealed = block_on(encrypt_async(values.clone(), &cipher, "ctx")).expect("encrypts");
-        let opened = open_all(&Mock, sealed, &"ctx".into_aad()).expect("opens");
-        let mut log = Vec::new();
-        walk(opened, crate::plaintext::record::Record(&mut log)).expect("walks");
-        assert_eq!(log, record(values.clone()).expect("records"));
-
-        let sealed = encrypt(values.clone(), &Mock, "ctx").expect("encrypts");
-        let mut log = Vec::new();
-        block_on(crate::decrypt_into_async(
-            &cipher,
-            sealed,
-            "ctx",
-            crate::plaintext::record::Record(&mut log),
-        ))
-        .expect("decrypts");
-        assert_eq!(log, record(values).expect("records"));
-    }
-
-    #[test]
-    fn a_malformed_tree_costs_an_async_cipher_no_round_trip() {
-        let leaf = || match encrypt(1u16, &Mock, "ctx").expect("encrypts") {
-            CipherText::Single(leaf) => leaf,
-            _ => unreachable!(),
-        };
-        let duplicate_keys: Node<Leaf> = CipherText::Map(vec![
-            ("k".into(), CipherText::Single(leaf())),
-            ("k".into(), CipherText::Single(leaf())),
-        ]);
-        let remote = Remote::new(true);
-        assert_eq!(
-            block_on(open_all_async(&remote, duplicate_keys, &"ctx".into_aad())).err(),
-            Some(OpenError::Malformed)
-        );
-        assert_eq!(remote.calls(), 0);
-    }
-
-    #[test]
     fn seal_and_open_errors_say_what_failed() {
         assert_eq!(LeafCount::TooFew.to_string(), "too few leaves");
         assert_eq!(LeafCount::TooMany.to_string(), "too many leaves");
@@ -903,201 +549,41 @@ mod tests {
         is_error(&OpenError::<&str>::Malformed);
     }
 
+    /// A cipher whose key provider is down.
+    struct Down;
+
+    impl Cipher for Down {
+        type Leaf = Leaf;
+        type Error = &'static str;
+
+        fn seal(&self, _: Protected<Vec<u8>>, _: &Context<'_>) -> Result<Leaf, &'static str> {
+            Err("key provider unavailable")
+        }
+
+        fn open(&self, _: Leaf, _: &Context<'_>) -> Result<Protected<Vec<u8>>, &'static str> {
+            Err("kms unavailable")
+        }
+    }
+
     #[test]
-    fn the_default_batch_bounds_how_many_leaves_are_in_flight() {
-        let cipher = Concurrency::default();
-        let many: Vec<u32> = (0..200).collect();
-        let sealed = block_on(encrypt_async(many.clone(), &cipher, "ctx")).expect("encrypts");
-        let max = cipher.max.load(Ordering::SeqCst);
-        assert!(max > 1 && max <= DEFAULT_CONCURRENCY, "{max}");
+    fn a_provider_error_on_open_is_not_reported_as_tampering() {
+        let sealed = encrypt(34u32, &Mock, ()).expect("encrypts");
         let mut log = Vec::new();
-        block_on(crate::decrypt_into_async(
-            &cipher,
-            sealed,
-            "ctx",
-            crate::plaintext::record::Record(&mut log),
-        ))
-        .expect("decrypts");
-        assert!(cipher.max.load(Ordering::SeqCst) <= DEFAULT_CONCURRENCY);
-        assert_eq!(log, record(many).expect("records"));
-    }
-
-    #[test]
-    fn encrypt_async_walks_before_returning_a_send_future() {
-        // A source a JavaScript binding might hand over: not `Send`.
-        #[derive(Clone)]
-        struct Local(std::rc::Rc<u32>);
-        impl crate::Encrypt for Local {
-            fn visit<S: crate::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-                (*self.0).visit(sink)
-            }
-        }
-        fn assert_send<T: Send>(t: T) -> T {
-            t
-        }
-        let remote = Remote::new(true);
-        let future = assert_send(encrypt_async(Local(std::rc::Rc::new(34)), &remote, "ctx"));
-        assert_eq!(remote.calls(), 0);
-        block_on(future).expect("encrypts");
-        assert_eq!(remote.calls(), 1);
-    }
-
-    #[test]
-    fn a_cipher_that_miscounts_is_refused() {
-        struct DropsOne;
-        impl Cipher for DropsOne {
-            type Leaf = Leaf;
-            type Error = Refused;
-            fn seal(
-                &self,
-                plaintext: Protected<Vec<u8>>,
-                aad: &Context<'_>,
-            ) -> Result<Leaf, Refused> {
-                Mock.seal(plaintext, aad)
-            }
-            fn open(&self, leaf: Leaf, aad: &Context<'_>) -> Result<Protected<Vec<u8>>, Refused> {
-                Mock.open(leaf, aad)
-            }
-        }
-        struct Extra(Remote);
-        impl AsyncCipher for Extra {
-            type Leaf = Leaf;
-            type Error = Refused;
-            async fn seal(
-                &self,
-                plaintext: Protected<Vec<u8>>,
-                aad: Context<'static>,
-            ) -> Result<Leaf, Refused> {
-                self.0.seal(plaintext, aad).await
-            }
-            async fn open(
-                &self,
-                leaf: Leaf,
-                aad: Context<'static>,
-            ) -> Result<Protected<Vec<u8>>, Refused> {
-                self.0.open(leaf, aad).await
-            }
-            async fn seal_many(&self, leaves: Vec<Pending>) -> Result<Vec<Leaf>, Refused> {
-                let mut out = self.0.seal_many(leaves).await?;
-                out.push(out[0].clone());
-                Ok(out)
-            }
-            async fn open_many(
-                &self,
-                mut leaves: Vec<(Leaf, Context<'static>)>,
-            ) -> Result<Vec<Protected<Vec<u8>>>, Refused> {
-                leaves.pop();
-                self.0.open_many(leaves).await
-            }
-        }
-        let extra = Extra(Remote::new(true));
         assert!(matches!(
-            block_on(encrypt_async(sample(), &extra, "ctx")),
-            Err(EncryptError::Count(LeafCount::TooMany))
+            decrypt_into(
+                &Down,
+                sealed,
+                (),
+                crate::plaintext::record::Record(&mut log)
+            ),
+            Err(crate::DecryptError::Cipher("kms unavailable"))
         ));
-        let sealed = encrypt(sample(), &DropsOne, "ctx").expect("encrypts");
-        assert_eq!(
-            block_on(open_all_async(&extra, sealed, &"ctx".into_aad())).err(),
-            Some(OpenError::<Refused>::Count(LeafCount::TooFew))
-        );
-    }
-
-    #[test]
-    fn a_batching_cipher_makes_one_round_trip_each_way() {
-        let remote = Remote::new(true);
-        let sealed = block_on(encrypt_async(sample(), &remote, "ctx")).expect("encrypts");
-        assert_eq!(remote.calls(), 1);
-        let mut log = Vec::new();
-        block_on(crate::decrypt_into_async(
-            &remote,
-            sealed,
-            "ctx",
-            crate::plaintext::record::Record(&mut log),
-        ))
-        .expect("decrypts");
-        assert_eq!(remote.calls(), 2);
-        assert_eq!(log, record(sample()).expect("records"));
-    }
-
-    #[test]
-    fn a_document_with_no_leaves_makes_no_cipher_call() {
-        // A top-level passthrough seals nothing, so a batching provider is
-        // not asked for an empty batch either way.
-        struct Pass;
-        impl crate::Encrypt for Pass {
-            fn visit<S: crate::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-                sink.passthrough(&"public")
-            }
-        }
-        let remote = Remote::new(true);
-        let sealed = block_on(encrypt_async(Pass, &remote, "ctx")).expect("encrypts");
-        assert!(matches!(sealed, CipherText::Passthrough(_)));
-        let mut log = Vec::new();
-        block_on(crate::decrypt_into_async(
-            &remote,
-            sealed,
-            "ctx",
-            crate::plaintext::record::Record(&mut log),
-        ))
-        .expect("decrypts");
-        assert_eq!(remote.calls(), 0);
-        assert_eq!(log, record(Pass).expect("records"));
-    }
-
-    #[test]
-    fn without_a_batch_api_each_leaf_is_its_own_call() {
-        let remote = Remote::new(false);
-        let sealed = block_on(encrypt_async(sample(), &remote, "ctx")).expect("encrypts");
-        assert_eq!(remote.calls(), 5);
-        let mut log = Vec::new();
-        block_on(crate::decrypt_into_async(
-            &remote,
-            sealed,
-            "ctx",
-            crate::plaintext::record::Record(&mut log),
-        ))
-        .expect("decrypts");
-        assert_eq!(remote.calls(), 10);
-    }
-
-    #[test]
-    fn sync_and_async_ciphers_read_each_others_leaves() {
-        let remote = Remote::new(true);
-        let sealed = block_on(encrypt_async(34u32, &remote, ())).expect("encrypts");
-        let mut log = Vec::new();
-        decrypt_into(
-            &Mock,
-            sealed,
-            (),
-            crate::plaintext::record::Record(&mut log),
-        )
-        .expect("decrypts");
-        assert_eq!(log, [Event::Scalar(None, Owned::Int(Int::U32(34)))]);
     }
 
     #[test]
     fn a_cipher_failure_fails_the_document() {
-        struct Down;
-        impl AsyncCipher for Down {
-            type Leaf = Leaf;
-            type Error = &'static str;
-            async fn seal(
-                &self,
-                _: Protected<Vec<u8>>,
-                _: Context<'static>,
-            ) -> Result<Leaf, &'static str> {
-                Err("key provider unavailable")
-            }
-            async fn open(
-                &self,
-                _: Leaf,
-                _: Context<'static>,
-            ) -> Result<Protected<Vec<u8>>, &'static str> {
-                Err("key provider unavailable")
-            }
-        }
         assert!(matches!(
-            block_on(encrypt_async(34u32, &Down, ())),
+            encrypt(34u32, &Down, ()),
             Err(EncryptError::Cipher("key provider unavailable"))
         ));
     }

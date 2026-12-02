@@ -4560,8 +4560,6 @@ name = "vitaminc-aead"
 version = "0.10.0"
 dependencies = [
  "bytes",
- "futures-executor",
- "futures-util",
  "jiff",
  "quickcheck",
  "quickcheck_macros",
@@ -4668,7 +4666,6 @@ dependencies = [
 name = "vitaminc-normalize"
 version = "0.10.0"
 dependencies = [
- "futures-executor",
  "jiff",
  "orderable-bytes",
  "quickcheck",

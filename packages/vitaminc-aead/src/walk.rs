@@ -21,7 +21,7 @@ use vitaminc_protected::{Buffer, Controlled};
 
 use crate::leaf::{self, Item};
 use crate::plaintext::{Error, MapSink, SeqSink, Sink, SourceError};
-use crate::seal::{open_all, open_all_async, AsyncCipher, Cipher, Node, OpenError, Opened};
+use crate::seal::{open_all, Cipher, Node, OpenError, Opened};
 use crate::{CipherText, IntoAad};
 
 /// Why decryption failed.
@@ -112,35 +112,6 @@ where
         sink,
     )
     .map_err(DecryptError::with_cipher)
-}
-
-/// Decrypt through an async cipher. Every leaf is opened before the sink
-/// sees anything, so the sink itself is never awaited.
-///
-/// The sink is held across the await, so the future is `Send` only if the
-/// sink is. A caller with a sink that is not (a builder of JavaScript
-/// values) awaits [`open_all_async`] and then calls [`walk`] itself.
-///
-/// # Errors and cancellation
-///
-/// Has the same partial-output behavior as [`decrypt_into`] once walking starts.
-/// While opening is suspended the sink has not been visited. Dropping the future
-/// drops owned state but cannot guarantee cancellation of a remote request.
-pub async fn decrypt_into_async<'a, C, S, A>(
-    cipher: &C,
-    node: Node<C::Leaf>,
-    aad: A,
-    sink: S,
-) -> Result<S::Ok, DecryptError<S::Error, C::Error>>
-where
-    C: AsyncCipher,
-    S: Sink,
-    A: IntoAad<'a>,
-{
-    let opened = open_all_async(cipher, node, &aad.into_aad())
-        .await
-        .map_err(opening)?;
-    walk(opened, sink).map_err(DecryptError::with_cipher)
 }
 
 fn sealed_any<'n, L: 'n>(mut nodes: impl Iterator<Item = &'n Node<L>>) -> bool {
