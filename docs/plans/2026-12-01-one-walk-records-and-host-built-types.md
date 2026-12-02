@@ -272,7 +272,8 @@ rule, and a value that is built from three terms.
 
 PR #2003 moves vitaminc's Go codec into this repository as
 `languages/golang/internal/frame`. Every Go step here is written against
-that package. vitaminc's `vcencrypt` is to be deleted. After that, nothing
+that package. Step 1.5 adds a public package beside it, for the reader and
+the visitor. vitaminc's `vcencrypt` is to be deleted. After that, nothing
 outside this repository reads the tree.
 
 ### 1.1 Go's plan carries match options
@@ -501,10 +502,28 @@ visitor does not read. The reader refuses a repeated key.
 
 | | Go | TypeScript |
 |---|---|---|
-| Where | `languages/golang/internal/frame`, on that package's reader | `languages/typescript/packages/recipher-js/src`, in TypeScript |
-| Who can use it | The SDK and `encrypt/eql`. Generated code reaches it through `gensupport` | The package and the EQL extension |
+| Where | A public package of the Go module. This plan proposes `languages/golang/encrypt/transcode` | `languages/typescript/packages/recipher-js/src`, in TypeScript |
+| Who can use it | Any Go module: the SDK, `encrypt/eql`, and a type that is written outside this repository | The package and the EQL extension |
 | Failures | Two errors: malformed bytes, and a shape the type does not store | The same two, as a result value. Nothing throws |
 | The way back | `MarshalCipherText` exists | A small encoder, for the tree a decrypt sends |
+
+**Go's reader and visitor are public.** A stored type implements the
+visitor, so the visitor is the interface that a new type is written
+against. `encrypt/eql` is the first package to use it. Other packages are
+likely to use it later.
+
+- **Why not `internal`.** Go lets only code inside `languages/golang` import
+  a package under `languages/golang/internal`. `encrypt/eql` is inside. A
+  type in another module is not.
+- **Why not `gensupport`.** That package is for code that `stashgen` writes.
+  The package's documentation says that a program never imports it
+  (`languages/golang/encrypt/gensupport/gensupport.go:3`).
+- **No internal type in an exported name.** A type outside the module has to
+  name everything that the visitor's methods take. The experiment's package
+  was public and imported the standard library alone.
+- **The cost.** The visitor becomes public API of the Go module. A new kind
+  of node adds a method to the interface. That change breaks a type that
+  does not embed the default. See the open questions.
 
 **TypeScript needs the tree first.** Today the package gives TypeScript one
 opaque `Ciphertext`, for a single value
@@ -524,8 +543,8 @@ Rules for both:
 - **One parser for each language.** Outside tests, Go decodes the tree in
   one place (`languages/golang/encrypt/records.go:93`, through a wrapper).
   After #2003, the function that call reaches is `UnmarshalCipherText` in
-  `internal/frame`. That function becomes a visitor on the new reader, or it
-  is removed when the caller moves.
+  `internal/frame`. That function becomes a visitor on the public reader, or
+  it is removed when the caller moves.
 - **Hostile input.** The bytes come from the guest. Both directions are
   still treated as input an attacker can reach, as the Rust codec treats
   them. The reader refuses every truncation, a repeated key, a tree deeper
@@ -819,10 +838,11 @@ codec. After step 1.3, that fuzzing covers the new node.
    (`packages/stack-encrypt-derive/src/owned_encrypt.rs:447`).
 7. Text in a query: what is the tree form of a JSON operator's answer? The
    JSON operators return text, not bytes. Nobody has tried them as a tree.
-8. Go's visitor: which package makes it public? Generated code cannot
-   import an `internal` package. This plan assumes `gensupport` does it.
-   PR #2003 asks a related question about exported methods that take
-   internal types.
+8. Go's visitor: what is its public package called? Step 1.5 proposes
+   `encrypt/transcode`, after the Rust module. Does the interface also make
+   every type embed the default? With that rule, a new kind of node does
+   not break a type that is written outside this repository. PR #2003 asks
+   a related question about exported methods that take internal types.
 9. The crates of the term sinks: when do they move? No step here needs the
    move.
 10. Draft PR #2031: does it close?
