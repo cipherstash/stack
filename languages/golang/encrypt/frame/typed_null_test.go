@@ -1,49 +1,50 @@
-package vcffi
+package frame
 
 import (
 	"bytes"
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
-// typedNullAnswers pins each FixedType's typed null: the cross-language
-// bytes the Rust codec writes for the same type (vitaminc-aead's leaf
-// tests), beside a value of the type, which must be as long.
+// typedNullAnswers lists the typed null of each fixed-width type. The
+// encoder writes a typed null for a nil pointer to the type. The Rust codec
+// writes the same bytes for the same type, and the leaf tests of
+// vitaminc-aead check them. Each row also has a value of the type. The typed
+// null must be as long as the encoded value.
 var typedNullAnswers = []struct {
-	t       vcvalue.FixedType
+	name    string
+	nilPtr  any
 	hex     string
 	present any
 }{
-	{vcvalue.TypeInt8, "150c", int8(-1)},
-	{vcvalue.TypeInt16, "150e00", int16(-1)},
-	{vcvalue.TypeInt32, "1504000000", int32(-1)},
-	{vcvalue.TypeInt64, "1505" + zeros(7), int64(-1)},
-	{vcvalue.TypeInt128, "1510" + zeros(15), vcvalue.Int128{1}},
-	{vcvalue.TypeUint8, "150d", uint8(1)},
-	{vcvalue.TypeUint16, "150f00", uint16(1)},
-	{vcvalue.TypeUint32, "1506000000", uint32(1)},
-	{vcvalue.TypeUint64, "1507" + zeros(7), uint64(1)},
-	{vcvalue.TypeUint128, "1511" + zeros(15), vcvalue.Uint128{1}},
-	{vcvalue.TypeFloat32, "1508000000", float32(1.5)},
-	{vcvalue.TypeFloat64, "1509" + zeros(7), 1.5},
-	{vcvalue.TypeDate, "1512000000", vcvalue.Date{Year: 1999, Month: 12, Day: 31}},
-	{vcvalue.TypeTimestamp, "1513" + zeros(11), time.Unix(1_700_000_000, 5).UTC()},
-	{vcvalue.TypeDecimal, "1514" + zeros(15), vcvalue.Decimal{Scale: 2, Coefficient: [12]byte{150}}},
-	{vcvalue.TypeUUID, "15f305000b" + zeros(15), vcvalue.UUID{0xAB}},
+	{"int8", (*int8)(nil), "150c", int8(-1)},
+	{"int16", (*int16)(nil), "150e00", int16(-1)},
+	{"int32", (*int32)(nil), "1504000000", int32(-1)},
+	{"int64", (*int64)(nil), "1505" + zeros(7), int64(-1)},
+	{"int128", (*value.Int128)(nil), "1510" + zeros(15), value.Int128{1}},
+	{"uint8", (*uint8)(nil), "150d", uint8(1)},
+	{"uint16", (*uint16)(nil), "150f00", uint16(1)},
+	{"uint32", (*uint32)(nil), "1506000000", uint32(1)},
+	{"uint64", (*uint64)(nil), "1507" + zeros(7), uint64(1)},
+	{"uint128", (*value.Uint128)(nil), "1511" + zeros(15), value.Uint128{1}},
+	{"float32", (*float32)(nil), "1508000000", float32(1.5)},
+	{"float64", (*float64)(nil), "1509" + zeros(7), 1.5},
+	{"date", (*value.Date)(nil), "1512000000", value.Date{Year: 1999, Month: 12, Day: 31}},
+	{"timestamp", (*time.Time)(nil), "1513" + zeros(11), time.Unix(1_700_000_000, 5).UTC()},
+	{"decimal", (*value.Decimal)(nil), "1514" + zeros(15), value.Decimal{Scale: 2, Coefficient: [12]byte{150}}},
+	{"uuid", (*value.UUID)(nil), "15f305000b" + zeros(15), value.UUID{0xAB}},
 }
 
 func zeros(n int) string { return hex.EncodeToString(make([]byte, n)) }
 
 func TestTypedNullKnownAnswers(t *testing.T) {
 	for _, row := range typedNullAnswers {
-		t.Run(fmt.Sprint(row.t), func(t *testing.T) {
-			got, err := Marshal(vcvalue.TypedNull{Type: row.t})
+		t.Run(row.name, func(t *testing.T) {
+			got, err := Marshal(row.nilPtr)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,32 +55,23 @@ func TestTypedNullKnownAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// A frame gives bytes a length prefix; a typed null of a UUID
-			// has none, because its sealed leaf has none.
+			// A frame writes bytes with a length prefix. The typed null of a
+			// UUID has no length prefix, because the sealed leaf of a UUID
+			// has none.
 			want := len(present)
-			if row.t == vcvalue.TypeUUID {
+			if row.name == "uuid" {
 				want -= 4
 			}
 			if len(got) != want {
 				t.Fatalf("typed null is %d bytes, a value %d", len(got), want)
 			}
-			// It reads back as nil, like every null, and writes back as one.
+			// The typed null reads back as nil, as every null does. The nil
+			// is then written as a plain null.
 			v, err := Unmarshal(got)
 			if err != nil || v != nil {
 				t.Fatalf("decoded %#v, %v", v, err)
 			}
 		})
-	}
-	if len(typedNullAnswers) != int(vcvalue.TypeUUID) {
-		t.Fatalf("pinned %d of %d types", len(typedNullAnswers), vcvalue.TypeUUID)
-	}
-}
-
-func TestAnInvalidFixedTypeFailsTheEncode(t *testing.T) {
-	for _, ft := range []vcvalue.FixedType{0, vcvalue.TypeUUID + 1, 255} {
-		if _, err := Marshal(vcvalue.TypedNull{Type: ft}); !errors.Is(err, vcvalue.ErrInvalidFixedType) {
-			t.Fatalf("%v: got %v", ft, err)
-		}
 	}
 }
 
@@ -101,10 +93,10 @@ func (p *ptrEncoded) EncryptValue(enc Encoder) error {
 // A pointer type that points at itself never reaches a non-pointer.
 type selfPointer *selfPointer
 
-// A nil pointer to a fixed-width type is a typed null, the Go side of
-// Rust's Option<T>; a nil with no fixed-width type to go by is the plain
-// null. Each case is encoded twice, since the second encode reads the
-// per-type cache.
+// A nil pointer to a fixed-width type is written as a typed null, as Rust
+// writes an Option<T>. A nil whose type has no fixed width is written as the
+// plain null. Each case is encoded twice, because the second encode reads
+// the cache for the type.
 func TestANilPointerIsATypedNullWhenItsTypeIsFixedWidth(t *testing.T) {
 	type age int32
 	var missing *int32
@@ -126,12 +118,12 @@ func TestANilPointerIsATypedNullWhenItsTypeIsFixedWidth(t *testing.T) {
 		{"*float32", (*float32)(nil), "1508000000"},
 		{"*float64", (*float64)(nil), "1509" + zeros(7)},
 		{"*time.Time", (*time.Time)(nil), "1513" + zeros(11)},
-		{"*vcvalue.Date", (*vcvalue.Date)(nil), "1512000000"},
-		{"*vcvalue.Timestamp", (*vcvalue.Timestamp)(nil), "1513" + zeros(11)},
-		{"*vcvalue.Decimal", (*vcvalue.Decimal)(nil), "1514" + zeros(15)},
-		{"*vcvalue.UUID", (*vcvalue.UUID)(nil), "15f305000b" + zeros(15)},
-		{"*vcvalue.Int128", (*vcvalue.Int128)(nil), "1510" + zeros(15)},
-		{"*vcvalue.Uint128", (*vcvalue.Uint128)(nil), "1511" + zeros(15)},
+		{"*Date", (*value.Date)(nil), "1512000000"},
+		{"*Timestamp", (*value.Timestamp)(nil), "1513" + zeros(11)},
+		{"*Decimal", (*value.Decimal)(nil), "1514" + zeros(15)},
+		{"*UUID", (*value.UUID)(nil), "15f305000b" + zeros(15)},
+		{"*Int128", (*value.Int128)(nil), "1510" + zeros(15)},
+		{"*Uint128", (*value.Uint128)(nil), "1511" + zeros(15)},
 		{"named *age", (*age)(nil), "1504000000"},
 		{"**int32", (**int32)(nil), "1504000000"},
 		{"&(nil *int32)", &missing, "1504000000"},
@@ -164,90 +156,10 @@ func TestANilPointerIsATypedNullWhenItsTypeIsFixedWidth(t *testing.T) {
 	}
 }
 
-// An Encryptable that always writes one value of one fixed-width type:
-// a FixedWidth, the Go side of Rust's Encrypt::FIXED.
-type money struct{ cents int64 }
-
-func (m money) EncryptValue(enc Encoder) error {
-	enc.Int64(m.cents)
-	return nil
-}
-
-func (money) FixedType() vcvalue.FixedType { return vcvalue.TypeInt64 }
-
-// The same, declared on the pointer.
-type ptrMoney struct{ cents int64 }
-
-func (m *ptrMoney) EncryptValue(enc Encoder) error {
-	enc.Int64(m.cents)
-	return nil
-}
-
-func (*ptrMoney) FixedType() vcvalue.FixedType { return vcvalue.TypeInt64 }
-
-// A FixedWidth that declares a type that is not one.
-type badWidth struct{}
-
-func (badWidth) EncryptValue(enc Encoder) error {
-	enc.String("custom")
-	return nil
-}
-
-func (badWidth) FixedType() vcvalue.FixedType { return 0 }
-
-func TestANilPointerToAFixedWidthEncryptableIsATypedNullOfItsType(t *testing.T) {
-	want := "1505" + zeros(7)
-	for _, c := range []struct {
-		name string
-		v    any
-	}{
-		{"*money", (*money)(nil)},
-		{"**money", (**money)(nil)},
-		{"*ptrMoney", (*ptrMoney)(nil)},
-		{"**ptrMoney", (**ptrMoney)(nil)},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			got, err := Marshal(c.v)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if hex.EncodeToString(got) != want {
-				t.Fatalf("got %x, want %s", got, want)
-			}
-		})
-	}
-	// A present value is as long, and still written by EncryptValue.
-	present, err := Marshal(&money{cents: 150})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hex.EncodeToString(present) != "059600000000000000" {
-		t.Fatalf("present: got %x", present)
-	}
-	// Through a struct field, where a nil would otherwise show by length.
-	type order struct{ Refund *money }
-	absent, err := Marshal(order{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.HasSuffix(absent, []byte{tagTypedNull, tagInt64, 0, 0, 0, 0, 0, 0, 0}) {
-		t.Fatalf("absent: %x", absent)
-	}
-	// A declared type that is not a fixed-width type fails the encode, and
-	// never writes the plain null in its place. A present value is not
-	// asked.
-	if _, err := Marshal((*badWidth)(nil)); !errors.Is(err, vcvalue.ErrInvalidFixedType) {
-		t.Fatalf("invalid declared type: got %v", err)
-	}
-	if _, err := Marshal(badWidth{}); err != nil {
-		t.Fatalf("present: %v", err)
-	}
-}
-
 func TestAStructsNilFieldsAreTypedNulls(t *testing.T) {
 	type person struct {
 		Name string
-		Born *vcvalue.Date
+		Born *value.Date
 		Age  *int32
 		Tags []string
 		Any  any
@@ -260,25 +172,27 @@ func TestAStructsNilFieldsAreTypedNulls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range v.(vcvalue.Object) {
+	for _, f := range v.(value.Object) {
 		if (f.Key == "Born" || f.Key == "Age" || f.Key == "Any") && f.Value != nil {
 			t.Fatalf("%s decoded %#v", f.Key, f.Value)
 		}
 	}
-	// Born and Age carry their padding; Any has no type to go by, and a nil
-	// slice is an empty sequence, as it always was.
+	// Born and Age are written as typed nulls, with their padding. Any has
+	// no type, so it is written as the plain null. A nil slice is written as
+	// an empty sequence.
 	if !bytes.Contains(got, []byte{tagTypedNull, tagDate, 0, 0, 0}) ||
 		!bytes.Contains(got, []byte{tagTypedNull, tagInt32, 0, 0, 0}) {
 		t.Fatalf("no typed nulls in %x", got)
 	}
 }
 
-// The explicit channel, for an Encryptable that knows the type.
+// An Encryptable in this package calls the method that Encode uses to write
+// a typed null.
 type maybeAge struct{ v *int32 }
 
 func (m maybeAge) EncryptValue(enc Encoder) error {
 	if m.v == nil {
-		enc.TypedNull(vcvalue.TypeInt32)
+		enc.typedNull(nullOf(tagInt32))
 	} else {
 		enc.Int32(*m.v)
 	}
@@ -293,10 +207,11 @@ func TestTheTypedNullChannel(t *testing.T) {
 	if hex.EncodeToString(got) != "1504000000" {
 		t.Fatalf("got %x", got)
 	}
-	// It completes exactly one slot, like every terminal.
+	// The typed null counts as exactly one value in its slot, as every
+	// scalar does.
 	enc := func(e Encoder) error {
 		s := e.Seq()
-		s.Elem().TypedNull(vcvalue.TypeUint8)
+		s.Elem().typedNull(nullOf(tagUint8))
 		s.Elem().Null()
 		return s.End()
 	}
@@ -313,9 +228,9 @@ type encryptableFunc func(Encoder) error
 
 func (f encryptableFunc) EncryptValue(e Encoder) error { return f(e) }
 
-// Every absence has one encoding: the decoder refuses anything a writer
-// does not write. The shared corpus pins the same refusals for every
-// language; these are the Go-specific edges around them.
+// Every absent value has one encoding, so the decoder refuses any bytes that
+// no encoder writes. The shared corpus tests the same refusals in every
+// language. The cases below are specific to Go.
 func TestATypedNullIsReadStrictly(t *testing.T) {
 	refused := []string{
 		"15", "1504", "15040000", "1504000001", "150400000000",
@@ -346,29 +261,27 @@ func TestATypedNullIsReadStrictly(t *testing.T) {
 	}
 }
 
-// Every fixed-width marker and kind writes its values with the header its
-// typed null carries, so the one table cannot pad a type as something it is
-// not. A marker added without a sample here fails the test.
+// For every fixed-width type in the markers table and every numeric kind, a
+// value starts with the header that its typed null has. The table therefore
+// cannot pad a type as if it were a different type. The test fails for a
+// type that is added to the markers table with no sample here.
 func TestEveryFixedTypeIsWrittenWithItsTypedNullsHeader(t *testing.T) {
 	samples := map[reflect.Type]any{
-		reflect.TypeOf(vcvalue.Int128{}):    vcvalue.Int128{1},
-		reflect.TypeOf(vcvalue.Uint128{}):   vcvalue.Uint128{1},
-		reflect.TypeOf(vcvalue.Date{}):      vcvalue.Date{Year: 2000, Month: 1, Day: 1},
-		reflect.TypeOf(time.Time{}):         time.Unix(7, 0),
-		reflect.TypeOf(vcvalue.Timestamp{}): vcvalue.Timestamp{Seconds: 7},
-		reflect.TypeOf(vcvalue.Decimal{}):   vcvalue.Decimal{Scale: 1},
-		reflect.TypeOf(vcvalue.UUID{}):      vcvalue.UUID{1},
+		reflect.TypeOf(value.Int128{}):    value.Int128{1},
+		reflect.TypeOf(value.Uint128{}):   value.Uint128{1},
+		reflect.TypeOf(value.Date{}):      value.Date{Year: 2000, Month: 1, Day: 1},
+		reflect.TypeOf(time.Time{}):       time.Unix(7, 0),
+		reflect.TypeOf(value.Timestamp{}): value.Timestamp{Seconds: 7},
+		reflect.TypeOf(value.Decimal{}):   value.Decimal{Scale: 1},
+		reflect.TypeOf(value.UUID{}):      value.UUID{1},
 	}
-	check := func(name string, ft vcvalue.FixedType, sample any) {
-		null, err := Marshal(vcvalue.TypedNull{Type: ft})
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
+	check := func(name string, null []byte, sample any) {
 		value, err := Marshal(sample)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		// The typed null's header (after its tag) begins the value's.
+		// The header of the typed null, after its tag, starts the encoded
+		// value.
 		header := null[1:]
 		for len(header) > 0 && header[len(header)-1] == 0 {
 			header = header[:len(header)-1]
@@ -377,25 +290,26 @@ func TestEveryFixedTypeIsWrittenWithItsTypedNullsHeader(t *testing.T) {
 			t.Fatalf("%s: value %x does not start with its typed null's header %x", name, value, header)
 		}
 	}
-	// Every sample is of a fixed-width marker, so a marker that loses its
-	// fixed type is caught, not skipped.
+	// Every sample is of a fixed-width type in the markers table. The test
+	// therefore fails for a type that stops being fixed width, and does not
+	// skip it.
 	for typ := range samples {
-		if markers[typ].fixed == 0 {
+		if markers[typ].null == nil {
 			t.Fatalf("%v has a sample but no typed null", typ)
 		}
 	}
 	for typ, m := range markers {
-		if m.fixed == 0 {
+		if m.null == nil {
 			continue
 		}
 		sample, ok := samples[typ]
 		if !ok {
 			t.Fatalf("no sample for the fixed-width marker %v", typ)
 		}
-		check(typ.String(), m.fixed, sample)
+		check(typ.String(), m.null, sample)
 	}
 	for kind, n := range numericKinds {
-		check(kind.String(), n.fixed, reflect.Zero(kindTypes[kind]).Interface())
+		check(kind.String(), n.null, reflect.Zero(kindTypes[kind]).Interface())
 	}
 }
 

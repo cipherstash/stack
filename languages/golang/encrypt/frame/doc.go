@@ -1,55 +1,100 @@
-// Package vcffi is the shared FFI transport codec of the vitaminc Go
-// bindings: the wire encoding that carries a value tree into a wasm guest
-// and a ciphertext tree back out, together with the Encryptable/Encoder
-// extension point for types that control their own encoding.
+// Package frame encodes and decodes the bytes that the Go module exchanges
+// with its guests. A guest is a WebAssembly module that the Go module runs.
+// The Stack Encrypt guest is the guest that encrypts and decrypts.
 //
-// It exists as its own module so every binding that owns a wasm boundary
-// speaks the same bytes from one implementation — vcencrypt (the
-// vitaminc-encrypt reference binding) and the stack-encrypt Go SDK are the
-// intended consumers. Forking the codec per binding is exactly the failure
-// mode this module prevents: one codec, one hostile-input test suite, one
-// fuzz corpus.
+// A frame is the bytes that encode one value. The package has three
+// encodings:
 //
-// # Transport, and one storage profile
+//   - The value encoding is for a value that crosses between Go and a guest.
+//     [Marshal] writes it and [Unmarshal] reads it.
+//   - The ciphertext encoding is for a ciphertext tree that crosses between
+//     Go and the Stack Encrypt guest. [MarshalCipherText] writes it and
+//     [UnmarshalCipherText] reads it.
+//   - The storage profile is for a value that a program stores, as a blob.
+//     [MarshalStorage] writes it and [UnmarshalStorage] reads it.
 //
-// The transport bytes are an FFI detail with no compatibility commitment:
-// nothing [Marshal], [Encode] or [MarshalCipherText] writes should ever be
-// persisted. The one exception is the storage profile, [MarshalStorage] and
-// [UnmarshalStorage], which write and read a value as a versioned blob for
-// bytes that are kept. Its format is shared with the Rust module
-// vitaminc_aead_frame::storage, specified in packages/aead-frame/STORAGE.md,
-// frozen at version 1, and pinned by the golden corpus in
-// packages/aead-frame/testdata/storage-v1.json, which this package's tests
-// read. Use it, and only it, for bytes that outlive the process that wrote
-// them. The other frozen format is the sealed leaf inside the AEAD envelope
-// (see vcvalue.Sealed and the Rust crate vitaminc-aead's leaf codec).
+// The Rust crate recipher-frame implements the same encodings. The Go code
+// and the Rust code share nothing. The tests of both read the same two files
+// of expected bytes: the value corpus in conformance/vitaminc-aead, and the
+// storage corpus in packages/recipher-frame/testdata.
+//
+// The codec reads and writes the types of package
+// [github.com/cipherstash/stack/languages/golang/encrypt/value]:
+//
+//   - The value types value.Date, value.Decimal, value.Int128,
+//     value.Uint128, and value.UUID.
+//   - value.Object and value.Field, for a decoded map. The fields are in the
+//     order they were encoded.
+//   - value.Plain, for a passthrough value. A passthrough value is neither
+//     encrypted nor authenticated.
+//
+// # Transport bytes and the storage profile
+//
+// Never store the bytes that [Marshal], [Encode], or [MarshalCipherText]
+// writes. Those are transport bytes. Transport bytes exist only while a call
+// crosses into or out of a guest. A later release can change their encoding.
+//
+// Store only the bytes of the storage profile. [MarshalStorage] writes a
+// value as a versioned blob, and [UnmarshalStorage] reads one. The format is
+// version 1 of packages/recipher-frame/STORAGE.md, and that version never
+// changes. The Rust module recipher_frame::storage reads and writes the same
+// format. The tests of this package check the format against the storage
+// corpus.
 //
 // # Values and ciphertexts
 //
-// [Marshal] and [Unmarshal] carry the plaintext value model (Go natives,
-// vcvalue.Object for maps, vcvalue.Plain for passthrough): Marshal walks
-// ordinary Go values with encoding/json-style rules, consulting
-// [Encryptable] first so a user type can drive the [Encoder] channels
-// itself.
+// [Marshal] and [Unmarshal] encode and decode a value. A value is one of
+// these:
 //
-// [MarshalCipherText] and [UnmarshalCipherText] carry the ciphertext tree.
-// Its structural nodes ([]any, map[string]any, vcvalue.Plain) are common to
-// every binding, but the sealed-leaf marker types are deliberately not: each
-// binding supplies a [LeafSet] mapping its own leaf types onto the framing,
-// so a leaf sealed by one cipher is a distinct Go type from a leaf sealed by
-// another and can never scan or marshal where the other belongs.
-// [VCValueLeaves] is the set for the vcvalue model types.
+//   - a Go scalar
+//   - a value type
+//   - a []any, for a list
+//   - a value.Object, for a decoded map
+//   - a value.Plain, for a passthrough value
+//
+// Marshal encodes any other Go value by reflection, with rules like those of
+// encoding/json. Before Marshal uses reflection, it checks whether the value
+// implements [Encryptable]. A type that implements Encryptable writes itself
+// through an [Encoder].
+//
+// [MarshalCipherText] and [UnmarshalCipherText] encode and decode a
+// ciphertext tree. The codec defines the structural nodes of the tree:
+// []any, map[string]any, and value.Plain. The caller defines the types of the
+// sealed leaves. A sealed leaf is one encrypted value in the tree.
+//
+// The caller gives the codec a [LeafSet]. The LeafSet converts between the
+// caller's leaf types and the encoded leaves. A leaf therefore has a Go type
+// of its own. No other value can be used in place of a leaf.
 //
 // # Hostile input
 //
-// The decoders treat their input as untrusted: recursion depth, length
-// prefixes and item counts are bounded, strings are UTF-8 validated,
-// duplicate map keys are rejected, and every malformed input fails with
-// [ErrMalformed] rather than panicking or over-allocating. The fuzz targets
-// in this package pin that contract.
+// The decoders treat their input as untrusted. Every decoder applies these
+// rules:
 //
-// [ErrMalformed] covers hostile bytes, not caller mistakes: a [LeafSet] that
-// is partially wired, or that does not materialize a kind the buffer carries,
-// fails with its own attributable error, so errors.Is(err, [ErrMalformed]) is
-// a test for bad input rather than a total branch over decode failures.
-package vcffi
+//   - The nesting depth, every length prefix, and every item count have a
+//     limit.
+//   - Every string must be valid UTF-8.
+//   - A map must not have a duplicate key.
+//
+// A decoder returns [ErrMalformed] for every malformed input. A decoder
+// never panics, and never allocates more memory than its input can fill. The
+// fuzz targets in this package test these rules.
+//
+// [ErrMalformed] means that the bytes are bad. A mistake by the caller fails
+// with a different error. That error names the mistake. There are two such
+// mistakes:
+//
+//   - A [LeafSet] has a nil function.
+//   - The Make function of a LeafSet returns nil for a kind of leaf that the
+//     input contains.
+//
+// So errors.Is(err, [ErrMalformed]) tests for bad input. That test is not
+// true for every decode failure.
+//
+// # Origin
+//
+// The package was vitaminc's Go package vcffi
+// (github.com/cipherstash/vitaminc/bindings/go/vcffi), and keeps its MIT
+// licence. Package encrypt is built on it. A program needs the package only
+// to write a type that encodes itself: see [Encryptable].
+package frame

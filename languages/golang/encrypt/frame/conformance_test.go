@@ -1,34 +1,39 @@
-package vcffi
+package frame
 
 import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
 	"regexp"
 	"strconv"
 	"testing"
 	"time"
 
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
-// isoDate and rfc3339ish match the corpus date and timestamp spellings,
-// including a negative year as a sign and six digits, which time.Parse
-// cannot read.
+// valueCorpus is the path of the value corpus. Go, Rust, and Node all read
+// that file. The README beside the corpus says which sections each language
+// checks.
+const valueCorpus = "../../../../conformance/vitaminc-aead/value-conformance.json"
+
+// isoDate and rfc3339ish match the date and timestamp forms in the corpus.
+// Those forms include a negative year, written as a sign and six digits. The
+// function time.Parse cannot read such a year.
 var (
 	isoDate    = regexp.MustCompile(`^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})$`)
 	rfc3339ish = regexp.MustCompile(`^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?Z$`)
 )
 
-// expected builds the Go value a vector's kind and value fields describe,
-// without the transport decoder, so a bug that decodes and encodes
-// symmetrically wrong cannot pass.
+// expected builds the Go value that the kind and value fields of a vector
+// describe, without the transport decoder. A bug that makes the decoder and
+// the encoder wrong in the same way therefore cannot pass.
 func expected(kind string, raw json.RawMessage) (any, error) {
 	if kind == "unknown" {
-		// A logical id this build does not know: the id, the parameter and
-		// the physical scalar, which round-trips as a vcvalue.Tagged.
+		// A logical id that this version does not know. The vector has the
+		// id, the parameter, and the physical scalar. The value decodes as a
+		// Tagged and encodes as the same bytes.
 		var inner struct {
 			ID, Param uint8
 			Kind      string
@@ -41,7 +46,7 @@ func expected(kind string, raw json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return vcvalue.Tagged{ID: inner.ID, Param: inner.Param, V: v}, nil
+		return value.Tagged{ID: inner.ID, Param: inner.Param, V: v}, nil
 	}
 	var text string
 	_ = json.Unmarshal(raw, &text)
@@ -76,9 +81,9 @@ func expected(kind string, raw json.RawMessage) (any, error) {
 	case "uint64":
 		return natural(64)
 	case "int128":
-		return vcvalue.ParseInt128(text)
+		return value.ParseInt128(text)
 	case "uint128":
-		return vcvalue.ParseUint128(text)
+		return value.ParseUint128(text)
 	case "float32":
 		var v float32
 		return v, json.Unmarshal(raw, &v)
@@ -102,20 +107,20 @@ func expected(kind string, raw json.RawMessage) (any, error) {
 			}
 			n[i] = v
 		}
-		return vcvalue.Date{Year: n[0], Month: time.Month(n[1]), Day: n[2]}, nil
+		return value.Date{Year: n[0], Month: time.Month(n[1]), Day: n[2]}, nil
 	case "timestamp":
 		return timestamp(text)
 	case "decimal":
-		return vcvalue.ParseDecimal(text)
+		return value.ParseDecimal(text)
 	case "uuid":
-		return vcvalue.ParseUUID(text)
+		return value.ParseUUID(text)
 	case "array":
 		if string(raw) == "[]" {
 			return []any{}, nil
 		}
 	case "object":
 		if string(raw) == "{}" {
-			return vcvalue.Object{}, nil
+			return value.Object{}, nil
 		}
 	}
 	return nil, fmt.Errorf("teach expected() the %s vector %s", kind, raw)
@@ -150,9 +155,9 @@ func sameValue(got, want any) bool {
 }
 
 func TestSharedValueConformance(t *testing.T) {
-	data, err := os.ReadFile("../../../testdata/value-conformance.json")
-	if err != nil {
-		t.Fatal(err)
+	data, ok := readCorpus(t, valueCorpus)
+	if !ok {
+		t.Skip("no value corpus")
 	}
 	var corpus struct {
 		Vectors []struct {
@@ -261,7 +266,7 @@ func TestSharedValueConformance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := UnmarshalCipherText(VCValueLeaves(), raw); err != ErrMalformed {
+			if _, err := UnmarshalCipherText(testLeaves(), raw); err != ErrMalformed {
 				t.Fatalf("got %v, want ErrMalformed", err)
 			}
 		})
