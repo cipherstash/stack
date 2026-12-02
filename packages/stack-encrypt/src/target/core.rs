@@ -1,6 +1,6 @@
 //! Canonical execution shared by the cipher-directed and declaration APIs.
 use super::{CipherRef, Pending, Request};
-use crate::cipher::{open_tree, DataKeys};
+use crate::cipher::{open_tree, seal_tree};
 use crate::{Descriptor, Error, KeysetCipher, StackCipher, StackCipherText};
 use vitaminc_aead::seal::leaves;
 use vitaminc_aead::shape::Root;
@@ -114,8 +114,8 @@ pub(crate) fn seal_pending<'a, K>(
             Some(keyset_id) => keyset_id,
             None => responses.next_keyset()?.id,
         };
-        let keys = DataKeys::new(keyset_id, responses.drain_generated());
-        tree.seal(&aad, &keys).map_err(Error::from)
+        let mut sealing_keys = responses.drain_generated();
+        seal_tree(tree, &aad, keyset_id, &mut sealing_keys).map_err(Error::from)
     })
 }
 

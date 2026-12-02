@@ -93,22 +93,24 @@ impl<L> Node<L> {
 }
 
 impl Node<Plaintext> {
-    /// Seal every leaf with `cipher`, which is given the leaf's plaintext
-    /// and the context its place derives under `context`. Leaves are sealed
-    /// in walk order, the order [`leaves`] lists the sealed tree in.
+    /// Seal every leaf with `seal`, which is given the leaf's plaintext and
+    /// the context its place derives under `context`. Leaves are sealed in
+    /// walk order, the order [`leaves`] lists the sealed tree in.
+    ///
+    /// With one cipher for the whole value, `seal` is
+    /// `|plaintext, context| cipher.seal(plaintext, context)`. A caller
+    /// with a key for each leaf builds that leaf's cipher in `seal`.
     ///
     /// # Errors
     ///
-    /// The first error the cipher returns. No partial tree is returned, and
-    /// the leaves not yet sealed are wiped.
-    pub fn seal<C: Cipher>(
+    /// The first error `seal` returns. No partial tree is returned, and the
+    /// leaves not yet sealed are wiped.
+    pub fn seal<L, E>(
         self,
         context: &Context<'_>,
-        cipher: &C,
-    ) -> Result<Node<C::Leaf>, C::Error> {
-        map_under(self, context, &mut |plaintext, context| {
-            cipher.seal(plaintext, context)
-        })
+        mut seal: impl FnMut(Plaintext, &Context<'_>) -> Result<L, E>,
+    ) -> Result<Node<L>, E> {
+        map_under(self, context, &mut seal)
     }
 }
 
@@ -465,29 +467,6 @@ mod tests {
         ));
     }
 
-    /// A cipher that uses up a list of numbers, one for each leaf it seals.
-    /// It opens nothing.
-    struct Numbered(core::cell::RefCell<Vec<u8>>);
-
-    impl Numbered {
-        fn new(numbers: Vec<u8>) -> Self {
-            Self(core::cell::RefCell::new(numbers))
-        }
-    }
-
-    impl Cipher for Numbered {
-        type Leaf = u8;
-        type Error = &'static str;
-
-        fn seal(&self, _: Plaintext, _: &Context<'_>) -> Result<u8, Self::Error> {
-            self.0.borrow_mut().pop().ok_or("no number left")
-        }
-
-        fn open(&self, _: u8, _: &Context<'_>) -> Result<Plaintext, Self::Error> {
-            Err("this cipher only seals")
-        }
-    }
-
     mod given_a_value_staged_for_encryption {
         use super::*;
 
@@ -500,7 +479,9 @@ mod tests {
             let staged = staged();
 
             let count = staged.leaf_count();
-            let sealed = staged.seal(&"ctx".into_aad(), &Mock).expect("seals");
+            let sealed = staged
+                .seal(&"ctx".into_aad(), |plaintext, aad| Mock.seal(plaintext, aad))
+                .expect("seals");
 
             assert_eq!(count, 5, "four elements, and the marker of `b`");
             assert_eq!(
@@ -511,18 +492,28 @@ mod tests {
         }
 
         #[test]
-        fn a_cipher_with_state_is_called_once_for_each_leaf() {
-            let cipher = Numbered::new(vec![5, 4, 3, 2, 1]);
+        fn seal_is_called_once_for_each_leaf_in_walk_order() {
+            let mut numbers = vec![5u8, 4, 3, 2, 1];
 
-            let sealed = staged().seal(&"ctx".into_aad(), &cipher);
+            let sealed = staged().seal(&"ctx".into_aad(), |_, _| {
+                numbers.pop().ok_or("no number left")
+            });
 
-            assert!(sealed.is_ok(), "five numbers seal five leaves");
-            assert!(cipher.0.borrow().is_empty(), "every number was used");
+            let sealed: Vec<u8> = leaves(&sealed.expect("five numbers seal five leaves"))
+                .into_iter()
+                .copied()
+                .collect();
+            assert_eq!(sealed, [1, 2, 3, 4, 5], "each leaf has the next number");
+            assert!(numbers.is_empty(), "every number was used");
         }
 
         #[test]
-        fn a_cipher_that_runs_out_fails_the_whole_value() {
-            let sealed = staged().seal(&"ctx".into_aad(), &Numbered::new(vec![1]));
+        fn a_seal_that_fails_fails_the_whole_value() {
+            let mut numbers = vec![1u8];
+
+            let sealed = staged().seal(&"ctx".into_aad(), |_, _| {
+                numbers.pop().ok_or("no number left")
+            });
 
             assert_eq!(
                 sealed.err(),

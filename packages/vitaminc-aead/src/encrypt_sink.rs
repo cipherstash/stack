@@ -148,7 +148,7 @@ where
     A: IntoAad<'a>,
 {
     plan(value)?
-        .seal(&aad.into_aad(), cipher)
+        .seal(&aad.into_aad(), |plaintext, aad| cipher.seal(plaintext, aad))
         .map_err(EncryptError::Cipher)
 }
 

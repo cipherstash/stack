@@ -1139,8 +1139,11 @@ fn plan_with_terms_has_every_term_without_a_cipher() {
             .risky_ref()
     );
     // The plan is the same one `encrypt` would seal.
+    let cipher = Counting::default();
     let sealed = planned
-        .seal(&vitaminc_aead::IntoAad::into_aad("ctx"), &Counting::default())
+        .seal(&vitaminc_aead::IntoAad::into_aad("ctx"), |plaintext, aad| {
+            cipher.seal(plaintext, aad)
+        })
         .expect("seals");
     assert!(matches!(sealed, vitaminc_aead::CipherText::Map(_)));
 }

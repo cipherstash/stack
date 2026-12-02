@@ -91,7 +91,6 @@
 //! concatenation). A compatibility module can be added later to read existing
 //! records as customers of `cipherstash-client` migrate.
 
-use std::cell::RefCell;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -106,7 +105,7 @@ use uuid::Uuid;
 use vitaminc_aead::seal::{open_with, OpenError};
 use vitaminc_aead::{
     Cipher, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
-    LocalCipherText, Node, Opened, Unspecified,
+    LocalCipherText, Node, Opened, Plaintext, Unspecified,
 };
 use vitaminc_encrypt::{Aes256Cipher, Key as AesKey};
 use vitaminc_protected::Protected;
@@ -1950,45 +1949,21 @@ impl TryFrom<SealedValueRepr> for SealedValue {
 // Sealing and opening a tree: one pass each, with the keys in hand
 // =============================================================================
 
-/// The cipher that seals a staged value: each leaf under the next of the
-/// data keys ZeroKMS generated for it. vitaminc derives each leaf's AAD and
-/// visits the leaves. This type decides only where each leaf's key comes
-/// from. A leaf with no key left is refused.
-///
-/// It seals and does not open. A stored value is opened with the keys
-/// retrieved for it ([`open_leaves`]), never with a key generated to seal.
-pub(crate) struct DataKeys<I> {
-    /// The keyset the keys were generated under, which every leaf records.
+/// Seal every leaf of a staged value: each under the next of
+/// `sealing_keys`, the data keys ZeroKMS generated for it, and under the
+/// AAD its place derives from `aad`. vitaminc derives the AAD and visits
+/// the leaves. This crate decides only where each leaf's key comes from. A
+/// leaf with no key left is refused.
+pub(crate) fn seal_tree(
+    tree: Node<Plaintext>,
+    aad: &Context<'_>,
     keyset_id: Uuid,
-    /// [`Cipher::seal`] takes `&self`, and each call uses up one key.
-    keys: RefCell<I>,
-}
-
-impl<I> DataKeys<I> {
-    pub(crate) fn new(keyset_id: Uuid, keys: I) -> Self {
-        Self {
-            keyset_id,
-            keys: RefCell::new(keys),
-        }
-    }
-}
-
-impl<I: Iterator<Item = DataKeyWithTag>> Cipher for DataKeys<I> {
-    type Leaf = SealedValue;
-    type Error = Unspecified;
-
-    fn seal(
-        &self,
-        plaintext: Protected<Vec<u8>>,
-        aad: &Context<'_>,
-    ) -> Result<SealedValue, Unspecified> {
-        let key = self.keys.borrow_mut().next().ok_or(Unspecified)?;
-        seal_leaf(plaintext, aad, self.keyset_id, key)
-    }
-
-    fn open(&self, _: SealedValue, _: &Context<'_>) -> Result<Protected<Vec<u8>>, Unspecified> {
-        Err(Unspecified)
-    }
+    sealing_keys: &mut impl Iterator<Item = DataKeyWithTag>,
+) -> Result<StackCipherText, Unspecified> {
+    tree.seal(aad, |plaintext, aad| {
+        let key = sealing_keys.next().ok_or(Unspecified)?;
+        seal_leaf(plaintext, aad, keyset_id, key)
+    })
 }
 
 /// Why a leaf did not open.
@@ -2010,10 +1985,10 @@ enum LeafError {
 pub(crate) fn open_leaves(
     tree: StackCipherText,
     aad: &Context<'_>,
-    keys: &mut impl Iterator<Item = DataKey>,
+    opening_keys: &mut impl Iterator<Item = DataKey>,
 ) -> Result<Node<Opened>, Error> {
     let opened = open_with(tree, aad, |leaf, aad| {
-        let key = keys.next().ok_or(LeafError::NoKey)?;
+        let key = opening_keys.next().ok_or(LeafError::NoKey)?;
         open_leaf(leaf, &key, aad).map_err(|_| LeafError::Aead)
     })
     .map_err(|error| match error {
@@ -2040,10 +2015,10 @@ pub(crate) fn open_leaves(
 pub(crate) fn open_tree<T: Decrypt>(
     tree: StackCipherText,
     aad: &Context<'_>,
-    keys: &mut impl Iterator<Item = DataKey>,
+    opening_keys: &mut impl Iterator<Item = DataKey>,
 ) -> Result<T, Error> {
-    let opened = open_leaves(tree, aad, keys)?;
-    if keys.next().is_some() {
+    let opened = open_leaves(tree, aad, opening_keys)?;
+    if opening_keys.next().is_some() {
         return Err(Error::ResponseShape);
     }
     vitaminc_aead::walk(opened, T::sink()).map_err(|error| opened_error::<T>(error.with_cipher()))

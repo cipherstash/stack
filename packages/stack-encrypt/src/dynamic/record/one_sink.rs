@@ -26,7 +26,7 @@ use vitaminc_protected::{AsProtectedRef as _, Buffer};
 
 use super::plan::Context;
 use super::*;
-use crate::cipher::{open_leaves, DataKeys};
+use crate::cipher::{open_leaves, seal_tree};
 use crate::dynamic::label::{join, IntoLabel as _};
 use crate::sem::equality_of_normalized;
 use crate::target::{retrieve_requests, AeadContext, CipherRef, Pending, Request};
@@ -335,13 +335,13 @@ pub(crate) fn seal_record<'a, K>(
             Some(keyset) => keyset,
             None => responses.next_keyset()?,
         };
-        let data_keys = DataKeys::new(keyset.id, responses.drain_generated());
+        let mut sealing_keys = responses.drain_generated();
         let mut fields = Vec::with_capacity(record.fields.len());
         for field in record.fields {
             let aad = field.context.map(|context| context.into_aad().into_owned());
             let mut outputs = Vec::new();
             if let (Some(tree), Some(aad)) = (field.sealed, &aad) {
-                let sealed = tree.seal(aad, &data_keys)?;
+                let sealed = seal_tree(tree, aad, keyset.id, &mut sealing_keys)?;
                 outputs.push(("c".to_owned(), sealed));
             }
             for term in field.terms {
@@ -453,7 +453,7 @@ pub(crate) fn open_record<'a, K>(
         }
     }
     Pending::request(cipher_ref, requests, move |responses| {
-        let mut keys = responses.drain_retrieved();
+        let mut opening_keys = responses.drain_retrieved();
         let mut out = Buffer::new();
         let written = |_: FrameWriteError| crate::Error::Aead;
         let mut map = Sink::map(FrameWriter::new(&mut out), Some(fields.len())).map_err(written)?;
@@ -464,7 +464,7 @@ pub(crate) fn open_record<'a, K>(
                     tree,
                     context,
                 } => {
-                    let opened = open_leaves(tree, &context.into_aad(), &mut keys)?;
+                    let opened = open_leaves(tree, &context.into_aad(), &mut opening_keys)?;
                     vitaminc_aead::walk(opened, map.entry(&name).map_err(written)?)
                         .map_err(|_| crate::Error::Aead)?;
                 }
@@ -476,10 +476,10 @@ pub(crate) fn open_record<'a, K>(
             }
         }
         map.end().map_err(written)?;
-        if keys.next().is_some() {
+        if opening_keys.next().is_some() {
             return Err(crate::Error::ResponseShape);
         }
-        drop(keys);
+        drop(opening_keys);
         OwnedFrame::from_buffer(out).map_err(|_| crate::Error::Aead)
     })
 }
