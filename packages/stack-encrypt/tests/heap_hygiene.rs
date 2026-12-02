@@ -18,12 +18,6 @@
 //! guest's linear memory after the fact, where allocator metadata and reuse
 //! have already overwritten most freed chunks, so it cannot see one.
 //!
-//! One free is excluded by name: vitaminc-aead's aws-lc backend
-//! (`aes::backend::aws_lc::CipherKey::seal`, native builds only) frees an unwiped
-//! plaintext buffer on every seal. That is vitaminc's to fix, not this
-//! crate's; the spy reports how many it skipped, and recognises them by
-//! their backtrace, so a build without symbols fails rather than passes.
-//!
 //! The stack is not watched, and is kept out of the picture: a future the
 //! operation boxes (`Pending`'s `IntoFuture`) is built on the stack and
 //! copied into its box with every byte it does not initialise, so a watch
@@ -74,9 +68,8 @@ thread_local! {
 /// threads, and the findings below are one set.
 static GATE: Mutex<()> = Mutex::new(());
 
-/// The marked frees seen, as backtraces; and how many were vitaminc's.
+/// The marked frees seen, as backtraces.
 static FOUND: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static UPSTREAM: Mutex<usize> = Mutex::new(0);
 
 /// The data key the JSON tests' key source last handed out, which a freed
 /// block must not hold either (see [`json_index`]). Set outside any
@@ -111,9 +104,6 @@ static TRACKING: AtomicBool = AtomicBool::new(false);
 /// counted; and how many blocks of that size the watched thread allocated.
 static COUNT_SIZE: AtomicUsize = AtomicUsize::new(0);
 static COUNTED: AtomicUsize = AtomicUsize::new(0);
-
-/// The vitaminc frame whose free is excluded (see the module docs).
-const UPSTREAM_SEAL: &str = "vitaminc_aead::aes::backend::aws_lc::CipherKey::seal";
 
 /// Whether the `len` bytes at `ptr` hold [`MARK`]. A freed block can hold
 /// bytes Rust never initialised (a `Vec`'s spare capacity, a struct's
@@ -182,7 +172,7 @@ unsafe impl GlobalAlloc for Spy {
         // own lifetime: the system allocator hands memory out as its last
         // owner left it, and a block that is only partly written (a boxed
         // future's state, a `Vec`'s spare capacity) would otherwise show
-        // what an earlier, excluded free left there and be blamed for it.
+        // what an earlier free left there and be blamed for it.
         let ptr = System.alloc_zeroed(layout);
         if !ptr.is_null()
             && layout.size() == COUNT_SIZE.load(Ordering::SeqCst)
@@ -217,17 +207,10 @@ unsafe impl GlobalAlloc for Spy {
             if holds_mark(ptr, layout.size()) || holds_key(ptr, layout.size()) {
                 BUSY.with(|busy| busy.set(true));
                 let trace = std::backtrace::Backtrace::force_capture().to_string();
-                // Symbol demangling differs by platform: Linux writes
-                // `<…::CipherKey>::seal`, macOS `…::CipherKey::seal`. Match
-                // with the angle brackets dropped.
-                if trace.replace(['<', '>'], "").contains(UPSTREAM_SEAL) {
-                    *UPSTREAM.lock().unwrap() += 1;
-                } else {
-                    FOUND
-                        .lock()
-                        .unwrap()
-                        .push(format!("{} bytes freed unwiped:\n{trace}", layout.size()));
-                }
+                FOUND
+                    .lock()
+                    .unwrap()
+                    .push(format!("{} bytes freed unwiped:\n{trace}", layout.size()));
                 BUSY.with(|busy| busy.set(false));
             }
         }
@@ -271,7 +254,7 @@ fn watched<T>(what: &str, f: impl FnOnce() -> T) -> T {
 
 /// Take [`GATE`], which serializes every watch: the thread-local flags
 /// keep other threads' allocations out of a watch, but [`FOUND`],
-/// [`UPSTREAM`], [`LIVE`] and [`TRACKING`] are shared, and a test running
+/// [`LIVE`] and [`TRACKING`] are shared, and a test running
 /// alongside on another thread (plain `cargo test`) would otherwise reset
 /// or switch them off mid-watch. A test that panicked holding it (a
 /// `should_panic` control) poisons it; the state it guards is reset on
@@ -283,16 +266,11 @@ fn gate() -> std::sync::MutexGuard<'static, ()> {
 /// [`watched`], for a caller already holding [`GATE`].
 fn watched_in_gate<T>(what: &str, f: impl FnOnce() -> T) -> T {
     FOUND.lock().unwrap().clear();
-    *UPSTREAM.lock().unwrap() = 0;
     scrub_stack();
     WATCHING.with(|on| on.set(true));
     let out = f();
     WATCHING.with(|on| on.set(false));
     let found = std::mem::take(&mut *FOUND.lock().unwrap());
-    let upstream = std::mem::take(&mut *UPSTREAM.lock().unwrap());
-    if upstream > 0 {
-        eprintln!("{what}: skipped {upstream} unwiped frees in vitaminc's aws-lc seal");
-    }
     assert!(
         found.is_empty(),
         "{what}: {} heap blocks were freed with plaintext in them:\n{}",
