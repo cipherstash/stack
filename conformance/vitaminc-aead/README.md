@@ -23,10 +23,9 @@ After editing it, run `pnpm run code:fix` before committing.
 | `normalized`           | yes  | yes  | yes | A valid value that reads back as a different canonical value        |
 | `malformed`            | yes  | yes  | yes | Bytes every decoder must refuse                                     |
 | `ciphertext_malformed` | yes  | no   | yes | Ciphertext transport bytes the codec must refuse                    |
-| `leaf_type_aad`        | yes  | no   | no  | The `LeafTypeAad` context bytes for a (base, kind, logical) triple  |
 
-Node has no ciphertext transport codec, and neither binding exposes
-`LeafTypeAad`, so those two sections are asserted where the code is. A new
+Node has no ciphertext transport codec, so that section is asserted where
+the code is. A new
 section is consumed by every language that has the code it describes; the
 table above is the record of who asserts what, so keep it current.
 
@@ -51,10 +50,6 @@ language writes back) and `reencode_value` (the host value it reads as).
 
 `ciphertext_malformed`: `transport` bytes of a ciphertext tree.
 
-`leaf_type_aad`: `base`, `kind` (the physical kind), an optional `logical`
-`{id, param}`, and the `context` bytes; its `rule` spells out the encoding so
-another language can build the bytes from the corpus alone.
-
 ## Host projections
 
 Rust re-encodes every valid vector byte for byte. A host language whose
@@ -65,15 +60,14 @@ than skipping the row:
   re-encodes as Float64. A timestamp that is a whole number of milliseconds
   is read as a `Date`, and re-encodes as the `Timestamp(Millis)` envelope. A
   finer timestamp is read as an `RcTimestamp`, and re-encodes in the
-  nanosecond shorthand. As for Go, the timestamp projection is safe for two
-  reasons. `LeafTypeAad` binds the kind and the logical id, but not the
-  unit. The equality terms put every unit in one timestamp domain.
+  nanosecond shorthand. As for Go, the timestamp projection is safe: no
+  context binds a timestamp's unit, and the equality terms put every unit
+  in one timestamp domain.
 - `go_reencode`: Go has two projections. `undefined` becomes nil and
   re-encodes as null. A timestamp in the envelope (seconds, milliseconds or
   microseconds) is read as a `time.Time` and re-encodes in the nanosecond
-  shorthand, which is safe because `LeafTypeAad` binds the kind and the
-  logical id but not the unit, and the equality terms put every unit in one
-  timestamp domain.
+  shorthand, which is safe because no context binds a timestamp's unit, and
+  the equality terms put every unit in one timestamp domain.
 - `js: "refused"`: Node has no value for this row and refuses it. Today that
   is the `unknown-logical` envelope, a Node limitation tracked in #446, not a
   rule of the format; Rust and Go read and re-encode it unchanged.

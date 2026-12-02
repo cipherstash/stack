@@ -5,25 +5,21 @@
 //! pass. Building each date and timestamp with jiff also shows that every
 //! value another binding seals opens as a jiff value in Rust. Every
 //! malformed vector is refused, every normalized vector reads
-//! and writes back as its canonical bytes, every malformed ciphertext is
-//! refused by the ciphertext codec, and every leaf-type AAD vector has the
-//! context bytes it pins.
+//! and writes back as its canonical bytes, and every malformed ciphertext
+//! is refused by the ciphertext codec.
 //!
 //! `vitaminc-aead`'s ADR 0001 section 3
 //! (`packages/vitaminc-aead/docs/adr/0001-describe-plaintext-once-and-consume-it-with-sinks.md`)
 //! decides the cases the corpus carries beyond the
 //! original tag table: the `0xF3` envelope, no `CT_NONE`, a leap second
-//! refused, a decimal negative zero read as zero, and `LeafTypeAad` under
-//! its new label. Each such vector states its rule.
+//! refused, and a decimal negative zero read as zero. Each such vector
+//! states its rule.
 
 use std::collections::BTreeMap;
 
 use recipher_frame::{decode_ciphertext, to_frame, Frame};
 use vitaminc_aead::plaintext::kinds::jiff as conv;
-use vitaminc_aead::{
-    Encrypt, Float, Int, IntoAad, Kind, KnownLogical, LeafTypeAad, Logical, Physical, Raw,
-    TimeUnit, UnknownLogicalId,
-};
+use vitaminc_aead::{Encrypt, Float, Int, Logical, Physical, Raw, TimeUnit};
 use vitaminc_protected::Controlled;
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -239,81 +235,3 @@ fn every_malformed_ciphertext_is_refused() {
     }
 }
 
-#[test]
-fn every_leaf_type_aad_vector_has_its_context_bytes() {
-    let corpus = corpus();
-    let section = &corpus["leaf_type_aad"];
-    assert!(section["rule"].is_string());
-    let rows = section["vectors"].as_array().expect("vectors");
-    assert!(rows.len() >= 2, "with and without a logical id");
-    let mut seen_without = false;
-    let mut seen_kinds = std::collections::BTreeSet::new();
-    // (base, kind, id) -> context: the parameter is not bound, so two
-    // vectors that differ only in it must share one context.
-    let mut by_binding: BTreeMap<(String, String, u64), (Vec<u8>, u64)> = BTreeMap::new();
-    // Bindings shared by two vectors with different parameters.
-    let mut shared_across_params = 0;
-    for row in rows {
-        let name = &row["name"];
-        let base = row["base"].as_str().expect("base");
-        let kind = match row["kind"].as_str().expect("kind") {
-            "null" => Kind::Null,
-            "bool" => Kind::Bool,
-            "int" => Kind::Int,
-            "float" => Kind::Float,
-            "text" => Kind::Text,
-            "bytes" => Kind::Bytes,
-            other => panic!("{name}: unknown kind {other}"),
-        };
-        // The context binds the logical id and not its parameter, so the
-        // row's `param` plays no part here (see the rule on each row).
-        let id = row["logical"]["id"]
-            .as_u64()
-            .map(|id| u8::try_from(id).expect("a one-byte id"));
-        seen_without |= id.is_none();
-        let context = match id {
-            None => LeafTypeAad::physical(base, kind),
-            Some(id) => match KnownLogical::from_id(id) {
-                Some(known) => {
-                    assert_eq!(known.kind(), kind, "{name}: a known id over the wrong kind");
-                    LeafTypeAad::logical(base, known)
-                }
-                None => {
-                    let unknown = UnknownLogicalId::new(id)
-                        .unwrap_or_else(|| panic!("{name}: {id} is a known id"));
-                    LeafTypeAad::unknown(base, kind, unknown)
-                }
-            },
-        }
-        .into_aad();
-        let expected = unhex(row["context"].as_str().expect("context"));
-        assert_eq!(context.as_bytes(), expected, "{name}");
-        seen_kinds.insert(row["kind"].as_str().expect("kind").to_owned());
-        let id = row["logical"]["id"].as_u64().unwrap_or(0);
-        let binding = (
-            base.to_owned(),
-            row["kind"].as_str().expect("kind").to_owned(),
-            id,
-        );
-        let param = row["logical"]["param"].as_u64().unwrap_or(0);
-        if let Some((other, other_param)) = by_binding.insert(binding, (expected.clone(), param)) {
-            assert_eq!(
-                other, expected,
-                "{name}: the parameter must not change the context"
-            );
-            if other_param != param {
-                shared_across_params += 1;
-            }
-        }
-    }
-    assert!(seen_without);
-    // Every kind byte of the cross-language commitment is pinned.
-    assert_eq!(
-        seen_kinds.into_iter().collect::<Vec<_>>(),
-        ["bool", "bytes", "float", "int", "null", "text"]
-    );
-    assert!(
-        shared_across_params >= 1,
-        "at least one pair of vectors that differ only in the parameter"
-    );
-}

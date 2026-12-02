@@ -7,7 +7,6 @@
 //! [`FrameWriter`]: crate::FrameWriter
 //! [`Frame`]: crate::Frame
 //! [`IntoAad`]: crate::IntoAad
-//! [`LeafTypeAad`]: crate::LeafTypeAad
 //! [`PassthroughFrame`]: crate::PassthroughFrame
 //! [`Scalar`]: trait@crate::Scalar
 //! [`Sink::passthrough`]: crate::Sink::passthrough
@@ -94,7 +93,7 @@ pub use uuid_value::Uuid;
 #[doc(inline)]
 #[allow(deprecated)]
 pub use aad::{Aad, AadPiece};
-pub use aad::{Context, ContextPiece, IntoAad, IntoContext, LeafTypeAad};
+pub use aad::{Context, ContextPiece, IntoAad, IntoContext};
 #[doc(inline)]
 pub use ciphertext::{CipherTextBuilder, LocalCipherText, WIRE_VERSION};
 #[doc(inline)]

@@ -38,9 +38,8 @@
 //! 3. **Name it without its parameter**: add the matching variant to
 //!    [`KnownLogical`], with its id and the one kind it is stored as in
 //!    [`KnownLogical::id`], [`KnownLogical::kind`] and
-//!    [`KnownLogical::from_id`]. This is what a schema binds for a column
-//!    (see [`LeafTypeAad`](crate::LeafTypeAad)), so the kind is part of the
-//!    cross-language commitment too.
+//!    [`KnownLogical::from_id`]. The kind is part of the cross-language
+//!    commitment too.
 //! 4. **Map it on the wire** in [`Logical::to_wire`] and
 //!    [`Logical::from_wire`]. `from_wire` must return `None` for a
 //!    parameter the type cannot take, so a malformed envelope is refused
@@ -111,8 +110,7 @@ pub enum Physical<'a> {
 
 /// A physical kind, named without a value: what a schema expects a column
 /// to hold. Closed, like [`Physical`], and with a wire byte of its own for
-/// the places a kind is bound rather than carried, such as
-/// [`LeafTypeAad`](crate::LeafTypeAad).
+/// the places a kind is bound rather than carried.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// An absent value with no payload.
@@ -675,9 +673,7 @@ pub mod id {
 /// values may each have a scale of their own.
 ///
 /// Each one is stored as exactly one [`Kind`], named by
-/// [`kind`](KnownLogical::kind), so
-/// [`LeafTypeAad::logical`](crate::LeafTypeAad::logical) derives the kind
-/// from it and a column with a logical type has one binding. A logical
+/// [`kind`](KnownLogical::kind). A logical
 /// type this build does not know is an [`UnknownLogicalId`] instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -734,7 +730,7 @@ impl KnownLogical {
 
 /// A logical id above [`id::LAST_KNOWN`]: a logical type from a newer
 /// build, which this one has no meaning for and so cannot say what kind it
-/// is stored as. See [`LeafTypeAad::unknown`](crate::LeafTypeAad::unknown).
+/// is stored as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnknownLogicalId(u8);
 

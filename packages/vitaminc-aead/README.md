@@ -264,10 +264,6 @@ the empty list is `None`, a list of two is `(a, b)`, `nonempty!(a).with(b).with(
 different contexts and so are `"ab"` and `b"ab"`. `ContextPiece` also implements `MaybeEmpty` by the
 same rule the static types use, so a tree can be wrapped in `NonEmpty`.
 
-[`LeafTypeAad`] binds the column type a schema expects, its physical kind and logical type, into
-the AAD at both ends, so a ciphertext written under one column type fails to open under another.
-The binding is a declaration, not a check of the value, and it only works when both ends supply it.
-
 ### Working with Protected Types
 
 The crate integrates with `vitaminc-protected` so sensitive plaintext stays wrapped. A `Protected<T>`
@@ -453,7 +449,6 @@ License: MIT
 [`FrameWriter`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/struct.FrameWriter.html
 [`Frame`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/struct.Frame.html
 [`IntoAad`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.IntoAad.html
-[`LeafTypeAad`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/struct.LeafTypeAad.html
 [`PassthroughFrame`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/struct.PassthroughFrame.html
 [`Scalar`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Scalar.html
 [`Sink::passthrough`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Sink.html#tymethod.passthrough
