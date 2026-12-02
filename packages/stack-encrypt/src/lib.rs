@@ -851,10 +851,6 @@ pub use vitaminc_aead::{
 /// let _: Option<OreTerm<Vec<u8>>> = None; // bytes are not `Orderable`
 /// ```
 pub use vitaminc_ore::Orderable;
-// The vitaminc 0.4 names, deprecated there; re-exported for one transition so
-// a caller that spelled them keeps compiling with a warning.
-#[allow(deprecated)]
-pub use vitaminc_aead::{Aad, AadPiece};
 
 // Likewise the PRF context surface, so a caller who needs the PRF view of a
 // context has no direct `vitaminc-prf` dependency for it.

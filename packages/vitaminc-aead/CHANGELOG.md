@@ -63,6 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- The deprecated names `Aad` and `AadPiece`. Use `Context` and `ContextPiece`.
 - `CipherTextBuilder`, `Nonce`, `NonceGenerator`, `RandomNonceGenerator` and `LocalCipherText::into_reader` are private.
   They were public so that a cipher in another crate could write and read a leaf.
   The only such cipher is now `aes::Aes256Cipher`, in this crate.

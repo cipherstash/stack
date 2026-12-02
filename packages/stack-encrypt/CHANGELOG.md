@@ -571,6 +571,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- **The re-exports `Aad` and `AadPiece` are removed.** They were deprecated
+  names for `Context` and `ContextPiece`, which are still re-exported. Use
+  those.
+
 - **A plan is read with `Plan::from_frame`.** Three paths have moved too.
   The code is the same. Only the names and the paths have changed.
   - `dynamic::record::plan(frame)` is now `Plan::from_frame(frame)`.

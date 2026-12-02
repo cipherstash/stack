@@ -103,9 +103,6 @@ pub use timestamp::{OutOfRange, Timestamp};
 #[cfg(feature = "uuid")]
 pub use uuid_value::Uuid;
 
-#[doc(inline)]
-#[allow(deprecated)]
-pub use aad::{Aad, AadPiece};
 pub use aad::{Context, ContextPiece, IntoAad, IntoContext, LeafTypeAad};
 #[cfg(feature = "aes")]
 pub(crate) use ciphertext::CipherTextBuilder;
