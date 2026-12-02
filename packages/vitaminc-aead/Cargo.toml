@@ -18,7 +18,7 @@ rust-version = "1.89.0"
 publish = false
 
 [package.metadata.docs.rs]
-features = ["jiff", "rust_decimal", "uuid"]
+features = ["aes", "jiff", "rust_decimal", "uuid"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
@@ -54,7 +54,24 @@ version = "1"
 default-features = false
 optional = true
 
+# The AES-256-GCM cipher (`aes`): aws-lc-rs on native targets, RustCrypto's
+# aes-gcm on wasm32.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.aws-lc-rs]
+version = "1.17.0"
+optional = true
+
+[dependencies.aes-gcm]
+version = "0.10"
+default-features = false
+features = ["aes", "alloc", "zeroize"]
+optional = true
+
 [features]
+# The AES-256-GCM `Cipher` and its key, in the `aes` module.
+aes = ["dep:aws-lc-rs", "dep:aes-gcm"]
+# Not an API. Forces the RustCrypto backend on native targets, so its tests
+# run without a wasm toolchain.
+_test-rust-crypto-backend = ["aes"]
 jiff = ["dep:jiff"]
 rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
@@ -76,3 +93,10 @@ quickcheck_macros = "1.2.0"
 trybuild = "1.0.118"
 serde_json = "1"
 jiff = { version = "1.0.1", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+
+[[test]]
+name = "aes_cipher"
+required-features = ["aes"]
