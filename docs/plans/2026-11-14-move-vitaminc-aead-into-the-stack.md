@@ -38,10 +38,10 @@ define the value types, how each is encoded, and how a value is sealed.
 Three crates move from `cipherstash/vitaminc` into this repository:
 `vitaminc-aead`, `vitaminc-aead-frame` and `vitaminc-aead-derive`. The frame
 crate is renamed `recipher-frame` in step 2.4. `vitaminc-aead` is not
-published again under that name: it is renamed `recipher-aead`, and the
-derive crate is renamed to match. All three are published from here with
-`recipher`, the new name of `stack-encrypt`, and not before (see
-"Publishing, with `recipher`").
+published again under that name: it is renamed `recipher-aead`. They are
+published from here with `recipher`, the new name of `stack-encrypt`, and
+not before (see "Publishing, with `recipher`"). What becomes of
+`vitaminc-aead-derive` is open question 2.
 
 vitaminc's two Go packages, `vcffi` and `vcvalue`, move into the Go module in
 a third stage.
@@ -257,10 +257,10 @@ names, and not before. In order:
    above, the `vitaminc` umbrella crate, `clww-ore` and `ore-rs`), decide
    whether it moves here or is released against `recipher-aead`. The
    rename cannot happen before that is done.
-2. Rename `vitaminc-aead` to `recipher-aead`, the derive crate to match,
-   and `stack-encrypt` to `recipher`.
-3. Publish `recipher` with `recipher-aead`, the derive crate and
-   `recipher-frame`. The names are new on crates.io, so this needs trusted
+2. Rename `vitaminc-aead` to `recipher-aead`, and `stack-encrypt` to
+   `recipher`. Settle `vitaminc-aead-derive` (open question 2).
+3. Publish `recipher` with `recipher-aead`, `recipher-frame`, and the
+   derive crate or crates that open question 2 leaves. The names are new on crates.io, so this needs trusted
    publishing set up for them here.
 
 Until then, the three crates keep `publish = false` and their
@@ -601,6 +601,20 @@ Pull requests may change the three crates.
 1. **What is a frame called?** Resolved in step 2.4: "frame" stays the
    name of the encoding, and the crate that holds its codec is
    `recipher-frame`. The owned value is `OwnedFrame`.
+2. **What becomes of `vitaminc-aead-derive`?** The current intent is to
+   remove it, and to move its derives, changed as needed, into
+   `recipher-derive`. Today there are two derive crates:
+   - `vitaminc-aead-derive` derives `Encrypt` and `Decrypt` (attribute
+     `aead`). `vitaminc-aead` depends on it and re-exports the derives.
+   - `stack-encrypt-derive` derives `EncryptTarget` and `DecryptSource`
+     (attribute `stash`).
+
+   To decide:
+   - whether `recipher-derive` is `stack-encrypt-derive` renamed, with the
+     AEAD derives added, or a new crate;
+   - whether `recipher-aead` still offers `Encrypt` and `Decrypt`, and so
+     depends on `recipher-derive`, or whether only `recipher` does;
+   - what changes in the derives and their `aead` attribute when they move.
 
 ## Rules this changes
 
