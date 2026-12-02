@@ -86,13 +86,12 @@ pub(crate) fn open_leaf<'a, A>(
 where
     A: IntoAad<'a>,
 {
-    // `read_version_in` rejects any other wire version before parsing; the
-    // version read is *also* bound under the tag (`for_leaf`, mirroring the
-    // seal side), so a relabeled byte that parses still fails.
-    let (version, reader) = ct.into_reader().read_version_in(&[WIRE_VERSION])?;
-    let (nonce, reader) = reader.read_nonce::<NONCE_LEN>()?;
+    // `read_version` rejects any other wire version before parsing; the
+    // version is *also* bound under the tag (`for_leaf`, mirroring the seal
+    // side), so a relabeled byte that parses still fails.
+    let (nonce, reader) = ct.into_reader().read_version()?.read_nonce::<NONCE_LEN>()?;
     let nonce_bytes = nonce.into_inner();
-    let aad = aad.into_aad().for_leaf(version);
+    let aad = aad.into_aad().for_leaf(WIRE_VERSION);
 
     reader
         .accepts_plaintext_ok(|data| cipher.key.open(&nonce_bytes, aad.as_bytes(), data))

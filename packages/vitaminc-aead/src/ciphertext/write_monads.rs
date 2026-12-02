@@ -1,5 +1,5 @@
 use super::LocalCipherText;
-use crate::Nonce;
+use crate::nonce::Nonce;
 use bytes::BytesMut;
 use vitaminc_protected::{Controlled, Protected};
 
@@ -33,27 +33,6 @@ impl<const N: usize> NonceWritten<N> {
         plaintext: impl Into<Protected<Vec<u8>>>,
     ) -> PlaintextWritten<N> {
         PlaintextWritten::new(self.0, plaintext.into())
-    }
-
-    /// Append a fixed-width array plaintext, reserving `reserve` extra bytes of
-    /// spare capacity in the backing buffer so an in-place AEAD seal can append
-    /// its tag without reallocating. Sizing the plaintext buffer is the
-    /// builder's job, so callers sealing fixed-width leaves route through here
-    /// rather than hand-rolling the `Vec` assembly at the call site.
-    ///
-    /// The array is copied out through `risky_ref` (a borrow) so `plaintext`
-    /// keeps ownership of the original and is wiped by `ZeroizeOnDrop` at end
-    /// of scope — a `risky_unwrap` would partially-move the bare `[u8; M]` out
-    /// and skip that wipe (see issue #170).
-    pub fn append_target_plaintext_array<const M: usize>(
-        self,
-        plaintext: Protected<[u8; M]>,
-        reserve: usize,
-    ) -> PlaintextWritten<N> {
-        let src = plaintext.risky_ref();
-        let mut buf = Vec::with_capacity(M + reserve);
-        buf.extend_from_slice(src);
-        PlaintextWritten::new(self.0, Protected::new(buf))
     }
 }
 
