@@ -114,9 +114,8 @@ pub(crate) fn seal_pending<'a, K>(
             Some(keyset_id) => keyset_id,
             None => responses.next_keyset()?.id,
         };
-        let keys = responses.drain_generated();
-        tree.seal(&aad, DataKeys { keyset_id, keys })
-            .map_err(Error::from)
+        let keys = DataKeys::new(keyset_id, responses.drain_generated());
+        tree.seal(&aad, &keys).map_err(Error::from)
     })
 }
 

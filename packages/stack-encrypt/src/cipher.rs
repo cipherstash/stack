@@ -91,6 +91,7 @@
 //! concatenation). A compatibility module can be added later to read existing
 //! records as customers of `cipherstash-client` migrate.
 
+use std::cell::RefCell;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -105,7 +106,7 @@ use uuid::Uuid;
 use vitaminc_aead::seal::{open_with, OpenError};
 use vitaminc_aead::{
     Cipher, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
-    LocalCipherText, Node, Opened, SealLeaf, Unspecified,
+    LocalCipherText, Node, Opened, Unspecified,
 };
 use vitaminc_encrypt::{Aes256Cipher, Key as AesKey};
 use vitaminc_protected::Protected;
@@ -1949,27 +1950,44 @@ impl TryFrom<SealedValueRepr> for SealedValue {
 // Sealing and opening a tree: one pass each, with the keys in hand
 // =============================================================================
 
-/// Seals the leaves of a staged value: each under the next of the data
-/// keys ZeroKMS generated for it. vitaminc derives each leaf's AAD and
+/// The cipher that seals a staged value: each leaf under the next of the
+/// data keys ZeroKMS generated for it. vitaminc derives each leaf's AAD and
 /// visits the leaves. This type decides only where each leaf's key comes
 /// from. A leaf with no key left is refused.
+///
+/// It seals and does not open. A stored value is opened with the keys
+/// retrieved for it ([`open_leaves`]), never with a key generated to seal.
 pub(crate) struct DataKeys<I> {
     /// The keyset the keys were generated under, which every leaf records.
-    pub(crate) keyset_id: Uuid,
-    pub(crate) keys: I,
+    keyset_id: Uuid,
+    /// [`Cipher::seal`] takes `&self`, and each call uses up one key.
+    keys: RefCell<I>,
 }
 
-impl<I: Iterator<Item = DataKeyWithTag>> SealLeaf for DataKeys<I> {
+impl<I> DataKeys<I> {
+    pub(crate) fn new(keyset_id: Uuid, keys: I) -> Self {
+        Self {
+            keyset_id,
+            keys: RefCell::new(keys),
+        }
+    }
+}
+
+impl<I: Iterator<Item = DataKeyWithTag>> Cipher for DataKeys<I> {
     type Leaf = SealedValue;
     type Error = Unspecified;
 
-    fn seal_leaf(
-        &mut self,
+    fn seal(
+        &self,
         plaintext: Protected<Vec<u8>>,
         aad: &Context<'_>,
     ) -> Result<SealedValue, Unspecified> {
-        let key = self.keys.next().ok_or(Unspecified)?;
+        let key = self.keys.borrow_mut().next().ok_or(Unspecified)?;
         seal_leaf(plaintext, aad, self.keyset_id, key)
+    }
+
+    fn open(&self, _: SealedValue, _: &Context<'_>) -> Result<Protected<Vec<u8>>, Unspecified> {
+        Err(Unspecified)
     }
 }
 

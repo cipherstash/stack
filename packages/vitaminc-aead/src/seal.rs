@@ -84,63 +84,6 @@ pub trait Cipher {
     fn open(&self, leaf: Self::Leaf, aad: &Context<'_>) -> Result<Protected<Vec<u8>>, Self::Error>;
 }
 
-/// Seals the leaves of a value staged for encryption, one at a time.
-///
-/// `seal_leaf` takes `&mut self`, so an implementation can use up state as
-/// it goes: the next of a batch of data keys, say. A [`Cipher`] seals
-/// through a shared reference, so `&cipher` implements this trait.
-///
-/// The obligations are those of [`Cipher::seal`]: authenticate `context`
-/// and the complete plaintext, keep the exact plaintext bytes, and wipe any
-/// plaintext moved out of its `Protected` wrapper.
-pub trait SealLeaf {
-    /// The sealed leaf.
-    type Leaf;
-    /// Why a leaf was not sealed.
-    type Error;
-
-    /// Consume and seal one leaf under `context`.
-    ///
-    /// # Errors
-    ///
-    /// Return an error if randomness, key access, or encryption fails. The
-    /// plaintext is consumed on failure too.
-    fn seal_leaf(
-        &mut self,
-        plaintext: Plaintext,
-        context: &Context<'_>,
-    ) -> Result<Self::Leaf, Self::Error>;
-}
-
-/// A sealer that is lent: one sealer for several values, the fields of a
-/// record, say.
-impl<S: SealLeaf + ?Sized> SealLeaf for &mut S {
-    type Leaf = S::Leaf;
-    type Error = S::Error;
-
-    fn seal_leaf(
-        &mut self,
-        plaintext: Plaintext,
-        context: &Context<'_>,
-    ) -> Result<S::Leaf, S::Error> {
-        (**self).seal_leaf(plaintext, context)
-    }
-}
-
-/// Any cipher seals a staged value.
-impl<C: Cipher> SealLeaf for &C {
-    type Leaf = C::Leaf;
-    type Error = C::Error;
-
-    fn seal_leaf(
-        &mut self,
-        plaintext: Plaintext,
-        context: &Context<'_>,
-    ) -> Result<C::Leaf, C::Error> {
-        self.seal(plaintext, context)
-    }
-}
-
 impl<L> Node<L> {
     /// How many leaves the tree has: every scalar and every
     /// empty-container marker. A passthrough is not a leaf.
@@ -150,21 +93,21 @@ impl<L> Node<L> {
 }
 
 impl Node<Plaintext> {
-    /// Seal every leaf with `with`, which is given the leaf's plaintext
+    /// Seal every leaf with `cipher`, which is given the leaf's plaintext
     /// and the context its place derives under `context`. Leaves are sealed
     /// in walk order, the order [`leaves`] lists the sealed tree in.
     ///
     /// # Errors
     ///
-    /// The first error `with` returns. No partial tree is returned, and the
-    /// leaves not yet sealed are wiped.
-    pub fn seal<S: SealLeaf>(
+    /// The first error the cipher returns. No partial tree is returned, and
+    /// the leaves not yet sealed are wiped.
+    pub fn seal<C: Cipher>(
         self,
         context: &Context<'_>,
-        mut with: S,
-    ) -> Result<Node<S::Leaf>, S::Error> {
+        cipher: &C,
+    ) -> Result<Node<C::Leaf>, C::Error> {
         map_under(self, context, &mut |plaintext, context| {
-            with.seal_leaf(plaintext, context)
+            cipher.seal(plaintext, context)
         })
     }
 }
@@ -522,15 +465,26 @@ mod tests {
         ));
     }
 
-    /// A sealer that uses up a list of numbers, one for each leaf.
-    struct Numbered(Vec<u8>);
+    /// A cipher that uses up a list of numbers, one for each leaf it seals.
+    /// It opens nothing.
+    struct Numbered(core::cell::RefCell<Vec<u8>>);
 
-    impl SealLeaf for Numbered {
+    impl Numbered {
+        fn new(numbers: Vec<u8>) -> Self {
+            Self(core::cell::RefCell::new(numbers))
+        }
+    }
+
+    impl Cipher for Numbered {
         type Leaf = u8;
         type Error = &'static str;
 
-        fn seal_leaf(&mut self, _: Plaintext, _: &Context<'_>) -> Result<u8, Self::Error> {
-            self.0.pop().ok_or("no number left")
+        fn seal(&self, _: Plaintext, _: &Context<'_>) -> Result<u8, Self::Error> {
+            self.0.borrow_mut().pop().ok_or("no number left")
+        }
+
+        fn open(&self, _: u8, _: &Context<'_>) -> Result<Plaintext, Self::Error> {
+            Err("this cipher only seals")
         }
     }
 
@@ -557,18 +511,18 @@ mod tests {
         }
 
         #[test]
-        fn a_sealer_with_state_is_called_once_for_each_leaf() {
-            let mut sealer = Numbered(vec![5, 4, 3, 2, 1]);
+        fn a_cipher_with_state_is_called_once_for_each_leaf() {
+            let cipher = Numbered::new(vec![5, 4, 3, 2, 1]);
 
-            let sealed = staged().seal(&"ctx".into_aad(), &mut sealer);
+            let sealed = staged().seal(&"ctx".into_aad(), &cipher);
 
             assert!(sealed.is_ok(), "five numbers seal five leaves");
-            assert!(sealer.0.is_empty(), "every number was used");
+            assert!(cipher.0.borrow().is_empty(), "every number was used");
         }
 
         #[test]
-        fn a_sealer_that_runs_out_fails_the_whole_value() {
-            let sealed = staged().seal(&"ctx".into_aad(), Numbered(vec![1]));
+        fn a_cipher_that_runs_out_fails_the_whole_value() {
+            let sealed = staged().seal(&"ctx".into_aad(), &Numbered::new(vec![1]));
 
             assert_eq!(
                 sealed.err(),

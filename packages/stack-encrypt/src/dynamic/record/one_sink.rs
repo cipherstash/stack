@@ -335,16 +335,13 @@ pub(crate) fn seal_record<'a, K>(
             Some(keyset) => keyset,
             None => responses.next_keyset()?,
         };
-        let mut data_keys = DataKeys {
-            keyset_id: keyset.id,
-            keys: responses.drain_generated(),
-        };
+        let data_keys = DataKeys::new(keyset.id, responses.drain_generated());
         let mut fields = Vec::with_capacity(record.fields.len());
         for field in record.fields {
             let aad = field.context.map(|context| context.into_aad().into_owned());
             let mut outputs = Vec::new();
             if let (Some(tree), Some(aad)) = (field.sealed, &aad) {
-                let sealed = tree.seal(aad, &mut data_keys)?;
+                let sealed = tree.seal(aad, &data_keys)?;
                 outputs.push(("c".to_owned(), sealed));
             }
             for term in field.terms {
