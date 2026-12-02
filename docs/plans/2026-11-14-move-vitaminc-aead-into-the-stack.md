@@ -511,6 +511,39 @@ The work:
 5. Delete `vcencrypt` and its guest from vitaminc. It was a demonstration of
    the approach, and the Go module replaces it.
 
+### Done
+
+Items 1 to 4 are done, on the branch `refactor/go-frame-codec-in-module`:
+
+- The two packages moved, and stay two packages. `vcffi` is now
+  `languages/golang/encrypt/frame`: the codec and the storage profile.
+  `vcvalue` is now `languages/golang/encrypt/value`: the value model, which
+  imports nothing outside the standard library. Both are public, as they
+  were in vitaminc. Both were copied from vitaminc commit `f1fc9ae74`, with
+  their tests and fuzz targets. The tests read the value corpus
+  (`conformance/vitaminc-aead`) and the storage corpus
+  (`packages/recipher-frame/testdata`) from this repository.
+- `encrypt.Date`, `Decimal`, `Int128`, and `Uint128` are still aliases,
+  now of the types in `encrypt/value`. `encrypt.UUID`, `Encryptable`, and
+  `Encoder` are new aliases, of `value.UUID`, `frame.Encryptable` and
+  `frame.Encoder`. Each type is declared once, so the codec needs no
+  conversion.
+- The sealed leaf family, `VCValueLeaves`, `TypedNull`, `FixedWidth`, and
+  `FixedType` are removed. The typed null for a nil pointer is built from
+  the tag table, so the codec has no list of types. `record.Kind` is the
+  only list of type names.
+- No `go.mod` names a vitaminc module: not the one of the module, and not
+  those of its two nested modules. `scripts/go-release-version.mjs` no
+  longer refuses a final version because of a vitaminc pin.
+- The Go campaign in `fuzz.yml` fuzzes the three decoders every night.
+
+Two things are still to do:
+
+- Item 5, in vitaminc.
+- The differential fuzzers that compared the Go codec with a Rust guest, in
+  vitaminc's `vcencrypt`. Those fuzzers could run against
+  `languages/golang/encrypt/guest`.
+
 ## What waits on this plan
 
 - The TypeScript SDK: #1775, #1776 and the prototype #1829.

@@ -525,9 +525,9 @@ async fn host_section(cipher: &StackCipher<KeptKeys>, keys: &Kept) -> Json {
     Json::Object(out)
 }
 
-/// A typed null a host sends (Go's `vcvalue.TypedNull`, or a nil pointer to
-/// a fixed-width type), against each null policy of a typed field, an
-/// untyped field, and inside an untyped value.
+/// Checks a typed null that a host sends, for each null policy of a typed
+/// field, for an untyped field, and inside an untyped value. Go writes a
+/// typed null for a nil pointer to a fixed-width type.
 async fn typed_null_section(cipher: &StackCipher<KeptKeys>, keys: &Kept) -> Json {
     let int32 = typed_null(FixedType::new(None, Width::I32).expect("a fixed type"));
     let int64 = typed_null(FixedType::new(None, Width::I64).expect("a fixed type"));

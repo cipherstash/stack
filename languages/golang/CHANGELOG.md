@@ -41,12 +41,28 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Added
 
-- `gensupport.UUID`, the kind `"uuid"`: a field the engine seals and
-  opens as a UUID, sixteen bytes under vitaminc's UUID logical type. It
-  takes an equality index and no order or match index. Its value is a
-  `vcvalue.UUID`, or a value of any type whose underlying type is
-  `[16]byte` (`github.com/google/uuid.UUID`, say), which is converted to
-  one. `stashgen` does not yet map a Go type to it.
+- `gensupport.UUID`, the kind `"uuid"`: a field that the engine seals and
+  opens as a UUID. A UUID is sixteen bytes with the logical type UUID. The
+  field takes an equality index, and no order or match index. The value of
+  the field is an `encrypt.UUID`. A value of any other type whose
+  underlying type is `[16]byte`, such as `github.com/google/uuid.UUID`, is
+  converted to an `encrypt.UUID`. `stashgen` does not yet map a Go type to
+  this kind.
+- `encrypt.UUID` and `ParseUUID`: sixteen bytes that are sealed as a UUID.
+  An opened UUID has this type. `encrypt.UUID` is an alias of `value.UUID`.
+- `encrypt.Encryptable` and `encrypt.Encoder`, aliases of
+  `frame.Encryptable` and `frame.Encoder`, for a type that writes its own
+  value. Give the type a method `EncryptValue(enc encrypt.Encoder) error`.
+  A field of that type is sealed as the one value that the method writes,
+  with one of the Encoder's methods, such as `Int64`, `String`, or `Date`.
+  `Encoder.Err` returns the first error of the encode.
+
+  The zero Encoder keeps nothing and does not panic. The `Err` method of
+  the zero Encoder returns an error that says so. A unit test of your type
+  can therefore pass the zero Encoder to `EncryptValue`.
+- Two public packages, moved here from vitaminc: `encrypt/frame`, the frame
+  codec and the storage profile (vitaminc's `vcffi`), and `encrypt/value`,
+  the value types that the codec reads and writes (vitaminc's `vcvalue`).
 
 - `Diagnostic.Row` and `Diagnostic.Found` (#1985). The two accessors give
   more detail for an error about a plan, a record, or a stored row that is
@@ -63,6 +79,34 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Breaking
 
+- **vitaminc's Go packages `vcvalue` and `vcffi` are now `encrypt/value`
+  and `encrypt/frame`.** `encrypt.Date`, `Decimal`, `Int128` and `Uint128`
+  are still aliases, now of the types in `encrypt/value`. Code that names
+  only `encrypt` types needs no change. The stored format is unchanged:
+  every value has the same ciphertext and the same terms as before.
+
+  Code that imports `vcvalue` or `vcffi` changes like this:
+
+  - Import `github.com/cipherstash/stack/languages/golang/encrypt/value` in
+    place of `vcvalue`, and `.../encrypt/frame` in place of `vcffi`. Or use
+    the `encrypt` names: `encrypt.Date`, `encrypt.UUID`,
+    `encrypt.Encoder`, and so on.
+  - The unsigned methods of the Encoder are `Uint8` to `Uint128`, not
+    `UInt8` to `UInt128`.
+  - Error text starts with "value: " or "frame: ", not "vcvalue: " or
+    "vcffi: ". `errors.Is` matches the same error values as before.
+  - What only vitaminc's own binding used is gone: `Sealed`,
+    `SealedEmptySeq`, `SealedEmptyMap`, `TypedNull`, `FixedType`,
+    `ErrInvalidFixedType`, `Plain.Value`, `Encoder.TypedNull`,
+    `FixedWidth` and `VCValueLeaves`.
+  - Without `FixedWidth`, a nil pointer to an `Encryptable` is written as
+    a null. The engine pads a sealed null to the width of the type that the
+    field declares, as it does for every null. A field that declares no
+    type has no width to pad to, so the length of the stored null would
+    show that it is a null. `Cipher.Seal` therefore refuses a nil
+    `Encryptable` for such a field, with `ErrEncoding`. Generated code
+    always declares a type.
+
 - **`Match` refuses `vars` that are not a JSON object with the reason
   `json_vars_not_object`, not `json_input`** (#1987). If your program
   compares `Reason()` with `json_input` for this case, change it to the
@@ -74,6 +118,14 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
     null, not a JSON object`. The field follows.
 
 ### Changed
+
+- **The module no longer depends on vitaminc's Go packages.** The frame
+  codec, the storage profile and the value types are now in this module,
+  in `encrypt/frame` and `encrypt/value`. `go.mod` therefore names no
+  vitaminc module, so a final version of the module can be released. The
+  codec writes the same bytes as before. The tests of the codec read the
+  same value corpus and storage corpus as the Rust codec, from this
+  repository.
 
 - **A decrypt error names the field and the Go type that the field
   needs, and never the kind that the value decrypted to** (#1987). The Go
