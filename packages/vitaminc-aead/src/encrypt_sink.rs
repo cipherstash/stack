@@ -52,14 +52,11 @@ use crate::{CipherText, IntoAad};
 /// A cipher's own error is printed in the message rather than chained as
 /// the `source()`, so a cipher error type need not implement `Error`.
 ///
-/// Detected data-model and batch-count violations are errors, including
-/// a value too long for the frame's `u32` length
-/// prefixes ([`Unencryptable::Unwritable`],
-/// [`Unencryptable::UnframablePassthrough`]) and a cipher that returns the
-/// wrong number of leaves ([`EncryptError::Count`]). The value often comes
-/// from a host (a JavaScript object, a Go frame) and the cipher may be a
-/// remote key provider, so neither is under the caller's control. A panic
-/// there would let hostile input or a bad response abort the process: in
+/// A violation of the data model is an error, including a value too long
+/// for the frame's `u32` length prefixes ([`Unencryptable::Unwritable`],
+/// [`Unencryptable::UnframablePassthrough`]). The value often comes from a
+/// host (a JavaScript object, a Go frame), so it is not under the caller's
+/// control. A panic there would let hostile input abort the process: in
 /// the Node binding, a panic aborts Node.
 ///
 /// A type that derives `Encrypt` cannot hit most of these. The derive
