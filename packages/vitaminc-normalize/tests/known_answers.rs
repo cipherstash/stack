@@ -1037,7 +1037,7 @@ fn a_uuid_has_a_domain_of_its_own() {
     let mut terms = Vec::new();
     let (_, ()) = id
         .visit(vitaminc_aead::Tee(
-            vitaminc_aead::EncryptSink::<()>::root(()),
+            vitaminc_aead::EncryptSink::<_, ()>::root(()),
             vitaminc_normalize::Terms::new(&mut terms),
         ))
         .expect("walks");
@@ -1285,9 +1285,12 @@ fn a_refusal_names_the_field_only_on_request() {
     for shown in [format!("{term:?}"), format!("{err:?}")] {
         assert!(!shown.contains("ada"), "{shown}");
         assert!(!shown.contains("emails"), "{shown}");
-        assert!(shown.contains("UnassignedCodePoint"), "{shown}");
-        assert!(shown.contains("Index(1)"), "{shown}");
     }
+    // The walk's error shows a placeholder for the error inside it, so the
+    // reason and the place are read from the term error itself.
+    let shown = format!("{term:?}");
+    assert!(shown.contains("UnassignedCodePoint"), "{shown}");
+    assert!(shown.contains("Index(1)"), "{shown}");
 }
 
 /// Every error in a chain, from `err` down through each `source()`.
