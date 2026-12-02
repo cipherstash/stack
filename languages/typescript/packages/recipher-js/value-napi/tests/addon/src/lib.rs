@@ -13,7 +13,8 @@ use vitaminc_aead::{
     EncryptError, Float, Frame, Int, Logical, MapSink, Node, PassthroughFrame, Physical, SeqSink,
     Sink, TimeUnit,
 };
-use vitaminc_encrypt::{Aes256Cipher, Key, LocalCipherText};
+use vitaminc_aead::aes::{Aes256Cipher, Key};
+use vitaminc_aead::LocalCipherText;
 use vitaminc_protected::{Controlled, Protected};
 
 /// The wrapper classes, exported so JavaScript can make instances with

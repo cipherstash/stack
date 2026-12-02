@@ -80,7 +80,7 @@
 //!   `stack_guest_abi`'s, and [`io`] is how this guest's steps cross;
 //!   [`abi`]'s module docs give this guest's contract on top of them.
 //!
-//! On wasm32 `vitaminc-encrypt` uses its pure-Rust (RustCrypto `aes-gcm`)
+//! On wasm32 vitaminc-aead's `aes` cipher uses its pure-Rust (RustCrypto `aes-gcm`)
 //! backend; the trade-offs are documented there. Values cross the boundary
 //! as vitaminc transport frames and ciphertext trees in vitaminc's
 //! ciphertext codec (`recipher_frame` — FFI encodings, not a storage

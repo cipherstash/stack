@@ -40,8 +40,7 @@ stack-encrypt-jsonpath = { path = "../stack-encrypt-jsonpath", version = "0.3.0"
 # `NonEmpty::with`, `From<integer> for NonEmpty` (#314) and the parts view
 # (#318), all of which this crate relies on. All five must share one
 # version or the aead crate is duplicated.
-vitaminc-aead = { workspace = true }
-vitaminc-encrypt = { workspace = true }
+vitaminc-aead = { workspace = true, features = ["aes"] }
 vitaminc-hmac = { workspace = true }
 # Equality terms derive over `vitaminc-normalize`'s encoding of a value
 # (the workspace turns on vitaminc-prf's `normalize` feature): one term per
