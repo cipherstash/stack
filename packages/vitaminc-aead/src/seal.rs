@@ -114,21 +114,6 @@ impl Node<Plaintext> {
     }
 }
 
-/// Open every leaf, one at a time.
-///
-/// The tree's structure is checked before any leaf is opened, so a
-/// malformed tree costs no cipher calls. A cipher's failure is returned as
-/// it is: for an AEAD that is wrong key, wrong AAD or tampering, for a
-/// remote provider it may also be an outage, and the cipher's error type
-/// says which. A leaf count mismatch is a cipher bug.
-pub fn open_all<'a, C: Cipher>(
-    cipher: &C,
-    node: Node<C::Leaf>,
-    aad: &Context<'a>,
-) -> Result<Node<Opened>, OpenError<C::Error>> {
-    open_with(node, aad, |leaf, aad| cipher.open(leaf, aad))
-}
-
 /// Why opening failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum OpenError<E> {
@@ -351,7 +336,8 @@ mod tests {
     #[test]
     fn open_then_walk_is_the_original() {
         let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
-        let opened = open_all(&Mock, sealed, &"ctx".into_aad()).expect("opens");
+        let opened =
+            open_with(sealed, &"ctx".into_aad(), |leaf, aad| Mock.open(leaf, aad)).expect("opens");
         let mut log = Vec::new();
         walk(opened, crate::plaintext::record::Record(&mut log)).expect("walks");
         assert_eq!(log, record(sample()).expect("records"));
@@ -361,7 +347,7 @@ mod tests {
     fn a_wrong_aad_fails_to_open() {
         let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
         assert_eq!(
-            open_all(&Mock, sealed, &"other".into_aad()).err(),
+            open_with(sealed, &"other".into_aad(), |leaf, aad| Mock.open(leaf, aad)).err(),
             Some(OpenError::Cipher(Refused))
         );
     }
@@ -408,7 +394,7 @@ mod tests {
         for node in malformed {
             let cipher = Counting(core::cell::Cell::new(0));
             assert_eq!(
-                open_all(&cipher, node, &"ctx".into_aad()).err(),
+                open_with(node, &"ctx".into_aad(), |leaf, aad| cipher.open(leaf, aad)).err(),
                 Some(OpenError::Malformed)
             );
             assert_eq!(cipher.0.get(), 0);

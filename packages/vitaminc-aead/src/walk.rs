@@ -2,8 +2,8 @@
 //!
 //! Two steps, mirroring encryption:
 //!
-//! 1. [`open_all`] or [`open_all_async`]: derive each leaf's AAD from its
-//!    position, open every leaf (one `open_many` call for an async cipher),
+//! 1. [`open_with`]: derive each leaf's AAD from its position, open every
+//!    leaf,
 //!    and put the plaintexts back into the tree.
 //! 2. [`walk`]: feed the opened tree to the sink, scalar by scalar,
 //!    physical plus logical. A Go guest passes a
@@ -21,7 +21,7 @@ use vitaminc_protected::Controlled;
 
 use crate::leaf::{self, Item};
 use crate::plaintext::{Error, MapSink, SeqSink, Sink, SourceError};
-use crate::seal::{open_all, Cipher, Node, OpenError, Opened};
+use crate::seal::{open_with, Cipher, Node, OpenError, Opened};
 use crate::{CipherText, IntoAad};
 
 /// Why decryption failed.
@@ -108,7 +108,7 @@ where
     A: IntoAad<'a>,
 {
     walk(
-        open_all(cipher, node, &aad.into_aad()).map_err(opening)?,
+        open_with(node, &aad.into_aad(), |leaf, aad| cipher.open(leaf, aad)).map_err(opening)?,
         sink,
     )
     .map_err(DecryptError::with_cipher)
