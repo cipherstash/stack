@@ -9,7 +9,8 @@ package encrypt
 import (
 	"context"
 	"encoding/json"
-	"time"
+
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
 // Cipher is a keyset with any extension of the context.
@@ -103,22 +104,14 @@ type clientOptions struct{}
 // Close closes the client.
 func (*Client) Close() error { return nil }
 
-// The value types a field can hold beside Go's own. The real ones are
-// aliases of vitaminc's vcvalue types; the generator recognises them by
-// their name in this package.
+// The value types that a field can have, in addition to Go's own types. As
+// in the SDK, each is declared in package value, and named here by an alias.
+// The generator recognises them by their names in either package.
 type (
-	Date struct {
-		Year  int
-		Month time.Month
-		Day   int
-	}
-	Int128  [16]byte
-	Uint128 [16]byte
-	Decimal struct {
-		Coefficient [12]byte
-		Scale       uint8
-		Negative    bool
-	}
+	Date    = value.Date
+	Int128  = value.Int128
+	Uint128 = value.Uint128
+	Decimal = value.Decimal
 )
 
 // JSONSelector is the selector `col -> $1::text` binds.
