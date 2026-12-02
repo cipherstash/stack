@@ -85,7 +85,7 @@ mod tests {
             .accepts_ciphertext_and_tag_ok(|mut ciphertext| {
                 ciphertext.copy_from_slice(&[2u8; 10]);
                 ciphertext.extend([3u8; 16]);
-                Ok(ciphertext)
+                Ok::<_, ()>(ciphertext)
             })
             .build()?;
 
@@ -111,7 +111,7 @@ mod tests {
             .accepts_ciphertext_and_tag_ok(|mut ciphertext| {
                 ciphertext.copy_from_slice(&[2u8; 10]);
                 ciphertext.extend([3u8; 16]);
-                Ok(ciphertext)
+                Ok::<_, ()>(ciphertext)
             })
             .build()?;
 
@@ -129,7 +129,7 @@ mod tests {
                 assert_eq!(&data[10..], [3u8; 16]);
                 // Write in the same way as AWS-LC/Ring does
                 data[..10].copy_from_slice(&[0u8; 10]);
-                Ok(10)
+                Ok::<_, ()>(10)
             })
             .read()?;
 

@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `aes::Aes256Cipher` and `aes::Key`, behind the new `aes` feature: the AES-256-GCM cipher that seals and opens this crate's leaves.
+  They are the parts of `vitaminc-encrypt` 0.10 that the stack crates call: `Aes256Cipher::new`, its `Cipher` impl, and `Key::from([u8; 32])`.
+  The cipher uses aws-lc-rs on native targets, and RustCrypto's `aes-gcm` on wasm32.
+  It opens wire version 2 leaves only.
 - `ScalarTarget` (also `typed::ScalarTarget`): a trait for a decrypt target that is built from one scalar.
   `ScalarTarget` is the decrypt-side counterpart of `Scalar`.
   Code that decrypts exactly one leaf bounds its target on `ScalarTarget`, so a target that needs a sequence or a map does not compile.
