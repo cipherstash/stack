@@ -789,7 +789,7 @@ pub use target::{
 // `IntoAad` and `IntoPrfContext` are vitaminc's blankets over it, so both
 // derivations see the same bytes.
 pub use vitaminc_aead::{
-    CipherText, Context, ContextPiece, ContextTag, DecodeError, Decrypt, Encrypt, EncryptRef,
+    CipherText, Context, ContextPiece, DecodeError, Decrypt, Encrypt, EncryptRef,
     IntoAad, IntoContext, Node, PassthroughFrame, ScalarTarget, Unspecified,
 };
 /// A type with an order target of its own: what an order index

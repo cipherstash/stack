@@ -2,7 +2,6 @@
 // The README supplies published-API URLs for GitHub. See docs/documentation.md.
 //! [`CipherText`]: crate::CipherText
 //! [`Cipher`]: crate::Cipher
-//! [`ContextTag`]: crate::ContextTag
 //! [`Decrypt`]: trait@crate::Decrypt
 //! [`Encrypt`]: trait@crate::Encrypt
 //! [`FrameWriter`]: crate::FrameWriter
@@ -27,7 +26,6 @@
 mod aad;
 mod ciphertext;
 mod container;
-mod context;
 #[cfg(feature = "jiff")]
 mod date_value;
 #[cfg(feature = "rust_decimal")]
@@ -101,8 +99,6 @@ pub use aad::{Context, ContextPiece, IntoAad, IntoContext, LeafTypeAad};
 pub use ciphertext::{CipherTextBuilder, LocalCipherText, WIRE_VERSION};
 #[doc(inline)]
 pub use container::CipherText;
-#[doc(inline)]
-pub use context::ContextTag;
 #[doc(inline)]
 pub use nonce::{Nonce, NonceGenerator, RandomNonceGenerator};
 #[doc(inline)]

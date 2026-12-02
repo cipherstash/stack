@@ -29,7 +29,7 @@ This crate provides the data model and the traversals for encrypting structured 
 - **A cipher is `seal` and `open`**: the [`Cipher`] trait seals and opens one leaf; every rule about the *shape* of a value (how map entries are bound to their keys, how sequence elements are bound to their sequence but not to their index or count, how empty containers are authenticated, the refusal of a container with nothing sealed) lives once in the encrypting sink and the opening walk.
 - **Typed decryption names a sink**: a [`Decrypt`] target is any type that names the sink that builds it, so a ciphertext is decoded straight into a struct, a `Vec`, an `Option`, a `Protected<T>`, or a host value. Decoding is strict.
 - **Self-describing leaves**: every scalar seals as a tagged leaf (`[tag] ++ payload`), with an optional logical type (a date, a timestamp, a decimal, a UUID) over its physical kind, so a value encrypted from Rust, Go or JavaScript opens from any of them.
-- **Flexible AAD handling**: the [`IntoAad`] trait lets strings, byte slices, integers, tuples, and `()` all be used as additional authenticated data, and [`ContextTag`] moves the obligation to supply it into the type system.
+- **Flexible AAD handling**: the [`IntoAad`] trait lets strings, byte slices, integers, tuples, and `()` all be used as additional authenticated data.
 - **Protected types integration**: works with `vitaminc-protected` so sensitive plaintext stays wrapped through encrypt and decrypt.
 - **Side-channel-aware errors**: a cipher's [`Unspecified`] error reveals nothing about the cause of a failure.
 
@@ -264,10 +264,6 @@ the empty list is `None`, a list of two is `(a, b)`, `nonempty!(a).with(b).with(
 different contexts and so are `"ab"` and `b"ab"`. `ContextPiece` also implements `MaybeEmpty` by the
 same rule the static types use, so a tree can be wrapped in `NonEmpty`.
 
-[`ContextTag`] pairs a value with a tag that is folded into the AAD whenever it is encrypted, so a
-value that must always be sealed against its context (a user id, a column name) cannot be
-encrypted without it; `ContextTag::context(tag).decrypt(..)` mirrors it on the way out.
-
 [`LeafTypeAad`] binds the column type a schema expects, its physical kind and logical type, into
 the AAD at both ends, so a ciphertext written under one column type fails to open under another.
 The binding is a declaration, not a check of the value, and it only works when both ends supply it.
@@ -452,7 +448,6 @@ License: MIT
 <!-- GitHub API links target the latest release; src/lib.rs resolves these for rustdoc. -->
 [`CipherText`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/enum.CipherText.html
 [`Cipher`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Cipher.html
-[`ContextTag`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/struct.ContextTag.html
 [`Decrypt`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Decrypt.html
 [`Encrypt`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Encrypt.html
 [`FrameWriter`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/struct.FrameWriter.html
