@@ -247,9 +247,10 @@ pub fn leaves<L>(node: &Node<L>) -> Vec<&L> {
     out
 }
 
-/// Every leaf of a tree, in walk order, with the AAD its position derives.
-/// For tests and for ciphers that inspect a plan.
-pub fn leaves_with_aad<L>(node: Node<L>, aad: &Context<'_>) -> Vec<(L, Context<'static>)> {
+/// Every leaf of a tree, in walk order, with the AAD its place derives.
+/// For this crate's tests.
+#[cfg(test)]
+pub(crate) fn leaves_with_aad<L>(node: Node<L>, aad: &Context<'_>) -> Vec<(L, Context<'static>)> {
     let mut out = Vec::new();
     let walked = map_under(node, aad, &mut |leaf, aad| {
         out.push((leaf, aad.clone().into_owned()));
