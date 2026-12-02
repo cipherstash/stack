@@ -125,7 +125,7 @@ pub(crate) fn children_of(
 mod tests {
     use super::*;
     use vitaminc_aead::{Cipher, Context, LocalCipherText};
-    use vitaminc_encrypt::{Aes256Cipher, Key};
+    use vitaminc_aead::aes::{Aes256Cipher, Key};
     use vitaminc_protected::Protected;
 
     #[test]

@@ -11,8 +11,8 @@
 //! pending work is dropped before its keys arrive. stack-encrypt's
 //! `tests/heap_hygiene.rs` holds its dynamic paths the same way.
 //!
-//! One free is excluded by name: vitaminc-encrypt 0.6.0's aws-lc backend
-//! (`backend::aws_lc::CipherKey::seal`, native builds only) frees an unwiped
+//! One free is excluded by name: vitaminc-aead's aws-lc backend
+//! (`aes::backend::aws_lc::CipherKey::seal`, native builds only) frees an unwiped
 //! plaintext buffer on every seal; that is vitaminc's to fix. It is counted
 //! and printed, never silent, and every other free on those paths is still
 //! watched. The spy recognises these frees by their backtrace, so a build
@@ -62,7 +62,7 @@ static EXCLUDED: Mutex<[usize; 1]> = Mutex::new([0; 1]);
 /// The frames whose frees are excluded, each with what it is (see the module
 /// docs): vitaminc's aws-lc seal.
 const EXCLUSIONS: [(&str, &str); 1] = [(
-    "vitaminc_encrypt::backend::aws_lc::CipherKey::seal",
+    "vitaminc_aead::aes::backend::aws_lc::CipherKey::seal",
     "vitaminc's aws-lc seal",
 )];
 

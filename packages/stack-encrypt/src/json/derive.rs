@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vitaminc::random::SafeRand;
 use vitaminc_aead::{Cipher, Context, IntoAad, IntoContext, LocalCipherText};
-use vitaminc_encrypt::{Aes256Cipher, Key as AesKey};
+use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
 use vitaminc_hmac::HmacSha256Prf;
 use vitaminc_prf::{BlockVisitor, IntoPrfContext, PrfValue};
 use vitaminc_protected::{AsProtectedRef, Controlled, Protected};

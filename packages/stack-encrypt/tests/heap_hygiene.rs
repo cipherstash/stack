@@ -18,8 +18,8 @@
 //! guest's linear memory after the fact, where allocator metadata and reuse
 //! have already overwritten most freed chunks, so it cannot see one.
 //!
-//! One free is excluded by name: vitaminc-encrypt 0.6.0's aws-lc backend
-//! (`backend::aws_lc::CipherKey::seal`, native builds only) frees an unwiped
+//! One free is excluded by name: vitaminc-aead's aws-lc backend
+//! (`aes::backend::aws_lc::CipherKey::seal`, native builds only) frees an unwiped
 //! plaintext buffer on every seal. That is vitaminc's to fix, not this
 //! crate's; the spy reports how many it skipped, and recognises them by
 //! their backtrace, so a build without symbols fails rather than passes.
@@ -113,7 +113,7 @@ static COUNT_SIZE: AtomicUsize = AtomicUsize::new(0);
 static COUNTED: AtomicUsize = AtomicUsize::new(0);
 
 /// The vitaminc frame whose free is excluded (see the module docs).
-const UPSTREAM_SEAL: &str = "vitaminc_encrypt::backend::aws_lc::CipherKey::seal";
+const UPSTREAM_SEAL: &str = "vitaminc_aead::aes::backend::aws_lc::CipherKey::seal";
 
 /// Whether the `len` bytes at `ptr` hold [`MARK`]. A freed block can hold
 /// bytes Rust never initialised (a `Vec`'s spare capacity, a struct's

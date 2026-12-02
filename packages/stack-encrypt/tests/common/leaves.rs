@@ -22,7 +22,7 @@ use stack_kms::{
 use uuid::Uuid;
 use vitaminc_aead::seal::Cipher;
 use vitaminc_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
-use vitaminc_encrypt::{Aes256Cipher, Key as AesKey};
+use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
 use vitaminc_protected::{Buffer, Controlled as _, Protected};
 
 use super::{hex, DeterministicSource};
