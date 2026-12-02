@@ -133,7 +133,7 @@ pub(crate) enum NotASequence {}
 impl SeqSink for NotASequence {
     type Ok = UnsealedRecord;
     type Error = WalkError;
-    type Element<'s> = Option<EncryptSink<Unspecified, Root>>;
+    type Element<'s> = Option<EncryptSink<Root, Unspecified>>;
 
     fn element(&mut self) -> Result<Self::Element<'_>, WalkError> {
         match *self {}
@@ -166,7 +166,7 @@ pub(crate) struct RecordFields<'p> {
 /// and the sink that keeps it in the clear, each present if the plan says
 /// so. Each writes into its place in the field's [`WalkedField`].
 type FieldSink<'s> = Tee<
-    Option<EncryptSink<Unspecified, &'s mut Option<Unsealed>>>,
+    Option<EncryptSink<&'s mut Option<Unsealed>, Unspecified>>,
     Tee<Option<Terms<'s, WalkError>>, Option<FrameWriter<'s, WalkError>>>,
 >;
 

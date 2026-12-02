@@ -66,7 +66,7 @@ pub(crate) fn encrypt_opaque<'a, 'c, S: Encrypt, K, T: IntoContext<'c>>(
     let aad = context.into_aad().into_owned();
     // The one walk of the value. It makes a tree of plaintext leaves:
     // nothing is sealed, and the sink holds no context.
-    match source.visit(EncryptSink::<Unspecified, Root>::new()) {
+    match source.visit(EncryptSink::<Root, Unspecified>::new()) {
         Ok(tree) => seal_pending(cipher, tree, aad, descriptor).under_context(piece.clone(), piece),
         Err(_) => Pending::ready(cipher, Err(Error::Aead)),
     }

@@ -292,14 +292,14 @@ impl Slot for Entry<'_> {
 /// `E` is the cipher's error type, so this sink can be teed with others
 /// before any cipher is involved; the sink itself never produces
 /// `EncryptError::Cipher`.
-pub struct EncryptSink<E, O = Under> {
+pub struct EncryptSink<O, E> {
     out: O,
     /// How far below the root this node sits.
     depth: usize,
     _error: PhantomData<E>,
 }
 
-impl<E> EncryptSink<E, Root> {
+impl<E> EncryptSink<Root, E> {
     /// A sink for a whole value. Its `Ok` is the value as a tree of
     /// plaintext leaves, with nothing sealed.
     pub fn new() -> Self {
@@ -307,13 +307,13 @@ impl<E> EncryptSink<E, Root> {
     }
 }
 
-impl<E> Default for EncryptSink<E, Root> {
+impl<E> Default for EncryptSink<Root, E> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<E, O: Slot> EncryptSink<E, O> {
+impl<O: Slot, E> EncryptSink<O, E> {
     /// A sink for a whole value, whose tree goes to `out` when the walk
     /// ends. A caller that walks several values in one pass (the fields of
     /// a record) gives each one a slot of its own.
@@ -339,7 +339,7 @@ impl Slot for &mut Option<Unsealed> {
     }
 }
 
-impl<'s, E> EncryptSink<E, &'s mut Option<Unsealed>> {
+impl<'s, E> EncryptSink<&'s mut Option<Unsealed>, E> {
     /// A sink for a whole value, whose tree is written to `place` when the
     /// walk ends. A caller that walks several values in one pass (the
     /// fields of a record) lends a place for each.
@@ -348,7 +348,7 @@ impl<'s, E> EncryptSink<E, &'s mut Option<Unsealed>> {
     }
 }
 
-impl<E> EncryptSink<E, Under> {
+impl<E> EncryptSink<Under, E> {
     /// SPIKE, kept for one caller: see [`Under`]. A sink for a whole value
     /// under `aad`. Its `Ok` is a tree of [`Pending`] leaves.
     pub fn root<'a>(aad: impl IntoAad<'a>) -> Self {
@@ -356,7 +356,7 @@ impl<E> EncryptSink<E, Under> {
     }
 }
 
-impl<E, O: Slot> EncryptSink<E, O> {
+impl<O: Slot, E> EncryptSink<O, E> {
     /// Plan one scalar as one leaf: its tag, then its payload.
     fn leaf(self, ty: Option<Logical>, v: Physical<'_>) -> Result<O::Ok, EncryptError<E>> {
         shape::scalar(self.depth, ty, &v, &self.out)?;
@@ -392,11 +392,11 @@ fn marker() -> Protected<Vec<u8>> {
     Protected::new(Vec::new())
 }
 
-impl<E, O: Slot> Sink for EncryptSink<E, O> {
+impl<O: Slot, E> Sink for EncryptSink<O, E> {
     type Ok = O::Ok;
     type Error = EncryptError<E>;
-    type Seq = EncryptSeq<E, O>;
-    type Map = EncryptMap<E, O>;
+    type Seq = EncryptSeq<O, E>;
+    type Map = EncryptMap<O, E>;
 
     fn scalar(self, ty: Option<Logical>, v: Physical<'_>) -> Result<O::Ok, Self::Error> {
         self.leaf(ty, v)
@@ -440,7 +440,7 @@ impl<E, O: Slot> Sink for EncryptSink<E, O> {
     }
 }
 
-pub struct EncryptSeq<E, O> {
+pub struct EncryptSeq<O, E> {
     items: Vec<Unsealed>,
     rules: SeqRules,
     out: O,
@@ -448,11 +448,11 @@ pub struct EncryptSeq<E, O> {
     _error: PhantomData<E>,
 }
 
-impl<E, O: Slot> SeqSink for EncryptSeq<E, O> {
+impl<O: Slot, E> SeqSink for EncryptSeq<O, E> {
     type Ok = O::Ok;
     type Error = EncryptError<E>;
     type Element<'s>
-        = EncryptSink<E, Push<'s>>
+        = EncryptSink<Push<'s>, E>
     where
         Self: 's;
 
@@ -479,7 +479,7 @@ impl<E, O: Slot> SeqSink for EncryptSeq<E, O> {
     }
 }
 
-pub struct EncryptMap<E, O> {
+pub struct EncryptMap<O, E> {
     /// Each entry's node, in order, with an empty key until the map ends.
     entries: Vec<(String, Unsealed)>,
     /// The only copy of each key, which `end` moves into `entries`.
@@ -489,11 +489,11 @@ pub struct EncryptMap<E, O> {
     _error: PhantomData<E>,
 }
 
-impl<E, O: Slot> MapSink for EncryptMap<E, O> {
+impl<O: Slot, E> MapSink for EncryptMap<O, E> {
     type Ok = O::Ok;
     type Error = EncryptError<E>;
     type Entry<'s>
-        = EncryptSink<E, Entry<'s>>
+        = EncryptSink<Entry<'s>, E>
     where
         Self: 's;
 
@@ -639,7 +639,7 @@ mod tests {
     #[test]
     fn a_typed_null_too_deep_is_refused_like_a_scalar() {
         use crate::plaintext::{FixedType, Width};
-        let sink = EncryptSink::<Refused, Root> {
+        let sink = EncryptSink::<Root, Refused> {
             out: Root,
             depth: crate::frame::MAX_DEPTH + 1,
             _error: PhantomData,
@@ -796,7 +796,7 @@ mod tests {
         let mut scalars = 0;
         let (node, ()) = vec![1u32, 2]
             .visit(Tee(
-                EncryptSink::<Refused>::root("ctx"),
+                EncryptSink::<Under, Refused>::root("ctx"),
                 Count(&mut scalars, PhantomData),
             ))
             .expect("walks");
@@ -1080,7 +1080,7 @@ mod tests {
         let mut scalars = 0;
         let invalid = Raw(Some(Logical::Uuid), Physical::Bytes(&[0; 3]));
         let teed = Users(invalid).visit(Tee(
-            EncryptSink::<Refused>::root("ctx"),
+            EncryptSink::<Under, Refused>::root("ctx"),
             Count(&mut scalars, PhantomData),
         ));
         assert_eq!(
