@@ -18,7 +18,7 @@ rust-version = "1.89.0"
 publish = false
 
 [package.metadata.docs.rs]
-features = ["jiff", "rust_decimal", "uuid", "hlist"]
+features = ["jiff", "rust_decimal", "uuid"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
@@ -58,15 +58,6 @@ optional = true
 jiff = ["dep:jiff"]
 rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
-# Opt-in HList-based ciphertext shape. Trades the dynamic `Cipher::Ok` enum
-# (heap-allocated `Vec`s, `Box<dyn Any>` passthrough) for a per-call typed
-# builder where the full structural shape is encoded in the type system —
-# no heap nodes, no type erasure, statically-typed passthrough access.
-#
-# Best suited to native Rust performance-sensitive paths; the dynamic
-# default remains preferable for wasm32 / JS bindings where bundle size
-# and runtime-determined shapes matter more.
-hlist = []
 # Not an API. Makes `plaintext::render`, the path notation tests assert
 # against, reachable from sibling crates' tests. Only path-only
 # dev-dependencies turn it on, so no published build has it.

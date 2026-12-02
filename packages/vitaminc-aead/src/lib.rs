@@ -34,9 +34,6 @@ mod date_value;
 mod decimal_value;
 mod encrypt_sink;
 pub mod frame;
-#[cfg(feature = "hlist")]
-#[cfg_attr(docsrs, doc(cfg(feature = "hlist")))]
-pub mod hlist;
 pub mod leaf;
 mod nonce;
 pub mod plaintext;
