@@ -780,8 +780,9 @@ where
 {
     let (planned, terms) = plan_with_terms(value)?;
     let sealed = planned
-        .seal(&aad.into_aad(), |plaintext, aad| cipher.seal(plaintext, aad))
+        .seal(&aad.into_aad(), |plaintext, aad| {
+            cipher.seal(plaintext, aad)
+        })
         .map_err(EncryptError::Cipher)?;
     Ok((sealed, terms))
 }
-

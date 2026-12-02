@@ -752,8 +752,8 @@ pub mod value;
 #[cfg(feature = "http")]
 pub use cipher::WithAuthStrategy;
 pub use cipher::{
-    Error, LeafBytesError, NoKms, SealedValue, StackCipher,
-    StackCipherBuilder, StackCipherText, WithKeySource,
+    Error, LeafBytesError, NoKms, SealedValue, StackCipher, StackCipherBuilder, StackCipherText,
+    WithKeySource,
 };
 pub use contexts::{
     CallContexts, CallerShape, ContextTree, Contexts, FieldContext, Kind, LeafContext, Placeholder,
@@ -789,8 +789,8 @@ pub use target::{
 // `IntoAad` and `IntoPrfContext` are vitaminc's blankets over it, so both
 // derivations see the same bytes.
 pub use vitaminc_aead::{
-    CipherText, Context, ContextPiece, DecodeError, Decrypt, Encrypt, EncryptRef,
-    IntoAad, IntoContext, Node, PassthroughFrame, ScalarTarget, Unspecified,
+    CipherText, Context, ContextPiece, DecodeError, Decrypt, Encrypt, EncryptRef, IntoAad,
+    IntoContext, Node, PassthroughFrame, ScalarTarget, Unspecified,
 };
 /// A type with an order target of its own: what an order index
 /// ([`Ore`], [`Ope`], [`OreBlock`]), an order term ([`sem::OreTerm`],

@@ -162,7 +162,10 @@ pub fn walk<S: Sink>(node: Node<Plaintext>, sink: S) -> Result<S::Ok, DecryptErr
     }
 }
 
-fn walk_seq<S: Sink>(items: Vec<Node<Plaintext>>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
+fn walk_seq<S: Sink>(
+    items: Vec<Node<Plaintext>>,
+    sink: S,
+) -> Result<S::Ok, DecryptError<S::Error>> {
     if !sealed_any(items.iter()) {
         return Err(DecryptError::Malformed);
     }

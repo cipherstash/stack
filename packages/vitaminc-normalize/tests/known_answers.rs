@@ -17,8 +17,8 @@ use vitaminc_aead::{
     SourceError, TimeUnit, Unencryptable,
 };
 use vitaminc_normalize::{
-    domain, encrypt_with_terms, normalize, plan_with_terms, terms,
-    NormalizeError, Path, Term, TermError,
+    domain, encrypt_with_terms, normalize, plan_with_terms, terms, NormalizeError, Path, Term,
+    TermError,
 };
 use vitaminc_protected::{Controlled, Protected};
 
@@ -1141,9 +1141,10 @@ fn plan_with_terms_has_every_term_without_a_cipher() {
     // The plan is the same one `encrypt` would seal.
     let cipher = Counting::default();
     let sealed = planned
-        .seal(&vitaminc_aead::IntoAad::into_aad("ctx"), |plaintext, aad| {
-            cipher.seal(plaintext, aad)
-        })
+        .seal(
+            &vitaminc_aead::IntoAad::into_aad("ctx"),
+            |plaintext, aad| cipher.seal(plaintext, aad),
+        )
         .expect("seals");
     assert!(matches!(sealed, vitaminc_aead::CipherText::Map(_)));
 }
@@ -1194,9 +1195,7 @@ fn an_unknown_logical_type_stops_the_walk() {
         Some(Logical::from_wire(200, 0).expect("unknown")),
         Physical::Int(Int::I32(1)),
     );
-    let err = plan_with_terms::<_, Refused>(vec![newer])
-        .err()
-        .expect("refused");
+    let err = plan_with_terms::<_, Refused>(vec![newer]).expect_err("refused");
     assert_eq!(term_error(&err), refused(NormalizeError::NoDomain, "[0]"));
 }
 
@@ -1226,9 +1225,7 @@ fn sibling_paths_name_only_their_own_keys() {
     doc.insert("a", vec![first.clone(), second]);
     doc.insert("bb", vec![first]);
     for found in [
-        plan_with_terms::<_, Refused>(doc.clone())
-            .expect("plans")
-            .1,
+        plan_with_terms::<_, Refused>(doc.clone()).expect("plans").1,
         terms(doc).expect("walks"),
     ] {
         assert_eq!(
@@ -1248,9 +1245,7 @@ fn sibling_paths_name_only_their_own_keys() {
 
 #[test]
 fn an_unassigned_code_point_stops_the_walk_with_the_normalize_error() {
-    let err = plan_with_terms::<_, Refused>("\u{378}")
-        .err()
-        .expect("refused");
+    let err = plan_with_terms::<_, Refused>("\u{378}").expect_err("refused");
     assert_eq!(
         term_error(&err),
         refused(NormalizeError::UnassignedCodePoint, "")
@@ -1265,9 +1260,7 @@ fn a_refusal_names_the_field_only_on_request() {
     inner.insert("ada@example.com", vec!["ok", "\u{378}"]);
     let mut outer = BTreeMap::new();
     outer.insert("emails", vec![inner]);
-    let err = plan_with_terms::<_, Refused>(outer)
-        .err()
-        .expect("refused");
+    let err = plan_with_terms::<_, Refused>(outer).expect_err("refused");
     assert_eq!(
         term_error(&err),
         refused(
@@ -1313,9 +1306,7 @@ fn the_normalize_error_is_on_the_source_chain() {
             .into_iter()
             .find_map(|e| e.downcast_ref::<NormalizeError>().copied())
     };
-    let encrypting = plan_with_terms::<_, &str>(vec!["\u{378}"])
-        .err()
-        .expect("refused");
+    let encrypting = plan_with_terms::<_, &str>(vec!["\u{378}"]).expect_err("refused");
     assert_eq!(
         reason(&encrypting),
         Some(NormalizeError::UnassignedCodePoint)
@@ -1449,8 +1440,6 @@ fn terms_alone_refuses_a_value_invalid_for_its_logical_type() {
 #[test]
 fn an_invalid_logical_value_is_refused_by_the_encrypt_sink_first() {
     let invalid = vitaminc_aead::Raw(Some(Logical::Date), Physical::Text("2024-01-01"));
-    let err = plan_with_terms::<_, Refused>(invalid)
-        .err()
-        .expect("refused");
+    let err = plan_with_terms::<_, Refused>(invalid).expect_err("refused");
     assert!(matches!(err, EncryptError::Shape(_)), "{err:?}");
 }

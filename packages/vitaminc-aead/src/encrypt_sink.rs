@@ -145,7 +145,9 @@ where
     A: IntoAad<'a>,
 {
     plan(value)?
-        .seal(&aad.into_aad(), |plaintext, aad| cipher.seal(plaintext, aad))
+        .seal(&aad.into_aad(), |plaintext, aad| {
+            cipher.seal(plaintext, aad)
+        })
         .map_err(EncryptError::Cipher)
 }
 
@@ -484,10 +486,7 @@ mod tests {
                 sink.passthrough(&Throws)
             }
         }
-        assert!(matches!(
-            plan::<_, ()>(Doc),
-            Err(EncryptError::Source(_))
-        ));
+        assert!(matches!(plan::<_, ()>(Doc), Err(EncryptError::Source(_))));
     }
 
     fn planned<P: Encrypt>(p: P) -> Result<Node<Plaintext>, EncryptError<Refused>> {
@@ -574,8 +573,7 @@ mod tests {
         };
         let err = sink
             .typed_null(FixedType::plain(Width::I8).expect("fixed"))
-            .err()
-            .expect("too deep");
+            .expect_err("too deep");
         assert!(matches!(err, EncryptError::Shape(_)), "{err:?}");
     }
 
@@ -1019,9 +1017,7 @@ mod tests {
 
     #[test]
     fn a_refusal_shows_its_path_only_on_request() {
-        let err = plan::<_, &str>(Users(Dup))
-            .err()
-            .expect("refused");
+        let err = plan::<_, &str>(Users(Dup)).expect_err("refused");
         // Neither the message nor `Debug` names a key; `Debug` keeps the
         // path's shape.
         assert_eq!(err.to_string(), "cannot encrypt: duplicate key");

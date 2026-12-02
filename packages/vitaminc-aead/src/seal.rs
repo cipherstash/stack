@@ -280,7 +280,6 @@ pub(crate) mod mock {
             Ok(Protected::new(leaf.plaintext))
         }
     }
-
 }
 
 #[cfg(test)]
@@ -344,7 +343,9 @@ mod tests {
     fn a_wrong_aad_fails_to_open() {
         let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
         assert_eq!(
-            open_with(sealed, &"other".into_aad(), |leaf, aad| Mock.open(leaf, aad)).err(),
+            open_with(sealed, &"other".into_aad(), |leaf, aad| Mock
+                .open(leaf, aad))
+            .err(),
             Some(OpenError::Cipher(Refused))
         );
     }
@@ -464,7 +465,9 @@ mod tests {
 
             let count = staged.leaf_count();
             let sealed = staged
-                .seal(&"ctx".into_aad(), |plaintext, aad| Mock.seal(plaintext, aad))
+                .seal(&"ctx".into_aad(), |plaintext, aad| {
+                    Mock.seal(plaintext, aad)
+                })
                 .expect("seals");
 
             assert_eq!(count, 5, "four elements, and the marker of `b`");

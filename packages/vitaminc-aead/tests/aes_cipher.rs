@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 
+use vitaminc_aead::aes::{Aes256Cipher, Key};
 use vitaminc_aead::{
     decrypt, encrypt, CipherText, Decrypt, DecryptError, Encrypt, EncryptError, MapSink, Sink,
     Unencryptable,
 };
-use vitaminc_aead::aes::{Aes256Cipher, Key};
 use vitaminc_protected::{Controlled, Protected};
 
 fn cipher() -> Aes256Cipher {

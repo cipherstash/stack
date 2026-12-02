@@ -1648,9 +1648,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encrypt;
     use crate::plaintext::Encrypt;
     use crate::plaintext::{Int, Raw, Width};
-    use crate::encrypt;
     use crate::seal::mock::Mock;
 
     fn round_trip<T: Decrypt>(

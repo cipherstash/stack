@@ -170,9 +170,9 @@ mod request;
 mod source;
 pub mod transcode;
 
-pub(crate) use self::core::{encrypt_opaque, open_pending};
 #[cfg(test)]
 pub(crate) use self::core::retrieve_requests;
+pub(crate) use self::core::{encrypt_opaque, open_pending};
 pub use context::{
     AeadContext, Bind, BindPart, CallerContext, CheckedInput, ContextFromField, DeclaredContext,
     Extends, NoBind, NoScope, Parts, Scope, ScopePart, Scopes, StoredParts,

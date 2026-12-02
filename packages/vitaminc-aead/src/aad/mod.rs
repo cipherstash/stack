@@ -6,7 +6,6 @@
 //! implements `IntoContext` once and gets `IntoAad` (and the PRF crate's
 //! `IntoPrfContext`) for free, with byte-identical results on both sides.
 
-
 pub use vitaminc_context::{Context, ContextPiece, IntoContext};
 
 /// Types that can be used as the associated data of an AEAD call.

@@ -96,12 +96,12 @@ use stack_kms::{EnvKeyProvider, KeyProvider, StackKms, StackKmsBuilder};
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 use stack_kms::{FallbackKeyProvider, ProfileKeyProvider};
 use uuid::Uuid;
+use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
 use vitaminc_aead::seal::{open_with, OpenError};
 use vitaminc_aead::{
     Cipher, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
     LocalCipherText, Node, Plaintext, Unspecified,
 };
-use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
 use vitaminc_protected::Protected;
 
 use crate::credential::KeySource;
@@ -1554,7 +1554,12 @@ where
 {
     let context = aad.into_context().into_owned();
     let descriptor = Descriptor::of(context.clone());
-    crate::target::open_pending(cipher_ref, ciphertext, context.into_aad().into_owned(), descriptor)
+    crate::target::open_pending(
+        cipher_ref,
+        ciphertext,
+        context.into_aad().into_owned(),
+        descriptor,
+    )
 }
 
 impl<K> StackCipher<K> {

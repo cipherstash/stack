@@ -73,8 +73,7 @@ pub use shape::{Refusal, Unencryptable};
 // Decryption: typed targets, and sinks of any kind.
 #[doc(inline)]
 pub use typed::{
-    decrypt, DecodeError, Decrypt, DecryptProtected, FromScalar, ScalarTarget,
-    TakesScalar,
+    decrypt, DecodeError, Decrypt, DecryptProtected, FromScalar, ScalarTarget, TakesScalar,
 };
 #[doc(inline)]
 pub use walk::{decrypt_into, walk, DecryptError};
@@ -95,10 +94,10 @@ pub use timestamp::{OutOfRange, Timestamp};
 pub use uuid_value::Uuid;
 
 pub use aad::{Context, ContextPiece, IntoAad, IntoContext};
-#[doc(inline)]
-pub use ciphertext::{LocalCipherText, WIRE_VERSION};
 #[cfg(feature = "aes")]
 pub(crate) use ciphertext::CipherTextBuilder;
+#[doc(inline)]
+pub use ciphertext::{LocalCipherText, WIRE_VERSION};
 #[doc(inline)]
 pub use container::CipherText;
 #[cfg(feature = "aes")]

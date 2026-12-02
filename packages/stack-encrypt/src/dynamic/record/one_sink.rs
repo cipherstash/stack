@@ -207,9 +207,7 @@ impl MapSink for RecordFields<'_> {
             return Err(refused(NotThisRecord::MissingField));
         };
         Ok(Tee(
-            declared
-                .has_ciphertext()
-                .then(|| EncryptSink::into(sealed)),
+            declared.has_ciphertext().then(|| EncryptSink::into(sealed)),
             Tee(
                 (!indexes.is_empty()).then(|| Terms::new(terms)),
                 in_the_clear(declared).then(|| FrameWriter::reporting(clear, 0)),
@@ -720,12 +718,8 @@ mod tests {
             let keyset = cipher.default_keyset();
             let plan = plan_with_a_label();
 
-            let sealed = encrypt_record(&keyset, &plan, row())
-                .await
-                .expect("sealed");
-            let opened = open_record(&cipher, &plan, sealed)
-                .await
-                .expect("opened");
+            let sealed = encrypt_record(&keyset, &plan, row()).await.expect("sealed");
+            let opened = open_record(&cipher, &plan, sealed).await.expect("opened");
 
             assert_eq!(decoded(&opened), decoded(&row()), "every field is back");
         }
@@ -735,9 +729,7 @@ mod tests {
             let cipher = a_cipher().await;
             let keyset = cipher.default_keyset();
             let plan = plan_with_a_label();
-            let ours = encrypt_record(&keyset, &plan, row())
-                .await
-                .expect("sealed");
+            let ours = encrypt_record(&keyset, &plan, row()).await.expect("sealed");
             let today = encrypt(&keyset, row(), &plan)
                 .expect("fits the plan")
                 .await

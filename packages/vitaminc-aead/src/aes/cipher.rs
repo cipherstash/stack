@@ -43,7 +43,6 @@ impl Aes256Cipher {
             key: key.cipher_key()?,
         })
     }
-
 }
 
 /// Seal one leaf: `version(1) ‖ nonce ‖ ciphertext ‖ tag`, with the wire
@@ -126,11 +125,11 @@ impl Cipher for Aes256Cipher {
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::unwrap_used)]
 mod test {
-    use super::*;
     use super::super::key::tests::DifferingKeyPair;
+    use super::*;
+    use crate::{decrypt, encrypt, CipherText, DecryptError, Node};
     use quickcheck_macros::quickcheck;
     use std::collections::HashMap;
-    use crate::{decrypt, encrypt, CipherText, DecryptError, Node};
     use vitaminc_protected::Controlled;
 
     fn cipher(key: &Key) -> Aes256Cipher {
@@ -565,9 +564,6 @@ mod test {
         assert_eq!(opened_frame.risky_ref(), opened_rust.risky_ref());
         // The sealed leaf is the tagged text: `STRING` then the bytes, with
         // no length prefix.
-        assert_eq!(
-            opened_rust.risky_ref(),
-            &[crate::tags::STRING, b'h', b'i']
-        );
+        assert_eq!(opened_rust.risky_ref(), &[crate::tags::STRING, b'h', b'i']);
     }
 }

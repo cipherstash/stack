@@ -234,4 +234,3 @@ fn every_malformed_ciphertext_is_refused() {
         );
     }
 }
-
