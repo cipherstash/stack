@@ -752,8 +752,7 @@ impl<'o, E: Error + From<FrameWriteError>> Sink for FrameWriter<'o, E> {
 
     /// Written as the plain null. A frame is plaintext, never sealed, so
     /// padding hides nothing in it: what a frame writer produces goes to a
-    /// host (the frame [`decrypt_to_frame`](crate::decrypt_to_frame)
-    /// returns) or into the clear (a passthrough subtree), where the plain
+    /// host (a value decrypted into a [`FrameWriter`]) or into the clear (a passthrough subtree), where the plain
     /// null is what every reader already knows. A frame a host sends may
     /// still carry a typed null, which [`Frame`] reads, so the host's
     /// absent values are padded when sealed; [`OwnedFrame::typed_null`]

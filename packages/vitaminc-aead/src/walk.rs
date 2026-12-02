@@ -17,7 +17,7 @@
 use core::convert::Infallible;
 use std::collections::HashSet;
 
-use vitaminc_protected::{Buffer, Controlled};
+use vitaminc_protected::Controlled;
 
 use crate::leaf::{self, Item};
 use crate::plaintext::{Error, MapSink, SeqSink, Sink, SourceError};
@@ -190,24 +190,6 @@ fn walk_map<S: Sink>(
     Ok(map.end()?)
 }
 
-/// Decrypt into a frame: the Go guest's whole `decrypt`.
-///
-/// The frame is plaintext, so it is built in a [`Buffer`]
-/// and wiped on every error path.
-pub fn decrypt_to_frame<'a, C, A>(
-    cipher: &C,
-    node: Node<C::Leaf>,
-    aad: A,
-) -> Result<Buffer, DecryptError<crate::frame::FrameWriteError, C::Error>>
-where
-    C: Cipher,
-    A: IntoAad<'a>,
-{
-    let mut out = Buffer::new();
-    decrypt_into(cipher, node, aad, crate::frame::FrameWriter::new(&mut out))?;
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,19 +348,6 @@ mod tests {
             decrypt_into(&Mock, moved, "ctx", Record(&mut Vec::new())),
             Err(DecryptError::Cipher(_))
         ));
-    }
-
-    #[test]
-    fn decrypt_to_frame_is_the_frame_of_the_source() {
-        let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
-        let frame = decrypt_to_frame(&Mock, sealed, "ctx").expect("decrypts");
-        assert_eq!(
-            frame.risky_ref().as_slice(),
-            crate::to_frame(sample())
-                .expect("frames")
-                .risky_ref()
-                .as_slice()
-        );
     }
 
     use crate::frame::PassthroughFrame;

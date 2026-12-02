@@ -79,7 +79,7 @@ pub use typed::{
     TakesScalar,
 };
 #[doc(inline)]
-pub use walk::{decrypt_into, decrypt_to_frame, walk, DecryptError};
+pub use walk::{decrypt_into, walk, DecryptError};
 // The frame: a value as transport bytes, and back.
 #[doc(inline)]
 pub use frame::{to_frame, Frame, FrameWriter, OwnedFrame, PassthroughFrame};

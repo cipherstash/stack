@@ -6,8 +6,8 @@
 //! to every leaf.
 
 use vitaminc_aead::{
-    decrypt, decrypt_to_frame, encrypt, tags, to_frame, CipherText, Context, DecodeError, Decrypt,
-    DecryptError, Encrypt, FixedType, Frame, IntoAad, Node, Width,
+    decrypt, decrypt_into, encrypt, tags, to_frame, CipherText, Context, DecodeError, Decrypt,
+    DecryptError, Encrypt, FixedType, Frame, FrameWriter, IntoAad, Node, Width,
 };
 use vitaminc_protected::{Controlled, Protected};
 
@@ -221,7 +221,8 @@ fn a_frame_reads_a_typed_null_and_writes_the_plain_null() {
         &[tags::NULL]
     );
     let node = encrypt(None::<u32>, &Mock, "ctx").expect("encrypts");
-    let back = decrypt_to_frame(&Mock, node, "ctx").expect("decrypts");
+    let mut back = vitaminc_protected::Buffer::new();
+    decrypt_into(&Mock, node, "ctx", FrameWriter::new(&mut back)).expect("decrypts");
     assert_eq!(back.risky_ref().as_slice(), &[tags::NULL]);
 }
 
