@@ -84,6 +84,13 @@ read is `ErrNoProfile`.
 `profile.Auto(ctx)` also return strategies that `encrypt.NewCredentials`
 takes. `Auto` checks `CS_CLIENT_ACCESS_KEY` and
 `CS_WORKSPACE_CRN` first, then the current workspace's stored device session.
+`profile.OIDCWithDetectedWorkspace(ctx, provider)` is `OIDC` for a workspace
+you do not name: `CS_WORKSPACE_CRN` if it is set, else the workspace of the
+session `stash auth login` saved for the CLI's current workspace. A
+`CS_WORKSPACE_CRN` that is not a CRN is `ErrConfig`, and the profile is not
+read. With neither, the error is `ErrNotAuthenticated`. A saved session that
+cannot be read is reported as itself, never as not logged in. Call it on the
+profile root: a workspace store has no current workspace, and is `ErrConfig`.
 The OIDC provider is a one-method `Token(context.Context) (string, error)`
 interface, called on every token fetch for the JWT of the user the call is
 for; each distinct JWT is exchanged once while its CTS token lasts. Use
@@ -102,10 +109,30 @@ workspace id, and the mount itself is confined — a symlink inside the
 profile that leads outside it is refused, for reads and for the one write,
 rather than followed with the process's permissions as a plain directory
 mount would. Files it creates are mode 0600. It takes no file lock (WASI
-preview 1 has none); Go holds the same lock as the CLI across the device
-session refresh call, on the path `ProfileStore.LockPath` names. A fresh
-token is read without the lock; on refresh the guest re-reads
+preview 1 has none); Go holds the same lock as the CLI across every step
+of a device session's refresh, on the path `ProfileStore.LockPath` names. A
+fresh token is read without the lock; on refresh the guest re-reads
 auth.json after acquisition and saves refreshed tokens before release.
+
+The guest never waits on the network. A token operation that needs the
+token service pauses at its request and returns to Go, which performs the
+request and resumes it with the answer. So while one caller's token is
+exchanged, other callers of the same strategy get its current token at
+once, and a caller with no usable token waits for that exchange rather
+than starting its own.
+
+An access-key or device-session strategy refreshes its token ahead of its
+expiry from a goroutine of its own, by stack-auth's rule
+(`RefreshSchedule`): between 90 seconds and two minutes before expiry,
+only while the strategy is in use, and with backoff after a failure. A
+call whose token has less than the refresh floor left (30 seconds, or
+`WithRefreshFloor`) refreshes it first, as for an expired token. The
+floor does not apply to an OIDC strategy. The guest keeps the
+rule; Go keeps the timer. It asks the guest when the next refresh is due
+(`sa_auth_next_refresh`), sleeps until then, and calls
+`sa_auth_refresh_ahead`, both step operations like a token fetch. The
+goroutine holds the strategy only weakly, and never holds the profile's
+lock while it sleeps.
 
 The crypto guest behind `encrypt` is not widened by this package
 existing: it still has no filesystem and no environment.

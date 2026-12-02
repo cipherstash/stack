@@ -1,12 +1,14 @@
 package gensupport
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"sync"
 
 	"github.com/cipherstash/stack/languages/golang/encrypt"
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
 	"github.com/cipherstash/stack/languages/golang/internal/record"
 )
 
@@ -24,7 +26,7 @@ type Output struct {
 	Match      encrypt.MatchTerm
 	Ore        encrypt.OreTerm
 	Ope        encrypt.OpeTerm
-	JSON       encrypt.JSONTerm
+	JSON       encrypt.JSONTerm //nolint:staticcheck // the deprecated output, kept so a declaration naming it fails into a Go type
 	EQL        []byte
 }
 
@@ -154,6 +156,10 @@ func (c *Codec[P, E]) Decrypt(ctx context.Context, d encrypt.Decrypter, encrypte
 			switch {
 			case f.verb == verbOmit:
 				continue
+			case !ok && f.null == NullSQL:
+				// The field was nil, so nothing was stored for it; it opens
+				// as nil.
+				continue
 			case !ok:
 				return nil, fmt.Errorf("gensupport: %s: value %d: Open gave no field %q", c.g.TypeName, i, f.name)
 			case f.verb == verbContextField:
@@ -190,10 +196,13 @@ func (c *Codec[P, E]) Decrypt(ctx context.Context, d encrypt.Decrypter, encrypte
 }
 
 // split sorts a value's fields into what crosses the binding and what stays:
-// every declared field must be present and nothing else may be.
+// every declared field must be present and nothing else may be. A nil field
+// declared with NullSQL is left out of the row, since nothing is stored for
+// it; one declared with NullSealed crosses as nil, which the engine seals.
 func (c *Codec[P, E]) split(vals Values) (record.Source, map[string]any, error) {
 	row := make(record.Source, len(c.plan.Fields))
 	keep := map[string]any{}
+	left := 0
 	for _, f := range c.g.Declaration.fields {
 		if f.verb == verbOmit {
 			continue
@@ -202,13 +211,21 @@ func (c *Codec[P, E]) split(vals Values) (record.Source, map[string]any, error) 
 		if !ok {
 			return nil, nil, fmt.Errorf("the generated Source gave no field %q", f.name)
 		}
+		if v == nil && f.null == NullSQL {
+			left++
+			continue
+		}
 		if f.crosses() {
-			row[f.name] = v
+			converted, err := asKind(f.kind, v)
+			if err != nil {
+				return nil, nil, fmt.Errorf("field %q: %w", f.name, err)
+			}
+			row[f.name] = converted
 		} else {
 			keep[f.name] = v
 		}
 	}
-	if len(vals) != len(row)+len(keep) {
+	if len(vals) != len(row)+len(keep)+left {
 		for name := range vals {
 			if _, ok := row[name]; ok {
 				continue
@@ -288,9 +305,36 @@ func Get[T any](vals Values, name string) (T, error) {
 		return out, nil
 	}
 	if err := convert(v, &out); err != nil {
-		return out, fmt.Errorf("gensupport: field %q: %w: %w", name, encrypt.ErrEncoding, err)
+		return out, fmt.Errorf("gensupport: decrypt: field %q: %w: %w", name, encrypt.ErrEncoding, err)
 	}
 	return out, nil
+}
+
+// Deref is a field declared over a pointer as Source gives it: nil for a nil
+// pointer, else the value it points to.
+func Deref[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// GetPtr reads one opened field declared over a pointer: nil for a field
+// that opened as nil, which it stored as a null or as nothing, else a
+// pointer to the value as [Get] reads it.
+func GetPtr[T any](vals Values, name string) (*T, error) {
+	v, ok := vals[name]
+	if !ok {
+		return nil, fmt.Errorf("gensupport: the opened value has no field %q", name)
+	}
+	if v == nil {
+		return nil, nil
+	}
+	out, err := Get[T](vals, name)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Records wraps a codec with a model's conversions, for separate columns:
@@ -334,24 +378,37 @@ func (c *RecordsCodec[P, R]) Decrypt(ctx context.Context, d encrypt.Decrypter, r
 	return c.decrypt(ctx, d, rows)
 }
 
-// opaqueBytes is an opaque struct's fields as the one value the engine
-// seals: a JSON document of the generated shape struct, so the struct is one
-// column and every field type encoding/json round-trips comes back as it
-// was.
+// opaqueBytes returns the fields of an opaque struct as the one value that
+// the engine seals. That value is a storage blob of the generated shape
+// struct. frame.MarshalStorage writes the blob, in version 1 of the storage
+// profile. The struct is therefore one column, and every field opens as the
+// Go type that the struct declares.
+//
+// The storage profile is the format for bytes that a program stores. Version
+// 1 never changes, and Rust reads and writes the same format. The transport
+// bytes have no such rule. The storage profile can store every float,
+// including NaN and the infinities.
 func opaqueBytes(fields any) ([]byte, error) {
-	encoded, err := json.Marshal(fields)
+	encoded, err := frame.MarshalStorage(fields)
 	if err != nil {
-		// encoding/json refuses NaN and the infinities, which a sealed float
-		// field outside an opaque struct accepts.
-		// Its error is not wrapped: encoding/json's text quotes the value.
-		return nil, fmt.Errorf("%w: the opaque value does not encode as JSON (NaN, an infinity, or a type encoding/json refuses)", encrypt.ErrEncoding)
+		// The codec's error names a type or a kind, never a value, so it is
+		// safe to wrap. The cause is one of four: a type with no storage
+		// form, a string with invalid UTF-8, a repeated key, or nesting too
+		// deep. With the wrap, errors.Is matches frame.ErrUnwritable.
+		return nil, fmt.Errorf("%w: the opaque value cannot be written as a storage blob: %w", encrypt.ErrEncoding, err)
 	}
 	return encoded, nil
 }
 
-// Opaque reads an opened opaque value into the generated shape struct: the
-// JSON document the engine returned, decoded into the exact Go types the
-// struct declares. Generated code calls it from Value.
+// Opaque reads an opened opaque value into the generated shape struct, at
+// the exact Go types the struct declares. Generated code calls it from
+// Value.
+//
+// The value is a storage blob, which begins "VCS". A value an earlier
+// release sealed is the JSON document encoding/json wrote, which begins
+// "{": it is read as JSON, so stored rows open without being encrypted
+// again. Each is read by its own rules: a storage blob gives back an empty
+// slice or map where the struct held nil, and JSON gives back nil.
 func Opaque[T any](vals Values, out *T) error {
 	v, ok := vals[OpaqueField]
 	if !ok {
@@ -359,7 +416,25 @@ func Opaque[T any](vals Values, out *T) error {
 	}
 	encoded, ok := v.([]byte)
 	if !ok {
-		return fmt.Errorf("gensupport: %w: the opaque value opened as %T, not bytes", encrypt.ErrEncoding, v)
+		return fmt.Errorf("gensupport: %w: the decrypted opaque value is not bytes", encrypt.ErrEncoding)
+	}
+	if bytes.HasPrefix(encoded, frame.StorageHeader[:3]) {
+		if err := frame.UnmarshalStorage(encoded, out); err != nil {
+			// The codec's error names the kind of value found and its
+			// position, never the value. The error is wrapped so that
+			// errors.Is matches its class. One class is
+			// encrypt.ErrStorageVersion, for a blob that a later release
+			// wrote.
+			return fmt.Errorf("gensupport: %w: the opaque value does not read into a %T: %w", encrypt.ErrEncoding, *out, err)
+		}
+		return nil
+	}
+	// encoding/json writes a struct as an object, so a JSON document of
+	// the shape struct begins "{"; a value that begins with neither is not
+	// one either reader can take, and is said so rather than handed to
+	// the JSON reader to fail on.
+	if !bytes.HasPrefix(encoded, []byte("{")) {
+		return fmt.Errorf("gensupport: %w: the opaque value is neither a storage blob nor a JSON document", encrypt.ErrEncoding)
 	}
 	if err := json.Unmarshal(encoded, out); err != nil {
 		// Its error is not wrapped: encoding/json's text quotes the value.

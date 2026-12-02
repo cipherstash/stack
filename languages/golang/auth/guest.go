@@ -71,8 +71,11 @@ type instance struct {
 	shutdown                                                     api.Function
 	currentWorkspace, setCurrentWorkspace, clearCurrentWorkspace api.Function
 	listWorkspaces, workspaceDir, lockPath                       api.Function
-	secretKey, token, hasToken, deviceIdentity                   api.Function
+	secretKey, token, hasToken, sessionCRN, deviceIdentity       api.Function
 	authNew, authValidateCRN, authToken, authRefresh, authFree   api.Function
+	authNextRefresh, authRefreshAhead                            api.Function
+	// The step exports of the token operations (see step.go).
+	authIO, authResume, authAbort, authRunnable api.Function
 }
 
 // guestModuleConfig is the module configuration every guest instance runs
@@ -111,6 +114,9 @@ func newInstance(ctx context.Context, wasm []byte, hostDir string, policy guest.
 			return nil, fmt.Errorf("%w: %s: %w", ErrNoProfile, hostDir, err)
 		}
 	}
+	// A call never runs under its caller's context (see guest.Detach), so
+	// this closes the module only for a call that ran on long after its
+	// caller gave up: ProfileStore.callArgs.
 	config := wazero.NewRuntimeConfig().
 		WithCompilationCache(compilationCache()).
 		WithCloseOnContextDone(true)
@@ -163,12 +169,19 @@ func newInstance(ctx context.Context, wasm []byte, hostDir string, policy guest.
 		"sa_secret_key":              &inst.secretKey,
 		"sa_token":                   &inst.token,
 		"sa_has_token":               &inst.hasToken,
+		"sa_session_crn":             &inst.sessionCRN,
 		"sa_device_identity":         &inst.deviceIdentity,
 		"sa_auth_new":                &inst.authNew,
 		"sa_auth_validate_crn":       &inst.authValidateCRN,
 		"sa_auth_token":              &inst.authToken,
 		"sa_auth_refresh":            &inst.authRefresh,
+		"sa_auth_next_refresh":       &inst.authNextRefresh,
+		"sa_auth_refresh_ahead":      &inst.authRefreshAhead,
 		"sa_auth_free":               &inst.authFree,
+		"sa_auth_io":                 &inst.authIO,
+		"sa_auth_resume":             &inst.authResume,
+		"sa_auth_abort":              &inst.authAbort,
+		"sa_auth_runnable":           &inst.authRunnable,
 	}
 	for name, slot := range exports {
 		if *slot = module.ExportedFunction(name); *slot == nil {
@@ -183,8 +196,8 @@ func newInstance(ctx context.Context, wasm []byte, hostDir string, policy guest.
 
 // release runs the guest's shutdown — every buffer it still holds wiped —
 // and closes the runtime, which frees the linear memory through the
-// allocator's wipe, then the directory handle the mount holds. A module an
-// interrupted call or a trap already closed cannot run sa_shutdown; the
+// allocator's wipe, then the directory handle the mount holds. A module a
+// stuck call or a trap already closed cannot run sa_shutdown; the
 // runtime close still wipes and frees its memory.
 func (inst *instance) release() error {
 	ctx := context.Background()

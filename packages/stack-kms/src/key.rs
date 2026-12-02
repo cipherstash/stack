@@ -1,4 +1,4 @@
-pub(crate) use recipher::{
+pub(crate) use zerokms_keyset::{
     cipher::ProxyCipher,
     key::{Iv, Key},
     keyset::ProxyKeySet as KeySet,
@@ -83,20 +83,19 @@ impl ClientKey {
 // `key` is secret DEK material, so equality is constant-time: the `TimingSafeEq`
 // derive provides `ts_eq` *and* `PartialEq`/`Eq` implemented on top of it, so
 // `==` is safe here — never add a variable-time `derive(PartialEq)`.
-#[derive(TimingSafeEq, Zeroize, ZeroizeOnDrop, Clone)]
+#[derive(TimingSafeEq, Zeroize, ZeroizeOnDrop, Clone, OpaqueDebug)]
 #[cfg_attr(test, derive(Default))]
 pub struct DataKey {
     pub iv: Iv,
     pub key: Key,
 }
-opaque_debug::implement!(DataKey);
 
 impl DataKey {
     /// Create a DataKey for a specific [`ClientKey`] given a specific initialisation vector
     /// (IV) and key material obtained from ZeroKMS.
     ///
     /// Returns [`InvalidKeyMaterialError`] when the material is not the exact
-    /// length the keyset accepts (recipher validates up front) — the material
+    /// length the keyset accepts (zerokms-keyset validates up front) — the material
     /// is network-supplied, so a truncated or corrupt response must not panic.
     pub fn from_key_material(
         key: &ClientKey,
@@ -105,7 +104,7 @@ impl DataKey {
     ) -> Result<Self, InvalidKeyMaterialError> {
         let cipher = ProxyCipher::new(key.keyset.keyset());
         // `rect` is reencrypted key material — the derived data key is a hash of
-        // it — so wipe the returned copy on drop; recipher wipes its own
+        // it — so wipe the returned copy on drop; zerokms-keyset wipes its own
         // intermediate block buffer. (The Sha256 block buffer keeps the final
         // <=64-byte block; sha2 0.10 doesn't implement Zeroize and changing the
         // hash would alter the derived key, so that residue is accepted.)
@@ -130,14 +129,13 @@ impl DataKey {
 // No `PartialEq`/`Eq` on the wrapper: the `tag` is public but `key` is secret.
 // If key equality is ever needed, compare `a.key == b.key` (constant-time via
 // `DataKey`'s `TimingSafeEq`-derived `PartialEq`) or `a.key.ts_eq(&b.key)`.
-#[derive(Clone)]
+#[derive(Clone, OpaqueDebug)]
 #[cfg_attr(test, derive(Default))]
 pub struct DataKeyWithTag {
     pub key: DataKey,
     pub tag: Vec<u8>,
     pub decryption_policy: Option<DecryptionPolicy>,
 }
-opaque_debug::implement!(DataKeyWithTag);
 
 impl DataKeyWithTag {
     /// Create a DataKey for a specific [`ClientKey`] given a specific IV, key material and tag
@@ -181,8 +179,8 @@ impl IndexKey {
     /// keyset-root key material obtained from ZeroKMS.
     ///
     /// Returns [`LoadKeysetError::InvalidKeyMaterial`] when the material is
-    /// not the exact length the keyset accepts (33 16-byte blocks; recipher
-    /// owns the fact and validates up front) — the material is
+    /// not the exact length the keyset accepts (33 16-byte blocks;
+    /// zerokms-keyset owns the fact and validates up front) — the material is
     /// network-supplied, so a truncated or corrupt response must not panic.
     pub fn from_key_material(
         key: &ClientKey,
@@ -195,7 +193,7 @@ impl IndexKey {
         let iv = Iv::default();
         let cipher = ProxyCipher::new(key.keyset.keyset());
         // `rect` is reencrypted key material — the derived index key is a hash
-        // of it — so wipe the returned copy on drop; recipher wipes its own
+        // of it — so wipe the returned copy on drop; zerokms-keyset wipes its own
         // intermediate block buffer (matches `DataKey::from_key_material`).
         let rect = Zeroizing::new(
             cipher
@@ -228,6 +226,30 @@ impl IndexKey {
 
     pub fn key(&self) -> &Key {
         &self.0
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl ClientKey {
+    /// Generates a random client key for a test.
+    ///
+    /// The key is well formed, so the builders and key providers accept it.
+    /// ZeroKMS has never seen the key, so a request made with it is refused.
+    /// The function is only compiled with the `test-support` feature.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the system random number generator fails.
+    #[allow(clippy::expect_used)]
+    pub fn generate_for_test() -> Self {
+        use zerokms_keyset::keyset::{EncryptionKeySet, ProxyKeySet};
+
+        let generate =
+            || EncryptionKeySet::generate().expect("the system random number generator failed");
+        Self::new_v1(
+            Uuid::new_v4(),
+            ProxyKeySet::generate(&generate(), &generate()),
+        )
     }
 }
 
@@ -311,7 +333,7 @@ impl<'de> Deserialize<'de> for V1KeySet {
 #[cfg(test)]
 mod tests {
     use super::{ClientKey, DataKey};
-    use recipher::keyset::{EncryptionKeySet, ProxyKeySet};
+    use zerokms_keyset::keyset::{EncryptionKeySet, ProxyKeySet};
 
     fn random_keyset() -> ProxyKeySet {
         let ek_a = EncryptionKeySet::generate().unwrap();
@@ -469,12 +491,12 @@ mod tests {
 
         #[test]
         fn from_key_material_rejects_invalid_lengths_instead_of_panicking() {
-            use recipher::errors::RecipherError;
+            use zerokms_keyset::Error as KeysetError;
 
             let ck = kat_client_key();
             let expected_len = index_key_kat::key_material().len();
             // Truncated, empty, non-block-multiple and over-long payloads: all
-            // network-supplied shapes that previously panicked inside recipher.
+            // network-supplied shapes that previously panicked inside the keyset crate.
             for len in [0usize, 1, 16, 527, 529, expected_len * 2] {
                 let material: zerokms_protocol::ViturKeyMaterial = vec![0u8; len].into();
                 match IndexKey::from_key_material(&ck, &material) {
@@ -482,7 +504,7 @@ mod tests {
                         assert!(
                             matches!(
                                 e.0,
-                                RecipherError::InvalidInputLength { expected, received }
+                                KeysetError::InvalidInputLength { expected, received }
                                     if expected == expected_len && received == len
                             ),
                             "unexpected inner error: {e:?}"
@@ -499,10 +521,32 @@ mod tests {
     #[test]
     fn test_opaque_debug_datakey() {
         let key = DataKey {
-            iv: [0; 16],
-            key: [0; 32],
+            iv: [7; 16],
+            key: [9; 32],
         };
-        assert_eq!(format!("{key:?}"), "DataKey { ... }");
+        let shown = format!("{key:?}");
+        assert_eq!(
+            shown,
+            r#"stack_kms::key::DataKey { iv: "***", key: "***" }"#
+        );
+        assert!(!shown.contains('7') && !shown.contains('9'), "{shown}");
+    }
+
+    #[test]
+    fn test_opaque_debug_datakey_with_tag() {
+        let key = super::DataKeyWithTag {
+            key: DataKey {
+                iv: [7; 16],
+                key: [9; 32],
+            },
+            tag: vec![5; 4],
+            decryption_policy: None,
+        };
+        let shown = format!("{key:?}");
+        assert_eq!(
+            shown,
+            r#"stack_kms::key::DataKeyWithTag { key: "***", tag: "***", decryption_policy: "***" }"#
+        );
     }
 
     #[test]

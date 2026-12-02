@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"math"
 
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/tetratelabs/wazero/api"
 )
 
@@ -20,11 +21,20 @@ import (
 //	var d *encrypt.Diagnostic
 //	if errors.As(err, &d) { log.Print(d.Code, d.Help) }
 //
-// What it may carry is the rule written on stack-profile's ErrorPayload:
-// keyset ids and names, field names, counts, index kinds, ZeroKMS request
-// kinds and HTTP statuses, workspace ids, CRNs and regions, profile file
-// paths. Never plaintext, key material, tokens, ciphertext or term bytes,
-// or a context's values: a stored context's length and parts at most.
+// A Diagnostic contains only the details that the rule on stack-profile's
+// ErrorPayload allows:
+//
+//   - keyset ids and names, field names, and counts
+//   - row positions, and the kinds of values
+//   - index kinds, ZeroKMS request kinds, and HTTP statuses
+//   - workspace ids, CRNs, and regions
+//   - profile file paths
+//   - for a refused predicate, the construct in the grammar's words and a
+//     byte offset
+//
+// A Diagnostic never contains plaintext, key material, tokens, ciphertext
+// bytes, term bytes, or the values of a context. For a stored context, a
+// Diagnostic contains at most its length and its number of parts.
 //
 // A guest built before se_last_error, or one whose error does not decode,
 // returns the bare sentinel instead: the detail is never allowed to hide
@@ -126,6 +136,127 @@ func (d *Diagnostic) Reason() string {
 	return reason
 }
 
+// Row is the position of the row in a batch that the error is about,
+// counted from 0. An error names a row in any of these cases:
+//
+//   - A record to encrypt, or a stored record, is not an object of fields.
+//   - A value in the row returned an error while the engine read it.
+//   - The engine could not encode a value in the row.
+//
+// An error about one field of a record names the field and no row. Examples
+// are a missing field, an unknown field, and a value of another type.
+//
+// Row returns ok as false when the error names no row, such as an error
+// about a single record. Row also returns ok as false for a row that is
+// negative, is not a whole number, or is too large for an int.
+func (d *Diagnostic) Row() (row int, ok bool) {
+	return nonNegativeInt(d.Fields["row"])
+}
+
+// Found is the kind of value that the engine got where it takes an object.
+// Found names the kind and never contains the value. The kinds are:
+//
+//   - "null", "array", "string", or the schema name of another kind, such
+//     as "uint32" or "object"
+//   - "passthrough", for a value stored without encryption
+//   - "sealed", for an encrypted value in the place of a stored record or
+//     of a row
+//   - "undefined", for JavaScript's undefined
+//   - "unknown", for a value of a type that this build does not define
+//
+// Found names a kind only for a value that the program sent, or for a node
+// in the unencrypted structure of a stored row. Found never names the kind
+// that a value decrypted to.
+//
+// Found is "" when the error names no kind. A later version can add a kind,
+// so keep a fallback case.
+func (d *Diagnostic) Found() string {
+	found, _ := d.Fields["found"].(string)
+	return found
+}
+
+// Construct is what a refused predicate (a JSONSearch field's Match) names
+// as refused, in the grammar's own words ("`like_regex`", "a position
+// (`[2]`)", "a variable"), or "" for an error that names none. It is a
+// fixed string of the grammar, never text from the predicate.
+func (d *Diagnostic) Construct() string {
+	construct, _ := d.Fields["construct"].(string)
+	return construct
+}
+
+// At is the byte offset into the caller's text where a refusal starts:
+// for a refused Match predicate, where the refused construct begins in the
+// predicate string. The offset is read whatever integer width the value
+// transport carried it in, and from a float that holds a whole number. ok
+// is false for an error that gives no offset, or one that is negative, not
+// a whole number, or past int.
+func (d *Diagnostic) At() (offset int, ok bool) {
+	return nonNegativeInt(d.Fields["at"])
+}
+
+// nonNegativeInt reads a decoded field as a non-negative int: any Go
+// integer type, or a float holding a whole number exactly (below 2^53).
+func nonNegativeInt(v any) (int, bool) {
+	var signed int64
+	switch n := v.(type) {
+	case int:
+		signed = int64(n)
+	case int8:
+		signed = int64(n)
+	case int16:
+		signed = int64(n)
+	case int32:
+		signed = int64(n)
+	case int64:
+		signed = n
+	case uint:
+		return unsignedInt(uint64(n))
+	case uint8:
+		return unsignedInt(uint64(n))
+	case uint16:
+		return unsignedInt(uint64(n))
+	case uint32:
+		return unsignedInt(uint64(n))
+	case uint64:
+		return unsignedInt(n)
+	case float32:
+		return wholeFloat(float64(n))
+	case float64:
+		return wholeFloat(n)
+	default:
+		return 0, false
+	}
+	if signed < 0 || signed > math.MaxInt {
+		return 0, false
+	}
+	return int(signed), true
+}
+
+func unsignedInt(n uint64) (int, bool) {
+	if n > math.MaxInt {
+		return 0, false
+	}
+	return int(n), true
+}
+
+// wholeFloat reads f as an int: a whole number from 0, below 2^53 (where
+// a float64 stops holding every integer exactly) and at most math.MaxInt.
+func wholeFloat(f float64) (int, bool) {
+	n, ok := wholeFloatUpTo(f, math.MaxInt)
+	return int(n), ok
+}
+
+// wholeFloatUpTo reads f as a whole number from 0, below 2^53 and at most
+// limit, which is math.MaxInt for the int wholeFloat returns: a bound of
+// 2^31-1 where int is 32 bits, so a larger float is refused rather than
+// overflowing the conversion.
+func wholeFloatUpTo(f float64, limit int64) (int64, bool) {
+	if f < 0 || f >= 1<<53 || f > float64(limit) || f != math.Trunc(f) {
+		return 0, false
+	}
+	return int64(f), true
+}
+
 // parseUUID parses a canonical hyphenated UUID.
 func parseUUID(text string) ([16]byte, bool) {
 	var id [16]byte
@@ -199,11 +330,11 @@ func LastErrorExport(m api.Module) api.Function {
 // help, url, severity, fields and causes. An error with no message is not
 // one: ok is false, and the caller falls back to the sentinel.
 func decodeDiagnostic(raw []byte) (*Diagnostic, bool) {
-	value, err := vcffi.Unmarshal(raw)
+	decoded, err := frame.Unmarshal(raw)
 	if err != nil {
 		return nil, false
 	}
-	object, ok := value.(vcvalue.Object)
+	object, ok := decoded.(value.Object)
 	if !ok {
 		return nil, false
 	}
@@ -224,7 +355,7 @@ func decodeDiagnostic(raw []byte) (*Diagnostic, bool) {
 		}
 		switch entry.Key {
 		case "fields":
-			if fields, isObject := entry.Value.(vcvalue.Object); isObject {
+			if fields, isObject := entry.Value.(value.Object); isObject {
 				d.Fields = objectMap(fields)
 			}
 		case "causes":
@@ -238,11 +369,11 @@ func decodeDiagnostic(raw []byte) (*Diagnostic, bool) {
 }
 
 // causes reads a list of {code?, message} objects, skipping anything else.
-func causes(value any) []Cause {
-	items, _ := value.([]any)
+func causes(v any) []Cause {
+	items, _ := v.([]any)
 	var out []Cause
 	for _, item := range items {
-		entry, ok := item.(vcvalue.Object)
+		entry, ok := item.(value.Object)
 		if !ok {
 			continue
 		}
@@ -256,7 +387,7 @@ func causes(value any) []Cause {
 
 // objectMap turns a decoded object into a map, and every object or list
 // inside it likewise, so Fields holds only plain Go values.
-func objectMap(object vcvalue.Object) map[string]any {
+func objectMap(object value.Object) map[string]any {
 	out := make(map[string]any, len(object))
 	for _, entry := range object {
 		out[entry.Key] = plain(entry.Value)
@@ -264,9 +395,9 @@ func objectMap(object vcvalue.Object) map[string]any {
 	return out
 }
 
-func plain(value any) any {
-	switch v := value.(type) {
-	case vcvalue.Object:
+func plain(x any) any {
+	switch v := x.(type) {
+	case value.Object:
 		return objectMap(v)
 	case []any:
 		out := make([]any, len(v))

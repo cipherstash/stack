@@ -1,6 +1,9 @@
 package encrypt
 
-import "github.com/cipherstash/stack/languages/golang/internal/guest"
+import (
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/internal/guest"
+)
 
 // Failure kinds surfaced across the boundary: the guest reports a status
 // code, and these are what the codes decode to. They separate a tampered
@@ -66,6 +69,13 @@ var (
 	ErrMemoryLock = guest.ErrMemoryLock
 )
 
+// ErrStorageVersion means that an opaque struct was sealed as a storage blob
+// of a version that this release does not read. A later release wrote the
+// blob. The error that the SDK returns wraps [ErrEncoding] too.
+// ErrStorageVersion is an error value of the SDK's codec. The value is
+// exported here so that a program can check for it with errors.Is.
+var ErrStorageVersion = frame.ErrUnsupportedVersion
+
 // Diagnostic is the full error behind a failure the guest reports, beside
 // the kind: every such failure is a *Diagnostic wrapping one of the
 // sentinels above, so errors.Is matches the kind and errors.As reads the
@@ -80,14 +90,28 @@ var (
 // "stack_kms::keyset_not_found", ...; stable), Message (what Error
 // returns after the sentinel's text), Help, URL, Severity, Fields (the
 // structured fields, by name) and Causes (the errors behind it, outermost
-// first). Accessors read the fields a caller branches on: ExpectedKeyset
-// and FoundKeyset on an [ErrForeignKeyset] (each a [KeysetID]'s bytes), and
-// Field and Reason on a refused plan, record or value.
+// first). Accessors read the fields a caller branches on:
 //
-// What one may carry is fixed: keyset ids and names, field names, counts,
-// index kinds, ZeroKMS request kinds and HTTP statuses. Never plaintext,
-// key material, tokens, ciphertext or term bytes, or the values of an
-// encryption context.
+//   - ExpectedKeyset and FoundKeyset, on an [ErrForeignKeyset]. Each is the
+//     bytes of a [KeysetID].
+//   - Field and Reason, on a refused plan, record, or value.
+//   - Row and Found, on a plan, a record, or a row that is not an object.
+//     Row is the position of the row in a batch, counted from 0. Found is
+//     the kind of value that was there, such as "null", "array", or
+//     "string".
+//   - Construct and At, on a refused Match predicate. Construct is the
+//     construct in the grammar's words. At is the byte offset in the
+//     predicate where the construct starts.
+//
+// A Diagnostic contains only these details:
+//
+//   - keyset ids and names, field names, and counts
+//   - row positions, and the kinds of values
+//   - index kinds, ZeroKMS request kinds, and HTTP statuses
+//   - the construct and the offset of a refused predicate
+//
+// A Diagnostic never contains plaintext, key material, tokens, ciphertext
+// bytes, term bytes, or the values of an encryption context.
 //
 // Errors the client raises itself carry none: a closed client ([ErrState]),
 // a guest that did not return, [ErrMemoryLock], and an argument refused

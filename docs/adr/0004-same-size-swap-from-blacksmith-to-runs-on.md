@@ -29,6 +29,10 @@ Each Blacksmith label becomes a RunsOn label with the same vCPU count and Ubuntu
 |---|---|
 | `blacksmith-16vcpu-ubuntu-2204` | `runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=16/image=ubuntu22-full-x64/volume=80gb/extras=s3-cache` |
 | `blacksmith-4vcpu-ubuntu-2404` | `runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache` |
+| `blacksmith-16vcpu-ubuntu-2404` | `runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=16/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache` |
+
+Only the CRAP jobs in `crap-crates.yml` use the third label.
+They ran on `blacksmith-16vcpu-ubuntu-2404` on the `next` branch, because the prebuilt `cargo-crap` binary needs the glibc of Ubuntu 24.04.
 
 - **Jobs that move.**
   Every job that names a Blacksmith label moves, in every workflow of this repository.

@@ -28,8 +28,10 @@ crate-type = ["cdylib", "rlib"]
 # was sealed under: `se_cipher_init` takes the 32-byte seed and nothing
 # else, and every data key derives from it. No ZeroKMS, no token, no
 # network. The Go tests load it to open the fixture's records and to run
-# hermetic round trips; `mise run wasm:guest:build:deterministic` builds it
-# beside the real guest. Never the embedded guest.
+# hermetic round trips, and package encrypttest embeds it to give an
+# application's tests an offline client; `mise run
+# wasm:guest:build:deterministic` builds it into encrypt/encrypttest/wasm.
+# Never the guest package encrypt embeds.
 deterministic-kms = ["stack-kms/test-support"]
 # The guest build that holds the EQL types (ADR-0007, amended 2026-10-06):
 # links eql-bindings and installs its by-name dispatch as the engine's
@@ -47,27 +49,29 @@ eql = ["dep:eql-bindings"]
 # HTTP comes from the host (see `wasm:wasi-check` in the suite root).
 stack-auth = { path = "../../../../packages/stack-auth", default-features = false }
 # `dynamic`: the runtime value model this guest speaks — contexts, index
-# terms and record plans over `FfiValue`, shared with every other binding.
+# terms and record plans read from frames, shared with every other binding.
 stack-encrypt = { path = "../../../../packages/stack-encrypt", default-features = false, features = ["dynamic"] }
-# The guest ABI every guest under bindings/go shares: the allocator and
-# buffer registry (and with them the `se_alloc`/`se_dealloc` exports), the
-# packed-result helpers, the status table and the `transport_send` import.
-# This crate defines only the exports that are its own.
+# The guest ABI that every guest under languages/golang shares. The ABI has the
+# allocator and the buffer registry, with their `se_alloc` and `se_dealloc`
+# exports. The ABI also has the packed-result helpers, the status table, and the
+# step loop. This crate defines only the exports that are its own.
 stack-guest-abi = { path = "../../../../packages/stack-guest-abi" }
-stack-kms = { path = "../../../../packages/stack-kms", default-features = false }
+# `wasm-simd`: re-encrypts key material with wasm SIMD, the costly part of
+# deriving a data key. The module then holds SIMD instructions, which wazero
+# accepts: its default runtime config enables the WebAssembly 2.0 core
+# features, SIMD among them, and encrypt/guest.go does not narrow them.
+stack-kms = { path = "../../../../packages/stack-kms", default-features = false, features = ["wasm-simd"] }
 # The EQL types, for the `eql` build only. By path, like every other
 # eql-bindings dependency in the repository: the SQL that stores a payload
 # and the Rust that emits it must agree (scripts/lint-no-eql-registry-pins.mjs).
-eql-bindings = { path = "../../../../packages/eql/crates/eql-bindings", features = ["stack-encrypt"], optional = true }
+eql-bindings = { path = "../../../../packages/eql/crates/eql-bindings", features = ["targets"], optional = true }
 zerokms-protocol = "=0.12.31"
 
-# The FFI codec + `FfiValue` tree, shared with vitaminc's own guest — one
-# codec, not a fork. Same vitaminc version stack-encrypt builds against
-# (see the comment in packages/stack-encrypt/Cargo.toml). A different
-# version here fails at the `FfiValue: Decrypt` bound, since the aead crate
-# would be duplicated.
-vitaminc-aead-value = "0.5.1"
-vitaminc-protected = "0.5.1"
+# No vitaminc dependency of its own: the transport frame and ciphertext
+# codec (`stack_encrypt::dynamic::frame`, vitaminc's own, shared with its
+# guest), the value model and `Protected` all come through stack-encrypt's
+# re-exports, so the guest cannot build against another vitaminc. Two
+# versions would fail only at the `OwnedFrame: Decrypt` bound.
 
 futures = { version = "0.3", default-features = false, features = ["executor"] }
 serde = "1"
@@ -78,15 +82,25 @@ zeroize = "1"
 [dev-dependencies]
 stack-kms = { path = "../../../../packages/stack-kms", default-features = false, features = ["test-support"] }
 # For minting a valid client-key fixture in the config tests.
-recipher = "=0.3.1"
+zerokms-keyset = "=0.3.4"
 # Re-encoding that fixture into the other forms the config table promises
 # (upper-case hex, base64) so the lenient decode is actually exercised.
 base16ct = { version = "0.2.0", features = ["alloc"] }
 base64ct = { version = "1.7", features = ["alloc"] }
 
 [profile.release]
-# Smaller .wasm; the guest is IO-bound on the FFI copy and the ZeroKMS round
-# trip, not on codegen.
-opt-level = "s"
+# Optimised for speed, not size. The guest is CPU-bound: every value it opens
+# or seals costs a ZeroKMS key derivation and a software AES-GCM pass (wasm
+# has no aws-lc), and the ZeroKMS round trip runs in the host between steps,
+# not in here. Against "s", opt-level 3 halves a decrypt's guest CPU for
+# about 40% more module (the EQL build: 6.8 MB against 4.9 MB).
+opt-level = 3
 lto = true
 strip = true
+
+# vitaminc-aead 0.10 and its sibling crates live in this repository and are
+# not published from here yet. Build against the copies, as the root
+# workspace does (see its [patch.crates-io]).
+[patch.crates-io]
+vitaminc-aead = { path = "../../../../packages/vitaminc-aead" }
+vitaminc-aead-derive = { path = "../../../../packages/vitaminc-aead-derive" }

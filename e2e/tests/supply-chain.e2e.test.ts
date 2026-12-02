@@ -625,6 +625,11 @@ const NO_DEPENDABOT_ECOSYSTEM: Record<string, string> = {
   // 1password CLI. A toolchain pin, not an application dependency tree, and
   // Nixpkgs is not a Dependabot ecosystem.
   'manifest.lock': 'Flox/Nix environment lock, not a dependency ecosystem',
+  // supply-chain/vitaminc-aead/imports.lock — cargo vet's record of the audits
+  // it imported from other registries. It pins audit entries, not packages:
+  // the crates it vets are resolved by the root Cargo.lock, which the cargo
+  // entry covers.
+  'imports.lock': 'cargo vet imported-audits record, not a package lockfile',
 }
 
 // Where each ecosystem's *manifest* lives, so a `directory` can be checked for
@@ -874,8 +879,9 @@ describe('supply chain — automated dependency updates (Dependabot)', () => {
   })
 
   it('a `directories` glob is expanded; the same pattern under `directory` is not', () => {
-    // No entry in .github/dependabot.yml uses `directories` today, so the glob
-    // branch above ships with no live coverage — and the first person to write
+    // The gomod entry in .github/dependabot.yml lists literal `directories`;
+    // none uses a glob, so the glob branch above has no live coverage — and
+    // the first person to write
     // `directories: ["/languages/typescript/packages/*"]` would otherwise be failed by a check
     // reporting "no package.json" at a path that was never meant to be literal.
     // Synthetic entries because this suite asserts against the real config as

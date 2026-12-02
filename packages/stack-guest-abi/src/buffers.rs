@@ -1,7 +1,6 @@
-//! The guest-owned buffer registry behind `se_alloc` / `se_dealloc`,
-//! following the vitaminc guest's conventions (see `vcencrypt/guest/src/
-//! abi.rs`). Shared by every guest under `bindings/go`, so the registry
-//! discipline is written once:
+//! The registry of buffers that the guest owns, used by `se_alloc` and
+//! `se_dealloc`. Every guest under `languages/golang` shares this module, so
+//! the rules of the registry are written once:
 //!
 //! - Every buffer the guest hands out — from [`alloc`] and from packed
 //!   results — is recorded here keyed by start address, holding the true
@@ -135,6 +134,7 @@ pub fn wipe_all() {
     // The recorded last error is one of these buffers; its slot must not
     // outlive the wipe and name freed memory.
     crate::last_error::forget();
+    crate::step::forget_pending();
     let live = BUFFERS.with(|b| core::mem::take(&mut *b.borrow_mut()));
     for (ptr, len) in live {
         // SAFETY: every entry was registered by `register`, which leaked a

@@ -22,7 +22,7 @@ import { readWorkflow, WORKFLOW_DIR, workflowFiles } from './lib/workflows.mjs'
  * EQL import, and `integrationSuiteCi.test.ts` for protect-ffi's before it.
  * This file is the same guard for this set, in two halves:
  *
- *   1. Every mise task the set defines — the five crate `tasks.toml` files the
+ *   1. Every mise task the set defines — the crate `tasks.toml` files the
  *      root `mise.toml` includes, and the root tasks — is reached from a root
  *      workflow, or named as exempt with a reason. The scan is a smaller copy
  *      of `eql-suite-ci.test.mjs`'s: the same `invokes` rule for "a command,
@@ -39,6 +39,33 @@ const readRepo = (relPath) => readFileSync(join(REPO_ROOT, relPath), 'utf8')
 
 const ROOT_MISE = 'mise.toml'
 const IMPORTED_WORKFLOW_DIR = '.github/imported-workflows'
+
+describe('the test toolchain installs from a shared mise cache', () => {
+  it('runs the prebuilt CRAP executable on a compatible image before coverage', () => {
+    const workflow = readWorkflow('.github/workflows/crap-crates.yml')
+    for (const name of ['crap-stack-auth', 'crap-stack-encrypt']) {
+      const job = workflow.jobs[name]
+      expect(job['runs-on']).toMatch(/\/image=ubuntu24-full-x64\//)
+      const probe = job.steps.findIndex((s) => s.run === 'cargo crap --version')
+      const gate = job.steps.findIndex((s) =>
+        s.run?.startsWith('mise run crap:'),
+      )
+      expect(probe).toBeGreaterThan(-1)
+      expect(gate).toBeGreaterThan(probe)
+    }
+  })
+
+  it('selects the prebuilt cargo-binstall before installing cargo tools', () => {
+    // EQL installs cargo-binstall. A restored shim with no selected version
+    // makes mise's cargo backend fail instead of falling back to cargo install.
+    const tools = readRepo('mise.test.toml')
+      .split(/^\[tools\]\s*$/m)[1]
+      .split(/^\[/m)[0]
+    expect(tools).toMatch(/^"cargo:cargo-nextest"\s*=/m)
+    expect(tools).toMatch(/^"cargo-binstall"\s*=\s*"\d+\.\d+\.\d+"\s*$/m)
+    expect(tools).not.toMatch(/^"cargo:cargo-binstall"\s*=/m)
+  })
+})
 
 // ---------------------------------------------------------------------------
 // The task graph
@@ -174,6 +201,10 @@ function reachableFrom(workflows) {
  * is nothing for CI to do.
  */
 const CI_EXEMPT_TASKS = new Map([
+  [
+    'test:conformance',
+    'Local aggregate: CI runs Rust profiles in tests-crates, Go profiles in go:test, and the fresh artifact consumer in tests-golang; rerunning the aggregate would duplicate both suites.',
+  ],
   ...[
     'stack-auth',
     'stack-encrypt',
@@ -186,7 +217,7 @@ const CI_EXEMPT_TASKS = new Map([
   ]),
   [
     'mutants:stack-auth',
-    'The full-crate sweep, for local use (~15 min). CI runs `cargo mutants -p stack-auth -p stack-encrypt --in-diff` in mutants.yml, reading the same .cargo/mutants.toml, and sweeps both crates on workflow_dispatch.',
+    'The full-crate sweep, for local use (~15 min). CI runs `cargo mutants -p stack-auth -p stack-encrypt --in-diff` in mutants.yml (for now only on a pull request into main, #2017), reading the same .cargo/mutants.toml, and sweeps both crates on workflow_dispatch.',
   ],
   [
     'mutants:stack-encrypt',
@@ -200,17 +231,25 @@ const CI_EXEMPT_TASKS = new Map([
     'go:encrypt:example',
     'A walkthrough against real ZeroKMS for a developer who has run `stash auth login`. CI exercises the same client through the Go live tests in tests-golang.yml `live`.',
   ],
+  [
+    'go:example:s3',
+    'Needs Docker for S3Mock. CI builds, vets and lints the module through go-binding-test.sh and `go:lint`, and checks its generated code; its tests skip there, with no S3_EXAMPLE_BUCKET.',
+  ],
 ])
 
 describe('the scan sees every task mise sees', () => {
-  it('reads the five crate task files from the root mise.toml', () => {
+  it('reads the nine crate task files from the root mise.toml', () => {
     expect(INCLUDES.sort()).toEqual(
       [
         'packages/stack-auth/tasks.toml',
         'packages/stack-encrypt/tasks.toml',
+        'packages/stack-encrypt-jsonpath/tasks.toml',
         'packages/stack-guest-abi/tasks.toml',
         'packages/stack-kms/tasks.toml',
         'packages/stack-profile/tasks.toml',
+        'packages/vitaminc-aead/tasks.toml',
+        'packages/recipher-frame/tasks.toml',
+        'packages/vitaminc-aead-derive/tasks.toml',
       ].sort(),
     )
   })
@@ -257,9 +296,13 @@ describe('the scan sees every task mise sees', () => {
       [
         'doc:stack-auth',
         'doc:stack-encrypt',
+        'doc:stack-encrypt-jsonpath',
         'doc:stack-guest-abi',
         'doc:stack-kms',
         'doc:stack-profile',
+        'doc:vitaminc-aead',
+        'doc:vitaminc-aead-derive',
+        'doc:recipher-frame',
       ].sort(),
     )
   })
@@ -328,6 +371,78 @@ describe('every task the set defines is reached by a root workflow', () => {
         ).length > 0,
     )
     expect(soleCallers).toEqual(SOLE_CALLER_WORKFLOWS)
+  })
+})
+
+describe('every doc:<crate> task builds the public docs and the private docs', () => {
+  // A doc comment in a private module, or on a private item, is built only
+  // with `--document-private-items`, so a broken link there passes a public
+  // build. The private build cannot replace the public one: with private
+  // items documented, rustdoc no longer warns when a public doc links to a
+  // private item. So each task runs both, with warnings as errors.
+
+  /** The commands of a task's `run`, a string or an array of strings. */
+  const runCommands = (block) => {
+    const body = stripCommentLines(block)
+    const array = /^run\s*=\s*\[([\s\S]*?)\]/m.exec(body)
+    if (array) return parseStringArray(array[1])
+    const one = /^run\s*=\s*(?:"([^"]*)"|'([^']*)')/m.exec(body)
+    return one ? [one[1] ?? one[2]] : []
+  }
+  const rustdocFlags = (block) =>
+    /RUSTDOCFLAGS\s*=\s*"([^"]*)"/.exec(stripCommentLines(block))?.[1] ?? ''
+  const cargoDocs = (block, crate) =>
+    runCommands(block).filter((command) =>
+      new RegExp(
+        String.raw`\bcargo\s+doc\b.*\s-p\s+${crate.replace(/[.+?^${}()|[\]\\]/g, '\\$&')}(?:\s|$)`,
+      ).test(command),
+    )
+  const PRIVATE = /\s--document-private-items(?:\s|$)/
+
+  const DOC_TASKS = [...TASKS.keys()].filter((name) => name.startsWith('doc:'))
+
+  it('finds the doc tasks', () => {
+    expect(DOC_TASKS.length).toBeGreaterThan(0)
+  })
+
+  it.each(DOC_TASKS)('%s sets warnings as errors for every build', (name) => {
+    const { body } = TASKS.get(name)
+    expect(rustdocFlags(body)).toMatch(/(?:^|\s)-D\s+warnings(?:\s|$)/)
+    expect(
+      runCommands(body).filter((command) => /RUSTDOCFLAGS=/.test(command)),
+      'A command that sets RUSTDOCFLAGS itself replaces the task env, and with it `-D warnings`.',
+    ).toEqual([])
+  })
+
+  it.each(DOC_TASKS)('%s builds with and without private items', (name) => {
+    const crate = name.slice('doc:'.length)
+    const builds = cargoDocs(TASKS.get(name).body, crate)
+    expect(
+      builds.filter((command) => !PRIVATE.test(command)),
+      'the public build',
+    ).toHaveLength(1)
+    expect(
+      builds.filter((command) => PRIVATE.test(command)),
+      'the build with --document-private-items',
+    ).toHaveLength(1)
+  })
+
+  it('reads the shapes it is meant to', () => {
+    const block = [
+      '["doc:x"]',
+      'env = { RUSTDOCFLAGS = "-D warnings" }',
+      'run = [',
+      '  "cargo doc -p x --no-deps",',
+      '  "cargo doc -p x --no-deps --document-private-items",',
+      ']',
+    ].join('\n')
+    expect(rustdocFlags(block)).toBe('-D warnings')
+    expect(cargoDocs(block, 'x')).toHaveLength(2)
+    expect(cargoDocs(block, 'x').filter((c) => PRIVATE.test(c))).toHaveLength(1)
+    expect(cargoDocs(block, 'x-y')).toEqual([])
+    expect(runCommands('run = "cargo doc -p x --no-deps"\n')).toEqual([
+      'cargo doc -p x --no-deps',
+    ])
   })
 })
 
@@ -511,6 +626,46 @@ describe('the Go jobs test the guest the Linux job built and checked', () => {
         firstGo,
       )
     }
+  })
+})
+
+/**
+ * `fuzz.yml`'s Go campaign runs one job per fuzz target, so each target has
+ * the whole job timeout to itself. `mise run go:fuzz` finds the targets on
+ * its own, but the matrix is written down: a new `Fuzz*` function would be
+ * replayed by `go test` and never fuzzed. This holds the two together.
+ */
+describe('the Go fuzz campaign fuzzes every Go fuzz target', () => {
+  const wf = readWorkflow(`${WORKFLOW_DIR}/fuzz.yml`)
+  const job = wf?.jobs?.['go-fuzz-campaign']
+  const rows = job?.strategy?.matrix?.include ?? []
+  const declared = execFileSync(
+    'git',
+    ['ls-files', '--', ':(glob)languages/golang/**/*_test.go'],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  )
+    .split('\n')
+    .filter(Boolean)
+    .flatMap((file) => [
+      ...readRepo(file).matchAll(/^func (Fuzz\w+)\(\w+ \*testing\.F\)/gm),
+    ])
+    .map(([, name]) => name)
+    .sort()
+
+  it('finds the Go fuzz targets', () => {
+    expect(declared).toContain('FuzzGuestExportPairs')
+  })
+
+  it('has one matrix row for each target, and none for a target that has gone', () => {
+    expect(rows.map((row) => row.target).sort()).toEqual(declared)
+  })
+
+  it('runs go:fuzz on the target the matrix row names', () => {
+    const fuzz = jobSteps(job).find((step) =>
+      invokes(String(step?.run ?? ''), 'go:fuzz'),
+    )
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal Actions expression
+    expect(fuzz?.env?.GO_FUZZ).toBe('${{ matrix.target }}')
   })
 })
 

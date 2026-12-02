@@ -1,9 +1,10 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard};
 
 use crate::clock::{system_clock, SharedClock};
+use crate::refresh_schedule::{NextRefresh, RefreshSchedule};
 use crate::refresher::Refresher;
 use crate::token_store::{NoStore, TokenStore};
 use crate::{ServiceToken, Token};
@@ -62,6 +63,96 @@ struct RefreshState<R, S> {
     /// Source of "now" for token-expiry checks. [`SystemClock`](crate::clock::SystemClock)
     /// in production; an injected clock in tests so expiry is deterministic.
     clock: SharedClock,
+    /// Who refreshes the token ahead of its expiry, if anyone.
+    driver: Arc<DriverControl>,
+    /// The refresh floor, in seconds. While a driver is attached, a call
+    /// whose token has less than this left refreshes it, or waits for the
+    /// refresh in flight. See [`refresh_floor_secs`].
+    refresh_floor: AtomicU64,
+}
+
+/// The refresh floor `floor` in whole seconds, rounded up, as the engine
+/// applies it. A floor longer than the 90-second refresh window acts as the
+/// window, since a call outside it never refreshes. Zero turns the floor
+/// off: a call never waits while its token still works.
+pub(crate) fn refresh_floor_secs(floor: std::time::Duration) -> u64 {
+    let secs = floor
+        .as_secs()
+        .saturating_add(u64::from(floor.subsec_nanos() > 0));
+    secs.min(crate::token::EXPIRY_LEEWAY_SECS)
+}
+
+/// Who refreshes a token ahead of its expiry: the background task on a
+/// native target, or a host holding a [`RefreshDriver`]. While one is
+/// attached, a call with a token that still works never starts a refresh.
+#[derive(Default)]
+struct DriverControl {
+    /// The drivers attached: the background task, and each live
+    /// [`RefreshDriver`].
+    attached: AtomicUsize,
+    /// Whether the background task has been started and has not ended.
+    #[cfg(not(target_arch = "wasm32"))]
+    task: AtomicBool,
+    /// Set when the strategy is dropped, so its background task ends.
+    stopped: AtomicBool,
+    /// Wakes the background task: an idle plan was used, or the strategy
+    /// was dropped.
+    wake: Notify,
+}
+
+/// A driver's place in [`DriverControl::attached`], given up on drop.
+struct Attachment(Arc<DriverControl>);
+
+impl Attachment {
+    fn new(control: &Arc<DriverControl>) -> Self {
+        let _ = control.attached.fetch_add(1, Ordering::AcqRel);
+        Self(Arc::clone(control))
+    }
+}
+
+impl Drop for Attachment {
+    fn drop(&mut self) {
+        let _ = self.0.attached.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// The background task's attachment. When the task ends, or its runtime
+/// drops it, the next call may start another.
+#[cfg(not(target_arch = "wasm32"))]
+struct TaskAttachment(Attachment);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for TaskAttachment {
+    fn drop(&mut self) {
+        (self.0).0.task.store(false, Ordering::Release);
+    }
+}
+
+/// A host's hold on refreshing one strategy's token ahead of its expiry.
+///
+/// A WebAssembly host has no background task in the strategy, so it keeps
+/// the timer itself: it asks the strategy when the next refresh is due
+/// (`next_refresh`), waits until then, and calls `refresh_now`. While a
+/// `RefreshDriver` lives, a call for a token that still works does not
+/// start a refresh: the host does. The one exception is a token with less
+/// than the refresh floor left
+/// ([`AccessKeyStrategyBuilder::refresh_floor`](crate::AccessKeyStrategyBuilder::refresh_floor)).
+/// The call refreshes that token itself. Drop the driver when the host stops
+/// driving; calls then refresh in the 90 seconds before expiry, as they do
+/// with no driver.
+///
+/// A host that holds a driver and never refreshes loses nothing but time:
+/// once the token expires, the next call exchanges it, as at startup.
+///
+/// A native strategy refreshes ahead from a task of its own and needs no
+/// driver.
+#[must_use = "dropping the driver hands refreshing back to the calls"]
+pub struct RefreshDriver(#[allow(dead_code, reason = "held for its drop")] Attachment);
+
+impl std::fmt::Debug for RefreshDriver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RefreshDriver").finish_non_exhaustive()
+    }
 }
 
 /// How long a cached refusal is replayed before the server is asked again.
@@ -92,7 +183,10 @@ struct State {
     /// sees the *same* outcome as whoever actually performed the refresh it
     /// was waiting on, instead of a generic `Expired` that discards why the
     /// wait ended in failure.
-    last_refresh_error: Option<(&'static str, String)>,
+    last_refresh_error: Option<crate::AuthError>,
+    /// When the token is refreshed ahead of its expiry, and the backoff
+    /// after a failed refresh.
+    schedule: RefreshSchedule,
 }
 
 /// A non-retryable refusal, held in a form that can be handed to more than one
@@ -131,6 +225,29 @@ impl StickyDenial {
 
     pub(crate) fn to_error(&self) -> crate::AuthError {
         crate::AuthError::from_error_code(self.code, &self.message, &serde_json::Map::new())
+    }
+}
+
+/// A refresh attempt that failed: its error, and the cached token when the
+/// caller may go on using it.
+struct Failed {
+    error: AutoRefreshError,
+    usable: Option<ServiceToken>,
+}
+
+impl Failed {
+    /// A failure with no token to fall back on.
+    fn with(error: impl Into<AutoRefreshError>) -> Self {
+        Self {
+            error: error.into(),
+            usable: None,
+        }
+    }
+
+    /// For a call to get a token: the cached token if it still works, else
+    /// the error.
+    fn into_token(self) -> Result<ServiceToken, AutoRefreshError> {
+        self.usable.ok_or(self.error)
     }
 }
 
@@ -182,6 +299,14 @@ impl State {
             token,
             denial: None,
             last_refresh_error: None,
+            schedule: RefreshSchedule::new(),
+        }
+    }
+
+    /// Plan for the cached token, if there is one, as of `now`.
+    fn observe_token(&mut self, now: u64) {
+        if let Some(token) = &self.token {
+            self.schedule.observe(token, now);
         }
     }
 
@@ -194,7 +319,9 @@ impl State {
     ///   this refresher's own future `get_token` calls. A usage limit is
     ///   different in kind from most non-retryable failures: the credential
     ///   was never the problem, so re-presenting it cannot change the answer.
-    ///   See [`AuthError::is_account_refusal`] for why this is narrower than
+    ///   See
+    ///   [`AuthError::is_account_refusal`](crate::AuthError::is_account_refusal)
+    ///   for why this is narrower than
     ///   [`is_retryable`](crate::AuthError::is_retryable).
     /// - `err` always becomes [`last_refresh_error`](Self::last_refresh_error),
     ///   regardless of its class, for any caller parked in
@@ -204,15 +331,17 @@ impl State {
         if err.is_account_refusal() {
             self.denial = Some(StickyDenial::new(err, now));
         }
-        self.last_refresh_error = Some((err.error_code(), err.to_string()));
+        self.last_refresh_error = Some(err.replay());
+        self.schedule.refresh_failed(err, now);
     }
 
     /// The error from the most recently completed refresh attempt, if it
-    /// failed and no success has happened since.
+    /// failed and no success has happened since: the same kind of error,
+    /// with the same code and message.
     fn last_refresh_error(&self) -> Option<crate::AuthError> {
-        self.last_refresh_error.as_ref().map(|(code, message)| {
-            crate::AuthError::from_error_code(code, message, &serde_json::Map::new())
-        })
+        self.last_refresh_error
+            .as_ref()
+            .map(crate::AuthError::replay)
     }
 
     /// The recorded refusal if it is still within its window, discarding it if
@@ -295,6 +424,8 @@ impl<R, S> AutoRefresh<R, S> {
                 refresh_in_progress: AtomicBool::new(false),
                 refresh_notify: Notify::new(),
                 clock,
+                driver: Arc::default(),
+                refresh_floor: AtomicU64::new(crate::REFRESH_FLOOR_SECS),
             }),
         }
     }
@@ -314,11 +445,76 @@ impl<R, S> AutoRefresh<R, S> {
     pub(crate) fn refresher(&self) -> &R {
         &self.shared.refresher
     }
+
+    /// How many drivers are attached: the background task and each live
+    /// [`RefreshDriver`].
+    #[cfg(test)]
+    #[cfg(feature = "http")]
+    pub(crate) fn drivers_attached(&self) -> usize {
+        self.shared.driver.attached.load(Ordering::Acquire)
+    }
+
+    /// No background task: a call in the 90 seconds before expiry starts
+    /// the refresh, as on wasm32 with no host driving it.
+    ///
+    /// For an engine whose refresh only a call should start: an OIDC
+    /// engine re-exchanges one user's JWT, which a timer has no business
+    /// renewing once that user's requests stop, and which may expire
+    /// before the token it was exchanged for.
+    pub(crate) fn refreshed_by_calls(self) -> Self {
+        // The task's flag, set for good: no call starts one.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.shared.driver.task.store(true, Ordering::Release);
+        self
+    }
+
+    /// The refresh floor in effect, in seconds.
+    #[cfg(test)]
+    #[cfg(feature = "http")]
+    pub(crate) fn refresh_floor(&self) -> u64 {
+        self.shared.refresh_floor.load(Ordering::Relaxed)
+    }
+
+    /// Set the refresh floor. See [`refresh_floor_secs`].
+    pub(crate) fn set_refresh_floor(&self, floor: std::time::Duration) {
+        self.shared
+            .refresh_floor
+            .store(refresh_floor_secs(floor), Ordering::Relaxed);
+    }
+
+    /// Hand refreshing ahead of expiry to the caller's timer. See
+    /// [`RefreshDriver`].
+    pub(crate) fn drive_refresh(&self) -> RefreshDriver {
+        RefreshDriver(Attachment::new(&self.shared.driver))
+    }
+}
+
+impl<R, S> Drop for AutoRefresh<R, S> {
+    /// The background task holds only a weak reference; this wakes it so it
+    /// sees the strategy is gone and ends now rather than at its next
+    /// refresh.
+    fn drop(&mut self) {
+        self.shared.driver.stopped.store(true, Ordering::Release);
+        self.shared.driver.wake.notify_one();
+    }
 }
 
 impl<R: Refresher, S: TokenStore> AutoRefresh<R, S> {
     pub(crate) async fn get_token(&self) -> Result<ServiceToken, AutoRefreshError> {
         self.shared.get_token().await
+    }
+
+    /// When the token's next refresh ahead of expiry is due.
+    pub(crate) async fn next_refresh(&self) -> NextRefresh {
+        let mut state = self.shared.state.lock().await;
+        state.observe_token(self.shared.clock.now_unix_secs());
+        state.schedule.next()
+    }
+
+    /// Refresh the token now, whether or not it is due, and report how the
+    /// attempt went. A refresh already in flight is not joined or repeated.
+    pub(crate) async fn refresh_now(&self) -> Result<(), AutoRefreshError> {
+        self.shared.refresh_now().await
     }
 }
 
@@ -352,6 +548,14 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         // the checks are mutually consistent and deterministic under test.
         let now = self.clock.now_unix_secs();
 
+        // This call uses the token, so it is due a refresh ahead of expiry.
+        state.observe_token(now);
+        if state.schedule.used() {
+            self.driver.wake.notify_one();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.ensure_driver();
+
         if state.token.is_none() {
             if let Some(err) = state.fresh_denial(now) {
                 return Err(AutoRefreshError::Auth(err));
@@ -359,7 +563,10 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
             let Some(credential) = self.refresher.try_credential(None) else {
                 return Err(AutoRefreshError::NotFound);
             };
-            return self.start_refresh(state, credential).await;
+            return self
+                .start_refresh(state, credential)
+                .await
+                .or_else(Failed::into_token);
         }
 
         if !state.token.as_ref().is_some_and(|t| t.is_expired_at(now)) {
@@ -381,11 +588,150 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
             };
         }
 
+        // A token that still works is the driver's to refresh. The
+        // exception is a token with less than the floor left: the call
+        // refreshes it rather than get back a token about to expire.
+        // While a failed refresh backs off, nobody starts another. A token
+        // that has expired meanwhile fails at once with that refresh's
+        // error, rather than every call making an exchange of its own.
+        let usable = state.token.as_ref().is_some_and(|t| t.is_usable_at(now));
+        let driven = self.driver.attached.load(Ordering::Acquire) > 0;
+        let above_floor = state
+            .token
+            .as_ref()
+            .is_some_and(|t| self.above_floor(t, now));
+        if usable && ((driven && above_floor) || state.schedule.backing_off(now)) {
+            return state.service_token();
+        }
+        if !usable && state.schedule.backing_off(now) {
+            return Err(state
+                .last_refresh_error()
+                .map_or(AutoRefreshError::Expired, AutoRefreshError::Auth));
+        }
+
         let Some(credential) = self.refresher.try_credential(state.token.as_mut()) else {
             return state.require_usable_token(now);
         };
 
-        self.start_refresh(state, credential).await
+        self.start_refresh(state, credential)
+            .await
+            .or_else(Failed::into_token)
+    }
+
+    /// Refresh now, unless a refresh is in flight. Loads a stored token
+    /// first if none is cached. The result is this attempt's: a failure
+    /// is reported even when the cached token still works.
+    async fn refresh_now(self: &Arc<Self>) -> Result<(), AutoRefreshError> {
+        let mut state = self.state.clone().lock_owned().await;
+        if state.token.is_none() {
+            drop(state);
+            let loaded = self.store.load().await;
+            state = self.state.clone().lock_owned().await;
+            if state.token.is_none() {
+                state.token = loaded.map(|t| distrust_overlong(t, self.clock.now_unix_secs()));
+            }
+        }
+        let now = self.clock.now_unix_secs();
+        state.observe_token(now);
+        if self.refresh_in_progress.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        if let Some(err) = state.fresh_denial(now) {
+            return Err(AutoRefreshError::Auth(err));
+        }
+        // With no token yet this is the first exchange, for a strategy
+        // that can make one.
+        let Some(credential) = self.refresher.try_credential(state.token.as_mut()) else {
+            if state.token.is_none() {
+                return Err(AutoRefreshError::NotFound);
+            }
+            state.schedule.cannot_refresh();
+            return Ok(());
+        };
+        self.start_refresh(state, credential)
+            .await
+            .map(|_| ())
+            .map_err(|failed| failed.error)
+    }
+
+    /// Refresh if the plan says one is due: it may have moved on since the
+    /// background task read it.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn refresh_if_due(self: &Arc<Self>) {
+        let due = {
+            let mut state = self.state.lock().await;
+            let now = self.clock.now_unix_secs();
+            state.observe_token(now);
+            matches!(state.schedule.next(), NextRefresh::At(at) if at <= now)
+        };
+        if due {
+            // The outcome is recorded in the plan; there is no caller to
+            // tell. A refresh already in flight is left to finish.
+            let _ = self.refresh_now().await;
+        }
+    }
+
+    /// Start the background task that refreshes ahead of expiry, once, on
+    /// the current Tokio runtime. Outside a runtime there is none, and
+    /// calls refresh in the 90 seconds before expiry instead.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ensure_driver(self: &Arc<Self>) {
+        let control = &self.driver;
+        if control.task.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            control.task.store(false, Ordering::Release);
+            return;
+        };
+        // Attached before the task runs, so a call right after this one
+        // already leaves the refresh to it. A runtime that drops the task
+        // unrun drops the attachment too, and the next call starts another.
+        let attachment = TaskAttachment(Attachment::new(control));
+        let _task = runtime.spawn(Self::drive(Arc::downgrade(self), attachment));
+    }
+
+    /// The background task: wait until the plan says a refresh is due, run
+    /// it, and repeat, until the strategy is dropped. Holds the strategy
+    /// only while it refreshes.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn drive(strategy: std::sync::Weak<Self>, attachment: TaskAttachment) {
+        use std::time::Duration;
+        let control = Arc::clone(&(attachment.0).0);
+        loop {
+            let mut wake = std::pin::pin!(control.wake.notified());
+            // Listed before the plan is read, so a use or a drop between
+            // the read and the wait still wakes it.
+            let _ = wake.as_mut().enable();
+            if control.stopped.load(Ordering::Acquire) {
+                return;
+            }
+            let (next, now) = {
+                let Some(strategy) = strategy.upgrade() else {
+                    return;
+                };
+                let next = strategy.state.lock().await.schedule.next();
+                (next, strategy.clock.now_unix_secs())
+            };
+            let NextRefresh::At(at) = next else {
+                wake.await;
+                continue;
+            };
+            // Until the refresh is due, unless a use or the drop of the
+            // strategy wakes the task to read the plan again.
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_secs(at.saturating_sub(now))) => {}
+                () = wake => continue,
+            }
+            let Some(strategy) = strategy.upgrade() else {
+                return;
+            };
+            strategy.refresh_if_due().await;
+            drop(strategy);
+            // At least a second between attempts, so a plan that stays due
+            // (a caller's refresh still in flight, say) cannot spin.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
     }
 
     /// There is no suspension between extracting the credential and spawning
@@ -393,9 +739,10 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
     /// the exchange, persistence, state installation, or waiter notification.
     async fn start_refresh(
         self: &Arc<Self>,
-        state: OwnedMutexGuard<State>,
+        mut state: OwnedMutexGuard<State>,
         credential: R::Credential,
-    ) -> Result<ServiceToken, AutoRefreshError> {
+    ) -> Result<ServiceToken, Failed> {
+        state.schedule.attempt_started();
         self.refresh_in_progress.store(true, Ordering::Release);
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -403,9 +750,9 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
             tokio::spawn(async move { shared.run_refresh(state, credential).await })
                 .await
                 .map_err(|_| {
-                    crate::AuthError::Internal(crate::error::InternalError(
+                    Failed::with(crate::AuthError::Internal(crate::error::InternalError(
                         "token refresh task terminated before completion".into(),
-                    ))
+                    )))
                 })?
         }
         // WASI hosts drive the export to completion with block_on; browser
@@ -418,7 +765,7 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         &self,
         mut state: OwnedMutexGuard<State>,
         credential: R::Credential,
-    ) -> Result<ServiceToken, AutoRefreshError> {
+    ) -> Result<ServiceToken, Failed> {
         if state
             .token
             .as_ref()
@@ -446,7 +793,10 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
     /// [`save_refreshed_token`](Self::save_refreshed_token).
     fn install_refreshed_token(&self, state: &mut State, new_token: Token) -> ServiceToken {
         let service_token = ServiceToken::new(new_token.access_token().clone());
-        state.token = Some(capped(new_token, self.clock.now_unix_secs()));
+        let now = self.clock.now_unix_secs();
+        let new_token = capped(new_token, now);
+        state.schedule.observe(&new_token, now);
+        state.token = Some(new_token);
         // A success proves whatever previously refused us has changed its mind.
         state.denial = None;
         state.last_refresh_error = None;
@@ -454,8 +804,22 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         service_token
     }
 
-    /// Another caller is already refreshing — return the current token if still
-    /// usable, otherwise wait for the in-flight refresh to complete via `Notify`.
+    /// Whether `token` has at least the refresh floor left at `now`. The
+    /// floor applies only while a driver is attached. With none, as for an
+    /// OIDC engine, every call in the 90-second window refreshes anyway. A
+    /// call during that refresh gets the token while it still works.
+    fn above_floor(&self, token: &Token, now: u64) -> bool {
+        let floor = if self.driver.attached.load(Ordering::Acquire) > 0 {
+            self.refresh_floor.load(Ordering::Relaxed)
+        } else {
+            0
+        };
+        token.expires_at().saturating_sub(now) >= floor
+    }
+
+    /// Another caller is already refreshing. Return the current token if it
+    /// has at least the refresh floor left. Otherwise wait for the in-flight
+    /// refresh to complete via `Notify`.
     ///
     /// Takes `MutexGuard` by value because the lock is dropped before awaiting
     /// the notification.
@@ -465,12 +829,17 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         now: u64,
     ) -> Result<ServiceToken, AutoRefreshError> {
         if let Ok(token) = state.service_token() {
-            if state.token.as_ref().is_some_and(|t| t.is_usable_at(now)) {
+            if state
+                .token
+                .as_ref()
+                .is_some_and(|t| t.is_usable_at(now) && self.above_floor(t, now))
+            {
                 return Ok(token);
             }
         }
-        // Token crossed real expiry during in-flight refresh. Wait for the
-        // refresh to complete rather than returning Expired.
+        // The token is under the floor, or crossed real expiry, during the
+        // in-flight refresh. Wait for the refresh to complete rather than
+        // hand back a token about to expire, or return Expired.
         //
         // `Notified` does not join the notify list until it is first polled,
         // and `notify_waiters` stores no permit for futures that are not yet
@@ -540,8 +909,8 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         &self,
         state: OwnedMutexGuard<State>,
         credential: R::Credential,
-    ) -> Result<ServiceToken, AutoRefreshError> {
-        let current_service_token = state.service_token()?;
+    ) -> Result<ServiceToken, Failed> {
+        let current_service_token = state.service_token().map_err(Failed::with)?;
         let current_expires_at = state.token.as_ref().map_or(0, Token::expires_at);
         drop(state);
 
@@ -589,15 +958,16 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
                 // refresh actually got (regardless of its class).
                 state.record_refusal(&err, self.clock.now_unix_secs());
                 guard.defuse();
-                // An ordinary failure leaves the cached token usable, so this
-                // call still succeeds. A consumed credential does not: the
-                // rotation happened upstream but was lost, and succeeding
-                // would hide that until the cached token expires.
-                if consumed || self.clock.now_unix_secs() >= current_expires_at {
-                    Err(AutoRefreshError::Auth(err))
-                } else {
-                    Ok(current_service_token)
-                }
+                // An ordinary failure leaves the cached token usable, so a
+                // call for a token still gets one. A consumed credential
+                // does not. The rotation happened upstream but was lost.
+                // Handing out the cached token would hide that until it
+                // expires.
+                let usable = !consumed && self.clock.now_unix_secs() < current_expires_at;
+                Err(Failed {
+                    error: AutoRefreshError::Auth(err),
+                    usable: usable.then_some(current_service_token),
+                })
             }
         };
 
@@ -611,7 +981,7 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
         &self,
         state: &mut State,
         credential: R::Credential,
-    ) -> Result<ServiceToken, AutoRefreshError> {
+    ) -> Result<ServiceToken, Failed> {
         let mut guard = CancelGuard {
             in_progress: &self.refresh_in_progress,
             notify: &self.refresh_notify,
@@ -637,7 +1007,7 @@ impl<R: Refresher, S: TokenStore> RefreshState<R, S> {
                 // Propagate the refuser's own answer. Flattening to `Expired`
                 // here would tell a caller who is over their usage limit that
                 // their token expired, and send them round the same loop.
-                Err(AutoRefreshError::Auth(err))
+                Err(Failed::with(err))
             }
         }
     }
@@ -752,6 +1122,25 @@ mod tests {
         server
     }
 
+    /// Wait, on the wall clock, until a failed refresh's backoff has ended,
+    /// so the next call may refresh again.
+    async fn wait_out_backoff<R: Refresher, S: TokenStore>(strategy: &AutoRefresh<R, S>) {
+        // The tests that wait here fail once or twice: a backoff of a
+        // couple of seconds. One that never ends fails the test rather
+        // than hang it.
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let now = strategy.shared.clock.now_unix_secs();
+                if !strategy.shared.state.lock().await.schedule.backing_off(now) {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("the backoff did not end");
+    }
+
     fn auto_refresh_with_token(
         dir: &tempfile::TempDir,
         server: &MockServer,
@@ -769,7 +1158,7 @@ mod tests {
             None,
             crate::transport::default_transport(),
         );
-        AutoRefresh::with_token(refresher, token)
+        AutoRefresh::with_token(refresher, token).refreshed_by_calls()
     }
 
     mod given_no_cached_token {
@@ -787,7 +1176,7 @@ mod tests {
                 None,
                 crate::transport::default_transport(),
             );
-            let strategy = AutoRefresh::with_store(refresher, NoStore);
+            let strategy = AutoRefresh::with_store(refresher, NoStore).refreshed_by_calls();
 
             let err = strategy.get_token().await.unwrap_err();
 
@@ -854,7 +1243,8 @@ mod tests {
             let store = CountingStore {
                 load_calls: Arc::clone(&load_calls),
             };
-            let strategy = AutoRefresh::with_store(AlwaysOverLimitRefresher, store);
+            let strategy =
+                AutoRefresh::with_store(AlwaysOverLimitRefresher, store).refreshed_by_calls();
 
             let first = strategy.get_token().await;
             assert!(
@@ -1101,6 +1491,7 @@ mod tests {
                 });
 
                 // Second call: refresh token is available → retry succeeds.
+                wait_out_backoff(&strategy).await;
                 let token = strategy.get_token().await.unwrap();
                 assert_eq!(
                     token.as_str(),
@@ -1258,6 +1649,7 @@ mod tests {
                 });
 
                 // Second call: refresh token was restored, so the retry succeeds.
+                wait_out_backoff(&strategy).await;
                 let token = strategy.get_token().await.unwrap();
                 assert!(
                     token.as_str() == "still-usable" || token.as_str() == "refreshed-token",
@@ -1572,7 +1964,7 @@ mod stress_tests {
             None,
             crate::transport::default_transport(),
         );
-        AutoRefresh::with_token(refresher, token)
+        AutoRefresh::with_token(refresher, token).refreshed_by_calls()
     }
 
     const CONCURRENCY: usize = 50;
@@ -2115,16 +2507,19 @@ mod expiry_crossing_regression {
             let started = Arc::new(Notify::new());
             let gate = Arc::new(Notify::new());
             let calls = Arc::new(AtomicUsize::new(0));
-            let strategy = Arc::new(AutoRefresh::with_token_and_clock(
-                GatedRefresher {
-                    started: Arc::clone(&started),
-                    gate: Arc::clone(&gate),
-                    calls: Arc::clone(&calls),
-                    refreshed_expires_at: clock.now() + 3600,
-                },
-                make_token("expiring-soon", clock.now() + 10),
-                clock.shared(),
-            ));
+            let strategy = Arc::new(
+                AutoRefresh::with_token_and_clock(
+                    GatedRefresher {
+                        started: Arc::clone(&started),
+                        gate: Arc::clone(&gate),
+                        calls: Arc::clone(&calls),
+                        refreshed_expires_at: clock.now() + 3600,
+                    },
+                    make_token("expiring-soon", clock.now() + 10),
+                    clock.shared(),
+                )
+                .refreshed_by_calls(),
+            );
             let caller = tokio::spawn({
                 let strategy = Arc::clone(&strategy);
                 async move { strategy.get_token().await }
@@ -2154,6 +2549,39 @@ mod expiry_crossing_regression {
         }
     }
 
+    /// With no driver attached, the caller that finds its token inside the
+    /// refresh window starts the refresh itself. Bounded, so a strategy that
+    /// wrongly believes a driver is attached fails here rather than hanging.
+    #[tokio::test]
+    async fn with_no_driver_a_caller_starts_the_refresh() {
+        let clock = TestClock::new(1_000_000);
+        let started = Arc::new(Notify::new());
+        let gate = Arc::new(Notify::new());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let refresher = GatedRefresher {
+            started: Arc::clone(&started),
+            gate: Arc::clone(&gate),
+            calls: Arc::clone(&calls),
+            refreshed_expires_at: clock.now() + 3600,
+        };
+        let token = make_token("expiring-soon", clock.now() + 10);
+        let strategy = Arc::new(
+            AutoRefresh::with_token_and_clock(refresher, token, clock.shared())
+                .refreshed_by_calls(),
+        );
+
+        let caller = {
+            let s = Arc::clone(&strategy);
+            tokio::spawn(async move { s.get_token().await })
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+            .await
+            .expect("no caller started the refresh, although nothing drives it");
+        gate.notify_one();
+        caller.await.unwrap().unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
     #[tokio::test]
     async fn waiters_wait_for_refresh_when_token_crosses_expiry() {
         let clock = TestClock::new(1_000_000);
@@ -2172,11 +2600,10 @@ mod expiry_crossing_regression {
         // the current clock value (so the first caller takes the non-blocking
         // path and gets the old token).
         let token = make_token("expiring-soon", clock.now() + 10);
-        let strategy = Arc::new(AutoRefresh::with_token_and_clock(
-            refresher,
-            token,
-            clock.shared(),
-        ));
+        let strategy = Arc::new(
+            AutoRefresh::with_token_and_clock(refresher, token, clock.shared())
+                .refreshed_by_calls(),
+        );
 
         // 1. First caller starts the non-blocking refresh.
         let first = {
@@ -2184,7 +2611,9 @@ mod expiry_crossing_regression {
             tokio::spawn(async move { s.get_token().await })
         };
         // Wait until the refresh is actually in flight (gated; won't complete yet).
-        started.notified().await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+            .await
+            .expect("the first caller did not start the refresh");
 
         // 2. Advance the clock past real expiry while the refresh is still gated.
         //    The token is now both expired and unusable.
@@ -2311,18 +2740,19 @@ mod expiry_crossing_regression {
         // Within the 90s leeway (triggers a refresh) but still usable now, so the
         // first caller takes the non-blocking path and captures the old token.
         let token = make_token("expiring-soon", clock.now() + 10);
-        let strategy = Arc::new(AutoRefresh::with_token_and_clock(
-            refresher,
-            token,
-            clock.shared(),
-        ));
+        let strategy = Arc::new(
+            AutoRefresh::with_token_and_clock(refresher, token, clock.shared())
+                .refreshed_by_calls(),
+        );
 
         // 1. First caller starts the (gated) non-blocking refresh.
         let first = {
             let s = Arc::clone(&strategy);
             tokio::spawn(async move { s.get_token().await })
         };
-        started.notified().await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+            .await
+            .expect("the first caller did not start the refresh");
 
         // 2. Advance the clock past real expiry while the refresh is still gated.
         //    The cached token is now both expired and unusable.
@@ -2401,17 +2831,18 @@ mod expiry_crossing_regression {
         // Inside the leeway (so a refresh starts) but still usable, so the
         // first caller takes the non-blocking path.
         let token = make_token("expiring-soon", clock.now() + 10);
-        let strategy = Arc::new(AutoRefresh::with_token_and_clock(
-            refresher,
-            token,
-            clock.shared(),
-        ));
+        let strategy = Arc::new(
+            AutoRefresh::with_token_and_clock(refresher, token, clock.shared())
+                .refreshed_by_calls(),
+        );
 
         let first = {
             let s = Arc::clone(&strategy);
             tokio::spawn(async move { s.get_token().await })
         };
-        started.notified().await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+            .await
+            .expect("the first caller did not start the refresh");
 
         // Cross real expiry while the refresh is gated, so the waiters park in
         // `wait_for_in_flight_refresh` instead of being served the cached token.
@@ -2517,17 +2948,18 @@ mod expiry_crossing_regression {
         // Inside the leeway (so a refresh starts) but still usable, so the
         // first caller takes the non-blocking path.
         let token = make_token("expiring-soon", clock.now() + 10);
-        let strategy = Arc::new(AutoRefresh::with_token_and_clock(
-            refresher,
-            token,
-            clock.shared(),
-        ));
+        let strategy = Arc::new(
+            AutoRefresh::with_token_and_clock(refresher, token, clock.shared())
+                .refreshed_by_calls(),
+        );
 
         let first = {
             let s = Arc::clone(&strategy);
             tokio::spawn(async move { s.get_token().await })
         };
-        started.notified().await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+            .await
+            .expect("the first caller did not start the refresh");
 
         // Cross real expiry while the refresh is gated, so the waiters park in
         // `wait_for_in_flight_refresh` instead of being served the cached token.
@@ -2582,7 +3014,8 @@ mod expiry_crossing_regression {
         let clock = TestClock::new(1_000_000);
         // Fresh token: expires well beyond the 90s leeway.
         let token = make_token("fresh", clock.now() + 3600);
-        let strategy = AutoRefresh::with_token_and_clock(NeverRefresher, token, clock.shared());
+        let strategy = AutoRefresh::with_token_and_clock(NeverRefresher, token, clock.shared())
+            .refreshed_by_calls();
 
         // Forward reading returns the cached token without refreshing.
         assert_eq!(strategy.get_token().await.unwrap().as_str(), "fresh");
@@ -2606,3 +3039,8 @@ mod cancellation_tests;
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 #[path = "auto_refresh/tests/soak.rs"]
 mod cancellation_soak;
+
+#[cfg(test)]
+#[cfg(all(feature = "http", not(target_arch = "wasm32")))]
+#[path = "auto_refresh/tests/background.rs"]
+mod background_tests;

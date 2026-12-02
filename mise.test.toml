@@ -11,6 +11,10 @@
 # (cargo@0.96 needs rustc 1.93; the Ubuntu runners ship 1.92). Bump a pin
 # deliberately, after checking it still builds with the runners' rustc.
 [tools]
+# EQL setup can leave a cargo-binstall shim in the shared mise cache. Select
+# its prebuilt installer here too: an unselected shim is still found on PATH
+# by the cargo backend, then fails before it can install any test tools.
+"cargo-binstall" = "1.26.2"
 "cargo:cargo-nextest" = "0.9.146"
 # Coverage → CRAP (Change Risk Anti-Patterns) metric tooling. `cargo llvm-cov`
 # produces an LCOV file that `cargo crap` scores; see `mise run crap:stack-auth`.
@@ -27,6 +31,11 @@
 # Runs on nightly-2026-07-10: `cargo +nightly-2026-07-10 udeps`. 0.1.60, not
 # 0.1.61: see above.
 "cargo:cargo-udeps" = "0.1.60"
+# Supply-chain checks over the vitaminc-aead crates' dependency graph;
+# config in supply-chain/vitaminc-aead/. cargo-binstall fetches both
+# prebuilt.
+"cargo:cargo-deny" = "0.20.2"
+"cargo:cargo-vet" = "0.10.3"
 
 [env]
 # Annoyingly if you pass --env test to mise it doesn't set this automatically

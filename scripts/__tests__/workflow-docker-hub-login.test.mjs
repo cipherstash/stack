@@ -208,7 +208,7 @@ export const HIDDEN_PULLS = {
     {
       step: 'Run README walkthrough e2e',
       reason:
-        "e2e/tests/prisma-example-readme.e2e.test.ts runs the Prisma example's README, whose `docker compose up -d` pulls postgres:16.",
+        "e2e/tests/prisma-example-readme.e2e.test.ts runs the Prisma example's README, whose `docker compose up -d` pulls public.ecr.aws/docker/library/postgres:16.",
     },
   ],
   '.github/workflows/tests.yml#e2e-tests': [
@@ -219,7 +219,7 @@ export const HIDDEN_PULLS = {
     {
       step: 'Run the credentialed Migration Harness self-test',
       reason:
-        'With HARNESS_LIVE=1, e2e/migration-harness runs postgres:17-alpine and node:22-bookworm-slim, and builds an image from node:22-bookworm-slim.',
+        'With HARNESS_LIVE=1, e2e/migration-harness runs postgres:17-alpine and node:22-bookworm-slim from public.ecr.aws/docker/library, and builds an image from the same Node image.',
     },
   ],
 }

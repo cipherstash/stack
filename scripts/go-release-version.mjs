@@ -134,7 +134,8 @@ function main() {
     console.error('usage: go-release-version.mjs <version> <git ref>')
     process.exit(2)
   }
-  const modulePath = modulePathOf(readFileSync(GO_MOD, 'utf8'))
+  const goMod = readFileSync(GO_MOD, 'utf8')
+  const modulePath = modulePathOf(goMod)
   const errors = goReleaseVersionErrors(version, { modulePath, ref })
   for (const error of errors) console.log(`::error::${error}`)
   if (errors.length > 0) process.exit(1)

@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:latest
+    image: public.ecr.aws/docker/library/postgres:latest
     container_name: protect-ffi-postgres
     environment:
       - POSTGRES_DB=${PGDATABASE:-cipherstash}

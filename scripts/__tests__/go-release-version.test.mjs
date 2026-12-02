@@ -125,6 +125,12 @@ describe('the script as the workflow runs it', () => {
     expect(out).toContain('::error::')
   })
 
+  it("reads the module path from the tree's go.mod", () => {
+    const { status, out } = run('0.1.0', MAIN)
+    expect(status).toBe(0)
+    expect(out).toContain(`${MODULE} v0.1.0 may be released`)
+  })
+
   it('is what release-golang.yml checks the version with, before any build', () => {
     // The check is only worth something if it runs before the guests are
     // built and long before the tag is pushed.
