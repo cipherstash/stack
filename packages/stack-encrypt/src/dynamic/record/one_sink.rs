@@ -6,7 +6,7 @@
 //! 1. `source.visit(RecordSink::new(plan))` walks the record once. The sink
 //!    is built from the plan, so it sends each field to the sinks the plan
 //!    names for it. When the walk ends, the sink settles each field's
-//!    context. The result is an [`UnsealedRecord`].
+//!    context. The result is an [`PendingRecord`].
 //! 2. [`seal_record`] asks for every data key in one request, then seals
 //!    every leaf and keys every term in one pass.
 //!
@@ -17,17 +17,17 @@
 //! the opening both call it.
 use vitaminc_aead::frame::{FrameWriteError, FrameWriter, OwnedFrame};
 use vitaminc_aead::plaintext::{EncryptRef, Error as _, FixedType, SourceError};
-use vitaminc_aead::seal::leaves;
+use vitaminc_aead::pending;
 use vitaminc_aead::shape::Root;
 use vitaminc_aead::{
-    ContextPiece, EncryptError, EncryptSink, IntoAad, Tee, Unsealed, Unspecified,
+    ContextPiece, EncryptError, EncryptSink, IntoAad, Tee, Unspecified,
 };
 use vitaminc_normalize::{Term, Terms};
 use vitaminc_protected::{AsProtectedRef as _, Buffer};
 
 use super::plan::Context;
 use super::*;
-use crate::cipher::{open_leaves, seal_tree};
+use crate::cipher::{open_leaves, DataKeys};
 use crate::dynamic::label::{join, IntoLabel as _};
 use crate::sem::equality_of_normalized;
 use crate::target::{retrieve_requests, AeadContext, CipherRef, Pending, Request};
@@ -97,16 +97,16 @@ impl<'p> RecordSink<'p> {
 }
 
 impl<'p> Sink for RecordSink<'p> {
-    type Ok = UnsealedRecord;
+    type Ok = PendingRecord;
     type Error = WalkError;
     type Seq = NotASequence;
     type Map = RecordFields<'p>;
 
-    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<UnsealedRecord, WalkError> {
+    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<PendingRecord, WalkError> {
         Err(refused(NotThisRecord::NotAMap))
     }
 
-    fn typed_null(self, _: FixedType) -> Result<UnsealedRecord, WalkError> {
+    fn typed_null(self, _: FixedType) -> Result<PendingRecord, WalkError> {
         Err(refused(NotThisRecord::NotAMap))
     }
 
@@ -121,7 +121,7 @@ impl<'p> Sink for RecordSink<'p> {
         })
     }
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<UnsealedRecord, WalkError> {
+    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<PendingRecord, WalkError> {
         Err(refused(NotThisRecord::NotAMap))
     }
 }
@@ -131,7 +131,7 @@ impl<'p> Sink for RecordSink<'p> {
 pub(crate) enum NotASequence {}
 
 impl SeqSink for NotASequence {
-    type Ok = UnsealedRecord;
+    type Ok = PendingRecord;
     type Error = WalkError;
     type Element<'s> = Option<EncryptSink<Root, Unspecified>>;
 
@@ -139,7 +139,7 @@ impl SeqSink for NotASequence {
         match *self {}
     }
 
-    fn end(self) -> Result<UnsealedRecord, WalkError> {
+    fn end(self) -> Result<PendingRecord, WalkError> {
         match self {}
     }
 }
@@ -148,8 +148,8 @@ impl SeqSink for NotASequence {
 /// things the plan can ask of a field.
 struct WalkedField {
     name: String,
-    /// The value as a tree of plaintext leaves, for a field the plan seals.
-    sealed: Option<Unsealed>,
+    /// The value staged for encryption, for a field the plan seals.
+    sealed: Option<pending::Pending>,
     /// The value normalized, for a field the plan indexes.
     terms: Vec<Term>,
     /// The value as a frame, for a field the plan stores in the clear.
@@ -166,12 +166,12 @@ pub(crate) struct RecordFields<'p> {
 /// and the sink that keeps it in the clear, each present if the plan says
 /// so. Each writes into its place in the field's [`WalkedField`].
 type FieldSink<'s> = Tee<
-    Option<EncryptSink<&'s mut Option<Unsealed>, Unspecified>>,
+    Option<EncryptSink<&'s mut Option<pending::Pending>, Unspecified>>,
     Tee<Option<Terms<'s, WalkError>>, Option<FrameWriter<'s, WalkError>>>,
 >;
 
 impl MapSink for RecordFields<'_> {
-    type Ok = UnsealedRecord;
+    type Ok = PendingRecord;
     type Error = WalkError;
     type Entry<'s>
         = FieldSink<'s>
@@ -220,7 +220,7 @@ impl MapSink for RecordFields<'_> {
 
     /// Every field has been walked, so every value a context needs is
     /// here: this is where each field's context is settled.
-    fn end(self) -> Result<UnsealedRecord, WalkError> {
+    fn end(self) -> Result<PendingRecord, WalkError> {
         let Self { plan, fields } = self;
         if plan
             .fields()
@@ -261,7 +261,7 @@ impl MapSink for RecordFields<'_> {
                 true => None,
                 false => Some(field_context(plan, declared, &base).map_err(refused)?),
             };
-            record.push(UnsealedField {
+            record.push(PendingField {
                 name,
                 context,
                 sealed,
@@ -269,7 +269,7 @@ impl MapSink for RecordFields<'_> {
                 clear,
             });
         }
-        Ok(UnsealedRecord { fields: record })
+        Ok(PendingRecord { fields: record })
     }
 }
 
@@ -277,18 +277,18 @@ impl MapSink for RecordFields<'_> {
 // The record between the walk and the seal
 // =============================================================================
 
-/// A record that has been walked, with nothing sealed and no term keyed.
-/// Every field has its context.
-pub(crate) struct UnsealedRecord {
-    fields: Vec<UnsealedField>,
+/// A record staged for encryption: walked, with nothing sealed and no term
+/// keyed. Every field has its context.
+pub(crate) struct PendingRecord {
+    fields: Vec<PendingField>,
 }
 
-struct UnsealedField {
+struct PendingField {
     name: String,
     /// What the field is sealed under and its terms are keyed under.
     /// `None` for a field stored in the clear.
     context: Option<ContextPiece<'static>>,
-    sealed: Option<Unsealed>,
+    sealed: Option<pending::Pending>,
     terms: Vec<Term>,
     clear: Option<OwnedFrame>,
 }
@@ -315,7 +315,7 @@ pub(crate) fn encrypt_record<'a, K>(
 /// their own, which is the shape a record is stored in.
 pub(crate) fn seal_record<'a, K>(
     cipher: &'a KeysetCipher<'_, K>,
-    record: UnsealedRecord,
+    record: PendingRecord,
 ) -> Pending<'a, StackCipherText, K> {
     let mut requests = Vec::new();
     for field in &record.fields {
@@ -323,7 +323,7 @@ pub(crate) fn seal_record<'a, K>(
             let descriptor = Descriptor::from_piece(context);
             requests.extend(
                 std::iter::repeat_with(|| Request::generate_under(descriptor.clone()))
-                    .take(leaves(tree).len()),
+                    .take(tree.leaf_count()),
             );
         }
     }
@@ -336,13 +336,16 @@ pub(crate) fn seal_record<'a, K>(
             Some(keyset) => keyset,
             None => responses.next_keyset()?,
         };
-        let mut keys = responses.drain_generated();
+        let mut data_keys = DataKeys {
+            keyset_id: keyset.id,
+            keys: responses.drain_generated(),
+        };
         let mut fields = Vec::with_capacity(record.fields.len());
         for field in record.fields {
             let aad = field.context.map(|context| context.into_aad().into_owned());
             let mut outputs = Vec::new();
             if let (Some(tree), Some(aad)) = (field.sealed, &aad) {
-                let sealed = seal_tree(tree, aad, keyset.id, &mut keys)?;
+                let sealed = tree.seal(aad, &mut data_keys)?;
                 outputs.push(("c".to_owned(), sealed));
             }
             for term in field.terms {

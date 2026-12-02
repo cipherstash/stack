@@ -41,11 +41,10 @@ pub struct Pending {
 /// A leaf after opening: its tagged plaintext.
 pub type Opened = Protected<Vec<u8>>;
 
-/// A value walked into a tree, with nothing sealed: every leaf is its
-/// tagged plaintext, or an empty buffer for an empty-container marker.
-/// [`EncryptSink`](crate::EncryptSink) builds it, and [`seal_with`] seals
-/// it.
-pub type Unsealed = Node<Protected<Vec<u8>>>;
+/// The tree inside a [`Pending`](crate::pending::Pending): every leaf is
+/// its tagged plaintext, or an empty buffer for an empty-container marker.
+/// Outside this crate a plaintext tree is only ever a `Pending`.
+pub(crate) type Unsealed = Node<Protected<Vec<u8>>>;
 
 /// Seal and open one leaf, synchronously.
 ///
@@ -382,21 +381,6 @@ pub(crate) fn map_under<L, M, E>(
     })
 }
 
-/// Seal every leaf of a walked value with `seal`, which is given the leaf's
-/// plaintext and the AAD its place derives under `aad`. Leaves are sealed
-/// in walk order, the order [`leaves`] lists them in.
-///
-/// # Errors
-///
-/// The first error `seal` returns. No partial tree is returned.
-pub fn seal_with<L, E>(
-    node: Unsealed,
-    aad: &Context<'_>,
-    mut seal: impl FnMut(Protected<Vec<u8>>, &Context<'_>) -> Result<L, E>,
-) -> Result<Node<L>, E> {
-    map_under(node, aad, &mut seal)
-}
-
 /// Open every leaf of a sealed value with `open`, which is given the leaf
 /// and the AAD its place derives under `aad`. The tree's structure is
 /// checked before any leaf is opened. Leaves are opened in walk order, the
@@ -415,8 +399,9 @@ pub fn open_with<L, E>(
     map_under(node, aad, &mut open).map_err(OpenError::Cipher)
 }
 
-/// Every leaf of a tree, in walk order: the order [`seal_with`] and
-/// [`open_with`] visit them in. A passthrough is not a leaf.
+/// Every leaf of a tree, in walk order: the order
+/// [`Pending::seal`](crate::pending::Pending::seal) and [`open_with`] visit
+/// them in. A passthrough is not a leaf.
 pub fn leaves<L>(node: &Node<L>) -> Vec<&L> {
     fn collect<'n, L>(node: &'n Node<L>, out: &mut Vec<&'n L>) {
         match node {

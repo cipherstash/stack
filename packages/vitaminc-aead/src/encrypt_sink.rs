@@ -35,12 +35,13 @@ use vitaminc_protected::{Controlled, Protected};
 
 use crate::frame::PassthroughFrame;
 use crate::leaf::{self, ScalarError};
+use crate::pending;
 use crate::plaintext::{
     Encrypt, EncryptRef, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
     Step,
 };
 use crate::seal::{
-    place, seal_all, seal_all_async, AsyncCipher, Cipher, LeafCount, Node, Pending, SealError,
+    place, seal_all_async, AsyncCipher, Cipher, LeafCount, Node, Pending, SealError,
     Unsealed,
 };
 use crate::shape::{
@@ -164,7 +165,10 @@ where
     C: Cipher,
     A: IntoAad<'a>,
 {
-    Ok(seal_all(cipher, plan(value, aad)?)?)
+    let pending = value.visit(EncryptSink::<Root, C::Error>::new())?;
+    pending
+        .seal(&aad.into_aad(), cipher)
+        .map_err(EncryptError::Cipher)
 }
 
 /// Encrypt any source through an async cipher. A cipher with a batch API
@@ -202,9 +206,9 @@ pub trait Slot: Locate {
 }
 
 impl Slot for Root {
-    type Ok = Unsealed;
-    fn put(self, node: Unsealed) -> Unsealed {
-        node
+    type Ok = pending::Pending;
+    fn put(self, node: Unsealed) -> pending::Pending {
+        pending::Pending::new(node)
     }
 }
 
@@ -282,12 +286,12 @@ impl Slot for Entry<'_> {
     }
 }
 
-/// The sink that walks a value into a tree of plaintext leaves.
+/// The sink that walks a value into a [`Pending`](pending::Pending): a
+/// tree of plaintext leaves, staged for encryption.
 ///
 /// It holds no context and calls no cipher. A leaf's AAD comes from its
-/// place in the tree, and the function that seals derives it
-/// ([`seal_with`](crate::seal::seal_with)), as the function that opens
-/// does.
+/// place in the tree, and [`Pending::seal`](pending::Pending::seal) derives
+/// it, as the function that opens does.
 ///
 /// `E` is the cipher's error type, so this sink can be teed with others
 /// before any cipher is involved; the sink itself never produces
@@ -300,8 +304,8 @@ pub struct EncryptSink<O, E> {
 }
 
 impl<E> EncryptSink<Root, E> {
-    /// A sink for a whole value. Its `Ok` is the value as a tree of
-    /// plaintext leaves, with nothing sealed.
+    /// A sink for a whole value. Its `Ok` is the value staged for
+    /// encryption, with nothing sealed.
     pub fn new() -> Self {
         Self::at(Root)
     }
@@ -315,9 +319,8 @@ impl<E> Default for EncryptSink<Root, E> {
 
 impl<O: Slot, E> EncryptSink<O, E> {
     /// A sink for a whole value, whose tree goes to `out` when the walk
-    /// ends. A caller that walks several values in one pass (the fields of
-    /// a record) gives each one a slot of its own.
-    pub fn at(out: O) -> Self {
+    /// ends.
+    fn at(out: O) -> Self {
         Self {
             out,
             depth: 0,
@@ -328,22 +331,22 @@ impl<O: Slot, E> EncryptSink<O, E> {
 
 /// A place a caller lends for one whole value's tree. A refusal's path
 /// starts at that value.
-impl Locate for &mut Option<Unsealed> {
+impl Locate for &mut Option<pending::Pending> {
     fn locate(&self, _: &mut Vec<Step>) {}
 }
 
-impl Slot for &mut Option<Unsealed> {
+impl Slot for &mut Option<pending::Pending> {
     type Ok = ();
     fn put(self, node: Unsealed) {
-        *self = Some(node);
+        *self = Some(pending::Pending::new(node));
     }
 }
 
-impl<'s, E> EncryptSink<&'s mut Option<Unsealed>, E> {
-    /// A sink for a whole value, whose tree is written to `place` when the
-    /// walk ends. A caller that walks several values in one pass (the
+impl<'s, E> EncryptSink<&'s mut Option<pending::Pending>, E> {
+    /// A sink for a whole value, which is written to `place`, staged for
+    /// encryption, when the walk ends. A caller that walks several values in one pass (the
     /// fields of a record) lends a place for each.
-    pub fn into(place: &'s mut Option<Unsealed>) -> Self {
+    pub fn into(place: &'s mut Option<pending::Pending>) -> Self {
         Self::at(place)
     }
 }

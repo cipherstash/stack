@@ -102,10 +102,11 @@ use stack_kms::{EnvKeyProvider, KeyProvider, StackKms, StackKmsBuilder};
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 use stack_kms::{FallbackKeyProvider, ProfileKeyProvider};
 use uuid::Uuid;
-use vitaminc_aead::seal::{open_with, seal_with, OpenError};
+use vitaminc_aead::pending::SealLeaf;
+use vitaminc_aead::seal::{open_with, OpenError};
 use vitaminc_aead::{
     Cipher, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
-    LocalCipherText, Node, Opened, Unsealed, Unspecified,
+    LocalCipherText, Node, Opened, Unspecified,
 };
 use vitaminc_encrypt::{Aes256Cipher, Key as AesKey};
 use vitaminc_protected::Protected;
@@ -1949,20 +1950,28 @@ impl TryFrom<SealedValueRepr> for SealedValue {
 // Sealing and opening a tree: one pass each, with the keys in hand
 // =============================================================================
 
-/// Seal every leaf of a walked value: each under the next key of `keys`,
-/// and under the AAD its place derives from `aad`. vitaminc derives the
-/// AAD and visits the leaves. This crate decides only where each leaf's key
-/// comes from. A leaf with no key left is refused.
-pub(crate) fn seal_tree(
-    tree: Unsealed,
-    aad: &Context<'_>,
-    keyset_id: Uuid,
-    keys: &mut impl Iterator<Item = DataKeyWithTag>,
-) -> Result<StackCipherText, Unspecified> {
-    seal_with(tree, aad, |plaintext, aad| {
-        let key = keys.next().ok_or(Unspecified)?;
-        seal_leaf(plaintext, aad, keyset_id, key)
-    })
+/// Seals the leaves of a pending value: each under the next of the data
+/// keys ZeroKMS generated for it. vitaminc derives each leaf's AAD and
+/// visits the leaves. This type decides only where each leaf's key comes
+/// from. A leaf with no key left is refused.
+pub(crate) struct DataKeys<I> {
+    /// The keyset the keys were generated under, which every leaf records.
+    pub(crate) keyset_id: Uuid,
+    pub(crate) keys: I,
+}
+
+impl<I: Iterator<Item = DataKeyWithTag>> SealLeaf for DataKeys<I> {
+    type Leaf = SealedValue;
+    type Error = Unspecified;
+
+    fn seal_leaf(
+        &mut self,
+        plaintext: Protected<Vec<u8>>,
+        aad: &Context<'_>,
+    ) -> Result<SealedValue, Unspecified> {
+        let key = self.keys.next().ok_or(Unspecified)?;
+        seal_leaf(plaintext, aad, self.keyset_id, key)
+    }
 }
 
 /// Why a leaf did not open.

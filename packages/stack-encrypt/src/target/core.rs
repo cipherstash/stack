@@ -1,11 +1,11 @@
 //! Canonical execution shared by the cipher-directed and declaration APIs.
 use super::{CipherRef, Pending, Request};
-use crate::cipher::{open_tree, seal_tree};
+use crate::cipher::{open_tree, DataKeys};
 use crate::{Descriptor, Error, KeysetCipher, StackCipher, StackCipherText};
 use vitaminc_aead::seal::leaves;
 use vitaminc_aead::shape::Root;
 use vitaminc_aead::{
-    Context, Decrypt, Encrypt, EncryptSink, IntoAad, IntoContext, Unsealed, Unspecified,
+    pending, Context, Decrypt, Encrypt, EncryptSink, IntoAad, IntoContext, Unspecified,
 };
 use vitaminc_protected::NonEmpty;
 
@@ -64,7 +64,7 @@ pub(crate) fn encrypt_opaque<'a, 'c, S: Encrypt, K, T: IntoContext<'c>>(
     }
     let piece = context.clone().into_owned();
     let aad = context.into_aad().into_owned();
-    // The one walk of the value. It makes a tree of plaintext leaves:
+    // The one walk of the value. It stages the value for encryption:
     // nothing is sealed, and the sink holds no context.
     match source.visit(EncryptSink::<Root, Unspecified>::new()) {
         Ok(tree) => seal_pending(cipher, tree, aad, descriptor).under_context(piece.clone(), piece),
@@ -88,7 +88,7 @@ pub(crate) fn open_opaque<'a, 'c, P: Decrypt + Send + 'static, K, T: IntoContext
 /// AAD its place derives from `aad`.
 pub(crate) fn seal_pending<'a, K>(
     cipher: &'a KeysetCipher<'_, K>,
-    tree: Unsealed,
+    tree: pending::Pending,
     aad: Context<'static>,
     descriptor: Descriptor,
 ) -> Pending<'a, StackCipherText, K> {
@@ -104,7 +104,7 @@ pub(crate) fn seal_pending<'a, K>(
     let known = cipher.loaded_state().map(|keyset| keyset.id);
     let mut requests: Vec<Request> =
         std::iter::repeat_with(|| Request::generate_under(descriptor.clone()))
-            .take(leaves(&tree).len())
+            .take(tree.leaf_count())
             .collect();
     if known.is_none() {
         requests.push(Request::selected_keyset());
@@ -114,7 +114,9 @@ pub(crate) fn seal_pending<'a, K>(
             Some(keyset_id) => keyset_id,
             None => responses.next_keyset()?.id,
         };
-        seal_tree(tree, &aad, keyset_id, &mut responses.drain_generated()).map_err(Error::from)
+        let keys = responses.drain_generated();
+        tree.seal(&aad, DataKeys { keyset_id, keys })
+            .map_err(Error::from)
     })
 }
 
