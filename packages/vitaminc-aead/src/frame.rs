@@ -595,8 +595,9 @@ impl<'o> FrameWriter<'o> {
 }
 
 impl<'o, E> FrameWriter<'o, E> {
-    /// A writer that reports `E`.
-    fn reporting(out: &'o mut Buffer, depth: usize) -> Self {
+    /// A writer that reports `E`: for a writer teed beside sinks that
+    /// report another error than [`FrameWriteError`].
+    pub fn reporting(out: &'o mut Buffer, depth: usize) -> Self {
         Self {
             out,
             depth,

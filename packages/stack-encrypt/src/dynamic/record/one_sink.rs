@@ -1,0 +1,824 @@
+//! SPIKE, not for merging. A record walked once, by a sink this crate
+//! defines, and sealed in one pass.
+//!
+//! Encrypting a record is two steps:
+//!
+//! 1. `source.visit(RecordSink::new(plan))` walks the record once. The sink
+//!    is built from the plan, so it sends each field to the sinks the plan
+//!    names for it. When the walk ends, the sink settles each field's
+//!    context. The result is an [`UnsealedRecord`].
+//! 2. [`seal_record`] asks for every data key in one request, then seals
+//!    every leaf and keys every term in one pass.
+//!
+//! Decrypting is [`open_record`]: one request for every data key, then one
+//! pass that opens each field and writes it to the output.
+//!
+//! [`field_context`] is the one statement of a field's context. The walk and
+//! the opening both call it.
+use vitaminc_aead::frame::{FrameWriteError, FrameWriter, OwnedFrame};
+use vitaminc_aead::plaintext::{EncryptRef, Error as _, FixedType, SourceError};
+use vitaminc_aead::seal::leaves;
+use vitaminc_aead::shape::Root;
+use vitaminc_aead::{
+    ContextPiece, EncryptError, EncryptSink, IntoAad, Tee, Unsealed, Unspecified,
+};
+use vitaminc_normalize::{Term, Terms};
+use vitaminc_protected::{AsProtectedRef as _, Buffer};
+
+use super::plan::Context;
+use super::*;
+use crate::cipher::{open_leaves, seal_tree};
+use crate::dynamic::label::{join, IntoLabel as _};
+use crate::sem::equality_of_normalized;
+use crate::target::{retrieve_requests, AeadContext, CipherRef, Pending, Request};
+use crate::{CipherText, Descriptor, KeysetCipher, Label, NonEmpty, StackCipherText};
+
+/// The one error type of the walk: every sink teed in it reports this.
+type WalkError = EncryptError<Unspecified>;
+
+/// Why a value is not a record of the plan. It names no value.
+#[derive(Debug, thiserror::Error)]
+enum NotThisRecord {
+    #[error("the value is not a map of fields")]
+    NotAMap,
+    #[error("a field is not in the plan")]
+    UnknownField,
+    #[error("a field is given twice")]
+    RepeatedField,
+    #[error("a field of the plan is missing")]
+    MissingField,
+    #[error("the context field is missing, or is not a label")]
+    NoContext,
+    #[error("a field's context is not valid")]
+    Context,
+    #[error("the spike keys equality terms only")]
+    NotInTheSpike,
+}
+
+fn refused(why: NotThisRecord) -> WalkError {
+    WalkError::source(SourceError::new(why))
+}
+
+/// The context `field` is sealed under and its terms are keyed under: the
+/// record's context, then the field's identity, under the plan's scopes
+/// and bindings. `base` is the record's context: the plan's own label, or
+/// the value of the plan's context field.
+fn field_context(
+    plan: &Plan,
+    field: &FieldPlan,
+    base: &Label,
+) -> Result<ContextPiece<'static>, NotThisRecord> {
+    let label = join(base, field.identity()).map_err(|_| NotThisRecord::Context)?;
+    let piece = AeadContext::from(plan.declared_context().under(NonEmpty::from(label))).piece();
+    Descriptor::from_piece(&piece)
+        .check()
+        .map_err(|_| NotThisRecord::Context)?;
+    Ok(piece)
+}
+
+/// Whether the plan stores `field` in the clear and nothing else.
+fn in_the_clear(field: &FieldPlan) -> bool {
+    field.outputs() == [Output::Passthrough]
+}
+
+// =============================================================================
+// The walk
+// =============================================================================
+
+/// The sink that walks a record. It is built from the plan.
+pub(crate) struct RecordSink<'p> {
+    plan: &'p Plan,
+}
+
+impl<'p> RecordSink<'p> {
+    pub(crate) fn new(plan: &'p Plan) -> Self {
+        Self { plan }
+    }
+}
+
+impl<'p> Sink for RecordSink<'p> {
+    type Ok = UnsealedRecord;
+    type Error = WalkError;
+    type Seq = NotASequence;
+    type Map = RecordFields<'p>;
+
+    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<UnsealedRecord, WalkError> {
+        Err(refused(NotThisRecord::NotAMap))
+    }
+
+    fn typed_null(self, _: FixedType) -> Result<UnsealedRecord, WalkError> {
+        Err(refused(NotThisRecord::NotAMap))
+    }
+
+    fn seq(self, _: Option<usize>) -> Result<NotASequence, WalkError> {
+        Err(refused(NotThisRecord::NotAMap))
+    }
+
+    fn map(self, _: Option<usize>) -> Result<RecordFields<'p>, WalkError> {
+        Ok(RecordFields {
+            plan: self.plan,
+            fields: Vec::new(),
+        })
+    }
+
+    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<UnsealedRecord, WalkError> {
+        Err(refused(NotThisRecord::NotAMap))
+    }
+}
+
+/// A record is a map, so its sink has no sequence. Never built. The `Sink`
+/// trait asks every sink to name a sequence type.
+pub(crate) enum NotASequence {}
+
+impl SeqSink for NotASequence {
+    type Ok = UnsealedRecord;
+    type Error = WalkError;
+    type Element<'s> = Option<EncryptSink<Unspecified, Root>>;
+
+    fn element(&mut self) -> Result<Self::Element<'_>, WalkError> {
+        match *self {}
+    }
+
+    fn end(self) -> Result<UnsealedRecord, WalkError> {
+        match self {}
+    }
+}
+
+/// One field while the record is walked: a place for each of the three
+/// things the plan can ask of a field.
+struct WalkedField {
+    name: String,
+    /// The value as a tree of plaintext leaves, for a field the plan seals.
+    sealed: Option<Unsealed>,
+    /// The value normalized, for a field the plan indexes.
+    terms: Vec<Term>,
+    /// The value as a frame, for a field the plan stores in the clear.
+    clear: Buffer,
+}
+
+/// The fields of the record being walked.
+pub(crate) struct RecordFields<'p> {
+    plan: &'p Plan,
+    fields: Vec<WalkedField>,
+}
+
+/// The sink of one field: the sink that seals it, the sink that indexes it
+/// and the sink that keeps it in the clear, each present if the plan says
+/// so. Each writes into its place in the field's [`WalkedField`].
+type FieldSink<'s> = Tee<
+    Option<EncryptSink<Unspecified, &'s mut Option<Unsealed>>>,
+    Tee<Option<Terms<'s, WalkError>>, Option<FrameWriter<'s, WalkError>>>,
+>;
+
+impl MapSink for RecordFields<'_> {
+    type Ok = UnsealedRecord;
+    type Error = WalkError;
+    type Entry<'s>
+        = FieldSink<'s>
+    where
+        Self: 's;
+
+    fn entry(&mut self, key: &str) -> Result<FieldSink<'_>, WalkError> {
+        let declared = self
+            .plan
+            .fields()
+            .iter()
+            .find(|field| field.name() == key)
+            .ok_or_else(|| refused(NotThisRecord::UnknownField))?;
+        if self.fields.iter().any(|field| field.name == key) {
+            return Err(refused(NotThisRecord::RepeatedField));
+        }
+        let indexes = declared.indexes();
+        if indexes.iter().any(|index| *index != IndexSpec::Equality) {
+            return Err(refused(NotThisRecord::NotInTheSpike));
+        }
+        self.fields.push(WalkedField {
+            name: key.to_owned(),
+            sealed: None,
+            terms: Vec::new(),
+            clear: Buffer::new(),
+        });
+        let Some(WalkedField {
+            sealed,
+            terms,
+            clear,
+            ..
+        }) = self.fields.last_mut()
+        else {
+            return Err(refused(NotThisRecord::MissingField));
+        };
+        Ok(Tee(
+            declared
+                .has_ciphertext()
+                .then(|| EncryptSink::into(sealed)),
+            Tee(
+                (!indexes.is_empty()).then(|| Terms::new(terms)),
+                in_the_clear(declared).then(|| FrameWriter::reporting(clear, 0)),
+            ),
+        ))
+    }
+
+    /// Every field has been walked, so every value a context needs is
+    /// here: this is where each field's context is settled.
+    fn end(self) -> Result<UnsealedRecord, WalkError> {
+        let Self { plan, fields } = self;
+        if plan
+            .fields()
+            .iter()
+            .any(|declared| !fields.iter().any(|field| field.name == declared.name()))
+        {
+            return Err(refused(NotThisRecord::MissingField));
+        }
+        let mut walked = Vec::with_capacity(fields.len());
+        for field in fields {
+            let has_clear = !field.clear.as_protected_ref().risky_ref().is_empty();
+            let clear = match has_clear {
+                true => Some(
+                    OwnedFrame::from_buffer(field.clear)
+                        .map_err(|_| refused(NotThisRecord::NotAMap))?,
+                ),
+                false => None,
+            };
+            walked.push((field.name, field.sealed, field.terms, clear));
+        }
+        let base = match plan.context_source() {
+            Context::Label(label) => label.clone(),
+            Context::Field(of) => walked
+                .iter()
+                .find(|(name, ..)| name == of)
+                .and_then(|(.., clear)| clear.as_ref())
+                .and_then(|frame| frame.into_label().ok())
+                .ok_or_else(|| refused(NotThisRecord::NoContext))?,
+        };
+        let mut record = Vec::with_capacity(walked.len());
+        for (name, sealed, terms, clear) in walked {
+            let declared = plan
+                .fields()
+                .iter()
+                .find(|field| field.name() == name)
+                .ok_or_else(|| refused(NotThisRecord::UnknownField))?;
+            let context = match in_the_clear(declared) {
+                true => None,
+                false => Some(field_context(plan, declared, &base).map_err(refused)?),
+            };
+            record.push(UnsealedField {
+                name,
+                context,
+                sealed,
+                terms,
+                clear,
+            });
+        }
+        Ok(UnsealedRecord { fields: record })
+    }
+}
+
+// =============================================================================
+// The record between the walk and the seal
+// =============================================================================
+
+/// A record that has been walked, with nothing sealed and no term keyed.
+/// Every field has its context.
+pub(crate) struct UnsealedRecord {
+    fields: Vec<UnsealedField>,
+}
+
+struct UnsealedField {
+    name: String,
+    /// What the field is sealed under and its terms are keyed under.
+    /// `None` for a field stored in the clear.
+    context: Option<ContextPiece<'static>>,
+    sealed: Option<Unsealed>,
+    terms: Vec<Term>,
+    clear: Option<OwnedFrame>,
+}
+
+// =============================================================================
+// The seal
+// =============================================================================
+
+/// Walk `source` as a record of `plan`, then seal it.
+pub(crate) fn encrypt_record<'a, K>(
+    cipher: &'a KeysetCipher<'_, K>,
+    plan: &Plan,
+    source: impl Encrypt,
+) -> Pending<'a, StackCipherText, K> {
+    match source.visit(RecordSink::new(plan)) {
+        Ok(record) => seal_record(cipher, record),
+        Err(_) => Pending::failed(cipher, crate::Error::Aead),
+    }
+}
+
+/// Seal a walked record. One request asks for a data key for each leaf,
+/// each under the descriptor of its field's context. Then one pass seals
+/// every leaf, keys every term, and puts each field's outputs in a map of
+/// their own, which is the shape a record is stored in.
+pub(crate) fn seal_record<'a, K>(
+    cipher: &'a KeysetCipher<'_, K>,
+    record: UnsealedRecord,
+) -> Pending<'a, StackCipherText, K> {
+    let mut requests = Vec::new();
+    for field in &record.fields {
+        if let (Some(tree), Some(context)) = (&field.sealed, &field.context) {
+            let descriptor = Descriptor::from_piece(context);
+            requests.extend(
+                std::iter::repeat_with(|| Request::generate_under(descriptor.clone()))
+                    .take(leaves(tree).len()),
+            );
+        }
+    }
+    let known = cipher.loaded_state().cloned();
+    if known.is_none() {
+        requests.push(Request::selected_keyset());
+    }
+    Pending::request(cipher, requests, move |responses| {
+        let keyset = match known {
+            Some(keyset) => keyset,
+            None => responses.next_keyset()?,
+        };
+        let mut keys = responses.drain_generated();
+        let mut fields = Vec::with_capacity(record.fields.len());
+        for field in record.fields {
+            let aad = field.context.map(|context| context.into_aad().into_owned());
+            let mut outputs = Vec::new();
+            if let (Some(tree), Some(aad)) = (field.sealed, &aad) {
+                let sealed = seal_tree(tree, aad, keyset.id, &mut keys)?;
+                outputs.push(("c".to_owned(), sealed));
+            }
+            for term in field.terms {
+                let aad = aad.clone().ok_or(crate::Error::Aead)?;
+                let eq = equality_of_normalized(&keyset.prf, term.normalized, aad)?;
+                outputs.push(("eq".to_owned(), bytes_node(eq.as_bytes().to_vec())?));
+            }
+            if let Some(clear) = field.clear {
+                outputs.push(("passthrough".to_owned(), passthrough_frame(clear.frame())));
+            }
+            fields.push((field.name, CipherText::Map(outputs)));
+        }
+        Ok(CipherText::Map(fields))
+    })
+}
+
+// =============================================================================
+// The open
+// =============================================================================
+
+/// One field of a stored record, ready to open.
+enum StoredField {
+    Sealed {
+        name: String,
+        tree: StackCipherText,
+        context: ContextPiece<'static>,
+    },
+    Clear {
+        name: String,
+        value: OwnedFrame,
+    },
+}
+
+/// Take one named output out of a stored field's outputs.
+fn take(outputs: &mut Vec<(String, StackCipherText)>, key: &str) -> Option<StackCipherText> {
+    let at = outputs.iter().position(|(name, _)| name == key)?;
+    Some(outputs.swap_remove(at).1)
+}
+
+/// The fields of a stored record that open, each with its context, in the
+/// order of the plan.
+fn stored_fields(plan: &Plan, record: StackCipherText) -> Result<Vec<StoredField>, crate::Error> {
+    let CipherText::Map(mut stored) = record else {
+        return Err(crate::Error::Aead);
+    };
+    let mut clear = Vec::new();
+    let mut sealed = Vec::new();
+    for declared in plan.fields() {
+        let at = stored
+            .iter()
+            .position(|(name, _)| name == declared.name())
+            .ok_or(crate::Error::Aead)?;
+        let (name, CipherText::Map(mut outputs)) = stored.swap_remove(at) else {
+            return Err(crate::Error::Aead);
+        };
+        if in_the_clear(declared) {
+            let Some(CipherText::Passthrough(payload)) = take(&mut outputs, "passthrough") else {
+                return Err(crate::Error::Aead);
+            };
+            let value = passthrough_value(&payload).ok_or(crate::Error::Aead)?;
+            clear.push((name, value));
+        } else if declared.has_ciphertext() {
+            let tree = take(&mut outputs, "c").ok_or(crate::Error::Aead)?;
+            sealed.push((declared, name, tree));
+        }
+    }
+    let base = match plan.context_source() {
+        Context::Label(label) => label.clone(),
+        Context::Field(of) => clear
+            .iter()
+            .find(|(name, _)| name == of)
+            .and_then(|(_, value)| value.into_label().ok())
+            .ok_or(crate::Error::Aead)?,
+    };
+    let mut fields = Vec::with_capacity(clear.len() + sealed.len());
+    for (declared, name, tree) in sealed {
+        let context = field_context(plan, declared, &base).map_err(|_| crate::Error::Aead)?;
+        fields.push(StoredField::Sealed {
+            name,
+            tree,
+            context,
+        });
+    }
+    fields.extend(
+        clear
+            .into_iter()
+            .map(|(name, value)| StoredField::Clear { name, value }),
+    );
+    Ok(fields)
+}
+
+/// Open a stored record of `plan`. One request retrieves every leaf's data
+/// key, each under the descriptor of its field's context. Then one pass
+/// opens each field and writes its value to the output frame.
+pub(crate) fn open_record<'a, K>(
+    cipher_ref: impl Into<CipherRef<'a, K>>,
+    plan: &Plan,
+    record: StackCipherText,
+) -> Pending<'a, OwnedFrame, K> {
+    let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
+    let fields = match stored_fields(plan, record) {
+        Ok(fields) => fields,
+        Err(error) => return Pending::failed(cipher_ref, error),
+    };
+    let mut requests = Vec::new();
+    for field in &fields {
+        if let StoredField::Sealed { tree, context, .. } = field {
+            requests.extend(retrieve_requests(tree, &Descriptor::from_piece(context)));
+        }
+    }
+    Pending::request(cipher_ref, requests, move |responses| {
+        let mut keys = responses.drain_retrieved();
+        let mut out = Buffer::new();
+        let written = |_: FrameWriteError| crate::Error::Aead;
+        let mut map = Sink::map(FrameWriter::new(&mut out), Some(fields.len())).map_err(written)?;
+        for field in fields {
+            match field {
+                StoredField::Sealed {
+                    name,
+                    tree,
+                    context,
+                } => {
+                    let opened = open_leaves(tree, &context.into_aad(), &mut keys)?;
+                    vitaminc_aead::walk(opened, map.entry(&name).map_err(written)?)
+                        .map_err(|_| crate::Error::Aead)?;
+                }
+                StoredField::Clear { name, value } => {
+                    (&value)
+                        .visit(map.entry(&name).map_err(written)?)
+                        .map_err(written)?;
+                }
+            }
+        }
+        map.end().map_err(written)?;
+        if keys.next().is_some() {
+            return Err(crate::Error::ResponseShape);
+        }
+        drop(keys);
+        OwnedFrame::from_buffer(out).map_err(|_| crate::Error::Aead)
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use recipher_frame::serde::{from_slice, to_vec};
+
+    use super::*;
+    use crate::kms::FakeDataKeySource;
+    use crate::StackCipher;
+
+    /// A record whose context comes from its own `tenant` field.
+    fn plan_with_a_context_field() -> Plan {
+        let declaration = to_vec(&serde_json::json!({
+            "context_field": "tenant",
+            "tenant": { "context": ["tenant"], "outputs": ["passthrough"], "type": "string" },
+            "email": { "context": ["email"], "outputs": ["c", "eq"], "type": "string" },
+            "age": { "context": ["age"], "outputs": ["c"], "type": "uint64" },
+        }))
+        .expect("a frame");
+        Plan::from_frame(declaration.as_protected_ref()).expect("parses")
+    }
+
+    /// A record whose context is the plan's own label.
+    fn plan_with_a_label() -> Plan {
+        let declaration = to_vec(&serde_json::json!({
+            "email": { "context": ["users", "email"], "outputs": ["c", "eq"], "type": "string" },
+            "age": { "context": ["users", "age"], "outputs": ["c"], "type": "uint64" },
+        }))
+        .expect("a frame");
+        Plan::from_frame(declaration.as_protected_ref()).expect("parses")
+    }
+
+    /// A record with nothing to seal.
+    fn plan_with_no_sealed_field() -> Plan {
+        let declaration = to_vec(&serde_json::json!({
+            "plan": { "context": ["users", "plan"], "outputs": ["passthrough"], "type": "string" },
+        }))
+        .expect("a frame");
+        Plan::from_frame(declaration.as_protected_ref()).expect("parses")
+    }
+
+    const TENANT: &str = "tenants/acme";
+
+    /// `{ age, email, tenant }`. A map's keys are in order, so `tenant` is
+    /// the last entry the walk reaches.
+    fn row_with_tenant() -> OwnedFrame {
+        let fields = BTreeMap::from([
+            ("email", OwnedFrame::of("ada@example.com").expect("a frame")),
+            ("tenant", OwnedFrame::of(TENANT).expect("a frame")),
+            ("age", OwnedFrame::of(36u64).expect("a frame")),
+        ]);
+        OwnedFrame::of(&fields).expect("a frame")
+    }
+
+    fn row() -> OwnedFrame {
+        let fields = BTreeMap::from([
+            ("email", OwnedFrame::of("ada@example.com").expect("a frame")),
+            ("age", OwnedFrame::of(36u64).expect("a frame")),
+        ]);
+        OwnedFrame::of(&fields).expect("a frame")
+    }
+
+    fn output<'r>(record: &'r StackCipherText, field: &str, key: &str) -> &'r StackCipherText {
+        let CipherText::Map(fields) = record else {
+            panic!("a record is a map");
+        };
+        let (_, outputs) = fields
+            .iter()
+            .find(|(name, _)| name == field)
+            .expect("the field");
+        let CipherText::Map(outputs) = outputs else {
+            panic!("a field is a map of outputs");
+        };
+        outputs
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, node)| node)
+            .expect("the output")
+    }
+
+    fn term_bytes(node: &StackCipherText) -> Vec<u8> {
+        let CipherText::Passthrough(payload) = node else {
+            panic!("a term is a passthrough node");
+        };
+        passthrough_bytes(payload).expect("bytes")
+    }
+
+    fn decoded(frame: &OwnedFrame) -> BTreeMap<String, serde_json::Value> {
+        from_slice(frame.frame().as_bytes()).expect("a record")
+    }
+
+    async fn a_cipher() -> StackCipher<FakeDataKeySource> {
+        StackCipher::builder()
+            .kms(FakeDataKeySource::new())
+            .init()
+            .await
+            .expect("a cipher")
+    }
+
+    mod given_a_record_whose_tenant_arrives_last {
+        use super::*;
+
+        #[test]
+        fn one_walk_leaves_every_field_with_its_context() {
+            let plan = plan_with_a_context_field();
+
+            let record = row_with_tenant()
+                .visit(RecordSink::new(&plan))
+                .map_err(|_| "refused")
+                .expect("one walk");
+
+            let seen: Vec<(&str, bool, bool, usize, bool)> = record
+                .fields
+                .iter()
+                .map(|field| {
+                    (
+                        field.name.as_str(),
+                        field.context.is_some(),
+                        field.sealed.is_some(),
+                        field.terms.len(),
+                        field.clear.is_some(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                seen,
+                [
+                    ("age", true, true, 0, false),
+                    ("email", true, true, 1, false),
+                    ("tenant", false, false, 0, true),
+                ],
+                "each field: name, has a context, is sealed, its terms, is in the clear"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_record_seals_in_one_pending_and_todays_decrypt_opens_it() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_context_field();
+
+            let pending = encrypt_record(&keyset, &plan, row_with_tenant());
+            let key_requests = pending.key_count();
+            let record = pending.await.expect("sealed");
+
+            let today = encrypt(&keyset, row_with_tenant(), &plan)
+                .expect("fits the plan")
+                .await
+                .expect("sealed");
+            assert!(
+                (2..=3).contains(&key_requests),
+                "one data key for each of the two sealed values, and the keyset if it is not \
+                 loaded: {key_requests}"
+            );
+            assert_eq!(
+                term_bytes(output(&record, "email", "eq")),
+                term_bytes(output(&today, "email", "eq")),
+                "the equality term from the one walk is today's term"
+            );
+
+            let opened = decrypt(&cipher, record, &plan, None)
+                .expect("fits the plan")
+                .await
+                .expect("today's decrypt opens the record the one sink sealed");
+            let opened_today = decrypt(&cipher, today, &plan, None)
+                .expect("fits the plan")
+                .await
+                .expect("opens");
+            assert_eq!(
+                opened.frame().as_bytes(),
+                opened_today.frame().as_bytes(),
+                "the record opens to the same plaintext as today's"
+            );
+        }
+
+        #[tokio::test]
+        async fn open_record_opens_what_todays_encrypt_stores() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_context_field();
+            let today = encrypt(&keyset, row_with_tenant(), &plan)
+                .expect("fits the plan")
+                .await
+                .expect("sealed");
+
+            let opened = open_record(&cipher, &plan, today)
+                .await
+                .expect("one request, one pass");
+
+            assert_eq!(
+                decoded(&opened),
+                decoded(&row_with_tenant()),
+                "every field is back, the tenant included"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_record_sealed_for_another_tenant_does_not_open_as_this_one() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_context_field();
+            let sealed = encrypt_record(&keyset, &plan, row_with_tenant())
+                .await
+                .expect("sealed");
+            let CipherText::Map(mut fields) = sealed else {
+                panic!("a record is a map");
+            };
+            for (name, outputs) in &mut fields {
+                if name == "tenant" {
+                    let other = OwnedFrame::of("tenants/other").expect("a frame");
+                    *outputs = CipherText::Map(vec![(
+                        "passthrough".to_owned(),
+                        passthrough_frame(other.frame()),
+                    )]);
+                }
+            }
+
+            let opened = open_record(&cipher, &plan, CipherText::Map(fields)).await;
+
+            assert!(
+                opened.is_err(),
+                "the tenant is part of every other field's context"
+            );
+        }
+    }
+
+    mod given_a_record_under_the_plans_label {
+        use super::*;
+
+        #[tokio::test]
+        async fn the_record_round_trips_through_the_one_sink() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_label();
+
+            let sealed = encrypt_record(&keyset, &plan, row())
+                .await
+                .expect("sealed");
+            let opened = open_record(&cipher, &plan, sealed)
+                .await
+                .expect("opened");
+
+            assert_eq!(decoded(&opened), decoded(&row()), "every field is back");
+        }
+
+        #[tokio::test]
+        async fn the_one_sink_and_todays_path_open_each_others_records() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_label();
+            let ours = encrypt_record(&keyset, &plan, row())
+                .await
+                .expect("sealed");
+            let today = encrypt(&keyset, row(), &plan)
+                .expect("fits the plan")
+                .await
+                .expect("sealed");
+
+            let ours_by_today = decrypt(&cipher, ours, &plan, None)
+                .expect("fits the plan")
+                .await
+                .expect("today's decrypt opens ours");
+            let today_by_ours = open_record(&cipher, &plan, today)
+                .await
+                .expect("open_record opens today's");
+
+            assert_eq!(
+                decoded(&ours_by_today),
+                decoded(&today_by_ours),
+                "both directions give the same record"
+            );
+        }
+    }
+
+    mod given_a_record_with_nothing_to_seal {
+        use super::*;
+
+        #[tokio::test]
+        async fn it_is_stored_and_read_back_with_no_rule_of_its_own() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_no_sealed_field();
+            let fields = BTreeMap::from([("plan", OwnedFrame::of("free").expect("a frame"))]);
+            let source = OwnedFrame::of(&fields).expect("a frame");
+
+            let pending = encrypt_record(&keyset, &plan, &source);
+            let data_keys = pending.key_count();
+            let sealed = pending.await.expect("stored");
+            let opened = open_record(&cipher, &plan, sealed)
+                .await
+                .expect("read back");
+
+            assert!(data_keys <= 1, "no data key is asked for: {data_keys}");
+            assert_eq!(decoded(&opened), decoded(&source), "the field is back");
+        }
+    }
+
+    mod given_a_value_that_is_not_the_plans_record {
+        use super::*;
+
+        #[test]
+        fn a_field_the_plan_does_not_name_is_refused() {
+            let plan = plan_with_a_label();
+            let fields = BTreeMap::from([
+                ("email", OwnedFrame::of("ada@example.com").expect("a frame")),
+                ("age", OwnedFrame::of(36u64).expect("a frame")),
+                ("extra", OwnedFrame::of(1u64).expect("a frame")),
+            ]);
+            let source = OwnedFrame::of(&fields).expect("a frame");
+
+            let walked = source.visit(RecordSink::new(&plan));
+
+            assert!(walked.is_err(), "the walk stops at the field");
+        }
+
+        #[test]
+        fn a_missing_field_is_refused() {
+            let plan = plan_with_a_label();
+            let fields = BTreeMap::from([("age", OwnedFrame::of(36u64).expect("a frame"))]);
+            let source = OwnedFrame::of(&fields).expect("a frame");
+
+            let walked = source.visit(RecordSink::new(&plan));
+
+            assert!(walked.is_err(), "the record lacks a field of the plan");
+        }
+
+        #[test]
+        fn a_scalar_is_refused() {
+            let plan = plan_with_a_label();
+
+            let walked = 7u32.visit(RecordSink::new(&plan));
+
+            assert!(walked.is_err(), "a record is a map of fields");
+        }
+    }
+}

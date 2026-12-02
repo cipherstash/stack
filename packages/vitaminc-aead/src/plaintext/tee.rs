@@ -104,6 +104,74 @@ impl<A: MapSink, B: MapSink<Error = A::Error>> MapSink for Tee<A, B> {
     }
 }
 
+/// A sink that may be absent. `Some` hands every value to the sink inside.
+/// `None` takes the value and keeps nothing, and checks nothing about it.
+///
+/// Beside [`Tee`], it sends a value to the sinks that want it and to no
+/// others: a record's field to the sink that seals it, the sink that
+/// indexes it and the sink that keeps it in the clear, each present or
+/// not as the field's declaration says.
+impl<S: Sink> Sink for Option<S> {
+    type Ok = Option<S::Ok>;
+    type Error = S::Error;
+    type Seq = Option<S::Seq>;
+    type Map = Option<S::Map>;
+
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<Self::Ok, S::Error> {
+        self.map(|sink| sink.scalar(ty, value)).transpose()
+    }
+
+    fn typed_null(self, ty: FixedType) -> Result<Self::Ok, S::Error> {
+        self.map(|sink| sink.typed_null(ty)).transpose()
+    }
+
+    fn seq(self, len: Option<usize>) -> Result<Self::Seq, S::Error> {
+        self.map(|sink| sink.seq(len)).transpose()
+    }
+
+    fn map(self, len: Option<usize>) -> Result<Self::Map, S::Error> {
+        self.map(|sink| Sink::map(sink, len)).transpose()
+    }
+
+    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<Self::Ok, S::Error> {
+        self.map(|sink| sink.passthrough(value)).transpose()
+    }
+}
+
+impl<S: SeqSink> SeqSink for Option<S> {
+    type Ok = Option<S::Ok>;
+    type Error = S::Error;
+    type Element<'s>
+        = Option<S::Element<'s>>
+    where
+        Self: 's;
+
+    fn element(&mut self) -> Result<Self::Element<'_>, S::Error> {
+        self.as_mut().map(SeqSink::element).transpose()
+    }
+
+    fn end(self) -> Result<Self::Ok, S::Error> {
+        self.map(SeqSink::end).transpose()
+    }
+}
+
+impl<S: MapSink> MapSink for Option<S> {
+    type Ok = Option<S::Ok>;
+    type Error = S::Error;
+    type Entry<'s>
+        = Option<S::Entry<'s>>
+    where
+        Self: 's;
+
+    fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, S::Error> {
+        self.as_mut().map(|sink| sink.entry(key)).transpose()
+    }
+
+    fn end(self) -> Result<Self::Ok, S::Error> {
+        self.map(MapSink::end).transpose()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

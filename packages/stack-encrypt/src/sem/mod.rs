@@ -643,7 +643,7 @@ where
 /// bytes, under its `vitaminc-normalize` domain and the PAE-framed
 /// `[EQUALITY_DOMAIN, context]`. [`equality`] and the `dynamic` path, which
 /// normalizes the one scalar it walks to, both end here.
-fn equality_of_normalized(
+pub(crate) fn equality_of_normalized(
     prf: &HmacSha256Prf,
     normalized: Normalized,
     context: Context<'_>,

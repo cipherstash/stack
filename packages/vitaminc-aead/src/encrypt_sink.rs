@@ -97,6 +97,14 @@ impl<E> Error for EncryptError<E> {
     }
 }
 
+/// A frame writer teed beside the encrypting sink reports through the
+/// walk's one error type.
+impl<E> From<crate::frame::FrameWriteError> for EncryptError<E> {
+    fn from(error: crate::frame::FrameWriteError) -> Self {
+        Self::Source(SourceError::new(error))
+    }
+}
+
 impl<E> From<Refusal> for EncryptError<E> {
     fn from(refusal: Refusal) -> Self {
         Self::Shape(refusal)
@@ -315,6 +323,28 @@ impl<E, O: Slot> EncryptSink<E, O> {
             depth: 0,
             _error: PhantomData,
         }
+    }
+}
+
+/// A place a caller lends for one whole value's tree. A refusal's path
+/// starts at that value.
+impl Locate for &mut Option<Unsealed> {
+    fn locate(&self, _: &mut Vec<Step>) {}
+}
+
+impl Slot for &mut Option<Unsealed> {
+    type Ok = ();
+    fn put(self, node: Unsealed) {
+        *self = Some(node);
+    }
+}
+
+impl<'s, E> EncryptSink<E, &'s mut Option<Unsealed>> {
+    /// A sink for a whole value, whose tree is written to `place` when the
+    /// walk ends. A caller that walks several values in one pass (the
+    /// fields of a record) lends a place for each.
+    pub fn into(place: &'s mut Option<Unsealed>) -> Self {
+        Self::at(place)
     }
 }
 
