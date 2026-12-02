@@ -21,7 +21,7 @@ use vitaminc_protected::Controlled;
 
 use crate::leaf::{self, Item};
 use crate::plaintext::{Error, MapSink, SeqSink, Sink, SourceError};
-use crate::seal::{open_with, Cipher, Node, OpenError, Opened};
+use crate::seal::{open_with, Cipher, Node, OpenError, Plaintext};
 use crate::{CipherText, IntoAad};
 
 /// Why decryption failed.
@@ -130,8 +130,8 @@ fn sealed_any<'n, L: 'n>(mut nodes: impl Iterator<Item = &'n Node<L>>) -> bool {
 /// [`DecryptError::Auth`] for a nonempty empty-container marker, or
 /// [`DecryptError::Sink`] for a refused value. Earlier sink writes are not
 /// rolled back when a later node fails.
-pub fn walk<S: Sink>(node: Node<Opened>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
-    let empty_marker = |plaintext: Opened| match plaintext.risky_ref().is_empty() {
+pub fn walk<S: Sink>(node: Node<Plaintext>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
+    let empty_marker = |plaintext: Plaintext| match plaintext.risky_ref().is_empty() {
         true => Ok(()),
         false => Err(DecryptError::Auth),
     };
@@ -162,7 +162,7 @@ pub fn walk<S: Sink>(node: Node<Opened>, sink: S) -> Result<S::Ok, DecryptError<
     }
 }
 
-fn walk_seq<S: Sink>(items: Vec<Node<Opened>>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
+fn walk_seq<S: Sink>(items: Vec<Node<Plaintext>>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
     if !sealed_any(items.iter()) {
         return Err(DecryptError::Malformed);
     }
@@ -174,7 +174,7 @@ fn walk_seq<S: Sink>(items: Vec<Node<Opened>>, sink: S) -> Result<S::Ok, Decrypt
 }
 
 fn walk_map<S: Sink>(
-    entries: Vec<(String, Node<Opened>)>,
+    entries: Vec<(String, Node<Plaintext>)>,
     sink: S,
 ) -> Result<S::Ok, DecryptError<S::Error>> {
     let mut seen = HashSet::with_capacity(entries.len());
@@ -277,7 +277,7 @@ mod tests {
     #[test]
     fn every_marker_that_is_not_empty_is_an_auth_failure() {
         let tampered = || Protected::new(vec![1]);
-        let nodes: [Node<Opened>; 2] = [
+        let nodes: [Node<Plaintext>; 2] = [
             CipherText::EmptySequence(tampered()),
             CipherText::EmptyMap(tampered()),
         ];
@@ -315,7 +315,7 @@ mod tests {
             Err(DecryptError::Malformed)
         ));
         // Duplicate keys.
-        let node: Node<Opened> = CipherText::Map(vec![
+        let node: Node<Plaintext> = CipherText::Map(vec![
             ("k".into(), leaf(&[0x00])),
             ("k".into(), leaf(&[0x00])),
         ]);
@@ -324,14 +324,14 @@ mod tests {
             Err(DecryptError::Malformed)
         ));
         // Nothing sealed.
-        let node: Node<Opened> =
+        let node: Node<Plaintext> =
             CipherText::Sequence(vec![CipherText::Passthrough(PassthroughFrame(vec![0x00]))]);
         assert!(matches!(
             walk(node, Record(&mut Vec::new())),
             Err(DecryptError::Malformed)
         ));
         // A passthrough that is not a frame.
-        let node: Node<Opened> = CipherText::Passthrough(PassthroughFrame(vec![0xF0]));
+        let node: Node<Plaintext> = CipherText::Passthrough(PassthroughFrame(vec![0xF0]));
         assert!(matches!(
             walk(node, Record(&mut Vec::new())),
             Err(DecryptError::Malformed)

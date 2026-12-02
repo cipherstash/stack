@@ -32,9 +32,6 @@ pub use crate::container::Node;
 /// it. Opening a sealed value gives one too.
 pub type Plaintext = Protected<Vec<u8>>;
 
-/// A leaf after opening. It is a [`Plaintext`], under its earlier name.
-pub type Opened = Plaintext;
-
 /// Seal and open one leaf, synchronously.
 ///
 /// The `aad` is the caller-visible context for the leaf's position. The
@@ -208,8 +205,8 @@ pub(crate) fn map_under<L, M, E>(
 pub fn open_with<L, E>(
     node: Node<L>,
     aad: &Context<'_>,
-    mut open: impl FnMut(L, &Context<'_>) -> Result<Opened, E>,
-) -> Result<Node<Opened>, OpenError<E>> {
+    mut open: impl FnMut(L, &Context<'_>) -> Result<Plaintext, E>,
+) -> Result<Node<Plaintext>, OpenError<E>> {
     check_shape(&node)?;
     map_under(node, aad, &mut open).map_err(OpenError::Cipher)
 }

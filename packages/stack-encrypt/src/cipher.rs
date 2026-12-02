@@ -105,7 +105,7 @@ use uuid::Uuid;
 use vitaminc_aead::seal::{open_with, OpenError};
 use vitaminc_aead::{
     Cipher, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
-    LocalCipherText, Node, Opened, Plaintext, Unspecified,
+    LocalCipherText, Node, Plaintext, Unspecified,
 };
 use vitaminc_encrypt::{Aes256Cipher, Key as AesKey};
 use vitaminc_protected::Protected;
@@ -1986,7 +1986,7 @@ pub(crate) fn open_leaves(
     tree: StackCipherText,
     aad: &Context<'_>,
     opening_keys: &mut impl Iterator<Item = DataKey>,
-) -> Result<Node<Opened>, Error> {
+) -> Result<Node<Plaintext>, Error> {
     let opened = open_with(tree, aad, |leaf, aad| {
         let key = opening_keys.next().ok_or(LeafError::NoKey)?;
         open_leaf(leaf, &key, aad).map_err(|_| LeafError::Aead)
