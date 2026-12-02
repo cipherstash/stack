@@ -270,11 +270,16 @@ rule, and a value that is built from three terms.
 | 1.6 | The stored types in each language | 1.1, 1.5, and each type's check above |
 | 1.7 | The resolver removed | 1.6 done for every EQL v4 type |
 
-PR #2003 moves vitaminc's Go codec into this repository as
-`languages/golang/internal/frame`. Every Go step here is written against
-that package. Step 1.5 adds a public package beside it, for the reader and
-the visitor. vitaminc's `vcencrypt` is to be deleted. After that, nothing
-outside this repository reads the tree.
+PR #2003 moves vitaminc's two Go packages into this repository. Both are
+public:
+
+- `languages/golang/encrypt/frame` is the codec. It has
+  `MarshalCipherText`, `UnmarshalCipherText`, and the storage profile.
+- `languages/golang/encrypt/value` is the value types.
+
+Every Go step here is written against `encrypt/frame`. Step 1.5 adds the
+reader and the visitor to it. vitaminc's `vcencrypt` is to be deleted.
+After that, nothing outside this repository reads the tree.
 
 ### 1.1 Go's plan carries match options
 
@@ -368,7 +373,7 @@ the frame of its value, written as it is, with no length
 tags. A reader has to walk that format to find the end of the node.
 
 Go can use its own value decoder for that once the codec is in
-`internal/frame`. TypeScript has no frame decoder in the host language,
+`encrypt/frame`. TypeScript has no frame decoder in the host language,
 because values cross through Rust. A `u32` length before the frame lets any
 language skip a passthrough node.
 
@@ -390,7 +395,7 @@ Changes:
 - `stack-encrypt`: `shape_record` writes a term node in place of
   `bytes_node`. The Rust `Visitor` has a new method for a term's bytes,
   described below.
-- `languages/golang/internal/frame/ciphertext.go`: the same two changes. The
+- `languages/golang/encrypt/frame/ciphertext.go`: the same two changes. The
   SDK's hand-written mapping reads the new node until step 1.5 replaces
   that mapping.
 - `languages/typescript/packages/recipher-js/value-napi/src/ciphertext.rs`:
@@ -502,7 +507,7 @@ visitor does not read. The reader refuses a repeated key.
 
 | | Go | TypeScript |
 |---|---|---|
-| Where | A public package of the Go module. This plan proposes `languages/golang/encrypt/transcode` | `languages/typescript/packages/recipher-js/src`, in TypeScript |
+| Where | `languages/golang/encrypt/frame`, the public package of the codec | `languages/typescript/packages/recipher-js/src`, in TypeScript |
 | Who can use it | Any Go module: the SDK, `encrypt/eql`, and a type that is written outside this repository | The package and the EQL extension |
 | Failures | Two errors: malformed bytes, and a shape the type does not store | The same two, as a result value. Nothing throws |
 | The way back | #2003 has the function. See the names below | A small encoder, for the tree a decrypt sends |
@@ -540,15 +545,19 @@ visitor, so the visitor is the interface that a new type is written
 against. `encrypt/eql` is the first package to use it. Other packages are
 likely to use it later.
 
-- **Why not `internal`.** Go lets only code inside `languages/golang` import
-  a package under `languages/golang/internal`. `encrypt/eql` is inside. A
-  type in another module is not.
+- **Why `encrypt/frame`.** The codec for the tree is in that public
+  package. With the reader beside the codec, one package reads the tree.
+  The experiment had a package of its own, `encrypt/transcode`. A second
+  package is not needed now. See the open questions.
+- **Why not an `internal` package.** Go lets only code inside
+  `languages/golang` import a package under `languages/golang/internal`.
+  `encrypt/eql` is inside. A type in another module is not.
 - **Why not `gensupport`.** That package is for code that `stashgen` writes.
   The package's documentation says that a program never imports it
   (`languages/golang/encrypt/gensupport/gensupport.go:3`).
 - **No internal type in an exported name.** A type outside the module has to
-  name everything that the visitor's methods take. The experiment's package
-  was public and imported the standard library alone.
+  name everything that the visitor's methods take. `encrypt/frame` imports
+  the standard library and `encrypt/value` alone.
 - **The cost.** The visitor becomes public API of the Go module. A new kind
   of node adds a method to the interface. That change breaks a type that
   does not embed the default. See the open questions.
@@ -571,8 +580,8 @@ Rules for both:
 - **One parser for each language.** Outside tests, Go decodes the tree in
   one place (`languages/golang/encrypt/records.go:93`, through a wrapper).
   After #2003, the function that call reaches is `UnmarshalCipherText` in
-  `internal/frame`. That function becomes a visitor on the public reader, or
-  it is removed when the caller moves.
+  `encrypt/frame`. That function becomes a visitor on the new reader, or it
+  is removed when the caller moves.
 - **Hostile input.** The bytes come from the guest. Both directions are
   still treated as input an attacker can reach, as the Rust codec treats
   them. The reader refuses every truncation, a repeated key, a tree deeper
@@ -884,11 +893,10 @@ codec. After step 1.3, that fuzzing covers the new node.
    (`packages/stack-encrypt-derive/src/owned_encrypt.rs:447`).
 7. Text in a query: what is the tree form of a JSON operator's answer? The
    JSON operators return text, not bytes. Nobody has tried them as a tree.
-8. Go's visitor: what is its public package called? Step 1.5 proposes
-   `encrypt/transcode`, after the Rust module. Does the interface also make
-   every type embed the default? With that rule, a new kind of node does
-   not break a type that is written outside this repository. PR #2003 asks
-   a related question about exported methods that take internal types.
+8. Go's visitor: is it in `encrypt/frame`, beside the codec, or in a
+   package of its own? Step 1.5 proposes `encrypt/frame`. Does the interface
+   also make every type embed the default? With that rule, a new kind of
+   node does not break a type that is written outside this repository.
 9. The crates of the term sinks: when do they move? No step here needs the
    move.
 10. Draft PR #2031: does it close?
@@ -903,3 +911,12 @@ codec. After step 1.3, that fuzzing covers the new node.
     `dynamic::Planned`.
 15. `QueryTerm` in Go: does Go keep a deprecated `QueryTerm`, built from the
     new tree, after step 2.3? Step 2.3 gives the facts.
+16. `Cipher`'s methods that take a plan: do they change in step 1.4? Six
+    methods beside `QueryTerm` take a `*record.Plan` from `internal/record`:
+    `Verify`, `TargetLimit`, `Contexts`, `Seal`, `Open`, and `JSONOpen`
+    (`languages/golang/encrypt/query.go:292`,
+    `languages/golang/encrypt/records.go:47`). A program outside the module
+    cannot name that type, so only generated code calls them. Step 1.4
+    rewrites the path behind `Seal` and `Open`. The Go SDK's principle 7
+    says that no method that a user touches is called a plan or returns
+    one. This question came from #2003.
