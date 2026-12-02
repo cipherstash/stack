@@ -505,7 +505,35 @@ visitor does not read. The reader refuses a repeated key.
 | Where | A public package of the Go module. This plan proposes `languages/golang/encrypt/transcode` | `languages/typescript/packages/recipher-js/src`, in TypeScript |
 | Who can use it | Any Go module: the SDK, `encrypt/eql`, and a type that is written outside this repository | The package and the EQL extension |
 | Failures | Two errors: malformed bytes, and a shape the type does not store | The same two, as a result value. Nothing throws |
-| The way back | `MarshalCipherText` exists | A small encoder, for the tree a decrypt sends |
+| The way back | #2003 has the function. See the names below | A small encoder, for the tree a decrypt sends |
+
+**Names.** Each part has one name in every language. Each language writes
+the name in its own style. Rust has every part today but the method for a
+term node, so Rust's words are used
+(`packages/stack-encrypt/src/target/transcode.rs:36` to `:156`, and
+`packages/recipher-frame/src/transport.rs:198` and `:261`). The Go names,
+the TypeScript names, and the name `term` are proposed.
+
+| Part | Rust | Go | TypeScript |
+|---|---|---|---|
+| The interface that a type implements | `Visitor` | `Visitor` | `Visitor` |
+| The methods for the six kinds of node that exist today | `sealed`, `sequence`, `map`, `empty_sequence`, `empty_map`, `passthrough` | `Sealed`, `Sequence`, `Map`, `EmptySequence`, `EmptyMap`, `Passthrough` | `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` |
+| The method for a term node (new in step 1.3) | `term` | `Term` | `term` |
+| The elements of a sequence | `SequenceReader` | `SequenceReader` | `SequenceReader` |
+| The entries of a map | `MapReader` | `MapReader` | `MapReader` |
+| From bytes to a visitor | `decode_ciphertext` | `DecodeCipherText` | `decodeCipherText` |
+| From a tree to bytes (the way back) | `encode_ciphertext` | `EncodeCipherText` | `encodeCipherText` |
+
+The names in the experiment and in #2003 differ from these in three places:
+
+- The experiment named the two readers `SeqAccess` and `MapAccess`, in Go
+  and in TypeScript.
+- #2003 names Go's two functions `MarshalCipherText` and
+  `UnmarshalCipherText`.
+- The experiment named the TypeScript functions `decode` and `encode`.
+
+The names of the two errors are not in the table. The naming of errors is
+a separate piece of work.
 
 **Go's reader and visitor are public.** A stored type implements the
 visitor, so the visitor is the interface that a new type is written
@@ -719,6 +747,24 @@ Removed:
 - the generated code that takes only a term's bytes
   (`languages/golang/encrypt/gensupport/field.go:121`).
 
+**A deprecated `QueryTerm` in Go (to consider).** The Go SDK is the only
+SDK that programs use today. So Go could keep its `QueryTerm` for a time,
+marked deprecated, and build it from the new tree. Three facts apply:
+
+- A program cannot call `Cipher.QueryTerm` itself. The method takes a plan
+  type from an `internal` package
+  (`languages/golang/encrypt/query.go:140`).
+- A generated file calls `Term`, `Range`, and `NullTerm` in `gensupport`
+  (`languages/golang/encrypt/gensupport/field.go:121`, `:131`, and `:143`).
+  Each returns a term's bytes.
+- A generated file names the version of its layout
+  (`languages/golang/encrypt/gensupport/gensupport.go:35`). A file from
+  another layout does not compile.
+
+So the shim matters most for a generated file that was written before the
+change. Nobody has checked whether steps 1.6 and 1.7 already change that
+layout. See the open questions.
+
 This is not a small change. `QueryTerm` and its operand are public. Outside
 tests, 12 Rust source files name `QueryTerm` today: seven in
 `stack-encrypt`, two in `eql-bindings`, and three in the Go guest.
@@ -855,3 +901,5 @@ codec. After step 1.3, that fuzzing covers the new node.
 14. PR #1776: does the TypeScript half of step 1.5 build on its record path
     or replace it? That PR adds records to the TypeScript package through
     `dynamic::Planned`.
+15. `QueryTerm` in Go: does Go keep a deprecated `QueryTerm`, built from the
+    new tree, after step 2.3? Step 2.3 gives the facts.
