@@ -752,7 +752,7 @@ pub mod value;
 #[cfg(feature = "http")]
 pub use cipher::WithAuthStrategy;
 pub use cipher::{
-    Error, LeafBytesError, NoKms, PendingStackCipherText, SealedValue, StackCipher,
+    Error, LeafBytesError, NoKms, SealedValue, StackCipher,
     StackCipherBuilder, StackCipherText, WithKeySource,
 };
 pub use contexts::{
