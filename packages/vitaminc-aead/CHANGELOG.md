@@ -61,6 +61,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The decrypt sink of `OwnedFrame` writes through them, reporting `DecodeError`.
 - `DecodeError` implements `From<FrameWriteError>`: a scalar its logical type does not admit is `DecodeError::Expected`, a source's failure is `DecodeError::Source`, and any other refusal is `DecodeError::Source` with the writer's error as its source.
 
+### Removed
+
+- `CipherTextBuilder`, `Nonce`, `NonceGenerator`, `RandomNonceGenerator` and `LocalCipherText::into_reader` are private.
+  They were public so that a cipher in another crate could write and read a leaf.
+  The only such cipher is now `aes::Aes256Cipher`, in this crate.
+  `LocalCipherText` and `WIRE_VERSION` are still public.
+
 ### Security
 
 - `plaintext::SourceError` prints `SourceError(..)` in `Debug`, and none of the error it wraps.

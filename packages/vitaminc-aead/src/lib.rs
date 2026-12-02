@@ -44,6 +44,7 @@ pub mod frame;
 #[cfg_attr(docsrs, doc(cfg(feature = "hlist")))]
 pub mod hlist;
 pub mod leaf;
+#[cfg(feature = "aes")]
 mod nonce;
 pub mod plaintext;
 pub mod seal;
@@ -106,13 +107,15 @@ pub use uuid_value::Uuid;
 #[allow(deprecated)]
 pub use aad::{Aad, AadPiece};
 pub use aad::{Context, ContextPiece, IntoAad, IntoContext, LeafTypeAad};
+#[cfg(feature = "aes")]
+pub(crate) use ciphertext::CipherTextBuilder;
 #[doc(inline)]
-pub use ciphertext::{CipherTextBuilder, LocalCipherText, WIRE_VERSION};
+pub use ciphertext::{LocalCipherText, WIRE_VERSION};
 #[doc(inline)]
 pub use container::CipherText;
 #[doc(inline)]
 pub use context::ContextTag;
-#[doc(inline)]
-pub use nonce::{Nonce, NonceGenerator, RandomNonceGenerator};
+#[cfg(feature = "aes")]
+pub(crate) use nonce::{NonceGenerator, RandomNonceGenerator};
 #[doc(inline)]
 pub use unspecified::Unspecified;
