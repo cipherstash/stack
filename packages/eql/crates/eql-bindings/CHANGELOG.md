@@ -5,30 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Changed
-
-- **The by-name target entry points borrow the plaintext as a `Frame`, and
-  open into an `OwnedFrame`** (#1955). `encryption::targets::encrypt`,
-  `encrypt_with` and `query`, and the `v4::targets` table, take the
-  plaintext as `stack_encrypt::dynamic::frame::Frame<'_>`, read only while
-  the call runs: pass `owned.frame()`, or `Frame::parse(&bytes)?` for bytes
-  a host handed over, with no copy. `decrypt` resolves to
-  `stack_encrypt::dynamic::frame::OwnedFrame` (vitaminc's owned frame).
-  Earlier unreleased builds took and returned Stack Encrypt's
-  `dynamic::ValueFrame`, which is removed. The frame's bytes are the same,
-  so no stored value or query changes.
-- **A target's plaintext kind is a `ValueKind`.** `Target::plaintext` is
-  `Option<ValueKind>` (`stack_encrypt::dynamic::ValueKind`), where it was
-  the kind's name as text, and `Target::plaintext_kind` is removed. The
-  generated table names each kind as `ValueKind::Int32` and so on, so a
-  name cannot drift from the engine's. The `se_targets` wire format still
-  writes the kind's name, so nothing a guest serializes changes.
-- **A type that may hold a null reads any null as one.** A plaintext of a
-  type whose terms a null has reads a plain null, and a typed null of any
-  type, as absent, and seals it padded to its own type's length. A typed
-  null of another type was refused before.
+## [3.1.0]
 
 ### Added
 
@@ -50,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the `JsonTreeToken` to send. The call also returns the key that
     decrypts what the query returns.
   - The stored format and the SQL do not change.
+
 - **Order queries from a field reference** (#1668). The field reference of a
   field typed with an ordered EQL v4 type has `lt`, `lte`, `gt` and `gte`:
   `EncryptedMember::AGE.gt(30).encrypt(&keyset)` returns the type's query
@@ -100,26 +78,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is the one a data plan naming `JsonSearch` derives for the same column
   and options. `JsonTreeDocument` implements `JsonTarget` and
   `JsonQueries`.
-
-- **A value passed by value is sealed without a copy** (#1687). Sealing
-  took a copy of the value when the type had no owned form of its own.
-  Both copies were wiped, so nothing leaked, but the copy was not needed.
-  - `JsonTreeDocument` overrides `EncryptTarget::owned_encryption` and
-    `JsonTarget::json_owned_encryption`. `encrypt_into`, and a derived
-    record's `JsonTreeDocument` field, move the document out of the
-    `JsonPlaintext` into the seal.
-  - A data plan field that names `JsonSearch` moves the document it parses
-    into the seal.
-  - `Ciphertext` (`c`) has an owned form, which moves the value into the
-    seal and wipes it when the context is refused. So the 11 storage-only
-    v4 types (`Integer`, `Bigint`, `Smallint`, `Boolean`, `Date`,
-    `Timestamp`, `Numeric`, `Real`, `Double`, `Text` and `Json`) seal with
-    no copy, through `encrypt_into` and through a data plan.
-  - A data plan field that names an EQL type runs the type's owned form.
-    A type with search terms guards the value and wipes it, as before.
-  - The stored bytes do not change. Needs the Stack Encrypt in this
-    repository, which adds the owned `Encryption::storing` and
-    `Encryption::over_json_plaintext`.
 
 - **The parts of a `JsonSearch` document decrypt through the owned API**
   (#1660). `JsonTreeExtracted`, the entry `->` returns, implements
@@ -194,8 +152,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contract names are the ones EQL v3 gives its searchable JSON document
   (`JsonSearch`, `JsonSearchQuery`, `JsonSearchLeafQuery`, `JsonEntry`);
   the structs keep the implementation's name, as v3's `SteVecDocument`
-  does. The table no longer has a `SteVecDocument` row: the SteVec SQL is
-  EQL v3 only, and `public.eql_v4_json_search` is the JSON tree document.
+  does. The table has no `SteVecDocument` row: the SteVec SQL is EQL v3
+  only, and `public.eql_v4_json_search` is the JSON tree document.
 
 - **The EQL v4 `json_tree` family's types, `v4::json_tree`** (`stack-encrypt`
   feature). `JsonTreeDocument` is `public.eql_v4_json_search`, `{v, i, h, sv,
@@ -236,6 +194,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   encoding (base85 whose final group is not the one `encode` writes
   included), so `decode` cannot fail. Both serialize as the bare string and
   render as `string` in TypeScript and JSON Schema.
+
 - **The date, timestamp and numeric ordered types are producible**
   (`stack-encrypt` feature, #1236): `DateOrd`, `DateOrdOpe`, `DateOrdOre`,
   `TimestampOrd`, `TimestampOrdOpe`, `TimestampOrdOre`, `NumericOrd`,
@@ -247,134 +206,140 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A match query asks for its two-letter words only when the whole query
-  is one two-letter word** (#1398, `stack-encrypt` feature). Before this
-  fix, "Mike Ng" did not find "Mike Nguyen". `EqlMatch` stores the 3-grams
-  of a value, and each two-letter word as a whole-word token. A 3-gram is
-  a run of three characters, such as "mik" in "Mike". A query that
-  contained a two-letter word also asked for that word whole. "Nguyen"
-  contains "ng" only inside a longer word, so the query missed it.
+- **`SchemaVersion` is generic over the wire version it admits.**
+  `v3::SchemaVersion` is `SchemaVersion<3>`. `v4::SchemaVersion` is
+  `SchemaVersion<4>`. Each refuses the other's payloads. Plain
+  `SchemaVersion` still means v3, as a type and in an expression:
+  `SchemaVersion::CURRENT` and `SchemaVersion::default()` give v3, as they
+  did in 3.0.6. To name v4, write `v4::SchemaVersion::default()` or
+  `SchemaVersion::<4>::default()`.
 
-  Now a query of three characters or more asks for its 3-grams alone.
-  "Mike Ng" finds "Mike Ng" and "Mike Nguyen". "ke Ng" and "san fr" find
-  the names they are part of. A query of one two-letter word asks for that
-  word: "Ng" finds "Ng" and "Mike Ng", and not "Nguyen". Stored values do
-  not change.
-  - The `bf` of every v4 query twin is now the new
-    `v4::terms::QueryBloomFilter`. A query twin is the struct that contains
-    a query's terms. The twins are `TextMatchQuery`,
-    `TextSearchMatchQuery`, `TextSearchOreMatchQuery`, `TextSearchQuery`,
-    and `TextSearchOreQuery`. In the last two, `bf` is an
-    `Option<QueryBloomFilter>`.
-  - `QueryBloomFilter` has the JSON and JSON Schema of `BloomFilter`.
-    `From<QueryBloomFilter> for BloomFilter` unwraps it.
-  - The `EncryptTarget` of `QueryBloomFilter` derives the query's filter.
-    So a query twin follows the rule however it is built: directly, by a
-    field reference's `matches`, or by the by-name query dispatch.
-  - `TwinIndex` forwards Stack Encrypt's `Index::query_operation` to the
-    indexes whose terms its twin contains, through
-    `Indexes::query_operations`. So `matches` on `TextMatch`, `TextSearch`,
-    and `TextSearchOre` sends the query's filter. Every other operator
-    sends the term its index stores.
-- **A v4 order term is Stack Encrypt's own, typed by its plaintext**
-  (`stack-encrypt` feature). An `ob` field is
-  `stack_encrypt::sem::OreBlockTerm<T>` and an `op` field
-  `stack_encrypt::sem::OpeTerm<T>`, over the type's plaintext:
-  `DateOrdOre::ob` is an `OreBlockTerm<Date>`, `IntegerOrd::op` an
-  `OpeTerm<i32>`. Each is one lowercase hex string on the wire (`ob` was a
-  one-element array) and is decoded through `from_bytes` when a payload is
-  read, so an EQL v3 term, a term of the other scheme or a malformed one is
-  refused there. `v4::terms` no longer re-exports v3's `OreBlock256` and
-  `OpeCllw`; the generated `v4::terms::OreBlockHex` and `OpeHex` describe
-  the JSON to TypeScript and JSON Schema, with the pattern the domain CHECKs
-  require.
-
-- **`v4::plaintext::Date`, `Timestamp`, `Decimal` and `RangeError` are
-  Stack Encrypt's** (`stack_encrypt::value`), re-exported at the same
-  path: the engine orders them, which it can only do for types of its own.
-  Nothing a caller writes changes. The `jiff` and `rust_decimal`
-  features now turn on Stack Encrypt's features of those names, and the
-  crate no longer depends on `vitaminc-aead` directly.
-
-- **Range query operands for `eql_v4.between`** (`stack-encrypt` feature).
-  Every ordered v4 family has two: `IntegerRangeOreQuery` and
-  `IntegerRangeOpeQuery`, `TextRangeOreQuery` and `TextRangeOpeQuery`, and so
-  on for `smallint`, `bigint`, `date`, `timestamp`, `numeric`, `real` and
-  `double`, listed by `v4::all_range_query()`. Each holds both bounds of one
-  `BETWEEN`: each bound is the single-bound domain's `ob` (ORE,
-  `OreBlockTerm`) or `op` (OPE, `OpeTerm`) value, in a `{v, i, lo, hi}`
-  envelope, so a range binds as one parameter. The parameter must be cast to
-  its exact range domain (`$1::eql_v4.query_integer_range_ore`); anything else
-  fails with SQLSTATE 42725. They bind the
-  `eql_v4.query_<family>_range_<ore|ope>` domains in the v4 SQL bundle. No
-  range type derives Stack Encrypt's traits yet, because the ordered types
-  they range over are not producible. There are no v3 range types.
-- **Rust queries an EQL v4 field through a field reference**
-  (`stack-encrypt` feature, #1238). On a derived record, the field reference of a
-  field typed `TextEq`, `SmallintEq`, `IntegerEq`, `BigintEq`, `RealEq`,
-  `DoubleEq`, `DateEq`, `TimestampEq` or `NumericEq` has `eq`:
-  `EncryptedMember::EMAIL.eq(v).encrypt(&keyset)` returns the type's query
-  twin (`TextEqQuery`, …). The field reference of a field typed `TextMatch` has
-  `matches`, which
-  returns a `MatchTwin<TextMatchQuery>`: the twin, which it serializes as,
-  with `verify` and `target_limit` under `EqlMatch`. The query is the bytes
-  the data path (`stack_encrypt::dynamic::query_term`) derives for the same
-  field, and `verify` and `target_limit` answer as the data path's do.
-  eql-codegen writes the `op::Answers` impls into `v4::answers`, which needs
-  no `dynamic` layer and so not the `targets` feature, from each type's
-  indexes, by the rule the data path answers an EQL type's operators
-  with. A producible type whose twin carries an order term (`IntegerOrd`,
-  `TextOrd`, …) answers nothing from a field reference yet: a field query sends
-  one index's term as the twin, and those twins need an order term, or
-  several terms at once. The encryption tests hold that gap to exactly the
-  ordered types, so query them through the data path for now. An operator
-  a type does not answer does not
-  compile. Each answering type is an
-  `op::LabelledTarget`. A field reference's label names the column, table then
-  column. `eql_bindings::encryption::query` holds `TwinIndex`
-  (Stack Encrypt's index, its query sent as the twin, for the twin's own
-  plaintext only), `MatchTwin`, `QueryTwin` and `QueryLabelError`.
-  `Hmac256` and `BloomFilter` now declare their indexes (`EncryptTarget::indexes`),
-  so a type holding one declares the equality or match index, and `EqlMatch`
-  implements `op::MatchCase` (case-insensitive).
 - **`eql_bindings::v4` needs the `stack-encrypt` feature.** Only Stack
   Encrypt produces an EQL v4 value (ADR-0002), so the module is compiled with
   that feature alone, and its producible types derive `EncryptTarget` and
   `DecryptSource` with no attribute of their own gated on it.
+
 - **A `targets` feature for the by-name dispatch.** `encryption::targets` and
   `v4::targets`, which name an EQL type at run time and take an `OwnedFrame`,
   need `targets`, which turns on `stack-encrypt` and Stack Encrypt's
   `dynamic` feature. `stack-encrypt` alone builds Stack Encrypt with no
   default features and no `dynamic` layer, so a Rust program that encrypts
-  the v4 types through `encrypt_into` no longer compiles it.
+  the v4 types through `encrypt_into` does not compile it.
+
+- **EQL types as plan field targets, by name** (`targets` feature).
+  `eql_bindings::encryption::targets` holds a catalog-generated table
+  (`targets()`) of every EQL type a Stack Encrypt data plan may name as a
+  field target — name, family, suffix, plaintext `ValueKind`, SQL domain,
+  indexes, query twin, and whether the engine can produce it today with the
+  reason when not — serializable as the guest's `se_targets` export, and
+  `encrypt` / `decrypt` / `query` entry points that dispatch on the name and
+  run the type's own `EncryptTarget` / `DecryptSource`, resolving to the EQL
+  value's JSON bytes through the engine's `Pending`. The plaintext crosses
+  as Stack Encrypt's `dynamic::frame::OwnedFrame`, one value as its
+  transport frame: `encrypt` and `query` take one, `decrypt` resolves to
+  one, and the `Plaintext` trait reads a type's plaintext out of a frame
+  (`from_frame`, which walks the frame into the type's own decrypt sink once
+  its kind is checked) and writes it back (`into_frame`), so no value tree
+  holds it. Both copies of the plaintext they make are wiped: the one read
+  out of the frame when `encrypt` returns, and the opened text once
+  `into_frame` has framed it (`eql-encryption-tests`' `heap_hygiene` holds
+  every text type's encrypt, decrypt and query to that under an allocator
+  that fails on an unwiped free). `Identifier::from_label` reads a
+  two-segment plan label as the column identifier. A type the engine cannot
+  produce is refused by name, with its reason.
+
+- **The by-name target entry points borrow the plaintext as a `Frame`, and
+  open into an `OwnedFrame`** (#1955). `encryption::targets::encrypt`,
+  `encrypt_with` and `query`, and the `v4::targets` table, take the
+  plaintext as `stack_encrypt::dynamic::frame::Frame<'_>`, read only while
+  the call runs: pass `owned.frame()`, or `Frame::parse(&bytes)?` for bytes
+  a host handed over, with no copy. `decrypt` resolves to
+  `stack_encrypt::dynamic::frame::OwnedFrame` (vitaminc's owned frame).
+
+- **A target's plaintext kind is a `ValueKind`.** `Target::plaintext` is
+  `Option<ValueKind>` (`stack_encrypt::dynamic::ValueKind`). The
+  generated table names each kind as `ValueKind::Int32` and so on, so a
+  name cannot drift from the engine's. The `se_targets` wire format still
+  writes the kind's name, so nothing a guest serializes changes.
+
+- **A type that may hold a null reads any null as one.** A plaintext of a
+  type whose terms a null has reads a plain null, and a typed null of any
+  type, as absent, and seals it padded to its own type's length.
+
+- **`encryption::targets::query` takes the index that answers the query's
+  operator** (`targets` feature), an `&IndexSpec` after the name, as Stack
+  Encrypt's `TargetResolver::query` hands it over. An index the type does
+  not carry is refused with `TargetError::NoIndex`, before anything is
+  derived.
+
+- **`Target::match_options`** (`targets` feature): the options a type's
+  match index is built under, `EqlMatch`'s, for a type that carries one
+  (`TextMatch`), and `None` otherwise. Stack Encrypt answers `matches`
+  through the type with them, cutting the query's tokens for `verify` as the
+  stored filter was cut.
+
+- **Rust queries an EQL v4 field through a field reference**
+  (`stack-encrypt` feature, #1238). On a derived record, the field reference
+  of a field typed `TextEq`, `SmallintEq`, `IntegerEq`, `BigintEq`,
+  `RealEq`, `DoubleEq`, `DateEq`, `TimestampEq` or `NumericEq` has `eq`:
+  `EncryptedMember::EMAIL.eq(v).encrypt(&keyset)` returns the type's query
+  twin (`TextEqQuery`, …). The field reference of a field typed `TextMatch`
+  has `matches`, which returns a `MatchTwin<TextMatchQuery>`: the twin,
+  which it serializes as, with `verify` and `target_limit` under `EqlMatch`.
+  The query is the bytes the data path
+  (`stack_encrypt::dynamic::query_term`) derives for the same field, and
+  `verify` and `target_limit` answer as the data path's do. eql-codegen
+  writes the `op::Answers` impls into `v4::answers`, which needs no
+  `dynamic` layer and so not the `targets` feature, from each type's
+  indexes, by the rule the data path answers an EQL type's operators with.
+  The ordered types answer through a field reference too (see "Order queries
+  from a field reference"). An operator a type does not answer does not
+  compile. Each answering type is an `op::LabelledTarget`. A field
+  reference's label names the column, table then column.
+  `eql_bindings::encryption::query` holds `TwinIndex` (Stack Encrypt's
+  index, its query sent as the twin, for the twin's own plaintext only),
+  `MatchTwin`, `QueryTwin` and `QueryLabelError`. `Hmac256` and
+  `BloomFilter` now declare their indexes (`EncryptTarget::indexes`), so a
+  type holding one declares the equality or match index, and `EqlMatch`
+  implements `op::MatchCase` (case-insensitive).
+
+- **`TextEq` and `TextEqQuery` compare text in Unicode 16 NFC**
+  (`stack-encrypt` feature). Their `hm` is Stack Encrypt's equality term,
+  which now derives through `vitaminc-normalize`: `café` written with a
+  precomposed `é` and with `e` and a combining accent is one value, and
+  text holding a code point unassigned in Unicode 16 is refused, when it is
+  stored as well as when it is queried. Case and
+  whitespace are kept. `Hmac256` encrypts from any vitaminc `Encrypt`.
+
 - **`IntegerEq`, `BigintEq`, `RealEq` and `DoubleEq` are producible**
-  (`stack-encrypt` feature), from `i32`, `i64`, `f32` and `f64`. Their equality term follows ADR-0002's semantic
-  baseline, so `=` compares as PostgreSQL's own integer and `float8 =` do:
-  one term per integer value whatever its width, `-0.0 = 0.0` and
-  `NaN = NaN`. The ciphertext keeps the exact value.
+  (`stack-encrypt` feature), from `i32`, `i64`, `f32` and `f64`. Their
+  equality term follows ADR-0002's semantic baseline, so `=` compares as
+  PostgreSQL's own integer and `float8 =` do: one term per integer value
+  whatever its width, `-0.0 = 0.0` and `NaN = NaN`. The ciphertext keeps the
+  exact value.
+
 - **`Smallint` and `SmallintEq` are producible** (`stack-encrypt` feature),
   from `i16`. `SmallintEq`'s equality term is the integer one: a smallint
   and an integer or bigint of the same value under one column share it.
-  The `date`, `timestamp` and `numeric` families say why they are still
-  unproducible: the engine has their kinds, and their Rust plaintext types
-  are not chosen yet.
-- **`Date`, `DateEq`, `Timestamp`, `TimestampEq`, `Numeric` and `NumericEq`
-  are producible** (`stack-encrypt` feature), from the new
-  `v4::plaintext::Date` (an `i32` of days since 1970-01-01),
-  `v4::plaintext::Timestamp` (`i64` Unix seconds and `u32` nanoseconds,
-  UTC) and `v4::plaintext::Decimal` (an `i128` mantissa and a `u8` scale).
-  Each is built range checked against vitaminc's ranges (dates from
-  `-009999-01-01` to `9999-12-31`, instants from `-009999-01-02T01:59:59Z`
-  to `9999-12-30T22:00:00.999999999Z`), refused with a
-  `v4::plaintext::RangeError` that does not show the value, wiped on drop
-  (`Zeroize`, `ZeroizeOnDrop`), and not `Copy`: jiff's and
-  rust_decimal's types cannot be wiped, so the by-name dispatch could not
-  hold them. The `jiff` and `rust_decimal` features add conversions to
-  and from jiff's `civil::Date` and `Timestamp` and rust_decimal's
-  `Decimal`; an instant before jiff's own minimum is refused. `NumericEq`'s `=` normalises the scale and
-  `TimestampEq`'s compares to the microsecond, truncating (never
-  rounding) the nanoseconds below it. Their ordered types follow (see
-  "The date, timestamp and numeric ordered types are producible").
+
+- **`Date`, `DateEq`, `Timestamp`, `TimestampEq`, `Numeric`, and
+  `NumericEq` are producible** (`stack-encrypt` feature, #1734). Their
+  plaintexts are `v4::plaintext::Date`, `Timestamp`, and `Decimal`. These
+  are vitaminc's types, re-exported from `stack_encrypt::value`.
+  - Build a `Date` from a jiff `civil::Date`, and a `Decimal` from a
+    rust_decimal `Decimal`, with `new` or `From`. Build a `Timestamp` from
+    a jiff `Timestamp` with `new` or `TryFrom`. Read one back with
+    `to_jiff` or `to_decimal`. `Timestamp::new` returns
+    `v4::plaintext::OutOfRange` for an instant before jiff's own minimum.
+  - None of the three is `Clone`. Each is wiped on drop.
+  - The `stack-encrypt` feature depends on jiff and rust_decimal. The
+    `jiff` and `rust_decimal` features each turn on `stack-encrypt`.
+  - `NumericEq`'s `=` normalises the scale. `TimestampEq`'s `=` compares
+    to the microsecond, and truncates the nanoseconds below it. It never
+    rounds them.
+  - Their ordered types follow (see "The date, timestamp and numeric
+    ordered types are producible").
+
 - **The OPE-ordered types are producible** (`stack-encrypt` feature):
   `IntegerOrd`, `IntegerOrdOpe`, `SmallintOrd`, `SmallintOrdOpe`,
   `BigintOrd`, `BigintOrdOpe`, `RealOrd`, `RealOrdOpe`, `DoubleOrd`,
@@ -386,6 +351,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   equality term for `=`. Their query twins carry one bound, so the engine
   answers `<`, `<=`, `>` and `>=` (and `=` on text) through them, not
   `BETWEEN`.
+
 - **`TextSearch` is producible** (`stack-encrypt` feature), from `String`.
   The stored value carries `TextEq`'s `hm`, `TextOrd`'s `op` and
   `TextMatch`'s `bf`. Text too short for a 3-gram (an empty string, a
@@ -403,51 +369,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Into<TextSearchQuery>`), so it carries only the term its operator reads:
   `=` and `<` on two-letter text work, and a match query on it is refused.
   The by-name dispatch picks the projection for the index it is handed.
+
 - **The block ORE types are producible** (`stack-encrypt` feature):
   `IntegerOrdOre`, `SmallintOrdOre`, `BigintOrdOre`, `RealOrdOre` and
-  `DoubleOrdOre` from `i32`, `i16`, `i64`, `f32` and `f64`, and `TextOrdOre` and `TextSearchOre` from
-  `String`. Their `ob` term is Stack Encrypt's block ORE term (ore-rs's
-  6-bit fixed-width scheme for the numbers, its chained scheme for text):
-  one element, the hex of the whole ciphertext. This is not
-  EQL v3's `ob` (cipherstash-client's 8-bit blocks, up to six per text
-  value), and only EQL v4's comparator, `compare_ore_block_v2_term`, reads
-  it. Every term carries a random nonce, so a query's `ob` never equals the
-  stored one; the comparator orders them. A query carries the full
-  ciphertext. `TextSearchOre` follows `TextSearch`: its query carries only
-  the term its operator reads. Text whose fold is longer than 1023 bytes or
-  ends in NUL has no block ORE term and is refused. In the target table an
-  `ob` term is the index `ore_block`, not `ore`, which is CLLW ORE.
-- **`encryption::targets::query` takes the index that answers the query's
-  operator** (`targets` feature), an `&IndexSpec` after the name, as Stack
-  Encrypt's `TargetResolver::query` hands it over. An index the type does
-  not carry is refused with `TargetError::NoIndex`, before anything is
-  derived.
-- **`Target::match_options`** (`targets` feature): the options a type's
-  match index is built under, `EqlMatch`'s, for a type that carries one
-  (`TextMatch`), and `None` otherwise. Stack Encrypt answers `matches`
-  through the type with them, cutting the query's tokens for `verify` as the
-  stored filter was cut.
-- **EQL types as plan field targets, by name** (`targets` feature).
-  `eql_bindings::encryption::targets` holds a catalog-generated table
-  (`targets()`) of every EQL type a Stack Encrypt data plan may name as a
-  field target — name, family, suffix, plaintext `ValueKind`, SQL domain,
-  indexes, query twin, and whether the engine can produce it today with the
-  reason when not — serializable as the guest's `se_targets` export, and
-  `encrypt` / `decrypt` / `query` entry points that dispatch on the name and
-  run the type's own `EncryptTarget` / `DecryptSource`, resolving to the EQL
-  value's JSON bytes through the engine's `Pending`. The plaintext crosses as
-  Stack Encrypt's `dynamic::frame::OwnedFrame`, one value as its transport frame:
-  `encrypt` and `query` take one, `decrypt` resolves to one, and the
-  `Plaintext` trait reads a type's plaintext out of a frame (`from_frame`,
-  which walks the frame into the type's own decrypt sink once its kind is
-  checked) and writes it back (`into_frame`), so no value tree holds it.
-  Both copies of the plaintext they make are wiped: the one read out of the
-  frame when `encrypt` returns, and the opened text once `into_frame` has
-  framed it (`eql-encryption-tests`' `heap_hygiene` holds every text type's
-  encrypt, decrypt and query to that under an allocator that fails on an
-  unwiped free). `Identifier::from_label`
-  reads a two-segment plan label as the column identifier. `TextEq` is the
-  one producible type; every other name is refused with its reason.
+  `DoubleOrdOre` from `i32`, `i16`, `i64`, `f32` and `f64`, and `TextOrdOre`
+  and `TextSearchOre` from `String`. Their `ob` term is Stack Encrypt's
+  block ORE term (ore-rs's 6-bit fixed-width scheme for the numbers, its
+  chained scheme for text): the hex of the whole ciphertext. This is not EQL
+  v3's `ob` (cipherstash-client's 8-bit blocks, up to six per text value),
+  and only EQL v4's comparator, `compare_ore_block_v2_term`, reads it. Every
+  term carries a random nonce, so a query's `ob` never equals the stored
+  one; the comparator orders them. A query carries the full ciphertext.
+  `TextSearchOre` follows `TextSearch`: its query carries only the term its
+  operator reads. Text whose fold is longer than 1023 bytes or ends in NUL
+  has no block ORE term and is refused. In the target table an `ob` term is
+  the index `ore_block`, not `ore`, which is CLLW ORE.
+
+- **A v4 order term is Stack Encrypt's own, typed by its plaintext**
+  (`stack-encrypt` feature). An `ob` field is
+  `stack_encrypt::sem::OreBlockTerm<T>` and an `op` field
+  `stack_encrypt::sem::OpeTerm<T>`, over the type's plaintext:
+  `DateOrdOre::ob` is an `OreBlockTerm<Date>`, `IntegerOrd::op` an
+  `OpeTerm<i32>`. Each is one lowercase hex string on the wire, and is
+  decoded through `from_bytes` when a payload is read, so an EQL v3 term, a
+  term of the other scheme or a malformed one is refused there. The
+  generated `v4::terms::OreBlockHex` and `OpeHex` describe the JSON to
+  TypeScript and JSON Schema, with the pattern the domain CHECKs require.
+
+- **Range query operands for `eql_v4.between`** (`stack-encrypt` feature).
+  Every ordered v4 family has two: `IntegerRangeOreQuery` and
+  `IntegerRangeOpeQuery`, `TextRangeOreQuery` and `TextRangeOpeQuery`, and so
+  on for `smallint`, `bigint`, `date`, `timestamp`, `numeric`, `real` and
+  `double`, listed by `v4::all_range_query()`. Each holds both bounds of one
+  `BETWEEN`: each bound is the single-bound domain's `ob` (ORE,
+  `OreBlockTerm`) or `op` (OPE, `OpeTerm`) value, in a `{v, i, lo, hi}`
+  envelope, so a range binds as one parameter. The parameter must be cast to
+  its exact range domain (`$1::eql_v4.query_integer_range_ore`); anything else
+  fails with SQLSTATE 42725. They bind the
+  `eql_v4.query_<family>_range_<ore|ope>` domains in the v4 SQL bundle. No
+  range type derives Stack Encrypt's traits yet. There are no v3 range types.
+
+- **`v4::text::TextSearchQuery` and `TextSearchOreQuery` hold each term as
+  an `Option`**, left out of the JSON when `None`, to match EQL v4's
+  `query_text_search` and `query_text_search_ore`, which take any one of
+  their terms (ADR-0002, amended 2026-10-19). `hm` is an `Option<Hmac256>`,
+  and likewise `op`/`ob` and `bf`. `TextSearch` and `TextSearchOre`'s `bf`
+  is `SearchBloomFilter`, not `BloomFilter` (`.0` reaches the
+  `BloomFilter`). The v3 twins hold every term, as cipherstash-client's
+  query carries every term.
+
+- **A match query asks for its two-letter words only when the whole query
+  is one two-letter word** (#1398, `stack-encrypt` feature). `EqlMatch`
+  stores the 3-grams of a value, and each two-letter word as a whole-word
+  token. A 3-gram is a run of three characters, such as "mik" in "Mike".
+
+  A query of three characters or more asks for its 3-grams alone.
+  "Mike Ng" finds "Mike Ng" and "Mike Nguyen". "ke Ng" and "san fr" find
+  the names they are part of. A query of one two-letter word asks for that
+  word: "Ng" finds "Ng" and "Mike Ng", and not "Nguyen". Stored values do
+  not change.
+  - The `bf` of every v4 query twin is a
+    `v4::terms::QueryBloomFilter`. A query twin is the struct that contains
+    a query's terms. The twins are `TextMatchQuery`,
+    `TextSearchMatchQuery`, `TextSearchOreMatchQuery`, `TextSearchQuery`,
+    and `TextSearchOreQuery`. In the last two, `bf` is an
+    `Option<QueryBloomFilter>`.
+  - `QueryBloomFilter` has the JSON and JSON Schema of `BloomFilter`.
+    `From<QueryBloomFilter> for BloomFilter` unwraps it.
+  - The `EncryptTarget` of `QueryBloomFilter` derives the query's filter.
+    So a query twin follows the rule however it is built: directly, by a
+    field reference's `matches`, or by the by-name query dispatch.
+  - `TwinIndex` forwards Stack Encrypt's `Index::query_operation` to the
+    indexes whose terms its twin contains, through
+    `Indexes::query_operations`. So `matches` on `TextMatch`, `TextSearch`,
+    and `TextSearchOre` sends the query's filter. Every other operator
+    sends the term its index stores.
+
+## [3.0.0] - 2026-07-09
+
+### Added
 
 - **Scalar query-operand bindings.** Every term-bearing scalar
   domain now has a generated query twin — `IntegerEqQuery`, `IntegerOrdOpeQuery`,
@@ -461,73 +461,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   separately from `all()` (which stays the stored + SteVec conversion-target
   inventory).
 
-### Breaking
-
-- **A plaintext no longer needs `Clone`** (#1734). The `Ciphertext` and
-  `Hmac256` targets and the query targets bound their plaintext on
-  `Encrypt + EncryptRef`, where it was `Encrypt + Clone`. `EncryptRef`
-  means `&T: Encrypt`. vitaminc's types and its derive provide it.
-- **`v4::plaintext::Date`, `Timestamp`, and `Decimal` are vitaminc's
-  types** (#1734). The stored format is unchanged.
-  - Build a `Date` from a jiff `civil::Date`, a `Timestamp` from a jiff
-    `Timestamp`, and a `Decimal` from a rust_decimal `Decimal`, with
-    `new` or `From`. Read one back with `to_jiff` or `to_decimal`.
-  - The constructors from integers and the integer accessors are removed,
-    with `v4::plaintext::RangeError`. `Timestamp::new` returns
-    `v4::plaintext::OutOfRange`.
-  - None of the three is `Clone`.
-  - The `stack-encrypt` feature now depends on jiff and rust_decimal. The
-    `jiff` and `rust_decimal` features remain, and each only turns on
-    `stack-encrypt`.
-- **The EQL v4 types no longer implement `EncryptFrom` and `DecryptInto`**
-  (#1661, #1662). Stack Encrypt removed those traits, with `encrypt_as`,
-  `decrypt_as`, the plan builder and the query chain. Every type keeps
-  `EncryptTarget` and `DecryptSource`.
-  - Write with `value.encrypt_into_with_context(&keyset, column)` and read
-    with `P::decrypt_from_with_context(stored, &keyset, column)`, or
-    `P::decrypt_from(stored, &keyset)` to open under the stored column.
-  - A typed query is a field reference of a derived record:
-    `EncryptedMember::EMAIL.eq("bob").encrypt(&keyset)` gives the
-    `TextEqQuery`. `cipher.query(op::Eq, ..).on(&plan)` and `.via(..)` are
-    gone.
-  - A JSON document is a `JsonPlaintext`, not a `serde_json::Value`.
-    `JsonTreeDocument`, `JsonTreeExtracted` and `JsonTreeSubtree` open to
-    it. A typed JSON query is a document field's reference query (above).
-  - `JsonTree` no longer implements `stack_encrypt::target::Layout`, which
-    is removed. `JsonTree::encryption()`, `index()` and `specs()` are its
-    own methods, and `index()` returns the index by value.
-
-- **`v4::text::TextSearchQuery` and `TextSearchOreQuery` hold each term as
-  an `Option`**, left out of the JSON when `None`, to match EQL v4's
-  `query_text_search` and `query_text_search_ore`, which now take any one
-  of their terms (ADR-0002, amended 2026-10-19). `pub hm: Hmac256` is now
-  `pub hm: Option<Hmac256>`, and likewise `op`/`ob` and `bf`: code that
-  builds one of these structs wraps each term in `Some`, code that reads
-  one handles `None`, and a JSON operand missing a term now deserializes
-  where it was refused. `TextSearch` and `TextSearchOre`'s `bf` is
-  `SearchBloomFilter`, not `BloomFilter` (`.0` reaches the `BloomFilter`).
-  No published release of this crate has the `v4` module (3.0.6 does not),
-  so this breaks only code built against unreleased sources; the v3 twins
-  are unchanged, as cipherstash-client's query carries every term.
-
 ### Changed
-
-- **`TextEq` and `TextEqQuery` compare text in Unicode 16 NFC**
-  (`stack-encrypt` feature). Their `hm` is Stack Encrypt's equality term,
-  which now derives through `vitaminc-normalize`: `café` written with a
-  precomposed `é` and with `e` and a combining accent is one value, and
-  text holding a code point unassigned in Unicode 16 is refused, when it is
-  stored as well as when it is queried. Case and
-  whitespace are kept. Every `hm` changes bytes; no stored value existed to
-  keep. `Hmac256` encrypts from any vitaminc `Encrypt` where it took a
-  `PrfValue`, and the feature no longer depends on `vitaminc-prf`.
-
-- **The `stack-encrypt` feature builds on vitaminc ADR 0001.**
-  `encryption::targets` takes `OwnedFrame` and `ValueKind` from
-  `stack_encrypt::dynamic` (the `targets` feature turns on stack-encrypt's
-  `dynamic` feature) in place of `vitaminc-aead-value`, which is gone, and the
-  `Ciphertext` target takes any vitaminc `Encrypt` plaintext and opens into any
-  `Decrypt + Send` type, as stack-encrypt's own targets do.
 
 - **Query-operand domain names switched to the `query_<name>` prefix, homed
   in the `eql_v3` schema.** The SQL domain names carried by the
@@ -541,6 +475,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operands are never column types, so they leave the `public` column-type
   namespace; supersedes the `public.<name>_query` naming shipped only in
   3.0.0 pre-releases.
+
 - **`from_v2_query` / `from_v2_query_typed` now convert scalar query targets.**
   A term-bearing scalar target hoists the v2 payload's required terms into the
   `{v: 3, i, <terms>}` operand for its `query_<name>` domain (dropping the

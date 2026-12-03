@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0]
 
 ### Breaking
 
@@ -22,34 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `recipher::key::Iv` with `zerokms_keyset::key::Iv`.
   - `zerokms_keyset::Error` is `#[non_exhaustive]`, so a `match` on the
     field of `InvalidKeyMaterialError` needs a `_` arm.
-
-### Features
-
-- The `wasm-simd` feature. On wasm32 it re-encrypts key material with wasm
-  SIMD, which makes deriving a key faster. It is off by default, because a
-  wasm runtime without SIMD refuses to load a module that uses it.
-
-### Changed
-
-- `DataKey`, `DataKeyWithTag`, and the test-support `DeterministicSource`
-  now derive vitaminc's `OpaqueDebug`. The `Debug` text names each field
-  and masks its value with `"***"`, such as
-  `stack_kms::key::DataKey { iv: "***", key: "***" }`. It was
-  `DataKey { ... }`. The crate no longer depends on `opaque-debug`.
-- A batch now yields to the async runtime every 64 keys while it derives
-  data keys. On tokio, the yield reschedules the task. In a wasm guest, it
-  hands control back to the host. The host cannot preempt the guest.
-- A batch derives its keys outside the futures of its ZeroKMS requests, one
-  response at a time and in order. So the yields come every 64 keys, however
-  many requests are waiting for a response.
-- The next request still goes out as soon as the keys of a response are
-  derived, so requests overlap derivation as before. A batch holds the
-  wrapped material of at most `max_concurrent_reqs` responses at a time.
-
-## [0.2.0] - 2026-10-27
-
-### Breaking
-
 - Requires stack-auth 0.44 and stack-profile 0.44.
 - A key source states which kind it is, with the new `KeySourceKind`
   trait. `DataKeySource` and `IndexKeySource` require the kind
@@ -71,9 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Features
 
-- Every error carries a `stack_kms::*` miette code (listed in
-  `ERROR_CODES`), help, and structured fields through the shared
-  `ErrorPayload`. Re-exports `diagnostic` and `ErrorPayload`.
+- The `wasm-simd` feature. On wasm32 it re-encrypts key material with wasm
+  SIMD, which makes deriving a key faster. It is off by default, because a
+  wasm runtime without SIMD refuses to load a module that uses it.
+- Every error carries a `stack_kms::*` miette code, help, and
+  structured fields through the shared `ErrorPayload`. Re-exports `diagnostic` and `ErrorPayload`.
 - `ProfileKeyProvider`, a key provider that reads `secretkey.json` from the
   CLI's profile directory. `for_workspace(&crn)` reads the key of the
   workspace you name. `for_detected_workspace()` reads the key of the
@@ -86,7 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   needs its own dependency on `zerokms-protocol`.
 - `DeterministicSource` (behind `test-support`), a key source whose keys are
   a function of a seed and the descriptor, for fixtures that hold real sealed
-  bytes. It refuses a wrong context as ZeroKMS does, as `Forbidden`.
+  bytes. It refuses a wrong context as ZeroKMS does, as `Forbidden`. The
+  `Debug` text masks every field with `"***"`.
 - `CredentialKeySource`, a key source that makes each request with a
   credential handed in with the call: `generate_keys_with_credential`,
   `retrieve_keys_with_credential` and `load_index_key_with_credential`.
@@ -112,8 +87,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixes
 
+- A batch now yields to the async runtime every 64 keys while it derives
+  data keys. On tokio, the yield reschedules the task. In a wasm guest, it
+  hands control back to the host. The host cannot preempt the guest.
+- A batch derives its keys outside the futures of its ZeroKMS requests, one
+  response at a time and in order. So the yields come every 64 keys, however
+  many requests are waiting for a response.
+- The next request still goes out as soon as the keys of a response are
+  derived, so requests overlap derivation as before. A batch holds the
+  wrapped material of at most `max_concurrent_reqs` responses at a time.
 - The HTTP client refuses TLS chains carrying the compromised eMudhra CA
   keys, through stack-auth's `tls::client_config`.
+
+### Refactoring
+
+- `DataKey` and `DataKeyWithTag` now derive vitaminc's `OpaqueDebug`. The
+  `Debug` text names each field and masks its value with `"***"`, such as
+  `stack_kms::key::DataKey { iv: "***", key: "***" }`. It was
+  `DataKey { ... }`. The crate no longer depends on `opaque-debug`.
 
 ## [0.1.0] - 2026-10-04
 

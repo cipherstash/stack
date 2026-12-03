@@ -60,7 +60,7 @@ async fn text_round_trips_through_json_and_both_canonical_directions() {
 
         let native = keyset.encrypt_tree(value.clone(), column()).await.unwrap();
         let stored = TextEq {
-            v: SchemaVersion::CURRENT,
+            v: SchemaVersion::default(),
             i: column().into_inner(),
             c: native.read(Ciphertext::visitor()).unwrap(),
             hm: value
