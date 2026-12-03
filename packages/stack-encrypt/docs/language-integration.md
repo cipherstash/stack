@@ -325,7 +325,7 @@ boundary hands over the plan's bytes on every call:
 
 A plan is a map from field name to field spec. The grammar is defined by
 what [`crate::dynamic::record::Plan::from_frame_with`] accepts, in `src/dynamic/record/plan.rs`;
-its docs and the module docs there are the full statement, and
+its docs and the module docs of `src/dynamic/record.rs` are the full statement, and
 `conformance/stack-encrypt/declaration-grammar.md` states it as a contract
 with the cases every binding runs. The shape:
 

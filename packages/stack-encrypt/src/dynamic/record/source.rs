@@ -16,9 +16,9 @@
 //!   value lists them. A field name that appears twice is kept twice.
 //! * A sequence is a batch. Each element of the sequence is one record.
 //! * Anything else is not a record: a single value, a null, a passthrough
-//!   value, or a sequence inside a batch. The entry for that value is the
-//!   kind of the value, as a [`Found`]. Nothing inside the value is copied
-//!   or checked.
+//!   value, or a sequence inside a batch. The entry for that value is a
+//!   `NotARecord` error with the kind of the value, as a [`Found`].
+//!   Nothing inside the value is copied or checked.
 //!
 //! The first step does not compare the fields with the plan. The second
 //! step does: [`into_source_records`] refuses a value that is not a

@@ -736,7 +736,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's> Encryption<'s, S, T, K, Ctx> {
     /// description yields that error without I/O.
     ///
     /// Crate-internal: the data plan's lowering
-    /// (`dynamic::planned::compose`) is its caller.
+    /// (`dynamic::record::planned::compose`) is its caller.
     ///
     /// `field` names the field of the source the label is read from, and
     /// `identity` the segment `own` joins to it, for

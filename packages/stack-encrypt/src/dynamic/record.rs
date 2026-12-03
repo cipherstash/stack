@@ -5,11 +5,11 @@
 //! field, a context, what to produce and, optionally, what type the values
 //! are. This module reads that declaration ([`Plan::from_frame`]) and *lowers* it to
 //! the combinators the derive's generated code is made of
-//! (`super::planned::compose`): `ciphertext`, `indexed`, the indexes'
+//! (`self::planned::compose`): `ciphertext`, `indexed`, the indexes'
 //! `operations` or `passthrough` per field, each under the field's label.
 //! Encrypting runs that description through
 //! [`KeysetCipher::run`](crate::KeysetCipher::run); decrypting runs its
-//! opening (`super::planned::opening`). There is no second executor here:
+//! opening (`self::planned::opening`). There is no second executor here:
 //! every field's context, every key request and the one batch they settle
 //! in are the engine's, so a record written from Go and one written from
 //! Rust under the same declaration are the same bytes because they ran the
@@ -610,7 +610,7 @@ struct EncryptedRecord {
 /// The `"null": "sql"` fields a row leaves out: null in a source, or with
 /// no entry in a source or a stored record. Nothing is sealed, derived or
 /// opened for them, so a row is run by the plan composed without them
-/// (`super::planned::compose`), with the other rows that leave out the same
+/// (`self::planned::compose`), with the other rows that leave out the same
 /// fields.
 type Absent = BTreeSet<String>;
 
