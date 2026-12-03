@@ -75,6 +75,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   aws-lc-rs makes the buffer longer for the tag before it encrypts, and a buffer with no spare room moves to a new block.
   The old block still held the plaintext.
   The backend now makes room for the tag first, and wipes the old block before it is freed.
+- A seal that fails wipes and clears its buffer, on both backends. Before, the buffer still held the plaintext when the caller dropped it.
 - `plaintext::SourceError` prints `SourceError(..)` in `Debug`, and none of the error it wraps.
   The wrapped error comes from the caller's code, and its text can include the value that failed.
   Before, `Debug` printed that text, so `{:?}`, a log line, or a panic from `unwrap` could print the value.
