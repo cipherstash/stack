@@ -34,9 +34,9 @@ use stack_kms::{
     IndexKey, IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
 };
 use uuid::Uuid;
+use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
 use vitaminc_aead::seal::Cipher;
 use vitaminc_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
-use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
 use vitaminc_protected::{Buffer, Controlled as _, Protected};
 
 const SEED: [u8; 32] = *b"eql opaque json bytes v1        ";

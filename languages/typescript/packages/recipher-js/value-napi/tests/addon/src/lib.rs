@@ -7,14 +7,14 @@ use napi::bindgen_prelude::{AsyncTask, Buffer, FnArgs, JsObjectValue, JsValue, O
 use napi::{Env, Error, Result, Status, Task};
 use napi_derive::napi;
 use recipher_value_napi::{JsBuilder, JsCipherText, JsFault, JsRef, Refusal, Wrapper, Wrappers};
+use vitaminc_aead::aes::{Aes256Cipher, Key};
 use vitaminc_aead::seal::Cipher;
+use vitaminc_aead::LocalCipherText;
 use vitaminc_aead::{
     decrypt, decrypt_into, encrypt, to_frame, CipherText, Context, DecryptError, Encrypt,
     EncryptError, Float, Frame, Int, Logical, MapSink, Node, PassthroughFrame, Physical, SeqSink,
     Sink, TimeUnit,
 };
-use vitaminc_aead::aes::{Aes256Cipher, Key};
-use vitaminc_aead::LocalCipherText;
 use vitaminc_protected::{Controlled, Protected};
 
 /// The wrapper classes, exported so JavaScript can make instances with
