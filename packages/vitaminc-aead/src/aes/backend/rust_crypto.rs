@@ -3,6 +3,7 @@
 use crate::Unspecified;
 use aes_gcm::aead::{AeadInPlace, KeyInit, Tag};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
+use zeroize::Zeroize;
 
 /// The AES-GCM tag length. This backend splits the tag off the buffer
 /// itself; `aws-lc-rs` handles the tag internally, so only this backend
@@ -18,17 +19,26 @@ impl CipherKey {
     }
 
     /// Encrypts `in_out` in place and appends the authentication tag.
+    ///
+    /// On an error, `in_out` is wiped and cleared, so no plaintext is left
+    /// in a buffer the caller then drops.
     pub(crate) fn seal(
         &self,
         nonce: &[u8],
         aad: &[u8],
         in_out: &mut Vec<u8>,
     ) -> Result<(), Unspecified> {
-        let nonce: &[u8; super::NONCE_LEN] = nonce.try_into().map_err(|_| Unspecified)?;
-        let nonce = Nonce::from_slice(nonce);
-        self.0
-            .encrypt_in_place(nonce, aad, in_out)
-            .map_err(|_| Unspecified)
+        let sealed = match <&[u8; super::NONCE_LEN]>::try_from(nonce) {
+            Ok(nonce) => self
+                .0
+                .encrypt_in_place(Nonce::from_slice(nonce), aad, in_out)
+                .map_err(|_| Unspecified),
+            Err(_) => Err(Unspecified),
+        };
+        if sealed.is_err() {
+            in_out.zeroize();
+        }
+        sealed
     }
 
     /// Decrypts `in_out` (ciphertext || tag) in place. Returns the plaintext

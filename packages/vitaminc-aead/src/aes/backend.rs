@@ -28,7 +28,7 @@ pub(crate) const NONCE_LEN: usize = 12;
 
 #[cfg(test)]
 mod tests {
-    use super::CipherKey;
+    use super::{CipherKey, NONCE_LEN};
 
     // wasm-pack invokes Node by default — no `wasm_bindgen_test_configure!` needed.
     #[cfg(target_arch = "wasm32")]
@@ -202,6 +202,26 @@ mod tests {
         assert!(
             cipher.open(&nonce, b"", &mut buf).is_err(),
             "open must reject ciphertext whose bytes have been modified"
+        );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn a_seal_that_fails_leaves_no_plaintext_in_the_buffer() {
+        let cipher = CipherKey::new(&fixed_key()).expect("key");
+        let short_nonce = [0u8; NONCE_LEN - 1];
+
+        let mut buf = b"payload".to_vec();
+        let sealed = cipher.seal(&short_nonce, b"", &mut buf);
+
+        assert!(
+            sealed.is_err(),
+            "a nonce of the wrong length should be refused"
+        );
+        assert!(
+            buf.is_empty(),
+            "the buffer should be wiped and cleared when the seal fails, length {}",
+            buf.len()
         );
     }
 }

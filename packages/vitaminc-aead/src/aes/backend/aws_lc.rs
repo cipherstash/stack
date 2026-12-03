@@ -16,7 +16,23 @@ impl CipherKey {
     }
 
     /// Encrypts `in_out` in place and appends the authentication tag.
+    ///
+    /// On an error, `in_out` is wiped and cleared, so no plaintext is left
+    /// in a buffer the caller then drops.
     pub(crate) fn seal(
+        &self,
+        nonce: &[u8],
+        aad: &[u8],
+        in_out: &mut Vec<u8>,
+    ) -> Result<(), Unspecified> {
+        let sealed = self.seal_unwiped(nonce, aad, in_out);
+        if sealed.is_err() {
+            in_out.zeroize();
+        }
+        sealed
+    }
+
+    fn seal_unwiped(
         &self,
         nonce: &[u8],
         aad: &[u8],
