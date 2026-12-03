@@ -10,7 +10,6 @@
 //! indexed, when the value is refused or fails to open, and when the
 //! pending work is dropped before its keys arrive. stack-encrypt's
 //! `tests/heap_hygiene.rs` holds its dynamic paths the same way.
-
 //!
 //! Unix only: the spy scans a freed block with libc's `memmem`, not as a
 //! Rust slice (see [`holds_mark`]).

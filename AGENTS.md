@@ -749,10 +749,11 @@ exact pin would stop the suite sharing one `cts-common` with it.
 
 vitaminc's AEAD crates (`vitaminc-aead`, `recipher-frame`,
 `vitaminc-aead-derive`) live here, in `packages/`, and are not published from
-here yet. The other vitaminc crates come from crates.io at 0.10, and four of
-them depend on `vitaminc-aead`: `vitaminc-normalize`, `vitaminc-prf`,
-`vitaminc-ore` and `vitaminc-encrypt`, with the `vitaminc` umbrella crate,
-`clww-ore` and `ore-rs` above them. So every Cargo workspace that resolves
+here yet. The AES-256-GCM cipher is in `vitaminc-aead`, behind its `aes`
+feature, so nothing here uses `vitaminc-encrypt` 0.10. The other vitaminc
+crates come from crates.io at 0.10, and three of them depend on
+`vitaminc-aead`: `vitaminc-normalize`, `vitaminc-prf` and `vitaminc-ore`,
+with the `vitaminc` umbrella crate, `clww-ore` and `ore-rs` above them. So every Cargo workspace that resolves
 `vitaminc-aead` 0.10 carries a `[patch.crates-io]` table, with relative paths,
 that makes those crates build against the copies here. A workspace must have
 exactly one `vitaminc-aead` 0.10, and it must be the path crate: check with
