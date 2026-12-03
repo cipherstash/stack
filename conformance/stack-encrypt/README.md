@@ -191,12 +191,16 @@ interface of the engine, and decrypts it again. Each case gives a value, the
 kind declared for it, and a context. The cases cover:
 
 - every scalar kind
+- the null of every kind of fixed width, sealed as long as a value of the
+  kind
 - the exact conversions that a declared kind makes
 - JSON documents
 - the one stored form of a string and a document
 - batches of single-value calls merged into one key request
-- the refusals of an array, an object, a passthrough, a null, `undefined`,
-  and a value of another kind
+- the refusals of an array, an object, a passthrough, `undefined`, and a
+  value of another kind
+- the refusals of a null with no declared kind, and of a null of a kind of
+  no fixed width
 
 `v1/single-value-v1.expected.rust-native.json` freezes three things for each
 case: the frame of the input, the plaintext that the leaf is sealed with, and

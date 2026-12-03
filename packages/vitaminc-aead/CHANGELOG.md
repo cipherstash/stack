@@ -16,6 +16,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `FixedWidth` (also `plaintext::FixedWidth`): a sealed marker for a
+  `Scalar` whose every value seals to a leaf of one length. These are
+  `bool`, the integers other than `u8`, the floats, and the date,
+  timestamp, decimal, and UUID types, and a borrow of each. A `None` of
+  such a type seals as long as a `Some`. Text and bytes are not
+  `FixedWidth`.
+- `OneValue` (also `plaintext::OneValue`): a sealed marker for a source
+  that seals to one leaf whose length does not show whether a value is
+  present. Every `Scalar` implements it, and so does an `Option` of a
+  `FixedWidth` type, or a borrow of one. `Option<String>` does not. A caller
+  that seals one leaf for a present value or an absent one bounds on it. `Scalar` itself is
+  unchanged: an `Option` is still not a `Scalar`.
 - `ScalarTarget` (also `typed::ScalarTarget`): a trait for a decrypt target that is built from one scalar.
   `ScalarTarget` is the decrypt-side counterpart of `Scalar`.
   Code that decrypts exactly one leaf bounds its target on `ScalarTarget`, so a target that needs a sequence or a map does not compile.

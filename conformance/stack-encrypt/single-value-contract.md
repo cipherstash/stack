@@ -16,8 +16,13 @@ can decrypt a value that one language encrypted.
 - A frame is one value written as bytes, in the format that the engine reads.
 - A kind is the name of what a value is, such as `string` or `uint64`. The
   declared kind is the kind that the caller says the value has.
-- A leaf is the encrypted form of one scalar. A ciphertext of one value
-  contains one leaf.
+- A leaf is the encrypted form of one scalar or of one null. A ciphertext of
+  one value contains one leaf.
+- A typed null is a null that names the type of the value it stands for. A
+  plain null names no type.
+- A kind has a fixed width when every value of it seals to a leaf of one
+  length: `bool`, a number, `decimal`, `date`, `timestamp`, and `uuid`.
+  `string`, `bytes`, and `json` have no fixed width.
 - To seal a value is to encrypt and authenticate it. To open a ciphertext is
   to decrypt it and check it.
 - A passthrough is a value that a record stores without encrypting it.
@@ -54,11 +59,12 @@ the Rust context `("conformance", "value")`. For an empty list, a runner calls
 the form with no context. For any other list, a runner calls the form with a
 context.
 
-This profile adds two input types to those of the value profile:
+This profile adds three input types to those of the value profile:
 
 | `type` | `text` |
 |---|---|
 | `uuid` | The UUID in lowercase hex, in groups of 8, 4, 4, 4, and 12 digits |
+| `typed_null` | The name of a kind of fixed width other than `bool`. The value is a typed null of that kind. |
 | `shape` | The name of a value that `{type, text}` cannot spell. The next table lists the names. |
 
 | Shape | The value |
@@ -138,6 +144,11 @@ A case with no `expected_error` is an accepted case. For each one:
 Native Rust also checks two things. The typed interface seals the same parts
 for the stored value. The typed decrypt opens both ciphertexts.
 
+For a null, the typed value is `None::<T>`. `T` is the Rust type of the declared kind.
+With no declared kind, `T` is the Rust type of the kind that the typed null
+names. The typed decrypt opens
+both ciphertexts as `None`.
+
 ### Conversions
 
 A case with `stored` is a conversion. The engine seals a number of another
@@ -161,6 +172,34 @@ them. Three groups of cases pin the consequences:
 - `string-not-json-text`: a sealed string whose text is not a JSON document is
   refused as `json`.
 
+### Nulls
+
+The engine seals a null only when the null has a kind of fixed width. The
+engine pads the null to the length of a value of that kind, as a record
+field with `"null": "sealed"` does. So the length of a ciphertext does not
+show whether a value is present.
+
+The `leaf` of a null case is a typed null of the kind. For `bool`, the leaf
+is the plain null. The plain null is as long as a boolean.
+
+The accepted null cases cover three forms:
+
+- `null-<kind>`: a plain null with a declared kind of fixed width, for every
+  such kind. A binding with no types of its own uses this form. It passes
+  the null with the kind of the column.
+- `typed-null-no-kind` and `typed-null-of-<kind>`: a typed null with no
+  declared kind, for every kind of fixed width other than `bool`. The null
+  is sealed as a null of the kind that it names.
+- `typed-null-int64` and `typed-null-of-date-declared-int64`: a typed null
+  with a declared kind. The null is sealed as the null of the declared kind,
+  whatever type it names.
+
+Every null case has the plain null as `stored`. A null opens as the null
+frame with any declared kind that a ciphertext can hold, or with none. A
+decrypted frame does not record the type of a typed null. `null-int64` pins
+both rules: it opens as `string`, and it is refused as `array` and as
+`object`.
+
 ### A refused case
 
 A case with `expected_error` is a refused case. The run-time encrypt refuses
@@ -177,10 +216,15 @@ input. A refusal never names the kind of a decrypted value.
 
 The cases cover these values:
 
-- An array, an object, a passthrough, a plain null, and a typed null. Each is
-  tested with no declared kind and with one. The reason is `not_a_scalar`.
-  `found` is `array`, `object`, `passthrough`, or `null`. A typed null is a
-  `null`.
+- An array, an object, and a passthrough. Each is tested with no declared
+  kind and with one. The reason is `not_a_scalar`. `found` is `array`,
+  `object`, or `passthrough`.
+- A plain null with no declared kind (`null-no-kind`). Its width is not
+  known. The reason is `untyped_null`. `found` is `null`.
+- A null with a declared kind of no fixed width: `null-string`,
+  `null-bytes`, `null-json`, `null-array`, `null-object`, and the typed null
+  `typed-null-string`. No padding hides the absence of such a value. The
+  reason is `null_has_no_fixed_width`. `found` is `null`.
 - JavaScript's `undefined`, with a declared kind and with none. The reason is
   `not_a_scalar`. `found` is `undefined`.
 - A value of another kind that does not convert exactly. The reason is
@@ -223,15 +267,19 @@ A runner seals and opens each entry as a binding does:
   values with that `code`, `reason`, and `found`. The batch then makes no
   key request.
 
+`batch-with-declared-nulls` seals nulls of three kinds beside a string in
+one key request. `batch-with-null` and `batch-with-a-text-null` are refused
+for a null with no declared kind and for a null of `string`.
+
 The counts of key requests are native observations: the Rust runner counts
 them on its key source.
 
 ## Scope and remaining work
 
-The profile covers every scalar kind, the exact conversions, JSON documents,
-and the refusals of the run-time encrypt. The profile does not cover these:
+The profile covers every scalar kind and the null of every kind of fixed
+width. It also covers the exact conversions, JSON documents, and the
+refusals of the run-time encrypt. The profile does not cover these:
 
-- A ciphertext of a null. Only the tree interface seals one.
 - A scalar of a logical type that the engine does not define. The
   `{type, text}` form cannot spell one. With no declared kind, the engine
   seals such a scalar as it arrived.

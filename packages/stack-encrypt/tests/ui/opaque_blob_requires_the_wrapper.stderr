@@ -1,22 +1,25 @@
-error[E0277]: the trait bound `for<'a> &'a Profile: Scalar` is not satisfied
+error[E0277]: `Profile` cannot be encrypted as one `Ciphertext`
   --> tests/ui/opaque_blob_requires_the_wrapper.rs:16:35
    |
 16 |     let _refused = keyset.encrypt(profile).await.unwrap();
-   |                           ------- ^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a Profile`
-   |                           |
-   |                           required by a bound introduced by this call
+   |                                   ^^^^^^^ one `Ciphertext` encrypts one owned value
    |
-   = help: the following other types implement trait `Scalar`:
-             &&'b T
-             &'a Protected<T>
-             &JsonPlaintext
-             &ProtectedRef<'a, T>
-             &Raw<'_>
-             &Vec<u8>
-             &[u8; N]
-             &[u8]
-           and $N others
-   = note: required for `Profile` to implement `OpaqueEncode`
+help: the trait `OpaqueEncode` is not implemented for `Profile`
+  --> tests/ui/opaque_blob_requires_the_wrapper.rs:10:1
+   |
+10 | struct Profile {
+   | ^^^^^^^^^^^^^^
+   = note: one value is a scalar, such as a `String`, a `bool`, a float, a `Vec<u8>`, or a fixed-width integer other than `u8`. The docs of `OpaqueEncode` list every type that is accepted.
+   = note: an `Option` is one value only when its type has a fixed width. The fixed-width types are `bool`, the integers, the floats, and the date, timestamp, decimal, and UUID values. A `None` of text or bytes would be shorter than a `Some`, so its length would show that the value is absent. Store an absent text or bytes value as a database `NULL`.
+   = note: for a date, a timestamp, a decimal, or a UUID, use `value::Date`, `value::Timestamp`, `value::Decimal`, or `value::Uuid`. A `uuid::Uuid`, a `rust_decimal::Decimal`, and the jiff types do not implement `Zeroize`.
+   = note: the type must also implement `Zeroize`, so that it can be wiped, and be `Send` and `'static`.
+   = note: to encrypt a sequence, a map, or a struct that derives `Encrypt`, use `keyset.encrypt_tree`, or encrypt a `Vec` into a `Vec<Ciphertext>` through `EncryptInto`.
+   = note: to encrypt a whole `Serialize` value as one `Ciphertext`, wrap it in `OpaqueBlob<T>`.
+help: the trait `OpaqueEncode` is implemented for `OpaqueBlob<T>`
+  --> src/blob.rs
+   |
+   | impl<T: Serialize + Zeroize + Send + 'static> OpaqueEncode for OpaqueBlob<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::encrypt`
   --> src/scalar.rs
    |

@@ -195,12 +195,36 @@ makes one call for each value, and merges the calls with
 [`crate::Pending::all`]. Awaiting the merged call makes one key request.
 Each value keeps its own declared kind.
 
-A ciphertext contains one scalar. The engine refuses an array, an object, a
-passthrough, and a null before it requests any key. The engine also refuses
-JavaScript's `undefined`, with any declared kind. The refusal is
+A ciphertext contains one scalar or one null. The engine seals a null only
+when the null has a kind of fixed width. The kinds of fixed width are a
+boolean, a number, a date, a timestamp, a decimal, and a UUID.
+
+The engine pads the null to the length of a value of that kind, as a record
+field with `"null": "sealed"` does. So the length of the ciphertext does not
+show that the value is absent. The engine seals a null in two cases:
+
+- a plain null with a declared kind of fixed width. An SDK with no types of
+  its own uses this form: it passes the null with the kind of the column.
+- a typed null. A typed null names its own type. With a declared kind, the
+  null is sealed as the declared kind's null.
+
+Rust's typed call seals `None::<T>` to the same leaf, for an `Option<T>` of
+a type of fixed width. A null decrypts as the null frame, with any declared
+kind or with none, and the typed call decrypts it as `None`.
+
+The engine refuses these values before it requests any key. The refusal is
 [`crate::dynamic::Error::Value`], with the code
-`stack_encrypt::dynamic_value` and the reason `not_a_scalar`. An SDK stores
-an absent value as a database `NULL`.
+`stack_encrypt::dynamic_value`:
+
+| Value | Reason |
+|---|---|
+| an array, an object, or a passthrough | `not_a_scalar` |
+| JavaScript's `undefined`, with any declared kind | `not_a_scalar` |
+| a plain null with no declared kind | `untyped_null` |
+| a null with a declared kind of no fixed width: text, bytes, a JSON document, an array, or an object | `null_has_no_fixed_width` |
+
+For either null refusal, an SDK tells the caller to declare the kind of the
+column, or to store the value as a database `NULL`.
 
 Every refusal of a single value names the kind of the value to encrypt, in
 the payload field `found`. Examples are `array`, `null`, `undefined`, and

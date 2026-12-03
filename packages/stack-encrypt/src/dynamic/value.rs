@@ -18,6 +18,12 @@
 //!   `timestamp`. [`ValueKind`] lists the kinds.
 //! - A *leaf* is the encrypted form of one scalar or of one null. A
 //!   [`Ciphertext`] contains exactly one leaf.
+//! - A *typed null* is a null that names the type of the value it stands
+//!   for, such as `int64`. A *plain null* names no type.
+//! - A kind has a *fixed width* when every value of it seals to a leaf of
+//!   one length. The kinds of fixed width are a boolean, a number, a date,
+//!   a timestamp, a decimal, and a UUID. Text, bytes, and a JSON document
+//!   have no fixed width.
 //! - A *context* is data that is authenticated with a value. The
 //!   ciphertext does not store the context, so decrypting needs the same
 //!   context.
@@ -65,7 +71,9 @@
 //! When [`decrypt`] has a declared kind, the value must have been stored as
 //! that kind. `decrypt` converts nothing, and refuses a value that was
 //! stored as another kind. With no declared kind, `decrypt` returns the
-//! value as it was stored.
+//! value as it was stored. A null decrypts as the null frame, with any
+//! declared kind or with none. The [section on a null](self#a-null) says
+//! why.
 //!
 //! # A JSON document
 //!
@@ -96,17 +104,81 @@
 //! shortest form. So when a value was encrypted as a string, the text that
 //! `decrypt` returns as `json` can differ from the text that was encrypted.
 //!
+//! # A null
+//!
+//! AES-GCM keeps the length of the plaintext. A null sealed as one byte
+//! beside dates of five bytes would show which values are absent. So
+//! [`encrypt`] seals a null only when the null has a kind of fixed width.
+//! `encrypt` pads the null to the length of a value of that kind:
+//!
+//! - A plain null with a declared kind of fixed width is sealed as the null
+//!   of that kind. This is the form that a binding with no types of its own
+//!   uses: it passes the null with the kind of the column.
+//! - A typed null with no declared kind is sealed as a null of the type that
+//!   it names.
+//! - A typed null with a declared kind is sealed as the null of the declared
+//!   kind, whatever type it names. A null padded to its own type's length
+//!   would show that it is a null among values of the declared kind.
+//!
+//! A record field with `"null": "sealed"` seals a null the same way
+//! ([`NullMode::Sealed`](super::NullMode::Sealed)), and the typed call seals
+//! `None::<T>` the same way for `Option<T>`. So the three give the same
+//! leaf, of the same length. A boolean's null is the plain null. The plain
+//! null is as long as a boolean.
+//!
+//! ```
+//! use stack_encrypt::dynamic::{frame::OwnedFrame, value, ValueKind};
+//! use stack_encrypt::StackCipher;
+//!
+//! # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+//! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+//! // the environment, or from the profile that `npx stash auth login` writes.
+//! let cipher = StackCipher::builder()
+//! #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
+//!     .init()
+//!     .await?;
+//! let keyset = cipher.default_keyset();
+//!
+//! // A binding passes a missing age as a null, with the kind of the column.
+//! let absent = value::encrypt(&keyset, OwnedFrame::null().frame(), Some(ValueKind::Int64))?
+//!     .await?;
+//! let present = keyset.encrypt(34i64).await?;
+//! assert_eq!(absent.to_bytes().len(), present.to_bytes().len());
+//!
+//! // The typed call decrypts it as `None`.
+//! let age: Option<i64> = keyset.decrypt(absent.clone()).await?;
+//! assert_eq!(age, None);
+//!
+//! // `value::decrypt` decrypts it as the null frame.
+//! let opened = value::decrypt(&keyset, absent, Some(ValueKind::Int64)).await?;
+//! assert!(opened.frame().is_null());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! # }).unwrap();
+//! ```
+//!
+//! A decrypted null is the plain null frame. A frame does not record the
+//! type of a typed null. So [`decrypt`] returns a null with any declared
+//! kind, and does not check the type that the null was sealed as.
+//!
 //! # What is refused
 //!
-//! A [`Ciphertext`] contains one scalar. So [`encrypt`] refuses an array, an
-//! object, a passthrough, and a null. A passthrough is a value that a record
-//! stores without encrypting it. `encrypt` returns each refusal before it
-//! requests any key.
+//! A [`Ciphertext`] contains one scalar or one null. So [`encrypt`] refuses
+//! an array, an object, and a passthrough. A passthrough is a value that a
+//! record stores without encrypting it. `encrypt` returns each refusal
+//! before it requests any key.
 //!
-//! The typed call cannot encrypt a null either: `Option<T>` is not an
-//! [`OpaqueEncode`](crate::OpaqueEncode) type. Store an absent value as a
-//! database `NULL`. Or encrypt it in a record, where the field declares how
-//! a null is stored ([`NullMode`](super::NullMode)).
+//! [`encrypt`] refuses two kinds of null:
+//!
+//! - A plain null with no declared kind. Its width is not known. The reason
+//!   is [`Reason::UntypedNull`]. Declare the kind of the column.
+//! - A plain null or a typed null with a declared kind of no fixed width.
+//!   Text, bytes, a JSON document, an array, and an object have no fixed
+//!   width. No padding hides the absence of a value of such a kind. The
+//!   reason is [`Reason::NullHasNoFixedWidth`].
+//!
+//! Store such a null as a database `NULL`. The typed call refuses the same
+//! nulls when the code is compiled: `keyset.encrypt(None::<String>)` does
+//! not compile.
 //!
 //! [`encrypt`] also refuses JavaScript's `undefined`, with any declared kind
 //! or with none. An `undefined` value is most often a misspelt property
@@ -134,7 +206,7 @@ use vitaminc_aead::frame::{Frame, OwnedFrame};
 use vitaminc_aead::plaintext::{Logical, Physical};
 use vitaminc_aead::{Encrypt, IntoContext};
 
-use super::kind::convert;
+use super::kind::{convert, sealed_null};
 use super::term::OneScalar;
 use super::{read_json, Error, Found, JsonValueError, Reason, ValueKind};
 use crate::json::inputs::json_reason;
@@ -242,9 +314,12 @@ use crate::{Ciphertext, ContextPiece, DecryptFrom, KeysetCipher};
 /// `encrypt` returns [`Error::Value`] before it requests any key. The reason
 /// in the error is one of these:
 ///
-/// - [`Reason::NotAScalar`] for an array, an object, a null, a passthrough,
-///   or JavaScript's `undefined`, with a declared kind or with none. A typed
-///   null is a null.
+/// - [`Reason::NotAScalar`] for an array, an object, a passthrough, or
+///   JavaScript's `undefined`, with a declared kind or with none.
+/// - [`Reason::UntypedNull`] for a plain null with no declared kind.
+/// - [`Reason::NullHasNoFixedWidth`] for a plain null or a typed null with
+///   a declared kind of no fixed width. Text, bytes, a JSON document, an
+///   array, and an object have no fixed width.
 /// - [`Reason::FieldType`] for a value of another kind that does not convert
 ///   exactly to the declared kind.
 /// - [`Reason::JsonSyntax`], [`Reason::JsonDuplicateKey`], or
@@ -334,10 +409,11 @@ pub fn encrypt_with_context<'a, 'c, K: 'static>(
 /// The frame is plaintext. An [`OwnedFrame`] wipes its bytes when it is
 /// dropped.
 ///
-/// With no declared kind, a ciphertext of a null decrypts as the null frame.
-/// [`encrypt`] never encrypts a null.
-/// [`KeysetCipher::encrypt_tree`](crate::KeysetCipher::encrypt_tree) can
-/// encrypt one.
+/// A ciphertext of a null decrypts as the null frame, with any declared
+/// kind that a ciphertext can hold, or with none. [`encrypt`] encrypts a
+/// null of a kind of fixed width, and the typed call encrypts `None::<T>`
+/// for an `Option<T>` of fixed width. The [section on a null](self#a-null)
+/// describes both.
 ///
 /// ```
 /// use stack_encrypt::dynamic::{frame::OwnedFrame, value, ValueKind};
@@ -427,6 +503,9 @@ pub fn encrypt_with_context<'a, 'c, K: 'static>(
 /// - [`OpenedType`](crate::Error::OpenedType) for text that is not a JSON
 ///   document, when `kind` is `json`.
 ///
+/// A null is never refused as a value of another kind: it opens as the
+/// null frame.
+///
 /// `OpenedType` names the kind that was expected. `OpenedType` never says
 /// what kind the value had. A ciphertext never contains an array or an
 /// object. So `decrypt` fails the same way for those two kinds, before any
@@ -467,23 +546,24 @@ pub fn decrypt_with_context<'a, 'c, K: 'static>(
     )
 }
 
-/// Check that `value` is one scalar that a ciphertext can contain.
+/// Check that `value` is one scalar that a ciphertext can contain. `value`
+/// is not a null: `seal` handles a null first.
 ///
 /// # Errors
 ///
 /// [`Error::Value`] with [`Reason::NotAScalar`], for an array, an object, a
-/// null, a passthrough, or `undefined`. The error names the kind of the
-/// value.
+/// passthrough, or `undefined`. The error names the kind of the value.
 fn one_scalar(value: Frame<'_>) -> Result<(), Error> {
     let scalar = match value.kind() {
         Some(ValueKind::Array | ValueKind::Object) => false,
         Some(_) => true,
-        // A value of no kind is a null, a passthrough, `undefined`, or a
-        // scalar of a logical type that this build does not define. The
-        // leaf format records a logical type that this build does not
-        // define, so an older build can store a value of a newer type. Such
-        // a value is one scalar. `seal` stores it as it arrived.
-        None => !(value.is_null() || value.has_passthrough() || is_undefined(value)),
+        // A value of no kind that is not a null is a passthrough,
+        // `undefined`, or a scalar of a logical type that this build does
+        // not define. The leaf format records a logical type that this
+        // build does not define, so an older build can store a value of a
+        // newer type. Such a value is one scalar. `seal` stores it as it
+        // arrived.
+        None => !(value.has_passthrough() || is_undefined(value)),
     };
     if scalar {
         Ok(())
@@ -510,6 +590,14 @@ fn seal<'a, K: 'static>(
     kind: Option<ValueKind>,
     context: ContextPiece<'static>,
 ) -> Result<Pending<'a, Ciphertext, K>, Error> {
+    if value.is_null() {
+        // The null frame has no plaintext in it, so nothing is wiped.
+        let sealed = match null_to_seal(value, kind)? {
+            Some(null) => encrypt_opaque(null.frame(), keyset, context),
+            None => encrypt_opaque(value, keyset, context),
+        };
+        return Ok(sealed.try_map(Ciphertext::from_tree));
+    }
     one_scalar(value)?;
     let sealed = match kind {
         None => encrypt_opaque(value, keyset, context),
@@ -529,6 +617,32 @@ fn seal<'a, K: 'static>(
         },
     };
     Ok(sealed.try_map(Ciphertext::from_tree))
+}
+
+/// The frame to seal for the null `value`, as a record field with
+/// `"null": "sealed"` seals one. `None` means that `value` is sealed as it
+/// arrived.
+///
+/// - With a declared kind, the null is sealed as the null of that kind,
+///   whatever type a typed null says it has. A null padded to its own type
+///   would have the wrong length, so it would show that it is a null.
+/// - With no declared kind, a typed null is sealed as it arrived, as a null
+///   of the type that it names. The encrypting sink pads it.
+///
+/// # Errors
+///
+/// [`Error::Value`] with [`Reason::NullHasNoFixedWidth`] for a declared
+/// kind of no fixed width, and with [`Reason::UntypedNull`] for a plain
+/// null with no declared kind. The error names the value as a null.
+fn null_to_seal(value: Frame<'_>, kind: Option<ValueKind>) -> Result<Option<OwnedFrame>, Error> {
+    let refused = |reason| Error::bad_value(reason, Found::of_frame(value));
+    match kind {
+        Some(kind) => sealed_null(kind)
+            .map(Some)
+            .ok_or_else(|| refused(Reason::NullHasNoFixedWidth)),
+        None if value != OwnedFrame::null().frame() => Ok(None),
+        None => Err(refused(Reason::UntypedNull)),
+    }
 }
 
 /// Turn a refusal that the shared conversion made for a record field into
@@ -583,15 +697,20 @@ fn open<'a, K: 'static>(
     }
 }
 
-/// Return the decrypted `value` as a value of `kind`. For a document, that
-/// is the JSON text as a bytes value. For every other kind, that is the
-/// value itself.
+/// Return the decrypted `value` as a value of `kind`. For a null, that is
+/// the null frame. For a document, that is the JSON text as a bytes value.
+/// For every other kind, that is the value itself.
 ///
 /// # Errors
 ///
 /// [`crate::Error::OpenedType`] that names `kind`, for a value of another
 /// kind. A refused frame is dropped, and a dropped frame wipes its bytes.
 fn opened_as(kind: ValueKind, value: OwnedFrame) -> Result<OwnedFrame, crate::Error> {
+    // A null opens as a null of every scalar kind. The decrypted frame does
+    // not record the type of a typed null, so its type is not checked.
+    if value.frame().is_null() {
+        return Ok(value);
+    }
     if kind == ValueKind::Json {
         return document_frame(&value);
     }

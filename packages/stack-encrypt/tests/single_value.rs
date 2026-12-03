@@ -38,7 +38,7 @@ use stack_encrypt::kms::IdentifiedBy;
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid as UuidValue};
 use stack_encrypt::{CipherText, Ciphertext, ContextPiece, Error, IntoContext, OpaqueEncode};
 use vitaminc_aead::frame::PASSTHROUGH;
-use vitaminc_aead::plaintext::{FixedType, Int, Logical, Physical, Raw, Width};
+use vitaminc_aead::plaintext::{Int, Logical, Physical, Raw, SealedNull};
 
 const SEED: [u8; 32] = *b"stack-encrypt single value v1   ";
 
@@ -400,9 +400,44 @@ fn passthrough() -> OwnedFrame {
     owned(&bytes)
 }
 
-fn typed_null() -> OwnedFrame {
-    OwnedFrame::typed_null(FixedType::plain(Width::I64).expect("a fixed type"))
+/// A typed null of the fixed type that `kind` is sealed as. A binding
+/// writes one for a missing value of a known type.
+fn typed_null_of(kind: ValueKind) -> OwnedFrame {
+    match kind.sealed_null() {
+        Some(SealedNull::Typed(ty)) => OwnedFrame::typed_null(ty),
+        _ => panic!("{kind} has no typed null"),
+    }
 }
+
+/// Every kind whose null is sealed as long as a value of it.
+const FIXED_WIDTH: [ValueKind; 17] = [
+    ValueKind::Bool,
+    ValueKind::Int8,
+    ValueKind::Int16,
+    ValueKind::Int32,
+    ValueKind::Int64,
+    ValueKind::Int128,
+    ValueKind::UInt8,
+    ValueKind::UInt16,
+    ValueKind::UInt32,
+    ValueKind::UInt64,
+    ValueKind::UInt128,
+    ValueKind::Float32,
+    ValueKind::Float64,
+    ValueKind::Decimal,
+    ValueKind::Date,
+    ValueKind::Timestamp,
+    ValueKind::Uuid,
+];
+
+/// Every kind of no fixed width. A null of one is refused.
+const VARIABLE_WIDTH: [ValueKind; 5] = [
+    ValueKind::String,
+    ValueKind::Bytes,
+    ValueKind::Json,
+    ValueKind::Array,
+    ValueKind::Object,
+];
 
 fn undefined() -> OwnedFrame {
     frame(Raw(Some(Logical::Undefined), Physical::Null))
@@ -478,6 +513,9 @@ fn assert_value_refusal(error: &dynamic::Error, reason: Reason, found: Found, wh
     let rest = match reason {
         Reason::NotAScalar => ", not a scalar".to_owned(),
         Reason::FieldType => ", and does not convert exactly to the declared kind".to_owned(),
+        Reason::UntypedNull | Reason::NullHasNoFixedWidth => {
+            format!(", and cannot be encrypted: {reason}")
+        }
         reason => format!(", and its text is not a JSON document: {reason}"),
     };
     let message = error.to_string();
@@ -509,8 +547,6 @@ mod encrypt_refuses_before_any_key_request {
                 Found::Kind(ValueKind::Object),
             ),
             ("a passthrough", passthrough(), Found::Passthrough),
-            ("a plain null", OwnedFrame::null(), Found::Null),
-            ("a typed null", typed_null(), Found::Null),
         ];
         for (what, value, found) in &cases {
             // With no declared kind, and with a kind of each shape. The refusal
@@ -624,6 +660,202 @@ mod encrypt_refuses_before_any_key_request {
                 !shown.contains(secret) && !shown.contains("4242"),
                 "the refusal under {kind:?} shows the value: {shown}"
             );
+        }
+    }
+}
+
+/// A null of a kind of fixed width is sealed as long as a value of the
+/// kind. A record field with `"null": "sealed"` seals one the same way. The
+/// typed call seals `None::<T>` to the same leaf.
+mod a_null {
+    use super::*;
+
+    /// A null of a Rust type, through both interfaces. A binding passes a
+    /// plain null with the declared kind, or a typed null with no declared
+    /// kind, or a typed null with the declared kind. Each opens as the null
+    /// frame.
+    macro_rules! same_null {
+        ($kind:expr, $ty:ty) => {{
+            let kind = $kind;
+            let null = OwnedFrame::null();
+            let mut given = vec![("a plain null", OwnedFrame::null(), Some(kind))];
+            if kind != ValueKind::Bool {
+                given.push(("a typed null", typed_null_of(kind), None));
+                given.push(("a typed null", typed_null_of(kind), Some(kind)));
+            }
+            for (what, frame_of, declared) in &given {
+                assert_same_ciphertext(
+                    &format!("{what} of {kind} under {declared:?}"),
+                    || None::<$ty>,
+                    frame_of,
+                    *declared,
+                    &null,
+                    |opened: &Option<$ty>| {
+                        assert!(opened.is_none(), "the typed call opens a null as None");
+                        frame(opened)
+                    },
+                )
+                .await;
+            }
+        }};
+    }
+
+    #[tokio::test]
+    async fn seals_the_leaf_that_the_typed_call_seals_for_none() {
+        same_null!(ValueKind::Bool, bool);
+        same_null!(ValueKind::Int8, i8);
+        same_null!(ValueKind::Int16, i16);
+        same_null!(ValueKind::Int32, i32);
+        same_null!(ValueKind::Int64, i64);
+        same_null!(ValueKind::Int128, i128);
+        same_null!(ValueKind::UInt16, u16);
+        same_null!(ValueKind::UInt32, u32);
+        same_null!(ValueKind::UInt64, u64);
+        same_null!(ValueKind::UInt128, u128);
+        same_null!(ValueKind::Float32, f32);
+        same_null!(ValueKind::Float64, f64);
+        same_null!(ValueKind::Decimal, Decimal);
+        same_null!(ValueKind::Date, Date);
+        same_null!(ValueKind::Timestamp, Timestamp);
+        same_null!(ValueKind::Uuid, UuidValue);
+    }
+
+    /// The length of a ciphertext does not show whether a value is present.
+    /// The test covers `uint8` too. No Rust type spells a lone `uint8`.
+    #[tokio::test]
+    async fn is_as_long_as_a_value_of_the_declared_kind() {
+        let cipher = common::stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        for kind in FIXED_WIDTH {
+            let (ty, zero) = kind.zero().expect("a scalar kind");
+            let present = value::encrypt(&keyset, frame(Raw(ty, zero)).frame(), Some(kind))
+                .expect("a value of the kind")
+                .await
+                .expect("it seals");
+            let absent = value::encrypt(&keyset, OwnedFrame::null().frame(), Some(kind))
+                .expect("a null of a kind of fixed width")
+                .await
+                .expect("it seals");
+            assert_eq!(
+                absent.to_bytes().len(),
+                present.to_bytes().len(),
+                "a null {kind} is as long as a value"
+            );
+        }
+    }
+
+    /// A declared kind decides the width of a null, whatever type a typed
+    /// null names. A null of its own type would be padded to the wrong
+    /// length, and show that it is a null.
+    #[tokio::test]
+    async fn takes_the_width_of_the_declared_kind() {
+        for given in [
+            typed_null_of(ValueKind::Date),
+            typed_null_of(ValueKind::Uuid),
+        ] {
+            assert_same_ciphertext(
+                "a typed null of another type, declared int64",
+                || None::<i64>,
+                &given,
+                Some(ValueKind::Int64),
+                &OwnedFrame::null(),
+                |opened: &Option<i64>| frame(opened),
+            )
+            .await;
+        }
+    }
+
+    /// A plain null says nothing about its width. The caller declares the
+    /// kind, or stores a database `NULL`.
+    #[tokio::test]
+    async fn is_refused_as_untyped_with_no_declared_kind() {
+        let error = refused(&OwnedFrame::null(), None).await;
+        assert_value_refusal(
+            &error,
+            Reason::UntypedNull,
+            Found::Null,
+            "a plain null with no declared kind",
+        );
+    }
+
+    /// No padding hides the absence of text, bytes, or a document. The
+    /// refusal is the same for a plain null and a typed null.
+    #[tokio::test]
+    async fn is_refused_under_a_kind_of_no_fixed_width() {
+        for kind in VARIABLE_WIDTH {
+            for (what, null) in [
+                ("a plain null", OwnedFrame::null()),
+                ("a typed null", typed_null_of(ValueKind::Int64)),
+            ] {
+                let error = refused(&null, Some(kind)).await;
+                assert_value_refusal(
+                    &error,
+                    Reason::NullHasNoFixedWidth,
+                    Found::Null,
+                    &format!("{what} under {kind}"),
+                );
+            }
+        }
+    }
+
+    /// The help of a null's refusal says what to do: declare the kind, or
+    /// store a database `NULL`.
+    #[tokio::test]
+    async fn says_to_declare_the_kind_or_store_a_database_null() {
+        for (null, kind) in [
+            (OwnedFrame::null(), None),
+            (OwnedFrame::null(), Some(ValueKind::String)),
+        ] {
+            let error = refused(&null, kind).await;
+            let help = error
+                .help()
+                .map(|help| help.to_string())
+                .unwrap_or_default();
+            assert!(
+                help.contains("declare its kind") && help.contains("database NULL"),
+                "the help under {kind:?}: {help}"
+            );
+        }
+    }
+
+    /// Nulls of different kinds merge into one key request with the other
+    /// values, as any single values do.
+    #[tokio::test]
+    async fn merges_with_other_values_into_one_key_request() {
+        let (cipher, generates, retrieves) = common::counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let values = [
+            (OwnedFrame::null(), Some(ValueKind::Int64)),
+            (frame("ada"), Some(ValueKind::String)),
+            (OwnedFrame::null(), Some(ValueKind::Bool)),
+            (typed_null_of(ValueKind::Date), None),
+        ];
+        let calls = values
+            .iter()
+            .map(|(value, kind)| value::encrypt(&keyset, value.frame(), *kind))
+            .collect::<Result<Vec<_>, _>>()
+            .expect("each value is taken");
+        let sealed = stack_encrypt::Pending::all(&keyset, calls)
+            .await
+            .expect("the merged call seals");
+        assert_eq!(generates.load(Ordering::SeqCst), 1, "one key request");
+        let calls = sealed
+            .into_iter()
+            .zip(&values)
+            .map(|(ciphertext, (_, kind))| value::decrypt(&keyset, ciphertext, *kind))
+            .collect();
+        let opened = stack_encrypt::Pending::all(&keyset, calls)
+            .await
+            .expect("the merged call opens");
+        assert_eq!(retrieves.load(Ordering::SeqCst), 1, "one key request");
+        let expected = [
+            OwnedFrame::null(),
+            frame("ada"),
+            OwnedFrame::null(),
+            OwnedFrame::null(),
+        ];
+        for (position, (opened, expected)) in opened.iter().zip(&expected).enumerate() {
+            assert_eq!(opened.frame(), expected.frame(), "the value at {position}");
         }
     }
 }
@@ -896,11 +1128,11 @@ mod many_values_merged_with_pending_all {
             .collect();
         let error = match calls {
             Err(error) => error,
-            Ok(_) => panic!("a batch holding a null was taken"),
+            Ok(_) => panic!("a batch holding a null with no declared kind was taken"),
         };
         assert_value_refusal(
             &error,
-            Reason::NotAScalar,
+            Reason::UntypedNull,
             Found::Null,
             "the first refused value",
         );
@@ -1030,33 +1262,48 @@ mod decrypt {
         );
     }
 
+    /// A null opens as the null frame with no declared kind, and with every
+    /// declared kind that a ciphertext can hold. The decrypted frame does
+    /// not record the type of a typed null.
     #[tokio::test]
-    async fn opens_a_null_only_with_no_declared_kind() {
+    async fn opens_a_null_as_the_null_frame_with_any_scalar_kind() {
         let cipher = common::stack_cipher().await;
         let keyset = cipher.default_keyset();
-        let tree = keyset
-            .encrypt_tree(None::<i64>, ("users", "age"))
-            .await
-            .expect("a null seals as a tree of one leaf");
-        let CipherText::Single(leaf) = tree else {
-            panic!("a null seals as one leaf");
-        };
-        let sealed = Ciphertext::from(leaf);
-        let opened = value::decrypt_with_context(&keyset, sealed.clone(), None, ("users", "age"))
-            .await
-            .expect("a null leaf opens with no declared kind");
-        assert!(
-            opened.frame().is_null(),
-            "a null leaf opens as the null frame"
-        );
-
-        let declared =
-            value::decrypt_with_context(&keyset, sealed, Some(ValueKind::Int64), ("users", "age"))
-                .await;
-        assert!(
-            matches!(declared, Err(Error::OpenedType { expected: "int64" })),
-            "a null is not a value of the declared kind, got: {declared:?}"
-        );
+        let sealed = [
+            keyset
+                .encrypt(None::<i64>)
+                .await
+                .expect("a typed null seals"),
+            keyset
+                .encrypt(None::<bool>)
+                .await
+                .expect("a plain null seals"),
+        ];
+        for sealed in sealed {
+            for kind in [
+                None,
+                Some(ValueKind::Int64),
+                Some(ValueKind::Date),
+                Some(ValueKind::String),
+                Some(ValueKind::Json),
+            ] {
+                let opened = value::decrypt(&keyset, sealed.clone(), kind)
+                    .await
+                    .unwrap_or_else(|error| panic!("a null opens under {kind:?}: {error}"));
+                assert_eq!(
+                    opened.frame(),
+                    OwnedFrame::null().frame(),
+                    "a null opens as the null frame under {kind:?}"
+                );
+            }
+            for (kind, name) in [(ValueKind::Array, "array"), (ValueKind::Object, "object")] {
+                let opened = value::decrypt(&keyset, sealed.clone(), Some(kind)).await;
+                assert!(
+                    matches!(opened, Err(Error::OpenedType { expected }) if expected == name),
+                    "a ciphertext never holds an {name}, got: {opened:?}"
+                );
+            }
+        }
     }
 
     #[tokio::test]

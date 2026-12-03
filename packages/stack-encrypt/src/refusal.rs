@@ -356,8 +356,11 @@ pub enum Error {
     /// [`value::encrypt_with_context`](crate::dynamic::value::encrypt_with_context)
     /// return this error. The cause is one of these:
     ///
-    /// - The value is an array, an object, a passthrough, a null, or
-    ///   `undefined`.
+    /// - The value is an array, an object, a passthrough, or `undefined`.
+    /// - The value is a plain null with no declared kind.
+    /// - The value is a null with a declared kind of no fixed width. Text,
+    ///   bytes, a JSON document, an array, and an object have no fixed
+    ///   width.
     /// - The value is of another kind than the declared kind, with no exact
     ///   conversion to the declared kind.
     /// - The text of the value is not a JSON document, when the declared
@@ -374,7 +377,7 @@ pub enum Error {
     #[error("{}", value_text(*reason, *found))]
     #[diagnostic(
         code(stack_encrypt::dynamic_value),
-        help("One ciphertext contains one scalar that is present. A scalar is text, a number, a boolean, bytes, a date, a timestamp, a decimal, a UUID, or a JSON document. To encrypt a list, encrypt each value separately. Store an absent value as a database NULL.")
+        help("One ciphertext contains one scalar, or one null of a kind of fixed width. A scalar is text, a number, a boolean, bytes, a date, a timestamp, a decimal, a UUID, or a JSON document. To encrypt a list, encrypt each value separately. To encrypt a null, declare its kind: a bool, a number, a date, a timestamp, a decimal, or a UUID. Store a null of text, bytes, or JSON as a database NULL.")
     )]
     Value {
         /// What was wrong with the value.
@@ -965,11 +968,12 @@ reasons! {
         /// A passthrough value cannot be stored as a frame: it nests deeper,
         /// or holds text, bytes or a key longer, than a frame carries.
         Unframeable => "unframeable", "a passthrough value nests deeper, or holds a longer value, than a frame carries";
-        /// A value to encrypt as one ciphertext is not a scalar that is
-        /// present. The value is an array, an object, a null, a
-        /// passthrough, or `undefined`. The null can be plain or typed.
+        /// A value to encrypt as one ciphertext is not a scalar. The value
+        /// is an array, an object, a passthrough, or `undefined`.
         /// [`Error::found`] returns the kind of the value
-        /// ([`value::encrypt`](crate::dynamic::value::encrypt)).
+        /// ([`value::encrypt`](crate::dynamic::value::encrypt)). A null has
+        /// reasons of its own: [`UntypedNull`](Self::UntypedNull) and
+        /// [`NullHasNoFixedWidth`](Self::NullHasNoFixedWidth).
         NotAScalar => "not_a_scalar", "the value is not a scalar, and one ciphertext contains one scalar";
         /// A stored field is not a map of outputs.
         OutputsNotMap => "outputs_not_map", "a stored field is not a map of outputs";
@@ -1092,6 +1096,18 @@ reasons! {
         /// are a list, a number, a string, a boolean, or the JSON `null`.
         /// [`Error::found`] returns the kind.
         JsonVarsNotObject => "json_vars_not_object", "the vars of a match must be a JSON object";
+        /// A null to encrypt as one ciphertext is a plain null, and the
+        /// caller declares no kind for it. Its width is not known, so the
+        /// null cannot be padded to the length of a value
+        /// ([`value::encrypt`](crate::dynamic::value::encrypt)). A typed
+        /// null, or a declared kind of fixed width, is sealed.
+        UntypedNull => "untyped_null", "the null has no declared kind, so its width is not known";
+        /// A null to encrypt as one ciphertext has a declared kind of no
+        /// fixed width: text, bytes, a JSON document, an array, or an
+        /// object. A sealed null of such a kind would be shorter than a
+        /// value, so its length would show that the value is absent
+        /// ([`value::encrypt`](crate::dynamic::value::encrypt)).
+        NullHasNoFixedWidth => "null_has_no_fixed_width", "the declared kind has no fixed width, so a sealed null would show that the value is absent";
     }
 }
 

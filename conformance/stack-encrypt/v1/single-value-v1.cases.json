@@ -447,6 +447,471 @@
       }
     },
     {
+      "id": "null-bool",
+      "kind": "bool",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-int64",
+      "kind": "int64",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      },
+      "opens_as": [
+        {
+          "kind": "string",
+          "value": {
+            "type": "null",
+            "text": ""
+          }
+        }
+      ],
+      "refused_as": ["array", "object"]
+    },
+    {
+      "id": "null-int8",
+      "kind": "int8",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-int16",
+      "kind": "int16",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-int32",
+      "kind": "int32",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-int128",
+      "kind": "int128",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-uint8",
+      "kind": "uint8",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-uint16",
+      "kind": "uint16",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-uint32",
+      "kind": "uint32",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-uint64",
+      "kind": "uint64",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-uint128",
+      "kind": "uint128",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-float32",
+      "kind": "float32",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-float64",
+      "kind": "float64",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-decimal",
+      "kind": "decimal",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-date",
+      "kind": "date",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-timestamp",
+      "kind": "timestamp",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "null-uuid",
+      "kind": "uuid",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-int8",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "int8"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-int16",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "int16"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-int32",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "int32"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-int128",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "int128"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-uint8",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "uint8"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-uint16",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "uint16"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-uint32",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "uint32"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-uint64",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "uint64"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-uint128",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "uint128"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-float32",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "float32"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-float64",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "float64"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-decimal",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "decimal"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-date",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "date"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-timestamp",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "timestamp"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-uuid",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "typed_null",
+        "text": "uuid"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-of-date-declared-int64",
+      "kind": "int64",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "typed_null",
+        "text": "date"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-no-kind",
+      "kind": "",
+      "context": [],
+      "input": {
+        "type": "shape",
+        "text": "typed_null"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
+      "id": "typed-null-int64",
+      "kind": "int64",
+      "context": [],
+      "input": {
+        "type": "shape",
+        "text": "typed_null"
+      },
+      "stored": {
+        "type": "null",
+        "text": ""
+      }
+    },
+    {
       "id": "array-no-kind",
       "kind": "",
       "context": [],
@@ -582,21 +1047,7 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "not_a_scalar",
-        "found": "null"
-      }
-    },
-    {
-      "id": "null-int64",
-      "kind": "int64",
-      "context": ["conformance", "value"],
-      "input": {
-        "type": "null",
-        "text": ""
-      },
-      "expected_error": {
-        "code": "stack_encrypt::dynamic_value",
-        "reason": "not_a_scalar",
+        "reason": "untyped_null",
         "found": "null"
       }
     },
@@ -610,13 +1061,13 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "not_a_scalar",
+        "reason": "null_has_no_fixed_width",
         "found": "null"
       }
     },
     {
-      "id": "null-bool",
-      "kind": "bool",
+      "id": "null-bytes",
+      "kind": "bytes",
       "context": ["conformance", "value"],
       "input": {
         "type": "null",
@@ -624,13 +1075,55 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "not_a_scalar",
+        "reason": "null_has_no_fixed_width",
         "found": "null"
       }
     },
     {
-      "id": "typed-null-no-kind",
-      "kind": "",
+      "id": "null-json",
+      "kind": "json",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_value",
+        "reason": "null_has_no_fixed_width",
+        "found": "null"
+      }
+    },
+    {
+      "id": "null-array",
+      "kind": "array",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_value",
+        "reason": "null_has_no_fixed_width",
+        "found": "null"
+      }
+    },
+    {
+      "id": "null-object",
+      "kind": "object",
+      "context": ["conformance", "value"],
+      "input": {
+        "type": "null",
+        "text": ""
+      },
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_value",
+        "reason": "null_has_no_fixed_width",
+        "found": "null"
+      }
+    },
+    {
+      "id": "typed-null-string",
+      "kind": "string",
       "context": [],
       "input": {
         "type": "shape",
@@ -638,21 +1131,7 @@
       },
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "not_a_scalar",
-        "found": "null"
-      }
-    },
-    {
-      "id": "typed-null-int64",
-      "kind": "int64",
-      "context": [],
-      "input": {
-        "type": "shape",
-        "text": "typed_null"
-      },
-      "expected_error": {
-        "code": "stack_encrypt::dynamic_value",
-        "reason": "not_a_scalar",
+        "reason": "null_has_no_fixed_width",
         "found": "null"
       }
     },
@@ -993,6 +1472,47 @@
       "inputs": []
     },
     {
+      "id": "batch-with-declared-nulls",
+      "kinds": ["int64", "string", "bool", ""],
+      "context": ["conformance", "value"],
+      "inputs": [
+        {
+          "type": "null",
+          "text": ""
+        },
+        {
+          "type": "string",
+          "text": "ada"
+        },
+        {
+          "type": "null",
+          "text": ""
+        },
+        {
+          "type": "typed_null",
+          "text": "date"
+        }
+      ],
+      "stored": [
+        {
+          "type": "null",
+          "text": ""
+        },
+        {
+          "type": "string",
+          "text": "ada"
+        },
+        {
+          "type": "null",
+          "text": ""
+        },
+        {
+          "type": "null",
+          "text": ""
+        }
+      ]
+    },
+    {
       "id": "batch-with-null",
       "kinds": ["", "", ""],
       "context": ["conformance", "value"],
@@ -1012,7 +1532,27 @@
       ],
       "expected_error": {
         "code": "stack_encrypt::dynamic_value",
-        "reason": "not_a_scalar",
+        "reason": "untyped_null",
+        "found": "null"
+      }
+    },
+    {
+      "id": "batch-with-a-text-null",
+      "kinds": ["int64", "string"],
+      "context": [],
+      "inputs": [
+        {
+          "type": "null",
+          "text": ""
+        },
+        {
+          "type": "null",
+          "text": ""
+        }
+      ],
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_value",
+        "reason": "null_has_no_fixed_width",
         "found": "null"
       }
     },

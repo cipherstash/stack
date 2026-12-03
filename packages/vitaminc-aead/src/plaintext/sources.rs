@@ -13,7 +13,9 @@ use vitaminc_protected::{Controlled, OpaqueDebug, Protected, ProtectedRef};
 use zeroize::Zeroize;
 
 use super::kinds::{FixedType, Float, Logical, Physical, Width};
-use super::{depth, visit_seq, Encrypt, EncryptRef, MapSink, Scalar, SeqSink, Sink};
+use super::{
+    depth, fixed_width, visit_seq, Encrypt, EncryptRef, FixedWidth, MapSink, Scalar, SeqSink, Sink,
+};
 
 macro_rules! int {
     ($($ty:ty => $width:ident),* $(,)?) => {
@@ -211,6 +213,51 @@ scalar! {
     &[u8], Vec<u8>, &Vec<u8>,
     Bytes<'_>, &Bytes<'_>, Raw<'_>, &Raw<'_>,
 }
+
+/// Mark each type as [`FixedWidth`], and check that its walk has a fixed
+/// type, so the marker can never sit on text or bytes. The check is a named
+/// `const`, so `cargo check` reports a disagreement where the impl is.
+macro_rules! fixed_width {
+    ($($(#[$cfg:meta])* $ty:ty),* $(,)?) => {
+        $(
+            $(#[$cfg])*
+            impl fixed_width::Sealed for $ty {}
+            $(#[$cfg])*
+            impl FixedWidth for $ty {}
+            $(#[$cfg])*
+            const _: () = assert!(
+                <$ty as Encrypt>::FIXED.is_some(),
+                "a `FixedWidth` type's walk must have a fixed type",
+            );
+        )*
+    };
+}
+
+// Every scalar whose leaf has one length, owned and borrowed. A `bool` is
+// marked below, by hand.
+fixed_width! {
+    f32, &f32, f64, &f64,
+    i8, &i8, i16, &i16, i32, &i32, i64, &i64, i128, &i128,
+    u16, &u16, u32, &u32, u64, &u64, u128, &u128,
+    #[cfg(feature = "jiff")] crate::Date, #[cfg(feature = "jiff")] &crate::Date,
+    #[cfg(feature = "jiff")] crate::Timestamp, #[cfg(feature = "jiff")] &crate::Timestamp,
+    #[cfg(feature = "jiff")] ::jiff::civil::Date, #[cfg(feature = "jiff")] &::jiff::civil::Date,
+    #[cfg(feature = "jiff")] ::jiff::Timestamp, #[cfg(feature = "jiff")] &::jiff::Timestamp,
+    #[cfg(feature = "rust_decimal")] crate::Decimal,
+    #[cfg(feature = "rust_decimal")] &crate::Decimal,
+    #[cfg(feature = "rust_decimal")] rust_decimal::Decimal,
+    #[cfg(feature = "rust_decimal")] &rust_decimal::Decimal,
+    #[cfg(feature = "uuid")] crate::Uuid, #[cfg(feature = "uuid")] &crate::Uuid,
+    #[cfg(feature = "uuid")] uuid::Uuid, #[cfg(feature = "uuid")] &uuid::Uuid,
+}
+
+/// A boolean leaf is its tag alone, one byte, as the plain null is. So a
+/// `bool` has no [`Encrypt::FIXED`] type. Its `None` seals as the plain
+/// null, and the plain null is as long as a `Some`.
+impl fixed_width::Sealed for bool {}
+impl FixedWidth for bool {}
+impl fixed_width::Sealed for &bool {}
+impl FixedWidth for &bool {}
 
 /// A byte array of any length is one byte leaf. Its `DEPTH` is
 /// [`depth::SCALAR`] for every `N`; the agreement check for a generic impl

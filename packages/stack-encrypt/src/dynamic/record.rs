@@ -154,11 +154,11 @@ use super::source::{split_source, SourceRecord, SplitRefusal, SplitSource};
 use super::term::{IndexWire, JsonWire, MatchWire};
 use super::{TargetOptions, ValueKind};
 use vitaminc_aead::frame::{Frame, FrameWriteError, FrameWriter, OwnedFrame};
-use vitaminc_aead::plaintext::{Logical, MapSink, Physical, SealedNull, SeqSink, Sink};
+use vitaminc_aead::plaintext::{Logical, MapSink, Physical, SeqSink, Sink};
 use vitaminc_aead::Encrypt;
 use vitaminc_protected::{Controlled, Protected};
 
-use super::kind::convert;
+use super::kind::{convert, sealed_null};
 use super::planned::{check_stored, check_values, compose, opening_base, Planned};
 use super::{
     not_admitted, Error, Found, NoTargets, Reason, TargetError, TargetResolver, TermBytes,
@@ -2262,15 +2262,14 @@ fn source_row(mut row: Vec<(String, OwnedFrame)>, plan: &Plan) -> Result<Row, Er
                 continue;
             }
             // A null the field seals: as a typed null of its type, as long
-            // as a value of it, or as the plain null for a boolean, which
-            // is already as long as one. `Plan::build` refuses a sealed
-            // null on any other type, and on a field with a term other than
-            // equality's, which a null has.
+            // as a value of it. For a boolean, the null is the plain null,
+            // and the plain null is already as long as a boolean.
+            // `Plan::build` refuses a sealed null on any other type. It
+            // also refuses one on a field with a term other than
+            // equality's: a null has an equality term only. A single value
+            // seals a null the same way (`value::encrypt`).
             Some(NullMode::Sealed) if value.frame().is_null() => {
-                match field.field_type.and_then(ValueKind::sealed_null) {
-                    Some(SealedNull::Typed(ty)) => OwnedFrame::typed_null(ty),
-                    _ => value,
-                }
+                field.field_type.and_then(sealed_null).unwrap_or(value)
             }
             _ => check_field(value, field)?,
         };
@@ -5758,6 +5757,44 @@ mod tests {
                 .collect());
             assert_eq!(open(&cipher, without, &plan).await, absent);
             assert_eq!(open(&cipher, with, &plan).await, widened);
+        }
+
+        /// A boolean field seals every null as the plain null. The plain
+        /// null is as long as a boolean. A binding can send a typed null of
+        /// another, longer type, and the field seals that as the plain
+        /// null too.
+        #[tokio::test]
+        async fn a_boolean_field_seals_a_typed_null_as_the_plain_null() {
+            let cipher = cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan(obj(vec![(
+                "flag",
+                nullable(label("flag"), &["c"], Some("bool"), "sealed"),
+            )]))
+            .expect("parses");
+            let ty =
+                vitaminc_aead::plaintext::FixedType::plain(vitaminc_aead::plaintext::Width::I64)
+                    .expect("fixed");
+            let mut source = vec![vitaminc_aead::frame::OBJECT, 1, 0, 0, 0];
+            source.extend_from_slice(&4u32.to_le_bytes());
+            source.extend_from_slice(b"flag");
+            vitaminc_aead::leaf::write_typed_null(ty, &mut source);
+            let source = Frame::parse(&source).expect("an object with one typed null");
+            let typed = encrypt(&keyset, source, &plan)
+                .expect("a null fits a field that seals one")
+                .await
+                .expect("encrypt");
+            let present = seal(&keyset, obj(vec![("flag", Tree::Bool(true))]), &plan).await;
+            assert_eq!(
+                sealed_len(&typed, "flag"),
+                sealed_len(&present, "flag"),
+                "a typed null under a boolean field is as long as a boolean"
+            );
+            assert_eq!(
+                open(&cipher, typed, &plan).await,
+                obj(vec![("flag", Tree::Null)]),
+                "it opens as a null"
+            );
         }
 
         /// The term under a stored field's output key, as its bytes.
