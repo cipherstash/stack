@@ -1,7 +1,8 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026. Nothing in this plan is built. Decisions by
-Dan Draper:
+Status: draft, 1 December 2026, updated 3 December 2026. A spike of step
+1.4 is in draft PR #2043. That PR is not for merging. Nothing else in this
+plan is built. Decisions by Dan Draper:
 
 - Encryption works as serde does. Any plaintext structure gives one
   `StackCipherText`. A record is a `Map`, and a batch of records is a
@@ -17,6 +18,23 @@ Dan Draper:
   map key above the node says what kind of term it is.
 - A query comes back as a `StackCipherText` too. That is the second phase.
 - The public API may change.
+
+Decisions from the spike, made on 2 December 2026 and 3 December 2026:
+
+- A record is walked once, by one sink that `stack-encrypt` builds from the
+  plan. The caller adds no adapter sink. Where the record sink needs
+  something from `vitaminc-aead`, `vitaminc-aead` changes.
+- The encrypt sink holds no context. One function derives each leaf's
+  additional authenticated data (AAD) from the leaf's place in the tree.
+- A value staged for encryption is a `Node<Plaintext>`. Only
+  `target::Pending` is called `Pending`.
+- `Cipher` is the only cipher trait. A tree is sealed with a closure, as it
+  is opened. `AsyncCipher` is deleted.
+- The AES-256-GCM cipher moves into `vitaminc-aead`, and
+  `vitaminc-normalize` moves into this repository. Nothing here then depends on
+  `vitaminc-encrypt` 0.10.
+- The readability refactor of the dynamic record path (#2042) merges first.
+  The pull requests of step 1.4 stack on it.
 
 Stored data fixes one format, so this plan does not choose it. An EQL
 value's `c` is the text `stack-encrypt:1:` followed by base64 of the sealed
@@ -145,7 +163,8 @@ are in the checks to make first.
 
 ## What was checked
 
-Two experiments ran. Both are on local branches that are not for merging.
+Three experiments ran. The first two are on local branches. The third is
+draft PR #2043. None of them is for merging.
 
 **One walk of a record.** Four tests, with no change to a trait in
 `vitaminc-aead`:
@@ -172,7 +191,39 @@ Two experiments ran. Both are on local branches that are not for merging.
 The Go half needed no change in Rust. A plan field that lists
 `outputs: ["c", "eq"]` already comes back as a map with those two keys.
 
-Neither experiment checked these:
+**One sink for a record, sealed in one pass (#2043).** The spike is built on
+#2042.
+
+A value and a record follow the same three steps. The walk gives a tree of
+plaintext leaves. One key request follows. Then one pass seals the leaves
+and keys the terms.
+
+| Check | Result |
+|---|---|
+| A record walked by `RecordSink`, with the context field last in the row | Every field has its context when the walk ends |
+| One key request for the record, then one seal | Today's `record::decrypt` opens the result |
+| The spike's `open_record` on a record that today's path stored | The record opens. Each path opens the other's records |
+| A record sealed for one tenant, opened as another | Refused |
+| A field the plan does not name, a missing field, and a scalar in place of a record | Each one refused |
+| The value path, after `PendingStackCipherText` and the adapter cipher were removed | The fixture tests pass with their expected bytes unchanged. The Go tests that open records sealed before the spike pass |
+
+The record sink needed two additions to `vitaminc-aead`, and no change to
+`Sink`, `MapSink`, or `SeqSink`:
+
+- `Option<S>` is a sink when `S` is one, so a field can have a sink or none.
+- `EncryptSink::into(place)` writes its tree into a place the caller lends.
+
+Each field gets its own key descriptor, from the one function that states a
+field's context (`field_context`). That is the change the first experiment
+did not try.
+
+The record sink is in tests only. It does not yet cover:
+
+- type checks, nulls, absent fields, and batches;
+- match terms, order terms, EQL targets, and the JSON index;
+- queries, the expected context, and the kinds of error.
+
+Neither of the first two experiments checked these:
 
 - The JSON search types, the order terms, and `TextSearch`.
 - Null fields, scopes, bindings, and a context field.
@@ -265,7 +316,7 @@ rule, and a value that is built from three terms.
 | 1.1 | Go's plan carries match options | Nothing |
 | 1.2 | The tree codec takes any leaf | Nothing |
 | 1.3 | A term node, and a length on a passthrough node | #2003, 1.2, and an answer to open question 3 |
-| 1.4 | One walk of a record | Nothing. Its first task is a check of the seal. The walk writes term nodes once 1.3 is in |
+| 1.4 | One walk of a record | #2042. The walk writes term nodes once 1.3 is in |
 | 1.5 | A deserializer and a visitor in Go and TypeScript | #2003, 1.3 |
 | 1.6 | The stored types in each language | 1.1, 1.5, and each type's check above |
 | 1.7 | The resolver removed | 1.6 done for every EQL v4 type |
@@ -428,20 +479,28 @@ every existing record test passes with terms as term nodes.
 The record's plan becomes an `EncryptTarget`. Encrypting a record is one
 walk of the source into a record sink, one key request, and one seal.
 
-How the walk works, as the first experiment did it:
+The spike (#2043) does this with one sink. Open question 17 asks whether
+the plan still has to be an `EncryptTarget` as well.
 
-- **A record sink in `stack-encrypt`.** For each entry of the source's map,
-  the record sink gives out the sink for that plan field. That sink is
-  `EncryptSink::root` with the field's label, in a `Tee` with one term sink
-  for each index. `Either` lets one map sink give out a different sink for
-  each field.
-- **No trait changes.** `MapSink` and `SeqSink` stay as they are. The
-  experiment needed one small sink of its own, about 70 lines. That sink
-  passes an inner sink's result to its parent.
-- **A batch.** Each row is planned as its own root. So a row is sealed as if
-  it were alone, as today.
+How the walk works, as the spike does it:
 
-What has to be built beyond the experiment:
+- **A record sink in `stack-encrypt`, built from the plan.** The record sink
+  sends each field's value to the sinks the plan names for the field. Those
+  are the encrypt sink and a term sink for each index. When the walk ends,
+  the record sink settles each field's context.
+- **The encrypt sink holds no context.** It gives a tree of plaintext
+  leaves, a `Node<Plaintext>`. One function derives each leaf's AAD from its
+  place when the tree is sealed or opened.
+- **One key request, then one pass.** The request has a key descriptor for
+  each field. The pass seals every leaf and keys every term.
+- **No trait changes.** `Sink`, `MapSink`, and `SeqSink` stay as they are.
+  The caller has no adapter sink. The first experiment needed one, about 70
+  lines. The spike needed two small additions to `vitaminc-aead` in its
+  place (see [What was checked](#what-was-checked)).
+- **A batch.** Each row is its own root, as in the first experiment. So a
+  row is sealed as if it were alone, as today. The spike has no batches yet.
+
+What has to be built beyond the spike:
 
 | Piece | Today | In the walk |
 |---|---|---|
@@ -449,20 +508,16 @@ What has to be built beyond the experiment:
 | Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | `Terms::by(Order::new(target))`, in the `Tee` |
 | Match terms | No sink. `MatchTerms` takes text | A small sink that keeps a wiped copy of the text, as `match_deferred` does (`sem/mod.rs:1450`) |
 | The declared type | `check_field` reads the whole value and converts it before sealing | A sink in front of the others |
-| Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field's part of the tree. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
-| Nulls, scopes, bindings, a context field, passthrough | Handled for each field | Handled by the record sink. The experiment had none of them |
+| Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field's part of the tree, as the spike has. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
+| Nulls, scopes, bindings, passthrough | Handled for each field | Handled by the record sink. The spike has a context field and passthrough, and none of the others |
 
 The walk needs no key for any term. A sink produces a normalised encoding,
 and the keyed step runs afterwards with the keyset.
 
-**The seal is checked first.** The experiment did not seal one tree. It
-sealed each field through its own pending and merged the pendings, as
-today's code does. That merge already makes one key request.
-
-One seal of the whole tree needs the descriptor change in the table above.
-Nobody has tried that change, so step 1.4 starts by trying it. If the change
-does not work, step 1.4 keeps the merge. The result is still one tree and
-one key request.
+**The seal.** The first experiment sealed each field through its own
+pending and merged the pendings, as today's code does. The spike seals the
+whole tree in one pass, with a descriptor for each field. So step 1.4 does
+not need to keep the merge.
 
 Two parts stay as they are and join the record's one key request:
 
@@ -472,11 +527,48 @@ Two parts stay as they are and join the record's one key request:
   JSON document is one scalar.
 - **A field that names a stored type**, until step 1.7 removes the resolver.
 
-Decrypt is not changed in this step. Today's `record::decrypt` opened every
-tree the experiment built.
+Decrypt does not have to change in this step. Today's `record::decrypt`
+opens every tree the spike builds. The spike also has `open_record`. It makes
+one key request and one pass, and it opens what today's path stores.
 
 Removed: `into_raw_fields`, `lift`, `FieldShape`, and the hand-building in
 `shape_record`.
+
+**The pull requests.** Step 1.4 reaches `next` in this order. Each pull
+request stacks on the one before it.
+
+1. **The readability refactor (#2042).** Renames and moves in the dynamic
+   record path, with no change in behaviour.
+2. **The AES cipher moves into `vitaminc-aead`.** A copy of the parts of
+   `vitaminc-encrypt` 0.10 that this repository calls, behind an `aes`
+   feature. The leaf format types become private. The deprecated `Aad` and
+   `AadPiece` names go. The AES backend wipes the plaintext before it
+   frees the buffer. It does not depend on the new design.
+3. **`vitaminc-normalize` moves into this repository.** First an unchanged
+   copy, then its changes, as with `vitaminc-aead`.
+4. **One walk for a value.** The encrypt sink holds no context. A staged
+   value is a `Node<Plaintext>`. A tree is sealed and opened by closure.
+   `AsyncCipher` and the other APIs the spike removed go here. This changes
+   `stack-encrypt`'s public API, and `eql-bindings` names a `stack-encrypt`
+   version. So that version reaches crates.io before `eql-bindings` is
+   published with it.
+5. **The record sink takes over the record path.** It is given what the
+   table above lists. Then today's record path is deleted. This may take two or
+   three pull requests.
+6. **Clean-ups.** The `CipherText` alias, the `E` parameter, whether
+   `decrypt_through` can merge with `open_opaque`, `KnownLogical`,
+   `UnknownLogicalId`, `vitaminc-aead`'s first decision record, and the
+   changelogs.
+
+Every one of these pull requests:
+
+- keeps stored bytes unchanged. The fixture tests, and the Go tests that
+  open records sealed before the change, pass unchanged;
+- runs the full check list, not only the tests. The list is `cargo fmt`,
+  clippy, doc examples, and rustdoc. It also has the Go guests with
+  `go test`, the EQL crates, the fuzz builds, and mutation testing on the
+  changed lines;
+- runs the AES tests on the RustCrypto backend as well as on aws-lc-rs.
 
 Done when:
 
@@ -858,9 +950,10 @@ codec. After step 1.3, that fuzzing covers the new node.
 
 ## Not in this plan
 
-- The move of `vitaminc-normalize`, `vitaminc-prf`, and `vitaminc-ore` into
-  this repository. The steps above use their sinks as published. The match sink
-  can go in `stack-encrypt`, as the order sink is in `vitaminc-ore`.
+- The move of `vitaminc-prf` and `vitaminc-ore` into this repository. The
+  steps above use their sinks as published. The match sink can go in
+  `stack-encrypt`, as the order sink is in `vitaminc-ore`. `vitaminc-normalize`
+  does move, in step 1.4.
 - A plan for a nested record. One walk makes it possible. Today a plan
   names top-level fields only.
 - The developer API of the TypeScript SDK. A sketch exists, and it belongs
@@ -874,10 +967,9 @@ codec. After step 1.3, that fuzzing covers the new node.
 ## Open questions
 
 1. Context rules: do a record's context rules belong in `stack-encrypt` or
-   in the cipher's data model? The experiment put them in a record sink in
-   `stack-encrypt` and changed no trait. The other way changes `MapSink`
-   and `SeqSink`, so that any source and any cipher can give an entry a
-   context. This plan assumes the first.
+   in the cipher's data model? Answered: in the record sink in
+   `stack-encrypt`, with no adapter sink in the caller. The spike changed no
+   sink trait.
 2. Passthrough: does a passthrough node get a length? Step 1.3 proposes
    one.
 3. A term outside a record: what does opening a tree do with a term node
@@ -897,11 +989,12 @@ codec. After step 1.3, that fuzzing covers the new node.
    package of its own? Step 1.5 proposes `encrypt/frame`. Does the interface
    also make every type embed the default? With that rule, a new kind of
    node does not break a type that is written outside this repository.
-9. The crates of the term sinks: when do they move? No step here needs the
+9. The crates of the term sinks: when do they move? `vitaminc-normalize`
+   moves in step 1.4. No step here needs `vitaminc-prf` or `vitaminc-ore` to
    move.
 10. Draft PR #2031: does it close?
 11. The readability refactor of the dynamic record path: does it merge
-    before step 1.4? Step 1.4 rewrites much of that code.
+    before step 1.4? Answered: yes, as #2042, and step 1.4 stacks on it.
 12. The type catalog: where does an SDK read the list of EQL types once no
     resolver answers? Step 1.6 proposes the generated code.
 13. `eql-bindings`: is the removal of its public modules `encryption::query`
@@ -920,3 +1013,8 @@ codec. After step 1.3, that fuzzing covers the new node.
     rewrites the path behind `Seal` and `Open`. The Go SDK's principle 7
     says that no method that a user touches is called a plan or returns
     one. This question came from #2003.
+17. `EncryptTarget`: does the record's plan still implement it? The first
+    decision says the plan builds an interim step with the combinators and
+    the cipher seals it. The spike walks the record with `RecordSink` and
+    seals with `seal_record`, and the plan implements no trait. Step 1.4
+    needs an answer before its fifth pull request.
