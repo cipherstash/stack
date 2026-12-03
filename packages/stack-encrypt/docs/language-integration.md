@@ -170,6 +170,38 @@ says which cipher opens ([`crate::CipherRef`]):
 A record encrypted with a scope or a binding is decrypted with the same
 ones, through `decrypt_from_with_context`.
 
+### Encrypt or decrypt one field
+
+An application often changes one field of a row, and an ORM can encrypt a
+row one column at a time. A binding does not build a plan for each field,
+or wrap a value in a row of one field. It asks the plan for the field:
+
+1. [`crate::dynamic::record::Plan::one_field`]`(name)` returns a
+   [`crate::dynamic::OneFieldPlan`]. Keep it beside the plan. The call
+   refuses a name that the plan does not declare, and a passthrough field.
+   It also refuses every field of a plan with a `"context_field"`, because
+   the field's context is in another field of the row.
+2. `Planned::new(&one_field, value).encrypt_into(&keyset)` settles to an
+   `Option<StackCipherText>`: the field's **node**, the map of its outputs,
+   exactly as it sits under the field's name in a whole row. It is `None`
+   for a null of a `"null": "sql"` field. Store SQL `NULL` for it.
+3. `OwnedFrame::decrypt_from(Planned::new(&one_field, node), cipher)`
+   settles to the field's value. The node is a `StackCipherText`, or an
+   `Option` of one, whose `None` opens as a null of a `"null": "sql"`
+   field. A field with index terms and no `c` has nothing to decrypt.
+
+The field runs through the same code as a whole row. It keeps its context,
+type, conversions, indexes, and null mode. It also keeps the plan's scopes
+and bindings. So a node encrypted alone decrypts inside a whole row,
+and a whole row's node decrypts alone.
+
+The call takes a scope and a binding as a record does. For a batch, pass a
+`Vec` of values in one `Planned`. It encrypts to a
+`Vec<Option<StackCipherText>>`, one node for each value, in order. A
+`Planned` of a `Vec<Option<StackCipherText>>` decrypts to a
+`Vec<OwnedFrame>`. A batch is one ZeroKMS call, and the engine lowers it a
+chunk at a time, as it lowers a batch of rows.
+
 ### One value as one ciphertext
 
 A record is not the only stored form. Rust's `keyset.encrypt(value)`

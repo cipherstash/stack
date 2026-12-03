@@ -9,6 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Encrypt and decrypt one field of a record alone** (#2028). An
+  application often changes one field of a row, such as a user's email.
+  `Plan::one_field(name)` returns a `OneFieldPlan`: the record's plan
+  narrowed to that field. A value runs under it through `Planned`, as a
+  record does:
+  - `Planned::new(&one, value).encrypt_into(&keyset)` returns an
+    `Option<StackCipherText>`. It is the field's node, the map of its
+    outputs (`c` and its index terms), exactly as it sits in a whole row.
+    It is `None` for a null of a `"null": "sql"` field. Store SQL `NULL`
+    for it.
+  - `OwnedFrame::decrypt_from(Planned::new(&one, node), &keyset)` decrypts
+    a node, or an `Option` of one, to the field's value.
+  - `Planned::new(&one, values)`, with a `Vec<OwnedFrame>`, is a batch.
+    It encrypts to a `Vec<Option<StackCipherText>>`, one node for each
+    value. A `Planned` of a `Vec<Option<StackCipherText>>` decrypts to a
+    `Vec<OwnedFrame>`. A batch is one key request, lowered a chunk at a
+    time as a batch of rows is.
+  - The owned form moves the value into its row. It makes no second copy
+    of the plaintext.
+  - The field keeps its context, type, conversions, indexes, and null
+    mode. It also keeps the plan's scopes and bindings. It runs through
+    the same code as a whole row. So a node encrypted alone decrypts inside
+    a whole row, and a whole row's node decrypts alone.
+  - A field that names an EQL type runs through the resolver given to
+    `Planned::with_resolver`, as it does in a whole row.
+  - `Plan::one_field` refuses:
+    - a name that the plan does not declare (`no_such_field`)
+    - a passthrough field (`passthrough_field`, a new reason)
+    - every field of a plan that takes its context from a field of each
+      record (`context_from_record`, a new reason)
+  - A field with index terms and no `c` has nothing to decrypt. Its
+    decrypt is refused before any key is requested (`index_only`, a new
+    reason).
+  - The conformance profile `record-fields-v1` has the shared cases. Its
+    Go runner is pending.
+
 - **Encrypt and decrypt one value whose type is known only at run time**
   (#2009). `dynamic::value` has two functions for a value in a frame. The
   two functions are the run-time counterparts of the typed `keyset.encrypt`

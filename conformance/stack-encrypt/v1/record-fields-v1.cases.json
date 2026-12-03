@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "profile": "record-fields-v1",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+  "required_capabilities": ["one-field", "row-equivalence", "frozen-open"],
+  "plans": {
+    "users": {
+      "email": {
+        "context": ["users", "email"],
+        "outputs": ["c", "eq"],
+        "type": "string"
+      },
+      "bio": {
+        "context": ["users", "bio"],
+        "outputs": ["c", "match"],
+        "type": "string"
+      },
+      "age": {
+        "context": ["users", "age"],
+        "outputs": ["c", "ore"],
+        "type": "uint32"
+      },
+      "score": {
+        "context": ["users", "score"],
+        "outputs": ["c", "ope"],
+        "type": "int64"
+      },
+      "notes": {
+        "context": ["users", "notes"],
+        "outputs": ["c"]
+      },
+      "lookup": {
+        "context": ["users", "lookup"],
+        "outputs": ["eq"],
+        "type": "string"
+      },
+      "visits": {
+        "context": ["users", "visits"],
+        "outputs": ["c", "eq"],
+        "type": "uint64",
+        "null": "sealed"
+      },
+      "nickname": {
+        "context": ["users", "nickname"],
+        "outputs": ["c", "eq"],
+        "type": "string",
+        "null": "sql"
+      },
+      "id": {
+        "context": ["users", "id"],
+        "outputs": ["passthrough"],
+        "type": "uint64"
+      }
+    },
+    "bound": {
+      "bind": ["row-9"],
+      "email": {
+        "context": [["users", "email"], "eu"],
+        "outputs": ["c", "eq"],
+        "type": "string"
+      },
+      "age": {
+        "context": [["users", "age"], "eu"],
+        "outputs": ["c"],
+        "type": "uint32"
+      }
+    },
+    "tenanted": {
+      "context_field": "tenant",
+      "tenant": {
+        "context": ["tenant"],
+        "outputs": ["passthrough"]
+      },
+      "email": {
+        "context": ["email"],
+        "outputs": ["c", "eq"],
+        "type": "string"
+      }
+    }
+  },
+  "rows": {
+    "users": {
+      "email": { "type": "string", "text": "grace@example.com" },
+      "bio": { "type": "string", "text": "wrote a compiler" },
+      "age": { "type": "uint32", "text": "85" },
+      "score": { "type": "int64", "text": "3" },
+      "notes": { "type": "string", "text": "cobol" },
+      "lookup": { "type": "string", "text": "grace" },
+      "visits": { "type": "uint64", "text": "4" },
+      "nickname": { "type": "string", "text": "amazing" },
+      "id": { "type": "uint64", "text": "2" }
+    },
+    "bound": {
+      "email": { "type": "string", "text": "grace@example.com" },
+      "age": { "type": "uint32", "text": "85" }
+    }
+  },
+  "cases": [
+    {
+      "id": "string-equality",
+      "plan": "users",
+      "field": "email",
+      "input": { "type": "string", "text": "ada@example.com" }
+    },
+    {
+      "id": "string-match",
+      "plan": "users",
+      "field": "bio",
+      "input": { "type": "string", "text": "wrote the first program" }
+    },
+    {
+      "id": "uint32-ore",
+      "plan": "users",
+      "field": "age",
+      "input": { "type": "uint32", "text": "36" }
+    },
+    {
+      "id": "uint8-into-uint32",
+      "plan": "users",
+      "field": "age",
+      "input": { "type": "uint8", "text": "36" },
+      "stored": { "type": "uint32", "text": "36" }
+    },
+    {
+      "id": "int64-ope",
+      "plan": "users",
+      "field": "score",
+      "input": { "type": "int64", "text": "-7" }
+    },
+    {
+      "id": "untyped-ciphertext",
+      "plan": "users",
+      "field": "notes",
+      "input": { "type": "string", "text": "engines" }
+    },
+    {
+      "id": "index-only",
+      "plan": "users",
+      "field": "lookup",
+      "input": { "type": "string", "text": "ada" }
+    },
+    {
+      "id": "sealed-null",
+      "plan": "users",
+      "field": "visits",
+      "input": { "type": "null", "text": "" }
+    },
+    {
+      "id": "sealed-null-field-value",
+      "plan": "users",
+      "field": "visits",
+      "input": { "type": "uint64", "text": "12" }
+    },
+    {
+      "id": "sql-null",
+      "plan": "users",
+      "field": "nickname",
+      "input": { "type": "null", "text": "" }
+    },
+    {
+      "id": "sql-null-field-value",
+      "plan": "users",
+      "field": "nickname",
+      "input": { "type": "string", "text": "countess" }
+    },
+    {
+      "id": "scope-and-binding",
+      "plan": "bound",
+      "field": "email",
+      "input": { "type": "string", "text": "ada@example.com" }
+    },
+    {
+      "id": "call-scope-and-binding",
+      "plan": "users",
+      "field": "email",
+      "input": { "type": "string", "text": "ada@example.com" },
+      "call": {
+        "scope": { "type": "uint64", "text": "42" },
+        "bind": { "type": "string", "text": "row-7" }
+      }
+    },
+    {
+      "id": "call-scope",
+      "plan": "users",
+      "field": "age",
+      "input": { "type": "uint32", "text": "36" },
+      "call": {
+        "scope": { "type": "string", "text": "eu" }
+      }
+    },
+    {
+      "id": "call-binding",
+      "plan": "users",
+      "field": "bio",
+      "input": { "type": "string", "text": "wrote the first program" },
+      "call": {
+        "bind": { "type": "uint64", "text": "7" }
+      }
+    },
+    {
+      "id": "plan-and-call-context",
+      "plan": "bound",
+      "field": "email",
+      "input": { "type": "string", "text": "ada@example.com" },
+      "call": {
+        "scope": { "type": "uint64", "text": "42" },
+        "bind": { "type": "uint64", "text": "7" }
+      }
+    },
+    {
+      "id": "sql-null-under-call",
+      "plan": "users",
+      "field": "nickname",
+      "input": { "type": "null", "text": "" },
+      "call": {
+        "scope": { "type": "uint64", "text": "42" },
+        "bind": { "type": "string", "text": "row-7" }
+      }
+    },
+    {
+      "id": "no-such-field",
+      "plan": "users",
+      "field": "phone",
+      "expected_error": { "stage": "plan", "reason": "no_such_field" }
+    },
+    {
+      "id": "passthrough-field",
+      "plan": "users",
+      "field": "id",
+      "expected_error": { "stage": "plan", "reason": "passthrough_field" }
+    },
+    {
+      "id": "context-from-record",
+      "plan": "tenanted",
+      "field": "email",
+      "expected_error": { "stage": "plan", "reason": "context_from_record" }
+    },
+    {
+      "id": "other-type",
+      "plan": "users",
+      "field": "age",
+      "input": { "type": "string", "text": "thirty-six" },
+      "expected_error": { "stage": "encrypt", "reason": "field_type" }
+    },
+    {
+      "id": "null-not-taken",
+      "plan": "users",
+      "field": "email",
+      "input": { "type": "null", "text": "" },
+      "expected_error": { "stage": "encrypt", "reason": "field_type" }
+    },
+    {
+      "id": "index-only-decrypt",
+      "plan": "users",
+      "field": "lookup",
+      "input": { "type": "string", "text": "ada" },
+      "expected_error": { "stage": "decrypt", "reason": "index_only" }
+    },
+    {
+      "id": "no-node",
+      "plan": "users",
+      "field": "email",
+      "expected_error": { "stage": "decrypt", "reason": "field_missing" }
+    }
+  ]
+}

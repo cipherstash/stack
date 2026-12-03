@@ -1138,6 +1138,43 @@ impl Plan {
     pub(super) fn target_fields(&self) -> impl Iterator<Item = &FieldPlan> + '_ {
         self.fields.iter().filter(|field| field.is_target())
     }
+
+    /// This plan with the field `name` and no other field. The context,
+    /// the extension, and the bindings stay the same. A field's label,
+    /// context, and lowering depend on those and on the field itself. They
+    /// never depend on the plan's other fields. So the field seals, derives
+    /// its terms, and opens under this plan exactly as in a whole row.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Plan`], naming the field, with one of these reasons:
+    ///
+    /// - [`Reason::NoSuchField`] for a name that the plan does not declare.
+    /// - [`Reason::ContextFromRecord`] for a plan that takes its context
+    ///   from a field of each record.
+    /// - [`Reason::PassthroughField`] for a passthrough field.
+    pub(super) fn narrowed(&self, name: &str) -> Result<Self, Error> {
+        let refuse = |reason| Error::bad_plan(reason).in_field(name);
+        let field = self
+            .fields
+            .iter()
+            .find(|field| field.name == name)
+            .ok_or_else(|| refuse(Reason::NoSuchField))?;
+        // The field's context is the value of another field of the row.
+        // A call with one field does not have that value.
+        if self.context_field().is_some() {
+            return Err(refuse(Reason::ContextFromRecord));
+        }
+        if field.verb() == Verb::Passthrough {
+            return Err(refuse(Reason::PassthroughField));
+        }
+        Ok(Self {
+            context: self.context.clone(),
+            extension: self.extension.clone(),
+            bindings: self.bindings.clone(),
+            fields: vec![field.clone()],
+        })
+    }
 }
 
 /// Read a record plan from its frame, for a build without EQL types:
@@ -2195,6 +2232,42 @@ pub(super) fn source_rows(source: impl Encrypt, plan: &Plan) -> Result<Rows<Row>
     }
 }
 
+/// A value of one field as an [`OwnedFrame`] of its own: a copy of a
+/// value that the caller keeps. A value that the frame cannot carry is
+/// refused, naming the field, as [`source_rows`] refuses it.
+///
+/// # Errors
+///
+/// As [`source_rows`] for the field's value.
+pub(super) fn owned_field_frame(value: impl Encrypt, name: &str) -> Result<OwnedFrame, Error> {
+    OwnedFrame::of(value).map_err(|error| {
+        split_refusal(SplitRefusal {
+            row: None,
+            field: Some(name.to_owned()),
+            error,
+        })
+    })
+}
+
+/// The rows of a call that encrypts one field alone. Each value is the
+/// field's entry in a row of a plan narrowed to that field
+/// ([`Plan::narrowed`]). Each value is moved into its row, not copied.
+/// [`source_row`] checks each row, as it checks every row. So a value is
+/// read and converted as in a whole row, and its null mode decides what a
+/// null stores.
+///
+/// # Errors
+///
+/// As [`source_rows`] for the field's values.
+pub(super) fn field_rows(values: Rows<OwnedFrame>, plan: &Plan) -> Result<Rows<Row>, Error> {
+    let name = &plan.fields.first().ok_or(Error::Internal)?.name;
+    let row = |value| source_row(vec![(name.clone(), value)], plan);
+    Ok(match values {
+        Rows::One(value) => Rows::One(row(value)?),
+        Rows::Batch(values) => Rows::Batch(values.into_iter().map(row).collect::<Result<_, _>>()?),
+    })
+}
+
 /// Converts the error from [`split_source`] into the [`Error`] that the
 /// caller gets. The result keeps the field and the row that the split
 /// names.
@@ -2593,6 +2666,108 @@ pub(super) fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<Rows<Sto
                 .collect::<Result<Vec<_>, _>>()?,
         )),
         other => Err(not_an_object(None, &other)),
+    }
+}
+
+/// The stored rows of a call that decrypts one field alone. Each node is
+/// the field's entry in a stored row of a plan narrowed to that field
+/// ([`Plan::narrowed`]). For `None`, the row has no entry. [`record_row`]
+/// checks each row, as it checks every stored row. So a missing node opens
+/// as a null only for a `"null": "sql"` field.
+///
+/// # Errors
+///
+/// As [`record_rows`] for the field's nodes.
+pub(super) fn stored_field_rows(
+    nodes: Rows<Option<StackCipherText>>,
+    plan: &Plan,
+) -> Result<Rows<StoredRow>, Error> {
+    let name = &plan.fields.first().ok_or(Error::Internal)?.name;
+    let row = |node: Option<StackCipherText>| {
+        let entry = node.map(|node| (name.clone(), node));
+        record_row(entry.into_iter().collect(), plan)
+    };
+    Ok(match nodes {
+        Rows::One(node) => Rows::One(row(node)?),
+        Rows::Batch(nodes) => Rows::Batch(nodes.into_iter().map(row).collect::<Result<_, _>>()?),
+    })
+}
+
+/// The node of the one field of a record encrypted under a plan narrowed
+/// to it. The node is `None` when the record has no entry for the field:
+/// a null that the field stores as SQL `NULL`.
+///
+/// A record of any other shape is the engine answering with another shape
+/// than it was asked: [`ResponseShape`](crate::Error::ResponseShape).
+pub(super) fn field_node(
+    record: StackCipherText,
+    name: &str,
+) -> Result<Option<StackCipherText>, crate::Error> {
+    let CipherText::Map(fields) = record else {
+        return Err(crate::Error::ResponseShape);
+    };
+    let mut fields = fields.into_iter();
+    match (fields.next(), fields.next()) {
+        (None, _) => Ok(None),
+        (Some((key, node)), None) if key == name => Ok(Some(node)),
+        _ => Err(crate::Error::ResponseShape),
+    }
+}
+
+/// The node of the one field of each record of a batch encrypted under a
+/// plan narrowed to it, in order, as [`field_node`] reads each.
+///
+/// Anything but a sequence of records is the engine answering with another
+/// shape than it was asked: [`ResponseShape`](crate::Error::ResponseShape).
+pub(super) fn field_nodes(
+    records: StackCipherText,
+    name: &str,
+) -> Result<Vec<Option<StackCipherText>>, crate::Error> {
+    let CipherText::Sequence(records) = records else {
+        return Err(crate::Error::ResponseShape);
+    };
+    records
+        .into_iter()
+        .map(|record| field_node(record, name))
+        .collect()
+}
+
+/// The value of the one field of a record opened under a plan narrowed to
+/// it.
+///
+/// Anything but one record of one field is the engine answering with
+/// another shape than it was asked:
+/// [`ResponseShape`](crate::Error::ResponseShape).
+pub(super) fn field_value(
+    rows: Rows<Vec<(String, OwnedFrame)>>,
+) -> Result<OwnedFrame, crate::Error> {
+    let Rows::One(fields) = rows else {
+        return Err(crate::Error::ResponseShape);
+    };
+    only_value(fields)
+}
+
+/// The value of the one field of each record of a batch opened under a
+/// plan narrowed to it, in order.
+///
+/// Anything but a batch of records of one field each is the engine
+/// answering with another shape than it was asked:
+/// [`ResponseShape`](crate::Error::ResponseShape).
+pub(super) fn field_values(
+    rows: Rows<Vec<(String, OwnedFrame)>>,
+) -> Result<Vec<OwnedFrame>, crate::Error> {
+    let Rows::Batch(rows) = rows else {
+        return Err(crate::Error::ResponseShape);
+    };
+    rows.into_iter().map(only_value).collect()
+}
+
+/// The value of an opened record of exactly one field.
+fn only_value(fields: Vec<(String, OwnedFrame)>) -> Result<OwnedFrame, crate::Error> {
+    let mut fields = fields.into_iter();
+    match (fields.next(), fields.next()) {
+        (Some((_, value)), None) => Ok(value),
+        _ => Err(crate::Error::ResponseShape),
     }
 }
 
@@ -9724,6 +9899,194 @@ mod tests {
             assert_eq!(named.field(), Some("age"));
             assert_eq!(named.in_field("email").field(), Some("age"));
             assert!(Error::Internal.in_field("age").field().is_none());
+        }
+    }
+
+    /// The steps that put one field alone through the row executor. The
+    /// plan is narrowed to the field. The value is a one-field row. The one
+    /// node, or the one value, is taken back out. A result of any other
+    /// shape is the engine answering with another shape than it was asked.
+    mod given_one_field_alone {
+        use super::*;
+
+        fn sealed() -> StackCipherText {
+            CipherText::Passthrough(PassthroughFrame(vec![1]))
+        }
+
+        #[test]
+        fn the_narrowed_plan_keeps_the_plans_context_and_one_field() {
+            let plan = the_plan()
+                .with_bindings(vec![ContextPiece::Text("row".into())])
+                .unwrap();
+            let narrowed = plan.narrowed("age").unwrap();
+            let names: Vec<&str> = narrowed.fields().iter().map(FieldPlan::name).collect();
+            assert_eq!(names, ["age"]);
+            assert_eq!(narrowed.label(), plan.label());
+            assert_eq!(narrowed.extension(), plan.extension());
+            assert_eq!(narrowed.bindings(), plan.bindings());
+        }
+
+        #[test]
+        fn a_records_one_node_is_the_fields_node() {
+            let record = CipherText::Map(vec![("age".to_owned(), sealed())]);
+            assert!(matches!(
+                field_node(record, "age"),
+                Ok(Some(CipherText::Passthrough(_)))
+            ));
+            assert!(matches!(
+                field_node(CipherText::Map(vec![]), "age"),
+                Ok(None)
+            ));
+        }
+
+        #[test]
+        fn a_record_of_another_shape_is_a_response_shape_error() {
+            let shapes = [
+                CipherText::Map(vec![("email".to_owned(), sealed())]),
+                CipherText::Map(vec![
+                    ("age".to_owned(), sealed()),
+                    ("age".to_owned(), sealed()),
+                ]),
+                CipherText::Map(vec![
+                    ("email".to_owned(), sealed()),
+                    ("age".to_owned(), sealed()),
+                ]),
+                CipherText::Sequence(vec![]),
+                sealed(),
+            ];
+            for record in shapes {
+                assert!(matches!(
+                    field_node(record, "age"),
+                    Err(crate::Error::ResponseShape)
+                ));
+            }
+        }
+
+        #[test]
+        fn an_opened_record_of_one_field_is_its_value() {
+            let opened = field_value(Rows::One(vec![("age".to_owned(), OwnedFrame::null())]));
+            assert!(opened.unwrap().frame().is_null());
+            for rows in [
+                Rows::One(vec![]),
+                Rows::One(vec![
+                    ("age".to_owned(), OwnedFrame::null()),
+                    ("email".to_owned(), OwnedFrame::null()),
+                ]),
+                Rows::Batch(vec![vec![("age".to_owned(), OwnedFrame::null())]]),
+            ] {
+                assert!(matches!(
+                    field_value(rows),
+                    Err(crate::Error::ResponseShape)
+                ));
+            }
+        }
+
+        /// A batch of records, each of one field, is a batch of nodes and of
+        /// values. A result of one record where a batch was asked for, or
+        /// the other way round, is a response shape error.
+        #[test]
+        fn a_batch_reads_one_node_and_one_value_for_each_record() {
+            let records = CipherText::Sequence(vec![
+                CipherText::Map(vec![("age".to_owned(), sealed())]),
+                CipherText::Map(vec![]),
+            ]);
+            let nodes = field_nodes(records, "age").unwrap();
+            assert_eq!(
+                nodes.iter().map(Option::is_some).collect::<Vec<_>>(),
+                [true, false]
+            );
+            assert!(matches!(
+                field_nodes(CipherText::Map(vec![]), "age"),
+                Err(crate::Error::ResponseShape)
+            ));
+            let values = field_values(Rows::Batch(vec![
+                vec![("age".to_owned(), OwnedFrame::null())],
+                vec![("age".to_owned(), OwnedFrame::null())],
+            ]))
+            .unwrap();
+            assert_eq!(values.len(), 2);
+            for rows in [
+                Rows::One(vec![("age".to_owned(), OwnedFrame::null())]),
+                Rows::Batch(vec![vec![]]),
+            ] {
+                assert!(matches!(
+                    field_values(rows),
+                    Err(crate::Error::ResponseShape)
+                ));
+            }
+        }
+
+        /// Each value of a batch is moved into a row of its own. A value that
+        /// does not fit the field is refused, naming the field.
+        #[test]
+        fn each_value_of_a_batch_is_a_row() {
+            let plan = the_plan().narrowed("age").unwrap();
+            let Ok(Rows::Batch(rows)) = field_rows(
+                Rows::Batch(vec![
+                    OwnedFrame::of(Tree::UInt32(1)).unwrap(),
+                    OwnedFrame::of(Tree::UInt32(2)).unwrap(),
+                ]),
+                &plan,
+            ) else {
+                panic!("a batch of rows")
+            };
+            assert_eq!(rows.len(), 2);
+            let Err(error) = field_rows(
+                Rows::Batch(vec![OwnedFrame::of(s("thirty")).unwrap()]),
+                &plan,
+            ) else {
+                panic!("a string is not a uint32")
+            };
+            assert_eq!(error.field(), Some("age"));
+            assert_eq!(error.reason(), Some(Reason::FieldType));
+            let Ok(Rows::Batch(stored)) = stored_field_rows(
+                Rows::Batch(vec![
+                    Some(CipherText::Map(vec![(
+                        "c".to_owned(),
+                        CipherText::Map(vec![]),
+                    )])),
+                    Some(CipherText::Map(vec![(
+                        "c".to_owned(),
+                        CipherText::Map(vec![]),
+                    )])),
+                ]),
+                &plan,
+            ) else {
+                panic!("a batch of stored rows")
+            };
+            assert_eq!(stored.len(), 2);
+        }
+
+        /// A value whose source fails while it is read names the field.
+        #[test]
+        fn a_value_whose_source_fails_names_the_field() {
+            use vitaminc_aead::plaintext::SourceError;
+            struct Fails;
+            impl Encrypt for &Fails {
+                fn visit<S: Sink>(self, _: S) -> Result<S::Ok, S::Error> {
+                    Err(<S::Error as vitaminc_aead::plaintext::Error>::source(
+                        SourceError::msg("marker"),
+                    ))
+                }
+            }
+            let Err(error) = owned_field_frame(&Fails, "age") else {
+                panic!("the source failed")
+            };
+            assert!(matches!(&error, Error::SourceFailed { .. }), "{error:?}");
+            assert_eq!(error.field(), Some("age"));
+            assert!(!error.to_string().contains("marker"));
+        }
+
+        /// No node is a row with no entry: a missing field, or a null of a
+        /// `"null": "sql"` field.
+        #[test]
+        fn no_node_is_a_row_with_no_entry() {
+            let plan = the_plan().narrowed("age").unwrap();
+            let Err(error) = stored_field_rows(Rows::One(None), &plan) else {
+                panic!("age stores no SQL null")
+            };
+            assert_eq!(error.reason(), Some(Reason::FieldMissing));
+            assert_eq!(error.field(), Some("age"));
         }
     }
 }
