@@ -6,8 +6,9 @@
 //! encrypts each field on its own, with that field's settings from the
 //! plan, so the engine first needs each field's value separately.
 //!
-//! The module works in two steps. `into_raw_fields` reads the value once,
-//! from start to end. As the split reaches each field, it writes that field's value into an
+//! The module works in two steps. The first step, `into_raw_fields`, is
+//! called the split below. It reads the value once, from start to end. As
+//! the split reaches each field, it writes that field's value into an
 //! [`OwnedFrame`] of its own. The split copies nothing else.
 //!
 //! The result has one entry for each record:
@@ -1148,7 +1149,8 @@ mod tests {
         );
     }
 
-    /// The same rule applies through a record source. A row of a batch has
+    /// A known logical type over a null is a null (see `Found::scalar`),
+    /// through a record source too. A row of a batch has
     /// the logical type date and a null value. `into_raw_fields` reports the
     /// row as a null, and not as `Unknown`.
     #[test]
