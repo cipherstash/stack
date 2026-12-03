@@ -42,3 +42,6 @@ unused_imports = "deny"
 [patch.crates-io]
 vitaminc-aead = { path = "../vitaminc-aead" }
 vitaminc-aead-derive = { path = "../vitaminc-aead-derive" }
+# SPIKE, not for merging: the copy of vitaminc-normalize the root
+# workspace patches in (see its [patch.crates-io]).
+vitaminc-normalize = { path = "../vitaminc-normalize" }

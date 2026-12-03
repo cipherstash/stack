@@ -27,3 +27,6 @@ repository = "https://github.com/cipherstash/stack"
 [patch.crates-io]
 vitaminc-aead = { path = "../../../../packages/vitaminc-aead" }
 vitaminc-aead-derive = { path = "../../../../packages/vitaminc-aead-derive" }
+# SPIKE, not for merging: the copy of vitaminc-normalize the root
+# workspace patches in (see its [patch.crates-io]).
+vitaminc-normalize = { path = "../../../../packages/vitaminc-normalize" }
