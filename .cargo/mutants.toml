@@ -186,6 +186,22 @@ exclude_re = [
   # when they are equal `a > b` and `a >= b` return the same number. Its
   # other mutants stay gated.
   'vitaminc-aead/src/plaintext/depth\.rs:\d+:\d+: replace > with >= in max$',
+  # vitaminc-normalize — equivalent. `widen_f32` builds an f64 by OR-ing bit
+  # fields that cannot share a set bit: complementary masks, or fields
+  # shifted into separate bit ranges. For two values with no common set bit,
+  # `a | b` equals `a ^ b`. Its other mutants stay gated. So does the `| 1`
+  # in `highest_set_bit`, where the two values can share a set bit.
+  'vitaminc-normalize/src/scalar\.rs:\d+:\d+: replace \| with \^ in widen_f32$',
+  # vitaminc-normalize — equivalent. In the decimal encoder's `orderable`,
+  # three `|` join two values that cannot share a set bit, as in a select
+  # `(a & !mask) | (b & mask)`. The fourth, `x | x.wrapping_neg()`, differs
+  # from `^` only when `x = 2^127`, and no mantissa reaches 2^96. Its other
+  # mutants stay gated.
+  'vitaminc-normalize/src/decimal\.rs:\d+:\d+: replace \| with \^ in orderable$',
+  # vitaminc-normalize — equivalent. `null` returns the one byte `0x00` in a
+  # protected vector. `Protected::new(vec![0])` and `Protected::from(vec![0])`
+  # return the same. Its other replacements stay gated.
+  'vitaminc-normalize/src/scalar\.rs:\d+:\d+: replace null -> Protected<Vec<u8>> with Protected::(new|from)\(vec!\[0\]\)$',
 ]
 
 # Headroom over the measured baseline before a slow-but-correct mutant is
