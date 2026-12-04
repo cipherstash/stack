@@ -151,7 +151,9 @@ pub(crate) const BLOCKED_SPKIS: &[BlockedSpki] = &[
 /// blocklist is refused as a revoked certificate.
 ///
 /// The crypto provider is chosen the way reqwest chooses it: the process
-/// default if one is installed, else aws-lc-rs. A preconfigured backend gets
+/// default if one is installed, else aws-lc-rs, whose key exchange order
+/// starts with the hybrid post-quantum group X25519MLKEM768 (the workspace
+/// turns on rustls's `prefer-post-quantum`). A preconfigured backend gets
 /// no ALPN from reqwest, so this sets it: `h2` then `http/1.1` when
 /// `http2` is true, and only `http/1.1` otherwise. Pass `true` only when the
 /// client's reqwest is built with its `http2` feature; a server that
@@ -537,6 +539,26 @@ mod tests {
         );
         let h1 = config_with(provider(), inner, BLOCKED_SPKIS, false).unwrap();
         assert_eq!(h1.alpn_protocols, vec![b"http/1.1".to_vec()]);
+    }
+
+    /// A connection opens with a key share for the first group, so the hybrid
+    /// post-quantum group must lead: a server that chooses it can then agree
+    /// on it in one round trip, and one that prefers X25519 or does not
+    /// support the hybrid group uses the X25519 share.
+    #[test]
+    fn the_hybrid_post_quantum_group_is_offered_first() {
+        let config = client_config(false).unwrap();
+        let groups: Vec<rustls::NamedGroup> = config
+            .crypto_provider()
+            .kx_groups
+            .iter()
+            .map(|g| g.name())
+            .collect();
+        assert_eq!(
+            groups.first(),
+            Some(&rustls::NamedGroup::X25519MLKEM768),
+            "rustls's `prefer-post-quantum` feature is off; key exchange groups: {groups:?}"
+        );
     }
 
     /// The config is one reqwest recognises: a rustls version reqwest does
