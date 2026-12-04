@@ -13,5 +13,5 @@ A server that does not support it uses the X25519 share, as before.
 
 Before this change the hybrid group was supported but listed last, with no key
 share sent for it. Depending on the server, that gave either a classical key
-exchange or an extra round trip on every new connection. The WASM builds are
+exchange or an extra round trip on the first connection to each server. The WASM builds are
 unchanged: they connect through the runtime's `fetch`, and its TLS.
