@@ -11,8 +11,8 @@
 //!    cipher and one context. It requests the keys, seals and keys, and
 //!    builds the target.
 //!
-//! [`ciphertext`] and [`equality`] are the declarations of one operation
-//! each. Every other declaration is built from them with the adapters, and
+//! [`ciphertext`], [`equality`], [`clear`] and [`json_document`] are the
+//! declarations of one operation each. Every other declaration is built from them with the adapters, and
 //! each adapter is a small struct that is a declaration too:
 //!
 //! | Adapter | The struct | Its sink |
@@ -68,8 +68,10 @@ use vitaminc_protected::Buffer;
 
 use super::core::seal_pending;
 use super::index::Encrypted;
+use super::source::Source;
 use super::{AeadContext, CallerContext, DeclaredContext, Pending};
-use crate::dynamic::IntoLabel as _;
+use crate::dynamic::{read_json, IntoLabel as _};
+use crate::json::{JsonDocument, JsonOptions};
 use crate::sem::{EqualityTerm, TermError};
 use crate::{Descriptor, Error, KeysetCipher, Label, NonEmpty, StackCipherText};
 
@@ -384,6 +386,62 @@ impl<C: Clone + 'static> Declaration for Clear<C> {
             cipher,
             OwnedFrame::from_buffer(staged.0).map_err(|_| Error::Aead),
         )
+    }
+}
+
+/// Seal a JSON document under the JSON index. The declaration
+/// [`json_document`] returns.
+pub(crate) struct JsonIndex(JsonOptions);
+
+/// Seal a JSON document under the JSON index with `options`: what today's
+/// [`json_document`](super::json_document) declares.
+///
+/// A document is walked as one scalar, its JSON text. The sink keeps that
+/// text. The finishing step parses it, and then does what the JSON index
+/// does today, with its own walk of the document: it derives every term
+/// under the keyset, and seals every entry.
+pub(crate) fn json_document(options: JsonOptions) -> JsonIndex {
+    JsonIndex(options)
+}
+
+impl Declaration for JsonIndex {
+    type Output = JsonDocument;
+    type Staged = ClearStaged;
+    type Sink<'s> = FrameWriter<'s, WalkError>;
+    type Context = CallerContext;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        FrameWriter::reporting(&mut staged.0, 0)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: CallerContext,
+    ) -> Pending<'a, JsonDocument, K> {
+        let Ok(frame) = OwnedFrame::from_buffer(staged.0) else {
+            return Pending::failed(cipher, Error::Aead);
+        };
+        let Ok(document) = read_json(frame.frame()) else {
+            return Pending::failed(cipher, Error::Aead);
+        };
+        let (query, stored) = (context.query(), context.stored());
+        match context.validated() {
+            Ok(context) => {
+                let (query_context, stored_context) = CallerContext::both_nonempty(context);
+                // The sealing wipes the document it is given.
+                crate::json::seal_pending(
+                    Source::given(document.into_value()),
+                    &self.0,
+                    cipher,
+                    query_context,
+                    stored_context,
+                )
+                .under_context(query, stored)
+            }
+            Err(error) => Pending::failed(cipher, error),
+        }
     }
 }
 
@@ -1627,6 +1685,170 @@ mod tests {
         //         .map(|age| Record { age })    // `Record::age` is a `TextOnly`
         //
         // error[E0277]: the trait bound `u32: AsRef<str>` is not satisfied
+    }
+
+    mod given_a_json_document {
+        use std::collections::BTreeMap;
+
+        use serde_json::json;
+
+        use super::*;
+        use crate::json::JsonPlaintext;
+
+        fn profile() -> serde_json::Value {
+            json!({"name": "ada", "tags": ["a", "b"], "age": 36})
+        }
+
+        fn label(path: &str) -> NonEmpty<Label> {
+            NonEmpty::from(Label::parse(path).expect("a label"))
+        }
+
+        fn profile_context() -> CallerContext {
+            CallerContext::from(label("users/profile"))
+        }
+
+        /// Every text value in `value`, in walk order.
+        fn texts(value: &serde_json::Value, out: &mut Vec<String>) {
+            match value {
+                serde_json::Value::String(text) => out.push(text.clone()),
+                serde_json::Value::Array(items) => items.iter().for_each(|item| texts(item, out)),
+                serde_json::Value::Object(fields) => {
+                    fields.values().for_each(|field| texts(field, out));
+                }
+                _ => {}
+            }
+        }
+
+        /// The selectors of the document's selector set, in a fixed order.
+        /// A document stores its selectors in a random order.
+        fn selectors(document: &JsonDocument) -> Vec<String> {
+            let wire = serde_json::to_value(document).expect("a document serializes");
+            let mut selectors = Vec::new();
+            texts(&wire["q"], &mut selectors);
+            selectors.sort();
+            selectors
+        }
+
+        fn entries(document: &JsonDocument) -> usize {
+            let wire = serde_json::to_value(document).expect("a document serializes");
+            wire["sv"].as_array().map_or(0, Vec::len)
+        }
+
+        async fn todays(keyset: &KeysetCipher<'_, FakeDataKeySource>) -> JsonDocument {
+            let value = profile();
+            keyset
+                .run(
+                    crate::target::json_document::<_, Borrowed>(JsonOptions::default()),
+                    &value,
+                    profile_context(),
+                )
+                .await
+                .expect("today's JSON index seals")
+        }
+
+        #[tokio::test]
+        async fn the_declaration_gives_todays_selectors_and_entries() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let new = run(
+                &keyset,
+                json_document(JsonOptions::default()),
+                JsonPlaintext::from(profile()),
+                profile_context(),
+            )
+            .await
+            .expect("the declaration seals");
+            let today = todays(&keyset).await;
+
+            assert_eq!(
+                selectors(&new),
+                selectors(&today),
+                "the document should have today's selectors"
+            );
+            assert_eq!(
+                entries(&new),
+                entries(&today),
+                "the document should have as many entries as today's"
+            );
+        }
+
+        #[tokio::test]
+        async fn todays_decrypt_opens_the_document() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let sealed = run(
+                &keyset,
+                json_document(JsonOptions::default()),
+                JsonPlaintext::from(profile()),
+                profile_context(),
+            )
+            .await
+            .expect("the declaration seals");
+            let opened =
+                JsonPlaintext::decrypt_from_with_context(sealed, &cipher, profile_context())
+                    .await
+                    .expect("today's decrypt opens it");
+
+            assert_eq!(
+                opened.value(),
+                &profile(),
+                "the document should come back unchanged"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_json_field_of_a_record_from_a_frame_is_todays_document() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            // A record as a binding sends it: the profile is JSON text.
+            let fields = BTreeMap::from([
+                ("email", OwnedFrame::of(EMAIL).expect("a frame")),
+                (
+                    "profile",
+                    OwnedFrame::of(profile().to_string().as_str()).expect("a frame"),
+                ),
+            ]);
+            let row = OwnedFrame::of(&fields).expect("a frame");
+            let declaration = indexed_equality()
+                .under(label("users/email"))
+                .entry("email")
+                .zip(
+                    json_document(JsonOptions::default())
+                        .under(label("users/profile"))
+                        .entry("profile"),
+                )
+                .record();
+
+            let (email, document) = run(&keyset, declaration, row, DeclaredContext::default())
+                .await
+                .expect("the record seals");
+            let today = todays(&keyset).await;
+
+            assert_eq!(
+                selectors(&document),
+                selectors(&today),
+                "the field's document should have today's selectors"
+            );
+            let opened =
+                JsonPlaintext::decrypt_from_with_context(document, &cipher, profile_context())
+                    .await
+                    .expect("today's decrypt opens the field's document");
+            assert_eq!(
+                opened.value(),
+                &profile(),
+                "the field's document should come back unchanged"
+            );
+            let opened = String::decrypt_from_with_context(
+                email,
+                &cipher,
+                CallerContext::from(label("users/email")),
+            )
+            .await
+            .expect("the email beside it opens");
+            assert_eq!(opened, EMAIL, "the email should come back unchanged");
+        }
     }
 
     mod given_a_value_that_is_not_one_scalar {
