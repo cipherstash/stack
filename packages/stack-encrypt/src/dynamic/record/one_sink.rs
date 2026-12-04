@@ -31,7 +31,8 @@ use crate::dynamic::label::{join, IntoLabel as _};
 use crate::sem::equality_of_normalized;
 use crate::sem::EqualityTerm;
 use crate::target::declaration::{
-    ciphertext, clear, equality, open_frame, run, Declaration, Fields, Open,
+    ciphertext, clear, equality, open_frame, run, Answers, Declaration, Fields, Here, Left, Open,
+    Right,
 };
 use crate::target::DeclaredContext;
 use crate::target::{retrieve_requests, AeadContext, CallerContext, CipherRef, Pending, Request};
@@ -502,7 +503,11 @@ type FieldOutputs = (
 /// of a field are each there or not, so every field has this one type.
 fn planned(
     field: &FieldPlan,
-) -> Result<impl Open<Output = FieldOutputs, Context = CallerContext>, NotThisRecord> {
+) -> Result<
+    impl Open<Output = FieldOutputs, Context = CallerContext>
+        + Answers<crate::op::Eq, Left<Right<Here>>, Query: Declaration<Output = Option<EqualityTerm>>>,
+    NotThisRecord,
+> {
     let indexes = field.indexes();
     if indexes.iter().any(|index| *index != IndexSpec::Equality) {
         return Err(NotThisRecord::NotInTheSpike);
@@ -716,6 +721,39 @@ pub(crate) fn decrypt_declared<'a, K: 'static>(
             open_frame(cipher_ref, &declaration, (others, context_field), context)
         }
     }
+}
+
+/// The term a query sends for `field = value`, through the declaration
+/// the plan builds for that field. It is the field's own declaration, read
+/// for the operator `Eq`, under the context the field is sealed under.
+///
+/// A plan whose context is a field of each record is refused, as today: a
+/// query has no record to read that field from.
+pub(crate) fn query_declared<'a, K: 'static>(
+    cipher: &'a KeysetCipher<'_, K>,
+    plan: &Plan,
+    field: &str,
+    value: impl Encrypt,
+) -> Pending<'a, EqualityTerm, K> {
+    let Context::Label(label) = plan.context_source() else {
+        return Pending::failed(cipher, crate::Error::Aead);
+    };
+    let Some(field) = plan
+        .fields()
+        .iter()
+        .find(|declared| declared.name() == field)
+    else {
+        return Pending::failed(cipher, crate::Error::Aead);
+    };
+    let (Ok(declaration), Ok(own)) = (planned(field), join(label, field.identity())) else {
+        return Pending::failed(cipher, crate::Error::Aead);
+    };
+    let query = declaration
+        .query::<crate::op::Eq, _>()
+        .under(NonEmpty::from(own))
+        // A field with no equality index answers no `Eq`.
+        .try_map(|term: Option<EqualityTerm>| term.ok_or(crate::Error::Aead));
+    run(cipher, query, value, plan.declared_context())
 }
 
 #[cfg(test)]
@@ -1363,6 +1401,98 @@ mod tests {
                 opened.is_err(),
                 "a field sealed under users/first should not open as users/last"
             );
+        }
+    }
+
+    mod given_a_query_of_a_plans_field {
+        use super::*;
+        use crate::dynamic::{query_term, NoTargets, Op, Operand};
+
+        #[tokio::test]
+        async fn the_query_term_is_todays_query_term() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_label();
+
+            let term = query_declared(&keyset, &plan, "email", "ada@example.com")
+                .await
+                .expect("the declaration gives the query term");
+            let today = query_term(
+                &keyset,
+                &plan,
+                "email",
+                Op::Eq,
+                "ada@example.com",
+                &NoTargets,
+            )
+            .expect("fits the plan")
+            .await
+            .expect("today's query");
+
+            assert_eq!(
+                today.operand(),
+                &Operand::One(term.to_bytes()),
+                "the declaration's query term should be today's"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_query_term_is_the_term_the_record_stores() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_label();
+
+            let stored = encrypt_declared(&keyset, &plan, row())
+                .await
+                .expect("the declaration seals");
+            let term = query_declared(&keyset, &plan, "email", "ada@example.com")
+                .await
+                .expect("the declaration gives the query term");
+
+            assert_eq!(
+                term_bytes(output(&stored, "email", "eq")),
+                term.to_bytes(),
+                "a query should send the term the record stores"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_field_with_no_equality_index_answers_no_query() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_label();
+
+            let term = query_declared(&keyset, &plan, "age", 36u64).await;
+            let today = query_term(&keyset, &plan, "age", Op::Eq, 36u64, &NoTargets);
+
+            assert!(
+                term.is_err(),
+                "age has no index, so it should answer no query"
+            );
+            assert!(today.is_err(), "today's query should refuse it too");
+        }
+
+        #[tokio::test]
+        async fn a_plan_whose_context_is_a_field_is_refused() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_context_field();
+
+            let term = query_declared(&keyset, &plan, "email", "ada@example.com").await;
+            let today = query_term(
+                &keyset,
+                &plan,
+                "email",
+                Op::Eq,
+                "ada@example.com",
+                &NoTargets,
+            );
+
+            assert!(
+                term.is_err(),
+                "a query has no record to read the context field from"
+            );
+            assert!(today.is_err(), "today's query should refuse it too");
         }
     }
 

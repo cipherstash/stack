@@ -46,8 +46,9 @@
 //! plaintext of another type does not compile. [`field`] carries that
 //! check to each field of a record.
 //!
-//! A declaration also says how its target is opened again: see [`Open`].
-//! One declaration serves encrypt and decrypt.
+//! A declaration also says how its target is opened again ([`Open`]), and
+//! which term a query sends for an operator its index answers
+//! ([`Answers`]). One declaration serves encrypt, decrypt and query.
 //!
 //! One context for each target is still a rule the compiler checks.
 //! [`Declaration::zip`] asks both sides to name the same
@@ -55,9 +56,12 @@
 //! handed.
 
 mod open;
+mod query;
 
 #[allow(unused_imports)]
 pub(crate) use open::{open, open_frame, Open};
+#[allow(unused_imports)]
+pub(crate) use query::{Answers, Here, Left, Right};
 
 use std::borrow::Cow;
 use std::marker::PhantomData;
@@ -160,6 +164,16 @@ pub(crate) trait Declaration: Sized {
         G: Fn(U) -> Self::Output,
     {
         Convert(self, to, from)
+    }
+
+    /// The declaration of the term a query sends for the operator `Op`:
+    /// `field.query::<Eq, _>()`. It compiles only for a declaration with an
+    /// index that answers `Op`.
+    fn query<Op, At>(&self) -> <Self as Answers<Op, At>>::Query
+    where
+        Self: Answers<Op, At>,
+    {
+        self.query_declaration()
     }
 
     /// This declaration, handed a context `C` that converts to the one it
@@ -491,7 +505,8 @@ impl Declaration for JsonIndex {
 /// This is today's [`indexed`](super::indexed)`(Equality)`, composed the
 /// same way.
 pub(crate) fn indexed_equality(
-) -> impl Open<Output = Encrypted<EqualityTerm>, Context = CallerContext> {
+) -> impl Open<Output = Encrypted<EqualityTerm>, Context = CallerContext>
+       + Answers<crate::op::Eq, Right<Here>, Query: Declaration<Output = EqualityTerm>> {
     ciphertext()
         .accepting::<CallerContext>()
         .zip(equality())
@@ -1595,6 +1610,77 @@ mod tests {
                     |stored: EncryptedUser| (stored.email, stored.age),
                 )
         }
+
+        /// The email field's declaration. A derive would write it once, and
+        /// use it for the record and for the field's queries.
+        fn the_email_field(
+        ) -> impl Open<Output = Encrypted<EqualityTerm>, Context = DeclaredContext>
+               + Answers<crate::op::Eq, Right<Here>, Query: Declaration<Output = EqualityTerm>>
+        {
+            indexed_equality().under(label("users/email"))
+        }
+
+        #[tokio::test]
+        async fn a_query_of_a_field_sends_the_term_the_record_stores() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let record: EncryptedUser = (&user())
+                .encrypt_into(&keyset, DeclaredContext::default())
+                .await
+                .expect("the declaration encrypts");
+
+            let term = run(
+                &keyset,
+                the_email_field().query::<crate::op::Eq, _>(),
+                EMAIL,
+                DeclaredContext::default(),
+            )
+            .await
+            .expect("the field answers Eq");
+
+            assert_eq!(
+                term, record.email.terms,
+                "a query should send the term the record stores"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_query_of_a_field_sends_todays_query_term() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let email = String::from(EMAIL);
+
+            let term = run(
+                &keyset,
+                the_email_field().query::<crate::op::Eq, _>(),
+                &email,
+                DeclaredContext::default(),
+            )
+            .await
+            .expect("the field answers Eq");
+            let today = keyset
+                .run(
+                    crate::target::Index::<String>::query_operation::<_, Borrowed>(&Equality)
+                        .under(label("users/email")),
+                    &email,
+                    DeclaredContext::default(),
+                )
+                .await
+                .expect("today's query operation");
+
+            assert_eq!(term, today, "the query term should be today's");
+        }
+
+        // These do not compile:
+        //
+        //     ciphertext().query::<crate::op::Eq, _>()
+        //     error[E0277]: `Ciphertext: Answers<Eq, _>` is not satisfied
+        //
+        //     the_email_field().query::<crate::op::Lt, _>()
+        //     error[E0277]: `…: Answers<Lt, _>` is not satisfied
+        //
+        //     equality().zip(equality()).query::<crate::op::Eq, _>()
+        //     error[E0284]: type annotations needed: both sides answer `Eq`
 
         /// The plaintext a stored record opens to, as a Rust type.
         #[derive(Debug, PartialEq, vitaminc_aead::Decrypt)]
