@@ -19,6 +19,12 @@
 //! | `a.zip(b)` | the pair `(A, B)`, whose sink is `Tee(a, b)` |
 //! | `a.accepting::<C>()` | [`Accepting<A, C>`] |
 //! | `.map(f)` | an impl that calls another target's two steps |
+//! | `a.under(own)` | [`Under<A, O>`] |
+//!
+//! A record is a target too. Its sink is a map sink that hands each entry
+//! to the sink of that field's target, and its finishing step runs each
+//! field's finishing step. The tests have one, written by hand as a derive
+//! would write it.
 //!
 //! One context for each target is still a rule the compiler checks. The
 //! pair `(A, B)` is a target only when `A` and `B` name the same
@@ -36,9 +42,9 @@ use vitaminc_normalize::{Term, Terms};
 
 use super::core::seal_pending;
 use super::index::Encrypted;
-use super::{AeadContext, CallerContext, Pending};
+use super::{AeadContext, CallerContext, DeclaredContext, Pending};
 use crate::sem::{EqualityTerm, TermError};
-use crate::{Descriptor, Error, KeysetCipher, StackCipherText};
+use crate::{Descriptor, Error, KeysetCipher, Label, NonEmpty, StackCipherText};
 
 /// The one error type of the walk: every sink teed in it reports this.
 pub(crate) type WalkError = EncryptError<Unspecified>;
@@ -194,6 +200,45 @@ where
         context: C,
     ) -> Pending<'a, Self, K> {
         T::finish(staged, cipher, context.into()).map(|target| Accepting(target, PhantomData))
+    }
+}
+
+/// A context a target runs under, named by a type: a field's own context.
+pub(crate) trait OwnContext: 'static {
+    /// The context, which is the same on every call.
+    fn own() -> NonEmpty<Label>;
+}
+
+/// `T` under the context `O` names, extended by the surrounding context:
+/// what `a.under(own)` declares. A record names each field's context with
+/// one of these.
+pub(crate) struct Under<T, O>(pub(crate) T, PhantomData<fn(O)>);
+
+impl<T, O> SinkTarget for Under<T, O>
+where
+    T: SinkTarget,
+    T::Context: From<CallerContext>,
+    O: OwnContext,
+{
+    type Staged = T::Staged;
+    type Sink<'s> = T::Sink<'s>;
+    type Context = DeclaredContext;
+
+    fn sink(staged: &mut Self::Staged) -> Self::Sink<'_> {
+        T::sink(staged)
+    }
+
+    fn finish<'a, K: 'static>(
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: DeclaredContext,
+    ) -> Pending<'a, Self, K> {
+        match context.checked_under(O::own()) {
+            Ok(context) => {
+                T::finish(staged, cipher, context.into()).map(|target| Under(target, PhantomData))
+            }
+            Err(error) => Pending::failed(cipher, error),
+        }
     }
 }
 
@@ -406,6 +451,352 @@ mod tests {
                 walks.load(Ordering::SeqCst),
                 2,
                 "the ciphertext operation and the term operation should each walk the value"
+            );
+        }
+    }
+
+    mod given_a_record_of_two_fields {
+        use std::collections::BTreeMap;
+
+        use vitaminc_aead::frame::OwnedFrame;
+        use vitaminc_aead::plaintext::{
+            Error as _, FixedType, Logical, MapSink, Physical, SeqSink, SourceError,
+        };
+        use vitaminc_aead::shape::Root;
+        use vitaminc_aead::typed::Either;
+        use vitaminc_aead::EncryptRef;
+
+        use super::*;
+        use crate::target::ciphertext;
+        use crate::Encryption;
+
+        // ---------------------------------------------------------------
+        // The plaintext, and the record it is encrypted into.
+        // ---------------------------------------------------------------
+
+        struct User {
+            email: String,
+            age: u32,
+        }
+
+        impl Encrypt for &User {
+            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                let mut map = sink.map(Some(2))?;
+                self.email.as_str().visit(map.entry("email")?)?;
+                self.age.visit(map.entry("age")?)?;
+                map.end()
+            }
+        }
+
+        #[derive(Debug)]
+        struct EncryptedUser {
+            email: Encrypted<EqualityTerm>,
+            age: StackCipherText,
+        }
+
+        // ---------------------------------------------------------------
+        // What a derive would write for `EncryptedUser`, by hand.
+        // ---------------------------------------------------------------
+
+        struct UsersEmail;
+        impl OwnContext for UsersEmail {
+            fn own() -> NonEmpty<Label> {
+                NonEmpty::from(Label::parse("users/email").expect("a label"))
+            }
+        }
+
+        struct UsersAge;
+        impl OwnContext for UsersAge {
+            fn own() -> NonEmpty<Label> {
+                NonEmpty::from(Label::parse("users/age").expect("a label"))
+            }
+        }
+
+        type EmailField = Under<Encrypted<EqualityTerm>, UsersEmail>;
+        type AgeField = Under<StackCipherText, UsersAge>;
+
+        #[derive(Default)]
+        struct StagedUser {
+            email: <EmailField as SinkTarget>::Staged,
+            age: <AgeField as SinkTarget>::Staged,
+            saw_email: bool,
+            saw_age: bool,
+        }
+
+        fn refused(why: &'static str) -> WalkError {
+            WalkError::source(SourceError::msg(why))
+        }
+
+        /// The sink of the record: a map, and nothing else.
+        struct UserSink<'s>(&'s mut StagedUser);
+
+        impl<'s> Sink for UserSink<'s> {
+            type Ok = ();
+            type Error = WalkError;
+            type Seq = NotASequence;
+            type Map = UserFields<'s>;
+
+            fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), WalkError> {
+                Err(refused("a record is a map"))
+            }
+
+            fn typed_null(self, _: FixedType) -> Result<(), WalkError> {
+                Err(refused("a record is a map"))
+            }
+
+            fn seq(self, _: Option<usize>) -> Result<NotASequence, WalkError> {
+                Err(refused("a record is a map"))
+            }
+
+            fn map(self, _: Option<usize>) -> Result<UserFields<'s>, WalkError> {
+                Ok(UserFields(self.0))
+            }
+
+            fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), WalkError> {
+                Err(refused("a record is a map"))
+            }
+        }
+
+        /// Never built. The `Sink` trait asks every sink to name a
+        /// sequence type.
+        enum NotASequence {}
+
+        impl SeqSink for NotASequence {
+            type Ok = ();
+            type Error = WalkError;
+            type Element<'s> = EncryptSink<Root, Unspecified>;
+
+            fn element(&mut self) -> Result<Self::Element<'_>, WalkError> {
+                match *self {}
+            }
+
+            fn end(self) -> Result<(), WalkError> {
+                match self {}
+            }
+        }
+
+        /// The fields of the record. Each entry goes to the sink of its
+        /// field's target.
+        struct UserFields<'s>(&'s mut StagedUser);
+
+        impl MapSink for UserFields<'_> {
+            type Ok = ();
+            type Error = WalkError;
+            type Entry<'e>
+                = Either<<EmailField as SinkTarget>::Sink<'e>, <AgeField as SinkTarget>::Sink<'e>>
+            where
+                Self: 'e;
+
+            fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, WalkError> {
+                match key {
+                    "email" if !self.0.saw_email => {
+                        self.0.saw_email = true;
+                        Ok(Either::Left(EmailField::sink(&mut self.0.email)))
+                    }
+                    "age" if !self.0.saw_age => {
+                        self.0.saw_age = true;
+                        Ok(Either::Right(AgeField::sink(&mut self.0.age)))
+                    }
+                    "email" | "age" => Err(refused("a field is given twice")),
+                    _ => Err(refused("a field is not in the record")),
+                }
+            }
+
+            fn end(self) -> Result<(), WalkError> {
+                match self.0.saw_email && self.0.saw_age {
+                    true => Ok(()),
+                    false => Err(refused("a field of the record is missing")),
+                }
+            }
+        }
+
+        impl SinkTarget for EncryptedUser {
+            type Staged = StagedUser;
+            type Sink<'s> = UserSink<'s>;
+            type Context = DeclaredContext;
+
+            fn sink(staged: &mut StagedUser) -> UserSink<'_> {
+                UserSink(staged)
+            }
+
+            fn finish<'a, K: 'static>(
+                staged: StagedUser,
+                cipher: &'a KeysetCipher<'_, K>,
+                context: DeclaredContext,
+            ) -> Pending<'a, Self, K> {
+                EmailField::finish(staged.email, cipher, context.clone())
+                    .zip(AgeField::finish(staged.age, cipher, context))
+                    .map(|(Under(email, _), Under(age, _))| EncryptedUser { email, age })
+            }
+        }
+
+        // ---------------------------------------------------------------
+        // The same record, as the combinators declare it today.
+        // ---------------------------------------------------------------
+
+        fn the_combinators<'s, K: 'static>(
+        ) -> Encryption<'s, User, (Encrypted<EqualityTerm>, StackCipherText), K, DeclaredContext>
+        {
+            indexed::<String, _, Borrowed, _>(Equality)
+                .under(UsersEmail::own())
+                .project(|user: &User| &user.email)
+                .zip(
+                    ciphertext::<u32, _, Borrowed>()
+                        .under(UsersAge::own())
+                        .project(|user: &User| &user.age),
+                )
+        }
+
+        fn user() -> User {
+            User {
+                email: String::from(EMAIL),
+                age: 36,
+            }
+        }
+
+        /// The same record as a value from a language binding: a frame.
+        fn a_frame() -> OwnedFrame {
+            let fields = BTreeMap::from([
+                ("email", OwnedFrame::of(EMAIL).expect("a frame")),
+                ("age", OwnedFrame::of(36u32).expect("a frame")),
+            ]);
+            OwnedFrame::of(&fields).expect("a frame")
+        }
+
+        fn email_context() -> CallerContext {
+            CallerContext::from(UsersEmail::own())
+        }
+
+        fn age_context() -> CallerContext {
+            CallerContext::from(UsersAge::own())
+        }
+
+        #[tokio::test]
+        async fn the_term_is_the_combinators_term() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let user = user();
+
+            let record: EncryptedUser = encrypt_into(&keyset, &user, DeclaredContext::default())
+                .await
+                .expect("the record target encrypts");
+            let (email, _) = keyset
+                .run(the_combinators(), &user, DeclaredContext::default())
+                .await
+                .expect("the combinators encrypt");
+
+            assert_eq!(
+                record.email.terms, email.terms,
+                "the record target's equality term should be the combinators' term"
+            );
+        }
+
+        #[tokio::test]
+        async fn each_way_makes_the_same_requests_under_the_same_contexts() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let user = user();
+
+            let from_sink =
+                encrypt_into::<EncryptedUser, _>(&keyset, &user, DeclaredContext::default());
+            let from_combinators = keyset.run(the_combinators(), &user, DeclaredContext::default());
+
+            assert_eq!(
+                from_sink.key_count(),
+                from_combinators.key_count(),
+                "the record target should ask for as many keys as the combinators"
+            );
+            assert_eq!(
+                format!("{:?}", from_sink.context()),
+                format!("{:?}", from_combinators.context()),
+                "the record target should report the contexts the combinators report"
+            );
+        }
+
+        #[tokio::test]
+        async fn todays_decrypt_opens_each_field_under_its_own_context() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let record: EncryptedUser = encrypt_into(&keyset, &user(), DeclaredContext::default())
+                .await
+                .expect("the record target encrypts");
+            let email = String::decrypt_from_with_context(record.email, &cipher, email_context())
+                .await
+                .expect("the email opens under users/email");
+            let age = u32::decrypt_from_with_context(record.age, &cipher, age_context())
+                .await
+                .expect("the age opens under users/age");
+
+            assert_eq!(email, EMAIL, "the email should come back unchanged");
+            assert_eq!(age, 36, "the age should come back unchanged");
+        }
+
+        #[tokio::test]
+        async fn a_field_does_not_open_under_another_fields_context() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let record: EncryptedUser = encrypt_into(&keyset, &user(), DeclaredContext::default())
+                .await
+                .expect("the record target encrypts");
+            let opened =
+                String::decrypt_from_with_context(record.email, &cipher, age_context()).await;
+
+            assert!(
+                opened.is_err(),
+                "the email, sealed under users/email, should not open under users/age"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_frame_from_a_binding_goes_through_the_same_target() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let from_struct: EncryptedUser =
+                encrypt_into(&keyset, &user(), DeclaredContext::default())
+                    .await
+                    .expect("the struct encrypts");
+            let from_frame: EncryptedUser =
+                encrypt_into(&keyset, a_frame(), DeclaredContext::default())
+                    .await
+                    .expect("the frame encrypts");
+
+            assert_eq!(
+                from_frame.email.terms, from_struct.email.terms,
+                "a frame and a struct with the same fields should give the same term"
+            );
+            let age = u32::decrypt_from_with_context(from_frame.age, &cipher, age_context())
+                .await
+                .expect("the frame's age opens under users/age");
+            assert_eq!(age, 36, "the frame's age should come back unchanged");
+        }
+
+        #[tokio::test]
+        async fn a_frame_with_a_missing_or_an_unknown_field_is_refused() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let no_age = BTreeMap::from([("email", OwnedFrame::of(EMAIL).expect("a frame"))]);
+            let no_age = OwnedFrame::of(&no_age).expect("a frame");
+            let with_name = BTreeMap::from([
+                ("email", OwnedFrame::of(EMAIL).expect("a frame")),
+                ("age", OwnedFrame::of(36u32).expect("a frame")),
+                ("name", OwnedFrame::of("Ada").expect("a frame")),
+            ]);
+            let with_name = OwnedFrame::of(&with_name).expect("a frame");
+
+            let missing =
+                encrypt_into::<EncryptedUser, _>(&keyset, &no_age, DeclaredContext::default())
+                    .await;
+            let unknown =
+                encrypt_into::<EncryptedUser, _>(&keyset, &with_name, DeclaredContext::default())
+                    .await;
+
+            assert!(missing.is_err(), "a record with no age should be refused");
+            assert!(
+                unknown.is_err(),
+                "a record with a field the target does not name should be refused"
             );
         }
     }
