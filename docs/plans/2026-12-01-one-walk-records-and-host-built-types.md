@@ -1,6 +1,6 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 5 December 2026. A spike of the
+Status: draft, 1 December 2026, updated 4 December 2026. A spike of the
 encrypt, decrypt, and query paths is in draft PR #2043. That PR is not for
 merging. Nothing else in this plan is built. Decisions by Dan Draper:
 
@@ -19,7 +19,7 @@ merging. Nothing else in this plan is built. Decisions by Dan Draper:
 - A query comes back as a `StackCipherText` too. That is the second phase.
 - The public API may change.
 
-Decisions from the spike, made between 2 December 2026 and 5 December 2026:
+Decisions from the spike, made between 2 December 2026 and 4 December 2026:
 
 - A target says how it is encrypted with a declaration: a sink for one walk
   of the value, and a finishing step. The combinators become adapters over
