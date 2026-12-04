@@ -2483,6 +2483,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe"
 
 [[package]]
+name = "orderable-bytes"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c7d30b72ffca73d9936fe5fc80a9c9520c73f5b4f64839a810211903d5ace3c"
+dependencies = [
+ "rust_decimal",
+]
+
+[[package]]
 name = "ore-rs"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4643,12 +4652,17 @@ dependencies = [
 [[package]]
 name = "vitaminc-normalize"
 version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e333da8bb30eab39cc2c790cb860843229a0a06aefb807f4ce069a92a2e17e8d"
 dependencies = [
+ "futures-executor",
+ "jiff",
+ "orderable-bytes",
+ "quickcheck",
+ "quickcheck_macros",
+ "rust_decimal",
  "thiserror 2.0.18",
  "unicode-general-category",
  "unicode-normalization",
+ "uuid",
  "vitaminc-aead 0.10.0",
  "vitaminc-protected 0.10.0",
 ]
