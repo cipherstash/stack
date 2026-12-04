@@ -167,6 +167,9 @@ mod input;
 mod operations;
 mod pending;
 mod request;
+#[cfg(feature = "dynamic")]
+#[allow(dead_code)]
+mod sink_target;
 mod source;
 pub mod transcode;
 
