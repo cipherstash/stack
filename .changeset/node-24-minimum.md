@@ -1,10 +1,10 @@
 ---
-"@cipherstash/stack": major
-"@cipherstash/stack-drizzle": major
-"@cipherstash/stack-supabase": major
-"@cipherstash/wizard": major
-"@cipherstash/migrate": major
-"stash": major
+"@cipherstash/stack": minor
+"@cipherstash/stack-drizzle": minor
+"@cipherstash/stack-supabase": minor
+"@cipherstash/wizard": minor
+"@cipherstash/migrate": minor
+"stash": minor
 ---
 
 Node.js 24 is now the minimum supported version. `engines.node` is `>=24` in
