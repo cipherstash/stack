@@ -6,8 +6,9 @@
 //! encrypts each field on its own, with that field's settings from the
 //! plan, so the engine first needs each field's value separately.
 //!
-//! The module works in two steps. `into_raw_fields` reads the value once,
-//! from start to end. As the split reaches each field, it writes that field's value into an
+//! The module works in two steps. The first step, `into_raw_fields`, is
+//! called the split below. It reads the value once, from start to end. As
+//! the split reaches each field, it writes that field's value into an
 //! [`OwnedFrame`] of its own. The split copies nothing else.
 //!
 //! The result has one entry for each record:
@@ -16,9 +17,9 @@
 //!   value lists them. A field name that appears twice is kept twice.
 //! * A sequence is a batch. Each element of the sequence is one record.
 //! * Anything else is not a record: a single value, a null, a passthrough
-//!   value, or a sequence inside a batch. The entry for that value is the
-//!   kind of the value, as a [`Found`]. Nothing inside the value is copied
-//!   or checked.
+//!   value, or a sequence inside a batch. The entry for that value is a
+//!   `NotARecord` error with the kind of the value, as a [`Found`].
+//!   Nothing inside the value is copied or checked.
 //!
 //! The first step does not compare the fields with the plan. The second
 //! step does: [`into_source_records`] refuses a value that is not a
@@ -82,7 +83,7 @@ pub(super) fn into_source_records(
     source: impl Encrypt,
     plan: &Plan,
 ) -> Result<OneOrMany<SourceRecord>, Error> {
-    let row = |at: Option<usize>, record: Result<RawFields, NotARecord>| match record {
+    let row = |at: Option<usize>, record: RawRecord| match record {
         Ok(fields) => source_record(fields, plan),
         Err(NotARecord(found)) => Err(Error::Source {
             field: None,
@@ -278,6 +279,10 @@ type RawFields = Vec<(String, OwnedFrame)>;
 #[error("expected a record, found {0}")]
 struct NotARecord(Found);
 
+/// One entry of a source read by [`into_raw_fields`]: the fields of a
+/// record, or the kind of a value that is not a record.
+type RawRecord = Result<RawFields, NotARecord>;
+
 /// Why [`into_raw_fields`] failed, and where.
 ///
 /// - `error` is the error from [`FrameWriter`], or the error that the
@@ -289,19 +294,17 @@ struct NotARecord(Found);
 ///   the split was not writing the value of a field.
 #[derive(Debug, thiserror::Error)]
 #[error("the source could not be read into records")]
-pub(super) struct SourceRecordError {
-    pub(super) row: Option<usize>,
-    pub(super) field: Option<String>,
+struct SourceRecordError {
+    row: Option<usize>,
+    field: Option<String>,
     #[source]
-    pub(super) error: FrameWriteError,
+    error: FrameWriteError,
 }
 
 /// Split a source into its records, writing each field's value into a
 /// frame of its own. The [module documentation](self) says what counts as
 /// a record and when the split fails.
-fn into_raw_fields<P: Encrypt>(
-    source: P,
-) -> Result<OneOrMany<Result<RawFields, NotARecord>>, SourceRecordError> {
+fn into_raw_fields<P: Encrypt>(source: P) -> Result<OneOrMany<RawRecord>, SourceRecordError> {
     let cursor = Cursor::default();
     source
         .visit(SourceSink(&cursor))
@@ -341,18 +344,15 @@ impl Cursor {
 /// batch.
 trait PutRecord {
     type Ok;
-    fn put(self, record: Result<RawFields, NotARecord>) -> Self::Ok;
+    fn put(self, record: RawRecord) -> Self::Ok;
 }
 
 /// The top of a source: the record is the result.
 struct TopRecord;
 
 impl PutRecord for TopRecord {
-    type Ok = OneOrMany<Result<RawFields, NotARecord>>;
-    fn put(
-        self,
-        record: Result<RawFields, NotARecord>,
-    ) -> OneOrMany<Result<RawFields, NotARecord>> {
+    type Ok = OneOrMany<RawRecord>;
+    fn put(self, record: RawRecord) -> OneOrMany<RawRecord> {
         OneOrMany::One(record)
     }
 }
@@ -360,13 +360,13 @@ impl PutRecord for TopRecord {
 /// The next record of a batch. [`put`](PutRecord::put) adds the record to
 /// the batch and clears the row in [`Cursor`], because the row is finished.
 struct BatchRecord<'s> {
-    records: &'s mut Vec<Result<RawFields, NotARecord>>,
+    records: &'s mut Vec<RawRecord>,
     cursor: &'s Cursor,
 }
 
 impl PutRecord for BatchRecord<'_> {
     type Ok = ();
-    fn put(self, record: Result<RawFields, NotARecord>) {
+    fn put(self, record: RawRecord) {
         self.records.push(record);
         self.cursor.row.set(None);
     }
@@ -376,7 +376,7 @@ impl PutRecord for BatchRecord<'_> {
 struct SourceSink<'f>(&'f Cursor);
 
 impl<'f> Sink for SourceSink<'f> {
-    type Ok = OneOrMany<Result<RawFields, NotARecord>>;
+    type Ok = OneOrMany<RawRecord>;
     type Error = FrameWriteError;
     type Seq = BatchSink<'f>;
     type Map = RecordMap<'f, TopRecord>;
@@ -385,16 +385,13 @@ impl<'f> Sink for SourceSink<'f> {
         self,
         logical: Option<Logical>,
         value: Physical<'_>,
-    ) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
+    ) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::scalar(
             logical, &value,
         )))))
     }
 
-    fn typed_null(
-        self,
-        _: FixedType,
-    ) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
+    fn typed_null(self, _: FixedType) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::Null))))
     }
 
@@ -413,7 +410,7 @@ impl<'f> Sink for SourceSink<'f> {
     fn passthrough<P: ?Sized + EncryptRef>(
         self,
         _: &P,
-    ) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
+    ) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::Passthrough))))
     }
 }
@@ -427,7 +424,7 @@ impl<'f> Sink for SourceSink<'f> {
 /// ([`check_written`](Self::check_written)).
 struct BatchSink<'f> {
     cursor: &'f Cursor,
-    records: Vec<Result<RawFields, NotARecord>>,
+    records: Vec<RawRecord>,
     begun: usize,
 }
 
@@ -445,7 +442,7 @@ impl BatchSink<'_> {
 }
 
 impl<'f> SeqSink for BatchSink<'f> {
-    type Ok = OneOrMany<Result<RawFields, NotARecord>>;
+    type Ok = OneOrMany<RawRecord>;
     type Error = FrameWriteError;
     type Element<'s>
         = ElementSink<'f, 's>
@@ -465,7 +462,7 @@ impl<'f> SeqSink for BatchSink<'f> {
         })
     }
 
-    fn end(self) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
+    fn end(self) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         self.check_written()?;
         Ok(OneOrMany::Many(self.records))
     }
@@ -764,6 +761,7 @@ impl<'s> MapSink for FieldMap<'s, '_> {
 mod tests {
     use super::*;
     use crate::dynamic::test_frame::Tree;
+    use crate::ErrorPayload;
     use vitaminc_aead::frame::{Frame, ARRAY};
     use vitaminc_aead::plaintext::{Int, Raw, SourceError, Width};
 
@@ -782,7 +780,7 @@ mod tests {
 
     /// The fields of a record as the bytes of their frames, in source
     /// order. For a value that is not a record, the kind of that value.
-    fn bytes(record: &Result<RawFields, NotARecord>) -> Result<Vec<(String, Vec<u8>)>, NotARecord> {
+    fn bytes(record: &RawRecord) -> Result<Vec<(String, Vec<u8>)>, NotARecord> {
         record.as_ref().map_err(|error| *error).map(|entries| {
             entries
                 .iter()
@@ -1148,7 +1146,8 @@ mod tests {
         );
     }
 
-    /// The same rule applies through a record source. A row of a batch has
+    /// A known logical type over a null is a null (see `Found::scalar`),
+    /// through a record source too. A row of a batch has
     /// the logical type date and a null value. `into_raw_fields` reports the
     /// row as a null, and not as `Unknown`.
     #[test]
@@ -1167,6 +1166,123 @@ mod tests {
         assert!(
             matches!(rows.as_slice(), [Err(NotARecord(Found::Null))]),
             "the row is a null"
+        );
+    }
+
+    /// The field and the reason a [`Error::Source`] must report, in its
+    /// accessors, its payload and its message.
+    fn expect_source(error: &Error, field: Option<&str>, reason: Reason) {
+        assert!(
+            matches!(error, Error::Source { .. }),
+            "expected a Source error, got {error:?}"
+        );
+        assert_eq!(error.field(), field, "{error}");
+        assert_eq!(error.reason(), Some(reason), "{error}");
+        let payload = error.payload();
+        assert_eq!(payload["reason"], reason.as_str(), "{error}");
+        assert_eq!(
+            payload.get("field").and_then(|f| f.as_str()),
+            field,
+            "{error}"
+        );
+        if let Some(field) = field {
+            assert!(error.to_string().contains(field), "{error}");
+        }
+    }
+
+    /// An error from the split that names a field gets its reason from
+    /// its cause. An error that names no field is also an error in the
+    /// caller's input, with the reason `unframeable` and the row. There
+    /// are two causes. The source left a row unwritten. Or the source
+    /// kept an error from the frame writer and returned it after the
+    /// field ended.
+    #[test]
+    fn a_source_record_error_names_its_field_and_cause() {
+        let refusal = |field: Option<&str>, error| {
+            Error::from(SourceRecordError {
+                row: None,
+                field: field.map(str::to_owned),
+                error,
+            })
+        };
+        let in_row = |row, error| {
+            Error::from(SourceRecordError {
+                row: Some(row),
+                field: Some("age".to_owned()),
+                error,
+            })
+        };
+        let fault = |error| refusal(Some("age"), error);
+        expect_source(
+            &fault(FrameWriteError::DuplicateKey),
+            Some("age"),
+            Reason::RepeatedKey,
+        );
+        expect_source(
+            &fault(FrameWriteError::Invalid),
+            Some("age"),
+            Reason::FieldType,
+        );
+        for error in [FrameWriteError::TooDeep, FrameWriteError::Unwritten] {
+            expect_source(&fault(error), Some("age"), Reason::Unframeable);
+        }
+        // An error in a row of a batch names the row, in the payload
+        // and in the message.
+        let error = in_row(3, FrameWriteError::DuplicateKey);
+        expect_source(&error, Some("age"), Reason::RepeatedKey);
+        assert_eq!(error.row(), Some(3), "the row: {error}");
+        assert_eq!(error.payload()["row"], 3, "the payload's row: {error}");
+        assert!(
+            error.to_string().ends_with(r#" (row 3, field "age")"#),
+            "the message names the row: {error}"
+        );
+        // An error for a row that the source left unwritten names no
+        // field. The error is still about the caller's input. The error
+        // is not a bug in this module.
+        let unwritten = Error::from(SourceRecordError {
+            row: Some(1),
+            field: None,
+            error: FrameWriteError::Unwritten,
+        });
+        expect_source(&unwritten, None, Reason::Unframeable);
+        assert_eq!(unwritten.row(), Some(1), "the row left unwritten");
+        assert!(
+            matches!(unwritten.into_crate(), crate::Error::Input(_)),
+            "an input refusal"
+        );
+        for error in [
+            FrameWriteError::Invalid,
+            FrameWriteError::DuplicateKey,
+            FrameWriteError::TooDeep,
+        ] {
+            expect_source(&refusal(None, error), None, Reason::Unframeable);
+        }
+    }
+
+    /// The messages of the split's two errors are fixed text. A message
+    /// names the kind of a value that is not a record, and never a value,
+    /// a field or a row.
+    #[test]
+    fn the_errors_of_the_split_have_fixed_messages() {
+        assert_eq!(
+            NotARecord(Found::Null).to_string(),
+            "expected a record, found null",
+            "a null in the place of a record"
+        );
+        assert_eq!(
+            NotARecord(Found::Passthrough).to_string(),
+            "expected a record, found a passthrough value",
+            "a passthrough value in the place of a record"
+        );
+        let error = SourceRecordError {
+            row: Some(2),
+            field: Some("age".to_owned()),
+            error: FrameWriteError::DuplicateKey,
+        };
+        assert_eq!(
+            error.to_string(),
+            "the source could not be read into records",
+            "the message leaves out the row, the field and the cause"
         );
     }
 }

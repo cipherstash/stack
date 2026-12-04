@@ -5,11 +5,11 @@
 //! field, a context, what to produce and, optionally, what type the values
 //! are. This module reads that declaration ([`Plan::from_frame`]) and *lowers* it to
 //! the combinators the derive's generated code is made of
-//! (`super::planned::compose`): `ciphertext`, `indexed`, the indexes'
+//! (`self::planned::compose`): `ciphertext`, `indexed`, the indexes'
 //! `operations` or `passthrough` per field, each under the field's label.
 //! Encrypting runs that description through
 //! [`KeysetCipher::run`](crate::KeysetCipher::run); decrypting runs its
-//! opening (`super::planned::opening`). There is no second executor here:
+//! opening (`self::planned::opening`). There is no second executor here:
 //! every field's context, every key request and the one batch they settle
 //! in are the engine's, so a record written from Go and one written from
 //! Rust under the same declaration are the same bytes because they ran the
@@ -147,13 +147,9 @@
 use std::collections::BTreeSet;
 
 use self::source::check_field;
-#[cfg(test)]
-use self::source::SourceRecordError;
 use self::source::{into_source_records, SourceRecord};
 use super::one_or_many::OneOrMany;
 use super::ValueKind;
-#[cfg(test)]
-use vitaminc_aead::frame::FrameWriteError;
 use vitaminc_aead::frame::{Frame, FrameWriter, OwnedFrame};
 use vitaminc_aead::plaintext::{Logical, MapSink, Physical, SeqSink, Sink};
 use vitaminc_aead::Encrypt;
@@ -520,7 +516,7 @@ pub fn check_record(
     plan: &Plan,
     expected: Option<&Label>,
 ) -> Result<(), Error> {
-    let rows = record_rows(record, plan)?;
+    let rows = into_encrypted_records(record, plan)?;
     let check = |row: &EncryptedRecord| {
         check_stored(plan, &row.values, &row.absent)
             .and_then(|()| opening_base(plan, &row.values, expected.cloned()).map(drop))
@@ -610,7 +606,7 @@ struct EncryptedRecord {
 /// The `"null": "sql"` fields a row leaves out: null in a source, or with
 /// no entry in a source or a stored record. Nothing is sealed, derived or
 /// opened for them, so a row is run by the plan composed without them
-/// (`super::planned::compose`), with the other rows that leave out the same
+/// (`self::planned::compose`), with the other rows that leave out the same
 /// fields.
 type Absent = BTreeSet<String>;
 
@@ -896,14 +892,18 @@ fn write_record(rows: OneOrMany<Vec<(String, OwnedFrame)>>) -> Result<OwnedFrame
 // Decrypt side: the stored tree as the engine's record
 // =============================================================================
 
-/// The rows of a stored record, each as the [`FieldValues`] the lowered
-/// plan opens: the tree is one map or a sequence of maps; each sealed field
-/// is present exactly once, is a map of outputs with exactly one `"c"`, and
-/// that node has no passthrough and no repeated key in it ([`check_tree`]);
-/// each passthrough field is present exactly once with exactly one
-/// `"passthrough"` node carrying a value of the field's kind. Terms, and
-/// entries the plan does not open, are ignored: comparands, not ciphertext.
-fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<OneOrMany<EncryptedRecord>, Error> {
+/// The records of a stored tree, one or a batch, each as the
+/// [`FieldValues`] the lowered plan opens: the tree is one map or a
+/// sequence of maps; each sealed field is present exactly once, is a map of
+/// outputs with exactly one `"c"`, and that node has no passthrough and no
+/// repeated key in it ([`check_tree`]); each passthrough field is present
+/// exactly once with exactly one `"passthrough"` node carrying a value of
+/// the field's kind. Terms, and entries the plan does not open, are
+/// ignored: comparands, not ciphertext.
+fn into_encrypted_records(
+    tree: StackCipherText,
+    plan: &Plan,
+) -> Result<OneOrMany<EncryptedRecord>, Error> {
     let not_an_object = |row, tree: &StackCipherText| Error::Record {
         field: None,
         row,
@@ -911,13 +911,13 @@ fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<OneOrMany<Encrypted
         found: Some(stored_kind(tree)),
     };
     match tree {
-        CipherText::Map(row) => Ok(OneOrMany::One(record_row(row, plan)?)),
+        CipherText::Map(row) => Ok(OneOrMany::One(encrypted_record(row, plan)?)),
         CipherText::Sequence(items) => Ok(OneOrMany::Many(
             items
                 .into_iter()
                 .enumerate()
                 .map(|(at, item)| match item {
-                    CipherText::Map(row) => record_row(row, plan),
+                    CipherText::Map(row) => encrypted_record(row, plan),
                     other => Err(not_an_object(Some(at), &other)),
                 })
                 .collect::<Result<Vec<_>, _>>()?,
@@ -939,7 +939,7 @@ fn stored_kind(tree: &StackCipherText) -> Found {
     }
 }
 
-fn record_row(
+fn encrypted_record(
     mut row: Vec<(String, StackCipherText)>,
     plan: &Plan,
 ) -> Result<EncryptedRecord, Error> {
@@ -7463,77 +7463,6 @@ mod tests {
                 ]))),
             ));
             check_source(Tree::Object(distinct), &plan).expect("distinct keys in a passthrough");
-        }
-
-        /// An error from the split that names a field gets its reason from
-        /// its cause. An error that names no field is also an error in the
-        /// caller's input, with the reason `unframeable` and the row. There
-        /// are two causes. The source left a row unwritten. Or the source
-        /// kept an error from the frame writer and returned it after the
-        /// field ended.
-        #[test]
-        fn a_source_record_error_names_its_field_and_cause() {
-            let refusal = |field: Option<&str>, error| {
-                Error::from(SourceRecordError {
-                    row: None,
-                    field: field.map(str::to_owned),
-                    error,
-                })
-            };
-            let in_row = |row, error| {
-                Error::from(SourceRecordError {
-                    row: Some(row),
-                    field: Some("age".to_owned()),
-                    error,
-                })
-            };
-            let fault = |error| refusal(Some("age"), error);
-            expect(
-                &fault(FrameWriteError::DuplicateKey),
-                "Source",
-                Some("age"),
-                Reason::RepeatedKey,
-            );
-            expect(
-                &fault(FrameWriteError::Invalid),
-                "Source",
-                Some("age"),
-                Reason::FieldType,
-            );
-            for error in [FrameWriteError::TooDeep, FrameWriteError::Unwritten] {
-                expect(&fault(error), "Source", Some("age"), Reason::Unframeable);
-            }
-            // An error in a row of a batch names the row, in the payload
-            // and in the message.
-            let error = in_row(3, FrameWriteError::DuplicateKey);
-            expect(&error, "Source", Some("age"), Reason::RepeatedKey);
-            assert_eq!(error.row(), Some(3), "the row: {error}");
-            assert_eq!(error.payload()["row"], 3, "the payload's row: {error}");
-            assert!(
-                error.to_string().ends_with(r#" (row 3, field "age")"#),
-                "the message names the row: {error}"
-            );
-            // An error for a row that the source left unwritten names no
-            // field. The error is still about the caller's input. The error
-            // is not a bug in this module.
-            let unwritten = Error::from(SourceRecordError {
-                row: Some(1),
-                field: None,
-                error: FrameWriteError::Unwritten,
-            });
-            expect(&unwritten, "Source", None, Reason::Unframeable);
-            assert_eq!(unwritten.row(), Some(1), "the row left unwritten");
-            assert!(
-                matches!(unwritten.into_crate(), crate::Error::Input(_)),
-                "an input refusal"
-            );
-            for error in [
-                FrameWriteError::Invalid,
-                FrameWriteError::DuplicateKey,
-                FrameWriteError::TooDeep,
-            ] {
-                expect(&refusal(None, error), "Source", None, Reason::Unframeable);
-            }
         }
 
         /// When a source returns an error of its own, the caller gets

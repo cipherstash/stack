@@ -28,7 +28,7 @@ pub const EQL_KEY: &str = "eql";
 ///
 /// The keys are wire format twice over: they are how a binding spells an
 /// output, *and* the keys of the per-field output map in the stored result.
-/// That is why this enum is exhaustive — see the [module docs](super#stability).
+/// That is why this enum is exhaustive — see the [module docs](crate::dynamic#stability).
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub enum Output {
     /// `"c"` — the field's [`StackCipherText`](crate::StackCipherText).

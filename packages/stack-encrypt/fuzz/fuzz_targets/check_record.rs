@@ -24,7 +24,7 @@
 //!
 //! Plans parse under a fixed resolver holding one producible type, `TextEq`
 //! over strings, so the target checks in `Plan::new_with` and the `"eql"`
-//! node read in `record_row` run under fuzzing; every other target name is
+//! node read in `encrypted_record` run under fuzzing; every other target name is
 //! refused when the plan is built, as under `NoTargets`.
 
 use std::sync::OnceLock;

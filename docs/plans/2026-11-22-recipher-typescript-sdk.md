@@ -451,7 +451,7 @@ const opened = await cipher.decrypt(stored, { record: UserRecord }).unwrap();
   from, and the stored type is fixed before any row exists. So
   `encrypt(kinds.string)` names it, in Stack Encrypt's word for the kind.
 - **`record()` writes Stack Encrypt's plan.** The plan is the form that
-  `dynamic::record::plan` reads, and the form that Go sends. The
+  `Plan::from_frame` reads, and the form that Go sends. The
   declaration above holds this plan:
 
   ```ts
@@ -474,7 +474,7 @@ const opened = await cipher.decrypt(stored, { record: UserRecord }).unwrap();
   name for it.
 - **The binding reads the plan and calls Stack Encrypt.** The value bridge
   converts the plan object to a frame, as it converts any value, so
-  TypeScript writes no frame. `dynamic::record::plan` reads the frame.
+  TypeScript writes no frame. `Plan::from_frame` reads the frame.
   `dynamic::Planned` encrypts and decrypts the rows. The binding keeps
   each plan it has read, keyed by the plan's bytes, so each plan is read
   once.
@@ -1148,7 +1148,7 @@ The core, with no EQL:
    UUID record field.
 3. **Records.** `record`, `encrypt`, `passthrough`, nulls, the encrypted
    row's type, the type tests, and the declaration, runtime, and read
-   profiles. This step is the first to call `dynamic::record::plan` and
+   profiles. This step is the first to call `Plan::from_frame` and
    `Planned`. One field with `{ record, field }` comes later, when Stack
    Encrypt has a call for it (#2028). The pending result (#2026) follows
    the records, and changes every async call before search terms add more.
@@ -1299,7 +1299,7 @@ Read on 2026-11-23, on `next` at `e62420d8e`:
   closed; the others named there are open.
 - A plan field declares its context as a list of names
   (`"context": ["users", "email"]`, in the module example of
-  `packages/stack-encrypt/src/dynamic/planned.rs`), and a `Planned`
+  `packages/stack-encrypt/src/dynamic/record/planned.rs`), and a `Planned`
   encrypts and decrypts with no context from the caller (`encrypt_into`
   and `decrypt_from` in the tests of `dynamic/record.rs`). An expected
   context is an `Option<Label>` in `planned.rs`, which phase 1 never
@@ -1363,7 +1363,7 @@ Found by steps 1 to 3, in #1774 at `872ff2ea2`, #1775 at `30f1d26fd` and
 - Stack Encrypt's dynamic value model had no UUID at those commits. The
   model has one now (#1929). #1996 makes the binding use it. See
   [Values](#values).
-- Stack Encrypt reads a plan from a frame (`dynamic::record::plan`), and
+- Stack Encrypt reads a plan from a frame (`Plan::from_frame`), and
   the Go guest calls it (`languages/golang/encrypt/guest/src/ops.rs`).
 - Stack Encrypt refuses a row with a field that the plan does not name.
   It also refuses a row that lacks a field, unless the field stores a
