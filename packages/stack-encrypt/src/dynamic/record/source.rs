@@ -83,7 +83,7 @@ pub(super) fn into_source_records(
     source: impl Encrypt,
     plan: &Plan,
 ) -> Result<OneOrMany<SourceRecord>, Error> {
-    let row = |at: Option<usize>, record: Result<RawFields, NotARecord>| match record {
+    let row = |at: Option<usize>, record: RawRecord| match record {
         Ok(fields) => source_record(fields, plan),
         Err(NotARecord(found)) => Err(Error::Source {
             field: None,
@@ -279,6 +279,10 @@ type RawFields = Vec<(String, OwnedFrame)>;
 #[error("expected a record, found {0}")]
 struct NotARecord(Found);
 
+/// One entry of a source read by [`into_raw_fields`]: the fields of a
+/// record, or the kind of a value that is not a record.
+type RawRecord = Result<RawFields, NotARecord>;
+
 /// Why [`into_raw_fields`] failed, and where.
 ///
 /// - `error` is the error from [`FrameWriter`], or the error that the
@@ -300,9 +304,7 @@ pub(super) struct SourceRecordError {
 /// Split a source into its records, writing each field's value into a
 /// frame of its own. The [module documentation](self) says what counts as
 /// a record and when the split fails.
-fn into_raw_fields<P: Encrypt>(
-    source: P,
-) -> Result<OneOrMany<Result<RawFields, NotARecord>>, SourceRecordError> {
+fn into_raw_fields<P: Encrypt>(source: P) -> Result<OneOrMany<RawRecord>, SourceRecordError> {
     let cursor = Cursor::default();
     source
         .visit(SourceSink(&cursor))
@@ -342,18 +344,15 @@ impl Cursor {
 /// batch.
 trait PutRecord {
     type Ok;
-    fn put(self, record: Result<RawFields, NotARecord>) -> Self::Ok;
+    fn put(self, record: RawRecord) -> Self::Ok;
 }
 
 /// The top of a source: the record is the result.
 struct TopRecord;
 
 impl PutRecord for TopRecord {
-    type Ok = OneOrMany<Result<RawFields, NotARecord>>;
-    fn put(
-        self,
-        record: Result<RawFields, NotARecord>,
-    ) -> OneOrMany<Result<RawFields, NotARecord>> {
+    type Ok = OneOrMany<RawRecord>;
+    fn put(self, record: RawRecord) -> OneOrMany<RawRecord> {
         OneOrMany::One(record)
     }
 }
@@ -361,13 +360,13 @@ impl PutRecord for TopRecord {
 /// The next record of a batch. [`put`](PutRecord::put) adds the record to
 /// the batch and clears the row in [`Cursor`], because the row is finished.
 struct BatchRecord<'s> {
-    records: &'s mut Vec<Result<RawFields, NotARecord>>,
+    records: &'s mut Vec<RawRecord>,
     cursor: &'s Cursor,
 }
 
 impl PutRecord for BatchRecord<'_> {
     type Ok = ();
-    fn put(self, record: Result<RawFields, NotARecord>) {
+    fn put(self, record: RawRecord) {
         self.records.push(record);
         self.cursor.row.set(None);
     }
@@ -377,7 +376,7 @@ impl PutRecord for BatchRecord<'_> {
 struct SourceSink<'f>(&'f Cursor);
 
 impl<'f> Sink for SourceSink<'f> {
-    type Ok = OneOrMany<Result<RawFields, NotARecord>>;
+    type Ok = OneOrMany<RawRecord>;
     type Error = FrameWriteError;
     type Seq = BatchSink<'f>;
     type Map = RecordMap<'f, TopRecord>;
@@ -386,16 +385,13 @@ impl<'f> Sink for SourceSink<'f> {
         self,
         logical: Option<Logical>,
         value: Physical<'_>,
-    ) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
+    ) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::scalar(
             logical, &value,
         )))))
     }
 
-    fn typed_null(
-        self,
-        _: FixedType,
-    ) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
+    fn typed_null(self, _: FixedType) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::Null))))
     }
 
@@ -414,7 +410,7 @@ impl<'f> Sink for SourceSink<'f> {
     fn passthrough<P: ?Sized + EncryptRef>(
         self,
         _: &P,
-    ) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
+    ) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::Passthrough))))
     }
 }
@@ -428,7 +424,7 @@ impl<'f> Sink for SourceSink<'f> {
 /// ([`check_written`](Self::check_written)).
 struct BatchSink<'f> {
     cursor: &'f Cursor,
-    records: Vec<Result<RawFields, NotARecord>>,
+    records: Vec<RawRecord>,
     begun: usize,
 }
 
@@ -446,7 +442,7 @@ impl BatchSink<'_> {
 }
 
 impl<'f> SeqSink for BatchSink<'f> {
-    type Ok = OneOrMany<Result<RawFields, NotARecord>>;
+    type Ok = OneOrMany<RawRecord>;
     type Error = FrameWriteError;
     type Element<'s>
         = ElementSink<'f, 's>
@@ -466,7 +462,7 @@ impl<'f> SeqSink for BatchSink<'f> {
         })
     }
 
-    fn end(self) -> Result<OneOrMany<Result<RawFields, NotARecord>>, FrameWriteError> {
+    fn end(self) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         self.check_written()?;
         Ok(OneOrMany::Many(self.records))
     }
@@ -783,7 +779,7 @@ mod tests {
 
     /// The fields of a record as the bytes of their frames, in source
     /// order. For a value that is not a record, the kind of that value.
-    fn bytes(record: &Result<RawFields, NotARecord>) -> Result<Vec<(String, Vec<u8>)>, NotARecord> {
+    fn bytes(record: &RawRecord) -> Result<Vec<(String, Vec<u8>)>, NotARecord> {
         record.as_ref().map_err(|error| *error).map(|entries| {
             entries
                 .iter()
