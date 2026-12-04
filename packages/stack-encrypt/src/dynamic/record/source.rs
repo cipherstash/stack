@@ -1258,4 +1258,31 @@ mod tests {
             expect_source(&refusal(None, error), None, Reason::Unframeable);
         }
     }
+
+    /// The messages of the split's two errors are fixed text. A message
+    /// names the kind of a value that is not a record, and never a value,
+    /// a field or a row.
+    #[test]
+    fn the_errors_of_the_split_have_fixed_messages() {
+        assert_eq!(
+            NotARecord(Found::Null).to_string(),
+            "expected a record, found null",
+            "a null in the place of a record"
+        );
+        assert_eq!(
+            NotARecord(Found::Passthrough).to_string(),
+            "expected a record, found a passthrough value",
+            "a passthrough value in the place of a record"
+        );
+        let error = SourceRecordError {
+            row: Some(2),
+            field: Some("age".to_owned()),
+            error: FrameWriteError::DuplicateKey,
+        };
+        assert_eq!(
+            error.to_string(),
+            "the source could not be read into records",
+            "the message leaves out the row, the field and the cause"
+        );
+    }
 }
