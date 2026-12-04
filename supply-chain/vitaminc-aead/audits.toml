@@ -261,3 +261,10 @@ user-id = 156764 # Justin W Smith (justsmth)
 start = "2022-11-09"
 end = "2027-12-04"
 notes = "aws-lc-sys holds about 2.1 million lines: the AWS-LC C library, its Rust bindings and the build script that compiles them. Nobody here can read that much code. We accept the review AWS gives its own releases. The same account publishes aws-lc-rs. This entry trusts aws-lc-sys only: aws-lc-rs, the Rust layer vitaminc-aead calls, needs its own audit."
+
+[[trusted.cc]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:rust-lang/cc-rs"
+start = "2025-09-01"
+end = "2027-12-04"
+notes = "cc runs the C compiler for build scripts. Here aws-lc-sys uses it, directly and through cmake, to compile the AWS-LC C library. Versions up to 1.2.34 were published by the crates.io user rust-lang-owner. Later versions, 1.2.55 among them, are published by the crates.io trusted publisher of the rust-lang/cc-rs repository. 1.2.55 is the version in the graph."

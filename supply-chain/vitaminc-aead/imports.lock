@@ -15,6 +15,11 @@ user-id = 696
 user-login = "fitzgen"
 user-name = "Nick Fitzgerald"
 
+[[publisher.cc]]
+version = "1.2.55"
+when = "2026-01-30"
+trusted-publisher = "github:rust-lang/cc-rs"
+
 [[publisher.unicode-normalization]]
 version = "0.1.25"
 when = "2025-10-30"
