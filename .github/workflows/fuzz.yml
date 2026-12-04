@@ -32,6 +32,7 @@ on:
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
+      - packages/vitaminc-normalize/**
       - Cargo.toml
       - Cargo.lock
       - mise.toml
