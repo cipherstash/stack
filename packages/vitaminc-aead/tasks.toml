@@ -20,15 +20,21 @@ run = [
 # package's graph, so each feature is tested on its own here, with the
 # storage bench's smoke run.
 #
+# The `aes` feature runs twice: with aws-lc-rs, the native backend, and with
+# `_test-rust-crypto-backend`, the RustCrypto backend that wasm32 builds use.
+# The workspace run turns every feature on, so it tests only the second.
+#
 # Two jiff tests check that jiff refuses to parse an instant below its own
 # minimum. jiff 1.0.0 built one only with debug assertions off, so they also
 # run in a release build. `cargo test` passes when its filter matches no
 # test, so the step also checks that both ran. On a failure it prints the
 # test output before it exits.
 ["test:vitaminc-aead:features"]
-description = "Test vitaminc-aead with each optional feature alone (jiff, rust_decimal, uuid, hlist), its release-only jiff tests, and recipher-frame with and without serde"
+description = "Test vitaminc-aead with each optional feature alone (aes with each backend, jiff, rust_decimal, uuid, hlist), its release-only jiff tests, and recipher-frame with and without serde"
 run = [
   "cargo test --locked -p vitaminc-aead",
+  "cargo test --locked -p vitaminc-aead --features aes",
+  "cargo test --locked -p vitaminc-aead --features aes,_test-rust-crypto-backend",
   "cargo test --locked -p vitaminc-aead --features jiff",
   '''
   out=$(cargo test --locked --release -p vitaminc-aead --features jiff --lib an_instant_jiff_cannot_rebuild)
