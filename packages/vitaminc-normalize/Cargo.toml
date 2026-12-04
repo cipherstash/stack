@@ -2,20 +2,25 @@
 name = "vitaminc-normalize"
 description = "Normalized equality terms for the plaintext data model. Part of the Vitamin-C cryptographic suite."
 documentation = "https://docs.rs/vitaminc-normalize"
-version.workspace = true
-repository.workspace = true
-authors.workspace = true
-edition.workspace = true
-homepage.workspace = true
-license.workspace = true
-keywords.workspace = true
-categories.workspace = true
-rust-version.workspace = true
+version = "0.10.0"
+repository = "https://github.com/cipherstash/stack"
+authors = ["Dan Draper <dan@cipherstash.com>"]
+edition = "2021"
+homepage = "https://cipherstash.com"
+license = "MIT"
+keywords = ["cryptography", "security"]
+categories = ["cryptography"]
+rust-version = "1.89.0"
+# Not published from this repository yet: crates.io serves 0.10.0, which was
+# published from cipherstash/vitaminc. release-plz.toml lists it with
+# `release = false`. Every workspace that resolves it patches crates.io's
+# copy to this one.
+publish = false
 
 [dependencies]
-vitaminc-aead = { version = "0.10.0", path = "../aead" }
-vitaminc-protected = { version = "0.10.0", path = "../protected" }
-thiserror = { workspace = true }
+vitaminc-aead = { version = "0.10.0", path = "../vitaminc-aead" }
+vitaminc-protected = "0.10.0"
+thiserror = "2.0.18"
 
 # NFC is stable for assigned code points, and the Unicode 16 assignment check
 # refuses everything else, so newer normalization releases are safe.
@@ -31,7 +36,7 @@ version = "=1.1.0"
 # Path-only, so publish order does not matter. `test-support` for
 # `plaintext::render`, the path notation the tests assert against, so there
 # is one copy of it.
-vitaminc-aead = { path = "../aead", features = ["jiff", "rust_decimal", "uuid", "test-support"] }
+vitaminc-aead = { path = "../vitaminc-aead", features = ["jiff", "rust_decimal", "uuid", "test-support"] }
 jiff = { version = "1.0.0", default-features = false }
 uuid = { version = "1", default-features = false }
 quickcheck = "1.1.0"
