@@ -56,6 +56,13 @@ zeroize = { version = "1.8", features = ["derive"] }
 neon = { version = "1", features = ["serde", "tokio"] }
 stack-profile = { version = "=0.42.3" }
 tokio = { version = "1", features = ["full"] }
+# Named only to turn on `prefer-post-quantum`. cipherstash-client and
+# stack-auth reach rustls through reqwest, which turns rustls's default
+# features off and so leaves the hybrid post-quantum group X25519MLKEM768 last
+# in aws-lc-rs's key exchange order, with no key share sent for it. Cargo
+# unifies features, so this puts it first for their requests to CTS and
+# ZeroKMS. Native only: on wasm32 the runtime's `fetch` does the TLS.
+rustls = { version = "0.23.31", default-features = false, features = ["prefer-post-quantum"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync"] }
