@@ -20,6 +20,7 @@
 //! | `a.zip(b)` | [`Zip`] | `Tee(a, b)`: both read the same value |
 //! | `a.map(f)` | [`Map`] | `a`'s |
 //! | `a.try_map(f)` | [`TryMap`] | `a`'s |
+//! | `a.convert(to, from)` | [`Convert`] | `a`'s |
 //! | `a.accepting::<C>()` | [`Accepting`] | `a`'s |
 //! | `a.under(own)` | [`Under`] | `a`'s |
 //! | `a.entry("email")` | [`Entry`] | a map sink that gives `a` the entry `email` |
@@ -45,10 +46,18 @@
 //! plaintext of another type does not compile. [`field`] carries that
 //! check to each field of a record.
 //!
+//! A declaration also says how its target is opened again: see [`Open`].
+//! One declaration serves encrypt and decrypt.
+//!
 //! One context for each target is still a rule the compiler checks.
 //! [`Declaration::zip`] asks both sides to name the same
 //! [`Declaration::Context`], and [`Zip`] hands both the one value it was
 //! handed.
+
+mod open;
+
+#[allow(unused_imports)]
+pub(crate) use open::{open, open_frame, Open};
 
 use std::borrow::Cow;
 use std::marker::PhantomData;
@@ -139,6 +148,18 @@ pub(crate) trait Declaration: Sized {
         F: FnOnce(Self::Output) -> Result<U, Error> + MaybeSend + 'static,
     {
         TryMap(self, f)
+    }
+
+    /// This declaration, with its output converted by `to`, and `from` as
+    /// the inverse. Unlike [`map`](Self::map), the result still opens what
+    /// it stored: `from` takes the stored value apart again.
+    fn convert<U, F, G>(self, to: F, from: G) -> Convert<Self, F, G>
+    where
+        U: MaybeSend + 'static,
+        F: FnOnce(Self::Output) -> U + MaybeSend + 'static,
+        G: Fn(U) -> Self::Output,
+    {
+        Convert(self, to, from)
     }
 
     /// This declaration, handed a context `C` that converts to the one it
@@ -470,11 +491,14 @@ impl Declaration for JsonIndex {
 /// This is today's [`indexed`](super::indexed)`(Equality)`, composed the
 /// same way.
 pub(crate) fn indexed_equality(
-) -> impl Declaration<Output = Encrypted<EqualityTerm>, Context = CallerContext> {
+) -> impl Open<Output = Encrypted<EqualityTerm>, Context = CallerContext> {
     ciphertext()
         .accepting::<CallerContext>()
         .zip(equality())
-        .map(|(ciphertext, terms)| Encrypted { ciphertext, terms })
+        .convert(
+            |(ciphertext, terms)| Encrypted { ciphertext, terms },
+            |stored: Encrypted<EqualityTerm>| (stored.ciphertext, stored.terms),
+        )
 }
 
 /// Any plaintext that can be walked.
@@ -600,6 +624,39 @@ where
         context: Self::Context,
     ) -> Pending<'a, U, K> {
         self.0.finish(staged, cipher, context).try_map(self.1)
+    }
+}
+
+/// A declaration with its output converted, and the inverse beside it. See
+/// [`Declaration::convert`].
+pub(crate) struct Convert<A, F, G>(A, F, G);
+
+impl<A, U, F, G> Declaration for Convert<A, F, G>
+where
+    A: Declaration,
+    U: MaybeSend + 'static,
+    F: FnOnce(A::Output) -> U + MaybeSend + 'static,
+    G: Fn(U) -> A::Output,
+{
+    type Output = U;
+    type Staged = A::Staged;
+    type Sink<'s>
+        = A::Sink<'s>
+    where
+        Self: 's;
+    type Context = A::Context;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        self.0.sink(staged)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: Self::Context,
+    ) -> Pending<'a, U, K> {
+        self.0.finish(staged, cipher, context).map(self.1)
     }
 }
 
@@ -1288,6 +1345,95 @@ mod tests {
         }
     }
 
+    mod given_a_stored_ciphertext_with_its_term {
+        use super::*;
+
+        async fn sealed_today(
+            keyset: &KeysetCipher<'_, FakeDataKeySource>,
+        ) -> Encrypted<EqualityTerm> {
+            let email = String::from(EMAIL);
+            keyset
+                .run(
+                    indexed::<String, _, Borrowed, _>(Equality),
+                    &email,
+                    context(),
+                )
+                .await
+                .expect("today's combinators encrypt")
+        }
+
+        #[tokio::test]
+        async fn the_declaration_opens_what_todays_combinators_sealed() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let stored = sealed_today(&keyset).await;
+
+            let opened: String = open(&cipher, &indexed_equality(), stored, context())
+                .await
+                .expect("the declaration opens it");
+
+            assert_eq!(opened, EMAIL, "the plaintext should come back unchanged");
+        }
+
+        #[tokio::test]
+        async fn the_declaration_opens_what_it_sealed() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let email = String::from(EMAIL);
+            let stored: Encrypted<EqualityTerm> = (&email)
+                .encrypt_into(&keyset, context())
+                .await
+                .expect("the declaration encrypts");
+
+            let opened: String = open(&cipher, &indexed_equality(), stored, context())
+                .await
+                .expect("the declaration opens it");
+
+            assert_eq!(opened, EMAIL, "the plaintext should come back unchanged");
+        }
+
+        #[tokio::test]
+        async fn opening_asks_for_the_keys_todays_decrypt_asks_for() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let new = open::<_, String, _>(
+                &cipher,
+                &indexed_equality(),
+                sealed_today(&keyset).await,
+                context(),
+            );
+            let today =
+                String::decrypt_from_with_context(sealed_today(&keyset).await, &cipher, context());
+
+            assert_eq!(
+                new.key_count(),
+                today.key_count(),
+                "the declaration should ask for as many keys as today's decrypt"
+            );
+            assert_eq!(
+                format!("{:?}", new.context()),
+                format!("{:?}", today.context()),
+                "the declaration should report the contexts today's decrypt reports"
+            );
+        }
+
+        #[tokio::test]
+        async fn another_context_does_not_open_it() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let stored = sealed_today(&keyset).await;
+            let other = CallerContext::from(nonempty!("users").with("name"));
+
+            let opened = open::<_, String, _>(&cipher, &indexed_equality(), stored, other).await;
+
+            assert!(
+                opened.is_err(),
+                "a ciphertext sealed under users/email should not open under users/name"
+            );
+        }
+    }
+
     mod given_a_value_that_counts_its_walks {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
@@ -1432,6 +1578,140 @@ mod tests {
         fn the_declaration() -> impl Declaration<Output = EncryptedUser, Context = DeclaredContext>
         {
             <EncryptedUser as EncryptTarget<&User>>::declaration()
+        }
+
+        /// The record's declaration with the inverse of its last step, so
+        /// that it opens what it stored. A derive would write `convert`
+        /// where the declaration above has `map`.
+        fn the_two_way_declaration() -> impl Open<Output = EncryptedUser, Context = DeclaredContext>
+        {
+            indexed_equality()
+                .under(label("users/email"))
+                .entry("email")
+                .zip(ciphertext().under(label("users/age")).entry("age"))
+                .record()
+                .convert(
+                    |(email, age)| EncryptedUser { email, age },
+                    |stored: EncryptedUser| (stored.email, stored.age),
+                )
+        }
+
+        /// The plaintext a stored record opens to, as a Rust type.
+        #[derive(Debug, PartialEq, vitaminc_aead::Decrypt)]
+        struct OpenedUser {
+            email: String,
+            age: u32,
+        }
+
+        #[tokio::test]
+        async fn the_declaration_opens_the_record_into_a_struct() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let record: EncryptedUser = (&user())
+                .encrypt_into(&keyset, DeclaredContext::default())
+                .await
+                .expect("the declaration encrypts");
+
+            let opened: OpenedUser = open(
+                &cipher,
+                &the_two_way_declaration(),
+                record,
+                DeclaredContext::default(),
+            )
+            .await
+            .expect("the declaration opens the record");
+
+            assert_eq!(
+                opened,
+                OpenedUser {
+                    email: String::from(EMAIL),
+                    age: 36
+                },
+                "the record should come back as its plaintext"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_declaration_opens_the_record_into_a_frame() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let record: EncryptedUser = (&user())
+                .encrypt_into(&keyset, DeclaredContext::default())
+                .await
+                .expect("the declaration encrypts");
+
+            let opened = open_frame(
+                &cipher,
+                &the_two_way_declaration(),
+                record,
+                DeclaredContext::default(),
+            )
+            .await
+            .expect("the declaration opens the record");
+
+            let fields: BTreeMap<String, serde_json::Value> =
+                recipher_frame::serde::from_slice(opened.frame().as_bytes()).expect("a map");
+            assert_eq!(
+                fields,
+                BTreeMap::from([
+                    (String::from("email"), serde_json::json!(EMAIL)),
+                    (String::from("age"), serde_json::json!(36)),
+                ]),
+                "the frame should have each field under its name, and no term"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_declaration_opens_what_todays_combinators_sealed() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let (email, age) = keyset
+                .run(todays_combinators(), &user(), DeclaredContext::default())
+                .await
+                .expect("today's combinators encrypt");
+
+            let opened: OpenedUser = open(
+                &cipher,
+                &the_two_way_declaration(),
+                EncryptedUser { email, age },
+                DeclaredContext::default(),
+            )
+            .await
+            .expect("the declaration opens a record today's combinators sealed");
+
+            assert_eq!(opened.email, EMAIL, "the email should come back unchanged");
+            assert_eq!(opened.age, 36, "the age should come back unchanged");
+        }
+
+        #[tokio::test]
+        async fn a_field_stored_in_another_fields_place_does_not_open() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let record: EncryptedUser = (&user())
+                .encrypt_into(&keyset, DeclaredContext::default())
+                .await
+                .expect("the declaration encrypts");
+            // The age's ciphertext where the email's should be.
+            let moved = EncryptedUser {
+                email: Encrypted {
+                    ciphertext: record.age,
+                    terms: record.email.terms,
+                },
+                age: record.email.ciphertext,
+            };
+
+            let opened = open_frame(
+                &cipher,
+                &the_two_way_declaration(),
+                moved,
+                DeclaredContext::default(),
+            )
+            .await;
+
+            assert!(
+                opened.is_err(),
+                "a ciphertext sealed under users/age should not open as users/email"
+            );
         }
 
         /// The same record, as today's combinators declare it.

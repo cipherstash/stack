@@ -30,7 +30,10 @@ use crate::cipher::{open_leaves, seal_tree};
 use crate::dynamic::label::{join, IntoLabel as _};
 use crate::sem::equality_of_normalized;
 use crate::sem::EqualityTerm;
-use crate::target::declaration::{ciphertext, clear, equality, run, Declaration, Fields};
+use crate::target::declaration::{
+    ciphertext, clear, equality, open_frame, run, Declaration, Fields, Open,
+};
+use crate::target::DeclaredContext;
 use crate::target::{retrieve_requests, AeadContext, CallerContext, CipherRef, Pending, Request};
 use crate::{CipherText, Descriptor, KeysetCipher, Label, NonEmpty, StackCipherText};
 
@@ -499,7 +502,7 @@ type FieldOutputs = (
 /// of a field are each there or not, so every field has this one type.
 fn planned(
     field: &FieldPlan,
-) -> Result<impl Declaration<Output = FieldOutputs, Context = CallerContext>, NotThisRecord> {
+) -> Result<impl Open<Output = FieldOutputs, Context = CallerContext>, NotThisRecord> {
     let indexes = field.indexes();
     if indexes.iter().any(|index| *index != IndexSpec::Equality) {
         return Err(NotThisRecord::NotInTheSpike);
@@ -543,9 +546,92 @@ fn stored_record(
         .collect()
 }
 
-/// Walk `source` as a record of `plan`, then seal it, through a
-/// declaration the plan builds: the plan's fields, each as an entry,
-/// collected into a [`Fields`].
+/// A stored field's map, taken apart into the outputs the field's
+/// declaration stores: the inverse of [`stored_field`].
+fn unstored_field(field: &FieldPlan, node: StackCipherText) -> Result<FieldOutputs, crate::Error> {
+    let CipherText::Map(mut outputs) = node else {
+        return Err(crate::Error::Aead);
+    };
+    let sealed = match field.has_ciphertext() {
+        true => Some(take(&mut outputs, "c").ok_or(crate::Error::Aead)?),
+        false => None,
+    };
+    let term = match field.indexes().is_empty() {
+        true => None,
+        false => {
+            let Some(CipherText::Passthrough(payload)) = take(&mut outputs, "eq") else {
+                return Err(crate::Error::Aead);
+            };
+            let bytes = passthrough_bytes(&payload).ok_or(crate::Error::Aead)?;
+            Some(EqualityTerm::try_from(bytes.as_slice()).map_err(|_| crate::Error::Aead)?)
+        }
+    };
+    let in_clear = match in_the_clear(field) {
+        true => {
+            let Some(CipherText::Passthrough(payload)) = take(&mut outputs, "passthrough") else {
+                return Err(crate::Error::Aead);
+            };
+            Some(passthrough_value(&payload).ok_or(crate::Error::Aead)?)
+        }
+        false => None,
+    };
+    Ok(((sealed, term), in_clear))
+}
+
+/// The declaration of a plan whose context is its own label: every field
+/// is under the label, then its own identity.
+fn fields_under_label(
+    plan: &Plan,
+    label: &Label,
+) -> Result<impl Open<Output = Vec<FieldOutputs>, Context = DeclaredContext>, NotThisRecord> {
+    let fields = plan
+        .fields()
+        .iter()
+        .map(|field| {
+            let own = join(label, field.identity()).map_err(|_| NotThisRecord::Context)?;
+            Ok(planned(field)?
+                .under(NonEmpty::from(own))
+                .entry(field.name().to_owned()))
+        })
+        .collect::<Result<Fields<_>, NotThisRecord>>()?;
+    Ok(fields.record())
+}
+
+/// The declaration of a plan whose context is the value of the field
+/// `of`: every other field is under that value, then its own identity. The
+/// context field is kept in the clear, and is the second output.
+fn fields_under_context_field(
+    plan: &Plan,
+    of: &str,
+) -> Result<
+    impl Open<Output = (Vec<FieldOutputs>, OwnedFrame), Context = DeclaredContext>,
+    NotThisRecord,
+> {
+    let fields = plan
+        .fields()
+        .iter()
+        .filter(|field| field.name() != of)
+        .map(|field| {
+            Ok(planned(field)?
+                .under_field(field.identity().to_owned())
+                .entry(field.name().to_owned()))
+        })
+        .collect::<Result<Fields<_>, NotThisRecord>>()?;
+    Ok(fields.context_from(of.to_owned()).record())
+}
+
+/// The names of a plan's fields, without the context field `of`.
+fn names_without(plan: &Plan, of: Option<&str>) -> Vec<String> {
+    plan.fields()
+        .iter()
+        .map(FieldPlan::name)
+        .filter(|name| Some(*name) != of)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Walk `source` as a record of `plan`, then seal it, through the
+/// declaration the plan builds.
 pub(crate) fn encrypt_declared<'a, K: 'static>(
     cipher: &'a KeysetCipher<'_, K>,
     plan: &Plan,
@@ -553,55 +639,81 @@ pub(crate) fn encrypt_declared<'a, K: 'static>(
 ) -> Pending<'a, StackCipherText, K> {
     let context = plan.declared_context();
     match plan.context_source() {
-        // Every field is under the plan's label, then its own identity.
         Context::Label(label) => {
-            let fields = plan
-                .fields()
-                .iter()
-                .map(|field| {
-                    let own = join(label, field.identity()).map_err(|_| NotThisRecord::Context)?;
-                    Ok(planned(field)?
-                        .under(NonEmpty::from(own))
-                        .entry(field.name().to_owned()))
-                })
-                .collect::<Result<Fields<_>, NotThisRecord>>();
-            let Ok(fields) = fields else {
+            let Ok(fields) = fields_under_label(plan, label) else {
                 return Pending::failed(cipher, crate::Error::Aead);
             };
-            let names = plan
-                .fields()
-                .iter()
-                .map(|field| field.name().to_owned())
-                .collect();
-            let declaration = fields
-                .record()
-                .try_map(move |outputs| Ok(CipherText::Map(stored_record(names, outputs)?)));
+            let names = names_without(plan, None);
+            let declaration =
+                fields.try_map(move |outputs| Ok(CipherText::Map(stored_record(names, outputs)?)));
             run(cipher, declaration, source, context)
         }
-        // Every field is under the value of the context field, then its
-        // own identity. The context field is kept in the clear.
         Context::Field(of) => {
-            let others = || plan.fields().iter().filter(|field| field.name() != of);
-            let fields = others()
-                .map(|field| {
-                    Ok(planned(field)?
-                        .under_field(field.identity().to_owned())
-                        .entry(field.name().to_owned()))
-                })
-                .collect::<Result<Fields<_>, NotThisRecord>>();
-            let Ok(fields) = fields else {
+            let Ok(fields) = fields_under_context_field(plan, of) else {
                 return Pending::failed(cipher, crate::Error::Aead);
             };
-            let names = others().map(|field| field.name().to_owned()).collect();
+            let names = names_without(plan, Some(of));
             let of = of.clone();
-            let declaration = fields.context_from(of.clone()).record().try_map(
-                move |(outputs, context_field)| {
-                    let mut record = stored_record(names, outputs)?;
-                    record.push((of, stored_field(((None, None), Some(context_field)))?));
-                    Ok(CipherText::Map(record))
-                },
-            );
+            let declaration = fields.try_map(move |(outputs, context_field)| {
+                let mut record = stored_record(names, outputs)?;
+                record.push((of, stored_field(((None, None), Some(context_field)))?));
+                Ok(CipherText::Map(record))
+            });
             run(cipher, declaration, source, context)
+        }
+    }
+}
+
+/// Open a stored record of `plan` into a frame, through the same
+/// declaration the plan builds to seal one. The stored tree is taken apart
+/// into the outputs the declaration stores. Then the declaration makes one
+/// key request, and one pass opens each field into its entry of the frame.
+pub(crate) fn decrypt_declared<'a, K: 'static>(
+    cipher_ref: impl Into<CipherRef<'a, K>>,
+    plan: &Plan,
+    record: StackCipherText,
+) -> Pending<'a, OwnedFrame, K> {
+    let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
+    let CipherText::Map(mut stored) = record else {
+        return Pending::failed(cipher_ref, crate::Error::Aead);
+    };
+    let mut outputs_of = |field: &FieldPlan| {
+        let at = stored
+            .iter()
+            .position(|(name, _)| name == field.name())
+            .ok_or(crate::Error::Aead)?;
+        unstored_field(field, stored.swap_remove(at).1)
+    };
+    let context = plan.declared_context();
+    match plan.context_source() {
+        Context::Label(label) => {
+            let Ok(declaration) = fields_under_label(plan, label) else {
+                return Pending::failed(cipher_ref, crate::Error::Aead);
+            };
+            let outputs = plan.fields().iter().map(&mut outputs_of).collect();
+            match outputs {
+                Ok(outputs) => open_frame(cipher_ref, &declaration, outputs, context),
+                Err(error) => Pending::failed(cipher_ref, error),
+            }
+        }
+        Context::Field(of) => {
+            let Ok(declaration) = fields_under_context_field(plan, of) else {
+                return Pending::failed(cipher_ref, crate::Error::Aead);
+            };
+            let mut others = Vec::new();
+            let mut context_field = None;
+            for field in plan.fields() {
+                match (outputs_of(field), field.name() == of) {
+                    (Ok(((None, None), Some(in_clear))), true) => context_field = Some(in_clear),
+                    (Ok(outputs), false) => others.push(outputs),
+                    (Ok(_), true) => return Pending::failed(cipher_ref, crate::Error::Aead),
+                    (Err(error), _) => return Pending::failed(cipher_ref, error),
+                }
+            }
+            let Some(context_field) = context_field else {
+                return Pending::failed(cipher_ref, crate::Error::Aead);
+            };
+            open_frame(cipher_ref, &declaration, (others, context_field), context)
         }
     }
 }
@@ -1111,6 +1223,146 @@ mod tests {
             let sealed = encrypt_declared(&keyset, &plan_with_a_label(), &row).await;
 
             assert!(sealed.is_err(), "a record with no age should be refused");
+        }
+    }
+
+    mod given_a_stored_record_and_the_plans_declaration {
+        use super::*;
+
+        /// Open a record that today's path sealed, both ways, and check
+        /// the declaration against today's decrypt: the same number of
+        /// keys, and the same plaintext.
+        async fn opens_as_today(plan: Plan, row: OwnedFrame) {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let seal = || async {
+                encrypt(&keyset, &row, &plan)
+                    .expect("fits the plan")
+                    .await
+                    .expect("today's path seals")
+            };
+
+            let declared = decrypt_declared(&cipher, &plan, seal().await);
+            let today = decrypt(&cipher, seal().await, &plan, None).expect("fits the plan");
+            assert_eq!(
+                declared.key_count(),
+                today.key_count(),
+                "the declaration should ask for as many keys as today's decrypt"
+            );
+            let declared = declared.await.expect("the declaration opens");
+            let today = today.await.expect("today's decrypt opens");
+
+            assert_eq!(
+                decoded(&declared),
+                decoded(&today),
+                "the declaration should open the record to today's plaintext"
+            );
+            assert_eq!(
+                decoded(&declared),
+                decoded(&row),
+                "the plaintext should be the record that was sealed"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_plan_with_a_context_field_opens_as_today() {
+            opens_as_today(plan_with_a_context_field(), row_with_tenant()).await;
+        }
+
+        #[tokio::test]
+        async fn a_plan_with_a_label_opens_as_today() {
+            opens_as_today(plan_with_a_label(), row()).await;
+        }
+
+        #[tokio::test]
+        async fn a_plan_with_nothing_to_seal_opens_as_today() {
+            let fields = BTreeMap::from([("plan", OwnedFrame::of("free").expect("a frame"))]);
+            let row = OwnedFrame::of(&fields).expect("a frame");
+
+            opens_as_today(plan_with_no_sealed_field(), row).await;
+        }
+
+        #[tokio::test]
+        async fn one_declaration_seals_a_record_and_opens_it() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_context_field();
+
+            let sealed = encrypt_declared(&keyset, &plan, row_with_tenant())
+                .await
+                .expect("the declaration seals");
+            let opened = decrypt_declared(&cipher, &plan, sealed)
+                .await
+                .expect("the declaration opens what it sealed");
+
+            assert_eq!(
+                decoded(&opened),
+                decoded(&row_with_tenant()),
+                "the record should come back unchanged"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_record_does_not_open_as_another_tenants() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_context_field();
+            let sealed = encrypt_declared(&keyset, &plan, row_with_tenant())
+                .await
+                .expect("the declaration seals");
+            let CipherText::Map(mut fields) = sealed else {
+                panic!("a record is a map");
+            };
+            for (name, outputs) in &mut fields {
+                if name == "tenant" {
+                    let other = OwnedFrame::of("tenants/other").expect("a frame");
+                    *outputs = CipherText::Map(vec![(
+                        "passthrough".to_owned(),
+                        passthrough_frame(other.frame()),
+                    )]);
+                }
+            }
+
+            let opened = decrypt_declared(&cipher, &plan, CipherText::Map(fields)).await;
+
+            assert!(
+                opened.is_err(),
+                "the tenant should be part of every other field's context"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_field_does_not_open_in_another_fields_place() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            // Two fields of one type, so the plaintexts would fit each other.
+            let declaration = to_vec(&serde_json::json!({
+                "first": { "context": ["users", "first"], "outputs": ["c"], "type": "string" },
+                "last": { "context": ["users", "last"], "outputs": ["c"], "type": "string" },
+            }))
+            .expect("a frame");
+            let plan = Plan::from_frame(declaration.as_protected_ref()).expect("parses");
+            let fields = BTreeMap::from([
+                ("first", OwnedFrame::of("Ada").expect("a frame")),
+                ("last", OwnedFrame::of("Lovelace").expect("a frame")),
+            ]);
+            let row = OwnedFrame::of(&fields).expect("a frame");
+            let sealed = encrypt_declared(&keyset, &plan, &row)
+                .await
+                .expect("the declaration seals");
+            let CipherText::Map(mut stored) = sealed else {
+                panic!("a record is a map");
+            };
+            // Swap the two fields' outputs.
+            let (first, last) = stored.split_at_mut(1);
+            std::mem::swap(&mut first[0].1, &mut last[0].1);
+
+            let opened = decrypt_declared(&cipher, &plan, CipherText::Map(stored)).await;
+
+            assert!(
+                opened.is_err(),
+                "a field sealed under users/first should not open as users/last"
+            );
         }
     }
 
