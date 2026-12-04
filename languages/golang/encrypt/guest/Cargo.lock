@@ -2945,8 +2945,6 @@ dependencies = [
 [[package]]
 name = "vitaminc-normalize"
 version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e333da8bb30eab39cc2c790cb860843229a0a06aefb807f4ce069a92a2e17e8d"
 dependencies = [
  "thiserror 2.0.20",
  "unicode-general-category",
