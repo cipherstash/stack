@@ -514,7 +514,7 @@ describe('supply chain — CI hardening (.github/workflows/tests.yml)', () => {
   // redundant, because it PASSES on inputs the broader one fails, so a reader
   // who found it first would get a wrong answer about what this repo enforces.
 
-  it('every pnpm-using job runs on Node 22 (literal or matrix incl. 22)', () => {
+  it('every pnpm-using job runs on Node 24 (literal or matrix incl. 24)', () => {
     for (const [jobName, job] of Object.entries(workflow.jobs)) {
       const usesPnpm = job.steps.some(
         (s) =>
@@ -532,14 +532,14 @@ describe('supply chain — CI hardening (.github/workflows/tests.yml)', () => {
         `${jobName} uses pnpm but lacks actions/setup-node`,
       ).toBeTruthy()
       const nv = String(setup?.with?.['node-version'])
-      if (nv === '22') continue
+      if (nv === '24') continue
       // Allow `${{ matrix.<key> }}` only when that matrix key resolves to
-      // an array of versions that includes 22 — so the matrix can broaden
-      // coverage without ever dropping the Node 22 hardening baseline.
+      // an array of versions that includes 24 — so the matrix can broaden
+      // coverage without ever dropping the Node 24 hardening baseline.
       const matrixRef = nv.match(/^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/)
       expect(
         matrixRef,
-        `${jobName} node version: expected '22' or matrix expression, got '${nv}'`,
+        `${jobName} node version: expected '24' or matrix expression, got '${nv}'`,
       ).toBeTruthy()
       const matrixKey = matrixRef![1]
       const versions = job.strategy?.matrix?.[matrixKey]
@@ -550,8 +550,8 @@ describe('supply chain — CI hardening (.github/workflows/tests.yml)', () => {
       const versionStrings = (versions as unknown[]).map((v) => String(v))
       expect(
         versionStrings,
-        `${jobName} matrix.${matrixKey} must include 22`,
-      ).toContain('22')
+        `${jobName} matrix.${matrixKey} must include 24`,
+      ).toContain('24')
     }
   })
 })
@@ -685,8 +685,8 @@ const ignoresAllSemverMajor = (entry: DependabotUpdate): boolean =>
 // languages/typescript/packages/utils/ holds only config/ and logger/, with no
 // package.json of its own.
 //
-// Expanded with node:fs `globSync` (Node 22, which package.json engines already
-// require) rather than a glob library — this package has none, and a check on
+// Expanded with node:fs `globSync` (Node 22 and later; package.json engines
+// require 24) rather than a glob library — this package has none, and a check on
 // dependency policy is a poor place to add a dependency.
 const unmonitoredDirectories = (
   entry: Pick<DependabotUpdate, 'directory' | 'directories'>,

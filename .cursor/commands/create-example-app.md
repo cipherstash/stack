@@ -97,7 +97,7 @@ ACCEPTANCE TESTS (per example)
    → creates rows with encrypted fields; readback shows decrypted values; a query returns expected rows.
 2) Re-running `demo` is idempotent (or intentionally reseeds) without unhandled errors.
 3) `npm run typecheck` passes.
-4) No ESM/CJS mismatch under Node 22.
+4) No ESM/CJS mismatch under Node 24.
 5) Minimality: respects Simplicity Budget; ≤ 1 non-essential dependency.
 6) Directness: demo code calls the ORM/client directly.
 7) README: no banned words/emojis; Quickstart works verbatim on a clean machine.

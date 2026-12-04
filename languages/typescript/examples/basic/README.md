@@ -5,7 +5,7 @@ This basic example demonstrates how to use the `@cipherstash/stack` package and 
 ## Installing the basic example
 
 > [!IMPORTANT]
-> You need Node.js 22+ and npm (or [pnpm](https://pnpm.io/installation)).
+> You need Node.js 24+ and npm (or [pnpm](https://pnpm.io/installation)).
 
 Create a new project or use an existing one, then install the package:
 

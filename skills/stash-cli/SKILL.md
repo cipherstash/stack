@@ -877,7 +877,7 @@ Required: `SUPERUSER`, **or** `CREATE` on the database *and* on the `public` sch
 
 ## Requirements
 
-- Node.js >= 22
+- Node.js >= 24
 - PostgreSQL with sufficient permissions (check with `stash eql preflight`)
 - `stash.config.ts` with a valid `databaseUrl` — or run `stash init` / `stash eql install` to scaffold it
 - Optional peer dependency: `@cipherstash/stack` >= 0.6.0 (required for the commands that load your encryption client)

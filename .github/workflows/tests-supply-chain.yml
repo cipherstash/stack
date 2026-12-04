@@ -73,7 +73,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           # Do not use caching in this cache-testing workflow
           package-manager-cache: false
 

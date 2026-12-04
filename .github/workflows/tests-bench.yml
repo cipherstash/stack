@@ -60,7 +60,7 @@ jobs:
         with:
           # This job's existing Node; the composite defaults to 24 for the
           # integration suites.
-          node-version: 22
+          node-version: 24
 
       # The bench unit checks import @cipherstash/stack, and the `stash eql
       # install` in the bench `globalSetup` runs the CLI; both load

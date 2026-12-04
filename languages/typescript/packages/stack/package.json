@@ -245,6 +245,6 @@
 		"@cipherstash/auth-win32-x64-msvc": "workspace:*"
 	},
 	"engines": {
-		"node": ">=22"
+		"node": ">=24"
 	}
 }

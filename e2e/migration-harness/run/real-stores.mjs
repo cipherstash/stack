@@ -45,7 +45,7 @@ async function publishAdminPort(target, port, network, resources) {
     '64m',
     '-p',
     `127.0.0.1::${port}`,
-    'node:22-bookworm-slim',
+    'node:24-bookworm-slim',
     'node',
     '-e',
     `const net = require('node:net');

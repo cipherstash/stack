@@ -2,7 +2,7 @@
   "name": "protect-to-stack-guide-example",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18.0" },
+  "engines": { "node": ">=24" },
   "scripts": {
     "postgres": "node --experimental-strip-types --env-file-if-exists=.env run.ts",
     "dynamodb": "node --experimental-strip-types --env-file-if-exists=.env dynamodb-run.ts"

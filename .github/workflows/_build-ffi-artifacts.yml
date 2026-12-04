@@ -65,7 +65,7 @@ jobs:
 
       - uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           package-manager-cache: false
 
       # No pnpm and no install: the script reads `neon.rust` out of the six
@@ -162,7 +162,7 @@ jobs:
 
       - uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           package-manager-cache: false
 
       - name: Install node-gyp
@@ -416,7 +416,7 @@ jobs:
 
       - uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           package-manager-cache: false
 
       - name: Install node-gyp
