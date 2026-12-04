@@ -164,7 +164,7 @@ mod conversion;
 pub(crate) mod core;
 #[cfg(feature = "dynamic")]
 #[allow(dead_code)]
-mod declaration;
+pub(crate) mod declaration;
 pub(crate) mod index;
 mod input;
 mod operations;

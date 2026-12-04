@@ -23,6 +23,12 @@
 //! | `a.under(own)` | [`Under`] | `a`'s |
 //! | `a.at("email")` | [`At`] | a map sink that gives `a` the entry `email` |
 //! | `a.record()` | [`Record`] | `a`'s, counting the entries |
+//! | `a.within("email")` | [`Within`] | `a`'s |
+//! | `a.context_from("tenant")` | [`ContextFrom`] | `Tee(a, ..)`: the fields, and the entry `tenant` |
+//!
+//! `within` and `context_from` are for a record whose context is the value
+//! of one of its fields. The walk can reach that field last, so the
+//! context is settled in the finishing step, when the walk is over.
 //!
 //! `at` takes the place of `project`. A field of a record is not borrowed
 //! from a struct. It is the entry of that name, taken as the record is
@@ -37,6 +43,7 @@
 use std::marker::PhantomData;
 
 use stack_kms::MaybeSend;
+use vitaminc_aead::frame::{FrameWriter, OwnedFrame};
 use vitaminc_aead::plaintext::{
     Error as _, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
 };
@@ -46,10 +53,12 @@ use vitaminc_aead::{
     Plaintext, Tee, Unspecified,
 };
 use vitaminc_normalize::{Term, Terms};
+use vitaminc_protected::Buffer;
 
 use super::core::seal_pending;
 use super::index::Encrypted;
 use super::{AeadContext, CallerContext, DeclaredContext, Pending};
+use crate::dynamic::IntoLabel as _;
 use crate::sem::{EqualityTerm, TermError};
 use crate::{Descriptor, Error, KeysetCipher, Label, NonEmpty, StackCipherText};
 
@@ -138,6 +147,24 @@ pub(crate) trait Declaration: Sized {
         Self::Staged: FieldsSeen,
     {
         Record(self)
+    }
+
+    /// This declaration under the record's context, then `identity`: a
+    /// field of a record whose context is read from the record.
+    fn within(self, identity: &'static str) -> Within<Self>
+    where
+        Self::Context: From<CallerContext>,
+    {
+        Within(self, identity)
+    }
+
+    /// These fields, with the record's context read from the entry `key`.
+    /// That entry is kept in the clear, and is the second output.
+    fn context_from(self, key: &'static str) -> ContextFrom<Self>
+    where
+        Self: Declaration<Context = RecordContext>,
+    {
+        ContextFrom(self, clear().at(key))
     }
 }
 
@@ -262,6 +289,48 @@ impl Declaration for EqualityOf {
                 .under_context(query, stored),
             Err(error) => Pending::failed(cipher, error),
         }
+    }
+}
+
+/// Keep the value as a frame, in the clear. The declaration [`clear`]
+/// returns.
+pub(crate) struct Clear<C>(PhantomData<fn(C)>);
+
+/// Keep the value as a frame, in the clear: nothing is sealed, and the
+/// context the declaration is handed is not used.
+pub(crate) fn clear<C: Clone + 'static>() -> Clear<C> {
+    Clear(PhantomData)
+}
+
+/// What [`Clear`] stages: the bytes of the frame.
+pub(crate) struct ClearStaged(Buffer);
+
+impl Default for ClearStaged {
+    fn default() -> Self {
+        Self(Buffer::new())
+    }
+}
+
+impl<C: Clone + 'static> Declaration for Clear<C> {
+    type Output = OwnedFrame;
+    type Staged = ClearStaged;
+    type Sink<'s> = FrameWriter<'s, WalkError>;
+    type Context = C;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        FrameWriter::reporting(&mut staged.0, 0)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        _: C,
+    ) -> Pending<'a, OwnedFrame, K> {
+        Pending::ready(
+            cipher,
+            OwnedFrame::from_buffer(staged.0).map_err(|_| Error::Aead),
+        )
     }
 }
 
@@ -672,6 +741,101 @@ impl<'s, M: MapSink> MapSink for Counting<'s, M> {
 
     fn end(self) -> Result<M::Ok, M::Error> {
         self.inner.end()
+    }
+}
+
+// =============================================================================
+// A record whose context is one of its fields: `within` and `context_from`
+// =============================================================================
+
+/// The context a field is handed when its record's context is read from
+/// the record: what the caller declared, and the value of the context
+/// field.
+#[derive(Clone)]
+pub(crate) struct RecordContext {
+    declared: DeclaredContext,
+    base: Label,
+}
+
+/// A declaration under the record's context, then its own identity. See
+/// [`Declaration::within`].
+pub(crate) struct Within<A>(A, &'static str);
+
+impl<A> Declaration for Within<A>
+where
+    A: Declaration,
+    A::Context: From<CallerContext>,
+{
+    type Output = A::Output;
+    type Staged = A::Staged;
+    type Sink<'s>
+        = A::Sink<'s>
+    where
+        Self: 's;
+    type Context = RecordContext;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        self.0.sink(staged)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: RecordContext,
+    ) -> Pending<'a, Self::Output, K> {
+        // The record's context, then this field's identity.
+        let Ok(label) = Label::new(context.base.segments().chain([self.1])) else {
+            return Pending::failed(cipher, Error::Aead);
+        };
+        match context.declared.checked_under(NonEmpty::from(label)) {
+            Ok(context) => self.0.finish(staged, cipher, context.into()),
+            Err(error) => Pending::failed(cipher, error),
+        }
+    }
+}
+
+/// Fields whose context is read from one entry of the record. See
+/// [`Declaration::context_from`].
+pub(crate) struct ContextFrom<A>(A, At<Clear<()>>);
+
+impl<A> Declaration for ContextFrom<A>
+where
+    A: Declaration<Context = RecordContext>,
+{
+    type Output = (A::Output, OwnedFrame);
+    type Staged = (A::Staged, AtStaged<ClearStaged>);
+    type Sink<'s>
+        = Tee<A::Sink<'s>, AtSink<'s, Clear<()>>>
+    where
+        Self: 's;
+    type Context = DeclaredContext;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        Tee(self.0.sink(&mut staged.0), self.1.sink(&mut staged.1))
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: DeclaredContext,
+    ) -> Pending<'a, Self::Output, K> {
+        // The walk is over, so the context field has been read, wherever
+        // in the record it was.
+        let Ok(frame) = OwnedFrame::from_buffer(staged.1.inner.0) else {
+            return Pending::failed(cipher, Error::Aead);
+        };
+        let Ok(base) = (&frame).into_label() else {
+            return Pending::failed(cipher, Error::Aead);
+        };
+        let context = RecordContext {
+            declared: context,
+            base,
+        };
+        self.0
+            .finish(staged.0, cipher, context)
+            .map(move |fields| (fields, frame))
     }
 }
 

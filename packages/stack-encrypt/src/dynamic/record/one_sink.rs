@@ -709,6 +709,162 @@ mod tests {
         }
     }
 
+    mod given_the_same_record_as_a_declaration {
+        use super::*;
+        use crate::target::declaration::{ciphertext, indexed_equality, run, Declaration};
+        use crate::target::DeclaredContext;
+
+        /// The record of `plan_with_a_context_field`, written with the
+        /// combinators: what a plan would build at run time. Its output is
+        /// the tree a record is stored in.
+        fn the_declaration() -> impl Declaration<Output = StackCipherText, Context = DeclaredContext>
+        {
+            indexed_equality()
+                .within("email")
+                .at("email")
+                .zip(ciphertext().within("age").at("age"))
+                .context_from("tenant")
+                .record()
+                .map(|((email, age), tenant)| {
+                    let eq = bytes_node(email.terms.as_bytes().to_vec()).expect("a term frames");
+                    let field = |outputs: Vec<(&str, StackCipherText)>| {
+                        CipherText::Map(
+                            outputs
+                                .into_iter()
+                                .map(|(key, node)| (key.to_owned(), node))
+                                .collect(),
+                        )
+                    };
+                    CipherText::Map(vec![
+                        ("age".to_owned(), field(vec![("c", age)])),
+                        (
+                            "email".to_owned(),
+                            field(vec![("c", email.ciphertext), ("eq", eq)]),
+                        ),
+                        (
+                            "tenant".to_owned(),
+                            field(vec![("passthrough", passthrough_frame(tenant.frame()))]),
+                        ),
+                    ])
+                })
+        }
+
+        #[tokio::test]
+        async fn the_term_is_todays_term_though_the_tenant_arrives_last() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_context_field();
+
+            let record = run(
+                &keyset,
+                the_declaration(),
+                row_with_tenant(),
+                DeclaredContext::default(),
+            )
+            .await
+            .expect("the declaration encrypts");
+            let today = encrypt(&keyset, row_with_tenant(), &plan)
+                .expect("fits the plan")
+                .await
+                .expect("sealed");
+
+            assert_eq!(
+                term_bytes(output(&record, "email", "eq")),
+                term_bytes(output(&today, "email", "eq")),
+                "the declaration's equality term should be today's term"
+            );
+        }
+
+        #[tokio::test]
+        async fn todays_decrypt_opens_the_record() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_context_field();
+
+            let record = run(
+                &keyset,
+                the_declaration(),
+                row_with_tenant(),
+                DeclaredContext::default(),
+            )
+            .await
+            .expect("the declaration encrypts");
+            let today = encrypt(&keyset, row_with_tenant(), &plan)
+                .expect("fits the plan")
+                .await
+                .expect("sealed");
+
+            let opened = decrypt(&cipher, record, &plan, None)
+                .expect("fits the plan")
+                .await
+                .expect("today's decrypt opens the record the declaration sealed");
+            let opened_today = decrypt(&cipher, today, &plan, None)
+                .expect("fits the plan")
+                .await
+                .expect("opens");
+            assert_eq!(
+                opened.frame().as_bytes(),
+                opened_today.frame().as_bytes(),
+                "the record should open to the same plaintext as today's"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_record_does_not_open_as_another_tenants() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let plan = plan_with_a_context_field();
+            let sealed = run(
+                &keyset,
+                the_declaration(),
+                row_with_tenant(),
+                DeclaredContext::default(),
+            )
+            .await
+            .expect("the declaration encrypts");
+            let CipherText::Map(mut fields) = sealed else {
+                panic!("a record is a map");
+            };
+            for (name, outputs) in &mut fields {
+                if name == "tenant" {
+                    let other = OwnedFrame::of("tenants/other").expect("a frame");
+                    *outputs = CipherText::Map(vec![(
+                        "passthrough".to_owned(),
+                        passthrough_frame(other.frame()),
+                    )]);
+                }
+            }
+
+            let opened = decrypt(&cipher, CipherText::Map(fields), &plan, None)
+                .expect("fits the plan")
+                .await;
+
+            assert!(
+                opened.is_err(),
+                "the tenant should be part of every other field's context"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_record_with_no_tenant_is_refused() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let sealed = run(
+                &keyset,
+                the_declaration(),
+                row(),
+                DeclaredContext::default(),
+            )
+            .await;
+
+            assert!(
+                sealed.is_err(),
+                "a record with no context field should be refused"
+            );
+        }
+    }
+
     mod given_a_record_under_the_plans_label {
         use super::*;
 
