@@ -1,0 +1,1143 @@
+//! SPIKE, not for merging. The combinators, written as adapters over one
+//! trait, as the standard library's iterator adapters are.
+//!
+//! A [`Declaration`] says how a value becomes a target, in two steps:
+//!
+//! 1. The value is walked once into the declaration's sink. The sink
+//!    stages what the target needs: the plaintext tree to seal, the
+//!    normalized scalar of a term. Nothing is sealed or keyed, and the
+//!    sink holds no context.
+//! 2. The declaration's finishing step is handed what the walk staged, the
+//!    cipher and one context. It requests the keys, seals and keys, and
+//!    builds the target.
+//!
+//! [`ciphertext`] and [`equality`] are the declarations of one operation
+//! each. Every other declaration is built from them with the adapters, and
+//! each adapter is a small struct that is a declaration too:
+//!
+//! | Adapter | The struct | Its sink |
+//! |---|---|---|
+//! | `a.zip(b)` | [`Zip`] | `Tee(a, b)`: both read the same value |
+//! | `a.map(f)` | [`Map`] | `a`'s |
+//! | `a.accepting::<C>()` | [`Accepting`] | `a`'s |
+//! | `a.under(own)` | [`Under`] | `a`'s |
+//! | `a.at("email")` | [`At`] | a map sink that gives `a` the entry `email` |
+//! | `a.record()` | [`Record`] | `a`'s, counting the entries |
+//!
+//! `at` takes the place of `project`. A field of a record is not borrowed
+//! from a struct. It is the entry of that name, taken as the record is
+//! walked. So one declaration serves a Rust struct and a frame from a
+//! language binding.
+//!
+//! One context for each target is still a rule the compiler checks.
+//! [`Declaration::zip`] asks both sides to name the same
+//! [`Declaration::Context`], and [`Zip`] hands both the one value it was
+//! handed.
+
+use std::marker::PhantomData;
+
+use stack_kms::MaybeSend;
+use vitaminc_aead::plaintext::{
+    Error as _, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
+};
+use vitaminc_aead::shape::Root;
+use vitaminc_aead::{
+    Encrypt, EncryptError, EncryptRef, EncryptSink, IntoAad as _, IntoContext as _, Node,
+    Plaintext, Tee, Unspecified,
+};
+use vitaminc_normalize::{Term, Terms};
+
+use super::core::seal_pending;
+use super::index::Encrypted;
+use super::{AeadContext, CallerContext, DeclaredContext, Pending};
+use crate::sem::{EqualityTerm, TermError};
+use crate::{Descriptor, Error, KeysetCipher, Label, NonEmpty, StackCipherText};
+
+/// The one error type of the walk: every sink teed in it reports this.
+pub(crate) type WalkError = EncryptError<Unspecified>;
+
+fn refused(why: &'static str) -> WalkError {
+    WalkError::source(SourceError::msg(why))
+}
+
+// =============================================================================
+// The trait
+// =============================================================================
+
+/// How a value becomes a target: a sink for the one walk of the value, and
+/// the step that finishes what the walk staged.
+pub(crate) trait Declaration: Sized {
+    /// What this declaration builds.
+    type Output: 'static;
+    /// What one walk leaves. Nothing in it is sealed or keyed.
+    type Staged: Default + 'static;
+    /// The sink a value is walked into. It writes into a [`Staged`].
+    ///
+    /// [`Staged`]: Self::Staged
+    type Sink<'s>: Sink<Error = WalkError>
+    where
+        Self: 's;
+    /// The one context the finishing step is handed.
+    type Context: Clone + 'static;
+
+    /// The sink that stages a value in `staged`.
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s>;
+
+    /// Request the keys, seal and key what the walk staged, and build the
+    /// output, under `context`.
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: Self::Context,
+    ) -> Pending<'a, Self::Output, K>;
+
+    /// This declaration and `other`, from one walk, under one context.
+    fn zip<B>(self, other: B) -> Zip<Self, B>
+    where
+        B: Declaration<Context = Self::Context>,
+    {
+        Zip(self, other)
+    }
+
+    /// This declaration, with its output converted by `f`.
+    fn map<U, F>(self, f: F) -> Map<Self, F>
+    where
+        U: 'static,
+        F: FnOnce(Self::Output) -> U + MaybeSend + 'static,
+    {
+        Map(self, f)
+    }
+
+    /// This declaration, handed a context `C` that converts to the one it
+    /// needs.
+    fn accepting<C>(self) -> Accepting<Self, C>
+    where
+        C: Into<Self::Context> + Clone + 'static,
+    {
+        Accepting(self, PhantomData)
+    }
+
+    /// This declaration under `own`, extended by the surrounding context.
+    fn under(self, own: NonEmpty<Label>) -> Under<Self>
+    where
+        Self::Context: From<CallerContext>,
+    {
+        Under(self, own)
+    }
+
+    /// This declaration, for the entry `key` of a record.
+    fn at(self, key: &'static str) -> At<Self> {
+        At(self, key)
+    }
+
+    /// These fields as a whole record: an entry that no field takes is
+    /// refused.
+    fn record(self) -> Record<Self>
+    where
+        Self::Staged: FieldsSeen,
+    {
+        Record(self)
+    }
+}
+
+/// Encrypt `source` as `declaration` says: one walk into its sink, then
+/// its finishing step under `context`.
+pub(crate) fn run<'a, D: Declaration, K: 'static>(
+    cipher: &'a KeysetCipher<'_, K>,
+    declaration: D,
+    source: impl Encrypt,
+    context: D::Context,
+) -> Pending<'a, D::Output, K> {
+    let mut staged = D::Staged::default();
+    // The sink borrows the declaration and `staged`, so the walk ends
+    // before either moves.
+    let walked = source.visit(declaration.sink(&mut staged)).is_ok();
+    match walked {
+        true => declaration.finish(staged, cipher, context),
+        false => Pending::failed(cipher, Error::Aead),
+    }
+}
+
+/// A target that names its own declaration: what
+/// [`EncryptTarget`](super::EncryptTarget) is to an
+/// [`Encryption`](super::Encryption).
+pub(crate) trait Declared: Sized + 'static {
+    /// The context the declaration needs.
+    type Context: Clone + 'static;
+
+    /// The declaration of this target.
+    fn declaration() -> impl Declaration<Output = Self, Context = Self::Context>;
+}
+
+/// Encrypt `source` into `T`, as `T` declares.
+pub(crate) fn encrypt_into<'a, T: Declared, K: 'static>(
+    cipher: &'a KeysetCipher<'_, K>,
+    source: impl Encrypt,
+    context: T::Context,
+) -> Pending<'a, T, K> {
+    run(cipher, T::declaration(), source, context)
+}
+
+// =============================================================================
+// The operations
+// =============================================================================
+
+/// Seal the value. The declaration [`ciphertext`] returns.
+pub(crate) struct Ciphertext;
+
+/// Seal the value, under the [`AeadContext`] the declaration is handed.
+pub(crate) fn ciphertext() -> Ciphertext {
+    Ciphertext
+}
+
+impl Declaration for Ciphertext {
+    type Output = StackCipherText;
+    type Staged = Option<Node<Plaintext>>;
+    type Sink<'s> = EncryptSink<&'s mut Option<Node<Plaintext>>, Unspecified>;
+    type Context = AeadContext;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        EncryptSink::into(staged)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: AeadContext,
+    ) -> Pending<'a, StackCipherText, K> {
+        let Some(tree) = staged else {
+            return Pending::failed(cipher, Error::Aead);
+        };
+        match context.sealable() {
+            Ok(context) => {
+                let context = context.into_context();
+                let descriptor = Descriptor::from_piece(&context);
+                let piece = context.clone().into_owned();
+                let aad = context.into_aad().into_owned();
+                seal_pending(cipher, tree, aad, descriptor).under_context(piece.clone(), piece)
+            }
+            Err(error) => Pending::failed(cipher, error),
+        }
+    }
+}
+
+/// Derive the equality term of the value. The declaration [`equality`]
+/// returns.
+pub(crate) struct EqualityOf;
+
+/// Derive the equality term of the value, under the [`CallerContext`] the
+/// declaration is handed.
+pub(crate) fn equality() -> EqualityOf {
+    EqualityOf
+}
+
+impl Declaration for EqualityOf {
+    type Output = EqualityTerm;
+    type Staged = Vec<Term>;
+    type Sink<'s> = Terms<'s, WalkError>;
+    type Context = CallerContext;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        Terms::new(staged)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        mut staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: CallerContext,
+    ) -> Pending<'a, EqualityTerm, K> {
+        // One term, at the root: the value is one scalar with an equality
+        // domain. The rule is `sem::normalized`'s.
+        let normalized = match (staged.pop(), staged.is_empty()) {
+            (Some(term), true) if term.path.steps().is_empty() => term.normalized,
+            _ => return Pending::failed(cipher, Error::from(TermError::NoEqualityTerm)),
+        };
+        let (query, stored) = (context.query(), context.stored());
+        match context.validated() {
+            Ok(context) => cipher
+                .equality_term_normalized(normalized, CallerContext::query_nonempty(context))
+                .under_context(query, stored),
+            Err(error) => Pending::failed(cipher, error),
+        }
+    }
+}
+
+/// Seal the value and derive its equality term, from one walk. The
+/// ciphertext takes the AEAD half of the context the term takes.
+///
+/// This is today's [`indexed`](super::indexed)`(Equality)`, composed the
+/// same way.
+pub(crate) fn indexed_equality(
+) -> impl Declaration<Output = Encrypted<EqualityTerm>, Context = CallerContext> {
+    ciphertext()
+        .accepting::<CallerContext>()
+        .zip(equality())
+        .map(|(ciphertext, terms)| Encrypted { ciphertext, terms })
+}
+
+impl Declared for Encrypted<EqualityTerm> {
+    type Context = CallerContext;
+
+    fn declaration() -> impl Declaration<Output = Self, Context = CallerContext> {
+        indexed_equality()
+    }
+}
+
+// =============================================================================
+// The adapters
+// =============================================================================
+
+/// Two declarations from one walk, under one context. See
+/// [`Declaration::zip`].
+pub(crate) struct Zip<A, B>(A, B);
+
+impl<A, B> Declaration for Zip<A, B>
+where
+    A: Declaration,
+    B: Declaration<Context = A::Context>,
+{
+    type Output = (A::Output, B::Output);
+    type Staged = (A::Staged, B::Staged);
+    type Sink<'s>
+        = Tee<A::Sink<'s>, B::Sink<'s>>
+    where
+        Self: 's;
+    type Context = A::Context;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        Tee(self.0.sink(&mut staged.0), self.1.sink(&mut staged.1))
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: Self::Context,
+    ) -> Pending<'a, Self::Output, K> {
+        self.0
+            .finish(staged.0, cipher, context.clone())
+            .zip(self.1.finish(staged.1, cipher, context))
+    }
+}
+
+/// A declaration with its output converted. See [`Declaration::map`].
+pub(crate) struct Map<A, F>(A, F);
+
+impl<A, U, F> Declaration for Map<A, F>
+where
+    A: Declaration,
+    U: 'static,
+    F: FnOnce(A::Output) -> U + MaybeSend + 'static,
+{
+    type Output = U;
+    type Staged = A::Staged;
+    type Sink<'s>
+        = A::Sink<'s>
+    where
+        Self: 's;
+    type Context = A::Context;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        self.0.sink(staged)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: Self::Context,
+    ) -> Pending<'a, U, K> {
+        self.0.finish(staged, cipher, context).map(self.1)
+    }
+}
+
+/// A declaration handed a context that converts to the one it needs. See
+/// [`Declaration::accepting`].
+pub(crate) struct Accepting<A, C>(A, PhantomData<fn(C)>);
+
+impl<A, C> Declaration for Accepting<A, C>
+where
+    A: Declaration,
+    C: Into<A::Context> + Clone + 'static,
+{
+    type Output = A::Output;
+    type Staged = A::Staged;
+    type Sink<'s>
+        = A::Sink<'s>
+    where
+        Self: 's;
+    type Context = C;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        self.0.sink(staged)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: C,
+    ) -> Pending<'a, Self::Output, K> {
+        self.0.finish(staged, cipher, context.into())
+    }
+}
+
+/// A declaration under a context of its own. See [`Declaration::under`].
+pub(crate) struct Under<A>(A, NonEmpty<Label>);
+
+impl<A> Declaration for Under<A>
+where
+    A: Declaration,
+    A::Context: From<CallerContext>,
+{
+    type Output = A::Output;
+    type Staged = A::Staged;
+    type Sink<'s>
+        = A::Sink<'s>
+    where
+        Self: 's;
+    type Context = DeclaredContext;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        self.0.sink(staged)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: DeclaredContext,
+    ) -> Pending<'a, Self::Output, K> {
+        match context.checked_under(self.1) {
+            Ok(context) => self.0.finish(staged, cipher, context.into()),
+            Err(error) => Pending::failed(cipher, error),
+        }
+    }
+}
+
+// =============================================================================
+// A record: `at` and `record`
+// =============================================================================
+
+/// A declaration for one entry of a record. See [`Declaration::at`].
+pub(crate) struct At<A>(A, &'static str);
+
+/// What [`At`] stages: what its declaration stages, and whether the walk
+/// reached its entry.
+pub(crate) struct AtStaged<S> {
+    inner: S,
+    seen: bool,
+}
+
+impl<S: Default> Default for AtStaged<S> {
+    fn default() -> Self {
+        Self {
+            inner: S::default(),
+            seen: false,
+        }
+    }
+}
+
+impl<A: Declaration> Declaration for At<A> {
+    type Output = A::Output;
+    type Staged = AtStaged<A::Staged>;
+    type Sink<'s>
+        = AtSink<'s, A>
+    where
+        Self: 's;
+    type Context = A::Context;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        AtSink {
+            declaration: &self.0,
+            key: self.1,
+            staged,
+        }
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: Self::Context,
+    ) -> Pending<'a, Self::Output, K> {
+        self.0.finish(staged.inner, cipher, context)
+    }
+}
+
+/// The sink of [`At`]: a map, in which one entry is the declaration's.
+pub(crate) struct AtSink<'s, A: Declaration> {
+    declaration: &'s A,
+    key: &'static str,
+    staged: &'s mut AtStaged<A::Staged>,
+}
+
+impl<'s, A: Declaration> Sink for AtSink<'s, A> {
+    type Ok = ();
+    type Error = WalkError;
+    type Seq = NotASequence;
+    type Map = Self;
+
+    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), WalkError> {
+        Err(refused("a record is a map"))
+    }
+
+    fn typed_null(self, _: FixedType) -> Result<(), WalkError> {
+        Err(refused("a record is a map"))
+    }
+
+    fn seq(self, _: Option<usize>) -> Result<NotASequence, WalkError> {
+        Err(refused("a record is a map"))
+    }
+
+    fn map(self, _: Option<usize>) -> Result<Self, WalkError> {
+        Ok(self)
+    }
+
+    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), WalkError> {
+        Err(refused("a record is a map"))
+    }
+}
+
+impl<'s, A: Declaration> MapSink for AtSink<'s, A> {
+    type Ok = ();
+    type Error = WalkError;
+    /// The declaration's sink for its own entry, and no sink for any other.
+    type Entry<'e>
+        = Option<A::Sink<'e>>
+    where
+        Self: 'e;
+
+    fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, WalkError> {
+        if key != self.key {
+            return Ok(None);
+        }
+        if self.staged.seen {
+            return Err(refused("a field is given twice"));
+        }
+        self.staged.seen = true;
+        Ok(Some(self.declaration.sink(&mut self.staged.inner)))
+    }
+
+    fn end(self) -> Result<(), WalkError> {
+        match self.staged.seen {
+            true => Ok(()),
+            false => Err(refused("a field of the record is missing")),
+        }
+    }
+}
+
+/// Never built. The `Sink` trait asks every sink to name a sequence type.
+pub(crate) enum NotASequence {}
+
+impl SeqSink for NotASequence {
+    type Ok = ();
+    type Error = WalkError;
+    type Element<'s> = EncryptSink<Root, Unspecified>;
+
+    fn element(&mut self) -> Result<Self::Element<'_>, WalkError> {
+        match *self {}
+    }
+
+    fn end(self) -> Result<(), WalkError> {
+        match self {}
+    }
+}
+
+/// How many fields the walk reached. [`Record`] compares it with the
+/// number of entries the walk gave.
+pub(crate) trait FieldsSeen {
+    fn fields_seen(&self) -> usize;
+}
+
+impl<S> FieldsSeen for AtStaged<S> {
+    fn fields_seen(&self) -> usize {
+        usize::from(self.seen)
+    }
+}
+
+impl<A: FieldsSeen, B: FieldsSeen> FieldsSeen for (A, B) {
+    fn fields_seen(&self) -> usize {
+        self.0.fields_seen() + self.1.fields_seen()
+    }
+}
+
+/// Fields as a whole record. See [`Declaration::record`].
+pub(crate) struct Record<A>(A);
+
+/// What [`Record`] stages: what its fields stage, and how many entries the
+/// walk gave.
+pub(crate) struct RecordStaged<S> {
+    fields: S,
+    entries: usize,
+}
+
+impl<S: Default> Default for RecordStaged<S> {
+    fn default() -> Self {
+        Self {
+            fields: S::default(),
+            entries: 0,
+        }
+    }
+}
+
+impl<A> Declaration for Record<A>
+where
+    A: Declaration,
+    A::Staged: FieldsSeen,
+{
+    type Output = A::Output;
+    type Staged = RecordStaged<A::Staged>;
+    type Sink<'s>
+        = Counting<'s, A::Sink<'s>>
+    where
+        Self: 's;
+    type Context = A::Context;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        Counting {
+            inner: self.0.sink(&mut staged.fields),
+            entries: &mut staged.entries,
+        }
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: Self::Context,
+    ) -> Pending<'a, Self::Output, K> {
+        // A field given twice and a field that is missing were refused in
+        // the walk. So more entries than fields means an entry that no
+        // field took.
+        if staged.entries != staged.fields.fields_seen() {
+            return Pending::failed(cipher, Error::Aead);
+        }
+        self.0.finish(staged.fields, cipher, context)
+    }
+}
+
+/// A sink that counts the entries of the map it is given, and hands
+/// everything to `inner`.
+pub(crate) struct Counting<'s, S> {
+    inner: S,
+    entries: &'s mut usize,
+}
+
+impl<'s, S: Sink> Sink for Counting<'s, S> {
+    type Ok = S::Ok;
+    type Error = S::Error;
+    type Seq = S::Seq;
+    type Map = Counting<'s, S::Map>;
+
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, S::Error> {
+        self.inner.scalar(ty, value)
+    }
+
+    fn typed_null(self, ty: FixedType) -> Result<S::Ok, S::Error> {
+        self.inner.typed_null(ty)
+    }
+
+    fn seq(self, len: Option<usize>) -> Result<S::Seq, S::Error> {
+        self.inner.seq(len)
+    }
+
+    fn map(self, len: Option<usize>) -> Result<Self::Map, S::Error> {
+        Ok(Counting {
+            inner: self.inner.map(len)?,
+            entries: self.entries,
+        })
+    }
+
+    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<S::Ok, S::Error> {
+        self.inner.passthrough(value)
+    }
+}
+
+impl<'s, M: MapSink> MapSink for Counting<'s, M> {
+    type Ok = M::Ok;
+    type Error = M::Error;
+    type Entry<'e>
+        = M::Entry<'e>
+    where
+        Self: 'e;
+
+    fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, M::Error> {
+        *self.entries += 1;
+        self.inner.entry(key)
+    }
+
+    fn end(self) -> Result<M::Ok, M::Error> {
+        self.inner.end()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::kms::FakeDataKeySource;
+    use crate::target::{indexed, Borrowed, DecryptFrom as _, Equality};
+    use crate::{nonempty, StackCipher};
+
+    const EMAIL: &str = "ada@example.com";
+
+    fn context() -> CallerContext {
+        CallerContext::from(nonempty!("users").with("email"))
+    }
+
+    async fn a_cipher() -> StackCipher<FakeDataKeySource> {
+        StackCipher::builder()
+            .kms(FakeDataKeySource::new())
+            .init()
+            .await
+            .expect("a cipher")
+    }
+
+    mod given_a_ciphertext_with_an_equality_term {
+        use super::*;
+
+        #[tokio::test]
+        async fn the_term_is_todays_term() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let email = String::from(EMAIL);
+
+            let new: Encrypted<EqualityTerm> = encrypt_into(&keyset, &email, context())
+                .await
+                .expect("the declaration encrypts");
+            let today = keyset
+                .run(
+                    indexed::<String, _, Borrowed, _>(Equality),
+                    &email,
+                    context(),
+                )
+                .await
+                .expect("today's combinators encrypt");
+
+            assert_eq!(
+                new.terms, today.terms,
+                "the declaration's equality term should be today's term"
+            );
+        }
+
+        #[tokio::test]
+        async fn each_way_makes_the_same_requests_under_the_same_contexts() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let email = String::from(EMAIL);
+
+            let new = encrypt_into::<Encrypted<EqualityTerm>, _>(&keyset, &email, context());
+            let today = keyset.run(
+                indexed::<String, _, Borrowed, _>(Equality),
+                &email,
+                context(),
+            );
+
+            assert_eq!(
+                new.key_count(),
+                today.key_count(),
+                "the declaration should ask for as many keys as today's combinators"
+            );
+            assert_eq!(
+                format!("{:?}", new.context()),
+                format!("{:?}", today.context()),
+                "the declaration should report the contexts today's combinators report"
+            );
+        }
+
+        #[tokio::test]
+        async fn todays_decrypt_opens_the_ciphertext() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let email = String::from(EMAIL);
+
+            let sealed: Encrypted<EqualityTerm> = encrypt_into(&keyset, &email, context())
+                .await
+                .expect("the declaration encrypts");
+            let opened = String::decrypt_from_with_context(sealed, &cipher, context())
+                .await
+                .expect("today's decrypt opens it");
+
+            assert_eq!(opened, EMAIL, "the plaintext should come back unchanged");
+        }
+
+        #[tokio::test]
+        async fn another_context_does_not_open_it() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let email = String::from(EMAIL);
+
+            let sealed: Encrypted<EqualityTerm> = encrypt_into(&keyset, &email, context())
+                .await
+                .expect("the declaration encrypts");
+            let other = CallerContext::from(nonempty!("users").with("name"));
+            let opened = String::decrypt_from_with_context(sealed, &cipher, other).await;
+
+            assert!(
+                opened.is_err(),
+                "a ciphertext sealed under users/email should not open under users/name"
+            );
+        }
+    }
+
+    mod given_a_value_that_counts_its_walks {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        use super::*;
+
+        /// A text value that counts how many times it is walked.
+        struct Counted {
+            text: String,
+            walks: Arc<AtomicUsize>,
+        }
+
+        impl EncryptRef for Counted {
+            const REF_DEPTH: Option<usize> = Some(0);
+            const REF_FIXED: Option<FixedType> = None;
+
+            fn visit_ref<S: Sink>(&self, sink: S) -> Result<S::Ok, S::Error> {
+                self.walks.fetch_add(1, Ordering::SeqCst);
+                self.text.as_str().visit(sink)
+            }
+        }
+
+        impl Encrypt for Counted {
+            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                self.visit_ref(sink)
+            }
+        }
+
+        fn counted() -> (Counted, Arc<AtomicUsize>) {
+            let walks = Arc::new(AtomicUsize::new(0));
+            let value = Counted {
+                text: String::from(EMAIL),
+                walks: Arc::clone(&walks),
+            };
+            (value, walks)
+        }
+
+        #[tokio::test]
+        async fn the_declaration_walks_it_once() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let (value, walks) = counted();
+
+            encrypt_into::<Encrypted<EqualityTerm>, _>(&keyset, value.lend(), context())
+                .await
+                .expect("the declaration encrypts");
+
+            assert_eq!(
+                walks.load(Ordering::SeqCst),
+                1,
+                "the ciphertext and the term should come from one walk"
+            );
+        }
+
+        #[tokio::test]
+        async fn todays_combinators_walk_it_once_for_each_operation() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let (value, walks) = counted();
+
+            keyset
+                .run(
+                    indexed::<Counted, _, Borrowed, _>(Equality),
+                    &value,
+                    context(),
+                )
+                .await
+                .expect("today's combinators encrypt");
+
+            assert_eq!(
+                walks.load(Ordering::SeqCst),
+                2,
+                "the ciphertext operation and the term operation should each walk the value"
+            );
+        }
+    }
+
+    mod given_a_record_of_two_fields {
+        use std::collections::BTreeMap;
+
+        use vitaminc_aead::frame::OwnedFrame;
+
+        use super::*;
+        use crate::Encryption;
+
+        struct User {
+            email: String,
+            age: u32,
+        }
+
+        impl Encrypt for &User {
+            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                let mut map = sink.map(Some(2))?;
+                self.email.as_str().visit(map.entry("email")?)?;
+                self.age.visit(map.entry("age")?)?;
+                map.end()
+            }
+        }
+
+        #[derive(Debug)]
+        struct EncryptedUser {
+            email: Encrypted<EqualityTerm>,
+            age: StackCipherText,
+        }
+
+        fn label(path: &str) -> NonEmpty<Label> {
+            NonEmpty::from(Label::parse(path).expect("a label"))
+        }
+
+        /// What a derive would write for `EncryptedUser`: one expression.
+        impl Declared for EncryptedUser {
+            type Context = DeclaredContext;
+
+            fn declaration() -> impl Declaration<Output = Self, Context = DeclaredContext> {
+                indexed_equality()
+                    .under(label("users/email"))
+                    .at("email")
+                    .zip(ciphertext().under(label("users/age")).at("age"))
+                    .record()
+                    .map(|(email, age)| EncryptedUser { email, age })
+            }
+        }
+
+        /// The same record, as today's combinators declare it.
+        fn todays_combinators<'s, K: 'static>(
+        ) -> Encryption<'s, User, (Encrypted<EqualityTerm>, StackCipherText), K, DeclaredContext>
+        {
+            indexed::<String, _, Borrowed, _>(Equality)
+                .under(label("users/email"))
+                .project(|user: &User| &user.email)
+                .zip(
+                    crate::target::ciphertext::<u32, _, Borrowed>()
+                        .under(label("users/age"))
+                        .project(|user: &User| &user.age),
+                )
+        }
+
+        fn user() -> User {
+            User {
+                email: String::from(EMAIL),
+                age: 36,
+            }
+        }
+
+        fn frame_of(fields: &[(&'static str, OwnedFrame)]) -> OwnedFrame {
+            let fields: BTreeMap<&str, &OwnedFrame> =
+                fields.iter().map(|(key, value)| (*key, value)).collect();
+            OwnedFrame::of(&fields).expect("a frame")
+        }
+
+        fn text(value: &str) -> OwnedFrame {
+            OwnedFrame::of(value).expect("a frame")
+        }
+
+        fn number(value: u32) -> OwnedFrame {
+            OwnedFrame::of(value).expect("a frame")
+        }
+
+        /// The same record as a value from a language binding: a frame.
+        fn a_frame() -> OwnedFrame {
+            frame_of(&[("email", text(EMAIL)), ("age", number(36))])
+        }
+
+        fn email_context() -> CallerContext {
+            CallerContext::from(label("users/email"))
+        }
+
+        fn age_context() -> CallerContext {
+            CallerContext::from(label("users/age"))
+        }
+
+        #[tokio::test]
+        async fn the_term_is_todays_term() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let user = user();
+
+            let record: EncryptedUser = encrypt_into(&keyset, &user, DeclaredContext::default())
+                .await
+                .expect("the declaration encrypts");
+            let (email, _) = keyset
+                .run(todays_combinators(), &user, DeclaredContext::default())
+                .await
+                .expect("today's combinators encrypt");
+
+            assert_eq!(
+                record.email.terms, email.terms,
+                "the record's equality term should be today's term"
+            );
+        }
+
+        #[tokio::test]
+        async fn each_way_makes_the_same_requests_under_the_same_contexts() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let user = user();
+
+            let new = encrypt_into::<EncryptedUser, _>(&keyset, &user, DeclaredContext::default());
+            let today = keyset.run(todays_combinators(), &user, DeclaredContext::default());
+
+            assert_eq!(
+                new.key_count(),
+                today.key_count(),
+                "the record should ask for as many keys as today's combinators"
+            );
+            assert_eq!(
+                format!("{:?}", new.context()),
+                format!("{:?}", today.context()),
+                "the record should report the contexts today's combinators report"
+            );
+        }
+
+        #[tokio::test]
+        async fn todays_decrypt_opens_each_field_under_its_own_context() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let record: EncryptedUser = encrypt_into(&keyset, &user(), DeclaredContext::default())
+                .await
+                .expect("the declaration encrypts");
+            let email = String::decrypt_from_with_context(record.email, &cipher, email_context())
+                .await
+                .expect("the email opens under users/email");
+            let age = u32::decrypt_from_with_context(record.age, &cipher, age_context())
+                .await
+                .expect("the age opens under users/age");
+
+            assert_eq!(email, EMAIL, "the email should come back unchanged");
+            assert_eq!(age, 36, "the age should come back unchanged");
+        }
+
+        #[tokio::test]
+        async fn a_field_does_not_open_under_another_fields_context() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let record: EncryptedUser = encrypt_into(&keyset, &user(), DeclaredContext::default())
+                .await
+                .expect("the declaration encrypts");
+            let opened =
+                String::decrypt_from_with_context(record.email, &cipher, age_context()).await;
+
+            assert!(
+                opened.is_err(),
+                "the email, sealed under users/email, should not open under users/age"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_frame_from_a_binding_goes_through_the_same_declaration() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let from_struct: EncryptedUser =
+                encrypt_into(&keyset, &user(), DeclaredContext::default())
+                    .await
+                    .expect("the struct encrypts");
+            let from_frame: EncryptedUser =
+                encrypt_into(&keyset, a_frame(), DeclaredContext::default())
+                    .await
+                    .expect("the frame encrypts");
+
+            assert_eq!(
+                from_frame.email.terms, from_struct.email.terms,
+                "a frame and a struct with the same fields should give the same term"
+            );
+            let age = u32::decrypt_from_with_context(from_frame.age, &cipher, age_context())
+                .await
+                .expect("the frame's age opens under users/age");
+            assert_eq!(age, 36, "the frame's age should come back unchanged");
+        }
+
+        #[tokio::test]
+        async fn a_frame_with_a_missing_field_is_refused() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let no_age = frame_of(&[("email", text(EMAIL))]);
+
+            let missing =
+                encrypt_into::<EncryptedUser, _>(&keyset, no_age, DeclaredContext::default()).await;
+
+            assert!(missing.is_err(), "a record with no age should be refused");
+        }
+
+        #[tokio::test]
+        async fn a_frame_with_an_unknown_field_is_refused() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let with_name = frame_of(&[
+                ("email", text(EMAIL)),
+                ("age", number(36)),
+                ("name", text("Ada")),
+            ]);
+
+            let unknown =
+                encrypt_into::<EncryptedUser, _>(&keyset, with_name, DeclaredContext::default())
+                    .await;
+
+            assert!(
+                unknown.is_err(),
+                "a record with a field the declaration does not name should be refused"
+            );
+        }
+
+        #[tokio::test]
+        async fn fields_that_are_not_a_whole_record_ignore_an_unknown_field() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let with_name = frame_of(&[
+                ("email", text(EMAIL)),
+                ("age", number(36)),
+                ("name", text("Ada")),
+            ]);
+            // The same fields, with no `record()` at the end.
+            let fields = indexed_equality()
+                .under(label("users/email"))
+                .at("email")
+                .zip(ciphertext().under(label("users/age")).at("age"));
+
+            let sealed = run(&keyset, fields, with_name, DeclaredContext::default()).await;
+
+            assert!(
+                sealed.is_ok(),
+                "without `record()`, an entry that no field takes should be ignored"
+            );
+        }
+    }
+
+    mod given_a_value_that_is_not_one_scalar {
+        use super::*;
+
+        #[tokio::test]
+        async fn the_equality_term_is_refused_as_today() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let list = vec![String::from("a"), String::from("b")];
+
+            let new = encrypt_into::<Encrypted<EqualityTerm>, _>(&keyset, &list, context()).await;
+            let today = keyset
+                .run(
+                    indexed::<Vec<String>, _, Borrowed, _>(Equality),
+                    &list,
+                    context(),
+                )
+                .await;
+
+            assert!(
+                new.is_err(),
+                "a list has no equality term, so the declaration should refuse it"
+            );
+            assert!(
+                today.is_err(),
+                "a list has no equality term, so today's combinators should refuse it"
+            );
+        }
+    }
+}

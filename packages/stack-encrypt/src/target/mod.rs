@@ -162,14 +162,14 @@ mod collections;
 mod context;
 mod conversion;
 pub(crate) mod core;
+#[cfg(feature = "dynamic")]
+#[allow(dead_code)]
+mod declaration;
 pub(crate) mod index;
 mod input;
 mod operations;
 mod pending;
 mod request;
-#[cfg(feature = "dynamic")]
-#[allow(dead_code)]
-mod sink_target;
 mod source;
 pub mod transcode;
 
