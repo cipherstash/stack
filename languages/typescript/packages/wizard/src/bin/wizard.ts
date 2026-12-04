@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import * as p from '@clack/prompts'
 import { config } from 'dotenv'
 import { detectPackageManager } from '../lib/detect.js'
+import { nodeVersionError } from '../lib/node-version.js'
 import { run } from '../run.js'
 import { parseArgs } from './parse-args.js'
 
@@ -62,6 +63,12 @@ async function main() {
 
   if (modeError) {
     p.log.error(modeError)
+    process.exit(1)
+  }
+
+  const nodeError = nodeVersionError(process.versions.node)
+  if (nodeError) {
+    p.log.error(nodeError)
     process.exit(1)
   }
 

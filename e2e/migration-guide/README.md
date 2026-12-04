@@ -2,7 +2,7 @@
 
 These examples accompany the [two-store migration guide](../../docs/migration/protect-dynamodb-to-stack.md). EQL v2/v3 are data generations; the target npm package is Stack 1.2.1. Nothing here uses v4.
 
-Use Node.js 24 or later. Copy this directory to a disposable location outside the monorepo and run:
+Use Node.js 22.18 or later. Copy this directory to a disposable location outside the monorepo and run:
 
 ```bash
 npm install

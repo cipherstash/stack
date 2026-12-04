@@ -6,6 +6,11 @@
 # one runtime across every package; this file keeps what is genuinely
 # package-local, which is the Rust toolchain.
 #
+# Not yet moved to 24: this package's three tsconfigs still extend
+# `@tsconfig/node22`, and `@types/node` is still `^22` (root `package.json`,
+# the `pnpm-workspace.yaml` catalog, bench and the prisma example). Moving
+# them is a separate follow-up to the Node 24 minimum.
+#
 # zig + cargo-zigbuild are pinned to the versions proven by the successful
 # v0.27.0 release (run 28709228045). `latest` is how cargo-zigbuild 0.23.0
 # silently broke the Release workflow (its cargo-options bump dropped the

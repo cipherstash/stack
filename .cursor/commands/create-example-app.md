@@ -53,7 +53,7 @@ CODE STYLE
 - Prisma/Drizzle/Raw SQL: choose CJS or ESM for least friction; document choice in one sentence.
 
 REQUIRED DX & SCRIPTS (per example)
-- Node ≥ 22. Use local binaries (no global installs).
+- Node ≥ 24. Use local binaries (no global installs).
 - Docker Compose for Postgres (shared at root or per example).
 - Scripts:
   - `dev:db` → `docker compose up -d db`

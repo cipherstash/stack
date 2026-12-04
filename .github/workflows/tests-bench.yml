@@ -57,10 +57,6 @@ jobs:
       # incidental here: the bench `globalSetup` installs EQL v3 by shelling out
       # to the real `stash eql install --eql-version 3`.
       - uses: ./.github/actions/integration-setup
-        with:
-          # This job's existing Node; the composite defaults to 24 for the
-          # integration suites.
-          node-version: 24
 
       # The bench unit checks import @cipherstash/stack, and the `stash eql
       # install` in the bench `globalSetup` runs the CLI; both load

@@ -7,7 +7,7 @@ Choose the procedure for your existing store:
 - **DynamoDB:** follow the scalar compatibility explanation and steps 1–7 below.
 - **PostgreSQL with existing EQL v2 columns:** follow [PostgreSQL v2 → v3](#postgresql-v2--v3). Copying DynamoDB attributes into an already-v3 database is a separate optional example, not this database upgrade.
 
-For both procedures, inventory your schema and queries, retain access to the original workspace/keyset, take a recoverable backup, and rehearse on a disposable copy before deployment. Install Node.js 24 or later. Keep the four `CS_*` credentials available, but do not commit them. The package upgrade and database conversion are separate steps; installing a new SDK does not change existing PostgreSQL column types.
+For both procedures, inventory your schema and queries, retain access to the original workspace/keyset, take a recoverable backup, and rehearse on a disposable copy before deployment. Install Node.js 22 or later (22.18+ for the executable TypeScript examples). Keep the four `CS_*` credentials available, but do not commit them. The package upgrade and database conversion are separate steps; installing a new SDK does not change existing PostgreSQL column types.
 
 This guide moves an app from `@cipherstash/protect@10.2.1` and `@cipherstash/protect-dynamodb@6.0.1` to `@cipherstash/stack` 1.x. These versions also pull in `@cipherstash/protect-ffi@0.18.1` and `@cipherstash/schema@2.0.2`; the legacy versions are removed with Protect. Stack still depends on its own newer `@cipherstash/protect-ffi`.
 
@@ -64,7 +64,7 @@ npm install --save-exact @cipherstash/stack@1.2.1
 
 If the app's `package.json` also declares `@cipherstash/schema` or `@cipherstash/protect-ffi` directly, remove those with `npm uninstall`. Commit the resulting package manifest and lockfile. Stack retains its own newer FFI dependency; do not remove that transitive dependency.
 
-Stack needs Node.js 24 or later. It reads the same four `CS_*` variables from the environment, so retain the same workspace and key access used to write the data. If the app passed credentials explicitly to Protect, populate these environment variables or configure the equivalent Stack credentials. If the app passed a `keyset` to `protect()`, pass the same keyset to `Encryption` as `config.keyset`. A client bound to a different keyset either fails to decrypt or, if it was granted the old keyset, decrypts but mints terms that match no existing `__hmac`. Keysets are untested by these suites.
+Stack needs Node.js 22 or later. It reads the same four `CS_*` variables from the environment, so retain the same workspace and key access used to write the data. If the app passed credentials explicitly to Protect, populate these environment variables or configure the equivalent Stack credentials. If the app passed a `keyset` to `protect()`, pass the same keyset to `Encryption` as `config.keyset`. A client bound to a different keyset either fails to decrypt or, if it was granted the old keyset, decrypts but mints terms that match no existing `__hmac`. Keysets are untested by these suites.
 
 Stack finds its service endpoints from `CS_WORKSPACE_CRN`. Protect 10.2.1 did not: outside `ap-southeast-2` it needed `CS_CTS_HOST` and `CS_ZEROKMS_HOST` set explicitly. Stack still honours both variables when they are set, so remove them from ordinary managed deployments. Keep them only for a deliberately configured private or custom endpoint, and check that endpoint before relying on it.
 

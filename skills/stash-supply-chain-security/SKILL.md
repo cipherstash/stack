@@ -120,7 +120,7 @@ and `npm dist-tag` changes.
 
 Before adding a new direct dep, ask:
 
-- Does Node ≥ 22 (our minimum) already provide this?
+- Does Node ≥ 24 (our minimum) already provide this?
 - Is the package actively maintained? Check Snyk's database (security.snyk.io) — practice #14
 - What does `npm pack <pkg>` show in the actual tarball? (npmjs.org's web view can lie — practice #15)
 
