@@ -492,10 +492,6 @@ criteria = "safe-to-run"
 version = "0.10.0"
 criteria = "safe-to-deploy"
 
-[[exemptions.vitaminc-encrypt]]
-version = "0.10.0"
-criteria = "safe-to-run"
-
 [[exemptions.vitaminc-normalize]]
 version = "0.10.0"
 criteria = "safe-to-run"
