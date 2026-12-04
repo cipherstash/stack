@@ -1,5 +1,6 @@
 ---
 status: superseded by ADR-0004
+renumbered: was ADR-0002 until 2026-11-29; the one-value-model record keeps that number
 ---
 
 # Move CI from Blacksmith to GitHub-hosted runners and RunsOn
