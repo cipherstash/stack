@@ -56,7 +56,7 @@ use std::marker::PhantomData;
 use stack_kms::MaybeSend;
 use vitaminc_aead::frame::{FrameWriter, OwnedFrame};
 use vitaminc_aead::plaintext::{
-    Error as _, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
+    Error as _, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError, ValueKind,
 };
 use vitaminc_aead::shape::Root;
 use vitaminc_aead::{
@@ -71,7 +71,7 @@ use super::index::Encrypted;
 use super::source::Source;
 use super::{AeadContext, CallerContext, DeclaredContext, Pending};
 use crate::dynamic::{read_json, IntoLabel as _};
-use crate::json::{JsonDocument, JsonOptions};
+use crate::json::{JsonDocument, JsonOptions, JsonPlaintext};
 use crate::sem::{EqualityTerm, TermError};
 use crate::{Descriptor, Error, KeysetCipher, Label, NonEmpty, StackCipherText};
 
@@ -396,10 +396,18 @@ pub(crate) struct JsonIndex(JsonOptions);
 /// Seal a JSON document under the JSON index with `options`: what today's
 /// [`json_document`](super::json_document) declares.
 ///
-/// A document is walked as one scalar, its JSON text. The sink keeps that
-/// text. The finishing step parses it, and then does what the JSON index
-/// does today, with its own walk of the document: it derives every term
-/// under the keyset, and seals every entry.
+/// The sink keeps the value as it is walked, and the value can be either
+/// of two things:
+///
+/// - JSON text, one scalar: what a [`JsonPlaintext`](crate::json::JsonPlaintext)
+///   and a binding's JSON field are. The finishing step parses the text.
+/// - A map or a sequence: a Rust struct, or a map from a binding. The
+///   finishing step reads the document from its structure, so any value
+///   that can be walked can be a JSON document.
+///
+/// Then the finishing step does what the JSON index does today, with its
+/// own walk of the document: it derives every term under the keyset, and
+/// seals every entry.
 pub(crate) fn json_document(options: JsonOptions) -> JsonIndex {
     JsonIndex(options)
 }
@@ -423,8 +431,19 @@ impl Declaration for JsonIndex {
         let Ok(frame) = OwnedFrame::from_buffer(staged.0) else {
             return Pending::failed(cipher, Error::Aead);
         };
-        let Ok(document) = read_json(frame.frame()) else {
-            return Pending::failed(cipher, Error::Aead);
+        let document = match frame.frame().kind() {
+            // A map or a sequence is the document's own structure.
+            Some(ValueKind::Object | ValueKind::Array) => {
+                recipher_frame::serde::from_slice::<serde_json::Value>(frame.frame().as_bytes())
+                    .map(JsonPlaintext::from)
+                    .map_err(|_| Error::Aead)
+            }
+            // Anything else has to be JSON text.
+            _ => read_json(frame.frame()).map_err(|_| Error::Aead),
+        };
+        let document = match document {
+            Ok(document) => document,
+            Err(error) => return Pending::failed(cipher, error),
         };
         let (query, stored) = (context.query(), context.stored());
         match context.validated() {
@@ -1802,6 +1821,93 @@ mod tests {
                 opened.value(),
                 &profile(),
                 "the document should come back unchanged"
+            );
+        }
+
+        /// The same profile as a Rust struct, walked as a map of its fields.
+        struct Profile {
+            name: String,
+            tags: Vec<String>,
+            age: u32,
+        }
+
+        impl Encrypt for &Profile {
+            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                let mut map = sink.map(Some(3))?;
+                (&self.name).visit(map.entry("name")?)?;
+                (&self.tags).visit(map.entry("tags")?)?;
+                (&self.age).visit(map.entry("age")?)?;
+                map.end()
+            }
+        }
+
+        #[tokio::test]
+        async fn a_struct_walked_as_a_map_is_todays_document() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let profile_struct = Profile {
+                name: String::from("ada"),
+                tags: vec![String::from("a"), String::from("b")],
+                age: 36,
+            };
+
+            let new = run(
+                &keyset,
+                json_document(JsonOptions::default()),
+                &profile_struct,
+                profile_context(),
+            )
+            .await
+            .expect("the declaration seals a struct");
+            let today = todays(&keyset).await;
+
+            assert_eq!(
+                selectors(&new),
+                selectors(&today),
+                "a struct should have the selectors of the same document as JSON"
+            );
+            assert_eq!(
+                entries(&new),
+                6,
+                "the root and each node should have an entry"
+            );
+            let opened = JsonPlaintext::decrypt_from_with_context(new, &cipher, profile_context())
+                .await
+                .expect("today's decrypt opens it");
+            assert_eq!(
+                opened.value(),
+                &profile(),
+                "the struct should come back as the same document"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_map_from_a_binding_is_todays_document() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            // The profile as a map of frames, and not as JSON text.
+            let tags = vec![String::from("a"), String::from("b")];
+            let fields = BTreeMap::from([
+                ("name", OwnedFrame::of("ada").expect("a frame")),
+                ("tags", OwnedFrame::of(&tags).expect("a frame")),
+                ("age", OwnedFrame::of(36u32).expect("a frame")),
+            ]);
+            let map = OwnedFrame::of(&fields).expect("a frame");
+
+            let new = run(
+                &keyset,
+                json_document(JsonOptions::default()),
+                map,
+                profile_context(),
+            )
+            .await
+            .expect("the declaration seals a map");
+            let today = todays(&keyset).await;
+
+            assert_eq!(
+                selectors(&new),
+                selectors(&today),
+                "a map should have the selectors of the same document as JSON"
             );
         }
 
