@@ -59,22 +59,26 @@ optional = true
 
 # The AES-256-GCM cipher (`aes`): aws-lc-rs on native targets, RustCrypto's
 # aes-gcm on wasm32.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies.aws-lc-rs]
-version = "1.17.0"
-optional = true
+#
+# On native targets aes-gcm is optional and only `_test-rust-crypto-backend`
+# turns it on. On wasm32 it is always a dependency, as in vitaminc-encrypt
+# 0.10, which this cipher came from. A feature turns on a dependency by name
+# on every target that declares it, so if `aes` turned on aes-gcm for wasm32
+# it would turn it on for native targets too. Cargo also refuses a second,
+# renamed entry for the same crate.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+aws-lc-rs = { version = "1.17.0", optional = true }
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "zeroize"], optional = true }
 
-[dependencies.aes-gcm]
-version = "0.10"
-default-features = false
-features = ["aes", "alloc", "zeroize"]
-optional = true
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "zeroize"] }
 
 [features]
 # The AES-256-GCM `Cipher` and its key, in the `aes` module.
-aes = ["dep:aws-lc-rs", "dep:aes-gcm"]
+aes = ["dep:aws-lc-rs"]
 # Not an API. Forces the RustCrypto backend on native targets, so its tests
 # run without a wasm toolchain.
-_test-rust-crypto-backend = ["aes"]
+_test-rust-crypto-backend = ["aes", "dep:aes-gcm"]
 jiff = ["dep:jiff"]
 rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
