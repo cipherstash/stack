@@ -30,17 +30,12 @@ pub(crate) const NONCE_LEN: usize = 12;
 mod tests {
     use super::{CipherKey, NONCE_LEN};
 
-    // wasm-pack invokes Node by default — no `wasm_bindgen_test_configure!` needed.
-    #[cfg(target_arch = "wasm32")]
-    use wasm_bindgen_test::wasm_bindgen_test;
-
     /// Cross-backend byte-parity check.
     ///
     /// The same test runs against the `aws-lc-rs` backend on native targets,
     /// and against RustCrypto with the `_test-rust-crypto-backend` feature or
     /// on wasm32. Both must produce the byte string in `EXPECTED`.
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[test]
     fn cross_backend_byte_parity() {
         // Fixed inputs — chosen to exercise: non-empty plaintext, non-empty AAD,
         // a plaintext length that's not a block boundary (so we cover GCM's
@@ -86,13 +81,11 @@ mod tests {
         );
     }
 
-    // Deterministic counterparts to the quickcheck round-trip tests in
-    // `cipher::test`. Those property tests can't run under wasm-bindgen-test
-    // because quickcheck's runner uses `std::thread`, which isn't available on
-    // wasm32-unknown-unknown — so the cases below carry the same `#[cfg_attr]`
-    // attribute swap as the KAT and gate all three configurations (native
-    // aws-lc-rs, native RustCrypto, wasm32 RustCrypto in Node) on the same
-    // round-trip and failure-path behaviour.
+    // Fixed-input versions of the quickcheck round-trip tests in
+    // `cipher::test`. Those property tests are not compiled on wasm32. The
+    // cases below are, so the same round-trip and failure checks run against
+    // all three backends: aws-lc-rs on native targets, RustCrypto on native
+    // targets, and RustCrypto on wasm32-wasip1 under wasmtime.
 
     fn fixed_key() -> [u8; 32] {
         [
@@ -120,26 +113,22 @@ mod tests {
         assert_eq!(&buf[..pt_len], plaintext);
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[test]
     fn roundtrip_no_aad() {
         roundtrip(b"hello world", b"");
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[test]
     fn roundtrip_with_aad() {
         roundtrip(b"hello world", b"associated data");
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[test]
     fn roundtrip_empty_plaintext() {
         roundtrip(b"", b"some aad");
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[test]
     fn roundtrip_multi_block_plaintext() {
         // 200 bytes — spans multiple AES blocks (16B each) plus a partial tail,
         // catching any block-boundary handling regression.
@@ -147,8 +136,7 @@ mod tests {
         roundtrip(&pt, b"multi-block aad");
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[test]
     fn open_fails_with_wrong_aad() {
         let key = fixed_key();
         let nonce = fixed_nonce();
@@ -164,8 +152,7 @@ mod tests {
         );
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[test]
     fn open_fails_with_wrong_key() {
         let nonce = fixed_nonce();
 
@@ -185,8 +172,7 @@ mod tests {
         );
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[test]
     fn open_fails_with_tampered_ciphertext() {
         let key = fixed_key();
         let nonce = fixed_nonce();
@@ -205,8 +191,7 @@ mod tests {
         );
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[test]
     fn a_seal_that_fails_leaves_no_plaintext_in_the_buffer() {
         let cipher = CipherKey::new(&fixed_key()).expect("key");
         let short_nonce = [0u8; NONCE_LEN - 1];

@@ -107,9 +107,6 @@ futures-executor = "0.3.31"
 serde_json = "1"
 jiff = { version = "1.0.1", default-features = false }
 
-[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-wasm-bindgen-test = "0.3"
-
 [[test]]
 name = "aes_cipher"
 required-features = ["aes"]

@@ -4566,7 +4566,6 @@ dependencies = [
  "vitaminc-prf",
  "vitaminc-protected 0.10.0",
  "vitaminc-random 0.10.0",
- "wasm-bindgen-test",
  "zeroize",
 ]
 
