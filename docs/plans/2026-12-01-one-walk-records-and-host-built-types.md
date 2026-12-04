@@ -1,8 +1,8 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 3 December 2026. A spike of step
-1.4 is in draft PR #2043. That PR is not for merging. Nothing else in this
-plan is built. Decisions by Dan Draper:
+Status: draft, 1 December 2026, updated 5 December 2026. A spike of the
+encrypt, decrypt, and query paths is in draft PR #2043. That PR is not for
+merging. Nothing else in this plan is built. Decisions by Dan Draper:
 
 - Encryption works as serde does. Any plaintext structure gives one
   `StackCipherText`. A record is a `Map`, and a batch of records is a
@@ -19,22 +19,35 @@ plan is built. Decisions by Dan Draper:
 - A query comes back as a `StackCipherText` too. That is the second phase.
 - The public API may change.
 
-Decisions from the spike, made on 2 December 2026 and 3 December 2026:
+Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 
-- A record is walked once, by one sink that `stack-encrypt` builds from the
-  plan. The caller adds no adapter sink. Where the record sink needs
-  something from `vitaminc-aead`, `vitaminc-aead` changes.
-- The encrypt sink holds no context. One function derives each leaf's
+- A target says how it is encrypted with a declaration: a sink for one walk
+  of the value, and a finishing step. The combinators become adapters over
+  that one trait, as the standard library's iterator adapters are. This is
+  the interim step of the third decision above.
+- One declaration of a field seals the field, opens it, and gives its query
+  terms.
+- A record's plan builds a declaration at run time. The derive writes one
+  at compile time. Both use the same adapters.
+- `plaintext.encrypt_into::<T>()` is to `EncryptTarget<S>` what `collect` is
+  to `FromIterator`. The impl of `EncryptTarget<S>` says which plaintext
+  types a target takes.
+- The JSON index is one operation in a declaration.
+- Today's combinators are removed when every target has moved:
+  `Encryption`, `Decryption`, and `KeysetCipher::run`.
+- The encrypt sink has no context. One function derives each leaf's
   additional authenticated data (AAD) from the leaf's place in the tree.
 - A value staged for encryption is a `Node<Plaintext>`. Only
   `target::Pending` is called `Pending`.
 - `Cipher` is the only cipher trait. A tree is sealed with a closure, as it
   is opened. `AsyncCipher` is deleted.
 - The AES-256-GCM cipher moves into `vitaminc-aead`, and
-  `vitaminc-normalize` moves into this repository. Nothing here then depends on
-  `vitaminc-encrypt` 0.10.
+  `vitaminc-normalize` moves into this repository. Nothing here then depends
+  on `vitaminc-encrypt` 0.10.
+- The two crates get the layout in [Crate layout](#crate-layout).
+- `encrypt_tree` and `decrypt_tree` are removed. `run_decryption` is
+  private.
 - The readability refactor of the dynamic record path (#2042) merges first.
-  The pull requests of step 1.4 stack on it.
 
 Stored data fixes one format, so this plan does not choose it. An EQL
 value's `c` is the text `stack-encrypt:1:` followed by base64 of the sealed
@@ -49,6 +62,8 @@ Code is cited as it stands on `next` at `54e647124`.
 - [The design](#the-design)
 - [What was checked](#what-was-checked)
 - [Checks to make first](#checks-to-make-first)
+- [Crate layout](#crate-layout)
+- [Groundwork](#groundwork)
 - [Phase 1: the record path](#phase-1-the-record-path)
 - [Phase 2: queries](#phase-2-queries)
 - [What does not change](#what-does-not-change)
@@ -78,6 +93,13 @@ After this plan:
 - Stack Encrypt has no resolver. Its record form and its query form do not
   name EQL. The Go SDK has one encryption guest, not two.
 - A query is a tree of terms, read by the same deserializer.
+- A target is declared once. That one declaration encrypts it, decrypts it,
+  and gives its query terms.
+- A value with an index is walked once. Today each operation walks it.
+- A Rust struct and a record from a language binding go through the same
+  declaration.
+- The two crates have a layout a reader can follow: the three calls at the
+  top, and one place for each index.
 
 Rust still does the sealing, the term derivation, and the context binding.
 The format of a stored type is written once for each language.
@@ -108,6 +130,23 @@ The pieces for one walk exist in `vitaminc-aead`: `Sink`, `Tee`
 no special wrapper". Stack Encrypt runs each piece alone, once for each
 field.
 
+### A field is described three times, and its value is walked for each operation
+
+A field with an index has three descriptions today:
+
+- its encryption, an `Encryption` built from the combinators
+  (`packages/stack-encrypt/src/target/operations.rs:92`);
+- its decryption, a `Decryption` (`operations.rs:108`);
+- its query, the index's `query_operation`
+  (`packages/stack-encrypt/src/target/index.rs:292`).
+
+Only tests check that the three agree.
+
+Each operation also walks the value for itself. `indexed` joins a ciphertext
+operation with one operation for each index (`index.rs:1019`), and each of
+them reads the plaintext. The spike counted the walks of one value with an
+equality index. There were two.
+
 ### A stored type is built in Rust for every language
 
 A plan field can name a type such as `TextEq`. A resolver then runs the
@@ -136,7 +175,7 @@ those four shapes has no form to use.
 
 | Part | Where it runs | What it does |
 |---|---|---|
-| The walk | Rust, `stack-encrypt` | Visits the record once. A record sink gives each field the sinks its plan asks for |
+| The walk | Rust, `stack-encrypt` | Visits the record once. The record's declaration gives each field the sinks its plan asks for |
 | Sealing | Rust | One key request for the whole call, then one sealed tree |
 | The tree | `vitaminc-aead` | `Single`, `Sequence`, `Map`, the two empty markers, `Passthrough`, and a new term node |
 | The crossing | `recipher-frame`, with its Go and TypeScript halves | The transport codec. The codec has no stability guarantee, so it can change |
@@ -160,6 +199,91 @@ A match term is the same only when the plan field asks for the options that
 the type fixes. That is why step 1.1 comes first. The experiments checked
 equality and match only. The order types, `TextSearch`, and the JSON types
 are in the checks to make first.
+
+### A declaration
+
+A declaration is a value that says how a plaintext becomes a target. It has
+two parts:
+
+1. **A sink.** The plaintext is walked into it once. The sink stages what
+   the target needs: the plaintext tree to seal, and the normalized scalar
+   of each term. Nothing is sealed or keyed. The sink has no context.
+2. **A finishing step.** It is handed what the walk staged, the cipher, and
+   one context. It requests the keys, seals the leaves, keys the terms, and
+   builds the target.
+
+A declaration is built as an iterator is built. An operation starts one.
+Each adapter returns a small struct that is a declaration too.
+
+| Kind | Name | What it declares |
+|---|---|---|
+| Operation | `ciphertext()` | Seal the value |
+| Operation | `equality()`, and one for each other index | Derive the index's term |
+| Operation | `passthrough()` | Keep the value in the clear |
+| Operation | `json_document(options)` | Seal a document under the JSON index |
+| Adapter | `a.zip(b)` | Both, from one walk, under one context |
+| Adapter | `a.map(f)`, `a.try_map(f)` | Convert the output |
+| Adapter | `a.convert(to, from)` | Convert the output, with the inverse beside it, so that the target still opens |
+| Adapter | `a.accepting::<C>()` | Take a context that converts to the one `a` needs |
+| Adapter | `a.under(own)` | Run under a context of its own |
+| Adapter | `a.entry("email")` | Read the entry of that name from a record |
+| Adapter | `a.under_field("email")`, `fields.context_from("tenant")` | For a record whose context is the value of one of its fields |
+| Adapter | `fields.record()` | Refuse an entry that no field takes |
+| Collection | `Option<A>` | A part that a field has or does not have |
+| Collection | `Fields<A>` | The fields of a record, collected from an iterator |
+
+A record of two fields is one expression. The derive writes it:
+
+```rust
+indexed_equality().under(label("users/email")).entry("email")
+    .zip(ciphertext().under(label("users/age")).entry("age"))
+    .record()
+    .convert(
+        |(email, age)| EncryptedUser { email, age },
+        |stored: EncryptedUser| (stored.email, stored.age),
+    )
+```
+
+A plan builds the same declaration at run time:
+
+```rust
+plan.fields().iter()
+    .map(|field| planned(field)?.under(own).entry(name))
+    .collect::<Result<Fields<_>, _>>()?
+    .record()
+```
+
+`zip` cannot join a plan's fields. Each `zip` makes a new type, and the
+number of a plan's fields is known only at run time. So every field of a
+plan has one type, with an `Option` for each part a field may lack. The
+fields are then collected into a `Fields`, as a `Vec` is collected from an
+iterator.
+
+**One declaration serves three calls.**
+
+| Call | Trait | What the declaration gives |
+|---|---|---|
+| Encrypt | `Declaration` | The sink and the finishing step |
+| Decrypt | `Open` | The stored target is taken apart under the one context, and one key request follows. Each tree is then opened, and its plaintext is walked into the sink of the output. That sink is a frame for a binding, or a Rust type |
+| Query | `Answers<Op>` | `field.query::<Eq, _>()` is the declaration of the term that a query sends for `Eq`, under the field's own context |
+
+`map` and `try_map` are the two adapters that do not open, because a
+function has no inverse. A target that has to open ends with `convert`.
+
+**What the compiler checks.**
+
+- **One context for each target.** `zip` asks both sides to name the same
+  context type.
+- **The plaintext's type.** `EncryptTarget<S>` is this design's
+  `FromIterator<A>`. `plaintext.encrypt_into::<T>()` is its `collect::<B>()`. A target's impl says
+  which plaintext types it takes. For a field of a record,
+  `field(|user: &User| &user.email)` gives the compiler the field's type.
+- **The operator.** A declaration with no index that answers `Eq` has no
+  `query::<Eq, _>()`. Two indexes that both answer one operator do not
+  compile either. Today that second case is refused at run time.
+
+A record from a language binding has no Rust type, so its checks are made
+during the walk, as they are today.
 
 ## What was checked
 
@@ -191,37 +315,70 @@ draft PR #2043. None of them is for merging.
 The Go half needed no change in Rust. A plan field that lists
 `outputs: ["c", "eq"]` already comes back as a map with those two keys.
 
-**One sink for a record, sealed in one pass (#2043).** The spike is built on
-#2042.
+**One declaration for encrypt, decrypt, and query (#2043).** The spike is
+built on #2042. Its code is in four files of `packages/stack-encrypt/src`:
+`target/declaration.rs`, `target/declaration/open.rs`,
+`target/declaration/query.rs`, and `dynamic/record/one_sink.rs`.
 
-A value and a record follow the same three steps. The walk gives a tree of
-plaintext leaves. One key request follows. Then one pass seals the leaves
-and keys the terms.
+Each row compares the declaration with today's code, on the same input.
 
-| Check | Result |
-|---|---|
-| A record walked by `RecordSink`, with the context field last in the row | Every field has its context when the walk ends |
-| One key request for the record, then one seal | Today's `record::decrypt` opens the result |
-| The spike's `open_record` on a record that today's path stored | The record opens. Each path opens the other's records |
-| A record sealed for one tenant, opened as another | Refused |
-| A field the plan does not name, a missing field, and a scalar in place of a record | Each one refused |
-| The value path, after `PendingStackCipherText` and the adapter cipher were removed | The fixture tests pass with their expected bytes unchanged. The Go tests that open records sealed before the spike pass |
+| Call | Case | Result |
+|---|---|---|
+| Encrypt | A ciphertext with an equality term | The same term, key requests, and contexts. One walk of the value. Today's combinators make two |
+| Encrypt | A Rust struct of two fields | The same term. Each field is under its own context |
+| Encrypt | A frame from a binding, through the struct's declaration | The same term. No field is copied first |
+| Encrypt | A record of a plan: with a context field, with a label, and with nothing to seal | The same fields, outputs, term, and number of keys. Today's decrypt opens it |
+| Encrypt | A JSON document: as JSON text, as a Rust struct, and as a map from a binding | The same selectors and number of entries. Today's decrypt opens it |
+| Decrypt | A ciphertext with its term | Opens, with the same key requests and contexts |
+| Decrypt | A stored struct | Opens into a Rust struct that derives `Decrypt`, and into a frame |
+| Decrypt | A record of a plan, for the same three plans | The same plaintext and number of keys as today's decrypt |
+| Query | A field of a struct | The term the record stores, and today's query term |
+| Query | A field of a plan | Today's `query_term`, and the term the record stores |
 
-The record sink needed two additions to `vitaminc-aead`, and no change to
-`Sink`, `MapSink`, or `SeqSink`:
+Each of these is refused, in every call it applies to:
+
+- a field the declaration does not name, and a missing field;
+- a changed context field, and another context;
+- a ciphertext moved to another field's place;
+- an operator that the field's index has no term for;
+- a query of a plan whose context is a field. Today's code refuses it too.
+
+The compiler refuses each of these. Each was tried by hand:
+
+- a pair whose sides name two context types;
+- a number, for a target that takes text;
+- a record field whose type does not fit the field's target;
+- a query of a declaration with no index;
+- an operator that the index does not answer;
+- two indexes that both answer one operator.
+
+The spike needed two additions to `vitaminc-aead`, and no change to `Sink`,
+`MapSink`, or `SeqSink`:
 
 - `Option<S>` is a sink when `S` is one, so a field can have a sink or none.
 - `EncryptSink::into(place)` writes its tree into a place the caller lends.
 
-Each field gets its own key descriptor, from the one function that states a
-field's context (`field_context`). That is the change the first experiment
-did not try.
+The spike does not cover:
 
-The record sink is in tests only. It does not yet cover:
+- match terms, order terms, and an operator whose query term is not the
+  stored term;
+- nulls, batches, and a plan's scopes and bindings with values;
+- the JSON queries, and the opening of a JSON document;
+- a derive that writes declarations;
+- `contexts()` without a run, and the kinds of error. Every refusal in the
+  spike is `Error::Aead`.
 
-- type checks, nulls, absent fields, and batches;
-- match terms, order terms, EQL targets, and the JSON index;
-- queries, the expected context, and the kinds of error.
+The spike differs from today's code in four ways. Each is in the open
+questions:
+
+- Decrypt refuses a stored record that has no term. Today's decrypt ignores
+  terms.
+- The value is walked before the context is checked. Today the context is
+  checked first.
+- A typed `JsonPlaintext` is written to text and parsed again. Today's JSON
+  operation reads it in place.
+- A function that returns a declaration has to state the type of its query
+  term in its return type.
 
 Neither of the first two experiments checked these:
 
@@ -309,6 +466,304 @@ So the two host types differ by one rule. `TextMatch` refuses a match term
 that has no positions, and `TextSearch` accepts it. The check covers that
 rule, and a value that is built from three terms.
 
+## Crate layout
+
+`stack-encrypt` and `vitaminc-aead` are hard to follow today. The numbers
+are from branch `spike/one-sink`.
+
+| | `stack-encrypt` | `vitaminc-aead` |
+|---|---:|---:|
+| Source files | 68 | 35 |
+| Lines of code and docs | 45,700 | 9,400 |
+| Public top-level modules | 18 | 8 |
+| Names re-exported at the crate root | 97 | 63 |
+| Pairs of top-level modules that use each other | 14 | 5 |
+
+In `stack-encrypt`, `target` uses 12 of the other top-level modules, so
+there is no order to read the crate in. One word names several places:
+`contexts.rs`, `target/context.rs`, and `dynamic/context.rs`. One index is
+in three modules: the equality index is in `target/index.rs`, `op/mod.rs`,
+and `sem/mod.rs`.
+
+### The rules
+
+Each rule is a test that can be applied to any file.
+
+1. **The three calls are top-level modules:** `encrypt`, `decrypt`, and
+   `query`. The first file of each has the call a reader is following.
+2. **A type is with its data. Its methods are with the call they
+   provide.** The `KeysetCipher` struct is in `cipher/`. Its encrypt methods
+   are in `encrypt/mod.rs`, its decrypt methods in `decrypt/mod.rs`, and its
+   query methods in `query/mod.rs`. Today its methods are in seven `impl`
+   blocks in six files.
+3. **The declaration design is laid out as `core::iter` is:** a `traits/`
+   folder, an `operations/` folder, and an `adapters/` folder with one file
+   for each adapter.
+4. **One index is in one place:** its operation, its term, and the
+   operators it answers.
+5. **A module uses only the modules below it.**
+6. **A test block longer than about 300 lines moves to a sibling
+   `tests.rs`.**
+7. **The derive's output names one module, `__private`.** The derive has 78
+   paths into `target::` today. With one module, a later move does not
+   change the derive.
+
+### `stack-encrypt`
+
+```
+lib.rs          the crate docs: the three calls. 29 names at the root.
+
+encrypt/        a plaintext becomes a target
+decrypt/        a stored target becomes a plaintext
+query/          a typed query becomes a query term
+
+index/          each index: its operation, its term, what it answers
+operator/       the operators a query can ask (Eq, Lt, Matches, ..)
+cipher/         the client, its keysets, and the key requests of one call
+sealed/         what is stored: Ciphertext, StackCipherText, the sealed leaf
+context/        every context type
+value/          the plaintext types this crate adds
+
+dynamic/        what a language binding calls: frames in, frames out,
+                and the plan that describes a record as data
+
+error/          Error, and the refusals of a caller's input
+__private       the names the derive's output uses (hidden)
+```
+
+That is 11 public modules.
+
+```
+encrypt/
+  mod.rs        the keyset's encrypt methods, EncryptInto, run
+  traits/
+    declaration.rs   Declaration
+    target.rs        EncryptTarget<S>, and field()
+  operations/
+    ciphertext.rs    ciphertext(), with its finishing step
+    passthrough.rs   passthrough()
+  adapters/     one file each: zip, map, try_map, convert, accepting, under,
+                entry, record, fields, option, under_field, context_from
+  targets.rs    EncryptTarget for Ciphertext and StackCipherText
+  batch.rs      Vec<S> into Vec<T>, and Option<S> into Option<T>
+
+decrypt/
+  mod.rs        the keyset's and the cipher's decrypt methods, DecryptFrom
+  traits.rs     Open, DecryptSource
+  targets.rs    DecryptSource for Ciphertext and StackCipherText
+  batch.rs      Vec<T> into Vec<P>, and Option<T> into Option<P>
+
+query/
+  mod.rs        FieldQuery and its encrypt call, Answers,
+                the keyset's JSON query methods
+  checks.rs     what a query is refused for, before any term exists
+  field_reference/   mod.rs, json.rs, predicate_checks.rs
+
+index/
+  mod.rs        Index, Indexes, IndexSpec, Encrypted<Terms>, indexed()
+  supports.rs   which operators an index answers
+  equality.rs   Equality, equality(), EqualityTerm
+  matching/     Match, matching(), MatchTerms; tokenize.rs
+  order.rs      Ore, Ope, OreBlock, their operations and terms
+  json/         the JSON index: json_document(), its walk, its seal, its queries
+  term_error.rs
+
+cipher/
+  mod.rs  builder.rs
+  keyset.rs     KeysetCipher: the struct, how it is made, its state
+  keyset_cache.rs
+  pending/      Pending: mod.rs, combine.rs, request.rs, dispatch.rs, future.rs
+  audit.rs  credential.rs  randomness.rs
+
+sealed/         ciphertext.rs, tree.rs, leaves.rs, transcode.rs
+context/        mod.rs, input.rs, descriptor.rs, label.rs, display.rs, testing.rs
+value/          mod.rs, json.rs, blob.rs
+
+dynamic/
+  mod.rs  record.rs
+  plan/         mod.rs, kind.rs, target.rs, declaration.rs, check.rs,
+                source.rs, error.rs
+  query/        mod.rs, json.rs, field_handle.rs
+  term.rs  json.rs  frame_context.rs  cipher_directed.rs
+
+error/          mod.rs, refusal.rs, found.rs
+```
+
+Three points about `encrypt/`:
+
+- **The entry points are in `mod.rs`.** They are `keyset.encrypt`,
+  `keyset.encrypt_with_context`, `value.encrypt_into`, and
+  `value.encrypt_into_with_context`. `encrypt_tree` is the same call as
+  `encrypt_into_with_context::<StackCipherText>`, so it is removed. It is
+  used in 80 places. Its removal is a pull request of its own.
+- **An index's operation is with its index.** `equality()` and
+  `json_document()` are in `index/`. So `encrypt` names no index, and a new
+  index adds no file to it. The standard library does the same: the
+  iterator over a string's characters is in `core::str`.
+- **The impls for the built-in targets are in `targets.rs`.** The
+  standard library keeps `FromIterator for Vec` with `Vec`, because `Vec`
+  is above `iter`. Here `Ciphertext` is below `encrypt`: the `ciphertext()`
+  operation names the type it builds. An impl beside the type would make
+  `sealed` and `encrypt` use each other.
+
+`decrypt/` is small, because the adapters are shared. Each adapter's file in
+`encrypt/adapters/` has its `Open` impl too.
+
+The operators are a top-level module, renamed from `op`. They cannot be
+inside `query/`. Each index says which operators it answers, so `index` uses
+the operators, and `query` uses `index`.
+
+### `vitaminc-aead`
+
+```
+lib.rs          the verbs and the Cipher trait. About 26 names at the root.
+
+plaintext/      how a value describes itself
+  mod.rs        Encrypt, EncryptRef, Scalar, Sink, SeqSink, MapSink
+  kinds.rs  value_kind.rs  path.rs  depth.rs
+  sources/      std.rs, date.rs, decimal.rs, timestamp.rs, uuid.rs
+  adapters/     tee.rs, lent.rs, either.rs, option.rs
+encrypt/        mod.rs: encrypt(); sink.rs: EncryptSink; shape.rs
+seal/           mod.rs: Cipher, Node::seal, open_with; node.rs: Node;
+                local/: the stored layout of a leaf
+decrypt/        mod.rs: decrypt(); walk.rs; target.rs: Decrypt, FromScalar;
+                sinks/: one file for each sink
+leaf/           mod.rs: scalars as bytes; tags.rs
+frame/          as today
+aes/            the AES-256-GCM cipher, with nonce.rs
+aad.rs
+```
+
+`typed.rs` (1,647 lines) is the decrypt side. It is split into `decrypt/`.
+
+### The order of the modules
+
+A module uses only the modules to its left:
+
+```
+context, value  <  sealed  <  cipher  <  operator  <  index  <  encrypt, decrypt  <  query  <  dynamic
+```
+
+`error` is the exception: every module may use it.
+
+| | Today | After |
+|---|---:|---:|
+| `stack-encrypt`: pairs of modules that use each other | 14 | 1 |
+| `vitaminc-aead` | 5 | 2 |
+
+The pair that stays in `stack-encrypt` is `error` and `index`.
+
+### The crate root
+
+A name is at the root of `stack-encrypt` if a typical program needs it for
+one of five things:
+
+- to build a client;
+- to call encrypt or decrypt;
+- to name what it encrypts into;
+- to pass a context;
+- to handle an error.
+
+| Group | Names |
+|---|---|
+| The client | `StackCipher`, `StackCipherBuilder`, `KeysetCipher`, `kms` |
+| The calls | `EncryptInto`, `DecryptFrom`, `Pending` |
+| What a program encrypts into | `Ciphertext`, `StackCipherText`, `Encrypted`, `OpaqueBlob` |
+| Traits for a program's own types | `EncryptTarget`, `DecryptSource`, `Encrypt`, `Decrypt` |
+| Contexts | `Label`, `CallerContext`, `IntoContext`, `NonEmpty`, `nonempty!` |
+| Secrets | `Protected`, `Controlled` |
+| Audit and credentials | `AuditMetadata`, `Audited`, `WithCredential` |
+| Errors | `Error`, `ErrorPayload`, `diagnostic` |
+| Other | `VERSION` |
+
+That is 29 names. The other 68 of today's 97 are reached through a module:
+
+| Goes to | Names |
+|---|---|
+| `index::` | `Equality`, `Match`, `Ope`, `Ore`, `OreBlock`, `Json`, `Index`, `Indexes`, `IndexSpec`, `TermSet`, `Orderable` |
+| `query::` | `FieldReference`, `FieldQuery`, `BetweenQuery`, `Needs`, `QueryInput`, `Ready`, `ScopeInput` |
+| `context::` | `Descriptor`, `Describe`, `Description`, `LabelError`, `Context`, `ContextPiece`, `IntoAad`, `IntoPrfContext`, `PrfContext`, `MaybeEmpty`, `EmptyError`, `nonempty_bytes!`, and the nine types that show contexts |
+| `cipher::` | `NoKms`, `WithKeySource`, `WithAuthStrategy`, `KeySource`, `OwnIdentity`, `CipherRef`, `PendingFuture`, `Request`, `Responses`, `AuditValue` |
+| `sealed::` | `SealedValue`, `LeafBytesError`, `CipherText`, `Node`, `PassthroughFrame` |
+| `decrypt::` | `DecryptField`, `Decryptable` |
+| `value::` | `BlobError`, `OpaqueEncode`, `OpaqueDecode` |
+| `dynamic::` | `PlanError`, and the re-exports `Buffer`, `ProtectedRef`, and `AsProtectedRef` |
+| No re-export | `EncryptRef`, `ScalarTarget`, `DecodeError`, `Unspecified`. A program takes them from `vitaminc-aead` |
+| Deleted with today's combinators | `Encryption`, `Decryption` |
+
+`Buffer`, `ProtectedRef`, and `AsProtectedRef` come from
+`vitaminc-protected`. The functions a binding calls take them, so `dynamic`
+re-exports them. A binding's author then gets the matching version with no
+second dependency.
+
+### Renames
+
+| Old | New | Reason |
+|---|---|---|
+| The `target` module | Removed | "Target" is a glossary word for a type. The module has 13 files on about six subjects |
+| `sem` | `index` | The glossary has "index" and "term". It has no "SEM" |
+| `op` | `operator` | The whole word |
+| `contexts` | `context::display` | It shows contexts |
+| `json/derive.rs` | Four files in `index/json/` | In this crate "derive" means the macro |
+| `typed`, `encrypt_sink`, `container`, and `walk`, in `vitaminc-aead` | `decrypt`, `encrypt::sink`, `seal::node`, and `decrypt::walk` | Each new name says what the file has |
+
+### What the layout costs
+
+- **Public paths change.** `sem::*` becomes `index::*`. `json::*` becomes
+  `index::json::*`. `field_reference` becomes `query::field_reference`.
+  `eql-bindings` uses all three.
+- **The root loses 68 names.**
+- **Both designs exist for a time.** Today's combinators stay in
+  `target/operations.rs` until they are deleted. Only new code goes into
+  `encrypt/`.
+
+## Groundwork
+
+These pull requests do not change how a record is encrypted. They can start
+now. Each one stacks on #2042.
+
+| | What | State |
+|---|---|---|
+| G1 | The readability refactor of the dynamic record path | #2042, ready to merge |
+| G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, draft |
+| G3 | `vitaminc-normalize` moves into this repository | Not started |
+| G4 | Long test blocks move to `tests.rs` files | Not started |
+| G5 | The layout of `vitaminc-aead` | Not started |
+| G6 | The layout of the shared modules of `stack-encrypt` | Not started |
+
+**G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
+0.10 that this repository calls, behind an `aes` feature. The pull request
+also makes these changes:
+
+- The leaf format types become private to `vitaminc-aead`. The deprecated
+  `Aad` and `AadPiece` names are removed.
+- The AES backend no longer frees a copy of the plaintext without wiping
+  it. A seal that fails wipes its buffer.
+- A compiler flag chooses the RustCrypto backend for tests on a native
+  target. A Cargo feature did this before. CI runs the workspace's tests
+  with every feature on, so a feature would have changed the backend for
+  every test.
+- CI runs the tests of `vitaminc-aead` on `wasm32-wasip1`. That is the
+  target of the Go guests.
+- `aws-lc-rs` gets an audit in the `cargo vet` store, and the publisher of
+  `aws-lc-sys` is trusted.
+
+**G3, `vitaminc-normalize`.** First an unchanged copy of the published
+crate, then its changes, as with `vitaminc-aead`. Every user of the API that
+changes is in this repository.
+
+**G4 to G6, the layout.** Each is a move with no change in behaviour:
+
+1. The long test blocks.
+2. `vitaminc-aead`.
+3. `error`, `context`, `value`, and `sealed`.
+4. `cipher/`.
+5. `index/`, renamed from `sem`.
+6. `__private`, with the derive.
+
+The rest of the layout comes with step 1.4: `encrypt/`, `decrypt/`,
+`query/`, and `dynamic/plan/`.
+
 ## Phase 1: the record path
 
 | Step | What | Depends on |
@@ -316,7 +771,7 @@ rule, and a value that is built from three terms.
 | 1.1 | Go's plan carries match options | Nothing |
 | 1.2 | The tree codec takes any leaf | Nothing |
 | 1.3 | A term node, and a length on a passthrough node | #2003, 1.2, and an answer to open question 3 |
-| 1.4 | One walk of a record | #2042. The walk writes term nodes once 1.3 is in |
+| 1.4 | One walk: declarations | The groundwork. A plan's declaration writes term nodes once 1.3 is in |
 | 1.5 | A deserializer and a visitor in Go and TypeScript | #2003, 1.3 |
 | 1.6 | The stored types in each language | 1.1, 1.5, and each type's check above |
 | 1.7 | The resolver removed | 1.6 done for every EQL v4 type |
@@ -474,91 +929,75 @@ not trees.
 Done when Rust and Go agree on the new bytes in the shared corpora, and
 every existing record test passes with terms as term nodes.
 
-### 1.4 One walk of a record
+### 1.4 One walk: declarations
 
-The record's plan becomes an `EncryptTarget`. Encrypting a record is one
-walk of the source into a record sink, one key request, and one seal.
+Every target is declared with a `Declaration`
+([A declaration](#a-declaration)). A record's plan builds one, and the
+derive writes one. Encrypting a record is three steps: one walk of the
+source into the declaration's sink, one key request, and one pass. The pass
+seals the leaves and keys the terms.
 
-The spike (#2043) does this with one sink. Open question 17 asks whether
-the plan still has to be an `EncryptTarget` as well.
+**The pull requests.** Each one stacks on the one before it.
 
-How the walk works, as the spike does it:
+1. **One walk for a value.**
+   - The encrypt sink has no context.
+   - A staged value is a `Node<Plaintext>`.
+   - A tree is sealed and opened by closure.
+   - `AsyncCipher` and the other APIs that the spike removed go here.
+   - This changes the public API of `stack-encrypt`. `eql-bindings` names a
+     `stack-encrypt` version, so that version reaches crates.io before
+     `eql-bindings` is published with it.
+2. **The trait and its adapters.** `Declaration`, `ciphertext()`,
+   `passthrough()`, and the adapters, in `encrypt/`. Today's combinators
+   stay where they are.
+3. **Decrypt.** `Open`, and `decrypt/`.
+4. **Each index as a declaration:** its operation, and the operators it
+   answers (`Answers`). The order is equality, order, match, and the JSON
+   index.
+5. **The targets.** The built-in targets and the 19 targets of
+   `eql-bindings` return a declaration from `EncryptTarget<S>`.
+6. **The derive** writes a declaration for a record, and the walk of the
+   plaintext struct.
+7. **The plan** builds a declaration. The dynamic record path encrypts,
+   decrypts, and queries through it. This may take two or three pull
+   requests.
+8. **Removals and clean-ups.**
+   - Today's combinators are deleted.
+   - `encrypt_tree` and `decrypt_tree` are removed, and `run_decryption`
+     becomes private.
+   - The root has its 29 names.
+   - The smaller clean-ups: the `CipherText` alias, the `E` parameter,
+     `KnownLogical`, and `UnknownLogicalId`.
+   - `decrypt_through` and `open_opaque`, merged if they are one function.
+   - The first decision record of `vitaminc-aead`, and the changelogs.
 
-- **A record sink in `stack-encrypt`, built from the plan.** The record sink
-  sends each field's value to the sinks the plan names for the field. Those
-  are the encrypt sink and a term sink for each index. When the walk ends,
-  the record sink settles each field's context.
-- **The encrypt sink holds no context.** It gives a tree of plaintext
-  leaves, a `Node<Plaintext>`. One function derives each leaf's AAD from its
-  place when the tree is sealed or opened.
-- **One key request, then one pass.** The request has a key descriptor for
-  each field. The pass seals every leaf and keys every term.
-- **No trait changes.** `Sink`, `MapSink`, and `SeqSink` stay as they are.
-  The caller has no adapter sink. The first experiment needed one, about 70
-  lines. The spike needed two small additions to `vitaminc-aead` in its
-  place (see [What was checked](#what-was-checked)).
-- **A batch.** Each row is its own root, as in the first experiment. So a
-  row is sealed as if it were alone, as today. The spike has no batches yet.
+**What a plan's declaration needs beyond the spike:**
 
-What has to be built beyond the spike:
-
-| Piece | Today | In the walk |
+| Piece | Today | In a declaration |
 |---|---|---|
-| Equality terms | `terms(value)` alone, for one scalar (`packages/stack-encrypt/src/sem/mod.rs:664`) | The `Terms` sink of `vitaminc-normalize`, in the `Tee` |
-| Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | `Terms::by(Order::new(target))`, in the `Tee` |
-| Match terms | No sink. `MatchTerms` takes text | A small sink that keeps a wiped copy of the text, as `match_deferred` does (`sem/mod.rs:1450`) |
+| Equality terms | `terms(value)` alone, for one scalar (`packages/stack-encrypt/src/sem/mod.rs:664`) | `equality()`. The spike has it |
+| Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | An operation with the sink `Terms::by(Order::new(target))` |
+| Match terms | No sink. `MatchTerms` takes text | An operation whose sink keeps a wiped copy of the text, as `match_deferred` does (`sem/mod.rs:1450`) |
+| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Answers`. `between` sends two terms |
 | The declared type | `check_field` reads the whole value and converts it before sealing | A sink in front of the others |
-| Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field's part of the tree, as the spike has. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
-| Nulls, scopes, bindings, passthrough | Handled for each field | Handled by the record sink. The spike has a context field and passthrough, and none of the others |
-
-The walk needs no key for any term. A sink produces a normalised encoding,
-and the keyed step runs afterwards with the keyset.
-
-**The seal.** The first experiment sealed each field through its own
-pending and merged the pendings, as today's code does. The spike seals the
-whole tree in one pass, with a descriptor for each field. So step 1.4 does
-not need to keep the merge.
+| Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field. The spike has it. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
+| Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration |
+| A batch | A sequence of records | A declaration for a sequence, with each row its own root |
+| A plan's scopes and bindings | In the context of each field | The context the declaration is handed. The spike passes the plan's, with no values |
+| The kinds of error | A refusal names its field and its reason | The walk's errors have to keep both. The spike has one error |
 
 Two parts stay as they are and join the record's one key request:
 
-- **The JSON index.** Its walk needs the keyset, because it derives
-  selectors and tokens under the index key
-  (`packages/stack-encrypt/src/json/derive.rs:848`). To the record's walk, a
-  JSON document is one scalar.
-- **A field that names a stored type**, until step 1.7 removes the resolver.
+- **The JSON index's own walk.** It derives selectors and tokens under the
+  index key (`packages/stack-encrypt/src/json/derive.rs:848`), so it needs
+  the keyset. It runs in the finishing step of `json_document()`, over the
+  document that the sink staged.
+- **A field that names a stored type**, until step 1.7 removes the
+  resolver.
 
-Decrypt does not have to change in this step. Today's `record::decrypt`
-opens every tree the spike builds. The spike also has `open_record`. It makes
-one key request and one pass, and it opens what today's path stores.
-
-Removed: `into_raw_fields`, `lift`, `FieldShape`, and the hand-building in
-`shape_record`.
-
-**The pull requests.** Step 1.4 reaches `next` in this order. Each pull
-request stacks on the one before it.
-
-1. **The readability refactor (#2042).** Renames and moves in the dynamic
-   record path, with no change in behaviour.
-2. **The AES cipher moves into `vitaminc-aead`.** A copy of the parts of
-   `vitaminc-encrypt` 0.10 that this repository calls, behind an `aes`
-   feature. The leaf format types become private. The deprecated `Aad` and
-   `AadPiece` names go. The AES backend wipes the plaintext before it
-   frees the buffer. It does not depend on the new design.
-3. **`vitaminc-normalize` moves into this repository.** First an unchanged
-   copy, then its changes, as with `vitaminc-aead`.
-4. **One walk for a value.** The encrypt sink holds no context. A staged
-   value is a `Node<Plaintext>`. A tree is sealed and opened by closure.
-   `AsyncCipher` and the other APIs the spike removed go here. This changes
-   `stack-encrypt`'s public API, and `eql-bindings` names a `stack-encrypt`
-   version. So that version reaches crates.io before `eql-bindings` is
-   published with it.
-5. **The record sink takes over the record path.** It is given what the
-   table above lists. Then today's record path is deleted. This may take two or
-   three pull requests.
-6. **Clean-ups.** The `CipherText` alias, the `E` parameter, whether
-   `decrypt_through` can merge with `open_opaque`, `KnownLogical`,
-   `UnknownLogicalId`, `vitaminc-aead`'s first decision record, and the
-   changelogs.
+Removed from the dynamic record path: `into_raw_fields`, `lift`,
+`FieldShape`, the hand-building in `shape_record`, `compose`, and
+`FieldValues`.
 
 Every one of these pull requests:
 
@@ -568,7 +1007,7 @@ Every one of these pull requests:
   clippy, doc examples, and rustdoc. It also has the Go guests with
   `go test`, the EQL crates, the fuzz builds, and mutation testing on the
   changed lines;
-- runs the AES tests on the RustCrypto backend as well as on aws-lc-rs.
+- runs the AES tests on both backends.
 
 Done when:
 
@@ -576,6 +1015,9 @@ Done when:
 - a record sealed before the change opens after it, and the reverse;
 - the tests that count key requests still count one for a batch;
 - no field's value is copied into a frame of its own;
+- a value with an index is walked once;
+- every target has one declaration, and nothing uses `Encryption` or
+  `Decryption`;
 - in a record of several fields, a leaf moved to another field's position
   does not open;
 - a field sealed under one descriptor or lock context does not open under
@@ -797,7 +1239,8 @@ Done when all of these are true:
 
 Phase 2 needs steps 1.3, 1.5, and 1.7. After step 1.7 no resolver builds a
 query, so the answer has one form to change. Phase 2 does not need step
-1.4.
+1.4. Step 1.4 changes how a query term is derived: from the field's own
+declaration. Phase 2 changes the form the answer crosses in.
 
 ### 2.1 The dynamic query path returns a tree
 
@@ -887,8 +1330,10 @@ conformance suites pass on the new form.
 - **What a stored value authenticates.** A map's membership and a
   sequence's order are still not bound. A passthrough field is still not
   authenticated.
-- **Rust's typed API.** The derive emits combinators only, and the
-  `eql-bindings` types stay.
+- **How a Rust target is written.** The derive still writes one expression
+  of combinators for a record, and the `eql-bindings` types stay. The
+  combinators are declarations after step 1.4, and their paths change with
+  the layout.
 
 ## Checks that must move with the code
 
@@ -907,7 +1352,11 @@ conformance suites pass on the new form.
 | `scripts/__tests__/stack-exchange-conformance.test.mjs` and `scripts/__tests__/go-binding-test.test.mjs` | 1.7 | Both require the task `wasm:guest:build:eql:deterministic` (`:378` and `:124`) |
 | The EQL guest builds in `.github/workflows/tests-golang.yml` | 1.7 | Removed (`:242` and `:245`) |
 | The suites that read a query's operand | 2.3 | Move to the tree form |
-| The mutation gate on `stack-encrypt` | 1.4 | New sinks need tests that fail under each mutant |
+| The mutation gate on `stack-encrypt` | 1.4 | New sinks and adapters need tests that fail under each mutant |
+| The compiler-message snapshots in `packages/stack-encrypt/tests/ui` | 1.4 | Regenerated. A declaration gives other messages than an `Encryption` |
+| A compile-fail test for each rule the compiler checks | 1.4 | New: one context for each target, the plaintext's type, and the operator. The spike tried each by hand |
+| The heap tests of `stack-encrypt` and EQL | G2, 1.4 | Must pass on both AES backends, with no free excluded |
+| `supply-chain/vitaminc-aead` | G2 | The `cargo vet` store and `deny.toml` cover the AES backends |
 
 Issue #2004 is the differential fuzzing of the Go codec against the Rust
 codec. After step 1.3, that fuzzing covers the new node.
@@ -940,11 +1389,22 @@ codec. After step 1.3, that fuzzing covers the new node.
   `i`. They are rules of the EQL types. Each language then has a copy, so
   the conformance suite has to cover both.
 - **Decision records.** This plan needs a record of its own. That record
-  changes what three records of `stack-encrypt` describe
+  changes what four records of `stack-encrypt` describe
   (`packages/stack-encrypt/docs/adr`):
   - the target model (0003);
+  - one context for each target, threaded through the declaration tree
+    (0004). The rule stays. The context becomes an associated type of a
+    declaration, where it is a type parameter of `Encryption` today;
   - how a binding enters (0007, with its amendment for the EQL guest);
   - the query term (0009).
+
+  The first decision record of `vitaminc-aead` describes `AsyncCipher` and
+  the sink that has a context. Both go in step 1.4.
+- **The targets of `eql-bindings`, and the derive.** 19 types in
+  `eql-bindings` implement `EncryptTarget`, and the derive's output names 78
+  paths in `target::`. Step 1.4 changes both.
+- **Public paths.** The layout moves `sem`, `json`, and `field_reference`,
+  and takes 68 names off the root. See [Crate layout](#crate-layout).
 - **Draft PR #2031.** That PR builds typed records that cross through
   serde. This plan did not choose that form.
 
@@ -953,7 +1413,7 @@ codec. After step 1.3, that fuzzing covers the new node.
 - The move of `vitaminc-prf` and `vitaminc-ore` into this repository. The
   steps above use their sinks as published. The match sink can go in
   `stack-encrypt`, as the order sink is in `vitaminc-ore`. `vitaminc-normalize`
-  does move, in step 1.4.
+  does move: it is G3 of the groundwork.
 - A plan for a nested record. One walk makes it possible. Today a plan
   names top-level fields only.
 - The developer API of the TypeScript SDK. A sketch exists, and it belongs
@@ -967,9 +1427,9 @@ codec. After step 1.3, that fuzzing covers the new node.
 ## Open questions
 
 1. Context rules: do a record's context rules belong in `stack-encrypt` or
-   in the cipher's data model? Answered: in the record sink in
-   `stack-encrypt`, with no adapter sink in the caller. The spike changed no
-   sink trait.
+   in the cipher's data model? Answered: in `stack-encrypt`, in the
+   adapters of a declaration (`under`, `under_field`, and `context_from`).
+   The spike changed no sink trait.
 2. Passthrough: does a passthrough node get a length? Step 1.3 proposes
    one.
 3. A term outside a record: what does opening a tree do with a term node
@@ -980,9 +1440,9 @@ codec. After step 1.3, that fuzzing covers the new node.
 5. `eql-codegen`: where does it read each type's outputs, its match
    options, and the prefix on `c`? Today the options are a Rust constant in
    `eql-bindings`.
-6. The derive: does a static record move to one walk too, after phase 1? A
-   static record also emits one operation for each field
-   (`packages/stack-encrypt-derive/src/owned_encrypt.rs:447`).
+6. The derive: does a static record move to one walk too, after phase 1?
+   Answered: yes, in step 1.4. The derive writes a declaration, as a plan
+   builds one.
 7. Text in a query: what is the tree form of a JSON operator's answer? The
    JSON operators return text, not bytes. Nobody has tried them as a tree.
 8. Go's visitor: is it in `encrypt/frame`, beside the codec, or in a
@@ -1013,8 +1473,40 @@ codec. After step 1.3, that fuzzing covers the new node.
     rewrites the path behind `Seal` and `Open`. The Go SDK's principle 7
     says that no method that a user touches is called a plan or returns
     one. This question came from #2003.
-17. `EncryptTarget`: does the record's plan still implement it? The first
-    decision says the plan builds an interim step with the combinators and
-    the cipher seals it. The spike walks the record with `RecordSink` and
-    seals with `seal_record`, and the plan implements no trait. Step 1.4
-    needs an answer before its fifth pull request.
+17. `EncryptTarget`: does the record's plan still implement it? Answered:
+    the third decision stands. The plan builds a declaration from the
+    combinators, and the cipher runs it.
+18. The main calls: how are the keyset's `encrypt` and `decrypt` overloaded
+    through traits, so that one method serves a scalar, a tree, and a
+    record? `EncryptTarget<S>` chooses the declaration for encrypt. Decrypt
+    has no trait like it yet.
+19. Decrypt's type check: what tells the compiler that a target opens to a
+    given plaintext type? Encrypt has `EncryptTarget<S>`.
+20. A stored record with no term: does decrypt ignore the missing term?
+    Today's decrypt ignores terms. The spike's decrypt refuses a record
+    that lacks one, so step 1.4 has to change that.
+21. The order of the checks: does the context have to be checked before the
+    plaintext is read? It is today. In the spike the walk comes first, so a
+    refused context drops a staged value. The staged value is wiped.
+22. `contexts()`: how does a declaration report its contexts without a run,
+    as `Encryption::contexts` does? The spike does not have it.
+23. The owned mode: how does a declaration wipe a plaintext it is given by
+    value? Today `SourceMode` does this.
+24. Return types: is a long return type acceptable for a declaration written
+    by hand? A function that returns a declaration has to state its query
+    term's type, as in
+    `Answers<Eq, Right<Here>, Query: Declaration<Output = EqualityTerm>>`.
+    A derive writes that.
+25. `field(..)` and `entry(..)`: is it enough that a derive writes both
+    from one name? The compiler does not check that the closure and the
+    name mean the same field.
+26. The JSON index's walk: does it become a sink? In the spike the sink
+    stages the document, and the index's own walk runs in the finishing
+    step. A sink could stage each node's path, kind, and canonical bytes,
+    and leave only the keyed work to the finishing step. No other part of
+    the design depends on the answer.
+27. JSON from a walked value: what does the JSON index do with a scalar
+    that JSON has no kind for? A date and bytes are two examples.
+28. A typed `JsonPlaintext`: can the declaration read it in place, as
+    today's operation does? The spike writes it to text and parses it
+    again.
