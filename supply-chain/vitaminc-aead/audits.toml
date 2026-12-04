@@ -254,3 +254,10 @@ who = "Dan Draper <dan@cipherstash.com>"
 criteria = "safe-to-run"
 delta = "0.2.129 -> 0.2.130"
 notes = "A check-cfg entry; no source change."
+
+[[trusted.aws-lc-sys]]
+criteria = "safe-to-deploy"
+user-id = 156764 # Justin W Smith (justsmth)
+start = "2022-11-09"
+end = "2027-12-04"
+notes = "aws-lc-sys holds about 2.1 million lines: the AWS-LC C library, its Rust bindings and the build script that compiles them. Nobody here can read that much code. We accept the review AWS gives its own releases. The same account publishes aws-lc-rs. This entry trusts aws-lc-sys only: aws-lc-rs, the Rust layer vitaminc-aead calls, needs its own audit."

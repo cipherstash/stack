@@ -88,10 +88,6 @@ criteria = "safe-to-deploy"
 version = "1.18.0"
 criteria = "safe-to-run"
 
-[[exemptions.aws-lc-sys]]
-version = "0.44.0"
-criteria = "safe-to-run"
-
 [[exemptions.bitvec]]
 version = "1.0.1"
 criteria = "safe-to-deploy"

@@ -1,6 +1,13 @@
 
 # cargo-vet imports lock
 
+[[publisher.aws-lc-sys]]
+version = "0.44.0"
+when = "2026-08-07"
+user-id = 156764
+user-login = "justsmth"
+user-name = "Justin W Smith"
+
 [[publisher.bumpalo]]
 version = "3.19.1"
 when = "2025-12-16"
