@@ -1,5 +1,31 @@
 # @cipherstash/stack-drizzle
 
+## 1.3.0
+
+### Minor Changes
+
+- 0308090: Node.js 24 is now the minimum supported version. `engines.node` is `>=24` in
+  every package that declares one. `stash doctor` fails on an earlier Node, and
+  the wizard refuses to start on one. CI now tests Node 24 and 26.
+
+  Node 22 reaches end of life on 30 April 2027, and Node 24 is supported until
+  April 2028.
+
+  If your application runs on Node 22, move it to Node 24 before you take this
+  release. AWS Lambda (`nodejs24.x`) and Vercel both offer Node 24.
+
+### Patch Changes
+
+- Updated dependencies [ef3765b]
+- Updated dependencies [43967d3]
+- Updated dependencies [0308090]
+- Updated dependencies [fd0ee91]
+- Updated dependencies [4b14ee6]
+- Updated dependencies [bbb1bfa]
+- Updated dependencies [20ccab3]
+- Updated dependencies [ca79408]
+  - @cipherstash/stack@1.3.0
+
 ## 1.2.1
 
 ### Patch Changes
