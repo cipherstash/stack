@@ -726,7 +726,7 @@ now. Each one stacks on #2042.
 |---|---|---|
 | G1 | The readability refactor of the dynamic record path | #2042, ready to merge |
 | G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, draft |
-| G3 | `vitaminc-normalize` moves into this repository | Not started |
+| G3 | `vitaminc-normalize` moves into this repository | #2052, draft |
 | G4 | Long test blocks move to `tests.rs` files | Not started |
 | G5 | The layout of `vitaminc-aead` | Not started |
 | G6 | The layout of the shared modules of `stack-encrypt` | Not started |
@@ -748,9 +748,19 @@ also makes these changes:
 - `aws-lc-rs` gets an audit in the `cargo vet` store, and the publisher of
   `aws-lc-sys` is trusted.
 
-**G3, `vitaminc-normalize`.** First an unchanged copy of the published
-crate, then its changes, as with `vitaminc-aead`. Every user of the API that
-changes is in this repository.
+**G3, `vitaminc-normalize`.** The crate comes with its git history, at the
+code of its 0.10.0 release, as `vitaminc-aead` did
+(`docs/plans/2026-11-14-move-vitaminc-aead-into-the-stack.md`). The move
+changes no library code. One test changes, because it read the Debug output
+of an error that `vitaminc-aead` prints differently here.
+
+The crate's own changes are not in this step. They follow from the
+`vitaminc-aead` changes in the first pull request of step 1.4, so they go
+there. Every user of the API that changes is in this repository.
+
+The `cargo vet` and `cargo deny` store does not cover the crate yet. That
+needs three decisions: a build script to allow, and two crates to audit or
+exempt. #2052 lists them.
 
 **G4 to G6, the layout.** Each is a move with no change in behaviour:
 
