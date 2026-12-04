@@ -1285,9 +1285,12 @@ fn a_refusal_names_the_field_only_on_request() {
     for shown in [format!("{term:?}"), format!("{err:?}")] {
         assert!(!shown.contains("ada"), "{shown}");
         assert!(!shown.contains("emails"), "{shown}");
-        assert!(shown.contains("UnassignedCodePoint"), "{shown}");
-        assert!(shown.contains("Index(1)"), "{shown}");
     }
+    // The walk's error shows `SourceError(..)` in place of the inner
+    // error, so the reason and the position are read from the term error.
+    let shown = format!("{term:?}");
+    assert!(shown.contains("UnassignedCodePoint"), "{shown}");
+    assert!(shown.contains("Index(1)"), "{shown}");
 }
 
 /// Every error in a chain, from `err` down through each `source()`.
