@@ -95,6 +95,11 @@ allow-build-scripts = [
   "aws-lc-sys",
   "borsh",
   "crunchy",
+  # generic-array 0.14: a dependency of RustCrypto's aes-gcm, the AES-256-GCM
+  # cipher on wasm32. The build script asks version_check for the rustc
+  # version. version_check runs `rustc --version`. The script sets one cfg
+  # when the version is 1.41 or later. It does nothing else.
+  "generic-array",
   "getrandom",
   "libc",
   "num-traits",
