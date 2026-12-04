@@ -83,8 +83,8 @@ use zeroize::Zeroize;
 use super::plan::{Context, Verb};
 use super::values::{FieldValues, Slot};
 use super::{
-    into_source_records, name_target, open_record, record_rows, shape_record, write_record, Absent,
-    EncryptedRecord, FieldPlan, Plan, SourceRecord,
+    into_encrypted_records, into_source_records, name_target, open_record, shape_record,
+    write_record, Absent, EncryptedRecord, FieldPlan, Plan, SourceRecord,
 };
 use crate::contexts::{self, CallerShape, Contexts, LeafContext, Placeholder};
 use crate::dynamic::label::{field_label, join, IntoLabel, FROM_CALL, FROM_PLAN};
@@ -616,7 +616,7 @@ where
             resolver,
         } = self;
         let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
-        let rows = record_rows(value, plan)?;
+        let rows = into_encrypted_records(value, plan)?;
         let extend = plan.declared_context();
         let shape = plan.shape();
         let cipher = cipher_ref.cipher();

@@ -516,7 +516,7 @@ pub fn check_record(
     plan: &Plan,
     expected: Option<&Label>,
 ) -> Result<(), Error> {
-    let rows = record_rows(record, plan)?;
+    let rows = into_encrypted_records(record, plan)?;
     let check = |row: &EncryptedRecord| {
         check_stored(plan, &row.values, &row.absent)
             .and_then(|()| opening_base(plan, &row.values, expected.cloned()).map(drop))
@@ -892,14 +892,18 @@ fn write_record(rows: OneOrMany<Vec<(String, OwnedFrame)>>) -> Result<OwnedFrame
 // Decrypt side: the stored tree as the engine's record
 // =============================================================================
 
-/// The rows of a stored record, each as the [`FieldValues`] the lowered
-/// plan opens: the tree is one map or a sequence of maps; each sealed field
-/// is present exactly once, is a map of outputs with exactly one `"c"`, and
-/// that node has no passthrough and no repeated key in it ([`check_tree`]);
-/// each passthrough field is present exactly once with exactly one
-/// `"passthrough"` node carrying a value of the field's kind. Terms, and
-/// entries the plan does not open, are ignored: comparands, not ciphertext.
-fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<OneOrMany<EncryptedRecord>, Error> {
+/// The records of a stored tree, one or a batch, each as the
+/// [`FieldValues`] the lowered plan opens: the tree is one map or a
+/// sequence of maps; each sealed field is present exactly once, is a map of
+/// outputs with exactly one `"c"`, and that node has no passthrough and no
+/// repeated key in it ([`check_tree`]); each passthrough field is present
+/// exactly once with exactly one `"passthrough"` node carrying a value of
+/// the field's kind. Terms, and entries the plan does not open, are
+/// ignored: comparands, not ciphertext.
+fn into_encrypted_records(
+    tree: StackCipherText,
+    plan: &Plan,
+) -> Result<OneOrMany<EncryptedRecord>, Error> {
     let not_an_object = |row, tree: &StackCipherText| Error::Record {
         field: None,
         row,
@@ -907,13 +911,13 @@ fn record_rows(tree: StackCipherText, plan: &Plan) -> Result<OneOrMany<Encrypted
         found: Some(stored_kind(tree)),
     };
     match tree {
-        CipherText::Map(row) => Ok(OneOrMany::One(record_row(row, plan)?)),
+        CipherText::Map(row) => Ok(OneOrMany::One(encrypted_record(row, plan)?)),
         CipherText::Sequence(items) => Ok(OneOrMany::Many(
             items
                 .into_iter()
                 .enumerate()
                 .map(|(at, item)| match item {
-                    CipherText::Map(row) => record_row(row, plan),
+                    CipherText::Map(row) => encrypted_record(row, plan),
                     other => Err(not_an_object(Some(at), &other)),
                 })
                 .collect::<Result<Vec<_>, _>>()?,
@@ -935,7 +939,7 @@ fn stored_kind(tree: &StackCipherText) -> Found {
     }
 }
 
-fn record_row(
+fn encrypted_record(
     mut row: Vec<(String, StackCipherText)>,
     plan: &Plan,
 ) -> Result<EncryptedRecord, Error> {
