@@ -1771,6 +1771,13 @@ mod tests {
                 entries(&today),
                 "the document should have as many entries as today's"
             );
+            // name, tags, tags[0], tags[1], age, and the root: the document is
+            // stored as its tree of entries, and not as one ciphertext.
+            assert_eq!(
+                entries(&new),
+                6,
+                "the document should have an entry for the root and for each node"
+            );
         }
 
         #[tokio::test]
