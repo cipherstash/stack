@@ -53,3 +53,22 @@ run = [
   "cargo test --locked -p recipher-frame --features serde",
   "cargo test --locked -p recipher-frame --features serde --bench storage",
 ]
+
+# The crate's tests on wasm32-wasip1, the target the Go guests build for, with
+# wasmtime as the runner. wasmtime is pinned in mise.test.toml, so the task
+# runs cargo under `mise x --env test`. On wasm32 the `aes` feature uses
+# RustCrypto's aes-gcm.
+#
+# Three tests are skipped. Each runs trybuild, which starts cargo as a child
+# process, and a WASI program cannot start a process. The other runs test
+# them on the host.
+#
+# The test harness also reports three `should_panic` tests as ignored: a
+# wasm32-wasip1 build stops on a panic, so the harness cannot catch one.
+["test:vitaminc-aead:wasip1"]
+description = "Test vitaminc-aead with the aes feature on wasm32-wasip1, under wasmtime"
+env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime" }
+run = [
+  "rustup target add wasm32-wasip1",
+  "mise x --env test -- cargo test --locked -p vitaminc-aead --features aes --target wasm32-wasip1 -- --skip derive_ui --skip containers_and_options_are_not_scalars --skip containers_are_not_scalar_targets",
+]
