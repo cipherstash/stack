@@ -29,7 +29,9 @@ use super::*;
 use crate::cipher::{open_leaves, seal_tree};
 use crate::dynamic::label::{join, IntoLabel as _};
 use crate::sem::equality_of_normalized;
-use crate::target::{retrieve_requests, AeadContext, CipherRef, Pending, Request};
+use crate::sem::EqualityTerm;
+use crate::target::declaration::{ciphertext, clear, equality, run, Declaration, Fields};
+use crate::target::{retrieve_requests, AeadContext, CallerContext, CipherRef, Pending, Request};
 use crate::{CipherText, Descriptor, KeysetCipher, Label, NonEmpty, StackCipherText};
 
 /// The one error type of the walk: every sink teed in it reports this.
@@ -482,6 +484,128 @@ pub(crate) fn open_record<'a, K>(
     })
 }
 
+// =============================================================================
+// The same record, as a declaration the plan builds
+// =============================================================================
+
+/// What one field of a plan gives: its ciphertext, its equality term and
+/// its value in the clear, each there if the plan asks for it.
+type FieldOutputs = (
+    (Option<StackCipherText>, Option<EqualityTerm>),
+    Option<OwnedFrame>,
+);
+
+/// One field of a plan, as a declaration. The three things a plan can ask
+/// of a field are each there or not, so every field has this one type.
+fn planned(
+    field: &FieldPlan,
+) -> Result<impl Declaration<Output = FieldOutputs, Context = CallerContext>, NotThisRecord> {
+    let indexes = field.indexes();
+    if indexes.iter().any(|index| *index != IndexSpec::Equality) {
+        return Err(NotThisRecord::NotInTheSpike);
+    }
+    let sealed = field
+        .has_ciphertext()
+        .then(|| ciphertext().accepting::<CallerContext>());
+    let term = (!indexes.is_empty()).then(equality);
+    let in_clear = in_the_clear(field).then(clear::<CallerContext>);
+    Ok(Declaration::zip(Declaration::zip(sealed, term), in_clear))
+}
+
+/// A field's outputs as the map a record stores for it.
+fn stored_field(outputs: FieldOutputs) -> Result<StackCipherText, crate::Error> {
+    let ((sealed, term), in_clear) = outputs;
+    let mut nodes = Vec::new();
+    if let Some(sealed) = sealed {
+        nodes.push(("c".to_owned(), sealed));
+    }
+    if let Some(term) = term {
+        nodes.push(("eq".to_owned(), bytes_node(term.as_bytes().to_vec())?));
+    }
+    if let Some(in_clear) = in_clear {
+        nodes.push((
+            "passthrough".to_owned(),
+            passthrough_frame(in_clear.frame()),
+        ));
+    }
+    Ok(CipherText::Map(nodes))
+}
+
+/// The fields' outputs as the tree a record is stored in.
+fn stored_record(
+    names: Vec<String>,
+    outputs: Vec<FieldOutputs>,
+) -> Result<Vec<(String, StackCipherText)>, crate::Error> {
+    names
+        .into_iter()
+        .zip(outputs)
+        .map(|(name, outputs)| Ok((name, stored_field(outputs)?)))
+        .collect()
+}
+
+/// Walk `source` as a record of `plan`, then seal it, through a
+/// declaration the plan builds: the plan's fields, each as an entry,
+/// collected into a [`Fields`].
+pub(crate) fn encrypt_declared<'a, K: 'static>(
+    cipher: &'a KeysetCipher<'_, K>,
+    plan: &Plan,
+    source: impl Encrypt,
+) -> Pending<'a, StackCipherText, K> {
+    let context = plan.declared_context();
+    match plan.context_source() {
+        // Every field is under the plan's label, then its own identity.
+        Context::Label(label) => {
+            let fields = plan
+                .fields()
+                .iter()
+                .map(|field| {
+                    let own = join(label, field.identity()).map_err(|_| NotThisRecord::Context)?;
+                    Ok(planned(field)?
+                        .under(NonEmpty::from(own))
+                        .entry(field.name().to_owned()))
+                })
+                .collect::<Result<Fields<_>, NotThisRecord>>();
+            let Ok(fields) = fields else {
+                return Pending::failed(cipher, crate::Error::Aead);
+            };
+            let names = plan
+                .fields()
+                .iter()
+                .map(|field| field.name().to_owned())
+                .collect();
+            let declaration = fields
+                .record()
+                .try_map(move |outputs| Ok(CipherText::Map(stored_record(names, outputs)?)));
+            run(cipher, declaration, source, context)
+        }
+        // Every field is under the value of the context field, then its
+        // own identity. The context field is kept in the clear.
+        Context::Field(of) => {
+            let others = || plan.fields().iter().filter(|field| field.name() != of);
+            let fields = others()
+                .map(|field| {
+                    Ok(planned(field)?
+                        .under_field(field.identity().to_owned())
+                        .entry(field.name().to_owned()))
+                })
+                .collect::<Result<Fields<_>, NotThisRecord>>();
+            let Ok(fields) = fields else {
+                return Pending::failed(cipher, crate::Error::Aead);
+            };
+            let names = others().map(|field| field.name().to_owned()).collect();
+            let of = of.clone();
+            let declaration = fields.context_from(of.clone()).record().try_map(
+                move |(outputs, context_field)| {
+                    let mut record = stored_record(names, outputs)?;
+                    record.push((of, stored_field(((None, None), Some(context_field)))?));
+                    Ok(CipherText::Map(record))
+                },
+            );
+            run(cipher, declaration, source, context)
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -720,9 +844,9 @@ mod tests {
         fn the_declaration() -> impl Declaration<Output = StackCipherText, Context = DeclaredContext>
         {
             indexed_equality()
-                .within("email")
-                .at("email")
-                .zip(ciphertext().within("age").at("age"))
+                .under_field("email")
+                .entry("email")
+                .zip(ciphertext().under_field("age").entry("age"))
                 .context_from("tenant")
                 .record()
                 .map(|((email, age), tenant)| {
@@ -862,6 +986,131 @@ mod tests {
                 sealed.is_err(),
                 "a record with no context field should be refused"
             );
+        }
+    }
+
+    mod given_a_declaration_the_plan_builds {
+        use super::*;
+
+        /// Each field's name with the keys of its outputs, in name order.
+        fn shape(record: &StackCipherText) -> Vec<(String, Vec<String>)> {
+            let CipherText::Map(fields) = record else {
+                panic!("a record is a map");
+            };
+            let mut shape: Vec<(String, Vec<String>)> = fields
+                .iter()
+                .map(|(name, outputs)| {
+                    let CipherText::Map(outputs) = outputs else {
+                        panic!("a field is a map of outputs");
+                    };
+                    let mut keys: Vec<String> =
+                        outputs.iter().map(|(key, _)| key.clone()).collect();
+                    keys.sort();
+                    (name.clone(), keys)
+                })
+                .collect();
+            shape.sort();
+            shape
+        }
+
+        /// Seal `row` both ways, and check the declaration's record against
+        /// today's: the same fields and outputs, the same equality term,
+        /// the same number of keys, and the same plaintext from today's
+        /// decrypt.
+        async fn is_todays_record(plan: Plan, row: OwnedFrame, term_of: Option<&str>) {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let declared = encrypt_declared(&keyset, &plan, &row);
+            let today = encrypt(&keyset, &row, &plan).expect("fits the plan");
+            assert_eq!(
+                declared.key_count(),
+                today.key_count(),
+                "the declaration should ask for as many keys as today's path"
+            );
+            let declared = declared.await.expect("the declaration seals");
+            let today = today.await.expect("today's path seals");
+
+            assert_eq!(
+                shape(&declared),
+                shape(&today),
+                "the record should have today's fields and outputs"
+            );
+            if let Some(field) = term_of {
+                assert_eq!(
+                    term_bytes(output(&declared, field, "eq")),
+                    term_bytes(output(&today, field, "eq")),
+                    "the equality term should be today's term"
+                );
+            }
+            let opened = decrypt(&cipher, declared, &plan, None)
+                .expect("fits the plan")
+                .await
+                .expect("today's decrypt opens the declaration's record");
+            let opened_today = decrypt(&cipher, today, &plan, None)
+                .expect("fits the plan")
+                .await
+                .expect("opens");
+            assert_eq!(
+                opened.frame().as_bytes(),
+                opened_today.frame().as_bytes(),
+                "the record should open to the same plaintext as today's"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_plan_with_a_context_field_gives_todays_record() {
+            is_todays_record(
+                plan_with_a_context_field(),
+                row_with_tenant(),
+                Some("email"),
+            )
+            .await;
+        }
+
+        #[tokio::test]
+        async fn a_plan_with_a_label_gives_todays_record() {
+            is_todays_record(plan_with_a_label(), row(), Some("email")).await;
+        }
+
+        #[tokio::test]
+        async fn a_plan_with_nothing_to_seal_gives_todays_record() {
+            let fields = BTreeMap::from([("plan", OwnedFrame::of("free").expect("a frame"))]);
+            let row = OwnedFrame::of(&fields).expect("a frame");
+
+            is_todays_record(plan_with_no_sealed_field(), row, None).await;
+        }
+
+        #[tokio::test]
+        async fn a_field_the_plan_does_not_name_is_refused() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let fields = BTreeMap::from([
+                ("email", OwnedFrame::of("ada@example.com").expect("a frame")),
+                ("age", OwnedFrame::of(36u64).expect("a frame")),
+                ("name", OwnedFrame::of("Ada").expect("a frame")),
+            ]);
+            let row = OwnedFrame::of(&fields).expect("a frame");
+
+            let sealed = encrypt_declared(&keyset, &plan_with_a_label(), &row).await;
+
+            assert!(
+                sealed.is_err(),
+                "a field the plan does not name should be refused"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_missing_field_is_refused() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+            let fields =
+                BTreeMap::from([("email", OwnedFrame::of("ada@example.com").expect("a frame"))]);
+            let row = OwnedFrame::of(&fields).expect("a frame");
+
+            let sealed = encrypt_declared(&keyset, &plan_with_a_label(), &row).await;
+
+            assert!(sealed.is_err(), "a record with no age should be refused");
         }
     }
 

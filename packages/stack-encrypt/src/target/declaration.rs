@@ -19,18 +19,21 @@
 //! |---|---|---|
 //! | `a.zip(b)` | [`Zip`] | `Tee(a, b)`: both read the same value |
 //! | `a.map(f)` | [`Map`] | `a`'s |
+//! | `a.try_map(f)` | [`TryMap`] | `a`'s |
 //! | `a.accepting::<C>()` | [`Accepting`] | `a`'s |
 //! | `a.under(own)` | [`Under`] | `a`'s |
-//! | `a.at("email")` | [`At`] | a map sink that gives `a` the entry `email` |
+//! | `a.entry("email")` | [`Entry`] | a map sink that gives `a` the entry `email` |
 //! | `a.record()` | [`Record`] | `a`'s, counting the entries |
-//! | `a.within("email")` | [`Within`] | `a`'s |
+//! | `Some(a)` or `None` | `Option<A>` | `a`'s, or none |
+//! | `entries.collect()` | [`Fields`] | a map sink that gives each entry to its field |
+//! | `a.under_field("email")` | [`UnderField`] | `a`'s |
 //! | `a.context_from("tenant")` | [`ContextFrom`] | `Tee(a, ..)`: the fields, and the entry `tenant` |
 //!
-//! `within` and `context_from` are for a record whose context is the value
+//! `under_field` and `context_from` are for a record whose context is the value
 //! of one of its fields. The walk can reach that field last, so the
 //! context is settled in the finishing step, when the walk is over.
 //!
-//! `at` takes the place of `project`. A field of a record is not borrowed
+//! `entry` takes the place of `project`. A field of a record is not borrowed
 //! from a struct. It is the entry of that name, taken as the record is
 //! walked. So one declaration serves a Rust struct and a frame from a
 //! language binding.
@@ -47,6 +50,7 @@
 //! [`Declaration::Context`], and [`Zip`] hands both the one value it was
 //! handed.
 
+use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use stack_kms::MaybeSend;
@@ -84,7 +88,7 @@ fn refused(why: &'static str) -> WalkError {
 /// the step that finishes what the walk staged.
 pub(crate) trait Declaration: Sized {
     /// What this declaration builds.
-    type Output: 'static;
+    type Output: MaybeSend + 'static;
     /// What one walk leaves. Nothing in it is sealed or keyed.
     type Staged: Default + 'static;
     /// The sink a value is walked into. It writes into a [`Staged`].
@@ -119,10 +123,20 @@ pub(crate) trait Declaration: Sized {
     /// This declaration, with its output converted by `f`.
     fn map<U, F>(self, f: F) -> Map<Self, F>
     where
-        U: 'static,
+        U: MaybeSend + 'static,
         F: FnOnce(Self::Output) -> U + MaybeSend + 'static,
     {
         Map(self, f)
+    }
+
+    /// This declaration, with its output converted by `f`, which can
+    /// refuse it.
+    fn try_map<U, F>(self, f: F) -> TryMap<Self, F>
+    where
+        U: MaybeSend + 'static,
+        F: FnOnce(Self::Output) -> Result<U, Error> + MaybeSend + 'static,
+    {
+        TryMap(self, f)
     }
 
     /// This declaration, handed a context `C` that converts to the one it
@@ -143,8 +157,8 @@ pub(crate) trait Declaration: Sized {
     }
 
     /// This declaration, for the entry `key` of a record.
-    fn at(self, key: &'static str) -> At<Self> {
-        At(self, key)
+    fn entry(self, key: impl Into<Cow<'static, str>>) -> Entry<Self> {
+        Entry(self, key.into())
     }
 
     /// These fields as a whole record: an entry that no field takes is
@@ -158,20 +172,20 @@ pub(crate) trait Declaration: Sized {
 
     /// This declaration under the record's context, then `identity`: a
     /// field of a record whose context is read from the record.
-    fn within(self, identity: &'static str) -> Within<Self>
+    fn under_field(self, identity: impl Into<Cow<'static, str>>) -> UnderField<Self>
     where
         Self::Context: From<CallerContext>,
     {
-        Within(self, identity)
+        UnderField(self, identity.into())
     }
 
     /// These fields, with the record's context read from the entry `key`.
     /// That entry is kept in the clear, and is the second output.
-    fn context_from(self, key: &'static str) -> ContextFrom<Self>
+    fn context_from(self, key: impl Into<Cow<'static, str>>) -> ContextFrom<Self>
     where
         Self: Declaration<Context = RecordContext>,
     {
-        ContextFrom(self, clear().at(key))
+        ContextFrom(self, clear().entry(key))
     }
 }
 
@@ -197,7 +211,7 @@ pub(crate) fn run<'a, D: Declaration, K: 'static>(
 /// [`EncryptInto::encrypt_into`] what `FromIterator<A>` is to `collect`:
 /// the impl says which plaintext types the target takes, so a plaintext of
 /// another type does not compile.
-pub(crate) trait EncryptTarget<S>: Sized + 'static {
+pub(crate) trait EncryptTarget<S>: Sized + MaybeSend + 'static {
     /// The context the declaration needs.
     type Context: Clone + 'static;
 
@@ -455,7 +469,7 @@ pub(crate) struct Map<A, F>(A, F);
 impl<A, U, F> Declaration for Map<A, F>
 where
     A: Declaration,
-    U: 'static,
+    U: MaybeSend + 'static,
     F: FnOnce(A::Output) -> U + MaybeSend + 'static,
 {
     type Output = U;
@@ -477,6 +491,38 @@ where
         context: Self::Context,
     ) -> Pending<'a, U, K> {
         self.0.finish(staged, cipher, context).map(self.1)
+    }
+}
+
+/// A declaration with its output converted by a function that can refuse
+/// it. See [`Declaration::try_map`].
+pub(crate) struct TryMap<A, F>(A, F);
+
+impl<A, U, F> Declaration for TryMap<A, F>
+where
+    A: Declaration,
+    U: MaybeSend + 'static,
+    F: FnOnce(A::Output) -> Result<U, Error> + MaybeSend + 'static,
+{
+    type Output = U;
+    type Staged = A::Staged;
+    type Sink<'s>
+        = A::Sink<'s>
+    where
+        Self: 's;
+    type Context = A::Context;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        self.0.sink(staged)
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: Self::Context,
+    ) -> Pending<'a, U, K> {
+        self.0.finish(staged, cipher, context).try_map(self.1)
     }
 }
 
@@ -548,17 +594,17 @@ where
 // A record: `at` and `record`
 // =============================================================================
 
-/// A declaration for one entry of a record. See [`Declaration::at`].
-pub(crate) struct At<A>(A, &'static str);
+/// A declaration for one entry of a record. See [`Declaration::entry`].
+pub(crate) struct Entry<A>(A, Cow<'static, str>);
 
-/// What [`At`] stages: what its declaration stages, and whether the walk
+/// What [`Entry`] stages: what its declaration stages, and whether the walk
 /// reached its entry.
-pub(crate) struct AtStaged<S> {
+pub(crate) struct EntryStaged<S> {
     inner: S,
     seen: bool,
 }
 
-impl<S: Default> Default for AtStaged<S> {
+impl<S: Default> Default for EntryStaged<S> {
     fn default() -> Self {
         Self {
             inner: S::default(),
@@ -567,19 +613,19 @@ impl<S: Default> Default for AtStaged<S> {
     }
 }
 
-impl<A: Declaration> Declaration for At<A> {
+impl<A: Declaration> Declaration for Entry<A> {
     type Output = A::Output;
-    type Staged = AtStaged<A::Staged>;
+    type Staged = EntryStaged<A::Staged>;
     type Sink<'s>
-        = AtSink<'s, A>
+        = EntrySink<'s, A>
     where
         Self: 's;
     type Context = A::Context;
 
     fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
-        AtSink {
+        EntrySink {
             declaration: &self.0,
-            key: self.1,
+            key: &self.1,
             staged,
         }
     }
@@ -594,14 +640,14 @@ impl<A: Declaration> Declaration for At<A> {
     }
 }
 
-/// The sink of [`At`]: a map, in which one entry is the declaration's.
-pub(crate) struct AtSink<'s, A: Declaration> {
+/// The sink of [`Entry`]: a map, in which one entry is the declaration's.
+pub(crate) struct EntrySink<'s, A: Declaration> {
     declaration: &'s A,
-    key: &'static str,
-    staged: &'s mut AtStaged<A::Staged>,
+    key: &'s str,
+    staged: &'s mut EntryStaged<A::Staged>,
 }
 
-impl<'s, A: Declaration> Sink for AtSink<'s, A> {
+impl<'s, A: Declaration> Sink for EntrySink<'s, A> {
     type Ok = ();
     type Error = WalkError;
     type Seq = NotASequence;
@@ -628,7 +674,7 @@ impl<'s, A: Declaration> Sink for AtSink<'s, A> {
     }
 }
 
-impl<'s, A: Declaration> MapSink for AtSink<'s, A> {
+impl<'s, A: Declaration> MapSink for EntrySink<'s, A> {
     type Ok = ();
     type Error = WalkError;
     /// The declaration's sink for its own entry, and no sink for any other.
@@ -679,7 +725,7 @@ pub(crate) trait FieldsSeen {
     fn fields_seen(&self) -> usize;
 }
 
-impl<S> FieldsSeen for AtStaged<S> {
+impl<S> FieldsSeen for EntryStaged<S> {
     fn fields_seen(&self) -> usize {
         usize::from(self.seen)
     }
@@ -802,7 +848,164 @@ impl<'s, M: MapSink> MapSink for Counting<'s, M> {
 }
 
 // =============================================================================
-// A record whose context is one of its fields: `within` and `context_from`
+// A declaration built at run time: `Option` and `Fields`
+// =============================================================================
+
+/// A declaration that is there or not. A plan is data, so whether a field
+/// has a ciphertext, a term or a clear value is known only at run time.
+/// With `Option`, every field of a plan has one type.
+impl<A: Declaration> Declaration for Option<A> {
+    type Output = Option<A::Output>;
+    type Staged = A::Staged;
+    type Sink<'s>
+        = Option<A::Sink<'s>>
+    where
+        Self: 's;
+    type Context = A::Context;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        self.as_ref().map(|declaration| declaration.sink(staged))
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: Self::Context,
+    ) -> Pending<'a, Self::Output, K> {
+        match self {
+            Some(declaration) => declaration.finish(staged, cipher, context).map(Some),
+            None => Pending::ready(cipher, Ok(None)),
+        }
+    }
+}
+
+/// The fields of a record, when their number is known only at run time.
+/// It is collected from the fields' entries, as a `Vec` is collected from
+/// an iterator:
+///
+/// ```ignore
+/// plan.fields().iter().map(|field| declare(field).entry(name)).collect::<Fields<_>>()
+/// ```
+///
+/// `zip` cannot do this. Each `zip` makes a new type, so a loop cannot
+/// build a record of a length it does not know. The entries of a `Fields`
+/// all have one type.
+pub(crate) struct Fields<A>(Vec<Entry<A>>);
+
+impl<A> FromIterator<Entry<A>> for Fields<A> {
+    fn from_iter<I: IntoIterator<Item = Entry<A>>>(entries: I) -> Self {
+        Self(entries.into_iter().collect())
+    }
+}
+
+impl<A: Declaration> Declaration for Fields<A> {
+    type Output = Vec<A::Output>;
+    type Staged = Vec<EntryStaged<A::Staged>>;
+    type Sink<'s>
+        = FieldsSink<'s, A>
+    where
+        Self: 's;
+    type Context = A::Context;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s> {
+        staged.clear();
+        staged.resize_with(self.0.len(), EntryStaged::default);
+        FieldsSink {
+            entries: &self.0,
+            staged,
+        }
+    }
+
+    fn finish<'a, K: 'static>(
+        self,
+        staged: Self::Staged,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: Self::Context,
+    ) -> Pending<'a, Self::Output, K> {
+        let fields = self
+            .0
+            .into_iter()
+            .zip(staged)
+            .map(|(entry, staged)| entry.finish(staged, cipher, context.clone()));
+        Pending::collect(cipher, fields)
+    }
+}
+
+/// The sink of [`Fields`]: a map, in which each entry goes to the field of
+/// that name.
+pub(crate) struct FieldsSink<'s, A: Declaration> {
+    entries: &'s [Entry<A>],
+    staged: &'s mut Vec<EntryStaged<A::Staged>>,
+}
+
+impl<'s, A: Declaration> Sink for FieldsSink<'s, A> {
+    type Ok = ();
+    type Error = WalkError;
+    type Seq = NotASequence;
+    type Map = Self;
+
+    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), WalkError> {
+        Err(refused("a record is a map"))
+    }
+
+    fn typed_null(self, _: FixedType) -> Result<(), WalkError> {
+        Err(refused("a record is a map"))
+    }
+
+    fn seq(self, _: Option<usize>) -> Result<NotASequence, WalkError> {
+        Err(refused("a record is a map"))
+    }
+
+    fn map(self, _: Option<usize>) -> Result<Self, WalkError> {
+        Ok(self)
+    }
+
+    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), WalkError> {
+        Err(refused("a record is a map"))
+    }
+}
+
+impl<'s, A: Declaration> MapSink for FieldsSink<'s, A> {
+    type Ok = ();
+    type Error = WalkError;
+    /// The sink of the field of that name, and no sink for a name that no
+    /// field has.
+    type Entry<'e>
+        = Option<A::Sink<'e>>
+    where
+        Self: 'e;
+
+    fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, WalkError> {
+        let Some(at) = self.entries.iter().position(|entry| entry.1 == key) else {
+            return Ok(None);
+        };
+        let (Some(entry), Some(staged)) = (self.entries.get(at), self.staged.get_mut(at)) else {
+            return Ok(None);
+        };
+        if staged.seen {
+            return Err(refused("a field is given twice"));
+        }
+        staged.seen = true;
+        Ok(Some(entry.0.sink(&mut staged.inner)))
+    }
+
+    fn end(self) -> Result<(), WalkError> {
+        match self.staged.iter().all(|staged| staged.seen) {
+            true => Ok(()),
+            false => Err(refused("a field of the record is missing")),
+        }
+    }
+}
+
+impl<S> FieldsSeen for Vec<EntryStaged<S>> {
+    fn fields_seen(&self) -> usize {
+        self.iter().filter(|staged| staged.seen).count()
+    }
+}
+
+// =============================================================================
+// A record whose context is one of its fields: `under_field` and `context_from`
 // =============================================================================
 
 /// The context a field is handed when its record's context is read from
@@ -815,10 +1018,10 @@ pub(crate) struct RecordContext {
 }
 
 /// A declaration under the record's context, then its own identity. See
-/// [`Declaration::within`].
-pub(crate) struct Within<A>(A, &'static str);
+/// [`Declaration::under_field`].
+pub(crate) struct UnderField<A>(A, Cow<'static, str>);
 
-impl<A> Declaration for Within<A>
+impl<A> Declaration for UnderField<A>
 where
     A: Declaration,
     A::Context: From<CallerContext>,
@@ -842,7 +1045,7 @@ where
         context: RecordContext,
     ) -> Pending<'a, Self::Output, K> {
         // The record's context, then this field's identity.
-        let Ok(label) = Label::new(context.base.segments().chain([self.1])) else {
+        let Ok(label) = Label::new(context.base.segments().chain([&*self.1])) else {
             return Pending::failed(cipher, Error::Aead);
         };
         match context.declared.checked_under(NonEmpty::from(label)) {
@@ -854,16 +1057,16 @@ where
 
 /// Fields whose context is read from one entry of the record. See
 /// [`Declaration::context_from`].
-pub(crate) struct ContextFrom<A>(A, At<Clear<()>>);
+pub(crate) struct ContextFrom<A>(A, Entry<Clear<()>>);
 
 impl<A> Declaration for ContextFrom<A>
 where
     A: Declaration<Context = RecordContext>,
 {
     type Output = (A::Output, OwnedFrame);
-    type Staged = (A::Staged, AtStaged<ClearStaged>);
+    type Staged = (A::Staged, EntryStaged<ClearStaged>);
     type Sink<'s>
-        = Tee<A::Sink<'s>, AtSink<'s, Clear<()>>>
+        = Tee<A::Sink<'s>, EntrySink<'s, Clear<()>>>
     where
         Self: 's;
     type Context = DeclaredContext;
@@ -1133,11 +1336,11 @@ mod tests {
             fn declaration() -> impl Declaration<Output = Self, Context = DeclaredContext> {
                 field(|user: &User| &user.email)
                     .under(label("users/email"))
-                    .at("email")
+                    .entry("email")
                     .zip(
                         field(|user: &User| &user.age)
                             .under(label("users/age"))
-                            .at("age"),
+                            .entry("age"),
                     )
                     .record()
                     .map(|(email, age)| EncryptedUser { email, age })
@@ -1363,8 +1566,8 @@ mod tests {
             // The same fields, with no `record()` at the end.
             let fields = indexed_equality()
                 .under(label("users/email"))
-                .at("email")
-                .zip(ciphertext().under(label("users/age")).at("age"));
+                .entry("email")
+                .zip(ciphertext().under(label("users/age")).entry("age"));
 
             let sealed = run(&keyset, fields, with_name, DeclaredContext::default()).await;
 
@@ -1420,7 +1623,7 @@ mod tests {
         // the field's target is `TextOnly`:
         //
         //     field(|user: &User| &user.age)    // `User::age` is a `u32`
-        //         .at("age")
+        //         .entry("age")
         //         .map(|age| Record { age })    // `Record::age` is a `TextOnly`
         //
         // error[E0277]: the trait bound `u32: AsRef<str>` is not satisfied
