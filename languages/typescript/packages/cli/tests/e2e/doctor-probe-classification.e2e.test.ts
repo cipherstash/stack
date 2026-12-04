@@ -98,10 +98,10 @@ registerHooks({
     .join(' ')
 }
 
-// `module.registerHooks` landed in Node 22.15, and `engines` only asks for
-// `>=22`. Skipped rather than failed on an older runtime: the child would die
-// in the preload with a TypeError that reads as a broken CLI. CI runs 22 and 24
-// at their latest patch, so this never skips there.
+// `module.registerHooks` landed in Node 22.15, so every Node `engines`
+// allows (`>=24`) has it. Skipped rather than failed on an older runtime: the
+// child would die in the preload with a TypeError that reads as a broken CLI.
+// CI runs 24 and 26, so this never skips there.
 const hooksAvailable = typeof registerHooks === 'function'
 
 describe.skipIf(!hooksAvailable)('stash doctor — probe classification', () => {

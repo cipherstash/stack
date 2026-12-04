@@ -219,7 +219,7 @@ export const HIDDEN_PULLS = {
     {
       step: 'Run the credentialed Migration Harness self-test',
       reason:
-        'With HARNESS_LIVE=1, e2e/migration-harness runs postgres:17-alpine and node:22-bookworm-slim, and builds an image from node:22-bookworm-slim.',
+        'With HARNESS_LIVE=1, e2e/migration-harness runs postgres:17-alpine and node:24-bookworm-slim, and builds an image from node:24-bookworm-slim.',
     },
   ],
 }

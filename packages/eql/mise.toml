@@ -19,7 +19,7 @@
 # Node drives the @cipherstash/eql generated-output gates (types:check /
 # typescript:check invoke packages/eql/scripts/sync-generated.mjs directly —
 # node builtins only, no pnpm/node_modules needed at gate time).
-"node" = "22"
+"node" = "24"
 "cargo-binstall" = "latest"
 "cargo:sqlx-cli" = "latest"
 # Installed via the already-present cargo-binstall (fast in CI). Drives the

@@ -232,17 +232,13 @@ jobs:
         with:
           run_install: false
 
-      # Node 22, not the 24 `.github/actions/integration-setup` defaults to.
-      # This used to be an npm-version argument — the suite installed with
-      # `npm ci` against a lockfile npm 11 reads more strictly than npm 10 — and
-      # that argument died with the lockfile. What is left is the plainer one:
-      # 22 is `engines`' floor and what every other workflow in this repo pins,
-      # so it is the version this job's Rust binding and WASM artifacts are
-      # built and cached against everywhere else. 24 is covered for the JS
+      # Node 24: `engines`' floor and what every other workflow in this repo
+      # pins, so it is the version this job's Rust binding and WASM artifacts
+      # are built and cached against everywhere else. 26 is covered for the JS
       # surface by `tests.yml`'s matrix.
       - uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       # node-pty's install hook falls back to `node-gyp rebuild` when no

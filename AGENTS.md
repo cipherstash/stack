@@ -2,7 +2,7 @@ This is the CipherStash Stack repository (`cipherstash/stack`) - End-to-end, per
 
 ## Prerequisites
 
-- **Node.js**: >= 22 (enforced in `package.json` engines)
+- **Node.js**: >= 24 (enforced in `package.json` engines)
 - **pnpm**: 10.33.2 (this repo uses pnpm workspaces and catalogs)
 - Internet access to install the prebuilt native module `@cipherstash/protect-ffi`
 

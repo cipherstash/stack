@@ -374,9 +374,9 @@ describe('the mise setup step carries the inputs it depends on', () => {
   it('keeps mise shims off PATH in a publishing job', () => {
     // `add_shims_to_path` DEFAULTS TO TRUE, and the shim directory is PREPENDED
     // to PATH for every later step. `packages/eql/mise.toml` pins
-    // `node = "22"`, so with the default, mise's Node shadows the one
+    // `node = "24"`, so with the default, mise's Node shadows the one
     // `actions/setup-node` installed — and `changeset publish` shells out to
-    // that Node's bundled npm 10.x instead of the `npm@^11.5.1` the job
+    // that Node's bundled npm instead of the `npm@^11.5.1` the job
     // installed. OIDC trusted publishing requires >= 11.5.1 and returns E404
     // below it, so the release fails at the publish call, after
     // `changeset version` has already rewritten every manifest.
@@ -390,7 +390,7 @@ describe('the mise setup step carries the inputs it depends on', () => {
 
     expect(
       offenders,
-      "A job that publishes to npm over OIDC installs mise with its shims on PATH. mise prepends them, so its pinned `node` shadows `actions/setup-node`, `changeset publish` gets that Node's npm 10.x, and OIDC trusted publishing fails with E404 (it needs npm >= 11.5.1). Set `add_shims_to_path: false` — a copy-paste of the `test-eql.yml` step will not carry it, because there the default is harmless.",
+      "A job that publishes to npm over OIDC installs mise with its shims on PATH. mise prepends them, so its pinned `node` shadows `actions/setup-node`, `changeset publish` gets that Node's bundled npm, and OIDC trusted publishing fails with E404 (it needs npm >= 11.5.1). Set `add_shims_to_path: false` — a copy-paste of the `test-eql.yml` step will not carry it, because there the default is harmless.",
     ).toEqual([])
   })
 
