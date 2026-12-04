@@ -35,6 +35,13 @@
 //! walked. So one declaration serves a Rust struct and a frame from a
 //! language binding.
 //!
+//! A plaintext is encrypted as a collection is collected:
+//! `plaintext.encrypt_into::<T>(..)` is `iter.collect::<B>()`, and
+//! [`EncryptTarget<S>`] is `FromIterator<A>`. The impl of
+//! `EncryptTarget<S>` says which plaintext types a target takes, so a
+//! plaintext of another type does not compile. [`field`] carries that
+//! check to each field of a record.
+//!
 //! One context for each target is still a rule the compiler checks.
 //! [`Declaration::zip`] asks both sides to name the same
 //! [`Declaration::Context`], and [`Zip`] hands both the one value it was
@@ -186,24 +193,56 @@ pub(crate) fn run<'a, D: Declaration, K: 'static>(
     }
 }
 
-/// A target that names its own declaration: what
-/// [`EncryptTarget`](super::EncryptTarget) is to an
-/// [`Encryption`](super::Encryption).
-pub(crate) trait Declared: Sized + 'static {
+/// A target that is encrypted from a plaintext of type `S`. It is to
+/// [`EncryptInto::encrypt_into`] what `FromIterator<A>` is to `collect`:
+/// the impl says which plaintext types the target takes, so a plaintext of
+/// another type does not compile.
+pub(crate) trait EncryptTarget<S>: Sized + 'static {
     /// The context the declaration needs.
     type Context: Clone + 'static;
 
     /// The declaration of this target.
     fn declaration() -> impl Declaration<Output = Self, Context = Self::Context>;
+
+    /// How a plaintext is walked for this target. A scalar is walked as
+    /// it is. A record names its fields here, with the names its
+    /// declaration takes them by.
+    fn source(plaintext: S) -> impl Encrypt;
 }
 
-/// Encrypt `source` into `T`, as `T` declares.
-pub(crate) fn encrypt_into<'a, T: Declared, K: 'static>(
-    cipher: &'a KeysetCipher<'_, K>,
-    source: impl Encrypt,
-    context: T::Context,
-) -> Pending<'a, T, K> {
-    run(cipher, T::declaration(), source, context)
+/// `plaintext.encrypt_into::<T>(..)`, for every plaintext a target takes:
+/// as `collect::<B>()` is on every iterator.
+pub(crate) trait EncryptInto: Sized {
+    /// Encrypt this plaintext into `T`, as `T` declares.
+    fn encrypt_into<'a, T, K>(
+        self,
+        cipher: &'a KeysetCipher<'_, K>,
+        context: T::Context,
+    ) -> Pending<'a, T, K>
+    where
+        T: EncryptTarget<Self>,
+        K: 'static,
+    {
+        run(cipher, T::declaration(), T::source(self), context)
+    }
+}
+
+impl<S> EncryptInto for S {}
+
+/// The declaration of the target `T`, for the field of `P` that `select`
+/// names.
+///
+/// `select` is never called. It tells the compiler the type of the field,
+/// and `T` must take a plaintext of that type. So a record whose target
+/// does not fit its plaintext field does not compile.
+pub(crate) fn field<P, S, T>(
+    _select: fn(&P) -> &S,
+) -> impl Declaration<Output = T, Context = T::Context>
+where
+    S: 'static,
+    T: EncryptTarget<&'static S>,
+{
+    T::declaration()
 }
 
 // =============================================================================
@@ -347,11 +386,29 @@ pub(crate) fn indexed_equality(
         .map(|(ciphertext, terms)| Encrypted { ciphertext, terms })
 }
 
-impl Declared for Encrypted<EqualityTerm> {
+/// Any plaintext that can be walked.
+impl<S: Encrypt> EncryptTarget<S> for Encrypted<EqualityTerm> {
     type Context = CallerContext;
 
     fn declaration() -> impl Declaration<Output = Self, Context = CallerContext> {
         indexed_equality()
+    }
+
+    fn source(plaintext: S) -> impl Encrypt {
+        plaintext
+    }
+}
+
+/// Any plaintext that can be walked.
+impl<S: Encrypt> EncryptTarget<S> for StackCipherText {
+    type Context = AeadContext;
+
+    fn declaration() -> impl Declaration<Output = Self, Context = AeadContext> {
+        ciphertext()
+    }
+
+    fn source(plaintext: S) -> impl Encrypt {
+        plaintext
     }
 }
 
@@ -870,7 +927,8 @@ mod tests {
             let keyset = cipher.default_keyset();
             let email = String::from(EMAIL);
 
-            let new: Encrypted<EqualityTerm> = encrypt_into(&keyset, &email, context())
+            let new: Encrypted<EqualityTerm> = (&email)
+                .encrypt_into(&keyset, context())
                 .await
                 .expect("the declaration encrypts");
             let today = keyset
@@ -894,7 +952,7 @@ mod tests {
             let keyset = cipher.default_keyset();
             let email = String::from(EMAIL);
 
-            let new = encrypt_into::<Encrypted<EqualityTerm>, _>(&keyset, &email, context());
+            let new = (&email).encrypt_into::<Encrypted<EqualityTerm>, _>(&keyset, context());
             let today = keyset.run(
                 indexed::<String, _, Borrowed, _>(Equality),
                 &email,
@@ -919,7 +977,8 @@ mod tests {
             let keyset = cipher.default_keyset();
             let email = String::from(EMAIL);
 
-            let sealed: Encrypted<EqualityTerm> = encrypt_into(&keyset, &email, context())
+            let sealed: Encrypted<EqualityTerm> = (&email)
+                .encrypt_into(&keyset, context())
                 .await
                 .expect("the declaration encrypts");
             let opened = String::decrypt_from_with_context(sealed, &cipher, context())
@@ -935,7 +994,8 @@ mod tests {
             let keyset = cipher.default_keyset();
             let email = String::from(EMAIL);
 
-            let sealed: Encrypted<EqualityTerm> = encrypt_into(&keyset, &email, context())
+            let sealed: Encrypted<EqualityTerm> = (&email)
+                .encrypt_into(&keyset, context())
                 .await
                 .expect("the declaration encrypts");
             let other = CallerContext::from(nonempty!("users").with("name"));
@@ -991,7 +1051,9 @@ mod tests {
             let keyset = cipher.default_keyset();
             let (value, walks) = counted();
 
-            encrypt_into::<Encrypted<EqualityTerm>, _>(&keyset, value.lend(), context())
+            value
+                .lend()
+                .encrypt_into::<Encrypted<EqualityTerm>, _>(&keyset, context())
                 .await
                 .expect("the declaration encrypts");
 
@@ -1038,11 +1100,19 @@ mod tests {
             age: u32,
         }
 
-        impl Encrypt for &User {
+        // ---------------------------------------------------------------
+        // What a derive would write for `EncryptedUser`: the walk of the
+        // plaintext, and the declaration, from the same field names.
+        // ---------------------------------------------------------------
+
+        /// A `User` walked as a map of its fields.
+        struct UserFields<'u>(&'u User);
+
+        impl Encrypt for UserFields<'_> {
             fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
                 let mut map = sink.map(Some(2))?;
-                self.email.as_str().visit(map.entry("email")?)?;
-                self.age.visit(map.entry("age")?)?;
+                (&self.0.email).visit(map.entry("email")?)?;
+                (&self.0.age).visit(map.entry("age")?)?;
                 map.end()
             }
         }
@@ -1057,18 +1127,31 @@ mod tests {
             NonEmpty::from(Label::parse(path).expect("a label"))
         }
 
-        /// What a derive would write for `EncryptedUser`: one expression.
-        impl Declared for EncryptedUser {
+        impl<'u> EncryptTarget<&'u User> for EncryptedUser {
             type Context = DeclaredContext;
 
             fn declaration() -> impl Declaration<Output = Self, Context = DeclaredContext> {
-                indexed_equality()
+                field(|user: &User| &user.email)
                     .under(label("users/email"))
                     .at("email")
-                    .zip(ciphertext().under(label("users/age")).at("age"))
+                    .zip(
+                        field(|user: &User| &user.age)
+                            .under(label("users/age"))
+                            .at("age"),
+                    )
                     .record()
                     .map(|(email, age)| EncryptedUser { email, age })
             }
+
+            fn source(user: &'u User) -> impl Encrypt {
+                UserFields(user)
+            }
+        }
+
+        /// The declaration alone, for a source that is not a `User`.
+        fn the_declaration() -> impl Declaration<Output = EncryptedUser, Context = DeclaredContext>
+        {
+            <EncryptedUser as EncryptTarget<&User>>::declaration()
         }
 
         /// The same record, as today's combinators declare it.
@@ -1125,7 +1208,8 @@ mod tests {
             let keyset = cipher.default_keyset();
             let user = user();
 
-            let record: EncryptedUser = encrypt_into(&keyset, &user, DeclaredContext::default())
+            let record: EncryptedUser = (&user)
+                .encrypt_into(&keyset, DeclaredContext::default())
                 .await
                 .expect("the declaration encrypts");
             let (email, _) = keyset
@@ -1145,7 +1229,7 @@ mod tests {
             let keyset = cipher.default_keyset();
             let user = user();
 
-            let new = encrypt_into::<EncryptedUser, _>(&keyset, &user, DeclaredContext::default());
+            let new = (&user).encrypt_into::<EncryptedUser, _>(&keyset, DeclaredContext::default());
             let today = keyset.run(todays_combinators(), &user, DeclaredContext::default());
 
             assert_eq!(
@@ -1165,7 +1249,8 @@ mod tests {
             let cipher = a_cipher().await;
             let keyset = cipher.default_keyset();
 
-            let record: EncryptedUser = encrypt_into(&keyset, &user(), DeclaredContext::default())
+            let record: EncryptedUser = (&user())
+                .encrypt_into(&keyset, DeclaredContext::default())
                 .await
                 .expect("the declaration encrypts");
             let email = String::decrypt_from_with_context(record.email, &cipher, email_context())
@@ -1184,7 +1269,8 @@ mod tests {
             let cipher = a_cipher().await;
             let keyset = cipher.default_keyset();
 
-            let record: EncryptedUser = encrypt_into(&keyset, &user(), DeclaredContext::default())
+            let record: EncryptedUser = (&user())
+                .encrypt_into(&keyset, DeclaredContext::default())
                 .await
                 .expect("the declaration encrypts");
             let opened =
@@ -1201,14 +1287,18 @@ mod tests {
             let cipher = a_cipher().await;
             let keyset = cipher.default_keyset();
 
-            let from_struct: EncryptedUser =
-                encrypt_into(&keyset, &user(), DeclaredContext::default())
-                    .await
-                    .expect("the struct encrypts");
-            let from_frame: EncryptedUser =
-                encrypt_into(&keyset, a_frame(), DeclaredContext::default())
-                    .await
-                    .expect("the frame encrypts");
+            let from_struct: EncryptedUser = (&user())
+                .encrypt_into(&keyset, DeclaredContext::default())
+                .await
+                .expect("the struct encrypts");
+            let from_frame: EncryptedUser = run(
+                &keyset,
+                the_declaration(),
+                a_frame(),
+                DeclaredContext::default(),
+            )
+            .await
+            .expect("the frame encrypts");
 
             assert_eq!(
                 from_frame.email.terms, from_struct.email.terms,
@@ -1226,8 +1316,13 @@ mod tests {
             let keyset = cipher.default_keyset();
             let no_age = frame_of(&[("email", text(EMAIL))]);
 
-            let missing =
-                encrypt_into::<EncryptedUser, _>(&keyset, no_age, DeclaredContext::default()).await;
+            let missing = run(
+                &keyset,
+                the_declaration(),
+                no_age,
+                DeclaredContext::default(),
+            )
+            .await;
 
             assert!(missing.is_err(), "a record with no age should be refused");
         }
@@ -1242,9 +1337,13 @@ mod tests {
                 ("name", text("Ada")),
             ]);
 
-            let unknown =
-                encrypt_into::<EncryptedUser, _>(&keyset, with_name, DeclaredContext::default())
-                    .await;
+            let unknown = run(
+                &keyset,
+                the_declaration(),
+                with_name,
+                DeclaredContext::default(),
+            )
+            .await;
 
             assert!(
                 unknown.is_err(),
@@ -1276,6 +1375,57 @@ mod tests {
         }
     }
 
+    mod given_a_target_that_takes_text_only {
+        use super::*;
+
+        /// A target that takes text and nothing else. Today's match index
+        /// is one: `Index<S> for Match` asks `S: AsRef<str>`.
+        #[derive(Debug)]
+        struct TextOnly(StackCipherText);
+
+        impl<S: Encrypt + AsRef<str>> EncryptTarget<S> for TextOnly {
+            type Context = AeadContext;
+
+            fn declaration() -> impl Declaration<Output = Self, Context = AeadContext> {
+                ciphertext().map(TextOnly)
+            }
+
+            fn source(plaintext: S) -> impl Encrypt {
+                plaintext
+            }
+        }
+
+        #[tokio::test]
+        async fn text_is_encrypted() {
+            let cipher = a_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let sealed = EMAIL
+                .encrypt_into::<TextOnly, _>(&keyset, AeadContext::from(context()))
+                .await;
+
+            assert!(
+                sealed.is_ok(),
+                "text should be encrypted into a text target"
+            );
+        }
+
+        // A number does not compile:
+        //
+        //     36u32.encrypt_into::<TextOnly, _>(&keyset, ..)
+        //
+        // error[E0277]: the trait bound `u32: AsRef<str>` is not satisfied
+        //
+        // A record whose field is a number does not compile either, when
+        // the field's target is `TextOnly`:
+        //
+        //     field(|user: &User| &user.age)    // `User::age` is a `u32`
+        //         .at("age")
+        //         .map(|age| Record { age })    // `Record::age` is a `TextOnly`
+        //
+        // error[E0277]: the trait bound `u32: AsRef<str>` is not satisfied
+    }
+
     mod given_a_value_that_is_not_one_scalar {
         use super::*;
 
@@ -1285,7 +1435,9 @@ mod tests {
             let keyset = cipher.default_keyset();
             let list = vec![String::from("a"), String::from("b")];
 
-            let new = encrypt_into::<Encrypted<EqualityTerm>, _>(&keyset, &list, context()).await;
+            let new = (&list)
+                .encrypt_into::<Encrypted<EqualityTerm>, _>(&keyset, context())
+                .await;
             let today = keyset
                 .run(
                     indexed::<Vec<String>, _, Borrowed, _>(Equality),
