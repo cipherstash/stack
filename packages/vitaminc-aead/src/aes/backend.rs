@@ -10,17 +10,17 @@
 //! Both implementations conform to RFC 5116 AES-256-GCM and produce
 //! byte-identical ciphertext+tag output for the same inputs.
 //!
-//! The internal `_test-rust-crypto-backend` feature forces the RustCrypto
-//! backend on native targets so CI can exercise it without wasm tooling.
+//! The `vitaminc_aead_rust_crypto` cfg makes a native build use the
+//! RustCrypto backend, so its tests run on the host.
 
-#[cfg(any(target_arch = "wasm32", feature = "_test-rust-crypto-backend"))]
+#[cfg(any(target_arch = "wasm32", vitaminc_aead_rust_crypto))]
 mod rust_crypto;
-#[cfg(any(target_arch = "wasm32", feature = "_test-rust-crypto-backend"))]
+#[cfg(any(target_arch = "wasm32", vitaminc_aead_rust_crypto))]
 pub(crate) use rust_crypto::CipherKey;
 
-#[cfg(not(any(target_arch = "wasm32", feature = "_test-rust-crypto-backend")))]
+#[cfg(not(any(target_arch = "wasm32", vitaminc_aead_rust_crypto)))]
 mod aws_lc;
-#[cfg(not(any(target_arch = "wasm32", feature = "_test-rust-crypto-backend")))]
+#[cfg(not(any(target_arch = "wasm32", vitaminc_aead_rust_crypto)))]
 pub(crate) use aws_lc::CipherKey;
 
 /// AES-256-GCM nonce length, in bytes.
@@ -33,7 +33,7 @@ mod tests {
     /// Cross-backend byte-parity check.
     ///
     /// The same test runs against the `aws-lc-rs` backend on native targets,
-    /// and against RustCrypto with the `_test-rust-crypto-backend` feature or
+    /// and against RustCrypto with the `vitaminc_aead_rust_crypto` cfg or
     /// on wasm32. Both must produce the byte string in `EXPECTED`.
     #[test]
     fn cross_backend_byte_parity() {

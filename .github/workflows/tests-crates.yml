@@ -143,7 +143,9 @@ jobs:
         run: mise x --env test -- cargo nextest run --locked --workspace --all-features
 
       # The run above turns every feature on at once; this tests the AEAD
-      # crates' optional features one at a time.
+      # crates' optional features one at a time. The run above tests the AES
+      # cipher with aws-lc-rs only. This also tests it with the RustCrypto
+      # backend, and runs stack-encrypt's heap_hygiene test with it.
       - name: vitaminc-aead feature combinations
         run: mise run test:vitaminc-aead:features
 

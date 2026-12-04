@@ -60,25 +60,23 @@ optional = true
 # The AES-256-GCM cipher (`aes`): aws-lc-rs on native targets, RustCrypto's
 # aes-gcm on wasm32.
 #
-# On native targets aes-gcm is optional and only `_test-rust-crypto-backend`
-# turns it on. On wasm32 it is always a dependency, as in vitaminc-encrypt
-# 0.10, which this cipher came from. A feature turns on a dependency by name
-# on every target that declares it, so if `aes` turned on aes-gcm for wasm32
-# it would turn it on for native targets too. Cargo also refuses a second,
-# renamed entry for the same crate.
+# Each dependency is declared only for the targets that use it, and `aes`
+# turns on both. A feature turns on a dependency only on the targets that
+# declare it. So a wasm32 build never has aws-lc-rs, and a native build has
+# aes-gcm only with the cfg below. A build without `aes` has neither.
+#
+# The `vitaminc_aead_rust_crypto` cfg makes a native build use the RustCrypto
+# backend, so its tests run on the host. Add it to RUSTFLAGS:
+# `RUSTFLAGS="$RUSTFLAGS --cfg vitaminc_aead_rust_crypto"`. It is not an API.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 aws-lc-rs = { version = "1.17.0", optional = true }
-aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "zeroize"], optional = true }
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "zeroize"] }
+[target.'cfg(any(target_arch = "wasm32", vitaminc_aead_rust_crypto))'.dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "zeroize"], optional = true }
 
 [features]
 # The AES-256-GCM `Cipher` and its key, in the `aes` module.
-aes = ["dep:aws-lc-rs"]
-# Not an API. Forces the RustCrypto backend on native targets, so its tests
-# run without a wasm toolchain.
-_test-rust-crypto-backend = ["aes", "dep:aes-gcm"]
+aes = ["dep:aws-lc-rs", "dep:aes-gcm"]
 jiff = ["dep:jiff"]
 rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
@@ -96,6 +94,9 @@ hlist = []
 # dev-dependencies turn it on, so no published build has it.
 test-support = []
 
+# Declares the cfg above to rustc, so a build that tests for it does not warn.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(vitaminc_aead_rust_crypto)'] }
 
 [dev-dependencies]
 # Only the test that pins `into_aad` and `into_prf_context` to the same
