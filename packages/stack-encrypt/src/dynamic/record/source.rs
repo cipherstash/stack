@@ -294,11 +294,11 @@ type RawRecord = Result<RawFields, NotARecord>;
 ///   the split was not writing the value of a field.
 #[derive(Debug, thiserror::Error)]
 #[error("the source could not be read into records")]
-pub(super) struct SourceRecordError {
-    pub(super) row: Option<usize>,
-    pub(super) field: Option<String>,
+struct SourceRecordError {
+    row: Option<usize>,
+    field: Option<String>,
     #[source]
-    pub(super) error: FrameWriteError,
+    error: FrameWriteError,
 }
 
 /// Split a source into its records, writing each field's value into a
@@ -761,6 +761,7 @@ impl<'s> MapSink for FieldMap<'s, '_> {
 mod tests {
     use super::*;
     use crate::dynamic::test_frame::Tree;
+    use crate::ErrorPayload;
     use vitaminc_aead::frame::{Frame, ARRAY};
     use vitaminc_aead::plaintext::{Int, Raw, SourceError, Width};
 
@@ -1166,5 +1167,95 @@ mod tests {
             matches!(rows.as_slice(), [Err(NotARecord(Found::Null))]),
             "the row is a null"
         );
+    }
+
+    /// The field and the reason a [`Error::Source`] must report, in its
+    /// accessors, its payload and its message.
+    fn expect_source(error: &Error, field: Option<&str>, reason: Reason) {
+        assert!(
+            matches!(error, Error::Source { .. }),
+            "expected a Source error, got {error:?}"
+        );
+        assert_eq!(error.field(), field, "{error}");
+        assert_eq!(error.reason(), Some(reason), "{error}");
+        let payload = error.payload();
+        assert_eq!(payload["reason"], reason.as_str(), "{error}");
+        assert_eq!(
+            payload.get("field").and_then(|f| f.as_str()),
+            field,
+            "{error}"
+        );
+        if let Some(field) = field {
+            assert!(error.to_string().contains(field), "{error}");
+        }
+    }
+
+    /// An error from the split that names a field gets its reason from
+    /// its cause. An error that names no field is also an error in the
+    /// caller's input, with the reason `unframeable` and the row. There
+    /// are two causes. The source left a row unwritten. Or the source
+    /// kept an error from the frame writer and returned it after the
+    /// field ended.
+    #[test]
+    fn a_source_record_error_names_its_field_and_cause() {
+        let refusal = |field: Option<&str>, error| {
+            Error::from(SourceRecordError {
+                row: None,
+                field: field.map(str::to_owned),
+                error,
+            })
+        };
+        let in_row = |row, error| {
+            Error::from(SourceRecordError {
+                row: Some(row),
+                field: Some("age".to_owned()),
+                error,
+            })
+        };
+        let fault = |error| refusal(Some("age"), error);
+        expect_source(
+            &fault(FrameWriteError::DuplicateKey),
+            Some("age"),
+            Reason::RepeatedKey,
+        );
+        expect_source(
+            &fault(FrameWriteError::Invalid),
+            Some("age"),
+            Reason::FieldType,
+        );
+        for error in [FrameWriteError::TooDeep, FrameWriteError::Unwritten] {
+            expect_source(&fault(error), Some("age"), Reason::Unframeable);
+        }
+        // An error in a row of a batch names the row, in the payload
+        // and in the message.
+        let error = in_row(3, FrameWriteError::DuplicateKey);
+        expect_source(&error, Some("age"), Reason::RepeatedKey);
+        assert_eq!(error.row(), Some(3), "the row: {error}");
+        assert_eq!(error.payload()["row"], 3, "the payload's row: {error}");
+        assert!(
+            error.to_string().ends_with(r#" (row 3, field "age")"#),
+            "the message names the row: {error}"
+        );
+        // An error for a row that the source left unwritten names no
+        // field. The error is still about the caller's input. The error
+        // is not a bug in this module.
+        let unwritten = Error::from(SourceRecordError {
+            row: Some(1),
+            field: None,
+            error: FrameWriteError::Unwritten,
+        });
+        expect_source(&unwritten, None, Reason::Unframeable);
+        assert_eq!(unwritten.row(), Some(1), "the row left unwritten");
+        assert!(
+            matches!(unwritten.into_crate(), crate::Error::Input(_)),
+            "an input refusal"
+        );
+        for error in [
+            FrameWriteError::Invalid,
+            FrameWriteError::DuplicateKey,
+            FrameWriteError::TooDeep,
+        ] {
+            expect_source(&refusal(None, error), None, Reason::Unframeable);
+        }
     }
 }

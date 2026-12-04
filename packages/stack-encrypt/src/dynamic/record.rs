@@ -147,13 +147,9 @@
 use std::collections::BTreeSet;
 
 use self::source::check_field;
-#[cfg(test)]
-use self::source::SourceRecordError;
 use self::source::{into_source_records, SourceRecord};
 use super::one_or_many::OneOrMany;
 use super::ValueKind;
-#[cfg(test)]
-use vitaminc_aead::frame::FrameWriteError;
 use vitaminc_aead::frame::{Frame, FrameWriter, OwnedFrame};
 use vitaminc_aead::plaintext::{Logical, MapSink, Physical, SeqSink, Sink};
 use vitaminc_aead::Encrypt;
@@ -7463,77 +7459,6 @@ mod tests {
                 ]))),
             ));
             check_source(Tree::Object(distinct), &plan).expect("distinct keys in a passthrough");
-        }
-
-        /// An error from the split that names a field gets its reason from
-        /// its cause. An error that names no field is also an error in the
-        /// caller's input, with the reason `unframeable` and the row. There
-        /// are two causes. The source left a row unwritten. Or the source
-        /// kept an error from the frame writer and returned it after the
-        /// field ended.
-        #[test]
-        fn a_source_record_error_names_its_field_and_cause() {
-            let refusal = |field: Option<&str>, error| {
-                Error::from(SourceRecordError {
-                    row: None,
-                    field: field.map(str::to_owned),
-                    error,
-                })
-            };
-            let in_row = |row, error| {
-                Error::from(SourceRecordError {
-                    row: Some(row),
-                    field: Some("age".to_owned()),
-                    error,
-                })
-            };
-            let fault = |error| refusal(Some("age"), error);
-            expect(
-                &fault(FrameWriteError::DuplicateKey),
-                "Source",
-                Some("age"),
-                Reason::RepeatedKey,
-            );
-            expect(
-                &fault(FrameWriteError::Invalid),
-                "Source",
-                Some("age"),
-                Reason::FieldType,
-            );
-            for error in [FrameWriteError::TooDeep, FrameWriteError::Unwritten] {
-                expect(&fault(error), "Source", Some("age"), Reason::Unframeable);
-            }
-            // An error in a row of a batch names the row, in the payload
-            // and in the message.
-            let error = in_row(3, FrameWriteError::DuplicateKey);
-            expect(&error, "Source", Some("age"), Reason::RepeatedKey);
-            assert_eq!(error.row(), Some(3), "the row: {error}");
-            assert_eq!(error.payload()["row"], 3, "the payload's row: {error}");
-            assert!(
-                error.to_string().ends_with(r#" (row 3, field "age")"#),
-                "the message names the row: {error}"
-            );
-            // An error for a row that the source left unwritten names no
-            // field. The error is still about the caller's input. The error
-            // is not a bug in this module.
-            let unwritten = Error::from(SourceRecordError {
-                row: Some(1),
-                field: None,
-                error: FrameWriteError::Unwritten,
-            });
-            expect(&unwritten, "Source", None, Reason::Unframeable);
-            assert_eq!(unwritten.row(), Some(1), "the row left unwritten");
-            assert!(
-                matches!(unwritten.into_crate(), crate::Error::Input(_)),
-                "an input refusal"
-            );
-            for error in [
-                FrameWriteError::Invalid,
-                FrameWriteError::DuplicateKey,
-                FrameWriteError::TooDeep,
-            ] {
-                expect(&refusal(None, error), "Source", None, Reason::Unframeable);
-            }
         }
 
         /// When a source returns an error of its own, the caller gets
