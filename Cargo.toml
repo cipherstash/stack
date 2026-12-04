@@ -108,8 +108,8 @@ reqwest = { version = "0.13", default-features = false, features = [
 # rustls reqwest itself links.
 # `prefer-post-quantum` puts the hybrid group X25519MLKEM768 first in
 # aws-lc-rs's key exchange order, so the ClientHello carries an X25519MLKEM768
-# and an X25519 key share and a server that supports the hybrid group agrees
-# on it without a HelloRetryRequest. reqwest turns rustls's default features
+# and an X25519 key share. A server that chooses the hybrid group can agree on
+# it without a HelloRetryRequest; one that prefers X25519 can still pick it. reqwest turns rustls's default features
 # off, which drops it; Cargo unifies features, so naming it here reaches
 # reqwest's rustls too.
 rustls = { version = "0.23.31", default-features = false, features = ["std", "tls12", "aws_lc_rs", "prefer-post-quantum"] }

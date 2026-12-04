@@ -7,7 +7,8 @@
   first. The workspace's rustls dependency now turns on `prefer-post-quantum`,
   which moves the group to the front of the aws-lc-rs default provider's order,
   so the ClientHello carries an `X25519MLKEM768` key share beside the X25519
-  one. A server that supports the hybrid group agrees on it in one round trip.
+  one. A server that chooses the hybrid group can agree on it in one round
+  trip, and a server that prefers X25519 can still choose X25519.
   Before, the group was listed last with no key share, so a server that
   preferred it asked for a retry on the first connection, and other servers
   settled on X25519. It has no effect when the app installs ring or a provider

@@ -542,8 +542,9 @@ mod tests {
     }
 
     /// A connection opens with a key share for the first group, so the hybrid
-    /// post-quantum group must lead: a server that supports it then agrees on
-    /// it in one round trip, and one that does not uses the X25519 share.
+    /// post-quantum group must lead: a server that chooses it can then agree
+    /// on it in one round trip, and one that prefers X25519 or does not
+    /// support the hybrid group uses the X25519 share.
     #[test]
     fn the_hybrid_post_quantum_group_is_offered_first() {
         let config = client_config(false).unwrap();
