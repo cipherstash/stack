@@ -112,6 +112,12 @@ Decisions by Dan Draper:
 - The JSON scheme can move from `stack-encrypt` to EQL at the end of phase
   2, if the standard declarations can declare a JSON document. Decided on 5
   December 2026.
+- A term keeps its place in what `convert_from` returns. The place of a
+  one-way term is `()`. So a term that opens can be added later. Decided on
+  5 December 2026.
+- Decrypt opens the fields that a stored record has. The output type
+  decides what a missing field means. Stack Encrypt does not refuse a record
+  for a field that is not there. Decided on 5 December 2026.
 
 Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 
@@ -297,9 +303,9 @@ fn indexed_equality() -> impl Declaration<Output = Encrypted<EqualityTerm>> {
         // Encrypt returns a pair: (StackCipherText, EqualityTerm).
         // `convert_into` makes the pair the stored type.
         .convert_into(|(ciphertext, terms)| Encrypted { ciphertext, terms })
-        // Decrypt takes the parts that open. A term has none, so its
-        // part is `()`. `convert_from` gives those parts from a stored
-        // value.
+        // Decrypt takes one part for each side of `zip`. An equality
+        // term opens nothing, so its part is `()`. `convert_from` gives
+        // the parts from a stored value.
         .convert_from(|stored: Encrypted<EqualityTerm>| (stored.ciphertext, ()))
 }
 ```
@@ -311,6 +317,11 @@ conversions are separate:
   into a named type.
 - `convert_from` changes only what decrypt takes. Here it takes a stored
   value apart, and gives the ciphertext. Decrypt never reads the term.
+
+The term keeps its place in the pair, as `()`. Every index today is
+one-way, so its place is empty. A later index could store something that
+opens: the similarity work opens an embedding to filter on the client. Such
+a term would give its place a type. Nothing else would change.
 
 The spike has one adapter for both, `convert(to, from)`, and `map` for a
 conversion with no way back. Step 1.4 builds the two separate adapters.
@@ -545,6 +556,49 @@ A context read from a record's field can only be checked after the walk,
 because the walk is what reads it. Every other check can come first. So
 step 1.4 checks the caller's context before the walk, and checks a context
 field after it.
+
+### A row that comes back in part
+
+A database query can select some columns of a row. So a stored record can
+reach decrypt with some of its fields missing.
+
+Today decrypt goes through the plan's fields
+(`packages/stack-encrypt/src/dynamic/record.rs:942`):
+
+- a missing field that is `"null": "sql"` opens as a null;
+- any other missing field is refused with `FieldMissing`.
+
+The spike refuses any record whose number of fields differs, with
+`Error::Aead` (`target/declaration/open.rs:590`).
+
+The rule for this plan: decrypt opens the fields that are there. The output
+has an entry for each of them, and none for a missing field. The output
+type then decides:
+
+- A frame for a language binding has the entries that were opened. The
+  SDK's generated code decides what a missing one means.
+- A Rust type can refuse a missing field, take it as an `Option`, or use a
+  type with a state for "not selected". A refusal is a shape mismatch,
+  `Error::OpenedType`, not an AEAD error
+  (`packages/stack-encrypt/docs/adr/0010-what-a-stored-value-authenticates.md`).
+
+A type that maps a row for an ORM is the place for a "not selected" state.
+Stack Encrypt does not define one.
+
+Two cases are still refused by Stack Encrypt:
+
+- a record whose context is one of its fields, when that field is missing.
+  No other field can open without it;
+- a leaf that does not open.
+
+The rule changes two things that a caller gets today. So it is not one of
+step 1.4's pull requests, which keep behaviour unchanged. It is a pull
+request of its own, after the plan builds its declaration:
+
+- a missing field that is not `"null": "sql"` is no longer refused by
+  Stack Encrypt;
+- a missing `"null": "sql"` field no longer opens as a null. Open question
+  36 asks how a null column is then told apart from a missing one.
 
 Neither of the first two experiments checked these:
 
@@ -1857,9 +1911,16 @@ codec. After step 1.3, that fuzzing covers the new node.
     domains do? Answered: yes. G8 adds the raise to the generated SQL of
     EQL v4.
 34. `convert_from` and a term: can a term's empty part be left out of what
-    `convert_from` returns? In the example, a ciphertext with a term gives
-    `(stored.ciphertext, ())`. Nobody has built the two adapters, so it is
-    also not known whether the compiler infers their closure types.
+    `convert_from` returns? Answered: no, the part stays, as `()`. A term
+    that opens can then be added later. Nobody has built the two adapters,
+    so it is still not known whether the compiler infers their closure
+    types.
 35. A row that comes back in part: how does decrypt open some fields of a
-    record and not others? The spike refuses a record with a missing field.
-    A database query can return some columns only.
+    record and not others? Answered: decrypt opens the fields that are
+    there, and the output type decides what a missing field means. See
+    [A row that comes back in part](#a-row-that-comes-back-in-part).
+36. A null column and a column that was not selected: how does a stored
+    record tell them apart? Today a `"null": "sql"` field that was null is
+    left out of the record, so both look the same.
+37. An entry that the declaration does not name: is it still refused on
+    decrypt? Today it is.
