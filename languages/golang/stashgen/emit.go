@@ -18,7 +18,7 @@ func emit(f *genFile) ([]byte, error) {
 	for _, g := range f.fields {
 		for _, idx := range g.Indexes {
 			if len(idx.Options) > 0 {
-				return nil, fieldErr(f.typeName, g.GoName, "index %s: index options have no Go form yet", idx)
+				return nil, fieldErr(f.typeName, g.GoName, "index %s: stashgen does not write index options", idx)
 			}
 		}
 	}

@@ -378,6 +378,13 @@ func (d Declaration) plan() (*record.Plan, error) {
 			if _, ok := termOutputs[out]; !ok {
 				return nil, fmt.Errorf("gensupport: field %q: the engine does not derive the %s index yet", f.name, idx)
 			}
+			if out == record.Match {
+				options, err := idx.MatchOptions()
+				if err != nil {
+					return nil, fmt.Errorf("gensupport: field %q: %w", f.name, err)
+				}
+				rf.Match = options
+			}
 			rf.Outputs = append(rf.Outputs, out)
 		}
 		p.Fields = append(p.Fields, rf)

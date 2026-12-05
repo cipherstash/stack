@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"database/sql/driver"
 	"encoding/binary"
+	"errors"
 	"fmt"
 
 	"github.com/cipherstash/stack/languages/golang/internal/record"
@@ -19,6 +20,10 @@ type Index interface {
 	Output() record.Output
 	// String is the index's tag word.
 	String() string
+	// MatchOptions are the options of a match index, or nil under the
+	// defaults and for every other index. The error is a mistake in the
+	// options given to [Match], and names the option.
+	MatchOptions() (*record.MatchOptions, error)
 }
 
 type index record.Output
@@ -39,6 +44,8 @@ func (i index) String() string {
 	return string(i)
 }
 
+func (i index) MatchOptions() (*record.MatchOptions, error) { return nil, nil }
+
 // The indexes that take no options.
 var (
 	// Equality is a PRF equality term: 32 bytes, compared with
@@ -50,19 +57,149 @@ var (
 	Ope Index = index(record.Ope)
 )
 
-// MatchOption is an option of the match index. None is defined yet: the
-// record plan can carry match options, but the guest derives a query term
-// under the default options only, so a stored term with other options would
-// match no query.
+// MatchOption is one option of a match index. The options are those of
+// Stack Encrypt's match index, by the names it gives them:
+//
+//   - tokenizer: [MatchNgram] or [MatchStandard]
+//   - downcase: [MatchDowncase]
+//   - short_words: [MatchShortWords]
+//   - k: [MatchK]
+//   - m: [MatchM]
+//
+// An option left out takes Stack Encrypt's default: 3-grams, lower case, no
+// short-word tokens, k = 3 and m = 256.
+//
+// The options decide which bits a value sets in the filter, and a stored
+// filter does not record them. A stored filter and a query term agree only
+// when both were cut under the same options. A query of the field derives
+// its term under the field's own options, and Verify and TargetLimit use
+// them too.
 type MatchOption interface {
-	matchOption()
+	applyMatch(*record.MatchOptions) error
+}
+
+type matchOption func(*record.MatchOptions) error
+
+func (f matchOption) applyMatch(o *record.MatchOptions) error { return f(o) }
+
+// MatchNgram cuts the text into n-grams of length characters: the
+// tokenizer option. The default is 3-grams. The length is at least 1.
+func MatchNgram(length int) MatchOption {
+	return matchOption(func(o *record.MatchOptions) error {
+		if o.Tokenizer != nil {
+			return errMatchOptionTwice("tokenizer")
+		}
+		o.Tokenizer = &record.Tokenizer{Ngram: length}
+		return nil
+	})
+}
+
+// MatchStandard cuts the text into whole words: the tokenizer option. A
+// word ends at a space, comma, semicolon, colon or exclamation mark.
+func MatchStandard() MatchOption {
+	return matchOption(func(o *record.MatchOptions) error {
+		if o.Tokenizer != nil {
+			return errMatchOptionTwice("tokenizer")
+		}
+		o.Tokenizer = &record.Tokenizer{Standard: true}
+		return nil
+	})
+}
+
+// MatchDowncase says whether the text is lower-cased before it is cut into
+// tokens, so that a match ignores case: the downcase option. The default
+// is true.
+func MatchDowncase(downcase bool) MatchOption {
+	return matchOption(func(o *record.MatchOptions) error {
+		if o.Downcase != nil {
+			return errMatchOptionTwice("downcase")
+		}
+		o.Downcase = &downcase
+		return nil
+	})
+}
+
+// MatchShortWords says whether each word shorter than one n-gram is also a
+// token: the short_words option. Under 3-grams, a two-letter word such as
+// "Ng" can then be searched. The default is false. The option needs n-grams
+// of length 3 or more.
+func MatchShortWords(shortWords bool) MatchOption {
+	return matchOption(func(o *record.MatchOptions) error {
+		if o.ShortWords != nil {
+			return errMatchOptionTwice("short_words")
+		}
+		o.ShortWords = &shortWords
+		return nil
+	})
+}
+
+// MatchK is the number of filter bits each token sets: the k option. The
+// default is 3. The value is 3 to 16.
+func MatchK(k int) MatchOption {
+	return matchOption(func(o *record.MatchOptions) error {
+		if o.K != nil {
+			return errMatchOptionTwice("k")
+		}
+		o.K = &k
+		return nil
+	})
+}
+
+// MatchM is the size of the filter in bits: the m option. The default is
+// 256. The value is a power of two from 32 to 65536.
+func MatchM(m int) MatchOption {
+	return matchOption(func(o *record.MatchOptions) error {
+		if o.M != nil {
+			return errMatchOptionTwice("m")
+		}
+		o.M = &m
+		return nil
+	})
+}
+
+func errMatchOptionTwice(name string) error {
+	return fmt.Errorf("match option %s is given twice", name)
 }
 
 // Match is a full-text match index: the tokenized positions of a string.
-// Strings only.
+// Strings only. With no options it is Stack Encrypt's default match index.
+// Match returns no error. A wrong option, an option given twice, or a nil
+// option is refused when the declaration that names the index is first
+// used. The error names the option.
 func Match(options ...MatchOption) Index {
-	_ = options // none exist; the type is declared so a declaration reads as the tag does
-	return index(record.Match)
+	if len(options) == 0 {
+		return index(record.Match)
+	}
+	m := matchIndex{options: &record.MatchOptions{}}
+	for _, option := range options {
+		if option == nil {
+			return matchIndex{err: errors.New("a match option is nil")}
+		}
+		if err := option.applyMatch(m.options); err != nil {
+			return matchIndex{err: err}
+		}
+	}
+	if err := m.options.Check(); err != nil {
+		return matchIndex{err: err}
+	}
+	return m
+}
+
+// matchIndex is a match index with options, or the mistake in them.
+type matchIndex struct {
+	options *record.MatchOptions
+	err     error
+}
+
+func (matchIndex) Output() record.Output { return record.Match }
+
+func (matchIndex) String() string { return "match" }
+
+func (m matchIndex) MatchOptions() (*record.MatchOptions, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.options, nil
 }
 
 // JSONOption is an option of the json index.
