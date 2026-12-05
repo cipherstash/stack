@@ -66,8 +66,10 @@ rand = { version = "0.10.1", default-features = false }
 # credential loads the default keyset, so callers arriving together make
 # one load between them.
 futures = { version = "0.3.25", default-features = false, features = ["std"] }
-# This crate uses recipher-frame for two things:
+# This crate uses recipher-frame for three things:
 #
+# - The ciphertext codec's `EncodeLeaf`. `SealedValue` implements it, so a
+#   binding encodes a tree of sealed values as it is.
 # - The storage profile, `storage`, behind the `serde` feature. `OpaqueBlob<T>`
 #   encodes a whole value with it, then seals the value as one leaf. The frame
 #   codec of the Go SDK writes the same versioned bytes for an opaque struct.
