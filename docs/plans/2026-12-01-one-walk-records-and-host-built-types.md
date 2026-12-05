@@ -1,70 +1,17 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 5 December 2026. A spike of the
-encrypt, decrypt, and query paths is in draft PR #2043. That PR is not for
-merging. Nothing else in this plan is built. Decisions by Dan Draper:
+Status: draft, 1 December 2026, updated 5 December 2026. The decisions in
+[Decisions](#decisions) are Dan Draper's. The steps are a proposal.
 
-- Encryption works as serde does. Any plaintext structure gives one
-  `StackCipherText`. A record is a `Map`, and a batch of records is a
-  `Sequence` of `Map`.
-- One walk of a record reproduces what is stored today. No stored format
-  changes.
-- A record's plan implements `EncryptTarget`. The plan builds an interim
-  step with the combinators, and the cipher seals that step.
-- The tree crosses to a language binding in the transport codec.
-- Each language defines its stored types, and builds them from the tree with
-  a deserializer and a visitor. The resolvers are removed.
-- A term is a node of its own in the tree. The node contains bytes only. The
-  map key above the node says what kind of term it is.
-- A query comes back as a `StackCipherText` too. That is the second phase.
-- The public API may change.
-
-Decisions from the spike, made between 2 December 2026 and 5 December 2026:
-
-- A target says how it is encrypted with a declaration: a sink for one walk
-  of the value, and a finishing step. The combinators become adapters over
-  that one trait, as the standard library's iterator adapters are. This is
-  the interim step of the third decision above.
-- One declaration of a field seals the field, opens it, and gives its query
-  terms.
-- A record's plan builds a declaration at run time. The derive writes one
-  at compile time. Both use the same adapters.
-- `plaintext.encrypt_into::<T>()` is to `EncryptTarget<S>` what `collect` is
-  to `FromIterator`. The impl of `EncryptTarget<S>` says which plaintext
-  types a target takes.
-- The JSON index is one operation in a declaration.
-- Today's combinators are removed when every target has moved:
-  `Encryption`, `Decryption`, and `KeysetCipher::run`.
-- The encrypt sink has no context. One function derives each leaf's
-  additional authenticated data (AAD) from the leaf's place in the tree.
-- A value staged for encryption is a `Node<Plaintext>`. Only
-  `target::Pending` is called `Pending`.
-- `Cipher` is the only cipher trait. A tree is sealed with a closure, as it
-  is opened. `AsyncCipher` is deleted.
-- The AES-256-GCM cipher moves into `vitaminc-aead`, and
-  `vitaminc-normalize` moves into this repository. Nothing here then depends
-  on `vitaminc-encrypt` 0.10.
-- The AES-256-GCM cipher then moves into `stack-encrypt`, as crate-private
-  functions, not a trait. The stored layout of a leaf moves with it.
-  `vitaminc-aead` then has no encryption primitive and no key. It has the
-  tree format, the walk, and the `Cipher` trait. This was decided on
-  5 December 2026, after #2044 had moved the cipher into `vitaminc-aead`.
-- `cargo deny` and `cargo vet` cover `stack-encrypt` before the cipher moves
-  there, so that its AES dependencies stay checked.
-- The two crates get the layout in [Crate layout](#crate-layout).
-- `encrypt_tree` and `decrypt_tree` are removed. `run_decryption` is
-  private.
-- The readability refactor of the dynamic record path (#2042) merges first.
-
-Stored data fixes one format, so this plan does not choose it. An EQL
-value's `c` is the text `stack-encrypt:1:` followed by base64 of the sealed
-leaf. Production data has that form.
-
-Code is cited as it stands on `next` at `b939de404`.
+A spike of the encrypt, decrypt, and query paths is in draft PR #2043. That
+PR is not for merging. Nothing else in this plan is built. Code is cited as
+it stands on `next` at `b939de404`.
 
 ## Contents
 
 - [Summary](#summary)
+- [Terms](#terms)
+- [Decisions](#decisions)
 - [Why](#why)
 - [The design](#the-design)
 - [What was checked](#what-was-checked)
@@ -110,6 +57,89 @@ After this plan:
 
 Rust still does the sealing, the term derivation, and the context binding.
 The format of a stored type is written once for each language.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Stack Encrypt, `stack-encrypt` | The Rust library that encrypts values and derives search terms |
+| EQL | Encrypt Query Language: the SQL library that stores and queries encrypted values in PostgreSQL |
+| Language binding | The interface between the Rust code and Go or TypeScript |
+| Record | A set of named fields encrypted together, such as one database row |
+| Plan | The description of a record that a language binding sends as data: its fields, and each field's indexes and context |
+| Target | The type a plaintext is encrypted into, such as `Ciphertext` or an EQL type |
+| Walk | One pass over a value. It reports each scalar, map, and sequence, in order, to a sink |
+| Sink | What a walk reports to. A sink stages what an operation needs from the value |
+| Declaration | A value that says how a plaintext becomes a target: a sink for the walk, and a finishing step. See [A declaration](#a-declaration) |
+| Term | The bytes an index derives from a value, such as an equality term. A record stores terms beside the ciphertext, and a query sends them |
+| Leaf | One sealed scalar in the encrypted tree |
+| `StackCipherText` | The encrypted tree: leaves, maps, sequences, and passthrough values. Step 1.3 adds a node for a term |
+| AAD | Additional authenticated data: bytes that a leaf is sealed under and must be opened under. Here they come from the leaf's context and its place in the tree |
+| Resolver | The code in `eql-bindings` that builds an EQL type's stored form in Rust today, for every language |
+| Deserializer and visitor | In Go or TypeScript, the deserializer reads the tree and calls the visitor for each node. The visitor builds the value |
+| Spike | Code written to test the design, in draft PR #2043. It is not for merging |
+| G1 to G6 | The six groundwork pull requests. See [Groundwork](#groundwork) |
+
+## Decisions
+
+Decisions by Dan Draper:
+
+- Encryption works as serde does. Any plaintext structure gives one
+  `StackCipherText`. A record is a `Map`, and a batch of records is a
+  `Sequence` of `Map`.
+- One walk of a record reproduces what is stored today. No stored format
+  changes.
+- A record's plan implements `EncryptTarget`. The plan builds an interim
+  step with the combinators, and the cipher seals that step.
+- The tree crosses to a language binding in the transport codec.
+- Each language defines its stored types, and builds them from the tree with
+  a deserializer and a visitor. The resolvers are removed.
+- A term is a node of its own in the tree. The node contains bytes only. The
+  map key above the node says what kind of term it is.
+- A query comes back as a `StackCipherText` too. That is the second phase.
+- The public API may change.
+
+Decisions from the spike, made between 2 December 2026 and 5 December 2026:
+
+- A target says how it is encrypted with a declaration: a sink for one walk
+  of the value, and a finishing step. The combinators become adapters over
+  that one trait, as the standard library's iterator adapters are. A
+  declaration is the interim step that the third decision names.
+- One declaration of a field seals the field, opens it, and gives its query
+  terms.
+- A record's plan builds a declaration at run time. The derive writes one
+  at compile time. Both use the same adapters.
+- `plaintext.encrypt_into::<T>()` is to `EncryptTarget<S>` what `collect` is
+  to `FromIterator`. The impl of `EncryptTarget<S>` says which plaintext
+  types a target takes.
+- The JSON index is one operation in a declaration.
+- Today's combinators are removed when every target has moved:
+  `Encryption`, `Decryption`, and `KeysetCipher::run`.
+- The encrypt sink has no context. One function derives each leaf's
+  additional authenticated data (AAD) from the leaf's place in the tree.
+- A value staged for encryption is a `Node<Plaintext>`. Only
+  `target::Pending` is called `Pending`.
+- `Cipher` is the only cipher trait. A tree is sealed with a closure, as it
+  is opened. `AsyncCipher` is deleted.
+- The AES-256-GCM cipher moves into `vitaminc-aead`, and
+  `vitaminc-normalize` moves into this repository. Nothing here then depends
+  on `vitaminc-encrypt` 0.10.
+- The AES-256-GCM cipher then moves into `stack-encrypt`, as crate-private
+  functions, not a trait. The stored layout of a leaf moves with it.
+  `vitaminc-aead` then has no encryption primitive and no key. It has the
+  tree format, the walk, and the `Cipher` trait. The move into
+  `stack-encrypt` was decided on 5 December 2026, after #2044 had moved the
+  cipher into `vitaminc-aead`.
+- `cargo deny` and `cargo vet` cover `stack-encrypt` before the cipher moves
+  there, so that its AES dependencies stay checked.
+- The two crates get the layout in [Crate layout](#crate-layout).
+- `encrypt_tree` and `decrypt_tree` are removed. `run_decryption` is
+  private.
+- The readability refactor of the dynamic record path (#2042) merges first.
+
+Stored data fixes one format, so this plan does not choose it. An EQL
+value's `c` is the text `stack-encrypt:1:` followed by base64 of the sealed
+leaf. Production data has that form.
 
 ## Why
 
@@ -172,11 +202,11 @@ a type that Rust has.
 ### A query has its own output form
 
 `dynamic::query_term` returns a `QueryTerm`
-(`packages/stack-encrypt/src/dynamic/query.rs:281`). Its operand has one of
-four fixed shapes (`:290`). The answer crosses through serde. Each language
-SDK has a second reader for the answer, such as Go's `parseQueryTerm`
-(`languages/golang/encrypt/query.go:197`). A query with more structure than
-those four shapes has no form to use.
+(`packages/stack-encrypt/src/dynamic/query.rs:281`). A `QueryTerm`'s operand
+has one of four fixed shapes (`:290`). The answer crosses through serde.
+Each language SDK has a second reader for the answer, such as Go's
+`parseQueryTerm` (`languages/golang/encrypt/query.go:197`). A query with
+more structure than those four shapes has no form to use.
 
 ## The design
 
@@ -200,7 +230,7 @@ The field's context is the plan's, as it is today. The resolver uses the
 plan's parts under the field's label
 (`packages/eql/crates/eql-bindings/src/encryption/targets.rs:448`). So a
 plain field `email` under `users` has the same context as the EQL type
-`TextEq` for `users.email`. Its equality term is therefore the same.
+`TextEq` for `users.email`. So the two have the same equality term.
 
 A match term is the same only when the plan field asks for the options that
 the type fixes. That is why step 1.1 comes first. The experiments checked
@@ -282,9 +312,10 @@ function has no inverse. A target that has to open ends with `convert`.
 - **One context for each target.** `zip` asks both sides to name the same
   context type.
 - **The plaintext's type.** `EncryptTarget<S>` is this design's
-  `FromIterator<A>`. `plaintext.encrypt_into::<T>()` is its `collect::<B>()`. A target's impl says
-  which plaintext types it takes. For a field of a record,
-  `field(|user: &User| &user.email)` gives the compiler the field's type.
+  `FromIterator<A>`. `plaintext.encrypt_into::<T>()` is its
+  `collect::<B>()`. A target's impl says which plaintext types it takes. For
+  a field of a record, `field(|user: &User| &user.email)` gives the compiler
+  the field's type.
 - **The operator.** A declaration with no index that answers `Eq` has no
   `query::<Eq, _>()`. Two indexes that both answer one operator do not
   compile either. Today that second case is refused at run time.
@@ -323,9 +354,10 @@ The Go half needed no change in Rust. A plan field that lists
 `outputs: ["c", "eq"]` already comes back as a map with those two keys.
 
 **One declaration for encrypt, decrypt, and query (#2043).** The spike is
-built on #2042. Its code is in four files of `packages/stack-encrypt/src`:
-`target/declaration.rs`, `target/declaration/open.rs`,
-`target/declaration/query.rs`, and `dynamic/record/one_sink.rs`.
+built on #2042. The spike's code is in four files of
+`packages/stack-encrypt/src`: `target/declaration.rs`,
+`target/declaration/open.rs`, `target/declaration/query.rs`, and
+`dynamic/record/one_sink.rs`.
 
 Each row compares the declaration with today's code, on the same input.
 
@@ -605,8 +637,9 @@ Three points about `encrypt/`:
 - **The entry points are in `mod.rs`.** They are `keyset.encrypt`,
   `keyset.encrypt_with_context`, `value.encrypt_into`, and
   `value.encrypt_into_with_context`. `encrypt_tree` is the same call as
-  `encrypt_into_with_context::<StackCipherText>`, so it is removed. It is
-  used in 80 places. Its removal is a pull request of its own.
+  `encrypt_into_with_context::<StackCipherText>`, so it is removed.
+  `encrypt_tree` is used in 80 places, so removing it is a pull request of
+  its own.
 - **An index's operation is with its index.** `equality()` and
   `json_document()` are in `index/`. So `encrypt` names no index, and a new
   index adds no file to it. The standard library does the same: the
@@ -732,7 +765,8 @@ second dependency.
 ## Groundwork
 
 These pull requests do not change how a record is encrypted. They can start
-now. Each one stacks on #2042.
+now. Each is labelled G, for groundwork, and a number. G1 and G2 have
+merged into `next`. The others are based on it.
 
 | | What | State |
 |---|---|---|
@@ -948,7 +982,8 @@ readers call those methods (`:194` to `:215`). Nothing in the tree calls
 them, and they stay as they are.
 
 The new method takes a term's bytes. Only the tree's reader calls it
-(`:182`). Its default refuses, as the default of every other method does.
+(`:182`). The new method's default refuses, as the default of every other
+method does.
 
 This plan adds no conversion from a tree's bytes to a typed term. The types
 that read a term from a tree are in Go and TypeScript. A Rust type that has
@@ -994,9 +1029,9 @@ seals the leaves and keys the terms.
      `stack-encrypt` (#1842). Otherwise aws-lc-rs, aws-lc-sys, and
      aes-gcm leave the only graph the two tools check, and the audits
      recorded in G2 apply to nothing.
-   - This changes the public API of `stack-encrypt`. `eql-bindings` names a
-     `stack-encrypt` version, so that version reaches crates.io before
-     `eql-bindings` is published with it.
+   - The pull request changes the public API of `stack-encrypt`.
+     `eql-bindings` names a `stack-encrypt` version, so that version reaches
+     crates.io before `eql-bindings` is published with it.
 2. **The trait and its adapters.** `Declaration`, `ciphertext()`,
    `passthrough()`, and the adapters, in `encrypt/`. Today's combinators
    stay where they are.
@@ -1009,7 +1044,7 @@ seals the leaves and keys the terms.
 6. **The derive** writes a declaration for a record, and the walk of the
    plaintext struct.
 7. **The plan** builds a declaration. The dynamic record path encrypts,
-   decrypts, and queries through it. This may take two or three pull
+   decrypts, and queries through it. Step 7 may take two or three pull
    requests.
 8. **Removals and clean-ups.**
    - Today's combinators are deleted.
@@ -1054,7 +1089,7 @@ Every one of these pull requests:
 - keeps stored bytes unchanged. The fixture tests, and the Go tests that
   open records sealed before the change, pass unchanged;
 - runs the full check list, not only the tests. The list is `cargo fmt`,
-  clippy, doc examples, and rustdoc. It also has the Go guests with
+  clippy, doc examples, and rustdoc. The list also has the Go guests with
   `go test`, the EQL crates, the fuzz builds, and mutation testing on the
   changed lines;
 - runs the AES tests on both backends.
@@ -1305,7 +1340,7 @@ sequences.
 | A range, `lo` and `hi` | The same map, with a sequence of two terms |
 | Text, and a list of text (the JSON operators) | Not settled. See the open questions |
 
-The operator, the fidelity, and the index leave the answer. They describe
+The operator, the fidelity, and the index leave the answer. All three describe
 the plan, not one query. An SDK already asks for them in a separate call,
 `field_operators`. Go parses that answer in `parseOperators`
 (`languages/golang/encrypt/checker.go:295`). The SQL domain and the `eql`
@@ -1359,8 +1394,8 @@ So the shim matters most for a generated file that was written before the
 change. Nobody has checked whether steps 1.6 and 1.7 already change that
 layout. See the open questions.
 
-This is not a small change. `QueryTerm` and its operand are public. Outside
-tests, 12 Rust source files name `QueryTerm` today: seven in
+Removing `QueryTerm` is not a small change. `QueryTerm` and its operand are
+public. Outside tests, 12 Rust source files name `QueryTerm` today: seven in
 `stack-encrypt`, two in `eql-bindings`, and three in the Go guest.
 `packages/eql/crates/eql-codegen/src/targets.rs` names it too, and so do six
 files of the Go SDK. Three conformance suites read the operand.
@@ -1416,11 +1451,11 @@ codec. After step 1.3, that fuzzing covers the new node.
 ## What this changes elsewhere
 
 - **The TypeScript SDK plan**
-  (`docs/plans/2026-11-22-recipher-typescript-sdk.md`). Its EQL extension
-  becomes TypeScript types with visitors, with no extension inside the
-  cipher. A query value comes from the query type, not from the `domain` of
-  a `QueryTerm`. The plan says that a `match` index takes no options. That
-  is no longer true for a type that fixes them.
+  (`docs/plans/2026-11-22-recipher-typescript-sdk.md`). That plan's EQL
+  extension becomes TypeScript types with visitors, with no extension inside
+  the cipher. A query value comes from the query type, not from the `domain`
+  of a `QueryTerm`. The plan says that a `match` index takes no options.
+  That is no longer true for a type that fixes them.
 - **The Go SDK.** `encrypt/eql` no longer embeds a guest. The release
   workflow's list of guests changes in step 1.7, and so does the
   description of the guests in `AGENTS.md`.
@@ -1438,8 +1473,8 @@ codec. After step 1.3, that fuzzing covers the new node.
   Two refusals also move from Rust into generated host code: empty match
   text (`EmptyTermText`,
   `packages/eql/crates/eql-bindings/src/encryption.rs:420`) and the stored
-  `i`. They are rules of the EQL types. Each language then has a copy, so
-  the conformance suite has to cover both.
+  `i`. Both refusals are rules of the EQL types. Each language then has a
+  copy, so the conformance suite has to cover both.
 - **Decision records.** This plan needs a record of its own. That record
   changes what four records of `stack-encrypt` describe
   (`packages/stack-encrypt/docs/adr`):
@@ -1538,8 +1573,9 @@ codec. After step 1.3, that fuzzing covers the new node.
     Today's decrypt ignores terms. The spike's decrypt refuses a record
     that lacks one, so step 1.4 has to change that.
 21. The order of the checks: does the context have to be checked before the
-    plaintext is read? It is today. In the spike the walk comes first, so a
-    refused context drops a staged value. The staged value is wiped.
+    plaintext is read? Today's code checks the context first. In the spike
+    the walk comes first, so a refused context drops a staged value. The
+    staged value is wiped.
 22. `contexts()`: how does a declaration report its contexts without a run,
     as `Encryption::contexts` does? The spike does not have it.
 23. The owned mode: how does a declaration wipe a plaintext it is given by
