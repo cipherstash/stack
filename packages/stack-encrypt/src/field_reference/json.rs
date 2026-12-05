@@ -340,7 +340,7 @@ pub mod predicate_checks;
 #[macro_export]
 macro_rules! predicate {
     ($($input:tt)*) => {
-        $crate::field_reference::json::predicate_checks::predicate_with_crate!($crate; $($input)*)
+        $crate::__private::predicate_checks::predicate_with_crate!($crate; $($input)*)
     };
 }
 

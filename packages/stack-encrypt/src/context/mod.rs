@@ -45,7 +45,7 @@ use crate::{ContextPiece, Descriptor, Error, IntoContext, MaybeEmpty, NonEmpty};
 /// Prove a context nonempty at the point it is used. The core-owned types
 /// are nonempty by construction, so for them this cannot fail; the one
 /// helper keeps the error mapping in one place.
-pub(super) fn nonempty<T: MaybeEmpty>(value: T) -> Result<NonEmpty<T>, Error> {
+pub(crate) fn nonempty<T: MaybeEmpty>(value: T) -> Result<NonEmpty<T>, Error> {
     NonEmpty::new(value).map_err(|e| Error::Other(Box::new(e)))
 }
 
@@ -382,7 +382,7 @@ impl AeadContext {
     pub(crate) fn query(&self) -> ContextPiece<'static> {
         self.inner.query()
     }
-    pub(super) fn validated(self) -> Result<NonEmpty<Self>, Error> {
+    pub(crate) fn validated(self) -> Result<NonEmpty<Self>, Error> {
         if self.inner.empty_part {
             return Err(refuse_empty_part());
         }
@@ -394,7 +394,7 @@ impl AeadContext {
     /// [`ciphertext`](crate::target::ciphertext) runs this check before it takes the
     /// plaintext. So when the context is refused, no copy of the plaintext
     /// has been made.
-    pub(super) fn sealable(self) -> Result<NonEmpty<Self>, Error> {
+    pub(crate) fn sealable(self) -> Result<NonEmpty<Self>, Error> {
         Descriptor::from_piece(&self.piece()).check()?;
         self.validated()
     }
@@ -1243,7 +1243,7 @@ impl<T> StoredContext<T> {
     /// [`PlanError::ContextNotStorable`](crate::PlanError::ContextNotStorable)
     /// when the record is a field whose type cannot store the field's own
     /// context.
-    pub(super) fn into_parts(self) -> Result<(T, CallerContext), Error> {
+    pub(crate) fn into_parts(self) -> Result<(T, CallerContext), Error> {
         match self.stored {
             Some(stored) => Ok((stored.into_inner(), self.context)),
             None => Err(self.context.not_storable()),
