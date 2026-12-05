@@ -125,9 +125,10 @@ Decisions by Dan Draper:
   Decided on 5 December 2026.
 - The Go SDK's struct tag becomes `null=omitted`. `null=sql` stays for a
   time as a deprecated spelling. Decided on 5 December 2026.
-- An EQL value opens under the context in its stored `i`. A renamed column
-  does not stop old rows from opening. A check that `i` is the expected
-  column is the caller's choice. Decided on 5 December 2026.
+- On decrypt, the stored `i` of an EQL value has to match the plan's label,
+  as in the Go SDK today. The label is independent of the name of the
+  database column, so a renamed column does not stop old rows from opening.
+  Decided on 5 December 2026.
 - On decrypt, a term that the declaration has no index for is ignored. A
   field that the declaration does not name is ignored too, unless the
   declaration asks for it to be refused. Decided on 5 December 2026.
@@ -265,33 +266,27 @@ A stored type is three things in the host language:
 2. A visitor that reads the field's map and builds the value.
 3. A function that returns the sealed leaf from a stored value, for decrypt.
    For a type that stores its context, such as an EQL type's `i`, the
-   function returns that context too.
+   function first checks that context against the plan's label.
 
-On encrypt, the field's context is the plan's, as it is today. The resolver
-uses the plan's parts under the field's label
+The field's context is the plan's, as it is today. The resolver uses the
+plan's parts under the field's label
 (`packages/eql/crates/eql-bindings/src/encryption/targets.rs:448`). So a
 plain field `email` under `users` has the same context as the EQL type
 `TextEq` for `users.email`. So the two have the same equality term.
 
-On decrypt, a type that stores its context opens under the stored one. An
-EQL value stores its table and column in `i`. The value opens under that
-`i`, then the scopes and bindings that the caller gives. Nothing compares
-`i` with the plan's label, unless the caller asks for that check. So old
-rows still open after a column is renamed, in the database or in the
-declaration.
+An EQL value stores its context in `i`, and that `i` is built from the
+plan's label. On decrypt, the stored `i` has to match the plan's label. A
+value whose `i` differs is refused with `ContextMismatch`, as the Go SDK
+refuses it today (`packages/stack-encrypt/src/target/context.rs:999`). The
+host type makes that check.
 
-Typed Rust does this today, for the same reason
-(`packages/stack-encrypt/src/target/context.rs:943`). The Go SDK does not:
-a field of a record refuses a stored `i` that differs from the field's own
-context, with `ContextMismatch` (`context.rs:999`). So step 1.6 changes what
-the Go SDK does.
+The label and the name of a database column are independent. The label
+comes from the declaration, such as a Go struct tag. So a column can be
+renamed in the database, and old rows still open: neither the label nor
+`i` changes.
 
-The rule has a cost, and that rustdoc states it. A value copied whole from
-another column opens too, unless the caller asks for the check.
-
-A field with no stored type stores no context. It opens under the plan's
-label, so a renamed field in the declaration still does not open old rows.
-The Go SDK has this limit today
+A changed name in the declaration is a different act. It changes the label,
+so old rows stop opening. The Go SDK's guide says not to do it
 (`languages/golang/cmd/stashgen/README.md:95`).
 
 A match term is the same only when the plan field asks for the options that
@@ -1898,8 +1893,8 @@ codec. After step 1.3, that fuzzing covers the new node.
    opens nothing, as decided for decrypt. A term at the root of a tree, or
    as an element of a sequence, is refused as malformed.
 4. The stored `i`: does the host type check it on decrypt, or is the check
-   dropped? Answered: the value opens under its stored `i`, and the check
-   is the caller's choice. See [The design](#the-design).
+   dropped? Answered: the host type checks it against the plan's label, as
+   the Go SDK does today. See [The design](#the-design).
 5. `eql-codegen`: where does it read each type's outputs, its match
    options, and the prefix on `c`? Today the options are a Rust constant in
    `eql-bindings`.
