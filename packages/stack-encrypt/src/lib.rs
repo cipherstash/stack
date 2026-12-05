@@ -711,6 +711,8 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 /// makes its requests.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[doc(hidden)]
+pub mod __private;
 pub mod audit;
 pub mod blob;
 pub mod cipher;

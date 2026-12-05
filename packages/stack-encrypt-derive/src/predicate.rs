@@ -409,7 +409,7 @@ impl<'a> Expansion<'a> {
     ) -> Self {
         let local = |name: &str| Ident::new(name, Span::mixed_site());
         Self {
-            support: quote!(#krate::field_reference::json::predicate_checks),
+            support: quote!(#krate::__private::predicate_checks),
             arguments,
             text,
             reference: local("reference"),
