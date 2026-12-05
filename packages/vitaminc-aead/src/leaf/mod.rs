@@ -38,10 +38,11 @@
 //! read one, and [`read`] and [`read_leaf`] refuse one, so a reader that
 //! does not know about typed nulls fails closed.
 
+pub mod tags;
+
 use crate::plaintext::kinds::{
     timestamp_nanos, FixedType, Float, Int, Logical, Physical, TimeUnit, Width, MAX_DECIMAL_SCALE,
 };
-use crate::tags;
 use vitaminc_protected::Buffer;
 
 /// Which wire form a scalar is in.

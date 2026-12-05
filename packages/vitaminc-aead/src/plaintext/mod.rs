@@ -385,7 +385,7 @@ pub trait Sink: Sized {
     /// It means what `scalar(None, Physical::Null)` means; the type is
     /// there so its length can be hidden. The encrypting sink seals it as a
     /// typed null padded to the type's leaf length (see
-    /// [`tags::TYPED_NULL`](crate::tags::TYPED_NULL)), the frame carries
+    /// [`tags::TYPED_NULL`](crate::leaf::tags::TYPED_NULL)), the frame carries
     /// it, and a typed decode target reads it only as an `Option` of the
     /// same type. A sink that only needs to know a value is absent treats
     /// it as a null. A sink that forwards to other sinks must forward it as

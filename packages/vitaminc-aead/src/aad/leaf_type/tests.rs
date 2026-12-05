@@ -341,7 +341,7 @@ fn the_parameter_is_still_validated_after_opening() {
     let column = || LeafTypeAad::logical("price", KnownLogical::Decimal);
     // A leaf plaintext hand-built with a scale of 29, which the sink
     // would never write.
-    let mut plaintext = vec![crate::tags::DECIMAL];
+    let mut plaintext = vec![crate::leaf::tags::DECIMAL];
     plaintext.extend_from_slice(&(29u32 << 16).to_le_bytes());
     plaintext.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     let leaf = crate::seal::Cipher::seal(
@@ -368,7 +368,7 @@ fn a_ciphertext_bound_under_the_old_label_does_not_open() {
         ContextPiece::List(vec![
             ContextPiece::Bytes(Cow::Borrowed(b"vitaminc/aead-value/leaf-type/v1")),
             "schema".into_context(),
-            ContextPiece::U8(crate::tags::INT32),
+            ContextPiece::U8(crate::leaf::tags::INT32),
         ])
     };
     let sealed = encrypt(19_000i32, &Mock, old()).expect("seals");

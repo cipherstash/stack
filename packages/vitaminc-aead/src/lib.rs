@@ -51,7 +51,9 @@ pub mod seal;
 // Other crates are built against `shape`, the old path of `encrypt::shape`.
 #[doc(hidden)]
 pub use encrypt::shape;
-pub mod tags;
+// Other crates are built against `tags`, the old path of `leaf::tags`.
+#[doc(hidden)]
+pub use leaf::tags;
 #[cfg(feature = "jiff")]
 #[cfg_attr(docsrs, doc(cfg(feature = "jiff")))]
 mod timestamp;

@@ -11,7 +11,7 @@
 /// represented recursively. An absent value (`Option::None`, a host null)
 /// is a null leaf, a `Single` like any other scalar: the plain null, or a
 /// typed null padded to its type's length (see
-/// [`tags::TYPED_NULL`](crate::tags::TYPED_NULL)).
+/// [`tags::TYPED_NULL`](crate::leaf::tags::TYPED_NULL)).
 ///
 /// The two parameters:
 ///
