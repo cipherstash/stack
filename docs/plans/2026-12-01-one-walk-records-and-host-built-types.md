@@ -78,7 +78,7 @@ The format of a stored type is written once for each language.
 | Resolver | The code in `eql-bindings` that builds an EQL type's stored form in Rust today, for every language |
 | Deserializer and visitor | In Go or TypeScript, the deserializer reads the tree and calls the visitor for each node. The visitor builds the value |
 | Spike | Code written to test the design, in draft PR #2043. It is not for merging |
-| G1 to G7 | The seven groundwork pull requests. See [Groundwork](#groundwork) |
+| G1 to G8 | The eight groundwork pull requests. See [Groundwork](#groundwork) |
 
 ## Decisions
 
@@ -100,9 +100,9 @@ Decisions by Dan Draper:
 - The public API may change.
 - Decrypt needs only what opens. A stored value that has no term still
   decrypts. Decided on 5 December 2026.
-- A match filter is built the same way in every EQL type. `TextMatch` and
-  `TextSearch` follow one rule for text that cuts no token. Decided on 5
-  December 2026.
+- A match filter is built the same way in every EQL type. Text that cuts
+  no token is stored with the empty filter, in `TextMatch` as in
+  `TextSearch`. Decided on 5 December 2026.
 - `vitaminc-prf` and `vitaminc-ore` move into this repository. Decided on 5
   December 2026.
 
@@ -613,14 +613,19 @@ type, whatever other terms the type has. A rule that depends on the other
 terms would tie the match operator to them. A query would then have to
 combine two terms, and that breaks the usual pattern of an EQL query.
 
-Today no query finds a stored empty filter. EQL finds a stored filter only
-when it contains the query's filter. A query's filter is never empty: the
-query refuses text that cuts no token (`v4/mod.rs:113`). So one rule for
-both types does not change any query. Open question 32 asks which rule.
+The one rule is that both types store the empty filter. Stack Encrypt
+already stores such text that way
+(`packages/stack-encrypt/src/sem/mod.rs:1357`). The refusal is in
+`eql-bindings` alone.
 
-The Rust types change to the one rule before step 1.6, so the host types
-have one rule to copy. The check then covers a value that is built from
-three terms.
+The rule changes no query. EQL finds a stored filter only when it contains
+the query's filter. A query's filter is never empty: the query refuses text
+that cuts no token (`v4/mod.rs:113`). So no query finds a stored empty
+filter.
+
+G8 of the groundwork changes the Rust types, so the host types have one
+rule to copy. The check then covers a value that is built from three
+terms.
 
 ## Crate layout
 
@@ -881,9 +886,11 @@ second dependency.
 
 ## Groundwork
 
-These pull requests do not change how a record is encrypted. They can start
-now. Each is labelled G, for groundwork, and a number. G1 to G3 have
-merged into `next`. The others are based on it.
+These pull requests do not change how a record is encrypted. Only G8
+changes a result that a caller gets.
+
+They can start now. Each is labelled G, for groundwork, and a number. G1
+to G3 have merged into `next`. The others are based on it.
 
 | | What | State |
 |---|---|---|
@@ -894,6 +901,7 @@ merged into `next`. The others are based on it.
 | G5 | The layout of `vitaminc-aead` | Not started |
 | G6 | The layout of the shared modules of `stack-encrypt` | Not started |
 | G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | Not started |
+| G8 | `TextMatch` stores the empty filter for text that cuts no token | #2054, draft |
 
 **G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
 0.10 that this repository calls, behind an `aes` feature. The pull request
@@ -964,6 +972,16 @@ crates.
 
 The move changes no library code. The changes to their sinks come with
 step 1.4.
+
+**G8, one rule for a match filter.** `TextMatch` stores text that cuts no
+token with the empty filter, as `TextSearch` and `TextSearchOre` do. The
+three types then have one filter type, `BloomFilter`. The type
+`SearchBloomFilter` is removed: it has not been in a release. A match query
+of such text is still refused.
+
+G8 is the one groundwork item that changes a result. A Go program gets
+`ErrTerm` today when it stores such text in a `TextMatch` field. After G8,
+the value is stored.
 
 ## Phase 1: the record path
 
@@ -1762,8 +1780,8 @@ codec. After step 1.3, that fuzzing covers the new node.
     would also build the type in Go or TypeScript in the same way. Today
     the scheme is in `packages/stack-encrypt/src/json/`.
 32. Text that cuts no token: which rule do `TextMatch` and `TextSearch`
-    share? Proposed: both store the empty filter, as `TextSearch` does
+    share? Answered: both store the empty filter, as `TextSearch` does
     today. No query finds that filter, and a query of such text is still
     refused. The other rule is that both refuse such text. That rule would
     refuse an empty string in a `TextSearch` field. Today `=` and `<` can
-    find such a string. The change to the Rust types goes before step 1.6.
+    find such a string. G8 changes the Rust types.
