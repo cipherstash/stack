@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 
 use common::{counting_cipher, stack_cipher};
 use stack_encrypt::context::{AeadContext, CallerContext};
-use stack_encrypt::sem::{
+use stack_encrypt::index::{
     DefaultMatch, EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OpeTerm, OreTerm, Tokenizer,
 };
 use stack_encrypt::target::{
@@ -1048,7 +1048,7 @@ mod given_encrypted_terms_as_a_target {
 /// `indexed::<bool, _, _, _>(Ore)` do not build.)
 #[tokio::test]
 async fn a_boolean_has_no_equality_term() {
-    use stack_encrypt::sem::TermError;
+    use stack_encrypt::index::TermError;
 
     let (cipher, generates, _) = counting_cipher().await;
     let keyset = cipher.default_keyset();

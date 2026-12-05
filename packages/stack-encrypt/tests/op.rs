@@ -17,12 +17,12 @@ use std::sync::Arc;
 use common::{stack_cipher, CountingSource};
 use stack_encrypt::context::{CallerContext, NoScope, Scope};
 use stack_encrypt::field_reference::Root;
-use stack_encrypt::kms::IdentifiedBy;
-use stack_encrypt::op::{self, Limit, Probabilistic, Stats};
-use stack_encrypt::sem::{
+use stack_encrypt::index::{
     EqualityTerm, MatchConfig, MatchOptions, MatchQuery, MatchTerms, OpeTerm, OreTerm, RangeQuery,
     TermError, Tokenizer,
 };
+use stack_encrypt::kms::IdentifiedBy;
+use stack_encrypt::op::{self, Limit, Probabilistic, Stats};
 use stack_encrypt::target::{
     DecryptSource, EncryptTarget, Encryption, Index, IndexSpec, WipeSource,
 };
@@ -72,7 +72,7 @@ struct Words;
 impl MatchConfig for Words {
     fn options() -> MatchOptions {
         MatchOptions {
-            tokenizer: stack_encrypt::sem::Tokenizer::Standard,
+            tokenizer: stack_encrypt::index::Tokenizer::Standard,
             ..Default::default()
         }
     }

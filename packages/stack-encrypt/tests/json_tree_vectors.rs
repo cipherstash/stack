@@ -38,7 +38,7 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 use stack_encrypt::context::CallerContext;
 use stack_encrypt::eql_simulator;
-use stack_encrypt::json::{JsonDocument, JsonOptions, JsonPath};
+use stack_encrypt::index::json::{JsonDocument, JsonOptions, JsonPath};
 use stack_encrypt::nonempty;
 
 const SEED: [u8; 32] = [0x4a; 32];

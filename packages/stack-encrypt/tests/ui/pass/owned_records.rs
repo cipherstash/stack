@@ -10,7 +10,7 @@
 //!
 //! `tests/ui/owned_record_*.rs` and `tests/ui/passthrough_misuse.rs` pin the
 //! forms that must not compile.
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OreTerm};
 use stack_encrypt::context::AeadContext;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{

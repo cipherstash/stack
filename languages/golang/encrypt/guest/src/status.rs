@@ -549,7 +549,7 @@ mod tests {
     #[test]
     fn dynamic_input_errors_are_encoding_and_a_library_bug_is_internal() {
         use stack_encrypt::dynamic::{Error, Found, Reason};
-        use stack_encrypt::sem::MatchOptions;
+        use stack_encrypt::index::MatchOptions;
         use stack_encrypt::target::IndexSpec;
         let age = || Some("age".to_string());
         for (label, err) in [
@@ -649,7 +649,7 @@ mod tests {
         // error that does arrive is a derivation failure.
         assert_eq!(
             status_for_error(&stack_encrypt::Error::Term(
-                stack_encrypt::sem::TermError::EmptyTermText
+                stack_encrypt::index::TermError::EmptyTermText
             )),
             STATUS_TERM
         );

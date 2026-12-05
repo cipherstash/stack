@@ -18,7 +18,7 @@ use common::CountingSource;
 use serde_json::{json, Value};
 use stack_encrypt::context::{AeadContext, CallerContext};
 use stack_encrypt::eql_simulator;
-use stack_encrypt::json::{
+use stack_encrypt::index::json::{
     JsonDocument, JsonExtracted, JsonNode, JsonOptions, JsonPath, JsonPlaintext, JsonSelector,
     JsonSubtree, JsonSubtreeKey,
 };

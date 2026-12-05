@@ -474,7 +474,7 @@ impl FieldContext {
 /// not listed: it is neither sealed nor indexed, so it has no context.
 ///
 /// ```
-/// use stack_encrypt::sem::EqualityTerm;
+/// use stack_encrypt::index::EqualityTerm;
 /// use stack_encrypt::target::{EncryptTarget, DecryptSource};
 /// use stack_encrypt::{Encrypted, StackCipherText};
 /// use zeroize::Zeroize;

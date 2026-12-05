@@ -72,8 +72,8 @@ pub enum Error {
     /// subtree is complete, one entry returned twice, or rows of two
     /// documents). Refused by the client, which
     /// derived the path's selector itself; see
-    /// [`JsonSelector::open`](crate::json::JsonSelector::open) and
-    /// [`JsonSubtreeKey::open`](crate::json::JsonSubtreeKey::open).
+    /// [`JsonSelector::open`](crate::index::json::JsonSelector::open) and
+    /// [`JsonSubtreeKey::open`](crate::index::json::JsonSubtreeKey::open).
     ///
     /// Not [`Aead`](Self::Aead): every entry may be genuine, sealed in
     /// this column and this row. Not [`OpenedType`](Self::OpenedType)
@@ -172,7 +172,7 @@ pub enum Error {
     /// An index term failed to derive.
     #[error(transparent)]
     #[diagnostic(transparent)]
-    Term(#[from] crate::sem::TermError),
+    Term(#[from] crate::index::TermError),
     /// A third-party [`EncryptTarget`](crate::target::EncryptTarget) /
     /// [`DecryptSource`](crate::target::DecryptSource) implementation failed
     /// for a reason of its own.
@@ -401,8 +401,8 @@ impl From<Unspecified> for Error {
 /// A text that is not a JSON path is a term error, as it is when an
 /// accessor's path is parsed: a caller building a JSON index's options
 /// (`JsonOptions::ordering`) can `?` it.
-impl From<crate::json::JsonPathError> for Error {
-    fn from(error: crate::json::JsonPathError) -> Self {
+impl From<crate::index::json::JsonPathError> for Error {
+    fn from(error: crate::index::json::JsonPathError) -> Self {
         Error::Term(error.into())
     }
 }

@@ -1,6 +1,6 @@
 //! A `plaintext = T` record has no context of its own: every output shares
 //! the caller's, so it lists no scope or binding.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::StackCipherText;
 

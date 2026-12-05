@@ -539,7 +539,7 @@ fn a_cancelled_text_target_leaves_no_plaintext_on_the_heap() {
 }
 
 /// A JSON document at the engine's boundary: the parser a binding's text
-/// goes through (`json::parse_text`), with the marker in a string that has
+/// goes through (`index::json::parse_text`), with the marker in a string that has
 /// escapes (decoded into its own buffer, not borrowed) and past 128 bytes;
 /// a refused string, whose buffer is wiped; and the text an opened document
 /// goes back as (`dynamic::json_frame`), written into a buffer that never
@@ -551,14 +551,14 @@ fn a_cancelled_text_target_leaves_no_plaintext_on_the_heap() {
 /// run one test to a process, holds containers to the same rule.
 ///
 /// The seal is watched in [`owned_seals`]. Opening a document is the JSON
-/// index's (`stack_encrypt::json`), and is not watched here.
+/// index's (`stack_encrypt::index::json`), and is not watched here.
 #[test]
 fn a_document_leaves_no_plaintext_on_the_heap_at_the_boundary() {
     let mark = marked("doc");
     let pad = "x".repeat(160);
     let document = joined(&[r#"""#, &mark, r#"\n\"quoted\" "#, &pad, r#"""#]);
     let value = watched("parse_text", || {
-        stack_encrypt::json::parse_text(document.as_bytes()).unwrap()
+        stack_encrypt::index::json::parse_text(document.as_bytes()).unwrap()
     });
     watched("json_frame", || {
         let frame = stack_encrypt::dynamic::json_frame(&value).unwrap();
@@ -566,14 +566,14 @@ fn a_document_leaves_no_plaintext_on_the_heap_at_the_boundary() {
     });
     watched("wipe_value", || {
         let mut value = value;
-        stack_encrypt::json::wipe_value(&mut value);
+        stack_encrypt::index::json::wipe_value(&mut value);
     });
     for refused in [
         joined(&[r#"""#, &mark, r#"\n\x""#]),
         joined(&[r#"""#, &mark, r#"\n"#, &pad]),
     ] {
         watched("parse_text refusal", || {
-            assert!(stack_encrypt::json::parse_text(refused.as_bytes()).is_err());
+            assert!(stack_encrypt::index::json::parse_text(refused.as_bytes()).is_err());
         });
     }
     drop(document);
@@ -595,9 +595,9 @@ mod owned_seals {
     use eql_bindings::v4::text::Text;
     use eql_bindings::Identifier;
     use serde_json::{json, Value};
-    use stack_encrypt::json::{JsonOptions, JsonPlaintext, JsonTarget};
-    use stack_encrypt::plan::PlanError;
     use stack_encrypt::context::{CallerContext, DeclaredContext, Scope, StoredContext};
+    use stack_encrypt::index::json::{JsonOptions, JsonPlaintext, JsonTarget};
+    use stack_encrypt::plan::PlanError;
     use stack_encrypt::{nonempty, EncryptInto, EncryptTarget, Error, NonEmpty};
 
     fn column() -> NonEmpty<Identifier> {

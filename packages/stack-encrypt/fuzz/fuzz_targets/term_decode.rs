@@ -1,7 +1,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use stack_encrypt::sem::{DefaultMatch, EqualityTerm, MatchTerms, OpeTerm, OreTerm};
+use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms, OpeTerm, OreTerm};
 
 // Fuzz the SEM index-term byte decoders: stored terms come back through these
 // before comparison, so the bytes are attacker-controlled and decoding must

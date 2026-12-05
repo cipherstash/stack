@@ -4,7 +4,7 @@
 //! an ordering ([`JsonOrdered`]) and a scalar for equality
 //! ([`JsonScalar`]). An `f32` is neither: serde_json widens one when it
 //! builds a document, so the caller passes the `f64` the document holds.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;
 

@@ -26,8 +26,8 @@
 //! - [`StackCipherText`](crate::StackCipherText) and [`Encrypted<Terms>`]
 //!   require an [`AeadContext`](crate::context::AeadContext) to decrypt.
 //! - The terms require a [`CallerContext`](crate::context::CallerContext) to derive. The terms are
-//!   [`EqualityTerm`](crate::sem::EqualityTerm),
-//!   [`MatchTerms`](crate::sem::MatchTerms), and the order terms.
+//!   [`EqualityTerm`](crate::index::EqualityTerm),
+//!   [`MatchTerms`](crate::index::MatchTerms), and the order terms.
 //!
 //! Each required context is a [`RequiredContext`](crate::context::RequiredContext). A term implements
 //! [`EncryptTarget`] alone, because a term cannot be decrypted.
@@ -114,7 +114,7 @@
 //! the final target's own storage remain normal allocations.
 //!
 //! ```
-//! use stack_encrypt::sem::EqualityTerm;
+//! use stack_encrypt::index::EqualityTerm;
 //! use stack_encrypt::target::{self, EncryptTarget};
 //! use stack_encrypt::context::{CallerContext, RequiredContext};
 //! use stack_encrypt::{Encrypt, EncryptRef, Encryption};

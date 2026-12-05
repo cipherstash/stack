@@ -1,7 +1,7 @@
 //! A value compared with a path is of the path's type: a variable's
 //! value, refused at the value, and a literal in the text, refused at the
 //! predicate.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::predicate;
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;

@@ -15,8 +15,8 @@ use std::sync::atomic::Ordering;
 use stack_encrypt::context::testing::{scope, stored_scope};
 use stack_encrypt::context::{NoScope, Scope, Scopes};
 use stack_encrypt::field_reference::{Nested, Root, Takes, TakesAny};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OreBlockTerm, OreTerm};
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OreBlockTerm, OreTerm};
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{
     assert_context, nonempty, DecryptFrom, EncryptInto, Encrypted, Error, FieldReference,

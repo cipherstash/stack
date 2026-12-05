@@ -23,14 +23,14 @@ use crate::Encrypt;
 ///
 /// ```
 /// use serde_json::json;
-/// use stack_encrypt::json::JsonPlaintext;
+/// use stack_encrypt::index::json::JsonPlaintext;
 ///
 /// let built = JsonPlaintext::from(json!({"name": "Ada", "age": 36}));
 /// assert_eq!(built.value()["age"], 36);
 ///
 /// let parsed = JsonPlaintext::parse(r#"{"name": "Ada", "age": 36}"#)?;
 /// assert_eq!(parsed.value(), built.value());
-/// # Ok::<(), stack_encrypt::json::JsonTextError>(())
+/// # Ok::<(), stack_encrypt::index::json::JsonTextError>(())
 /// ```
 ///
 /// # One ciphertext
@@ -42,7 +42,7 @@ use crate::Encrypt;
 /// ```
 /// # async fn example() -> Result<(), stack_encrypt::Error> {
 /// use serde_json::json;
-/// use stack_encrypt::json::JsonPlaintext;
+/// use stack_encrypt::index::json::JsonPlaintext;
 /// use stack_encrypt::StackCipher;
 ///
 /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -241,7 +241,7 @@ impl ZeroizeOnDrop for JsonPlaintext {}
 /// ```
 /// # async fn example() -> Result<(), stack_encrypt::Error> {
 /// use serde_json::json;
-/// use stack_encrypt::json::{
+/// use stack_encrypt::index::json::{
 ///     JsonChildPlaintext, JsonDocument, JsonOptions, JsonPath, JsonPlaintext,
 /// };
 /// use stack_encrypt::context::{AeadContext, CallerContext};
@@ -609,7 +609,7 @@ mod tests {
         let shown = format!("{document:?}");
         assert_eq!(
             shown,
-            r#"stack_encrypt::json::plaintext::JsonPlaintext("***")"#
+            r#"stack_encrypt::index::json::plaintext::JsonPlaintext("***")"#
         );
         assert!(!shown.contains("hunter2"), "{shown}");
     }
@@ -665,7 +665,7 @@ mod tests {
             for child in [member(), element()] {
                 assert_eq!(
                     format!("{child:?}"),
-                    "stack_encrypt::json::plaintext::JsonChildPlaintext { label: \"***\", value: \"***\" }",
+                    "stack_encrypt::index::json::plaintext::JsonChildPlaintext { label: \"***\", value: \"***\" }",
                     "the key, the index and the value are plaintext"
                 );
             }

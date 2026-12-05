@@ -20,8 +20,8 @@ use stack_encrypt::dynamic::{
     record, Op, Operand, Planned, QueryTerm, TargetDescriptor, TargetError, TargetResolver,
     ValueKind,
 };
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::sem::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget, IndexSpec};
 use stack_encrypt::{
     nonempty, AsProtectedRef, DecryptFrom, Descriptor, EncryptInto, Encrypted, Error, KeysetCipher,
@@ -597,7 +597,7 @@ mod a_query_plan {
             .encrypt(&keyset)
             .await
             .unwrap();
-        let typed: Encrypted<stack_encrypt::sem::MatchTerms> = String::from("engines")
+        let typed: Encrypted<stack_encrypt::index::MatchTerms> = String::from("engines")
             .encrypt_into_with_context(&keyset, nonempty!("users").with("bio").with(42u64))
             .await
             .unwrap();

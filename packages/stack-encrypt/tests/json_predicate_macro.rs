@@ -17,7 +17,7 @@ use std::num::NonZeroU32;
 use serde_json::Value;
 use stack_encrypt::context::Scope;
 use stack_encrypt::field_reference::json::{JsonFieldQuery, Predicate};
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{predicate, Ready};
 use zeroize::Zeroize;

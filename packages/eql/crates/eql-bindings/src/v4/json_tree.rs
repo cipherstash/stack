@@ -6,7 +6,7 @@
 //! catalog yet, so it is not in [`super::all`] nor in the target table.
 //!
 //! Stack Encrypt's [`Json`](struct@stack_encrypt::target::Json) index produces the
-//! document ([`stack_encrypt::json::JsonDocument`], whose wire form is the
+//! document ([`stack_encrypt::index::json::JsonDocument`], whose wire form is the
 //! `h` and `sv` here) and the query operands; these types are the SQL
 //! contract around them, with the `v` and `i` envelope, and the
 //! [`EncryptTarget`] / [`DecryptSource`] impls that let a Rust program name
@@ -25,13 +25,15 @@
 use schemars::{schema_for, JsonSchema, Schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use stack_encrypt::json::{
+use stack_encrypt::context::{AeadContext, ExpectedContext, RequiredContext, StoredContext};
+use stack_encrypt::index::json::{
     JsonChild, JsonChildPlaintext, JsonDocument, JsonElementsQuery, JsonLeafQuery, JsonNode,
     JsonOptions, JsonPath, JsonPlaintext, JsonPredicateQuery, JsonQueries, JsonQuery, JsonSelector,
     JsonSubtree, JsonSubtreeKey, JsonTarget,
 };
-use stack_encrypt::target::{json_document, Borrowed, DecryptSource, EncryptTarget, Index, IndexSpec, Json, Owned};
-use stack_encrypt::context::{AeadContext, ExpectedContext, RequiredContext, StoredContext};
+use stack_encrypt::target::{
+    json_document, Borrowed, DecryptSource, EncryptTarget, Index, IndexSpec, Json, Owned,
+};
 use stack_encrypt::{DecryptField, Decryptable, Decryption, Encryption, Error, NonEmpty};
 use ts_rs::TS;
 use zeroize::Zeroize;
@@ -70,7 +72,7 @@ pub struct JsonTreeOrderingTerm(pub Base64Text);
 
 /// The document's key header `h`, in [`Base64Text`]: what retrieving the
 /// document's data key needs, and the root's layout
-/// ([`stack_encrypt::json::JsonHeader`]'s bytes). Stored once per document,
+/// ([`stack_encrypt::index::json::JsonHeader`]'s bytes). Stored once per document,
 /// and grafted onto every entry an extractor returns. The SQL decodes it to
 /// read the `iv` the parent tags are salted by and the sealed-root flag.
 /// Not the v3 SteVec [`KeyHeader`](crate::v3::terms::KeyHeader), which is
@@ -165,7 +167,7 @@ pub struct JsonTreeQueryGroup {
 /// `eql_v4.query_json`: a containment needle, the element-nested
 /// projection of the needle document's selectors, with the alternative
 /// projection a root scalar carries. Strict. What
-/// [`stack_encrypt::json::JsonQuery`] serializes to; [`TryFrom`] converts
+/// [`stack_encrypt::index::json::JsonQuery`] serializes to; [`TryFrom`] converts
 /// one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -179,7 +181,7 @@ pub struct JsonTreeQuery {
 
 /// `eql_v4.query_json_leaf`: an ordering operand at a path, the path's
 /// selector and the leaf ordering term. What
-/// [`stack_encrypt::json::JsonLeafQuery`] serializes to.
+/// [`stack_encrypt::index::json::JsonLeafQuery`] serializes to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JsonTreeLeafQuery {

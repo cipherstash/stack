@@ -16,7 +16,7 @@
 //!
 //! ```
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
-//! use stack_encrypt::sem::{EqualityTerm, MatchTerms, OreTerm};
+//! use stack_encrypt::index::{EqualityTerm, MatchTerms, OreTerm};
 //! use stack_encrypt::target::EncryptTarget;
 //! use stack_encrypt::{Encrypted, StackCipher};
 //! use zeroize::Zeroize;
@@ -103,14 +103,14 @@
 //! Case is the match index's alone: its configuration says whether text is
 //! folded, for the stored filter and the query alike.
 //!
-//! [`TermError::EmptyTermText`]: crate::sem::TermError::EmptyTermText
-//! [`RangeQuery`]: crate::sem::RangeQuery
+//! [`TermError::EmptyTermText`]: crate::index::TermError::EmptyTermText
+//! [`RangeQuery`]: crate::index::RangeQuery
 //!
 //! The module is meant to be used by path (`op::Eq`): an imported `Eq`
 //! would shadow the prelude's `Eq` trait.
 //!
-//! [`MatchQuery`]: crate::sem::MatchQuery
-//! [`MatchTerms`]: crate::sem::MatchTerms
+//! [`MatchQuery`]: crate::index::MatchQuery
+//! [`MatchTerms`]: crate::index::MatchTerms
 
 // Why an operator selects the index, and why a query term is not the stored
 // term: packages/stack-encrypt/docs/adr/0009-operators-select-the-index-and-a-query-term-is-not-the-stored-term.md.
@@ -123,7 +123,7 @@ pub(crate) mod stats;
 pub use stats::{Limit, Stats, DEFAULT_CONFIDENCE, MAX_ROWS};
 
 use crate::context::DeclaredContext;
-use crate::sem::{
+use crate::index::{
     query, EqualityTerm, MatchConfig, MatchQuery, MatchTerms, OpeTerm, OreBlockTerm, OreTerm,
     QueryTokens, RangeQuery,
 };
@@ -187,7 +187,7 @@ pub struct Between;
 /// [`verify`](Probabilistic::verify) each decrypted row.
 ///
 /// Case is the index's: a match index folds case when its configuration's
-/// [`downcase`](crate::sem::MatchOptions::downcase) says so, and the query
+/// [`downcase`](crate::index::MatchOptions::downcase) says so, and the query
 /// is cut the same way, so a field and the queries on it agree by the one
 /// configuration. The operator itself has no case.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -196,7 +196,7 @@ pub struct Matches;
 /// JSON containment: rows whose document contains the query's document
 /// (`@>`). Exact, as PostgreSQL's own `jsonb @>` is, across array elements
 /// included: answered by the [`Json`](struct@crate::target::Json) index with a
-/// [`JsonQuery`](crate::json::JsonQuery).
+/// [`JsonQuery`](crate::index::json::JsonQuery).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Contains;
 
@@ -219,7 +219,7 @@ pub struct ContainedBy;
 /// a value, `("$.address.city", "Sydney")`) and `AtPath<Between>` (a path
 /// and a pair of bounds, `("$.score", (10, 20))`) take different inputs.
 /// The path is parsed when the query is checked
-/// ([`JsonPath`](crate::json::JsonPath)); the JSON index answers `Eq` with
+/// ([`JsonPath`](crate::index::json::JsonPath)); the JSON index answers `Eq` with
 /// containment and the orderings with a leaf term. `AtPath<Matches>` is
 /// declared and answered by nothing: the index derives no match term at a
 /// leaf.
@@ -406,7 +406,7 @@ operators! {
         /// `"children"`: the token of the node at a path with no wildcard,
         /// which `json_tree_children` takes. Your app decrypts each entry
         /// it returns on its own, checked against that node
-        /// ([`JsonSubtreeKey::open_child`](crate::json::JsonSubtreeKey::open_child)).
+        /// ([`JsonSubtreeKey::open_child`](crate::index::json::JsonSubtreeKey::open_child)).
         Children = "children",
         /// `"child_count"`: the same token, which `json_tree_child_count`
         /// takes.
@@ -712,7 +712,7 @@ pub trait Supports<Op: Operator, In: Input<Op::Arity>>: Index<In::Plaintext> {
     /// decrypted row, taken before the input is consumed.
     ///
     /// An exact term checks nothing, so its verifier is `()`. A match
-    /// query's is [`crate::sem::QueryTokens`]: `Supports<Matches,
+    /// query's is [`crate::index::QueryTokens`]: `Supports<Matches,
     /// String> for Match` cuts `"alice"` into `ali`, `lic`, `ice`, and
     /// [`MatchQuery::verify`](Probabilistic::verify) passes a row only if
     /// its own text holds all three. The filter cannot give the tokens back,
@@ -721,7 +721,7 @@ pub trait Supports<Op: Operator, In: Input<Op::Arity>>: Index<In::Plaintext> {
     /// Prepare a query of `input`: what this index refuses, and what the
     /// query keeps. A refusal is what the index cannot answer as
     /// configured, or for `input`: a match query of text that cuts no
-    /// token ([`TermError::EmptyTermText`](crate::sem::TermError::EmptyTermText)),
+    /// token ([`TermError::EmptyTermText`](crate::index::TermError::EmptyTermText)),
     /// whose filter would match every row; match options the index cannot
     /// use; text an equality or order index cannot normalize. The verifier
     /// is what the query keeps of `input` to check a row later, taken
@@ -1146,7 +1146,7 @@ mod term_tuples {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sem::DefaultMatch;
+    use crate::index::DefaultMatch;
 
     /// A match index's verifier is the query's tokens: a query built from
     /// it verifies a row that holds them and no other. A field reference's
@@ -1347,17 +1347,17 @@ mod tests {
         let unassigned = String::from("a\u{0378}b");
         assert!(matches!(
             Supports::<Lt, String>::prepare(&Ore, &unassigned),
-            Err(Error::Term(crate::sem::TermError::Normalize(_)))
+            Err(Error::Term(crate::index::TermError::Normalize(_)))
         ));
         assert!(matches!(
             Supports::<Between, (String, String)>::prepare(&Ope, &("a".to_owned(), unassigned)),
-            Err(Error::Term(crate::sem::TermError::Normalize(_)))
+            Err(Error::Term(crate::index::TermError::Normalize(_)))
         ));
         let long = "a".repeat(2000);
         assert!(Supports::<Lt, String>::prepare(&Ore, &long).is_ok());
         assert!(matches!(
             Supports::<Lt, String>::prepare(&OreBlock, &long),
-            Err(Error::Term(crate::sem::TermError::OreBlockTooLong))
+            Err(Error::Term(crate::index::TermError::OreBlockTooLong))
         ));
     }
 
@@ -1369,7 +1369,7 @@ mod tests {
         assert!(Supports::<Eq, u32>::prepare(&Equality, &7).is_ok());
         assert!(matches!(
             Supports::<Eq, String>::prepare(&Equality, &String::from("a\u{0378}b")),
-            Err(Error::Term(crate::sem::TermError::Normalize(_)))
+            Err(Error::Term(crate::index::TermError::Normalize(_)))
         ));
     }
 

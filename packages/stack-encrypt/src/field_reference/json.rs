@@ -61,7 +61,7 @@
 //!
 //! ```
 //! use serde_json::json;
-//! use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+//! use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 //! use stack_encrypt::target::EncryptTarget;
 //! use stack_encrypt::{EncryptInto, StackCipher};
 //! use zeroize::Zeroize;
@@ -184,13 +184,13 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::{FieldQuery, FieldReference, GivenScopes, Needs, Place, Ready, ScopeInput};
-use crate::json::inputs::{
+use crate::index::json::inputs::{
     self, elements_base, member_predicate, node_path, selector_path, Bounds, Compare, Derived,
     Input, Parsed, Under,
 };
-use crate::json::{FieldOptions, JsonOptions, JsonPlaintext, JsonQueries, JsonSubtreeKey};
+use crate::index::json::{FieldOptions, JsonOptions, JsonPlaintext, JsonQueries, JsonSubtreeKey};
+use crate::index::TermError;
 use crate::op::{AtPath, Between, ContainedBy, Contains, Eq, Gt, Gte, Lt, Lte};
-use crate::sem::TermError;
 use crate::KeysetCipher;
 use crate::Pending;
 
@@ -255,7 +255,7 @@ pub mod predicate_checks;
 ///
 /// ```
 /// use serde_json::json;
-/// use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+/// use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 /// use stack_encrypt::target::EncryptTarget;
 /// use stack_encrypt::{predicate, EncryptInto, StackCipher};
 /// use zeroize::Zeroize;
@@ -861,8 +861,8 @@ impl<W: Place, T: JsonQueries, C: ScopeInput, P, D> FieldReference<W, T, C, P, D
     /// field of another type, [`encrypt_keyed`](JsonFieldQuery::encrypt_keyed)
     /// returns the token and the key together.
     ///
-    /// [`JsonDocument`]: crate::json::JsonDocument
-    /// [`JsonSubtreeKey::open_child`]: crate::json::JsonSubtreeKey::open_child
+    /// [`JsonDocument`]: crate::index::json::JsonDocument
+    /// [`JsonSubtreeKey::open_child`]: crate::index::json::JsonSubtreeKey::open_child
     pub fn children(self, path: &str) -> JsonFieldQuery<T, Children, C::Start> {
         self.json(Body::Children(path_text(path)))
     }
@@ -1479,7 +1479,7 @@ impl<T: JsonQueries> JsonFieldQuery<T, Children, Ready> {
     /// path is wiped when the query is derived, refused, or dropped. The
     /// derivation runs in your app and asks ZeroKMS for nothing.
     ///
-    /// [`JsonSubtreeKey::open_child`]: crate::json::JsonSubtreeKey::open_child
+    /// [`JsonSubtreeKey::open_child`]: crate::index::json::JsonSubtreeKey::open_child
     pub fn encrypt_keyed<'a, K: 'static>(
         mut self,
         keyset: &'a KeysetCipher<'_, K>,

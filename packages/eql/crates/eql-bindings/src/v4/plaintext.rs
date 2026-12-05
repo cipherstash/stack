@@ -10,7 +10,7 @@
 //!
 //! The plaintext of the `json` family's storage-only type is
 //! [`JsonPlaintext`]: a JSON document that is wiped when it is dropped, and
-//! is sealed as one ciphertext. See [`stack_encrypt::json::JsonPlaintext`]
+//! is sealed as one ciphertext. See [`stack_encrypt::index::json::JsonPlaintext`]
 //! for the stored format and what the ciphertext reveals.
 //!
 //! ```
@@ -21,5 +21,5 @@
 //! assert_eq!(date.to_jiff(), leap_day);
 //! ```
 
-pub use stack_encrypt::json::{JsonPlaintext, JsonTextError};
+pub use stack_encrypt::index::json::{JsonPlaintext, JsonTextError};
 pub use stack_encrypt::value::{Date, Decimal, OutOfRange, Timestamp};

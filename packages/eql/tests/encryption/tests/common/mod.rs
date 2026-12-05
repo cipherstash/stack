@@ -133,8 +133,8 @@ pub fn decimal_of(mantissa: i128, scale: u32) -> eql_bindings::v4::plaintext::De
 #[allow(dead_code)]
 pub fn ob_order(name: &str, a: &serde_json::Value, b: &serde_json::Value) -> std::cmp::Ordering {
     fn compare<T: stack_encrypt::Orderable>(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
-        let a = stack_encrypt::sem::OreBlockTerm::<T>::try_from(a).unwrap();
-        let b = stack_encrypt::sem::OreBlockTerm::<T>::try_from(b).unwrap();
+        let a = stack_encrypt::index::OreBlockTerm::<T>::try_from(a).unwrap();
+        let b = stack_encrypt::index::OreBlockTerm::<T>::try_from(b).unwrap();
         a.compare(&b).expect("terms of one index compare")
     }
     let unhex = |term: &serde_json::Value| -> Vec<u8> {

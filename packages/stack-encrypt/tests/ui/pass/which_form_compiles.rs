@@ -3,7 +3,7 @@
 //! `tests/ui/bare_context.rs` and
 //! `tests/ui/owned_struct_record_takes_no_context.rs` pin the lines that
 //! must not.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::context::Scope;
 use stack_encrypt::{

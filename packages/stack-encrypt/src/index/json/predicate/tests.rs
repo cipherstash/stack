@@ -1,7 +1,7 @@
 use super::*;
 
-use crate::json::MAX_DEPTH;
-use crate::sem::TermError;
+use crate::index::json::MAX_DEPTH;
+use crate::index::TermError;
 use stack_encrypt_jsonpath::predicate::MAX_NESTING;
 
 use serde_json::json;

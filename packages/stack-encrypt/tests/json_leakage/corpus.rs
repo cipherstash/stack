@@ -5,7 +5,7 @@
 
 use proptest::prelude::*;
 use serde_json::{json, Map, Value};
-use stack_encrypt::json::JsonPath;
+use stack_encrypt::index::json::JsonPath;
 
 use super::profile::{Column, Query};
 

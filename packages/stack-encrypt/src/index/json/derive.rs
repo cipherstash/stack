@@ -38,7 +38,7 @@ use super::{
 use crate::cipher::keyset::KeysetState;
 use crate::cipher::Request;
 use crate::context::{AeadContext, RequiredContext};
-use crate::sem::TermError;
+use crate::index::TermError;
 use crate::target::Decryption;
 use crate::target::{Held, Source};
 use crate::ContextPiece;
@@ -530,7 +530,7 @@ fn leaf_op(
     context: &Context<'_>,
     value: &Value,
 ) -> Result<Option<Vec<u8>>, TermError> {
-    use crate::sem::{ope, order_encoding, order_error, target_of};
+    use crate::index::{ope, order_encoding, order_error, target_of};
     // The leaf read in place, encoded as the scalar index encodes an `f64`
     // or a `String`.
     let encoding = match value {

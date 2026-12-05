@@ -642,7 +642,7 @@ async fn a_late_element_failure_in_a_column_field_wipes_the_recovered_prefix() {
 mod an_optional_value {
     use super::*;
     use stack_encrypt::context::AllowsNoContext;
-    use stack_encrypt::sem::EqualityTerm;
+    use stack_encrypt::index::EqualityTerm;
     use stack_encrypt::target::IndexSpec;
 
     #[tokio::test]

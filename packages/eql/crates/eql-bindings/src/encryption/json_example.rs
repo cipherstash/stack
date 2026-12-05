@@ -1,6 +1,6 @@
 use eql_bindings::{v4::json_tree::JsonTreeDocument, Identifier};
 use serde_json::json;
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::{DecryptFrom, EncryptInto, StackCipher};
 use stack_kms::FakeDataKeySource;
 

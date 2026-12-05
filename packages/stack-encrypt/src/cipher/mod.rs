@@ -146,7 +146,7 @@ use crate::Error;
 /// [`keyset`](Self::keyset) for any other, by id or by name. Keysets load lazily, through a bounded
 /// least-recently-used cache: the first selection of a keyset is one
 /// ZeroKMS round trip (its index key, which
-/// [Searchable Encrypted Metadata](crate::sem) terms are derived from),
+/// [Searchable Encrypted Metadata](crate::index) terms are derived from),
 /// and every later one is a lookup. A backend that cannot supply an index
 /// key is not a Stack Encrypt backend; plain AEAD with no indexing is what
 /// `vitaminc` alone provides.
@@ -243,7 +243,7 @@ pub struct StackCipher<K> {
     /// Where the JSON index draws its permutations from (a document's stored
     /// order, the order a query's selectors are sent in): fresh entropy per
     /// document or query, outside tests.
-    json_randomness: crate::json::Randomness,
+    json_randomness: crate::index::json::Randomness,
 }
 
 impl<K> StackCipher<K> {
@@ -370,7 +370,7 @@ impl<K> StackCipher<K> {
     }
 
     /// Where this cipher draws the JSON index's permutations from.
-    pub(crate) fn json_randomness(&self) -> &crate::json::Randomness {
+    pub(crate) fn json_randomness(&self) -> &crate::index::json::Randomness {
         &self.json_randomness
     }
 }

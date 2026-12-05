@@ -13,7 +13,7 @@ use common::{counting_cipher, recording_cipher, stack_cipher};
 use stack_encrypt::context::{
     AeadContext, CallerContext, DeclaredContext, DeclaredScopes, RequiredContext,
 };
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OpeTerm, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OpeTerm, OreTerm};
 use stack_encrypt::target::{
     DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encrypted, Encryption,
     IndexSpec,

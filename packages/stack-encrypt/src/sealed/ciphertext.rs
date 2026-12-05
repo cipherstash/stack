@@ -52,7 +52,7 @@ pub(crate) mod sealed {
 /// - the fixed-width signed integers
 /// - the unsigned integers from `u16` to `u128`
 /// - the byte strings `Vec<u8>` and `[u8; N]`
-/// - [`JsonPlaintext`](crate::json::JsonPlaintext), a JSON document, which
+/// - [`JsonPlaintext`](crate::index::json::JsonPlaintext), a JSON document, which
 ///   is sealed as its JSON text
 ///
 /// A type of your own meets them if its borrow implements `Scalar` and the
@@ -126,7 +126,7 @@ pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 /// - each scalar: `bool`, the fixed-width integers other than `u8`, the
 ///   floats, `String`, `Vec<u8>`, and `[u8; N]`
 /// - the date, timestamp, decimal, and UUID [values](crate::value)
-/// - [`JsonPlaintext`](crate::json::JsonPlaintext), a JSON document
+/// - [`JsonPlaintext`](crate::index::json::JsonPlaintext), a JSON document
 /// - a [`Protected`](vitaminc_protected::Protected) of one, such as
 ///   `Protected<String>`
 /// - an `Option` of one, such as `Option<i64>`. An encrypted null decrypts
@@ -319,7 +319,7 @@ impl serde::Serialize for Ciphertext {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let bytes = self.to_bytes();
         if serializer.is_human_readable() {
-            serializer.serialize_str(&crate::json::base64(&bytes))
+            serializer.serialize_str(&crate::index::json::base64(&bytes))
         } else {
             serializer.serialize_bytes(&bytes)
         }
@@ -334,7 +334,7 @@ impl<'de> serde::Deserialize<'de> for Ciphertext {
                 f.write_str("a sealed ciphertext as Base64 text or bytes")
             }
             fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Ciphertext, E> {
-                let bytes = crate::json::unbase64(text).map_err(E::custom)?;
+                let bytes = crate::index::json::unbase64(text).map_err(E::custom)?;
                 self.visit_bytes(&bytes)
             }
             fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> Result<Ciphertext, E> {

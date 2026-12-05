@@ -34,7 +34,7 @@ pub enum Tokenizer {
     /// (whitespace included). Text shorter than `length` yields **no tokens**,
     /// exactly like the v1 match indexer — so a query shorter than the gram
     /// length is refused when it is encrypted
-    /// ([`TermError::EmptyTermText`](crate::sem::TermError::EmptyTermText))
+    /// ([`TermError::EmptyTermText`](crate::index::TermError::EmptyTermText))
     /// rather than silently never matching, and a stored value shorter than
     /// it is the empty filter, which no query matches. This is the default,
     /// matching the existing match indexer's 3-gram configuration.

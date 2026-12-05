@@ -14,8 +14,8 @@
 
 use stack_encrypt::context::testing::required;
 use stack_encrypt::context::RequiredContext;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::sem::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget, Encryption};
 use stack_encrypt::{
     assert_context, assert_contexts, nonempty, ContextTree, DecryptFrom, EncryptInto, Encrypted,
@@ -531,7 +531,7 @@ async fn a_failed_call_says_it_failed() {
 mod a_json_document {
     use super::*;
     use stack_encrypt::context::CallerContext;
-    use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+    use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 
     #[tokio::test]
     async fn shows_its_context_when_sealed_and_when_opened() {

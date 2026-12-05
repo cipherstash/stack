@@ -12,7 +12,7 @@ use vitaminc_aead::LocalCipherText;
 /// callers that persist or transmit ciphertext serialise leaves and rebuild
 /// the tree around them. Index terms are a separate commitment with their own
 /// frozen encodings (see the
-/// [index-term encodings](crate::sem#byte-encodings)).
+/// [index-term encodings](crate::index#byte-encodings)).
 ///
 /// # Frozen byte encoding
 ///

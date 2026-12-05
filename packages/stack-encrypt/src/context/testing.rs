@@ -8,7 +8,7 @@
 //! the failure names the first part that differs.
 //!
 //! ```
-//! use stack_encrypt::sem::EqualityTerm;
+//! use stack_encrypt::index::EqualityTerm;
 //! use stack_encrypt::target::{DecryptSource, EncryptTarget};
 //! use stack_encrypt::{assert_context, Encrypted, StackCipherText};
 //! use zeroize::Zeroize;
@@ -41,7 +41,7 @@
 //! context and a stored context, and the test states both:
 //!
 //! ```
-//! use stack_encrypt::sem::EqualityTerm;
+//! use stack_encrypt::index::EqualityTerm;
 //! use stack_encrypt::target::{DecryptSource, EncryptTarget};
 //! use stack_encrypt::context::testing::{bind, scope, Expect};
 //! use stack_encrypt::{assert_context, Encrypted};
@@ -490,7 +490,7 @@ macro_rules! assert_context {
 /// ```
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
 /// use stack_encrypt::kms::FakeDataKeySource;
-/// use stack_encrypt::sem::EqualityTerm;
+/// use stack_encrypt::index::EqualityTerm;
 /// use stack_encrypt::target::{DecryptSource, EncryptTarget};
 /// use stack_encrypt::{assert_contexts, EncryptInto, Encrypted, StackCipher, StackCipherText};
 /// use zeroize::Zeroize;

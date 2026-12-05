@@ -37,7 +37,7 @@
 //! field's index sends for the operator ([`Supports::Query`]).
 //!
 //! ```
-//! use stack_encrypt::sem::{EqualityTerm, OreTerm};
+//! use stack_encrypt::index::{EqualityTerm, OreTerm};
 //! use stack_encrypt::target::EncryptTarget;
 //! use stack_encrypt::context::Scope;
 //! use stack_encrypt::{EncryptInto, Encrypted, StackCipher};
@@ -94,7 +94,7 @@
 //! # A field that stores a JSON document
 //!
 //! A field whose type stores a JSON document, such as
-//! [`JsonDocument`](crate::json::JsonDocument), has the JSON queries in
+//! [`JsonDocument`](crate::index::json::JsonDocument), has the JSON queries in
 //! place of the operator methods: [`contains`](FieldReference::contains),
 //! [`contained_by`](FieldReference::contained_by), [`at`](FieldReference::at) with a
 //! comparison, [`elements`](FieldReference::elements), [`predicate`](FieldReference::predicate)
@@ -191,7 +191,7 @@ pub mod json;
 
 use crate::context::display::Contexts;
 use crate::context::{DeclaredContext, NoScope, Scope, Scopes};
-use crate::json::FieldOptions;
+use crate::index::json::FieldOptions;
 use crate::op::{
     Answers, Between, Eq, Gt, Gte, Input, LabelledTarget, Lt, Lte, Matches, Operator, QueryToken,
     Supports,
@@ -237,7 +237,7 @@ pub struct FieldReference<W, T, C = NoScope, P = TakesAny, D = json::TextPaths> 
     /// The JSON index's options of a field that stores a document, which
     /// its JSON queries derive under: the ones the field's
     /// `#[stash(json(..))]` names, or `None` for the options its type
-    /// seals under ([`JsonQueries::default_options`](crate::json::JsonQueries::default_options)).
+    /// seals under ([`JsonQueries::default_options`](crate::index::json::JsonQueries::default_options)).
     json: Option<FieldOptions>,
     place: W,
     target: FieldTags<T, C, P, D>,

@@ -47,7 +47,7 @@
 
 use stack_encrypt::dynamic::frame::{decode_ciphertext, encode_ciphertext, Frame};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame};
-use stack_encrypt::sem::MatchOptions;
+use stack_encrypt::index::MatchOptions;
 use stack_encrypt::target::IndexSpec;
 use stack_encrypt::CipherRef;
 use stack_encrypt::ErrorPayload;
@@ -88,7 +88,7 @@ pub type Bytes = Protected<Vec<u8>>;
 
 /// Derive one index term: a codec-encoded scalar and a codec-encoded
 /// context in, the term's frozen byte encoding out (see `stack-encrypt`'s
-/// `sem` module docs). The scalar's frame is walked in place. Under the local HMAC backend the derivation is one
+/// `index` module docs). The scalar's frame is walked in place. Under the local HMAC backend the derivation is one
 /// PRF/CLLW computation with no ZeroKMS I/O; that is the backend's
 /// property, not this operation's contract — the term API is a `Pending`
 /// so a backend that derives terms at ZeroKMS settles the same way.

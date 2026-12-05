@@ -17,7 +17,7 @@ use miette::Diagnostic;
 use serde::{Deserialize, Serialize};
 use stack_encrypt::context::{CallerContext, DeclaredContext};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record};
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{equality, indexed, open, Borrowed, Decryption, Encrypted};
 use stack_encrypt::AsProtectedRef as _;
 use stack_encrypt::{

@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use ts_rs::TS;
 /// The JSON of an EQL v4 `ob` term. An ore-rs 6-bit block ORE ciphertext (wire version 2), as lowercase hex.
 ///
-/// Names the JSON of a [`stack_encrypt::sem::OreBlockTerm`] field for TypeScript and JSON Schema, and holds no term itself. Its pattern, `^(0202|0203)([0-9a-f]{2})+$`, takes the prefixes the domain CHECKs require.
+/// Names the JSON of a [`stack_encrypt::index::OreBlockTerm`] field for TypeScript and JSON Schema, and holds no term itself. Its pattern, `^(0202|0203)([0-9a-f]{2})+$`, takes the prefixes the domain CHECKs require.
 #[derive(Clone, Debug, TS)]
 pub struct OreBlockHex(pub String);
 impl JsonSchema for OreBlockHex {
@@ -23,7 +23,7 @@ impl JsonSchema for OreBlockHex {
 }
 /// The JSON of an EQL v4 `op` term. A clww-ore CLWW OPE ciphertext, as lowercase hex: a carry byte, then 8 bytes per byte of the value.
 ///
-/// Names the JSON of a [`stack_encrypt::sem::OpeTerm`] field for TypeScript and JSON Schema, and holds no term itself. Its pattern, `^(00|01)([0-9a-f]{16})+$`, takes the prefixes the domain CHECKs require.
+/// Names the JSON of a [`stack_encrypt::index::OpeTerm`] field for TypeScript and JSON Schema, and holds no term itself. Its pattern, `^(00|01)([0-9a-f]{16})+$`, takes the prefixes the domain CHECKs require.
 #[derive(Clone, Debug, TS)]
 pub struct OpeHex(pub String);
 impl JsonSchema for OpeHex {

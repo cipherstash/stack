@@ -799,7 +799,7 @@ mod tests {
         ] {
             assert_eq!(
                 number_is_read(token),
-                stack_encrypt::json::parse_text(token.as_bytes()).is_ok(),
+                stack_encrypt::index::json::parse_text(token.as_bytes()).is_ok(),
                 "{token}"
             );
         }

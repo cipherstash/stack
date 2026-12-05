@@ -4,7 +4,7 @@
 //! bytes, so it does not compile: as a set of indexes, as a field of a
 //! derived record, as a target of its own (owned or borrowed), or as the
 //! low-level operation an index of another crate would be built from.
-use stack_encrypt::sem::{OpeTerm, OreBlockTerm, OreTerm};
+use stack_encrypt::index::{OpeTerm, OreBlockTerm, OreTerm};
 use stack_encrypt::target::{self, indexed, Borrowed, EncryptTarget};
 use stack_encrypt::{Encrypted, Ope, Ore, OreBlock};
 use zeroize::Zeroize;

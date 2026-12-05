@@ -32,7 +32,7 @@ use proptest::test_runner::TestCaseError;
 use serde_json::{json, Map, Value};
 use stack_encrypt::context::{AeadContext, CallerContext};
 use stack_encrypt::eql_simulator;
-use stack_encrypt::json::{
+use stack_encrypt::index::json::{
     JsonDocument, JsonNode, JsonOptions, JsonPath, JsonPlaintext, JsonSubtree, Segment,
 };
 use stack_encrypt::{nonempty, DecryptFrom, Error, StackCipher};
@@ -80,7 +80,7 @@ async fn key(
     path: &JsonPath,
     options: &JsonOptions,
     bound: u32,
-) -> stack_encrypt::json::JsonSubtreeKey {
+) -> stack_encrypt::index::json::JsonSubtreeKey {
     cipher
         .default_keyset()
         .json_subtree_key_with_bound(path, options, bound, nonempty!("users").with("profile"))
@@ -89,7 +89,7 @@ async fn key(
 }
 
 /// The rows the server's read returns for `key`, in full.
-fn rows(doc: &JsonDocument, key: &stack_encrypt::json::JsonSubtreeKey) -> Vec<JsonNode> {
+fn rows(doc: &JsonDocument, key: &stack_encrypt::index::json::JsonSubtreeKey) -> Vec<JsonNode> {
     eql_simulator::json_tree_subtree(doc, &key.token_bytes())
         .iter()
         .map(|(j, _, d)| with_depth(doc, *j, *d))

@@ -24,7 +24,7 @@ use stack_encrypt::dynamic::{
     TargetResolver, ValueKind,
 };
 use stack_encrypt::eql_simulator;
-use stack_encrypt::json::{JsonDocument, Tag};
+use stack_encrypt::index::json::{JsonDocument, Tag};
 use stack_encrypt::target::{Borrowed, IndexSpec};
 use stack_encrypt::{CipherText, Encrypt, KeysetCipher, Label, NonEmpty, Pending, StackCipher};
 use stack_kms::{DataKeySource, IndexKeySource};
@@ -2105,7 +2105,7 @@ mod element_match {
                 let error =
                     check(&one(json!({"member": member, "op": "gt", "json": "1"}))).unwrap_err();
                 let dynamic::Error::Cipher(stack_encrypt::Error::Term(
-                    stack_encrypt::sem::TermError::JsonPath(error),
+                    stack_encrypt::index::TermError::JsonPath(error),
                 )) = error
                 else {
                     panic!("{member}: not a path error: {error:?}")
@@ -2274,7 +2274,7 @@ mod compiled_match {
 
     use proptest::prelude::*;
     use proptest::test_runner::{Config, TestCaseError, TestRunner};
-    use stack_encrypt::json::{JsonPath, JsonQuery};
+    use stack_encrypt::index::json::{JsonPath, JsonQuery};
 
     /// `profile`, ordering `$.age`, `$.name` and every contact's `calls`
     /// and `relationship`.
@@ -3118,7 +3118,7 @@ mod compiled_match {
                 matches!(
                     error,
                     dynamic::Error::Cipher(stack_encrypt::Error::Term(
-                        stack_encrypt::sem::TermError::JsonPathNotOrdered
+                        stack_encrypt::index::TermError::JsonPathNotOrdered
                     ))
                 ),
                 "an ordering at a path the field does not order: {error:?}"

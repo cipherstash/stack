@@ -7,7 +7,7 @@
 use std::cmp::Ordering;
 
 use stack_encrypt::context::{AcceptsContext, CallerContext};
-use stack_encrypt::sem::{
+use stack_encrypt::index::{
     DefaultMatch, EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OpeTerm, OreTerm, Tokenizer,
 };
 use stack_encrypt::target::{matching_query, Borrowed};
@@ -291,9 +291,9 @@ async fn match_rejects_invalid_options() {
     assert!(
         matches!(
             zero,
-            Err(Error::Term(stack_encrypt::sem::TermError::InvalidOptions(
-                _
-            )))
+            Err(Error::Term(
+                stack_encrypt::index::TermError::InvalidOptions(_)
+            ))
         ),
         "a zero-length n-gram is an options error: {zero:?}"
     );

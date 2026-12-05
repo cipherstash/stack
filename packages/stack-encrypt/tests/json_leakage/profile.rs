@@ -42,7 +42,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
 
 use serde_json::{Number, Value};
-use stack_encrypt::json::{JsonPath, Segment};
+use stack_encrypt::index::json::{JsonPath, Segment};
 use vitaminc_protected::Controlled;
 
 pub use super::chain::Rule;

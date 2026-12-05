@@ -26,8 +26,8 @@
 //! SteVec surface and not a port of it.
 //!
 //! The order terms are Stack Encrypt's own: an `ob` field is a
-//! [`stack_encrypt::sem::OreBlockTerm`] and an `op` field a
-//! [`stack_encrypt::sem::OpeTerm`], each over the type's plaintext
+//! [`stack_encrypt::index::OreBlockTerm`] and an `op` field a
+//! [`stack_encrypt::index::OpeTerm`], each over the type's plaintext
 //! (`DateOrdOre::ob` is an `OreBlockTerm<Date>`). Each is one lowercase hex
 //! string on the wire, the ore-rs or clww-ore ciphertext, and reading one
 //! checks its structure, so an EQL v3 term, or a term of the other scheme,

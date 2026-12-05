@@ -23,9 +23,11 @@ use common::stack_cipher;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, RngAlgorithm, RngSeed, TestRng, TestRunner};
+use stack_encrypt::index::{
+    MatchConfig, MatchOptions, MatchQuery, MatchTerms, TermError, Tokenizer,
+};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::op::Probabilistic;
-use stack_encrypt::sem::{MatchConfig, MatchOptions, MatchQuery, MatchTerms, TermError, Tokenizer};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{nonempty, EncryptInto, Encrypted, Error, KeysetCipher};
 use zeroize::Zeroize;
@@ -239,7 +241,7 @@ mod given_short_words {
     mod given_the_query_cut_alone {
         use super::*;
         use stack_encrypt::context::CallerContext;
-        use stack_encrypt::sem::DefaultMatch;
+        use stack_encrypt::index::DefaultMatch;
         use stack_encrypt::target::{matching, matching_query, Borrowed};
 
         fn caller() -> CallerContext {

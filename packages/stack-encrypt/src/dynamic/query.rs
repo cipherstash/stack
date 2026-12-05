@@ -84,8 +84,8 @@ use super::ValueKind;
 use super::{
     admits, read, Error, Reason, TargetDescriptor, TargetError, TargetOptions, TargetResolver,
 };
+use crate::index::{match_limit, MatchOptions, QueryTokens, Side, TermError};
 use crate::op::{Limit, Stats};
-use crate::sem::{match_limit, MatchOptions, QueryTokens, Side, TermError};
 use crate::target::IndexSpec;
 use crate::{KeysetCipher, Pending};
 use vitaminc_aead::frame::{Frame, OwnedFrame};
@@ -636,7 +636,7 @@ fn not_a_range(field: &str) -> Error {
 }
 
 /// What a query of `input` through `index` is refused for before any term
-/// exists, and what it keeps: the `sem` module's rules, which a typed
+/// exists, and what it keeps: the `index` module's rules, which a typed
 /// query's [`Supports::prepare`](crate::op::Supports::prepare) applies to
 /// the same effect. A binding asks at its boundary ([`check_query`]), and
 /// [`query_term`] and [`verify`] ask before they derive anything, so the
@@ -672,7 +672,7 @@ fn prepare_input(index: &IndexSpec, input: &Input) -> Result<Option<QueryTokens>
             return query_tokens(value, options).map(Some);
         }
         (IndexSpec::Equality, Input::One(value)) => {
-            crate::sem::query::equality(value).map_err(refused)?;
+            crate::index::query::equality(value).map_err(refused)?;
         }
         _ => {}
     }
@@ -699,14 +699,14 @@ fn prepare_answer(answer: &Answer<'_>, input: &Input) -> Result<(), Error> {
 }
 
 /// Whether `value`, if it is order text, has an order encoding the index
-/// takes ([`crate::sem::query::order_text`]): the fold exists, and under
+/// takes ([`crate::index::query::order_text`]): the fold exists, and under
 /// block ORE (`block`) fits the scheme and does not end in NUL. Anything
 /// but text has nothing to refuse.
 fn order_text(value: &OwnedFrame, block: bool) -> Result<(), TermError> {
     value
         .visit(OneScalar::new(
             |ty: Option<Logical>, value: Physical<'_>| match (ty, value) {
-                (None, Physical::Text(text)) => Ok(crate::sem::query::order_text(text, block)),
+                (None, Physical::Text(text)) => Ok(crate::index::query::order_text(text, block)),
                 _ => Err(None),
             },
         ))
@@ -730,8 +730,10 @@ fn query_tokens(value: &OwnedFrame, options: &MatchOptions) -> Result<QueryToken
         .visit(OneScalar::new(
             |ty: Option<Logical>, value: Physical<'_>| match (ty, value) {
                 // The typed query's rule, from the same function.
-                (None, Physical::Text(text)) => Ok(crate::sem::query::match_tokens(text, options)
-                    .map_err(|error| Error::Cipher(error.into()))),
+                (None, Physical::Text(text)) => {
+                    Ok(crate::index::query::match_tokens(text, options)
+                        .map_err(|error| Error::Cipher(error.into())))
+                }
                 _ => Err(None),
             },
         ))
@@ -831,7 +833,7 @@ pub fn check_query(
 }
 
 /// The JSON index options a document field's plan resolved.
-fn json_options<'p>(answer: &Answer<'p>) -> Result<&'p crate::json::JsonOptions, Error> {
+fn json_options<'p>(answer: &Answer<'p>) -> Result<&'p crate::index::json::JsonOptions, Error> {
     match answer.field.target_options() {
         Some(TargetOptions::Json(options)) => Ok(options),
         // A JSON operator is answered only through a document target,
@@ -955,9 +957,9 @@ pub fn check_json_open(
 /// tenant derives a selector that names no entry. A plan with another row,
 /// or none, finds the entry and does not open it.
 ///
-/// [`JsonSelector::open`]: crate::json::JsonSelector::open
-/// [`JsonSubtreeKey::open`]: crate::json::JsonSubtreeKey::open
-/// [`JsonSubtreeKey::open_child`]: crate::json::JsonSubtreeKey::open_child
+/// [`JsonSelector::open`]: crate::index::json::JsonSelector::open
+/// [`JsonSubtreeKey::open`]: crate::index::json::JsonSubtreeKey::open
+/// [`JsonSubtreeKey::open_child`]: crate::index::json::JsonSubtreeKey::open_child
 ///
 /// # Errors
 ///
@@ -1028,7 +1030,7 @@ where
 ///
 /// ```
 /// use stack_encrypt::dynamic::{query_term, record, NoTargets, Op, Operand};
-/// use stack_encrypt::sem::OreTerm;
+/// use stack_encrypt::index::OreTerm;
 /// use stack_encrypt::target::EncryptTarget;
 /// use stack_encrypt::{AsProtectedRef, Encrypted, StackCipher};
 /// use zeroize::Zeroize;
@@ -1376,7 +1378,7 @@ mod tests;
 #[cfg(test)]
 mod wire_bytes {
     use super::*;
-    use crate::sem::{MatchOptions, Tokenizer};
+    use crate::index::{MatchOptions, Tokenizer};
     use recipher_frame::serde::to_vec;
 
     fn hex<T: Serialize>(value: &T) -> String {
@@ -1403,7 +1405,7 @@ mod wire_bytes {
             }),
             IndexSpec::Ore,
             IndexSpec::Ope,
-            IndexSpec::Json(crate::json::JsonOptions::default()),
+            IndexSpec::Json(crate::index::json::JsonOptions::default()),
         ]
     }
 
@@ -1464,13 +1466,13 @@ mod wire_bytes {
             },
             QueryTerm {
                 operator: Op::Selector,
-                index: IndexSpec::Json(crate::json::JsonOptions::default()),
+                index: IndexSpec::Json(crate::index::json::JsonOptions::default()),
                 domain: Some("text".to_owned()),
                 operand: Operand::Text("c2VsZWN0b3I=".to_owned()),
             },
             QueryTerm {
                 operator: Op::Subtree,
-                index: IndexSpec::Json(crate::json::JsonOptions::default()),
+                index: IndexSpec::Json(crate::index::json::JsonOptions::default()),
                 domain: Some("text[]".to_owned()),
                 operand: Operand::TextList(vec!["dA==".to_owned(), "dQ==".to_owned()]),
             },

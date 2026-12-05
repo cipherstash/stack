@@ -799,7 +799,7 @@ struct Account {
 #[derive(stack_encrypt::target::EncryptTarget)]
 #[stash(struct = Account, scope = "users")]
 struct EncryptedAccount {
-    email: stack_encrypt::Encrypted<stack_encrypt::sem::EqualityTerm>,
+    email: stack_encrypt::Encrypted<stack_encrypt::index::EqualityTerm>,
 }
 
 /// A query from a field's marker copies the value it is handed by
@@ -851,8 +851,8 @@ fn a_typed_query_leaves_no_plaintext_on_the_heap() {
 #[test]
 fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() {
     use stack_encrypt::context::CallerContext;
+    use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms, OreTerm};
     use stack_encrypt::kms::{FakeCredentialKeySource, SecretToken};
-    use stack_encrypt::sem::{DefaultMatch, EqualityTerm, MatchTerms, OreTerm};
     use stack_encrypt::target::{matching, Borrowed};
     use stack_encrypt::{Ciphertext, EncryptInto, StackCipher};
     let rt = runtime();
@@ -927,7 +927,7 @@ fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() 
 /// owns the `String` and must wipe it.
 #[test]
 fn an_order_term_of_owned_text_or_bytes_leaves_no_plaintext_on_the_heap() {
-    use stack_encrypt::sem::{OpeTerm, OreTerm};
+    use stack_encrypt::index::{OpeTerm, OreTerm};
     use stack_encrypt::EncryptInto;
     let rt = runtime();
     let cipher = rt.block_on(common::stack_cipher());
@@ -1330,7 +1330,7 @@ fn a_key_in_an_operators_input_leaves_no_plaintext_on_the_heap() {
 /// refused after a key was read wipes that key too.
 #[test]
 fn a_quoted_key_in_a_path_leaves_no_plaintext_on_the_heap() {
-    use stack_encrypt::json::JsonPath;
+    use stack_encrypt::index::json::JsonPath;
     let mark = marked("path-key");
     let pad = "x".repeat(160);
     let path = joined(&[r#"$[""#, &mark, r"\n", &pad, r#""].inner"#]);
@@ -1367,7 +1367,7 @@ mod cancellation {
     use std::future::IntoFuture;
     use std::task::{Context, Waker};
 
-    use stack_encrypt::json::JsonPlaintext;
+    use stack_encrypt::index::json::JsonPlaintext;
     use stack_encrypt::target::{json_document, Borrowed};
     use stack_encrypt::{Ciphertext, EncryptInto, OpaqueBlob, Pending, StackCipher};
     use stack_kms::{
@@ -1993,7 +1993,7 @@ mod json_plaintext {
     use super::*;
 
     use serde_json::{json, Value};
-    use stack_encrypt::json::JsonPlaintext;
+    use stack_encrypt::index::json::JsonPlaintext;
     use stack_encrypt::Error;
 
     pub(super) fn document() -> Value {
@@ -2027,7 +2027,7 @@ mod json_plaintext {
     /// moved out of the `JsonPlaintext`, sealed and wiped.
     #[test]
     fn a_json_plaintext_sealed_into_a_document_leaves_no_plaintext_on_the_heap() {
-        use stack_encrypt::json::JsonDocument;
+        use stack_encrypt::index::json::JsonDocument;
         use stack_encrypt::EncryptInto;
         let rt = runtime();
         let cipher = rt.block_on(common::stack_cipher());
@@ -2048,7 +2048,7 @@ mod json_plaintext {
     #[test]
     fn a_json_plaintext_refused_a_document_leaves_no_plaintext_on_the_heap() {
         use stack_encrypt::context::{CallerContext, Scope};
-        use stack_encrypt::json::JsonDocument;
+        use stack_encrypt::index::json::JsonDocument;
         use stack_encrypt::plan::PlanError;
         use stack_encrypt::EncryptInto;
         let rt = runtime();
@@ -2072,7 +2072,7 @@ mod json_plaintext {
     #[test]
     fn a_json_plaintext_sealed_into_a_document_field_leaves_no_plaintext_on_the_heap() {
         use stack_encrypt::context::{CallerContext, RequiredContext};
-        use stack_encrypt::json::{JsonDocument, JsonOptions, JsonTarget};
+        use stack_encrypt::index::json::{JsonDocument, JsonOptions, JsonTarget};
         let rt = runtime();
         let (cipher, generates, _) = rt.block_on(common::counting_cipher());
         let keyset = cipher.default_keyset();
@@ -2094,7 +2094,7 @@ mod json_plaintext {
     #[test]
     fn a_json_plaintext_refused_a_document_field_leaves_no_plaintext_on_the_heap() {
         use stack_encrypt::context::{CallerContext, RequiredContext, Scope};
-        use stack_encrypt::json::{JsonDocument, JsonOptions, JsonTarget};
+        use stack_encrypt::index::json::{JsonDocument, JsonOptions, JsonTarget};
         use stack_encrypt::plan::PlanError;
         let rt = runtime();
         let (cipher, generates, _) = rt.block_on(common::counting_cipher());
@@ -2121,7 +2121,7 @@ mod json_plaintext {
     #[test]
     fn a_json_plaintext_sealed_into_a_document_field_is_not_copied() {
         use stack_encrypt::context::{CallerContext, RequiredContext};
-        use stack_encrypt::json::{JsonDocument, JsonOptions, JsonTarget};
+        use stack_encrypt::index::json::{JsonDocument, JsonOptions, JsonTarget};
         // A length no other block in the seal has.
         const LONG: usize = 12_289;
         let long = || {
@@ -2234,8 +2234,8 @@ mod one_field_record {
     use super::*;
 
     use stack_encrypt::context::{CallerContext, RequiredContext};
+    use stack_encrypt::index::EqualityTerm;
     use stack_encrypt::plan::PlanError;
-    use stack_encrypt::sem::EqualityTerm;
     use stack_encrypt::target::{equality, Decryptable, EncryptTarget, Encryption, IndexSpec};
     use stack_encrypt::{EncryptInto, Error, StackCipherText};
 
@@ -2324,7 +2324,7 @@ mod json_index {
 
     use serde_json::{json, Value};
     use stack_encrypt::context::{AeadContext, CallerContext};
-    use stack_encrypt::json::{
+    use stack_encrypt::index::json::{
         JsonDocument, JsonNode, JsonOptions, JsonPath, JsonPlaintext, JsonQuery,
     };
     use stack_encrypt::target::{json_document, Borrowed};

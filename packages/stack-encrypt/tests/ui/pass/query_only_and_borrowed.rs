@@ -1,6 +1,6 @@
 //! A record of terms alone, and a declaration run over a borrowed
 //! plaintext.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::context::CallerContext;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{nonempty, Encrypt, EncryptInto, EncryptRef, StackCipher, StackCipherText};

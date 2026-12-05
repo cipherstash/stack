@@ -131,7 +131,7 @@ struct Compiler<'c> {
 /// [`Error::Predicate`] for text the grammar does not read or a construct
 /// it reads and the index cannot answer, at its offset; and the refusals
 /// the leaves' own operators make of their inputs, such as
-/// [`TermError::JsonPathNotOrdered`](crate::sem::TermError::JsonPathNotOrdered) for an ordering at a path the field
+/// [`TermError::JsonPathNotOrdered`](crate::index::TermError::JsonPathNotOrdered) for an ordering at a path the field
 /// does not order.
 pub(crate) fn compile(
     text: &str,

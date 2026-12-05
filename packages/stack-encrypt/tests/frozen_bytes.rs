@@ -21,10 +21,10 @@
 
 use std::borrow::Cow;
 
-use stack_encrypt::nonempty;
-use stack_encrypt::sem::{
+use stack_encrypt::index::{
     DefaultMatch, EqualityTerm, MatchTerms, OpeTerm, OreTerm, TermBytesError,
 };
+use stack_encrypt::nonempty;
 
 use stack_encrypt::{CipherText, EncryptInto, Error, LeafBytesError, SealedValue, StackCipher};
 use stack_kms::{

@@ -23,11 +23,11 @@ use eql_bindings::v4::{
 };
 use eql_bindings::Identifier;
 use serde::Serialize;
+use stack_encrypt::context::Scope;
 use stack_encrypt::dynamic::{
     self, frame::OwnedFrame, record, FieldPlan, Op, Operand, TargetDescriptor, ValueKind,
 };
 use stack_encrypt::op::{Probabilistic, Stats};
-use stack_encrypt::context::Scope;
 use stack_encrypt::{ContextPiece, Encrypt, Error, KeysetCipher, NonEmpty, StackCipher};
 use stack_encrypt::{DecryptSource, EncryptInto, EncryptTarget};
 use std::cmp::Ordering;
@@ -732,7 +732,7 @@ async fn a_field_query_refuses_what_the_data_path_refuses() {
     assert!(
         matches!(
             short,
-            Err(Error::Term(stack_encrypt::sem::TermError::EmptyTermText))
+            Err(Error::Term(stack_encrypt::index::TermError::EmptyTermText))
         ),
         "{short:?}"
     );
@@ -748,7 +748,7 @@ async fn a_field_query_refuses_what_the_data_path_refuses() {
         matches!(
             data,
             Err(dynamic::Error::Cipher(Error::Term(
-                stack_encrypt::sem::TermError::EmptyTermText
+                stack_encrypt::index::TermError::EmptyTermText
             )))
         ),
         "the data path refuses the same text, before it derives a term"
@@ -768,7 +768,7 @@ async fn a_field_query_refuses_what_the_data_path_refuses() {
 /// is answered for the same text.
 mod given_order_text {
     use super::*;
-    use stack_encrypt::sem::TermError;
+    use stack_encrypt::index::TermError;
     use stack_kms::IdentifiedBy;
 
     const EVERY_OPERATOR: &[&str] = &["eq", "lt", "lte", "gt", "gte"];

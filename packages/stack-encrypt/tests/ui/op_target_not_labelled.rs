@@ -3,7 +3,7 @@
 //! the field reference's label and match nothing, so it does not compile, though the
 //! type implements `Answers`.
 use stack_encrypt::field_reference::{FieldReference, Root};
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{equality, EncryptTarget, Encryption, IndexSpec};
 use stack_encrypt::context::RequiredContext;
 use stack_encrypt::{op, Equality, NonEmpty};

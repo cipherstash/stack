@@ -1,6 +1,6 @@
 //! A record of one-way terms alone holds no ciphertext, so it cannot derive
 //! `DecryptSource`.
-use stack_encrypt::sem::{EqualityTerm, OreTerm};
+use stack_encrypt::index::{EqualityTerm, OreTerm};
 use stack_encrypt::target::DecryptSource;
 
 #[derive(DecryptSource)]

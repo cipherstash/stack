@@ -24,7 +24,7 @@ use stack_encrypt::dynamic::{
     frame::{Frame, OwnedFrame},
     record, Op, Operand, TargetDescriptor, TargetError, TargetOptions, TargetResolver, ValueKind,
 };
-use stack_encrypt::json::{JsonDocument, JsonLeafQuery, JsonOptions, JsonPath, JsonQuery};
+use stack_encrypt::index::json::{JsonDocument, JsonLeafQuery, JsonOptions, JsonPath, JsonQuery};
 use stack_encrypt::target::{json_document, Borrowed, IndexSpec};
 use stack_encrypt::{nonempty, AsProtectedRef as _, KeysetCipher, Label, Pending, StackCipher};
 use stack_kms::FakeDataKeySource;

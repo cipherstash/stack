@@ -20,7 +20,7 @@ use serde::Deserialize;
 use stack_encrypt::context::{DeclaredContext, DeclaredScopes};
 use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{
     passthrough, Borrowed, DecryptSource, Decryption, EncryptTarget, Encryption,
 };

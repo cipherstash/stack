@@ -185,7 +185,7 @@ impl Term {
 /// is read: by `from_bytes` in Rust and by the comparator in SQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct V4TermFormat {
-    /// The Stack Encrypt type of the field, under `stack_encrypt::sem`,
+    /// The Stack Encrypt type of the field, under `stack_encrypt::index`,
     /// generic over the plaintext it orders: `OreBlockTerm`, `OpeTerm`.
     pub rust_type: &'static str,
     /// The schema-only type naming the field's JSON in TypeScript and JSON

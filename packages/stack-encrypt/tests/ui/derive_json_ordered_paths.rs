@@ -3,7 +3,7 @@
 //! path that does not parse, a path with no `$`, an array position, a path
 //! given twice, a key that gives no accessor name, and two paths that give
 //! one name. The old list form and an entry with no type are refused too.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;
 

@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use stack_encrypt::context::{AeadContext, CallerContext};
 use stack_encrypt::context::{RequiredContext, StoredContext};
-use stack_encrypt::sem::{DefaultMatch, EqualityTerm, MatchTerms};
+use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::target::{
     ciphertext, equality, matching, Borrowed, Encrypted, Encryption, Owned,
@@ -913,7 +913,7 @@ async fn a_query_value_refused_for_its_scope_is_wiped_once() {
 #[cfg(feature = "jiff")]
 #[tokio::test]
 async fn a_date_with_a_ciphertext_and_two_terms_is_not_copied() {
-    use stack_encrypt::sem::{OreBlockTerm, OreTerm};
+    use stack_encrypt::index::{OreBlockTerm, OreTerm};
     use stack_encrypt::value::Date;
     let cipher = stack_cipher().await;
     let keyset = cipher.default_keyset();

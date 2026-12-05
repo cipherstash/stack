@@ -1,7 +1,7 @@
 //! Every type an ordering operator accepts takes each order index: as a set
 //! of indexes, as an `Encrypted` target, and as a term on its own, owned or
 //! borrowed. `order_index_on_bytes.rs` is the other side: bytes take none.
-use stack_encrypt::sem::{OpeTerm, OreBlockTerm, OreTerm};
+use stack_encrypt::index::{OpeTerm, OreBlockTerm, OreTerm};
 use stack_encrypt::target::{self, indexed, Borrowed, EncryptTarget};
 use stack_encrypt::value::{Date, Decimal, Timestamp};
 use stack_encrypt::{Encrypted, Ope, Ore, OreBlock};

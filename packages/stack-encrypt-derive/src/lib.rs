@@ -14,7 +14,7 @@
 //! ```
 //! use stack_encrypt::target::{DecryptSource, EncryptTarget};
 //! use stack_encrypt::{nonempty, Controlled, DecryptFrom, EncryptInto, Protected, StackCipher, StackCipherText};
-//! use stack_encrypt::sem::EqualityTerm;
+//! use stack_encrypt::index::EqualityTerm;
 //!
 //! #[derive(EncryptTarget, DecryptSource)]
 //! #[stash(plaintext = String)]
@@ -86,7 +86,7 @@
 //! any key is requested.
 //!
 //! ```
-//! use stack_encrypt::sem::EqualityTerm;
+//! use stack_encrypt::index::EqualityTerm;
 //! use stack_encrypt::context::{Bind, Scope};
 //! use stack_encrypt::target::{DecryptSource, EncryptTarget};
 //! use stack_encrypt::{DecryptFrom, EncryptInto, Encrypted, StackCipher};
@@ -223,7 +223,7 @@
 //! way, so the bytes the visitor stores are the bytes the canonical path opens.
 //!
 //! ```
-//! use stack_encrypt::sem::EqualityTerm;
+//! use stack_encrypt::index::EqualityTerm;
 //! use stack_encrypt::sealed::transcode::{Transcode, Visitor};
 //! use stack_encrypt::target::{self, EncryptTarget};
 //! use stack_encrypt::context::{CallerContext, RequiredContext};

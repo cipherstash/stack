@@ -2,7 +2,7 @@ use miette::Diagnostic;
 use uuid::Uuid;
 
 use crate::diagnostic::is_code_of;
-use crate::sem::{TermBytesError, TermError};
+use crate::index::{TermBytesError, TermError};
 use crate::{BlobError, Descriptor, Error, LabelError, LeafBytesError, PlanError};
 
 /// One row per variant of an enum, written `pattern => value`. The
@@ -109,7 +109,7 @@ fn every_variant() -> Vec<Row> {
             TermError::Normalize(vitaminc_normalize::NormalizeError::UnassignedCodePoint)
         },
         TermError::Bytes(_) => TermError::Bytes(TermBytesError::OddMatchTermsLength(3)),
-        TermError::JsonPath(_) => TermError::JsonPath(crate::json::JsonPathError {
+        TermError::JsonPath(_) => TermError::JsonPath(crate::index::json::JsonPathError {
             reason: "expected `$`",
             at: 0,
         }),

@@ -108,12 +108,12 @@ mod resolver;
 pub use resolver::EqlTargets;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use stack_encrypt::sem::{
+use stack_encrypt::context::{AeadContext, CallerContext, ContextFromField, RequiredContext};
+use stack_encrypt::index::{
     EqualityTerm, MatchConfig, MatchOptions, MatchTerms, TermError, Tokenizer,
 };
 use stack_encrypt::sealed::transcode::{Reader, Transcode, Visitor};
 use stack_encrypt::target::{self, DecryptSource, EncryptTarget, IndexSpec, Owned};
-use stack_encrypt::context::{AeadContext, CallerContext, ContextFromField, RequiredContext};
 use stack_encrypt::{
     CipherText, ContextPiece, Decrypt, DecryptField, Decryptable, Decryption, Describe,
     Description, Encrypt, EncryptRef, Encryption, Error, IntoContext, MaybeEmpty, NonEmpty,

@@ -1072,7 +1072,7 @@ impl Plan {
     /// [`IndexSpec`] serializes to this form and [`IndexSpec::from_frame`]
     /// reads it. `"passthrough"` is a field's only output when it has it.
     ///
-    /// [`MatchOptions::default`]: crate::sem::MatchOptions::default
+    /// [`MatchOptions::default`]: crate::index::MatchOptions::default
     ///
     /// `"type"` names a [`ValueKind`] (`"int64"`, `"string"`, …; see
     /// [`ValueKind::name`]): vitaminc's vocabulary, not one of this crate's. It

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use stack_encrypt::cipher::Request;
 use stack_encrypt::context::{CallerContext, DeclaredContext, NoCallerContext, RequiredContext};
-use stack_encrypt::sem::{EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OreTerm};
 use stack_encrypt::target::{
     ciphertext, equality, DecryptSource, Decryption, EncryptTarget, Encryption,
 };
@@ -245,7 +245,7 @@ async fn ore_leaf_preserves_order_and_binds_the_context() {
 
 #[tokio::test]
 async fn ope_leaf_compares_with_plain_byte_order() {
-    use stack_encrypt::sem::OpeTerm;
+    use stack_encrypt::index::OpeTerm;
 
     let generator = generator().await;
     let generator = generator.default_keyset();

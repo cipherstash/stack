@@ -42,7 +42,7 @@
 //! crate's own derivation moved, so the `/v2` suffixes stay.
 
 use stack_encrypt::context::AcceptsContext;
-use stack_encrypt::sem::{
+use stack_encrypt::index::{
     DefaultMatch, EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OpeTerm, OreTerm,
 };
 use stack_encrypt::{EncryptInto, EncryptTarget, Error, KeysetCipher, NonEmpty, StackCipher};

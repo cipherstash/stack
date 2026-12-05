@@ -16,9 +16,9 @@
 //!    `eql_v4.json_tree_children`. The function returns the matching
 //!    encrypted entries. The database never decrypts anything.
 //! 3. Your app checks each entry and decrypts it. A subtree read checks
-//!    its entries with [`JsonSubtreeKey::open`](crate::json::JsonSubtreeKey::open).
+//!    its entries with [`JsonSubtreeKey::open`](crate::index::json::JsonSubtreeKey::open).
 //!    A read of one level checks each entry with
-//!    [`JsonSubtreeKey::open_child`](crate::json::JsonSubtreeKey::open_child).
+//!    [`JsonSubtreeKey::open_child`](crate::index::json::JsonSubtreeKey::open_child).
 //!
 //! This module does step 2 in Rust. Each function copies one part of EQL:
 //!
@@ -43,7 +43,7 @@
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
 //! use serde_json::json;
 //! use stack_encrypt::eql_simulator;
-//! use stack_encrypt::json::{JsonDocument, JsonOptions, JsonPath, JsonPlaintext};
+//! use stack_encrypt::index::json::{JsonDocument, JsonOptions, JsonPath, JsonPlaintext};
 //! use stack_encrypt::context::{AeadContext, CallerContext};
 //! use stack_encrypt::{nonempty, DecryptFrom, EncryptInto, StackCipher};
 //!
@@ -90,8 +90,8 @@
 //! # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(example()).unwrap();
 //! ```
 
-use crate::json::derive::{hit_token, parent_tag};
-use crate::json::{JsonDocument, JsonEntry, JsonNode, Tag, MAX_DEPTH};
+use crate::index::json::derive::{hit_token, parent_tag};
+use crate::index::json::{JsonDocument, JsonEntry, JsonNode, Tag, MAX_DEPTH};
 
 /// The entry whose token is `token`, with the slot it is stored at. `None`
 /// when `token` names no node of the document.

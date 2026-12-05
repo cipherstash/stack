@@ -1,6 +1,6 @@
 //! `#[stash(json(..))]` names the JSON index's options, so it goes on a
 //! field whose type stores a JSON document.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

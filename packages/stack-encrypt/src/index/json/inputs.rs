@@ -26,7 +26,7 @@ use super::{
 };
 use crate::context::{AeadContext, CallerContext, DeclaredContext};
 use crate::error::refusal::{Error, Found, Reason};
-use crate::sem::TermError;
+use crate::index::TermError;
 use crate::target::Owned;
 use crate::{ContextPiece, KeysetCipher, Label, NonEmpty, Pending};
 
@@ -53,8 +53,8 @@ impl Parsed {
 }
 
 /// The reason a JSON text refusal is reported with.
-pub(crate) fn json_reason(error: crate::json::JsonTextError) -> Reason {
-    use crate::json::JsonTextError as E;
+pub(crate) fn json_reason(error: crate::index::json::JsonTextError) -> Reason {
+    use crate::index::json::JsonTextError as E;
     match error {
         E::Syntax { .. } => Reason::JsonSyntax,
         E::DuplicateKey { .. } => Reason::JsonDuplicateKey,
@@ -296,7 +296,7 @@ pub(crate) fn member_predicate(
 pub(crate) fn path(text: &str) -> Result<JsonPath, Error> {
     let path =
         JsonPath::parse(text).map_err(|error| Error::Cipher(TermError::JsonPath(error).into()))?;
-    if path.segments().len() > crate::json::MAX_DEPTH {
+    if path.segments().len() > crate::index::json::MAX_DEPTH {
         return Err(term(TermError::JsonTooDeep));
     }
     Ok(path)
@@ -354,7 +354,7 @@ pub(crate) fn member_path(
     rooted.push_str(prefix);
     rooted.push_str(member);
     let relative = JsonPath::parse(&rooted).map_err(|error| {
-        let error = crate::json::JsonPathError {
+        let error = crate::index::json::JsonPathError {
             at: error.at.saturating_sub(prefix.len()),
             ..error
         };
@@ -378,7 +378,7 @@ pub(crate) fn member_of(
         .segments()
         .iter()
         .fold(base.clone(), |at, segment| at.then(segment.clone()));
-    if full.segments().len() > crate::json::MAX_DEPTH {
+    if full.segments().len() > crate::index::json::MAX_DEPTH {
         return Err(term(TermError::JsonTooDeep));
     }
     ordered_path_of(options, full)
@@ -486,12 +486,12 @@ fn terms<'a, K: 'static>(
     options: &JsonOptions,
     under: &Under<'_>,
     value: Value,
-) -> Pending<'a, crate::json::JsonTerms, K> {
+) -> Pending<'a, crate::index::json::JsonTerms, K> {
     keyset.run(
         // A refused context wipes the document through its own guard.
         crate::target::json_terms::<K, Owned>(options.clone())
             .under_refusing(under.column(), |source| {
-                source.release(|value| drop(crate::json::PlainJson::protect(value)))
+                source.release(|value| drop(crate::index::json::PlainJson::protect(value)))
             }),
         value,
         under.parts.clone(),

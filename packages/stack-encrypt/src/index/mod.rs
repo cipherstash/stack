@@ -178,6 +178,7 @@
 //! place: a binding depends on the transport bytes, so they are frozen even
 //! where no column holds them.
 
+pub mod json;
 pub(crate) mod query;
 mod tokenize;
 
@@ -310,7 +311,7 @@ pub enum TermError {
     /// not refused: it is stored as the empty filter, which no query
     /// matches, so a short or empty value is a valid thing to hold in a
     /// match column. The empty filter shows that the value cut no token
-    /// (see [what a match index reveals](crate::sem#what-a-match-index-reveals)).
+    /// (see [what a match index reveals](crate::index#what-a-match-index-reveals)).
     #[error(
         "the query's text produces no match tokens (empty, separator-only, or shorter than the n-gram length)"
     )]
@@ -345,10 +346,10 @@ pub enum TermError {
     #[diagnostic(transparent)]
     Bytes(#[from] TermBytesError),
     /// A JSON accessor's path is not one the JSON index addresses — see
-    /// [`JsonPathError`](crate::json::JsonPathError).
+    /// [`JsonPathError`](crate::index::json::JsonPathError).
     #[error(transparent)]
     #[diagnostic(transparent)]
-    JsonPath(#[from] crate::json::JsonPathError),
+    JsonPath(#[from] crate::index::json::JsonPathError),
     /// A JSON document nests deeper than the JSON index walks.
     #[error("the JSON document nests too deep for the JSON index")]
     #[diagnostic(

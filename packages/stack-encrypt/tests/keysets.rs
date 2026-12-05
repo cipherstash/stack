@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::{
     nonempty, CipherText, DecryptFrom, EncryptInto, Error, SealedValue, StackCipher,
     StackCipherText,
@@ -910,7 +910,7 @@ async fn reader() -> StackCipher<Reader> {
 async fn opening_an_open_root_json_document_loads_its_keyset_once() {
     use serde_json::json;
     use stack_encrypt::context::{AeadContext, CallerContext};
-    use stack_encrypt::json::{JsonDocument, JsonOptions, JsonPlaintext};
+    use stack_encrypt::index::json::{JsonDocument, JsonOptions, JsonPlaintext};
     use stack_encrypt::target::{json_document, Borrowed};
 
     let value = json!({"a": [1, {"b": "two"}], "c": null});

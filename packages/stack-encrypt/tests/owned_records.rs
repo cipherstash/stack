@@ -16,7 +16,7 @@ use stack_encrypt::context::{
     AcceptsContext, AeadContext, Bind, NoCallerContext, OptionalContext, RequiredContext,
     ScalarContext, Scope,
 };
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OreTerm};
 use stack_encrypt::target::{
     DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption, Owned,
 };
@@ -860,7 +860,7 @@ async fn a_searchable_column_is_one_batch_and_its_terms_match_a_query_term() {
 
 #[test]
 fn each_owned_term_target_names_its_index() {
-    use stack_encrypt::sem::{DefaultMatch, MatchConfig, OpeTerm, OreBlockTerm};
+    use stack_encrypt::index::{DefaultMatch, MatchConfig, OpeTerm, OreBlockTerm};
     use stack_encrypt::IndexSpec;
     assert_eq!(
         <EqualityTerm as EncryptTarget<String>>::indexes(),

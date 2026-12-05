@@ -31,7 +31,7 @@ use eql_bindings::v4::{
 use eql_bindings::Identifier;
 use jiff::civil::Date as CivilDate;
 use serde::Serialize;
-use stack_encrypt::sem::OreBlockTerm;
+use stack_encrypt::index::OreBlockTerm;
 use stack_encrypt::{DecryptFrom, EncryptInto, NonEmpty};
 
 fn column() -> NonEmpty<Identifier> {

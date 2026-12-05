@@ -24,8 +24,8 @@ pub use crate::field_reference::json::{
     JsonPathType, JsonScalarType, OrderedPath,
 };
 pub use crate::field_reference::{Place, QueryField, Root, ScopeInput, Takes, TakesAny};
-pub use crate::json::{seal_field, seal_field_owned, JsonOptions, JsonQueries};
-pub use crate::sem::TermError;
+pub use crate::index::json::{seal_field, seal_field_owned, JsonOptions, JsonQueries};
+pub use crate::index::TermError;
 pub use crate::target::{
     check_indexes, passthrough, Borrowed, DecryptField, DecryptSource, Decryptable, Decryption,
     EncryptTarget, Encryption, IndexSpec, Owned, Zeroize,

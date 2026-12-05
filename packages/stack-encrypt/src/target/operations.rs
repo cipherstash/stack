@@ -25,7 +25,7 @@ use crate::context::{AcceptsContext, NoCallerContext, RequiredContext};
 use crate::context::{
     AeadContext, CallerContext, DeclaredContext, Extends, StoredContext, StoredParts,
 };
-use crate::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
+use crate::index::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
 use crate::Pending;
 use crate::{Error, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty, StackCipher, StackCipherText};
 use stack_kms::MaybeSend;
@@ -637,7 +637,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's> Encryption<'s, S, T, K, Ctx> {
     /// `Identifier` differs from `String`.
     ///
     /// ```
-    /// use stack_encrypt::sem::EqualityTerm;
+    /// use stack_encrypt::index::EqualityTerm;
     /// use stack_encrypt::target::{EncryptTarget, Encryption};
     /// use stack_encrypt::context::NoCallerContext;
     /// use stack_encrypt::{EncryptInto, NonEmpty, StackCipher};
@@ -1239,16 +1239,16 @@ term_operation!(
     /// The equality term of `S` under the context the tree hands it. Requires
     /// only that `S` describes itself (`Encrypt`), as one scalar with an
     /// equality domain; not recoverable encryption.
-    equality, crate::sem::EqualityTerm, wipe(EncryptRef::lend), [], [S: crate::Encrypt + EncryptRef]
+    equality, crate::index::EqualityTerm, wipe(EncryptRef::lend), [], [S: crate::Encrypt + EncryptRef]
 );
 term_operation!(
     /// The match term of any text `S`, under the context the tree hands it,
     /// tokenised and hashed as `O` declares. The term is a stored value's
     /// filter, with every token of the text. A query's filter comes from
     /// [`matching_query`].
-    matching, crate::sem::MatchTerms<O>,
-    view(<crate::sem::MatchTerms<O> as Term<&S, K, _>>::encrypt_from),
-    [O: crate::sem::MatchConfig + 'static], [S: AsRef<str>]
+    matching, crate::index::MatchTerms<O>,
+    view(<crate::index::MatchTerms<O> as Term<&S, K, _>>::encrypt_from),
+    [O: crate::index::MatchConfig + 'static], [S: AsRef<str>]
 );
 term_operation!(
     /// The match term that a query of the text `S` sends, under the context
@@ -1257,7 +1257,7 @@ term_operation!(
     /// tokens. A field query of a match index derives this term
     /// ([`Index::query_operation`](super::Index::query_operation)).
     ///
-    /// With [`short_words`](crate::sem::MatchOptions::short_words) on, a
+    /// With [`short_words`](crate::index::MatchOptions::short_words) on, a
     /// query keeps its short words only when its whole text is shorter than
     /// one n-gram. "Ng" asks for the word `ng`. "Mike Ng" asks for its
     /// trigrams alone, so it finds "Mike Nguyen" as well as "Mike Ng". With
@@ -1265,30 +1265,30 @@ term_operation!(
     /// token.
     ///
     /// Text with no token is refused
-    /// ([`TermError::EmptyTermText`](crate::sem::TermError::EmptyTermText)),
+    /// ([`TermError::EmptyTermText`](crate::index::TermError::EmptyTermText)),
     /// since its empty filter would match every row. [`matching`] stores
     /// such text as the empty filter. A field query refuses it earlier, when
     /// it is prepared ([`Supports::prepare`](crate::op::Supports::prepare)).
-    matching_query, crate::sem::MatchTerms<O>,
-    view(crate::sem::match_query),
-    [O: crate::sem::MatchConfig + 'static], [S: AsRef<str>]
+    matching_query, crate::index::MatchTerms<O>,
+    view(crate::index::match_query),
+    [O: crate::index::MatchConfig + 'static], [S: AsRef<str>]
 );
 term_operation!(
     /// The order-revealing term of `S` under the context the tree hands it.
     /// The bound is the leaf's own: it says which `S` has an order target.
-    ore, crate::sem::OreTerm<S>, wipe(std::convert::identity), [],
+    ore, crate::index::OreTerm<S>, wipe(std::convert::identity), [],
     [S: crate::Orderable + EncryptRef + 'static]
 );
 term_operation!(
     /// The order-preserving term of `S` under the context the tree hands it,
     /// with the same bounds as [`ore`].
-    ope, crate::sem::OpeTerm<S>, wipe(std::convert::identity), [],
+    ope, crate::index::OpeTerm<S>, wipe(std::convert::identity), [],
     [S: crate::Orderable + EncryptRef + 'static]
 );
 term_operation!(
     /// The block ORE term of `S` under the context the tree hands it, with
     /// the same bounds as [`ore`].
-    ore_block, crate::sem::OreBlockTerm<S>, wipe(std::convert::identity), [],
+    ore_block, crate::index::OreBlockTerm<S>, wipe(std::convert::identity), [],
     [S: crate::Orderable + EncryptRef + 'static]
 );
 
@@ -1306,7 +1306,7 @@ pub fn json_terms<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
         build: Box::new(move |source, cipher, cx: CallerContext| {
             let (query, stored) = (cx.query(), cx.stored());
             let pending = match cx.validated() {
-                Ok(ctx) => crate::json::terms_pending(
+                Ok(ctx) => crate::index::json::terms_pending(
                     source.view(),
                     &options,
                     cipher,
@@ -1317,7 +1317,7 @@ pub fn json_terms<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
             };
             // The terms are derived by now; a document this description
             // owns (the one a query asks about) is wiped rather than dropped.
-            source.release(|value| drop(crate::json::PlainJson::protect(value)));
+            source.release(|value| drop(crate::index::json::PlainJson::protect(value)));
             pending
         }),
         mode: PhantomData,
@@ -1342,7 +1342,7 @@ pub fn json_document<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
                 Ok(ctx) => {
                     let (query_context, stored_context) = CallerContext::both_nonempty(ctx);
                     // The sealing wipes a document it is given.
-                    crate::json::seal_pending(
+                    crate::index::json::seal_pending(
                         source,
                         &options,
                         cipher,
@@ -1352,7 +1352,7 @@ pub fn json_document<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
                     .under_context(query, stored)
                 }
                 Err(e) => {
-                    source.release(|value| drop(crate::json::PlainJson::protect(value)));
+                    source.release(|value| drop(crate::index::json::PlainJson::protect(value)));
                     Pending::failed(cipher, e)
                 }
             }
@@ -1371,7 +1371,7 @@ pub fn json_document<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
 /// ```
 /// # async fn example() -> Result<(), stack_encrypt::Error> {
 /// use serde_json::json;
-/// use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+/// use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 /// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::{nonempty, DecryptFrom, EncryptInto, StackCipher};
 ///
@@ -1745,7 +1745,7 @@ impl<P: crate::Decrypt + zeroize::Zeroize + Send + 'static> DecryptSource<P> for
     }
 }
 impl<S: crate::Encrypt + EncryptRef + zeroize::Zeroize> EncryptTarget<S>
-    for crate::sem::EqualityTerm
+    for crate::index::EqualityTerm
 {
     type ContextInput = RequiredContext<CallerContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
@@ -1758,8 +1758,8 @@ impl<S: crate::Encrypt + EncryptRef + zeroize::Zeroize> EncryptTarget<S>
         vec![super::IndexSpec::Equality]
     }
 }
-impl<S: AsRef<str> + zeroize::Zeroize, O: crate::sem::MatchConfig + 'static> EncryptTarget<S>
-    for crate::sem::MatchTerms<O>
+impl<S: AsRef<str> + zeroize::Zeroize, O: crate::index::MatchConfig + 'static> EncryptTarget<S>
+    for crate::index::MatchTerms<O>
 {
     type ContextInput = RequiredContext<CallerContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
@@ -1775,7 +1775,7 @@ impl<S: AsRef<str> + zeroize::Zeroize, O: crate::sem::MatchConfig + 'static> Enc
 macro_rules! owned_order_term {
     ($($ty:ident, $operation:ident, $spec:ident;)+) => {$(
         impl<S: crate::Orderable + EncryptRef + zeroize::Zeroize + 'static> EncryptTarget<S>
-            for crate::sem::$ty<S>
+            for crate::index::$ty<S>
         {
             type ContextInput = RequiredContext<CallerContext>;
             fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
@@ -1864,7 +1864,8 @@ impl<T: Decryptable> Decryptable for Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{nonempty, sem::EqualityTerm, EncryptInto};
+    use crate::index::EqualityTerm;
+    use crate::{nonempty, EncryptInto};
     use stack_kms::FakeDataKeySource;
 
     #[tokio::test]

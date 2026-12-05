@@ -16,7 +16,7 @@ use super::{
     JsonDocument, JsonElementsQuery, JsonLeafQuery, JsonOptions, JsonPlaintext, JsonPredicateQuery,
     JsonQuery, JsonSelector, JsonSubtreeKey,
 };
-use crate::sem::TermError;
+use crate::index::TermError;
 use crate::target::{json_document, EncryptTarget, Encryption, Owned};
 use crate::Error;
 use crate::Pending;

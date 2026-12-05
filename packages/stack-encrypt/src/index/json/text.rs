@@ -22,7 +22,7 @@
 //!   escape (`"\ud800"`) are refused as not JSON.
 //! - **Nesting** is limited by the parser (127 levels of containers,
 //!   serde_json's limit) and by the index
-//!   ([`TermError::JsonTooDeep`](crate::sem::TermError::JsonTooDeep)).
+//!   ([`TermError::JsonTooDeep`](crate::index::TermError::JsonTooDeep)).
 //!
 //! What comes back out ([`to_text`]) is JSON text serde_json writes:
 //! numbers in their shortest round-tripping form, members in the order the
@@ -101,7 +101,7 @@ impl JsonTextError {
 /// or an integer literal is out of range.
 ///
 /// ```
-/// use stack_encrypt::json::{parse_text, JsonTextError};
+/// use stack_encrypt::index::json::{parse_text, JsonTextError};
 ///
 /// let value = parse_text(br#"{"name": "Alice", "age": 34}"#)?;
 /// assert_eq!(value["age"], 34);

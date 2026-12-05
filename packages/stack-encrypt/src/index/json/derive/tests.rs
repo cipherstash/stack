@@ -445,7 +445,7 @@ fn a_hit_takes_the_rule_its_self_tag_matches() {
     let iv = [3; 16];
     let parent = [5; 16];
     let s = [6; 16];
-    let entry = |x: crate::json::SelfTag| JsonEntry {
+    let entry = |x: crate::index::json::SelfTag| JsonEntry {
         s,
         c: vec![],
         x,

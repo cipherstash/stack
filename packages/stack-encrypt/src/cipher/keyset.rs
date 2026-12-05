@@ -782,7 +782,7 @@ impl<'k, K> KeysetCipher<'k, K> {
     /// the PRF that index terms are derived from.
     ///
     /// For other crates that implement their own term types against this
-    /// cipher (see [`crate::sem`]). With the keyset loaded, `derive` runs
+    /// cipher (see [`crate::index`]). With the keyset loaded, `derive` runs
     /// now and the pending carries no request. With a keyset that is not
     /// loaded yet, it runs when the pending is awaited and has loaded the
     /// keyset. So `derive` owns what it reads.

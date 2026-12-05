@@ -188,8 +188,8 @@
 //! derives the selector or the read key again from that request, the
 //! field's definition and the keyset, and checks every row against it with
 //! the index's own checks: [`JsonSelector::open`],
-//! [`JsonSubtreeKey::open`](crate::json::JsonSubtreeKey::open), and
-//! [`JsonSubtreeKey::open_child`](crate::json::JsonSubtreeKey::open_child).
+//! [`JsonSubtreeKey::open`](crate::index::json::JsonSubtreeKey::open), and
+//! [`JsonSubtreeKey::open_child`](crate::index::json::JsonSubtreeKey::open_child).
 //! For a `children` read, each entry must be a child of the node at the
 //! request's path. The rows never say which path they are for. Each group
 //! of rows opens on its own, so entries of two documents are never one
@@ -201,12 +201,12 @@
 //! database can leave whole nodes out. Opening does not prove the result is
 //! complete.
 //!
-//! [`TermError::JsonOrderingAtPosition`]: crate::sem::TermError::JsonOrderingAtPosition
-//! [`TermError::JsonPathNotOrdered`]: crate::sem::TermError::JsonPathNotOrdered
-//! [`TermError::JsonLeafNotOrdered`]: crate::sem::TermError::JsonLeafNotOrdered
-//! [`TermError::JsonPath`]: crate::sem::TermError::JsonPath
+//! [`TermError::JsonOrderingAtPosition`]: crate::index::TermError::JsonOrderingAtPosition
+//! [`TermError::JsonPathNotOrdered`]: crate::index::TermError::JsonPathNotOrdered
+//! [`TermError::JsonLeafNotOrdered`]: crate::index::TermError::JsonLeafNotOrdered
+//! [`TermError::JsonPath`]: crate::index::TermError::JsonPath
 //! [`json_open`]: super::json_open
-//! [`JsonSelector::open`]: crate::json::JsonSelector::open
+//! [`JsonSelector::open`]: crate::index::json::JsonSelector::open
 
 use serde::de::{self, Deserializer, Visitor};
 use serde::Deserialize;
@@ -218,12 +218,12 @@ use zeroize::Zeroizing;
 
 use super::query::{Op, Operand};
 use super::{Error, Reason};
-pub(super) use crate::json::inputs::Under;
-use crate::json::inputs::{
+pub(super) use crate::index::json::inputs::Under;
+use crate::index::json::inputs::{
     elements_base, json_reason, leaf, member_path, node_path, ordered_path, path, scalar,
     selector_path, wildcard_bound, Bounds, Compare, Derived, Input, Parsed, Predicate,
 };
-use crate::json::{
+use crate::index::json::{
     parse_text, ChildLabel, JsonChildPlaintext, JsonNode, JsonOptions, JsonPath, JsonPlaintext,
     JsonSubtreeKey,
 };
@@ -465,7 +465,7 @@ fn read_match(options: &JsonOptions, input: Frame<'_>) -> Result<Input, Error> {
     // The engine refuses vars that are not an object before it reads the
     // predicate. So the error for the vars does not depend on the text of
     // the predicate.
-    crate::json::inputs::vars_object(&vars.0)?;
+    crate::index::json::inputs::vars_object(&vars.0)?;
     let text = std::str::from_utf8(&input.predicate.0)
         .map_err(|_| Error::bad_source(Reason::JsonInput))?;
     Input::predicate(options, text, &vars.0, Some(bound))
@@ -577,8 +577,13 @@ pub(super) fn derive<'a, K: 'static>(
     input: Frame<'_>,
 ) -> Result<Pending<'a, Operand, K>, Error> {
     Ok(
-        crate::json::inputs::derive(keyset, under, options, read_input(op, options, input)?)?
-            .try_map(operand),
+        crate::index::json::inputs::derive(
+            keyset,
+            under,
+            options,
+            read_input(op, options, input)?,
+        )?
+        .try_map(operand),
     )
 }
 
@@ -681,7 +686,7 @@ pub(super) fn check_open(request: Frame<'_>, rows: Frame<'_>) -> Result<(), Erro
 /// from the request. A `children` read opens with its parent's key
 /// instead ([`open_children`]).
 enum Opener {
-    Selector(crate::json::JsonSelector),
+    Selector(crate::index::json::JsonSelector),
     Subtree(JsonSubtreeKey),
 }
 
@@ -859,7 +864,7 @@ struct OpenedChild<'c> {
 
 impl<'c> OpenedChild<'c> {
     fn of(child: &'c JsonChildPlaintext) -> Result<Self, crate::Error> {
-        let json = crate::json::to_text(child.value())
+        let json = crate::index::json::to_text(child.value())
             .map(Protected::new)
             .map_err(|error| crate::Error::Other(Box::new(error)))?;
         Ok(Self { child, json })
@@ -909,7 +914,7 @@ fn opened_frame(groups: Vec<Vec<JsonPlaintext>>) -> Result<OwnedFrame, crate::Er
             group
                 .iter()
                 .map(|value| {
-                    crate::json::to_text(value.value())
+                    crate::index::json::to_text(value.value())
                         .map(Protected::new)
                         .map_err(|error| crate::Error::Other(Box::new(error)))
                 })

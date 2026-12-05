@@ -326,12 +326,12 @@ where
 impl<K> StackCipherBuilder<K> {
     /// The randomness the cipher's JSON index draws from: the seeded stream
     /// under `test-support` when one was given, entropy otherwise.
-    fn json_randomness(&self) -> crate::json::Randomness {
+    fn json_randomness(&self) -> crate::index::json::Randomness {
         #[cfg(feature = "test-support")]
         if let Some(seed) = &self.json_seed {
-            return crate::json::Randomness::seeded(seed.clone());
+            return crate::index::json::Randomness::seeded(seed.clone());
         }
-        crate::json::Randomness::from_entropy()
+        crate::index::json::Randomness::from_entropy()
     }
 }
 

@@ -119,7 +119,7 @@
 //! a document. The alphabet has no `"` or `\`, so a JSON string carries it
 //! unescaped. The header's bytes are a frozen layout, [`JsonHeader`]. The
 //! derivations are versioned by their PAE domain labels, as every other
-//! term kind's are ([`sem`](crate::sem)): a change to any of them is a new
+//! term kind's are ([`sem`](crate::index)): a change to any of them is a new
 //! version, never an edit in place.
 
 // The design this module implements, and why: docs/plans/2026-10-17-json-tree-index.md.
@@ -223,13 +223,13 @@ pub struct JsonOptions {
     /// leaf, so a path pays for it only when asked. A wildcard step covers
     /// every element of the array (`$.orders[*].total`). A position
     /// (`$.scores[2]`) is refused, here and in an ordering query
-    /// ([`TermError::JsonOrderingAtPosition`](crate::sem::TermError::JsonOrderingAtPosition)):
+    /// ([`TermError::JsonOrderingAtPosition`](crate::index::TermError::JsonOrderingAtPosition)):
     /// an ordering compares the leaf `->` extracts by the path's selector,
     /// which reads every position as the wildcard, so it reaches an
     /// unspecified element at the path (entries are stored in a random
     /// order) and never the one a position names. An ordering asked at a
     /// path no entry here covers is refused
-    /// ([`TermError::JsonPathNotOrdered`](crate::sem::TermError::JsonPathNotOrdered)).
+    /// ([`TermError::JsonPathNotOrdered`](crate::index::TermError::JsonPathNotOrdered)).
     pub ordered: BTreeSet<JsonPath>,
 }
 
@@ -247,12 +247,12 @@ impl JsonOptions {
     ///
     /// # Errors
     ///
-    /// [`TermError::JsonPath`](crate::sem::TermError::JsonPath) for a path
+    /// [`TermError::JsonPath`](crate::index::TermError::JsonPath) for a path
     /// that is not one, and
-    /// [`TermError::JsonOrderingAtPosition`](crate::sem::TermError::JsonOrderingAtPosition)
+    /// [`TermError::JsonOrderingAtPosition`](crate::index::TermError::JsonOrderingAtPosition)
     /// for a path that names an array position, which no ordering can
     /// reach (see [`ordered`](Self::ordered)).
-    pub fn ordering<I>(mut self, paths: I) -> Result<Self, crate::sem::TermError>
+    pub fn ordering<I>(mut self, paths: I) -> Result<Self, crate::index::TermError>
     where
         I: IntoIterator,
         I::Item: AsRef<str>,
@@ -260,7 +260,7 @@ impl JsonOptions {
         for path in paths {
             let path = JsonPath::parse(path.as_ref())?;
             if path.names_a_position() {
-                return Err(crate::sem::TermError::JsonOrderingAtPosition);
+                return Err(crate::index::TermError::JsonOrderingAtPosition);
             }
             let _ = self.ordered.insert(path);
         }
@@ -270,9 +270,9 @@ impl JsonOptions {
     /// Refuse options whose ordered paths name a position, which the
     /// field admits but [`ordering`](Self::ordering) does not: sealing
     /// under them would put a term no ordering can reach on the leaf.
-    pub(crate) fn check(&self) -> Result<(), crate::sem::TermError> {
+    pub(crate) fn check(&self) -> Result<(), crate::index::TermError> {
         if self.ordered.iter().any(JsonPath::names_a_position) {
-            Err(crate::sem::TermError::JsonOrderingAtPosition)
+            Err(crate::index::TermError::JsonOrderingAtPosition)
         } else {
             Ok(())
         }
@@ -1020,7 +1020,7 @@ mod tests {
         assert_eq!(
             format!("{header:?}"),
             format!(
-                "stack_encrypt::json::JsonHeader {{ keyset_id: {:?}, iv: \"***\", tag: \"***\", sealed_root: true, epoch: 0 }}",
+                "stack_encrypt::index::json::JsonHeader {{ keyset_id: {:?}, iv: \"***\", tag: \"***\", sealed_root: true, epoch: 0 }}",
                 Uuid::from_u128(7)
             )
         );

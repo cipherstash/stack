@@ -4,10 +4,10 @@
 
 use eql_bindings::v4::text::{TextEq, TextEqQuery};
 use eql_bindings::Identifier;
+use stack_encrypt::context::testing::{from_plaintext, required};
+use stack_encrypt::context::NoCallerContext;
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::target::{EncryptTarget, Encryption, Zeroize};
-use stack_encrypt::context::NoCallerContext;
-use stack_encrypt::context::testing::{from_plaintext, required};
 use stack_encrypt::{
     assert_context, Describe as _, EncryptInto, IntoContext as _, NonEmpty, StackCipher,
 };

@@ -47,7 +47,7 @@ use stack_encrypt::context::DeclaredContext;
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};
 use stack_encrypt::dynamic::IntoLabel;
 use stack_encrypt::dynamic::{frame::OwnedFrame, TermBytes, ValueKind};
-use stack_encrypt::sem::MatchOptions;
+use stack_encrypt::index::MatchOptions;
 use stack_encrypt::target::{
     ciphertext, indexed, open, passthrough as carried, Borrowed, Encrypted, Encryption, IndexSpec,
     Owned,

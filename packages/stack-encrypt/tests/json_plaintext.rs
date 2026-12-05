@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
 use stack_encrypt::context::CallerContext;
-use stack_encrypt::json::JsonPlaintext;
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::json::JsonPlaintext;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{equality, Borrowed};
 use stack_encrypt::{nonempty, Ciphertext, Controlled, DecryptFrom, EncryptInto, Error, Protected};
 use zeroize::Zeroize;
@@ -377,7 +377,7 @@ mod given_a_plaintext_to_clean_up {
         let shown = format!("{:?}", JsonPlaintext::from(profile()));
         assert_eq!(
             shown,
-            r#"stack_encrypt::json::plaintext::JsonPlaintext("***")"#
+            r#"stack_encrypt::index::json::plaintext::JsonPlaintext("***")"#
         );
     }
 }

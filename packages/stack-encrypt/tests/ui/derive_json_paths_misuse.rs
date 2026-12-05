@@ -1,7 +1,7 @@
 //! `paths = {..}` takes the path grammar and the rules `ordered` takes, and
 //! a type equality compares: a path given under both keys, a position, a
 //! repeated path, and a type no path holds do not compile.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;
 

@@ -339,7 +339,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! [`CallerContext`] for the two.
 //!
 //! ```
-//! use stack_encrypt::sem::EqualityTerm;
+//! use stack_encrypt::index::EqualityTerm;
 //! use stack_encrypt::target::{DecryptSource, EncryptTarget};
 //! use stack_encrypt::{Encrypted, StackCipherText};
 //! use zeroize::Zeroize;
@@ -514,16 +514,16 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! ## A JSON document
 //!
 //! A JSON document is a single value to the cipher: wrap a
-//! `serde_json::Value` in [`JsonPlaintext`](json::JsonPlaintext) and
+//! `serde_json::Value` in [`JsonPlaintext`](index::json::JsonPlaintext) and
 //! `encrypt` returns one ciphertext. The plaintext of that ciphertext is
 //! the document's JSON text. Every language reads JSON text the same way,
 //! so use it for a document that another SDK also reads. Nothing inside it
-//! can be searched. The [`json`] index is for a document that is queried.
+//! can be searched. The [`index::json`] index is for a document that is queried.
 //!
 //! ```
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
 //! use serde_json::json;
-//! use stack_encrypt::json::JsonPlaintext;
+//! use stack_encrypt::index::json::JsonPlaintext;
 //! # let cipher = stack_encrypt::StackCipher::builder()
 //! #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
 //! #     .init()
@@ -638,7 +638,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! `#[stash(plaintext = String)]`. Every field is then derived from that
 //! value, under one context that the caller must supply
 //! ([`context::RequiredContext`]). For example, a [`Ciphertext`] field and an
-//! [`sem::EqualityTerm`] field make a value you can search for. A record of
+//! [`index::EqualityTerm`] field make a value you can search for. A record of
 //! this kind can be a field of a `struct` record, like any target.
 //!
 //! A `Vec` of plaintext structs encrypts into a `Vec` of records with one
@@ -735,10 +735,9 @@ pub mod dynamic;
 #[cfg(any(test, feature = "eql-simulator"))]
 pub mod eql_simulator;
 pub mod field_reference;
-pub mod json;
+pub mod index;
 pub mod op;
 pub mod plan;
-pub mod sem;
 pub mod target;
 pub mod value;
 
@@ -790,8 +789,8 @@ pub use vitaminc_aead::{
     IntoAad, IntoContext, Node, PassthroughFrame, ScalarTarget, Unspecified,
 };
 /// A type with an order target of its own: what an order index
-/// ([`Ore`], [`Ope`], [`OreBlock`]), an order term ([`sem::OreTerm`],
-/// [`sem::OpeTerm`], [`sem::OreBlockTerm`]) and the ordering operators
+/// ([`Ore`], [`Ope`], [`OreBlock`]), an order term ([`index::OreTerm`],
+/// [`index::OpeTerm`], [`index::OreBlockTerm`]) and the ordering operators
 /// ([`op::Lt`] and the others) are bounded by. It is vitaminc-ore's trait,
 /// and its table is vitaminc-ore's. This crate names no target.
 ///
@@ -831,19 +830,19 @@ pub use vitaminc_aead::{
 /// equality term.
 ///
 /// ```compile_fail
-/// use stack_encrypt::sem::OreTerm;
+/// use stack_encrypt::index::OreTerm;
 ///
 /// let _: Option<OreTerm<bool>> = None; // `bool` is not `Orderable`
 /// ```
 ///
 /// ```compile_fail
-/// use stack_encrypt::sem::OpeTerm;
+/// use stack_encrypt::index::OpeTerm;
 ///
 /// let _: Option<OpeTerm<u8>> = None; // `u8` is not `Orderable`
 /// ```
 ///
 /// ```compile_fail
-/// use stack_encrypt::sem::OreTerm;
+/// use stack_encrypt::index::OreTerm;
 ///
 /// let _: Option<OreTerm<Vec<u8>>> = None; // bytes are not `Orderable`
 /// ```

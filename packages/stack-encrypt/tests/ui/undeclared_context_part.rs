@@ -1,6 +1,6 @@
 //! A record lists the parts its caller supplies. A call that leaves a listed
 //! part out, or passes a part the record does not list, does not compile.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::context::{Bind, Scope};
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{EncryptInto, Encrypted, KeysetCipher};

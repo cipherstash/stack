@@ -32,8 +32,8 @@ use super::{Op, ValueKind};
 use vitaminc_aead::frame::{Frame, OwnedFrame};
 
 use crate::context::DeclaredContext;
-use crate::json::JsonOptions;
-use crate::sem::MatchOptions;
+use crate::index::json::JsonOptions;
+use crate::index::MatchOptions;
 use crate::target::IndexSpec;
 use crate::{KeysetCipher, Label, Pending, StackCipher};
 
@@ -424,7 +424,7 @@ pub enum TargetError {
         found: Option<ValueKind>,
     },
     /// The value is not a JSON document by the engine's rules
-    /// ([`crate::json::parse_text`]): not text or bytes, not JSON, an
+    /// ([`crate::index::json::parse_text`]): not text or bytes, not JSON, an
     /// object that names a member twice, or an integer literal outside the
     /// 64-bit range. Decided before any key is touched.
     #[error("{name}: {target} stores a JSON document, and the value is not one: {reason}")]

@@ -95,7 +95,7 @@ error[E0277]: `stack_encrypt::value::Uuid` is not `Orderable`: it has no order t
 note: required by a bound in `stack_encrypt::target::ore`
   --> src/target/operations.rs
    |
-   |     ore, crate::sem::OreTerm<S>, wipe(std::convert::identity), [],
+   |     ore, crate::index::OreTerm<S>, wipe(std::convert::identity), [],
    |     --- required by a bound in this function
    |     [S: crate::Orderable + EncryptRef + 'static]
    |         ^^^^^^^^^^^^^^^^ required by this bound in `ore`
@@ -123,7 +123,7 @@ error[E0277]: `stack_encrypt::value::Uuid` is not `Orderable`: it has no order t
    = note: there are multiple different versions of crate `vitaminc_aead` in the dependency graph
    = help: you can use `cargo tree` to explore your dependency tree
 note: required by a bound in `OreTerm`
-  --> src/sem/mod.rs
+  --> src/index/mod.rs
    |
    | pub struct OreTerm<T: Orderable>(OreClww8VariableV1, PhantomData<fn() -> T>);
    |                       ^^^^^^^^^ required by this bound in `OreTerm`

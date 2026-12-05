@@ -438,7 +438,7 @@ fn postgres_an_element_predicate_holds_of_one_element() {
         matches!(
             error,
             dynamic::Error::Cipher(stack_encrypt::Error::Term(
-                stack_encrypt::sem::TermError::JsonPathNotOrdered
+                stack_encrypt::index::TermError::JsonPathNotOrdered
             ))
         ),
         "{error:?}"

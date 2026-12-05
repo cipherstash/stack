@@ -2,7 +2,7 @@
 //! a query from one has no `encrypt` until the scope is given, takes the
 //! scope's type and no other, and takes it once.
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::context::Scope;
 use stack_encrypt::{Encrypted, StackCipher};
