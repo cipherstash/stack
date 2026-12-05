@@ -53,9 +53,10 @@ use crate::sem::{
     ope, order_error, order_pending, ore, ore_block, ore_block_error, target_of, DefaultMatch,
     MatchOptions, Side, TermError, Tokenizer,
 };
-use crate::target::{chosen, Encryption, Index, IndexSpec, Pending, Source, WipeSource};
+use crate::target::{chosen, Encryption, Index, IndexSpec, Source, WipeSource};
 use crate::value::{Date, Decimal, Timestamp};
 use crate::Orderable;
+use crate::Pending;
 use crate::{Encrypt, IntoPrfContext, KeysetCipher, NonEmpty};
 use vitaminc_ore::OrderTarget;
 

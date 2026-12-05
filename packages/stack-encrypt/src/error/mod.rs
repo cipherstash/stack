@@ -227,7 +227,7 @@ pub enum Error {
         help("The record was stored under another context than the one it is opened with. Open it with the context it was stored under.")
     )]
     ContextMismatch { stored: Descriptor },
-    /// A [`Pending`](crate::target::Pending) fulfilment's requests and
+    /// A [`Pending`](crate::Pending) fulfilment's requests and
     /// responses did not line up: it drew more responses — or a different
     /// kind — than its requests asked for, or left some of them unconsumed.
     /// Always a composition bug in an `EncryptTarget`/`DecryptSource`
@@ -235,7 +235,7 @@ pub enum Error {
     #[error("a pending fulfilment's responses did not match its requests")]
     #[diagnostic(code(stack_encrypt::response_shape))]
     ResponseShape,
-    /// [`Pending`](crate::target::Pending)s confined to different keysets were
+    /// [`Pending`](crate::Pending)s confined to different keysets were
     /// merged (`zip` / `all`): one built through a [`KeysetCipher`](crate::KeysetCipher) for one
     /// keyset, the other for another. A row belongs to one tenant; an
     /// assembly that spans two is a composition bug, caught before any
@@ -291,7 +291,7 @@ pub enum Error {
     /// composition bug in a hand-written `EncryptTarget`, caught before any
     /// I/O.
     ///
-    /// [`Request::generate_data_key`]: crate::target::Request::generate_data_key
+    /// [`Request::generate_data_key`]: crate::cipher::Request::generate_data_key
     #[error("a data key was requested with no keyset to mint it under")]
     #[diagnostic(
         code(stack_encrypt::no_keyset),

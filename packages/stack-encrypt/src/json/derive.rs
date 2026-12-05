@@ -35,12 +35,14 @@ use super::{
     JsonChild, JsonChildPlaintext, JsonDocument, JsonEntry, JsonExtracted, JsonHeader, JsonOptions,
     JsonSubtree, Tag,
 };
+use crate::cipher::keyset::KeysetState;
+use crate::cipher::Request;
 use crate::context::{AeadContext, RequiredContext};
-use crate::keyset::KeysetState;
 use crate::sem::TermError;
-use crate::target::{Decryption, Pending, Request};
+use crate::target::Decryption;
 use crate::target::{Held, Source};
 use crate::ContextPiece;
+use crate::Pending;
 use crate::{DecryptSource, Descriptor, Error, KeysetCipher, NonEmpty, StackCipher};
 
 /// PAE domain of the path selector `s`.

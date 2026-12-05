@@ -86,6 +86,7 @@ use super::{
     into_encrypted_records, into_source_records, name_target, open_record, shape_record,
     write_record, Absent, EncryptedRecord, FieldPlan, Plan, SourceRecord,
 };
+use crate::cipher::{Step, YIELD_EVERY};
 use crate::context::display::{self, CallerShape, Contexts, LeafContext, Placeholder};
 use crate::context::{
     AeadContext, CallerContext, DeclaredContext, ExpectedContext, OptionalContext,
@@ -98,9 +99,9 @@ use crate::dynamic::{Error, Op, Reason, TermBytes};
 use crate::kms::MaybeSend;
 use crate::target::{
     ciphertext, indexed, inspect, open, Borrowed, DecryptSource, Decryption, EncryptTarget,
-    Encrypted, Encryption, IndexSpec, Indexes, Owned, Pending,
+    Encrypted, Encryption, IndexSpec, Indexes, Owned,
 };
-use crate::target::{Step, YIELD_EVERY};
+use crate::Pending;
 use crate::{
     CipherRef, CipherText, Encrypt, KeysetCipher, Label, NonEmpty, PlanError, StackCipherText,
 };

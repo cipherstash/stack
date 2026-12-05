@@ -191,8 +191,8 @@ use crate::json::inputs::{
 use crate::json::{FieldOptions, JsonOptions, JsonPlaintext, JsonQueries, JsonSubtreeKey};
 use crate::op::{AtPath, Between, ContainedBy, Contains, Eq, Gt, Gte, Lt, Lte};
 use crate::sem::TermError;
-use crate::target::Pending;
 use crate::KeysetCipher;
+use crate::Pending;
 
 #[doc(hidden)]
 pub mod predicate_checks;

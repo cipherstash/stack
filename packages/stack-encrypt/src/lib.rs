@@ -81,7 +81,7 @@ assert_eq!(plaintext, "secret message");
 //! [`default_keyset`](StackCipher::default_keyset) is the client's own —
 //! the keyset a ZeroKMS administrator set for it — and is always that one.
 //! A client may use many others, one per tenant say; [`StackCipher::keyset`]
-//! selects any of them by id or name, loading it on first use. The [`keyset`](crate::keyset)
+//! selects any of them by id or name, loading it on first use. The [`keyset`](crate::cipher::keyset)
 //! module docs lay out the model.
 //!
 //! Use `encrypt_with_context` and `decrypt_with_context` for *associated data*
@@ -227,7 +227,7 @@ To choose the transport settings as well, build a
 
 A server that decrypts as the end user who signed in has no identity of its
 own. At startup there is no user, and each request has a different one.
-[`credential`] covers this case. The code differs from the access key path
+[`cipher::credential`] covers this case. The code differs from the access key path
 in two places:
 
 - The strategy is an `OidcFederationStrategy` built with
@@ -332,7 +332,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! can show the context it uses, before any key is requested. A derived
 //! record has `contexts()`, a plan that is data has
 //! `dynamic::record::Plan::contexts` (with the `dynamic` feature), and a
-//! prepared call has [`Pending::context`](target::Pending::context). The
+//! prepared call has [`Pending::context`]. The
 //! `testing` feature adds `assert_context!`, which pins a context in a
 //! test. See [`context::display`] for the rendering. A field with a binding shows
 //! its query context and its stored context; see
@@ -713,14 +713,12 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[doc(hidden)]
 pub mod __private;
-pub mod audit;
 pub mod cipher;
 pub mod context;
-pub mod credential;
 pub mod error;
 pub mod sealed;
-pub use audit::{AuditMetadata, AuditValue, Audited};
-pub use credential::{KeySource, WithCredential};
+pub use cipher::audit::{AuditMetadata, AuditValue, Audited};
+pub use cipher::credential::{KeySource, WithCredential};
 pub use sealed::{Ciphertext, OpaqueDecode, OpaqueEncode};
 /// The identity of a key source that has one of its own: an access key, a
 /// saved login, or a test double. It is stack-auth's type.
@@ -738,16 +736,20 @@ pub mod dynamic;
 pub mod eql_simulator;
 pub mod field_reference;
 pub mod json;
-pub mod keyset;
 pub mod op;
 pub mod plan;
 pub mod sem;
 pub mod target;
 pub mod value;
 
+pub use cipher::keyset::KeysetCipher;
+pub use cipher::pending::Pending;
 #[cfg(feature = "http")]
 pub use cipher::WithAuthStrategy;
-pub use cipher::{NoKms, PendingStackCipherText, StackCipher, StackCipherBuilder, WithKeySource};
+pub use cipher::{
+    CipherRef, NoKms, PendingFuture, PendingStackCipherText, Request, Responses, StackCipher,
+    StackCipherBuilder, WithKeySource,
+};
 pub use context::descriptor::{Describe, Description, Descriptor, Label, LabelError};
 pub use context::display::{
     CallContexts, CallerShape, ContextTree, Contexts, FieldContext, Kind, LeafContext, Placeholder,
@@ -758,7 +760,6 @@ pub use error::Error;
 pub use field_reference::{
     BetweenQuery, FieldQuery, FieldReference, Needs, QueryInput, Ready, ScopeInput,
 };
-pub use keyset::KeysetCipher;
 pub use plan::PlanError;
 pub use sealed::{LeafBytesError, SealedValue, StackCipherText};
 // stack-kms is a public dependency: `StackCipher` is generic over its
@@ -773,9 +774,9 @@ pub use stack_kms as kms;
 /// crate, so a binding encodes an error from any of them the same way.
 pub use stack_kms::{diagnostic, ErrorPayload};
 pub use target::{
-    CipherRef, DecryptField, DecryptFrom, DecryptSource, Decryptable, Decryption, EncryptInto,
-    EncryptTarget, Encrypted, Encryption, Equality, Index, IndexSpec, Indexes, Json, Match, Ope,
-    Ore, OreBlock, Pending, PendingFuture, Request, Responses, TermSet,
+    DecryptField, DecryptFrom, DecryptSource, Decryptable, Decryption, EncryptInto, EncryptTarget,
+    Encrypted, Encryption, Equality, Index, IndexSpec, Indexes, Json, Match, Ope, Ore, OreBlock,
+    TermSet,
 };
 
 // Re-export the vitaminc AEAD surface callers need to drive the cipher, so they

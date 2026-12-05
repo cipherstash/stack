@@ -196,7 +196,7 @@ use crate::op::{
     Answers, Between, Eq, Gt, Gte, Input, LabelledTarget, Lt, Lte, Matches, Operator, QueryToken,
     Supports,
 };
-use crate::target::Pending;
+use crate::Pending;
 use crate::{KeysetCipher, Label, NonEmpty};
 
 /// A field of a derived record, as a value that a query starts from.

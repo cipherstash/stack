@@ -25,7 +25,8 @@
 //! `vec![1u8].encrypt_into::<Vec<Ciphertext>, _>(..)` does not compile. A
 //! `Vec<u8>` encrypts into one `Ciphertext`, and a `Vec<Vec<u8>>` is a
 //! collection of them. A nullable element, `Option<S>`, is not an opaque scalar either.
-use super::{DecryptSource, Decryption, EncryptTarget, Encryption, Pending};
+use super::{DecryptSource, Decryption, EncryptTarget, Encryption};
+use crate::Pending;
 use stack_kms::MaybeSend;
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroize;

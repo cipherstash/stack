@@ -17,8 +17,9 @@ use super::{
     JsonQuery, JsonSelector, JsonSubtreeKey,
 };
 use crate::sem::TermError;
-use crate::target::{json_document, EncryptTarget, Encryption, Owned, Pending};
+use crate::target::{json_document, EncryptTarget, Encryption, Owned};
 use crate::Error;
+use crate::Pending;
 
 /// A target that stores a JSON document, sealed under the JSON index's
 /// options: which paths carry an ordering term, and whether the root is

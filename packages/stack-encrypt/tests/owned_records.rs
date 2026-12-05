@@ -402,7 +402,7 @@ where
     F: for<'a> FnOnce(
         &Arc<AtomicBool>,
         &'a stack_encrypt::KeysetCipher<'a, common::CountingSource>,
-    ) -> stack_encrypt::target::Pending<'a, T, common::CountingSource>,
+    ) -> stack_encrypt::Pending<'a, T, common::CountingSource>,
 {
     let (cipher, generates, _) = common::counting_cipher().await;
     let keyset = cipher.default_keyset();

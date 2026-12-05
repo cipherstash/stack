@@ -60,7 +60,7 @@ use uuid::Uuid;
 use vitaminc_hmac::HmacSha256Prf;
 
 #[cfg(test)]
-use crate::credential::KeySource;
+use crate::cipher::credential::KeySource;
 use crate::StackCipher;
 
 /// How long a name-to-id binding is trusted before a selection by that
@@ -609,7 +609,7 @@ pub struct KeysetCipher<'k, K> {
 /// The loaded state a [`KeysetCipher`] keeps once its keyset is loaded.
 ///
 /// A call built through the handle before the load shares it
-/// ([`KeysetSelector::not_loaded`](crate::target::KeysetSelector)). The
+/// ([`KeysetSelector::not_loaded`](crate::cipher::KeysetSelector)). The
 /// first of those calls to settle loads the keyset and sets it. Every
 /// other one then settles under that keyset, and does not resolve the
 /// handle's id or name again. So everything made through one handle is
@@ -699,10 +699,10 @@ impl<'k, K> KeysetCipher<'k, K> {
     }
 
     /// The keyset a pending built through this handle works under.
-    pub(crate) fn selector(&self) -> crate::target::KeysetSelector {
+    pub(crate) fn selector(&self) -> crate::cipher::KeysetSelector {
         match self.loaded_state() {
-            Some(state) => crate::target::KeysetSelector::keyset(state.id),
-            None => crate::target::KeysetSelector::not_loaded(
+            Some(state) => crate::cipher::KeysetSelector::keyset(state.id),
+            None => crate::cipher::KeysetSelector::not_loaded(
                 self.selected.clone(),
                 Arc::clone(&self.state),
             ),
@@ -718,27 +718,27 @@ impl<'k, K> KeysetCipher<'k, K> {
     /// derives at once when the keyset is loaded. That path does not come
     /// through here, so a call on a loaded keyset moves its plaintext
     /// through no extra frame.
-    pub(crate) fn deferred<'s, T, F>(&'s self, derive: F) -> crate::target::Pending<'s, T, K>
+    pub(crate) fn deferred<'s, T, F>(&'s self, derive: F) -> crate::Pending<'s, T, K>
     where
         T: stack_kms::MaybeSend + 's,
         F: FnOnce(&Arc<KeysetState>) -> Result<T, crate::Error> + stack_kms::MaybeSend + 's,
     {
-        crate::target::Pending::request(
+        crate::Pending::request(
             self,
-            vec![crate::target::Request::selected_keyset()],
+            vec![crate::cipher::Request::selected_keyset()],
             move |responses| derive(&responses.next_keyset()?),
         )
     }
 
     /// A value read from this keyset's loaded state: now when the keyset
     /// is loaded, and when the pending has loaded it otherwise.
-    fn reading<'s, T, F>(&'s self, read: F) -> crate::target::Pending<'s, T, K>
+    fn reading<'s, T, F>(&'s self, read: F) -> crate::Pending<'s, T, K>
     where
         T: stack_kms::MaybeSend + 's,
         F: FnOnce(&Arc<KeysetState>) -> Result<T, crate::Error> + stack_kms::MaybeSend + 's,
     {
         match self.loaded_state() {
-            Some(state) => crate::target::Pending::ready(self, read(state)),
+            Some(state) => crate::Pending::ready(self, read(state)),
             None => self.deferred(read),
         }
     }
@@ -760,7 +760,7 @@ impl<'k, K> KeysetCipher<'k, K> {
     ///
     /// Awaiting fails with [`Error::Kms`](crate::Error::Kms) if the keyset
     /// is not loaded yet and the load fails.
-    pub fn keyset_id(&self) -> crate::target::Pending<'_, Uuid, K> {
+    pub fn keyset_id(&self) -> crate::Pending<'_, Uuid, K> {
         self.reading(|keyset| Ok(keyset.id))
     }
 
@@ -774,7 +774,7 @@ impl<'k, K> KeysetCipher<'k, K> {
     ///
     /// A [`Pending`](crate::Pending), and it fails, as
     /// [`keyset_id`](Self::keyset_id) does.
-    pub fn keyset_name(&self) -> crate::target::Pending<'_, Option<String>, K> {
+    pub fn keyset_name(&self) -> crate::Pending<'_, Option<String>, K> {
         self.reading(|keyset| Ok(keyset.name.clone()))
     }
 
@@ -786,7 +786,7 @@ impl<'k, K> KeysetCipher<'k, K> {
     /// now and the pending carries no request. With a keyset that is not
     /// loaded yet, it runs when the pending is awaited and has loaded the
     /// keyset. So `derive` owns what it reads.
-    pub fn with_prf<'s, T, F>(&'s self, derive: F) -> crate::target::Pending<'s, T, K>
+    pub fn with_prf<'s, T, F>(&'s self, derive: F) -> crate::Pending<'s, T, K>
     where
         T: stack_kms::MaybeSend + 's,
         F: FnOnce(&HmacSha256Prf) -> Result<T, crate::Error> + stack_kms::MaybeSend + 's,

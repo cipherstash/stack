@@ -164,8 +164,6 @@ mod conversion;
 pub(crate) mod core;
 pub(crate) mod index;
 mod operations;
-mod pending;
-mod request;
 mod source;
 
 pub(crate) use self::core::{bind_pending, seal_pending};
@@ -182,11 +180,6 @@ pub use operations::{
     ciphertext, equality, json_document, json_terms, matching, matching_query, ope, open, ore,
     ore_block, passthrough, scalar_ciphertext, DecryptField, Decryptable, Decryption, Encryption,
 };
-pub(crate) use pending::KeysetSelector;
-pub use pending::{CipherRef, Pending, PendingFuture};
-#[cfg(feature = "dynamic")]
-pub(crate) use pending::{Step, YIELD_EVERY};
-pub use request::{Request, Responses};
 pub(crate) use source::Held;
 pub use source::{Borrowed, ConsumeSource, Owned, Source, SourceMode, WipeSource};
 pub use stack_encrypt_derive::{DecryptSource, EncryptTarget};

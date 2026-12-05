@@ -1,5 +1,5 @@
 //! [`Pending`]: the request carrier [`StackCipher`] hands back from
-//! [`EncryptTarget`](super::EncryptTarget) / [`DecryptSource`](super::DecryptSource),
+//! [`EncryptTarget`](crate::target::EncryptTarget) / [`DecryptSource`](crate::target::DecryptSource),
 //! and the single place the target layer talks to ZeroKMS.
 //!
 //! A `Pending` is built synchronously and settled once. Combining pendings
@@ -9,6 +9,10 @@
 //! keyset, and one `retrieve_keys` per keyset the leaves being opened were
 //! sealed under — and then runs each fulfilment over exactly the
 //! [`Responses`] its own requests asked for.
+
+mod request;
+
+pub use request::{Request, Responses};
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -22,11 +26,11 @@ use stack_kms::{
 };
 use uuid::Uuid;
 
-use super::request::{tally, KeysetAnswer, Request, RequestKind, Responses};
-use crate::audit::{AuditMetadata, Audited, Unverified};
+use self::request::{tally, KeysetAnswer, RequestKind};
+use crate::cipher::audit::{AuditMetadata, Audited, Unverified};
+use crate::cipher::credential::{KeySource, WithCredential};
+use crate::cipher::keyset::{Kept, KeysetState, Selected};
 use crate::context::display::CallContexts;
-use crate::credential::{KeySource, WithCredential};
-use crate::keyset::{Kept, KeysetState, Selected};
 use crate::OwnIdentity;
 use crate::{Descriptor, Error, KeysetCipher, StackCipher};
 use vitaminc_aead::ContextPiece;
@@ -371,7 +375,7 @@ impl KeysetSelector {
 /// or `&keyset`. These entry points are:
 ///
 /// - the decrypt entry points, such as
-///   [`DecryptFrom::decrypt_from`](super::DecryptFrom::decrypt_from) and
+///   [`DecryptFrom::decrypt_from`](crate::target::DecryptFrom::decrypt_from) and
 ///   `dynamic::record::decrypt`
 /// - the [`Pending`] constructors
 ///
@@ -525,13 +529,13 @@ impl<'a, T: 'a, K> Pending<'a, T, K> {
     /// Public because a hand-written `EncryptTarget` / `DecryptSource` that
     /// works with a [`CipherRef`] directly reaches for it when a contract is
     /// broken — e.g. [`Error::NotOpened`] for a field whose type declared
-    /// [`DECRYPTABLE`](super::Decryptable::DECRYPTABLE) but was passed over.
+    /// [`DECRYPTABLE`](crate::target::Decryptable::DECRYPTABLE) but was passed over.
     /// Inside an operation description, [`Encryption::failed`] and
     /// [`Decryption::failed`] are the same thing without the cipher; the
     /// derives' generated code uses those.
     ///
-    /// [`Encryption::failed`]: super::Encryption::failed
-    /// [`Decryption::failed`]: super::Decryption::failed
+    /// [`Encryption::failed`]: crate::target::Encryption::failed
+    /// [`Decryption::failed`]: crate::target::Decryption::failed
     pub fn failed(cipher_ref: impl Into<CipherRef<'a, K>>, error: Error) -> Self {
         let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
         Self {
@@ -835,11 +839,11 @@ impl<'a, T: 'a, K> Pending<'a, T, K> {
     /// Mark this pending's output as plaintext that can be wiped in place.
     /// [`zip`](Self::zip) and [`all`](Self::all) then wipe it if a later
     /// operation in the same batch fails after it was recovered. Every
-    /// [`DecryptFrom`](super::DecryptFrom) call marks the pending it returns,
-    /// and so does each leaf a [`Decryption`](super::Decryption) opens
-    /// ([`open`](super::open) and the targets' own openings), so that a
-    /// [`Decryption::zip`](super::Decryption::zip) or
-    /// [`Decryption::all`](super::Decryption::all) written by hand wipes too.
+    /// [`DecryptFrom`](crate::target::DecryptFrom) call marks the pending it returns,
+    /// and so does each leaf a [`Decryption`](crate::target::Decryption) opens
+    /// ([`open`](crate::target::open) and the targets' own openings), so that a
+    /// [`Decryption::zip`](crate::target::Decryption::zip) or
+    /// [`Decryption::all`](crate::target::Decryption::all) written by hand wipes too.
     ///
     /// A pending that is built when it settles
     /// ([`after_load`](Self::after_load)) is marked when it is built.
@@ -878,7 +882,7 @@ impl<'a, T: 'a, K> Pending<'a, T, K> {
     ///   A native build builds every row before it returns the pending.
     ///
     /// See [`CallContexts`] for an example, and
-    /// [`Encryption::contexts`](super::Encryption::contexts) for the same
+    /// [`Encryption::contexts`](crate::target::Encryption::contexts) for the same
     /// view of a declaration, with placeholders for the caller's parts.
     pub fn context(&self) -> CallContexts {
         CallContexts::from_pieces(&self.contexts, self.failed.is_some())
@@ -954,7 +958,7 @@ impl<'a, T: 'a, K> Pending<'a, T, K> {
     /// When the right side fails after the left side recovered plaintext
     /// (a decrypt whose key arrived), the left side's plaintext is wiped
     /// before the error is returned. A decrypt such as
-    /// [`DecryptFrom::decrypt_from`](super::DecryptFrom::decrypt_from) marks
+    /// [`DecryptFrom::decrypt_from`](crate::target::DecryptFrom::decrypt_from) marks
     /// its pending for this. A pending built by [`ready`](Self::ready),
     /// [`request`](Self::request) or [`map`](Self::map) is not marked, and
     /// its output is dropped as it is.
@@ -1934,7 +1938,7 @@ async fn dispatch<K: KeySource<I>, I>(
             .map(|descriptor| GenerateKeyPayload::new(descriptor.as_str(), Cow::Owned(Vec::new())))
             .collect();
         let expected = payloads.len();
-        let keys = crate::credential::generate_keys(
+        let keys = crate::cipher::credential::generate_keys(
             cipher.kms(),
             identity,
             payloads,
@@ -1994,7 +1998,7 @@ async fn retrieve_data_keys<K: KeySource<I>, I>(
             })
             .collect();
         let expected = payloads.len();
-        let keys = crate::credential::retrieve_keys(
+        let keys = crate::cipher::credential::retrieve_keys(
             cipher.kms(),
             identity,
             payloads,

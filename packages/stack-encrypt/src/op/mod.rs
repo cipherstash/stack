@@ -127,7 +127,8 @@ use crate::sem::{
     query, EqualityTerm, MatchConfig, MatchQuery, MatchTerms, OpeTerm, OreBlockTerm, OreTerm,
     QueryTokens, RangeQuery,
 };
-use crate::target::{Equality, Index, Match, Ope, Ore, OreBlock, Owned, Pending};
+use crate::target::{Equality, Index, Match, Ope, Ore, OreBlock, Owned};
+use crate::Pending;
 use crate::{Error, KeysetCipher, Label, NonEmpty, Orderable};
 
 /// A query operator: a unit type naming what a query asks of the server,

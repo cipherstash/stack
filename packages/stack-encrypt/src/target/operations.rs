@@ -19,13 +19,14 @@ use super::core::{encrypt_native, open_native, Term};
 use super::source::{
     Borrowed, ConsumeSource, Guarded, Held, Owned, Source, SourceMode, WipeSource,
 };
-use super::{CipherRef, Pending};
+use crate::cipher::CipherRef;
 use crate::context::display::{self, Contexts, Placeholder, Shape, Shapes, SuppliedContext};
 use crate::context::{AcceptsContext, NoCallerContext, RequiredContext};
 use crate::context::{
     AeadContext, CallerContext, DeclaredContext, Extends, StoredContext, StoredParts,
 };
 use crate::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
+use crate::Pending;
 use crate::{Error, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty, StackCipher, StackCipherText};
 use stack_kms::MaybeSend;
 use std::fmt;

@@ -3,6 +3,8 @@ use stack_auth::{AuthError, AuthStrategyFn, ServiceToken};
 use stack_kms::{ClientKey, KeyProviderError, StaticKeyProvider};
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use uuid::Uuid;
 
 /// An empty temporary profile directory, removed when dropped.
 struct TempDir(std::path::PathBuf);

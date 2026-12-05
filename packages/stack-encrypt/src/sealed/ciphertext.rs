@@ -2,8 +2,9 @@
 
 use crate::context::{OptionalContext, ScalarContext};
 use crate::target::{
-    DecryptFrom, DecryptSource, Decryption, EncryptInto, EncryptTarget, Encryption, Pending,
+    DecryptFrom, DecryptSource, Decryption, EncryptInto, EncryptTarget, Encryption,
 };
+use crate::Pending;
 use crate::{CipherText, ContextPiece, Error, KeysetCipher, LeafBytesError, SealedValue};
 use vitaminc_aead::plaintext::Scalar;
 use vitaminc_aead::ScalarTarget;
@@ -11,7 +12,7 @@ use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
 pub(crate) mod sealed {
-    use crate::target::Pending;
+    use crate::Pending;
     use crate::{Ciphertext, ContextPiece, KeysetCipher, SealedValue, StackCipher};
 
     /// How a value becomes one sealed leaf. Planning, and for a blob the

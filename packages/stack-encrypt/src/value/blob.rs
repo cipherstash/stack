@@ -393,7 +393,7 @@ use vitaminc_protected::{AsProtectedRef, Buffer, Controlled, OpaqueDebug, Protec
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::sealed::ciphertext::sealed;
-use crate::target::Pending;
+use crate::Pending;
 use crate::{CipherText, Ciphertext, ContextPiece, KeysetCipher, OpaqueDecode, OpaqueEncode};
 use crate::{SealedValue, StackCipher};
 

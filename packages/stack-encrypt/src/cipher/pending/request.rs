@@ -17,7 +17,7 @@ use std::sync::Arc;
 use stack_kms::{DataKey, DataKeyWithTag, Iv};
 use uuid::Uuid;
 
-use crate::keyset::KeysetState;
+use crate::cipher::keyset::KeysetState;
 use crate::{Descriptor, Error};
 
 /// One unit of ZeroKMS work a [`Pending`](super::Pending) needs:
