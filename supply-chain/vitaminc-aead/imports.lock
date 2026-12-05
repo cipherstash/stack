@@ -2,8 +2,8 @@
 # cargo-vet imports lock
 
 [[publisher.aws-lc-sys]]
-version = "0.44.0"
-when = "2026-08-07"
+version = "0.45.0"
+when = "2026-09-01"
 user-id = 156764
 user-login = "justsmth"
 user-name = "Justin W Smith"
