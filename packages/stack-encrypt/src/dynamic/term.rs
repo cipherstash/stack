@@ -50,7 +50,7 @@ use super::{Error, Reason};
 use crate::json::{JsonOptions, JsonPath};
 use crate::sem::{
     ope, order_error, order_pending, ore, ore_block, ore_block_error, target_of, DefaultMatch,
-    MatchOptions, Side, TermError, Tokenizer,
+    MatchOption, MatchOptions, Side, TermError, Tokenizer,
 };
 use crate::target::{
     chosen, CallerContext, Encryption, Index, IndexSpec, Pending, Source, WipeSource,
@@ -126,15 +126,26 @@ impl IndexSpec {
     ///
     /// # Errors
     ///
-    /// [`Error::Plan`] ([`Reason::UnknownOutput`]) for a value that is
-    /// neither an index key nor a match options object, or whose options are
-    /// unknown, mistyped or out of bounds, and for bytes that are not one
-    /// frame (an option given twice is refused by the frame). It names no
-    /// field: the plan parser names it.
+    /// [`Error::Plan`] for a match option that is mistyped, out of bounds,
+    /// or refused beside another option. The reason names the option:
+    /// [`Reason::MatchTokenizer`], [`Reason::MatchDowncase`],
+    /// [`Reason::MatchShortWords`], [`Reason::MatchK`] or
+    /// [`Reason::MatchM`].
+    ///
+    /// [`Error::Plan`] ([`Reason::UnknownOutput`]) in three cases:
+    ///
+    /// - The value is neither an index key nor a match options object.
+    /// - An options object has a key that is not an option.
+    /// - The bytes are not one frame. An option given twice is refused by
+    ///   the frame.
+    ///
+    /// The error names no field: the plan parser names it.
     pub fn from_frame(frame: vitaminc_protected::ProtectedRef<'_, [u8]>) -> Result<Self, Error> {
-        recipher_frame::serde::from_slice::<IndexWire>(frame.risky_ref())
-            .map(IndexSpec::from)
-            .map_err(|_| Error::bad_plan(Reason::UnknownOutput))
+        let wire =
+            recipher_frame::serde::from_slice::<IndexWire>(frame.risky_ref()).map_err(|e| {
+                Error::bad_plan(match_option_reason(e.path()).unwrap_or(Reason::UnknownOutput))
+            })?;
+        IndexSpec::try_from(wire).map_err(Error::bad_plan)
     }
 
     /// Whether the scheme defines this index's term for `value`: whether it
@@ -301,16 +312,43 @@ pub(super) enum IndexWire {
     Json(Option<JsonWire>),
 }
 
-impl From<IndexWire> for IndexSpec {
-    fn from(index: IndexWire) -> Self {
-        match index {
+/// A match index's options are checked here, after the frame is read, so
+/// that a refusal names the option it is about.
+impl TryFrom<IndexWire> for IndexSpec {
+    type Error = Reason;
+
+    fn try_from(index: IndexWire) -> Result<Self, Reason> {
+        Ok(match index {
             IndexWire::Eq => IndexSpec::Equality,
-            IndexWire::Match(options) => IndexSpec::Match(options.map(|o| o.0).unwrap_or_default()),
+            IndexWire::Match(None) => IndexSpec::Match(MatchOptions::default()),
+            IndexWire::Match(Some(options)) => IndexSpec::Match(options.options()?),
             IndexWire::Ore => IndexSpec::Ore,
             IndexWire::Ope => IndexSpec::Ope,
             IndexWire::OreBlock => IndexSpec::OreBlock,
             IndexWire::Json(options) => IndexSpec::Json(options.map(|o| o.0).unwrap_or_default()),
-        }
+        })
+    }
+}
+
+/// The reason for a frame error inside a match index's options. The path's
+/// key after `"match"` names the option. `None` when the path names no
+/// option. An unknown option is not on the path, since serde refuses it at
+/// the options object, so it has no reason here.
+pub(super) fn match_option_reason(path: &[recipher_frame::serde::PathSegment]) -> Option<Reason> {
+    use recipher_frame::serde::PathSegment::Key;
+    let at = path
+        .iter()
+        .position(|segment| matches!(segment, Key(key) if key == "match"))?;
+    match path.get(at + 1)? {
+        Key(key) => match key.as_str() {
+            "tokenizer" => Some(Reason::MatchTokenizer),
+            "downcase" => Some(Reason::MatchDowncase),
+            "short_words" => Some(Reason::MatchShortWords),
+            "k" => Some(Reason::MatchK),
+            "m" => Some(Reason::MatchM),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -351,24 +389,21 @@ impl TryFrom<JsonOptionsWire> for JsonWire {
     }
 }
 
-/// A match index's options object: each option optional, defaulting to
-/// [`MatchOptions::default`]'s, and the whole checked against the match
-/// scheme's bounds.
-#[derive(Deserialize)]
-#[serde(try_from = "MatchOptionsWire")]
-pub(super) struct MatchWire(pub(super) MatchOptions);
-
+/// A match index's options object as the frame holds it: each option
+/// optional, defaulting to [`MatchOptions::default`]'s. The integers are
+/// read as `u64` and narrowed by [`options`](Self::options). So a value
+/// too wide for the option is refused with the option's reason.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, default)]
-struct MatchOptionsWire {
+pub(super) struct MatchWire {
     tokenizer: TokenizerWire,
     downcase: bool,
     short_words: bool,
-    k: usize,
-    m: u32,
+    k: u64,
+    m: u64,
 }
 
-impl Default for MatchOptionsWire {
+impl Default for MatchWire {
     fn default() -> Self {
         let MatchOptions {
             tokenizer,
@@ -380,12 +415,12 @@ impl Default for MatchOptionsWire {
         Self {
             tokenizer: match tokenizer {
                 Tokenizer::Standard => TokenizerWire::Standard,
-                Tokenizer::Ngram { length } => TokenizerWire::Ngram(length),
+                Tokenizer::Ngram { length } => TokenizerWire::Ngram(length as u64),
             },
             downcase,
             short_words,
-            k,
-            m,
+            k: k as u64,
+            m: u64::from(m),
         }
     }
 }
@@ -395,27 +430,32 @@ impl Default for MatchOptionsWire {
 #[serde(rename_all = "lowercase")]
 enum TokenizerWire {
     Standard,
-    Ngram(usize),
+    Ngram(u64),
 }
 
-impl TryFrom<MatchOptionsWire> for MatchWire {
-    type Error = &'static str;
-
-    fn try_from(wire: MatchOptionsWire) -> Result<Self, Self::Error> {
+impl MatchWire {
+    /// The options, checked against the match scheme's bounds, or the
+    /// reason that names the option the scheme refuses.
+    pub(super) fn options(self) -> Result<MatchOptions, Reason> {
         let options = MatchOptions {
-            tokenizer: match wire.tokenizer {
+            tokenizer: match self.tokenizer {
                 TokenizerWire::Standard => Tokenizer::Standard,
-                TokenizerWire::Ngram(length) => Tokenizer::Ngram { length },
+                TokenizerWire::Ngram(length) => Tokenizer::Ngram {
+                    length: usize::try_from(length).map_err(|_| Reason::MatchTokenizer)?,
+                },
             },
-            downcase: wire.downcase,
-            short_words: wire.short_words,
-            k: wire.k,
-            m: wire.m,
+            downcase: self.downcase,
+            short_words: self.short_words,
+            k: usize::try_from(self.k).map_err(|_| Reason::MatchK)?,
+            m: u32::try_from(self.m).map_err(|_| Reason::MatchM)?,
         };
-        options
-            .validate()
-            .map(|_| MatchWire(options))
-            .map_err(|_| "match options the match scheme refuses")
+        match options.check() {
+            Ok(_) => Ok(options),
+            Err((MatchOption::Tokenizer, _)) => Err(Reason::MatchTokenizer),
+            Err((MatchOption::ShortWords, _)) => Err(Reason::MatchShortWords),
+            Err((MatchOption::K, _)) => Err(Reason::MatchK),
+            Err((MatchOption::M, _)) => Err(Reason::MatchM),
+        }
     }
 }
 
@@ -1005,7 +1045,7 @@ mod tests {
             wire,
             serde_json::json!({"json": {"sealed_root": true, "ordered": [r#"$["a.b"]"#, "$.orders[*].total"]}})
         );
-        let back = IndexSpec::from(serde_json::from_value::<IndexWire>(wire).unwrap());
+        let back = IndexSpec::try_from(serde_json::from_value::<IndexWire>(wire).unwrap()).unwrap();
         assert_eq!(back, spec);
         for refused in [
             serde_json::json!({"json": {"ordered": ["orders"]}}),
@@ -2022,41 +2062,70 @@ mod tests {
                 )
             };
             let opts = |entries: Vec<(&str, Tree)>| obj(vec![("match", obj(entries))]);
+            let unknown = Reason::UnknownOutput;
             let refused = [
-                ("an unknown key", s("eqq")),
-                ("the ciphertext key", s("c")),
-                ("a number", Tree::UInt32(1)),
-                ("an object for eq", obj(vec![("eq", obj(vec![]))])),
+                ("an unknown key", s("eqq"), unknown),
+                ("the ciphertext key", s("c"), unknown),
+                ("a number", Tree::UInt32(1), unknown),
+                ("an object for eq", obj(vec![("eq", obj(vec![]))]), unknown),
                 (
                     "match options that are not an object",
                     obj(vec![("match", s("x"))]),
+                    unknown,
                 ),
                 (
                     "two entries",
                     obj(vec![("match", obj(vec![])), ("ore", obj(vec![]))]),
+                    unknown,
                 ),
-                ("an empty object", obj(vec![])),
-                ("an unknown option", opts(vec![("q", Tree::UInt32(1))])),
+                ("an empty object", obj(vec![]), unknown),
+                // An option that is not one names no option.
+                (
+                    "an unknown option",
+                    opts(vec![("q", Tree::UInt32(1))]),
+                    unknown,
+                ),
+                // An option given twice is refused by the frame, and reads
+                // as any other malformed index.
                 (
                     "an option twice",
                     opts(vec![("k", Tree::UInt32(4)), ("k", Tree::UInt32(5))]),
+                    unknown,
                 ),
                 (
                     "an unknown tokenizer",
                     opts(vec![("tokenizer", s("words"))]),
+                    Reason::MatchTokenizer,
                 ),
                 (
                     "a tokenizer object that is not ngram",
                     opts(vec![("tokenizer", obj(vec![("words", Tree::UInt32(3))]))]),
+                    Reason::MatchTokenizer,
                 ),
                 (
                     "a zero n-gram",
                     opts(vec![("tokenizer", obj(vec![("ngram", Tree::UInt32(0))]))]),
+                    Reason::MatchTokenizer,
                 ),
-                ("a mistyped downcase", opts(vec![("downcase", s("yes"))])),
+                (
+                    "a negative n-gram",
+                    opts(vec![("tokenizer", obj(vec![("ngram", Tree::Int32(-1))]))]),
+                    Reason::MatchTokenizer,
+                ),
+                (
+                    "a mistyped downcase",
+                    opts(vec![("downcase", s("yes"))]),
+                    Reason::MatchDowncase,
+                ),
+                (
+                    "a null downcase",
+                    opts(vec![("downcase", Tree::Null)]),
+                    Reason::MatchDowncase,
+                ),
                 (
                     "a mistyped short_words",
                     opts(vec![("short_words", Tree::UInt32(1))]),
+                    Reason::MatchShortWords,
                 ),
                 (
                     "short_words beside the standard tokenizer",
@@ -2064,6 +2133,7 @@ mod tests {
                         ("tokenizer", s("standard")),
                         ("short_words", Tree::Bool(true)),
                     ]),
+                    Reason::MatchShortWords,
                 ),
                 (
                     "short_words beside 2-grams",
@@ -2071,26 +2141,62 @@ mod tests {
                         ("tokenizer", obj(vec![("ngram", Tree::UInt32(2))])),
                         ("short_words", Tree::Bool(true)),
                     ]),
+                    Reason::MatchShortWords,
                 ),
-                ("a negative k", opts(vec![("k", Tree::Int32(-3))])),
-                ("a float k", opts(vec![("k", Tree::Float64(3.0))])),
-                ("k out of bounds", opts(vec![("k", Tree::UInt32(17))])),
-                ("m not a power of two", opts(vec![("m", Tree::UInt32(300))])),
+                (
+                    "a negative k",
+                    opts(vec![("k", Tree::Int32(-3))]),
+                    Reason::MatchK,
+                ),
+                (
+                    "a float k",
+                    opts(vec![("k", Tree::Float64(3.0))]),
+                    Reason::MatchK,
+                ),
+                (
+                    "k below 3",
+                    opts(vec![("k", Tree::UInt32(2))]),
+                    Reason::MatchK,
+                ),
+                (
+                    "k above 16",
+                    opts(vec![("k", Tree::UInt32(17))]),
+                    Reason::MatchK,
+                ),
+                (
+                    "k far out of bounds",
+                    opts(vec![("k", Tree::UInt64(1 << 40))]),
+                    Reason::MatchK,
+                ),
+                (
+                    "m not a power of two",
+                    opts(vec![("m", Tree::UInt32(300))]),
+                    Reason::MatchM,
+                ),
+                (
+                    "m below 32",
+                    opts(vec![("m", Tree::UInt32(16))]),
+                    Reason::MatchM,
+                ),
                 (
                     "m too wide for u16",
                     opts(vec![("m", Tree::UInt64(1 << 17))]),
+                    Reason::MatchM,
                 ),
+                (
+                    "m too wide for u32",
+                    opts(vec![("m", Tree::UInt64(1 << 40))]),
+                    Reason::MatchM,
+                ),
+                ("a mistyped m", opts(vec![("m", s("256"))]), Reason::MatchM),
             ];
-            for (label, wire) in refused {
+            for (label, wire, reason) in refused {
                 let error = index_of(&wire).expect_err(label);
-                // An option given twice is refused by the frame, and reads
-                // as any other malformed index.
-                let reason = Reason::UnknownOutput;
                 assert!(
                     matches!(error, Error::Plan { field: None, .. }),
                     "{label}: {error:?}"
                 );
-                assert_eq!(error.reason(), Some(reason), "{label}");
+                assert_eq!(error.reason(), Some(reason), "{label}: {error}");
             }
         }
 

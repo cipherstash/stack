@@ -893,8 +893,23 @@ reasons! {
         /// `"outputs"` is not a list.
         OutputsNotList => "outputs_not_list", r#""outputs" is not a list"#;
         /// An output is not `"c"`, `"passthrough"` or an index in its wire
-        /// form, or a match index's options are not valid.
+        /// form, or a match index's options object has a key that is not an
+        /// option. A wrong value of an option has the option's own reason,
+        /// such as [`MatchK`](Self::MatchK).
         UnknownOutput => "unknown_output", r#"an output is not "c", "passthrough" or a valid index"#;
+        /// A match index's `"tokenizer"` is not `"standard"` or
+        /// `{"ngram": <length>}`, or the n-gram length is 0 or too large
+        /// for this build to read.
+        MatchTokenizer => "match_tokenizer", r#"a match index's "tokenizer" is not "standard" or {"ngram": <length>} with a length of 1 or more"#;
+        /// A match index's `"downcase"` is not a boolean.
+        MatchDowncase => "match_downcase", r#"a match index's "downcase" is not true or false"#;
+        /// A match index's `"short_words"` is not a boolean, or is true
+        /// beside the standard tokenizer or n-grams shorter than 3.
+        MatchShortWords => "match_short_words", r#"a match index's "short_words" is not true or false, or is true without n-grams of length 3 or more"#;
+        /// A match index's `"k"` is not an integer from 3 to 16.
+        MatchK => "match_k", r#"a match index's "k" is not an integer from 3 to 16"#;
+        /// A match index's `"m"` is not a power of two from 32 to 65536.
+        MatchM => "match_m", r#"a match index's "m" is not a power of two from 32 to 65536"#;
         /// A field's output list, or its index set, is empty.
         NoOutputs => "no_outputs", "no outputs";
         /// A field names one output, or one index, twice.

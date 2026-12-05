@@ -27,6 +27,7 @@ package record
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -130,6 +131,116 @@ type Field struct {
 	// (JsonSearch) takes the JSON index's; nil runs a target under its
 	// defaults, and no other target takes any.
 	TargetOptions *TargetOptions
+	// Match are the options of the field's match index, or nil for the
+	// defaults. Only a field whose outputs include Match takes them.
+	Match *MatchOptions
+}
+
+// MatchOptions are a match index's options, as a plan gives them:
+// stack-encrypt's match options, by the same names. An option left nil
+// takes stack-encrypt's default. A field with no MatchOptions writes the
+// bare "match". A field with them writes the object {"match": {...}}, with
+// only the options set.
+//
+// stack-encrypt checks each option's value when it reads the plan, and its
+// refusal names the option: the reasons match_tokenizer, match_downcase,
+// match_short_words, match_k and match_m. [MatchOptions.Check] checks only
+// what the host alone knows.
+type MatchOptions struct {
+	// Tokenizer is how text is cut into tokens.
+	Tokenizer *Tokenizer
+	// Downcase says whether text is lower-cased first.
+	Downcase *bool
+	// ShortWords says whether each word shorter than one n-gram is also a
+	// token.
+	ShortWords *bool
+	// K is the number of filter bits each token sets.
+	K *int
+	// M is the size of the filter in bits.
+	M *int
+}
+
+// Tokenizer is a match index's tokenizer: the standard tokenizer or
+// n-grams of a length. The standard tokenizer cuts whole words.
+type Tokenizer struct {
+	// Standard names the standard tokenizer. Ngram is then 0.
+	Standard bool
+	// Ngram is the length of each n-gram, when Standard is false.
+	Ngram int
+}
+
+// Check refuses what only the host can see is wrong: a Tokenizer that
+// names both the standard tokenizer and an n-gram length. The wire form
+// has room for one. stack-encrypt checks every value.
+func (o *MatchOptions) Check() error {
+	if t := o.Tokenizer; t != nil && t.Standard && t.Ngram != 0 {
+		return fmt.Errorf("match option tokenizer names the standard tokenizer and %d-grams; it takes one", t.Ngram)
+	}
+	return nil
+}
+
+// Clone is a copy of the options that shares no pointer with o, or nil
+// for nil.
+func (o *MatchOptions) Clone() *MatchOptions {
+	if o == nil {
+		return nil
+	}
+	c := &MatchOptions{
+		Downcase:   clonePtr(o.Downcase),
+		ShortWords: clonePtr(o.ShortWords),
+		K:          clonePtr(o.K),
+		M:          clonePtr(o.M),
+	}
+	if o.Tokenizer != nil {
+		t := *o.Tokenizer
+		c.Tokenizer = &t
+	}
+	return c
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+// wire is the options object as the plan spells it: only the options set,
+// in the order stack-encrypt's form lists them.
+//
+// The bytes can differ from the ones stack-encrypt's own serializer writes
+// for the same options. That serializer writes the bare "match" for the
+// default options, writes every option, and leaves out short_words when it
+// is off. This writes the options given, even one equal to its default.
+//
+// The difference is safe: stack-encrypt reads both forms as the same
+// options, and the terms derive from the options it reads. A plan is sent
+// with each call and never stored. One test compares a Go plan with a plan
+// Rust wrote (readQueryFixture in package encrypt), and that plan has a
+// bare match index.
+func (o *MatchOptions) wire() value.Object {
+	out := value.Object{}
+	if t := o.Tokenizer; t != nil {
+		var tokenizer any = "standard"
+		if !t.Standard {
+			tokenizer = value.Object{{Key: "ngram", Value: int64(t.Ngram)}}
+		}
+		out = append(out, value.Field{Key: "tokenizer", Value: tokenizer})
+	}
+	if o.Downcase != nil {
+		out = append(out, value.Field{Key: "downcase", Value: *o.Downcase})
+	}
+	if o.ShortWords != nil {
+		out = append(out, value.Field{Key: "short_words", Value: *o.ShortWords})
+	}
+	if o.K != nil {
+		out = append(out, value.Field{Key: "k", Value: int64(*o.K)})
+	}
+	if o.M != nil {
+		out = append(out, value.Field{Key: "m", Value: int64(*o.M)})
+	}
+	return out
 }
 
 // TargetOptions are a target's options, as a plan gives them: the JSON
@@ -432,6 +543,14 @@ func (p *Plan) Validate() error {
 		if f.TargetOptions != nil && !f.IsTarget() {
 			return fmt.Errorf("record: field %q has target options and no target", f.Name)
 		}
+		if f.Match != nil {
+			if !slices.Contains(f.Outputs, Match) {
+				return fmt.Errorf("record: field %q has match options and no match index", f.Name)
+			}
+			if err := f.Match.Check(); err != nil {
+				return fmt.Errorf("record: field %q: %v", f.Name, err)
+			}
+		}
 		// A JSON document is stored only through a target that stores one
 		// (JsonSearch); the engine refuses a json field with no target
 		// (json_needs_target), and saying it here names the field first.
@@ -543,6 +662,10 @@ func (p *Plan) Wire() value.Object {
 		default:
 			outputs := make([]any, len(f.Outputs))
 			for i, o := range f.Outputs {
+				if o == Match && f.Match != nil {
+					outputs[i] = value.Object{{Key: string(Match), Value: f.Match.wire()}}
+					continue
+				}
 				outputs[i] = string(o)
 			}
 			spec = append(spec, value.Field{Key: "outputs", Value: outputs})

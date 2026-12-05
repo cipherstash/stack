@@ -415,6 +415,35 @@ the value is one of those. A match *query* of such text is refused with
 `ErrTerm`, because an empty filter as a query would match every row. An EQL
 `TextMatch` field is stricter, as "EQL columns" below says.
 
+`encrypt.Match` takes the options of Stack Encrypt's match index, by its
+names:
+
+| Option | Go | Default |
+|---|---|---|
+| `tokenizer` | `encrypt.MatchNgram(length)` or `encrypt.MatchStandard()` | 3-grams |
+| `downcase` | `encrypt.MatchDowncase(bool)` | `true` |
+| `short_words` | `encrypt.MatchShortWords(bool)` | `false` |
+| `k` | `encrypt.MatchK(k)`, 3 to 16 | 3 |
+| `m` | `encrypt.MatchM(m)`, a power of two from 32 to 65536 | 256 |
+
+EQL's match types use 3-grams, lower case, short words, `k` = 6 and `m` =
+2048:
+
+```go
+encrypt.Match(encrypt.MatchNgram(3), encrypt.MatchDowncase(true),
+	encrypt.MatchShortWords(true), encrypt.MatchK(6), encrypt.MatchM(2048))
+```
+
+A stored filter and a query term agree only under the same options, and a
+query of a field uses the field's options.
+
+An option given twice, or a nil option, is an error from the declaration's
+`Err` when it is built. Stack Encrypt checks each option's value when it
+reads the plan. Its refusal names the option, such as the reason `match_k`
+for a `k` outside 3 to 16. An `encrypt.Checker` gives that refusal before
+any call sends the plan, and so does the first call. `stashgen` does not
+write index options yet.
+
 Terms are byte-equal to the ones the Rust crate derives, so a term from
 `users.Fields.Email.Eq` compares against a stored term written from any
 language. `EqualityTerm.Equal` compares in constant time; `OreTerm.Compare`

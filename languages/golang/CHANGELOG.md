@@ -41,6 +41,33 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Added
 
+- **A match index takes its options.** `encrypt.Match` takes the options
+  of Stack Encrypt's match index, by its names: `encrypt.MatchNgram` or
+  `encrypt.MatchStandard` (the tokenizer), `encrypt.MatchDowncase`,
+  `encrypt.MatchShortWords`, `encrypt.MatchK` and `encrypt.MatchM`. An
+  option left out takes Stack Encrypt's default. Before, `encrypt.Match`
+  had no option to take.
+  - The plan writes a match index with options in the object form that
+    Stack Encrypt reads. A match index with no options writes the same
+    bytes as before.
+  - A query of the field, its `Verify` and its `TargetLimit` use the
+    field's options, so its query terms agree with its stored filters.
+  - With EQL's options (3-grams, lower case, short words, `k` = 6,
+    `m` = 2048), a field stores the filter that EQL's `TextMatch` stores
+    for the same text.
+  - An option given twice, or a nil option, is an error from the
+    declaration's `Err` when it is built. Stack Encrypt checks each
+    option's value when it reads the plan. Its refusal names the option in
+    the message and in the reason: `match_tokenizer`, `match_downcase`,
+    `match_short_words`, `match_k` or `match_m`. An `encrypt.Checker` gives
+    that refusal before any call sends the plan.
+  - `MatchOptions` returns a copy, so a change to it changes no plan.
+  - The SDK names the field behind a failed term by deriving it again.
+    That step derives a match term under the default options only. So it
+    now refuses a match index with options.
+  - `encrypt.Index` has a new method, `MatchOptions`.
+  - `stashgen` still refuses index options, now because it does not write
+    them.
 - `gensupport.UUID`, the kind `"uuid"`: a field that the engine seals and
   opens as a UUID. A UUID is sixteen bytes with the logical type UUID. The
   field takes an equality index, and no order or match index. The value of
