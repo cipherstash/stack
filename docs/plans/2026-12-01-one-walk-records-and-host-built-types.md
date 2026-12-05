@@ -2083,10 +2083,16 @@ codec. After step 1.3, that fuzzing covers the new node.
     combinators, and the cipher runs it.
 18. The main calls: how are the keyset's `encrypt` and `decrypt` overloaded
     through traits, so that one method serves a scalar, a tree, and a
-    record? `EncryptTarget<S>` chooses the declaration for encrypt. Decrypt
-    has no trait like it yet.
+    record? Answered: `EncryptTarget<S>` chooses the declaration for
+    encrypt, and `DecryptSource<P>` chooses it for decrypt. Each stored type
+    has an impl for each plaintext type it opens to.
 19. Decrypt's type check: what tells the compiler that a target opens to a
-    given plaintext type? Encrypt has `EncryptTarget<S>`.
+    given plaintext type? Answered: `DecryptSource<P>`, as today
+    (`packages/stack-encrypt/src/target/conversion.rs:74`).
+    `P::decrypt_from(stored, &cipher)` compiles only when the stored type
+    is `DecryptSource<P>`. Today the trait returns a `Decryption`. In step
+    1.4 it returns the decrypt half of the type's declaration. The spike
+    has no such trait: its decrypt takes any plaintext type.
 20. A stored record with no term: does decrypt ignore the missing term?
     Answered: yes. Decrypt needs only what opens. Step 1.4 changes `Open` so
     that it never reads a term.
