@@ -78,7 +78,7 @@ The format of a stored type is written once for each language.
 | Resolver | The code in `eql-bindings` that builds an EQL type's stored form in Rust today, for every language |
 | Deserializer and visitor | In Go or TypeScript, the deserializer reads the tree and calls the visitor for each node. The visitor builds the value |
 | Spike | Code written to test the design, in draft PR #2043. It is not for merging |
-| G1 to G8 | The eight groundwork pull requests. See [Groundwork](#groundwork) |
+| G1 to G9 | The nine groundwork pull requests. See [Groundwork](#groundwork) |
 
 ## Decisions
 
@@ -88,7 +88,7 @@ Decisions by Dan Draper:
   `StackCipherText`. A record is a `Map`, and a batch of records is a
   `Sequence` of `Map`.
 - One walk of a record reproduces what is stored today. No stored format
-  changes.
+  changes. The one exception is the prefix on an EQL value's `c`, below.
 - A record's plan implements `EncryptTarget`. The plan builds an interim
   step with the combinators, and the cipher seals that step.
 - The tree crosses to a language binding in the transport codec.
@@ -125,6 +125,9 @@ Decisions by Dan Draper:
   Decided on 5 December 2026.
 - The Go SDK's struct tag becomes `null=omitted`. `null=sql` stays for a
   time as a deprecated spelling. Decided on 5 December 2026.
+- An EQL value's `c` is written with the prefix `rc:1:`, in place of
+  `stack-encrypt:1:`. A reader accepts both, so every stored value still
+  opens. Decided on 5 December 2026.
 - On decrypt, the stored `i` of an EQL value has to match the plan's label,
   as in the Go SDK today. The label is independent of the name of the
   database column, so a renamed column does not stop old rows from opening.
@@ -177,9 +180,19 @@ Decisions from the spike, made between 2 December 2026 and 5 December 2026:
   private.
 - The readability refactor of the dynamic record path (#2042) merges first.
 
-Stored data fixes one format, so this plan does not choose it. An EQL
-value's `c` is the text `stack-encrypt:1:` followed by base64 of the sealed
-leaf. Production data has that form.
+**The prefix on `c`.** An EQL value's `c` is a prefix followed by base64 of
+the sealed leaf. Today the prefix is `stack-encrypt:1:`
+(`packages/eql/crates/eql-bindings/src/encryption.rs:135`). No decision
+record chose it, and production data has it.
+
+The prefix becomes `rc:1:` for every value that is written. A reader
+accepts both prefixes, so every stored value still opens. The two prefixes
+differ from their first character, so a reader cannot mistake one for the
+other.
+
+The change is one-way for software that is already released. A reader from
+before the change does not open a value with the new prefix. Open question
+41 asks how the change is rolled out.
 
 ## Why
 
@@ -1070,6 +1083,7 @@ to G3 have merged into `next`. The others are based on it.
 | G6 | The layout of the shared modules of `stack-encrypt` | Not started |
 | G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | Not started |
 | G8 | `TextMatch` stores the empty filter for text that cuts no token | #2054, draft |
+| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | Not started |
 
 **G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
 0.10 that this repository calls, behind an `aes` feature. The pull request
@@ -2048,3 +2062,8 @@ codec. After step 1.3, that fuzzing covers the new node.
     deprecated spelling. The tag is in programs that use the SDK
     (`languages/golang/stashgen/declaration.go:78`). A field takes the tag
     whether or not it is stored as an EQL type.
+41. The new prefix on `c`: is it rolled out in one release or in two? A
+    reader that is already released does not open a value with the new
+    prefix. With two releases, the first one accepts both prefixes and
+    still writes the old one. The second one writes the new prefix. A
+    program can then upgrade every reader before any writer changes.
