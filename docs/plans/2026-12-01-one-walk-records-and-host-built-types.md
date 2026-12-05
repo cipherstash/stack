@@ -5,8 +5,10 @@ Status: draft, 1 December 2026, updated 6 December 2026. The decisions in
 
 A spike of the encrypt, decrypt, and query paths is in draft PR #2043. That
 PR is not for merging. The table in [Groundwork](#groundwork) says which
-groundwork pull requests exist. No other step is built. Code is cited as it
-stands on `next` at `b939de404`.
+groundwork pull requests exist. No other step is built.
+
+Code is cited as it stands on `next` at `b939de404`. The answers of 5 and 6
+December 2026 cite `next` at `bf69526db`.
 
 ## Contents
 
