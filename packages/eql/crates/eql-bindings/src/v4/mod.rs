@@ -121,10 +121,10 @@ pub mod terms {
     ///
     /// Text with no token is refused: a query's filter is never empty. Such
     /// text is empty, separators only, or one letter. A stored
-    /// [`BloomFilter`] of such text is the empty filter. No
-    /// `QueryBloomFilter` that Stack Encrypt derives finds it. The JSON and
-    /// JSON Schema are [`BloomFilter`]'s. Only what Stack Encrypt derives
-    /// into it differs.
+    /// [`BloomFilter`] of such text is the empty filter, which no query
+    /// finds: EQL v4's SQL also raises on a query operand whose `bf` is
+    /// empty. The JSON and JSON Schema are [`BloomFilter`]'s. Only what
+    /// Stack Encrypt derives into it differs.
     #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
     #[serde(transparent)]
     pub struct QueryBloomFilter(pub BloomFilter);

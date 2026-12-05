@@ -1216,7 +1216,8 @@ async fn a_value_of_another_kind_is_refused_not_converted() {
 /// that contain it as a whole word, such as "Ng" and "Mike Ng". The query
 /// does not find a longer name that the surname begins. A full-name query
 /// is its 3-grams, so it finds a longer name too. No query finds the two
-/// rows whose text cuts no token, in either column.
+/// rows whose text cuts no token, in either column, and a `TextMatch` query
+/// built by hand with an empty filter is refused.
 #[test]
 #[ignore = "requires EQL_TEST_DATABASE_URL pointing to an EQL v4 database"]
 fn postgres_finds_two_letter_surnames() {
@@ -1320,6 +1321,38 @@ fn postgres_finds_two_letter_surnames() {
         assert_eq!(matched, want, "TextMatch @@ {needle:?}");
         assert_eq!(search, want, "TextSearch @@ {needle:?}");
     }
+
+    // An operand built by hand with an empty filter is refused. Stack
+    // Encrypt never builds one. Without the refusal, the operand would find
+    // rows 7 and 8, which no match query should find.
+    let mut empty = runtime.block_on(async {
+        let query: text::TextMatchQuery = "Nguyen"
+            .to_owned()
+            .encrypt_into_with_context(&keyset, column())
+            .await
+            .unwrap();
+        serde_json::to_value(&query).unwrap()
+    });
+    empty["bf"] = serde_json::json!([]);
+    let error = db
+        .query(
+            "SELECT id FROM v4_surnames WHERE name @@ $1::text::jsonb::eql_v4.query_text_match",
+            &[&empty.to_string()],
+        )
+        .expect_err("a match query with an empty filter is refused");
+    assert_eq!(
+        error.code().map(postgres::error::SqlState::code),
+        Some("22023"),
+        "an empty filter is an invalid parameter value: {error}"
+    );
+    let message = error
+        .as_db_error()
+        .map(|e| e.message().to_owned())
+        .unwrap_or_default();
+    assert!(
+        message.contains("eql_v4.query_text_match value has no \"bf\" term"),
+        "the message names the domain and the term: {message}"
+    );
 }
 
 /// Needs an EQL v4 installation; uses fresh real ciphertext with a fake key

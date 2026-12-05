@@ -474,7 +474,9 @@ without loss, and refuses it otherwise.
   query of such text is refused, as it is for `TextMatch`. A stored
   `TextMatch` value of such text has the empty filter too (amended
   2026-12-05): a match filter is built the same way in every type. Before
-  the amendment, `TextMatch` refused to store such text. The v3 domains are cipherstash-client's format
+  the amendment, `TextMatch` refused to store such text. The extractor
+  over `eql_v4.query_text_match` refuses `"bf": []` too, from the same
+  date, so no match query has an empty filter. The v3 domains are cipherstash-client's format
   and keep requiring every term, byte for byte, so here the v4 SQL differs
   from the v3 SQL. The one source holds both forms between version-block directive lines (`-- {{#v3}}` … `-- {{/v3}}`,
   `-- {{#v4}}` … `-- {{/v4}}`), which the renderer keeps for their own
