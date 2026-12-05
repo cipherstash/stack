@@ -53,7 +53,7 @@ Stored data fixes one format, so this plan does not choose it. An EQL
 value's `c` is the text `stack-encrypt:1:` followed by base64 of the sealed
 leaf. Production data has that form.
 
-Code is cited as it stands on `next` at `54e647124`.
+Code is cited as it stands on `next` at `b939de404`.
 
 ## Contents
 
@@ -120,7 +120,7 @@ one walk. The dynamic record path builds one operation for each field, and
   `shape_record` uses `FieldShape` to take the output back out.
 - **Terms lose their type.** `shape_record` stores each term as a
   passthrough node of bytes (`bytes_node`,
-  `packages/stack-encrypt/src/dynamic/record.rs:2385`).
+  `packages/stack-encrypt/src/dynamic/record.rs:713`).
 
 The pieces for one walk exist in `vitaminc-aead`: `Sink`, `Tee`
 (`packages/vitaminc-aead/src/plaintext/tee.rs`), `EncryptSink::root`
@@ -168,7 +168,7 @@ a type that Rust has.
 (`packages/stack-encrypt/src/dynamic/query.rs:281`). Its operand has one of
 four fixed shapes (`:290`). The answer crosses through serde. Each language
 SDK has a second reader for the answer, such as Go's `parseQueryTerm`
-(`languages/golang/encrypt/query.go:184`). A query with more structure than
+(`languages/golang/encrypt/query.go:197`). A query with more structure than
 those four shapes has no form to use.
 
 ## The design
@@ -807,7 +807,7 @@ in a plan means `k` = 3 and `m` = 256. For the text "Ada Lovelace" that is
 that asks for it.
 
 Rust's plan accepts the options in an object form
-(`packages/stack-encrypt/src/dynamic/record.rs:1206`). Go's plan cannot send
+(`packages/stack-encrypt/src/dynamic/record/plan.rs:1055`). Go's plan cannot send
 them, for two reasons:
 
 - Go has no option to give. `MatchOption` is an interface with no
@@ -875,7 +875,7 @@ What the node gives every reader:
   are the same kind of node. Only a passthrough can contain plaintext.
 - A reader can tell a term by its kind. Record decrypt does not change in
   this plan. It takes the `c` and `passthrough` outputs by the plan's keys
-  today (`packages/stack-encrypt/src/dynamic/record.rs:1852`).
+  today (`packages/stack-encrypt/src/dynamic/record.rs:381`).
 - A reader takes a length and then the bytes.
 
 A new kind of term needs no change to the codec in any language. The limit
@@ -1122,7 +1122,7 @@ questions.
 Rules for both:
 
 - **One parser for each language.** Outside tests, Go decodes the tree in
-  one place (`languages/golang/encrypt/records.go:93`, through a wrapper).
+  one place (`languages/golang/encrypt/records.go:94`, through a wrapper).
   After #2003, the function that call reaches is `UnmarshalCipherText` in
   `encrypt/frame`. That function becomes a visitor on the new reader, or it
   is removed when the caller moves.
@@ -1207,7 +1207,7 @@ Removed from `stack-encrypt`:
   `:1196`, and `:1248`). The branch of `target_limit` for an EQL type's
   match options is removed too.
 - The record's `eql` output key (`EQL_KEY`,
-  `packages/stack-encrypt/src/dynamic/record.rs:177`), and the refusal
+  `packages/stack-encrypt/src/dynamic/record/plan.rs:25`), and the refusal
   `NoEqlNode`.
 - The `"eql"` form of a query's answer (`query.rs:392`), and the SQL domain
   in the answer. Both exist because a resolver returns finished EQL JSON.
@@ -1307,7 +1307,7 @@ marked deprecated, and build it from the new tree. Three facts apply:
 
 - A program cannot call `Cipher.QueryTerm` itself. The method takes a plan
   type from an `internal` package
-  (`languages/golang/encrypt/query.go:140`).
+  (`languages/golang/encrypt/query.go:153`).
 - A generated file calls `Term`, `Range`, and `NullTerm` in `gensupport`
   (`languages/golang/encrypt/gensupport/field.go:121`, `:131`, and `:143`).
   Each returns a term's bytes.
@@ -1360,7 +1360,7 @@ conformance suites pass on the new form.
 | A drift check for the generated TypeScript types | 1.6 | New, like `types:check` for Go (`.github/workflows/test-eql.yml:768`) |
 | `scripts/__tests__/go-release-artifact.test.mjs` | 1.7 | It expects five guests (`:166`). The number becomes three |
 | `scripts/__tests__/stack-exchange-conformance.test.mjs` and `scripts/__tests__/go-binding-test.test.mjs` | 1.7 | Both require the task `wasm:guest:build:eql:deterministic` (`:378` and `:124`) |
-| The EQL guest builds in `.github/workflows/tests-golang.yml` | 1.7 | Removed (`:242` and `:245`) |
+| The EQL guest builds in `.github/workflows/tests-golang.yml` | 1.7 | Removed (`:246` and `:249`) |
 | The suites that read a query's operand | 2.3 | Move to the tree form |
 | The mutation gate on `stack-encrypt` | 1.4 | New sinks and adapters need tests that fail under each mutant |
 | The compiler-message snapshots in `packages/stack-encrypt/tests/ui` | 1.4 | Regenerated. A declaration gives other messages than an `Encryption` |
@@ -1477,8 +1477,8 @@ codec. After step 1.3, that fuzzing covers the new node.
 16. `Cipher`'s methods that take a plan: do they change in step 1.4? Six
     methods beside `QueryTerm` take a `*record.Plan` from `internal/record`:
     `Verify`, `TargetLimit`, `Contexts`, `Seal`, `Open`, and `JSONOpen`
-    (`languages/golang/encrypt/query.go:292`,
-    `languages/golang/encrypt/records.go:47`). A program outside the module
+    (`languages/golang/encrypt/query.go:305`,
+    `languages/golang/encrypt/records.go:48`). A program outside the module
     cannot name that type, so only generated code calls them. Step 1.4
     rewrites the path behind `Seal` and `Open`. The Go SDK's principle 7
     says that no method that a user touches is called a plan or returns
