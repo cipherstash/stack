@@ -191,8 +191,14 @@ differ from their first character, so a reader cannot mistake one for the
 other.
 
 The change is one-way for software that is already released. A reader from
-before the change does not open a value with the new prefix. Open question
-41 asks how the change is rolled out.
+before the change does not open a value with the new prefix. So the change
+takes two releases:
+
+1. The first release accepts both prefixes, and still writes the old one.
+2. The second release writes `rc:1:`.
+
+A program upgrades every reader to the first release before any writer
+moves to the second. No stored value is encrypted again.
 
 ## Why
 
@@ -2062,8 +2068,8 @@ codec. After step 1.3, that fuzzing covers the new node.
     deprecated spelling. The tag is in programs that use the SDK
     (`languages/golang/stashgen/declaration.go:78`). A field takes the tag
     whether or not it is stored as an EQL type.
-41. The new prefix on `c`: is it rolled out in one release or in two? A
-    reader that is already released does not open a value with the new
-    prefix. With two releases, the first one accepts both prefixes and
-    still writes the old one. The second one writes the new prefix. A
-    program can then upgrade every reader before any writer changes.
+41. The new prefix on `c`: is it rolled out in one release or in two?
+    Answered: two. A reader that is already released does not open a value
+    with the new prefix. The first release accepts both prefixes and still
+    writes the old one. The second release writes the new prefix. A program
+    can then upgrade every reader before any writer changes.
