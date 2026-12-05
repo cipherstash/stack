@@ -2097,7 +2097,7 @@ codec. After step 1.3, that fuzzing covers the new node.
     Answered: yes. Decrypt needs only what opens. Step 1.4 changes `Open` so
     that it never reads a term.
 21. The order of the checks: does the context have to be checked before the
-    plaintext is read? Proposed: yes, for the caller's context. A context
+    plaintext is read? Answered: yes, for the caller's context. A context
     read from a field of the record is checked after the walk, because the
     walk reads it. See [The order of the checks](#the-order-of-the-checks).
 22. `contexts()`: how does a declaration report its contexts without a run,
