@@ -50,7 +50,8 @@ pub use encrypt::shape;
 // Other crates are built against `tags`, the old path of `leaf::tags`.
 #[doc(hidden)]
 pub use leaf::tags;
-// Other crates are built against `typed`, the old path of `decrypt`.
+// Other crates are built against `typed`, the old path of `decrypt`. The
+// derive's output names it too.
 #[doc(hidden)]
 pub mod typed {
     pub use crate::decrypt::*;

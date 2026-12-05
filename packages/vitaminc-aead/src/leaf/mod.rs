@@ -315,7 +315,7 @@ pub fn sealed_null_type(ty: FixedType) -> FixedType {
 ///     read_leaf_item, typed_null_len, write_typed_null, Item, ScalarError,
 /// };
 /// use vitaminc_aead::plaintext::{FixedType, Logical, Width};
-/// use vitaminc_aead::tags;
+/// use vitaminc_aead::leaf::tags;
 /// use vitaminc_protected::{Controlled, Protected};
 ///
 /// let date = FixedType::new(Some(Logical::Date), Width::I32).expect("fixed");

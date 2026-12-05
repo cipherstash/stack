@@ -254,7 +254,7 @@ mod sealed {
 /// for every leaf.
 ///
 /// ```
-/// use vitaminc_aead::typed::{Never, TakesScalar};
+/// use vitaminc_aead::decrypt::{Never, TakesScalar};
 /// use vitaminc_aead::{
 ///     DecodeError, Decrypt, Encrypt, EncryptRef, FixedType, Logical, Physical, ScalarTarget,
 ///     Sink,

@@ -2,7 +2,7 @@ use crate::plaintext::{Encrypt, EncryptRef, FixedType, Sink};
 
 /// A borrowed plaintext as an [`Encrypt`] source: what
 /// [`EncryptRef::lend`] returns. It walks exactly as `&T` does.
-pub struct Lent<'a, T: ?Sized>(pub(crate) &'a T);
+pub struct Lent<'a, T: ?Sized>(pub(in crate::plaintext) &'a T);
 
 impl<T: ?Sized> Clone for Lent<'_, T> {
     fn clone(&self) -> Self {
