@@ -16,6 +16,8 @@
 //!
 //! Both traits are re-exported from the crate root.
 
+pub(crate) mod node;
+
 use core::future::Future;
 use std::collections::HashSet;
 

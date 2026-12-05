@@ -3,9 +3,9 @@
 use vitaminc_protected::{Choice, OpaqueDebug, TimingSafeEq};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use crate::decrypt::FromScalar;
 use crate::plaintext::kinds::{decimal as conv, strip_trailing_zeros};
 use crate::plaintext::{depth, Encrypt, FixedType, Int, Logical, Physical, Scalar, Sink, Width};
-use crate::typed::FromScalar;
 
 /// A decimal number, held as its mantissa and scale and wiped when it is
 /// dropped: the value is `mantissa × 10^-scale`.

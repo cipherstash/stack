@@ -77,7 +77,7 @@ where
     ///
     /// The value is sealed against [`Context::for_map_entry`](crate::Context::for_map_entry)
     /// of the caller's AAD and `key` — the same contract as the dynamic
-    /// encrypting walk ([`crate::encrypt`]) — so a stored entry's cleartext key
+    /// encrypting walk ([`crate::encrypt`](fn@crate::encrypt)) — so a stored entry's cleartext key
     /// cannot be swapped or renamed undetected. Open with a counterpart that
     /// derives the same binding (e.g. `Aes256Cipher::open_encrypted_entry`).
     pub fn encrypt_entry<'a, A>(
@@ -147,7 +147,7 @@ where
     /// receives [`Context::for_map_entry`](crate::Context::for_map_entry) of the
     /// caller's AAD and `key`, and every inner entry must be sealed against
     /// (a derivation of) it — the same chain the dynamic encrypting walk
-    /// ([`crate::encrypt`]) composes when it encrypts a nested
+    /// ([`crate::encrypt`](fn@crate::encrypt)) composes when it encrypts a nested
     /// map inside an entry. Renaming the outer key, or splicing in a nested
     /// map sealed under another record's AAD, then fails at every inner
     /// open. Open with the counterpart derivation

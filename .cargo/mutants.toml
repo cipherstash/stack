@@ -181,7 +181,7 @@ exclude_re = [
   # exists to call `scalar`, `typed_null` or `passthrough` on, and replacing
   # those bodies with `Ok(())` cannot be observed. Its `seq` and `map`
   # mutants are unviable for the same reason.
-  'vitaminc-aead/src/typed\.rs:\d+:\d+: replace <impl Sink for Nothing>::(scalar|typed_null|passthrough) -> Result<\(\), DecodeError> with Ok\(\(\)\)$',
+  'vitaminc-aead/src/decrypt/sinks/nothing\.rs:\d+:\d+: replace <impl Sink for Nothing>::(scalar|typed_null|passthrough) -> Result<\(\), DecodeError> with Ok\(\(\)\)$',
   # vitaminc-aead — equivalent. `max` picks the larger of two depths, and
   # when they are equal `a > b` and `a >= b` return the same number. Its
   # other mutants stay gated.

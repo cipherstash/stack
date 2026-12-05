@@ -339,7 +339,7 @@ mod wire_versions {
     //! sealed raw bytes. The cipher, and so the typed path, refuses
     //! every version 1 leaf.
     use super::*;
-    use crate::tags;
+    use crate::leaf::tags;
 
     /// Seal a leaf as the 0.5.1 `seal_leaf` did: version 1 in front,
     /// and version 1 bound into the AAD.
@@ -429,5 +429,8 @@ fn a_static_scalar_seals_the_same_leaf_plaintext_a_host_value_does() {
     assert_eq!(opened_frame.risky_ref(), opened_rust.risky_ref());
     // The sealed leaf is the tagged text: `STRING` then the bytes, with
     // no length prefix.
-    assert_eq!(opened_rust.risky_ref(), &[crate::tags::STRING, b'h', b'i']);
+    assert_eq!(
+        opened_rust.risky_ref(),
+        &[crate::leaf::tags::STRING, b'h', b'i']
+    );
 }

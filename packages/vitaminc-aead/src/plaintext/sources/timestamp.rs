@@ -3,10 +3,10 @@
 use vitaminc_protected::{OpaqueDebug, TimingSafeEq};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use crate::decrypt::FromScalar;
 use crate::plaintext::{
     depth, Encrypt, FixedType, Int, Logical, Physical, Scalar, Sink, TimeUnit, Width,
 };
-use crate::typed::FromScalar;
 
 /// A UTC instant that is wiped when dropped, and always encrypts.
 ///

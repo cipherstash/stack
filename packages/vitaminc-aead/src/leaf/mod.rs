@@ -38,10 +38,11 @@
 //! read one, and [`read`] and [`read_leaf`] refuse one, so a reader that
 //! does not know about typed nulls fails closed.
 
+pub mod tags;
+
 use crate::plaintext::kinds::{
     timestamp_nanos, FixedType, Float, Int, Logical, Physical, TimeUnit, Width, MAX_DECIMAL_SCALE,
 };
-use crate::tags;
 use vitaminc_protected::Buffer;
 
 /// Which wire form a scalar is in.
@@ -314,7 +315,7 @@ pub fn sealed_null_type(ty: FixedType) -> FixedType {
 ///     read_leaf_item, typed_null_len, write_typed_null, Item, ScalarError,
 /// };
 /// use vitaminc_aead::plaintext::{FixedType, Logical, Width};
-/// use vitaminc_aead::tags;
+/// use vitaminc_aead::leaf::tags;
 /// use vitaminc_protected::{Controlled, Protected};
 ///
 /// let date = FixedType::new(Some(Logical::Date), Width::I32).expect("fixed");

@@ -1,4 +1,5 @@
 use super::*;
+use crate::encrypt::*;
 use crate::frame::{FrameWriteError, MAX_DEPTH};
 use crate::plaintext::{render, visit_seq, Int, Raw};
 use crate::seal::leaves_with_aad;
