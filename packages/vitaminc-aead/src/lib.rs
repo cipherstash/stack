@@ -33,10 +33,6 @@ mod aad;
 pub mod aes;
 mod ciphertext;
 mod context;
-#[cfg(feature = "jiff")]
-mod date_value;
-#[cfg(feature = "rust_decimal")]
-mod decimal_value;
 pub mod decrypt;
 pub mod encrypt;
 pub mod frame;
@@ -54,17 +50,12 @@ pub use encrypt::shape;
 // Other crates are built against `tags`, the old path of `leaf::tags`.
 #[doc(hidden)]
 pub use leaf::tags;
-#[cfg(feature = "jiff")]
-#[cfg_attr(docsrs, doc(cfg(feature = "jiff")))]
-mod timestamp;
 // Other crates are built against `typed`, the old path of `decrypt`.
 #[doc(hidden)]
 pub mod typed {
     pub use crate::decrypt::*;
 }
 mod unspecified;
-#[cfg(feature = "uuid")]
-mod uuid_value;
 
 // The data model: sources, sinks and the scalar kinds.
 #[doc(inline)]
@@ -100,15 +91,15 @@ pub use frame::{to_frame, Frame, FrameWriter, OwnedFrame, PassthroughFrame};
 // Wipeable scalars: a UTC instant that always encrypts, and a date, a
 // decimal and a uuid, each the leaf of the type it wraps.
 #[cfg(feature = "jiff")]
-pub use date_value::Date;
+pub use plaintext::sources::date::Date;
 #[cfg(feature = "rust_decimal")]
-pub use decimal_value::Decimal;
+pub use plaintext::sources::decimal::Decimal;
 #[cfg(feature = "jiff")]
 #[cfg_attr(docsrs, doc(cfg(feature = "jiff")))]
 #[doc(inline)]
-pub use timestamp::{OutOfRange, Timestamp};
+pub use plaintext::sources::timestamp::{OutOfRange, Timestamp};
 #[cfg(feature = "uuid")]
-pub use uuid_value::Uuid;
+pub use plaintext::sources::uuid::Uuid;
 
 pub use aad::{Context, ContextPiece, IntoAad, IntoContext, LeafTypeAad};
 #[cfg(feature = "aes")]

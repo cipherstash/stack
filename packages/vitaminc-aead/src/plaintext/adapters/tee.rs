@@ -4,8 +4,8 @@
 //! source as one sink, so both consumers receive every call in the same
 //! order. Any sinks with the same error type compose, at any depth.
 
-use super::kinds::{FixedType, Logical, Physical};
-use super::{EncryptRef, MapSink, SeqSink, Sink};
+use crate::plaintext::kinds::{FixedType, Logical, Physical};
+use crate::plaintext::{EncryptRef, MapSink, SeqSink, Sink};
 
 /// A pair of sinks that forwards every call to both and pairs the results.
 ///
