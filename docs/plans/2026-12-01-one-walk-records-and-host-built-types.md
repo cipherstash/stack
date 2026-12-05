@@ -807,8 +807,8 @@ in a plan means `k` = 3 and `m` = 256. For the text "Ada Lovelace" that is
 that asks for it.
 
 Rust's plan accepts the options in an object form
-(`packages/stack-encrypt/src/dynamic/record/plan.rs:1055`). Go's plan cannot send
-them, for two reasons:
+(`packages/stack-encrypt/src/dynamic/record/plan.rs:1055`). Go's plan
+cannot send them, for two reasons:
 
 - Go has no option to give. `MatchOption` is an interface with no
   implementation, and `encrypt.Match` ignores its arguments
