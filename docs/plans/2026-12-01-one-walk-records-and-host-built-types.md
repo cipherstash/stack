@@ -50,8 +50,9 @@ After this plan:
 - A target is declared once. That one declaration encrypts it, decrypts it,
   and gives its query terms.
 - A value with an index is walked once. Today each operation walks it.
-- A Rust struct and a record from a language binding go through the same
-  declaration.
+- A Rust struct and a record from a language binding use field
+  declarations of the same kind. A struct's record reads its fields with
+  closures. A plan's record reads them by name.
 - The two crates have a layout a reader can follow: the three calls at the
   top, and one place for each index.
 
@@ -125,6 +126,9 @@ Decisions by Dan Draper:
   Decided on 5 December 2026.
 - The Go SDK's struct tag becomes `null=omitted`. `null=sql` stays for a
   time as a deprecated spelling. Decided on 5 December 2026.
+- A record of a Rust struct is built from closures, with no field names.
+  The closure reads the field and gives its type. A plan's record still
+  reads fields by name. Decided on 6 December 2026.
 - The Go SDK needs no code generator. It reads the fields of a struct while
   the program runs, as `encoding/json` does. The call is
   `cipher.Encrypt(ctx, users, &rows)`. A stored struct can also have a
@@ -350,7 +354,8 @@ Each adapter returns a small struct that is a declaration too.
 | Adapter | `a.convert_from(from)` | Convert what decrypt takes into the parts that `a` opens |
 | Adapter | `a.accepting::<C>()` | Take a context that converts to the one `a` needs |
 | Adapter | `a.under(own)` | Run under a context of its own |
-| Adapter | `a.entry("email")` | Read the entry of that name from a record |
+| Record | `record::<User>().field(select, a)` | A record of a Rust struct. The closure `select` reads one field, and `a` is that field's declaration. No field has a name |
+| Adapter | `a.entry("email")` | Read the entry of that name from a record. A plan from a language binding uses it |
 | Adapter | `a.under_field("email")` | Run `a` under the record's context, then its own name. For a record whose context is one of its fields |
 | Adapter | `fields.context_from("tenant")` | Read the record's context from its entry `tenant`, keep that entry in the clear, and hand the context to each field |
 | Adapter | `fields.record()` | On encrypt, refuse an entry that no field takes |
@@ -411,35 +416,63 @@ has, and a `zip` of two indexes for one operator.
 The spike has one adapter for both, `convert(to, from)`, and `map` for a
 conversion with no way back. Step 1.4 builds the two separate adapters.
 
-**A record.** A struct of two fields is one expression. The derive writes
-it. `label(..)` stands for a field's own label:
+**A record of a Rust struct.** A struct of two fields is one expression.
+The derive writes it. `label(..)` stands for a field's own label:
 
 ```rust
+struct User { email: String, age: i32 }
+
 struct EncryptedUser {
     email: Encrypted<EqualityTerm>,
     age: StackCipherText,
 }
 
-indexed_equality().under(label("users/email")).entry("email")
-    .zip(ciphertext().under(label("users/age")).entry("age"))
-    .record()
+record::<User>()
+    .field(|u| &u.email, indexed_equality().under(label("users/email")))
+    .field(|u| &u.age, ciphertext().under(label("users/age")))
     .convert_into(|(email, age)| EncryptedUser { email, age })
     .convert_from(|stored: EncryptedUser| (stored.email, stored.age))
+    .plaintext_from(|(email, age)| User { email, age })
 ```
 
-On encrypt, the record is walked once. The entry `email` goes to both the
-ciphertext's sink and the equality term's sink. The entry `age` goes to the
-second ciphertext's sink. In the finishing step, each field takes the
+No field has a name. Each closure reads one field of the struct, and gives
+the compiler that field's type. So the sealed value always has the type
+that the compiler checked. `field` takes the closure with the field's
+declaration, so the two cannot get out of order. The name `plaintext_from`
+is proposed.
+
+Each field's declaration is still a sink. Its trait has no plaintext type.
+Only the record has the struct's type.
+
+On encrypt, each closure is called once. Its field is then walked into its
+declaration's sink. The `email` value goes to both the ciphertext's sink
+and the equality term's sink. In the finishing step, each field takes the
 caller's context under its own label. One key request covers both
 ciphertexts.
 
-On decrypt, `convert_from` takes an `EncryptedUser` apart. Each field's
-own `convert_from` then gives its ciphertext, and each ciphertext opens
-under its field's context.
+On decrypt, `convert_from` takes an `EncryptedUser` apart, and each
+ciphertext opens under its field's context. `plaintext_from` builds the
+`User` from the opened fields.
 
-**A plan.** A plan builds the same kind of declaration at run time. It is
-the dynamic form of the record above. Each field's label and name come from
-the plan:
+One mistake stays possible. `plaintext_from` takes the fields by position.
+Two fields of the same type can be exchanged there, and the code compiles.
+`next` has the same limit: `Decryption::zip` and `map` build a struct from
+a tuple (`packages/stack-encrypt/src/target/operations.rs:1471`).
+
+Fields of distinct types cannot be exchanged. A struct is safe when each
+field has a type of its own, such as `Email` for one and `Name` for
+another.
+
+A prototype of a record built this way compiled and ran on Rust 1.94.1. It
+did not cover a record whose context is one of its fields, or a batch.
+
+The spike built a struct's record by name, with `entry` and `record`. A
+name is a string that a person writes, so a hand-written declaration could
+check one field's type and seal another field's value.
+
+**A plan.** A plan builds a record at run time, from field declarations of
+the same kind. A plan has no Rust struct, so it reads each field by name.
+Each field's label and name come from the plan:
 
 ```rust
 plan.fields().iter()
@@ -496,8 +529,8 @@ disagree with itself.
 - **The plaintext's type.** `EncryptTarget<S>` is this design's
   `FromIterator<A>`. `plaintext.encrypt_into::<T>()` is its
   `collect::<B>()`. A target's impl says which plaintext types it takes. For
-  a field of a record, `field(|user: &User| &user.email)` gives the compiler
-  the field's type.
+  a field of a struct's record, the closure in `field(|u| &u.email, ..)`
+  gives the compiler the field's type, and reads the value.
 - **The operator.** A declaration with no index that answers `Eq` has no
   `query::<Eq>()`. Two indexes that both answer one operator do not
   compile either. Today that second case is refused at run time.
@@ -906,7 +939,7 @@ encrypt/
   mod.rs        the keyset's encrypt methods, EncryptInto, run
   traits/
     declaration.rs   Declaration
-    target.rs        EncryptTarget<S>, and field()
+    target.rs        EncryptTarget<S>, and record()
   operations/
     ciphertext.rs    ciphertext(), with its finishing step
     passthrough.rs   passthrough()
@@ -1413,8 +1446,8 @@ seals the leaves and keys the terms.
    28 asks how.
 5. **The targets.** The built-in targets and the 19 targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
-6. **The derive** writes a declaration for a record, and the walk of the
-   plaintext struct.
+6. **The derive** writes a struct's record: `record::<P>()`, with a
+   closure for each field.
 7. **The plan** builds a declaration. The dynamic record path encrypts,
    decrypts, and queries through it. Step 7 may take two or three pull
    requests.
@@ -2134,8 +2167,10 @@ codec. After step 1.3, that fuzzing covers the new node.
     that returns `impl Iterator` states `Item`. A prototype compiled. Each
     index has one line for each operator, written out, with no macro.
 25. `field(..)` and `entry(..)`: is it enough that a derive writes both
-    from one name? The compiler does not check that the closure and the
-    name mean the same field.
+    from one name? Answered: no. In the spike the compiler does not check
+    that the closure and the name mean the same field. A hand-written
+    declaration could get them wrong. A struct's record is built from
+    closures, with no names. See [A declaration](#a-declaration).
 26. The JSON index's walk: does it become a sink? In the spike the sink
     stages the document, and the index's own walk runs in the finishing
     step. A sink could stage each node's path, kind, and canonical bytes,
@@ -2257,3 +2292,7 @@ codec. After step 1.3, that fuzzing covers the new node.
     1.8? Principles 6, 7, 9, and 10 of the Go SDK each describe generated
     code (`docs/sdk-design-principles.md`). The file and its decision
     record change in a pull request of their own.
+47. A struct's record and the adapters for a whole record: how do
+    `context_from` and a batch work for a record that is built from
+    closures? Such a record is not itself a sink. The prototype did not
+    cover either.
