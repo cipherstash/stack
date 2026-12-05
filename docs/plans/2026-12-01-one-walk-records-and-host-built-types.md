@@ -125,6 +125,15 @@ Decisions by Dan Draper:
   Decided on 5 December 2026.
 - The Go SDK's struct tag becomes `null=omitted`. `null=sql` stays for a
   time as a deprecated spelling. Decided on 5 December 2026.
+- The Go SDK needs no code generator. It reads the fields of a struct while
+  the program runs, as `encoding/json` does. The call is
+  `cipher.Encrypt(ctx, users, &rows)`. A stored struct can also have a
+  method that says how it is sealed, and the compiler then checks each
+  field. Decided on 5 December 2026.
+- An SDK mirrors the Rust API as closely as is idiomatic in its language.
+  The Go principle "Generate code with a Go tool" is dropped. The rule that
+  no call takes a context is dropped too. In Go the encryption context is
+  given with `Scope` and `Bind`. Decided on 5 December 2026.
 - The next EQL release waits until this plan is done. What the plan no
   longer needs is deleted, with no deprecation. Decided on 5 December 2026.
 - An EQL value's `c` is written with the prefix `rc:1:`, in place of
@@ -1187,6 +1196,7 @@ the value is stored.
 | 1.5 | A deserializer and a visitor in Go and TypeScript | #2003, 1.3 |
 | 1.6 | The stored types in each language | 1.1, 1.5, and each type's check above |
 | 1.7 | The resolver removed | 1.6 done for every EQL v4 type |
+| 1.8 | The Go SDK without a generator | 1.6 |
 
 PR #2003 moves vitaminc's two Go packages into this repository. Both are
 public:
@@ -1621,8 +1631,8 @@ there (`languages/golang/stashgen/engine.go:102`).
 
 After step 1.7, no resolver answers, and nothing needs one. The EQL package
 of each language has every concrete type that EQL defines, each with its
-visitor. A program names a type by using it. `stashgen` checks a tag
-against those types, where it asks the guest today.
+visitor. A program names a type by using it. Step 1.8 says how a Go program
+does that.
 
 A type is done when its generated Go and TypeScript types pass the
 conformance suite. The step is done when every type whose check passed is
@@ -1676,6 +1686,97 @@ Done when all of these are true:
   the conformance suite;
 - the Go PostgreSQL tests pass on one guest;
 - `stack-encrypt` builds with no resolver.
+
+### 1.8 The Go SDK without a generator
+
+Today a Go program tags a struct and runs `stashgen`. For one test struct
+of 12 sealed fields, the generator writes about 360 lines
+(`languages/golang/encrypt/internal/testusers/profile_stash.go`). They are
+a stored struct, two functions, and a value with the query methods.
+
+A generator cannot tag a struct that another tool writes. PR #1716 is a
+second generator, of 11,213 lines, for a program that uses sqlc. Its
+description says: "there is no struct for stashgen to tag". Issue #1307
+asks for the same thing for protobuf messages.
+
+**The design.** A stored struct is written in Go. Each sealed field has an
+EQL type from the EQL package, and that type says how the field is
+encrypted:
+
+```go
+type User struct {
+    ID    int64
+    Email string
+    Age   int32
+}
+
+// What the database library reads and writes. sqlc can write it.
+type UserRow struct {
+    ID    int64
+    Email eql.TextEq
+    Age   eql.IntegerOrd
+}
+
+var rows []UserRow
+err := cipher.Encrypt(ctx, users, &rows) // one key request
+err = cipher.Decrypt(ctx, rows, &users)
+```
+
+The SDK reads the two structs' fields while the program runs, with Go's
+reflection. `encoding/json` works the same way.
+
+A value that changes with the caller, such as a tenant, is given with
+`cipher.Scope(..)` or `cipher.Bind(..)`, as today
+(`languages/golang/encrypt/cipher.go:70`).
+
+**The stage of each check.** Go cannot compare the fields of two structs
+when it compiles. So these mistakes are found when the code runs:
+
+- a plaintext field of the wrong type for its EQL type;
+- a field that one struct has and the other lacks. A plaintext field with
+  no stored field is refused, so a value is never dropped.
+
+A check function finds them earlier. A program calls it in a test or at
+startup, for each pair of structs.
+
+**The compiler's checks, as an option.** A stored struct
+can have one method that says how it is sealed from its plaintext struct.
+The developer writes it, with one line for each field:
+
+```go
+func (r *UserRow) SealFrom(u User, s *eql.Sealer) {
+    r.ID = u.ID
+    s.TextEq(&r.Email, u.Email)
+    s.IntegerOrd(&r.Age, u.Age)
+}
+
+rows, err := encrypt.Encrypt[UserRow](ctx, cipher, users)
+```
+
+The compiler then refuses a field of the wrong type, and a struct that is
+not sealed from the one given. This form is a function, because a Go method
+cannot have a type parameter. `encoding/json` has the same pair: reflection
+by default, and `json.Marshaler` for a type that writes its own.
+
+**What was checked.** Three small sketches compiled and ran on Go 1.26.10:
+one with reflection, one with the method, and one that lists each column.
+None of them encrypts. Each shows the shape of a call and which mistakes
+the compiler finds.
+
+**The trial.** Before the SDK changes, the design is built for `TextEq` and
+`TextMatch`, the two types of the experiment. It is run with a program that
+uses sqlc, and compared with PR #1716.
+
+**Not designed yet.** See the open questions:
+
+- where a stored struct declares its context, and each field's identity;
+- how a query names a column, with no generated value to call;
+- nulls, a record whose context is one of its fields, a struct sealed as
+  one value, and a JSON document with declared paths;
+- what happens to `stashgen` and to programs that use it today.
+
+Done when a Go program encrypts, decrypts, and queries with no generated
+code, and the trial with sqlc passes.
 
 ## Phase 2: queries
 
@@ -2094,10 +2195,10 @@ codec. After step 1.3, that fuzzing covers the new node.
     writes the old one. The second release writes the new prefix. A program
     can then upgrade every reader before any writer changes.
 42. `stashgen`: does the Go SDK keep its code generator once the stored
-    types are built in Go? Dan Draper's view on 5 December 2026 is that the
-    generator stands in for an API that this design can give directly. The
-    Go parts of this plan assume that it stays: the checks in step 1.6, the
-    layout version in step 2.3, and question 16. Four facts apply:
+    types are built in Go? Answered: the SDK no longer needs one. See step
+    1.8. Parts of this plan were written for generated code, and change
+    with it: the layout version in step 2.3, and questions 15 and 16. Four
+    facts led to the answer:
 
     - `stashgen` runs before the program compiles, so it cannot call a Go
       type. It needs each type's name, plaintext, and outputs as data.
@@ -2114,3 +2215,17 @@ codec. After step 1.3, that fuzzing covers the new node.
     - `Checker.Targets` is a public method that returns the guest's list of
       types (`languages/golang/encrypt/checker.go:73`). Step 1.7 leaves the
       guest with no list.
+43. `stashgen` after step 1.8: is it removed, or kept as an optional tool
+    that writes the method of step 1.8? What does a program that uses
+    generated code today have to change?
+44. A stored struct's context in Go: where is it declared, and where is
+    each field's identity? Today both are in struct tags that `stashgen`
+    reads.
+45. A query in Go with no generated code: how does a program name a
+    column, and get only the operators that the column's type has? One
+    sketch has a column value for each EQL type, with a method for each
+    operator.
+46. The Go design principles: which other principles change with step
+    1.8? Principles 6, 7, 9, and 10 of the Go SDK each describe generated
+    code (`docs/sdk-design-principles.md`). The file and its decision
+    record change in a pull request of their own.
