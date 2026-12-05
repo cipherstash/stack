@@ -58,6 +58,7 @@ criteria = "safe-to-deploy"
 
 [policy."vitaminc-normalize:0.10.0"]
 audit-as-crates-io = false
+criteria = "safe-to-deploy"
 
 [[exemptions.aead]]
 version = "0.5.2"
