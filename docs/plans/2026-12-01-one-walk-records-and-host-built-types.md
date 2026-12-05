@@ -398,7 +398,15 @@ have a part in the pair. Nothing else would change.
 
 A small prototype of `zip` and the two conversions compiled on Rust 1.94.1.
 It had no position marker such as `Right<Here>` in any signature. It did
-not cover `Option`, `Fields`, `under`, or the query lookup.
+not cover `Option`, `Fields`, or `under`.
+
+A second prototype did the same for the query lookup. Each index says
+whether it has an index for each operator, in one line for each operator.
+`zip` reads that from its two sides. So `field.query::<Eq>()` needs no
+position marker either.
+
+Two mistakes still do not compile: a query for an operator that no index
+has, and a `zip` of two indexes for one operator.
 
 The spike has one adapter for both, `convert(to, from)`, and `map` for a
 conversion with no way back. Step 1.4 builds the two separate adapters.
@@ -463,7 +471,7 @@ iterator.
 |---|---|---|
 | Encrypt | `Declaration` | The sink and the finishing step |
 | Decrypt | `Open` | `Open` has an input type of its own: the parts of the stored target that open. Those parts are taken apart under the one context, and one key request follows. Each tree is then opened, and its plaintext is walked into the sink of the output. That sink is a frame for a binding, or a Rust type |
-| Query | `Answers<Op>` | `field.query::<Eq, _>()` is the declaration of the term that a query sends for `Eq`, under the field's own context |
+| Query | `Answers<Op>` | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context |
 
 **One structure, two conversions.** The fields, their names, and each
 field's context are declared once, and both directions use them. A
@@ -491,7 +499,7 @@ disagree with itself.
   a field of a record, `field(|user: &User| &user.email)` gives the compiler
   the field's type.
 - **The operator.** A declaration with no index that answers `Eq` has no
-  `query::<Eq, _>()`. Two indexes that both answer one operator do not
+  `query::<Eq>()`. Two indexes that both answer one operator do not
   compile either. Today that second case is refused at run time.
 
 A record from a language binding has no Rust type, so its checks are made
@@ -2116,13 +2124,15 @@ codec. After step 1.3, that fuzzing covers the new node.
     (`packages/stack-encrypt/src/target/source.rs:52`). The spike has no
     rule for it.
 24. Return types: is a long return type acceptable for a declaration written
-    by hand? A function that returns a declaration has to state its query
-    term's type, as in
+    by hand? Answered: yes, without the position marker. In the spike, a
+    function that returns a declaration states its query term's type as
     `Answers<Eq, Right<Here>, Query: Declaration<Output = EqualityTerm>>`.
-    A function that returns `impl Iterator<Item = u32>` has to state `Item`
-    in the same way. The extra part is `Right<Here>`. It tells the compiler
-    which side of a `zip` has the index for `Eq`. A derive writes it. By
-    hand it is noise.
+    `Right<Here>` tells the compiler which side of a `zip` has the index
+    for `Eq`. Step 1.4 removes it. Each index says, in its type, whether it
+    has an index for each operator, and `zip` reads that from its two
+    sides. The return type is then `Answers<Eq, Query = ..>`, as a function
+    that returns `impl Iterator` states `Item`. A prototype compiled. Each
+    index has one line for each operator, written out, with no macro.
 25. `field(..)` and `entry(..)`: is it enough that a derive writes both
     from one name? The compiler does not check that the closure and the
     name mean the same field.
