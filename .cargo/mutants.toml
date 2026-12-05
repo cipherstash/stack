@@ -20,22 +20,15 @@
 # this a mutant there would "survive" only because the feature was off.
 additional_cargo_args = ["--all-features"]
 
-# nextest, as everywhere else in the suite. The filterset drops three things
-# from the per-mutant test command. Each is slow and pins no mutant.
-#
-# - stack-encrypt's trybuild UI suite, `binary(ui)`. It compiles the derive's
-#   compile-fail cases in a scratch project, in about 60 seconds, and
-#   exercises no mutable line.
-# - vitaminc-ore's compile-fail suite, `binary(negative_space)`. A mutant
-#   changes the body of a function, so it cannot change whether one of those
-#   cases compiles.
-# - stack-auth's wall-clock stress tests. They use real servers and real
-#   sleeps, and are flaky under a slowed build.
-#
-# A filter naming something a package does not have matches nothing, so one
-# filter serves every package.
+# nextest, as everywhere else in the suite. The filterset drops two things
+# from the per-mutant test command that are slow and pin no mutant:
+# stack-encrypt's trybuild UI suite (`binary(ui)`: it compiles the derive's
+# compile-fail cases in a scratch project, ~60s, and exercises no mutable
+# line) and stack-auth's wall-clock stress tests (real servers, real sleeps,
+# flaky under a slowed build). A filter naming something a package does not
+# have matches nothing, so one filter serves every package.
 test_tool = "nextest"
-additional_cargo_test_args = ["-E", "not binary(ui) & not binary(negative_space) & not test(stress_tests)"]
+additional_cargo_test_args = ["-E", "not binary(ui) & not test(stress_tests)"]
 
 # Skip the derive crate: its logic runs inside `#[proc_macro_derive]` entry
 # points at compile time, not in the instrumented test binary, so every
