@@ -591,9 +591,9 @@ Two cases are still refused by Stack Encrypt:
   No other field can open without it;
 - a leaf that does not open.
 
-The rule changes two things that a caller gets today. So it is not one of
-step 1.4's pull requests, which keep behaviour unchanged. It is a pull
-request of its own, after the plan builds its declaration:
+The rule changes two things that a caller gets today. Step 1.4's pull
+requests keep behaviour unchanged, so the rule is not one of them. It is a
+pull request of its own, after the plan builds its declaration:
 
 - a missing field that is not `"null": "sql"` is no longer refused by
   Stack Encrypt;
