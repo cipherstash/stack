@@ -1425,9 +1425,11 @@ seals the leaves and keys the terms.
      leaf.
    - The JSON tree code (`packages/stack-encrypt/src/json/derive.rs`) moves to
      the new functions. Two tests outside `stack-encrypt` build an
-     `Aes256Cipher` too: the EQL test `opaque_json_bytes.rs`, and the
-     recipher-js test addon. They cannot call crate-private functions. See
-     the open questions.
+     `Aes256Cipher` too: the EQL test `opaque_json_bytes.rs`, and the test
+     crate of the recipher-js value bridge. Neither calls AES after this
+     pull request. Both seal and open through Stack Encrypt, with the test
+     key source of the `test-support` feature. A check of the bytes inside
+     a leaf moves into the tests of `stack-encrypt`.
    - Before this pull request, `cargo deny` and `cargo vet` cover
      `stack-encrypt` (#1842). Otherwise aws-lc-rs, aws-lc-sys, and
      aes-gcm leave the only graph the two tools check, and the audits
@@ -2203,12 +2205,23 @@ codec. After step 1.3, that fuzzing covers the new node.
     first.
 29. The stored layout of a leaf: is `sealed/` the right module for it in
     `stack-encrypt`, or does it sit with the AES functions in `cipher/aes/`?
-    Only the AES functions write it. The other stored types are in
-    `sealed/`.
+    Answered: `sealed/`, with the other stored types. The nonce generator
+    is not part of the stored layout, and stays in `cipher/aes/`.
 30. The two tests outside `stack-encrypt` that build an `Aes256Cipher`:
-    what do they seal with once the cipher is crate-private? A cipher for
-    tests in `vitaminc-aead`, or a `stack-encrypt` feature for tests, are
-    two options.
+    what do they seal with once the cipher is crate-private? Answered:
+    Stack Encrypt. Neither test calls AES.
+
+    The EQL test for opaque JSON opens each leaf itself today, and rebuilds
+    the leaf's authenticated data by hand to do it
+    (`packages/eql/tests/encryption/tests/opaque_json_bytes.rs:136`). It
+    decrypts through Stack Encrypt in place of that. A check of the bytes
+    inside a leaf belongs in the tests of `stack-encrypt`.
+
+    The test crate of the recipher-js value bridge builds an AES cipher
+    with a fixed key. It uses Stack Encrypt's cipher with a test key
+    source. The `test-support` feature of `stack-encrypt` has
+    `FakeDataKeySource` (`packages/stack-encrypt/Cargo.toml:163`), and the
+    recipher-js language binding already turns it on for its tests.
 31. The JSON scheme: does it belong in EQL, not in `stack-encrypt`?
     Answered: it can move at the end of phase 2, as step 2.4, if the
     standard declarations of `stack-encrypt` can declare a JSON document.
@@ -2284,7 +2297,7 @@ codec. After step 1.3, that fuzzing covers the new node.
       `eql-codegen` already writes a table of them
       (`languages/golang/encrypt/eql/eql_gen.go:20`), and nothing reads it
       today.
-    - `stashgen` asks the engine for the operators of each field, so it has
+    - `stashgen` asks the guest for the operators of each field, so it has
       no copy of those rules
       (`languages/golang/stashgen/engine.go:102`). Nobody has tried that
       with a host-built type.
