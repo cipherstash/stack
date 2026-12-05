@@ -1943,7 +1943,9 @@ codec. After step 1.3, that fuzzing covers the new node.
 9. The crates of the term sinks: when do they move? Answered:
    `vitaminc-normalize` moved in G3. `vitaminc-prf` and `vitaminc-ore`
    move in G7.
-10. Draft PR #2031: does it close?
+10. Draft PR #2031: does it close? Answered: yes, without merging. Issue
+    #2029 stays open until step 1.5 lands. The deserializer and the visitor
+    of that step solve the problem that the issue describes.
 11. The readability refactor of the dynamic record path: does it merge
     before step 1.4? Answered: yes, as #2042, and step 1.4 stacks on it.
 12. The type catalog: where does an SDK read the list of EQL types once no
