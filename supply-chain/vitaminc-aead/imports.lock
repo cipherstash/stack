@@ -20,6 +20,11 @@ version = "1.2.55"
 when = "2026-01-30"
 trusted-publisher = "github:rust-lang/cc-rs"
 
+[[publisher.orderable-bytes]]
+version = "0.2.1"
+when = "2026-10-19"
+trusted-publisher = "github:cipherstash/ore.rs"
+
 [[publisher.unicode-normalization]]
 version = "0.1.25"
 when = "2025-10-30"

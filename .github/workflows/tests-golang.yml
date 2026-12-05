@@ -48,6 +48,7 @@ on:
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
+      - packages/vitaminc-normalize/**
       # The eql guest build links eql-bindings.
       - packages/eql/crates/eql-bindings/**
       - packages/eql/crates/eql-domains/**
@@ -98,6 +99,7 @@ on:
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
+      - packages/vitaminc-normalize/**
       # The eql guest build links eql-bindings.
       - packages/eql/crates/eql-bindings/**
       - packages/eql/crates/eql-domains/**

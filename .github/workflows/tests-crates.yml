@@ -29,6 +29,7 @@ on:
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
+      - packages/vitaminc-normalize/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
       - languages/typescript/packages/stack-auth-wasm/**
@@ -59,6 +60,7 @@ on:
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
+      - packages/vitaminc-normalize/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
       - languages/typescript/packages/stack-auth-wasm/**

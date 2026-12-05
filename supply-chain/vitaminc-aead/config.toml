@@ -56,6 +56,10 @@ dependency-criteria = { zeroize = ["safe-to-deploy", "crypto-reviewed"] }
 [policy."vitaminc-aead:0.5.1"]
 criteria = "safe-to-deploy"
 
+[policy."vitaminc-normalize:0.10.0"]
+audit-as-crates-io = false
+criteria = "safe-to-deploy"
+
 [[exemptions.aead]]
 version = "0.5.2"
 criteria = ["safe-to-deploy", "crypto-reviewed"]
@@ -483,10 +487,6 @@ criteria = "safe-to-run"
 [[exemptions.vitaminc-context]]
 version = "0.10.0"
 criteria = "safe-to-deploy"
-
-[[exemptions.vitaminc-normalize]]
-version = "0.10.0"
-criteria = "safe-to-run"
 
 [[exemptions.vitaminc-prf]]
 version = "0.10.0"

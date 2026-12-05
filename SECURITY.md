@@ -54,6 +54,17 @@ and 0.2.0-pre that some builds still reach come from crates.io. The three
 crates are licensed under MIT, and are in scope for security reports on the
 same terms as the npm packages above.
 
+The source of a fourth crate, **`vitaminc-normalize`**
+(`packages/vitaminc-normalize`), moved from `cipherstash/vitaminc` in the
+same way. It derives the bytes an equality term is computed from. Its
+crates.io releases up to 0.10.0 were published from `cipherstash/vitaminc`.
+Every build made from this repository that uses `vitaminc-normalize` 0.10
+uses the copy here. A `stack-encrypt` from crates.io uses the crates.io
+release, because `cargo publish` drops the patch that selects the copy.
+
+`vitaminc-normalize` is licensed under MIT. It is in scope for security
+reports on the same terms as the npm packages above.
+
 The `encrypttest` module ships test builds of the
 engine whose keys derive from a published seed. Those keys are not secret by
 design: the package is for tests only. A way for a production client to load

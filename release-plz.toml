@@ -103,3 +103,12 @@ publish = false
 name = "vitaminc-aead-derive"
 release = false
 publish = false
+
+# vitaminc-normalize moved here from cipherstash/vitaminc after the AEAD
+# crates. crates.io's 0.10.0 was published from vitaminc. It is listed here
+# so that release-plz neither bumps nor publishes it. It stays listed until
+# it is published from here under the same name.
+[[package]]
+name = "vitaminc-normalize"
+release = false
+publish = false

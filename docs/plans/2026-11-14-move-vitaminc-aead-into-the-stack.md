@@ -141,8 +141,10 @@ copy of `vitaminc-aead-napi` 0.10.0, and depends only on `vitaminc-aead` and
 - **Stays, and does not depend on the AEAD crates:** `vitaminc-context`
   (`vitaminc-aead` depends on it), `vitaminc-hmac` (it depends on
   `vitaminc-prf`), `vitaminc-traits`, and the rest.
-- **Stays for now, and depends on `vitaminc-aead`:** `vitaminc-normalize`,
-  `vitaminc-prf`, `vitaminc-ore`, `vitaminc-encrypt`. See the next section.
+- **Stays for now, and depends on `vitaminc-aead`:** `vitaminc-prf`,
+  `vitaminc-ore`, `vitaminc-encrypt`. See the next section.
+- **Moved after this plan was written:** `vitaminc-normalize`, in #2052,
+  in the same way as the AEAD crates. It depends on `vitaminc-aead` too.
 
 `clww-ore` and `ore-rs` stay in `cipherstash/ore.rs`.
 

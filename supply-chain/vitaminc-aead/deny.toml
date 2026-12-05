@@ -116,6 +116,10 @@ allow-build-scripts = [
   "target-tuple",
   "thiserror",
   "typenum",
+  # unicode-general-category: a dependency of vitaminc-normalize. The build
+  # script reads the Unicode table compiled into the crate and writes a
+  # lookup table to OUT_DIR. It reads only OUT_DIR, and starts no process.
+  "unicode-general-category",
   "vitaminc-protected",
   "wasm-bindgen",
   "wasm-bindgen-shared",

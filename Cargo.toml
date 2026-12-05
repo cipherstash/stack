@@ -2,11 +2,12 @@
 resolver = "2"
 
 # The stack-* crates imported from cipherstash-suite, the three node bindings
-# that wrap them, and the three AEAD crates moved from cipherstash/vitaminc.
+# that wrap them, and the crates moved from cipherstash/vitaminc: the three
+# AEAD crates and vitaminc-normalize.
 # The root is one of three Cargo workspaces in this repository: EQL and
-# protect-ffi keep their own (see `exclude`). EQL patches vitaminc-aead to the
-# copies here, as this workspace does; protect-ffi resolves no vitaminc-aead
-# 0.10.
+# protect-ffi keep their own (see `exclude`). EQL patches vitaminc-aead and
+# vitaminc-normalize to the copies here, as this workspace does. protect-ffi
+# resolves no vitaminc-aead 0.10.
 members = [
   "packages/stack-auth",
   "packages/stack-profile",
@@ -23,6 +24,10 @@ members = [
   "packages/vitaminc-aead",
   "packages/recipher-frame",
   "packages/vitaminc-aead-derive",
+  # Moved from cipherstash/vitaminc after the AEAD crates. It keeps its
+  # crates.io name, and is not published from here yet; see the patch table
+  # at the end.
+  "packages/vitaminc-normalize",
   "languages/typescript/packages/auth",
   "languages/typescript/packages/profile",
   "languages/typescript/packages/stack-auth-wasm",
@@ -164,24 +169,29 @@ vitaminc-aead = { path = "./packages/vitaminc-aead", version = "0.10.0" }
 recipher-frame = { path = "./packages/recipher-frame", version = "0.10.0" }
 vitaminc-hmac = "0.10.0"
 # Normalized equality terms (Unicode 16 NFC text, one integer encoding for
-# every width), which `vitaminc-prf`'s `normalize` feature derives over.
-vitaminc-normalize = "0.10.0"
+# every width). `vitaminc-prf`'s `normalize` feature derives over them. The
+# crate is in this repository (packages/vitaminc-normalize).
+vitaminc-normalize = { path = "./packages/vitaminc-normalize", version = "0.10.0" }
 # The text order key: the system ADR-0002's fold, pinned to Unicode 16,
 # which text ORE and OPE terms are derived over (ADR-0009).
 vitaminc-ore = { version = "0.10.0", features = ["prf"] }
 vitaminc-prf = { version = "0.10.0", features = ["normalize"] }
 vitaminc-protected = "0.10.0"
 
-# vitaminc-aead and vitaminc-aead-derive moved here from cipherstash/vitaminc
-# and are not published from here yet. The vitaminc crates that stay on
-# crates.io (the `vitaminc` umbrella, vitaminc-normalize, -prf, -ore and
-# -encrypt) and the order schemes clww-ore and ore-rs depend on vitaminc-aead
-# 0.10. This table makes
-# them build against the copy here, so the build has one vitaminc-aead 0.10,
-# and its types are the ones stack-encrypt passes into them. It applies only
-# to the 0.10 line: the vitaminc-aead 0.5.1 that cts-common reaches through
-# vitaminc 0.5.1 still comes from crates.io. Every other workspace that
-# resolves these crates carries the same table.
+# vitaminc-aead, vitaminc-aead-derive and vitaminc-normalize moved here from
+# cipherstash/vitaminc. They are not published from here yet. Crates from
+# crates.io depend on them at 0.10:
+# - vitaminc-aead: the `vitaminc` umbrella, vitaminc-prf and vitaminc-ore;
+# - vitaminc-normalize: vitaminc-prf (its `normalize` feature) and
+#   vitaminc-ore.
+# The order schemes clww-ore and ore-rs depend on vitaminc-prf and
+# vitaminc-ore. This table makes all of them build against the copies here.
+# So the build has one vitaminc-aead 0.10 and one vitaminc-normalize 0.10.
+# Their types are the ones stack-encrypt passes into those crates. The table
+# applies only to the 0.10 line. The vitaminc-aead 0.5.1 that cts-common
+# reaches through vitaminc 0.5.1 still comes from crates.io. Every other
+# workspace that resolves these crates has the same table.
 [patch.crates-io]
 vitaminc-aead = { path = "./packages/vitaminc-aead" }
 vitaminc-aead-derive = { path = "./packages/vitaminc-aead-derive" }
+vitaminc-normalize = { path = "./packages/vitaminc-normalize" }
