@@ -12,15 +12,15 @@ help: the trait `Supports<vitaminc_ore::target::Text>` is not implemented for `F
    | pub struct FourBytes;
    | ^^^^^^^^^^^^^^^^^^^^
    = note: a scheme lists the targets it takes with `vitaminc_ore::supports_targets!(Scheme; I32, Date)`, which answers for each marker and for `OrderTarget`; pick one it lists, or an `OrderTarget` chosen while the program runs
-help: `FourBytes` implements trait `Supports<T>`
+help: the following other types implement trait `Supports<T>`
   --> tests/ui/negative_space/../clear.rs
    |
    | vitaminc_ore::supports_targets!(FourBytes; I32, Date);
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    | |
-   | `Supports<OrderTarget>`
-   | `Supports<vitaminc_ore::target::Date>`
-   | `Supports<vitaminc_ore::target::I32>`
+   | `FourBytes` implements `Supports<OrderTarget>`
+   | `FourBytes` implements `Supports<vitaminc_ore::target::Date>`
+   | `FourBytes` implements `Supports<vitaminc_ore::target::I32>`
 note: required by a bound in `target`
   --> src/scheme.rs
    |

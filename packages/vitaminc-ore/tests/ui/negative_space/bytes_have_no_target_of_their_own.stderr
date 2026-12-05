@@ -11,7 +11,6 @@ error[E0277]: `Vec<u8>` is not `Orderable`: it has no order target of its own
    = note: there is no 8-bit target: an order term over 256 values reveals them, so an `i8` goes into `I16` or wider by name (`scheme.target(I16).encrypt(value)`), or into an equality index
    = note: bytes order only into a target named for them, `scheme.target(Bytes)`: no ordering operator compares bytes
    = help: the following other types implement trait `Orderable`:
-             &String
              &f32
              &f64
              &i128
@@ -19,6 +18,7 @@ error[E0277]: `Vec<u8>` is not `Orderable`: it has no order target of its own
              &i32
              &i64
              &jiff::civil::date::Date
+             &jiff::timestamp::Timestamp
            and $N others
 note: required by a bound in `vitaminc_ore::OrderEncrypt::encrypt`
   --> src/scheme.rs
@@ -42,7 +42,6 @@ error[E0277]: `&[u8]` is not `Orderable`: it has no order target of its own
    = note: there is no 8-bit target: an order term over 256 values reveals them, so an `i8` goes into `I16` or wider by name (`scheme.target(I16).encrypt(value)`), or into an equality index
    = note: bytes order only into a target named for them, `scheme.target(Bytes)`: no ordering operator compares bytes
    = help: the following other types implement trait `Orderable`:
-             &String
              &f32
              &f64
              &i128
@@ -50,6 +49,7 @@ error[E0277]: `&[u8]` is not `Orderable`: it has no order target of its own
              &i32
              &i64
              &jiff::civil::date::Date
+             &jiff::timestamp::Timestamp
            and $N others
 note: required by a bound in `encrypt_checked`
   --> src/scheme.rs
@@ -68,7 +68,6 @@ error[E0277]: `Vec<u8>` is not `Orderable`: it has no order target of its own
    = note: there is no 8-bit target: an order term over 256 values reveals them, so an `i8` goes into `I16` or wider by name (`scheme.target(I16).encrypt(value)`), or into an equality index
    = note: bytes order only into a target named for them, `scheme.target(Bytes)`: no ordering operator compares bytes
    = help: the following other types implement trait `Orderable`:
-             &String
              &f32
              &f64
              &i128
@@ -76,6 +75,7 @@ error[E0277]: `Vec<u8>` is not `Orderable`: it has no order target of its own
              &i32
              &i64
              &jiff::civil::date::Date
+             &jiff::timestamp::Timestamp
            and $N others
 note: required by a bound in `orderable`
   --> tests/ui/negative_space/bytes_have_no_target_of_their_own.rs:11:17
@@ -94,7 +94,6 @@ error[E0277]: `&Vec<u8>` is not `Orderable`: it has no order target of its own
    = note: there is no 8-bit target: an order term over 256 values reveals them, so an `i8` goes into `I16` or wider by name (`scheme.target(I16).encrypt(value)`), or into an equality index
    = note: bytes order only into a target named for them, `scheme.target(Bytes)`: no ordering operator compares bytes
    = help: the following other types implement trait `Orderable`:
-             &String
              &f32
              &f64
              &i128
@@ -102,6 +101,7 @@ error[E0277]: `&Vec<u8>` is not `Orderable`: it has no order target of its own
              &i32
              &i64
              &jiff::civil::date::Date
+             &jiff::timestamp::Timestamp
            and $N others
 note: required by a bound in `orderable`
   --> tests/ui/negative_space/bytes_have_no_target_of_their_own.rs:11:17
@@ -120,7 +120,6 @@ error[E0277]: `[u8; 4]` is not `Orderable`: it has no order target of its own
    = note: there is no 8-bit target: an order term over 256 values reveals them, so an `i8` goes into `I16` or wider by name (`scheme.target(I16).encrypt(value)`), or into an equality index
    = note: bytes order only into a target named for them, `scheme.target(Bytes)`: no ordering operator compares bytes
    = help: the following other types implement trait `Orderable`:
-             &String
              &f32
              &f64
              &i128
@@ -128,6 +127,7 @@ error[E0277]: `[u8; 4]` is not `Orderable`: it has no order target of its own
              &i32
              &i64
              &jiff::civil::date::Date
+             &jiff::timestamp::Timestamp
            and $N others
 note: required by a bound in `orderable`
   --> tests/ui/negative_space/bytes_have_no_target_of_their_own.rs:11:17
@@ -146,7 +146,6 @@ error[E0277]: `&[u8; 4]` is not `Orderable`: it has no order target of its own
    = note: there is no 8-bit target: an order term over 256 values reveals them, so an `i8` goes into `I16` or wider by name (`scheme.target(I16).encrypt(value)`), or into an equality index
    = note: bytes order only into a target named for them, `scheme.target(Bytes)`: no ordering operator compares bytes
    = help: the following other types implement trait `Orderable`:
-             &String
              &f32
              &f64
              &i128
@@ -154,6 +153,7 @@ error[E0277]: `&[u8; 4]` is not `Orderable`: it has no order target of its own
              &i32
              &i64
              &jiff::civil::date::Date
+             &jiff::timestamp::Timestamp
            and $N others
 note: required by a bound in `orderable`
   --> tests/ui/negative_space/bytes_have_no_target_of_their_own.rs:11:17
@@ -172,7 +172,6 @@ error[E0277]: `vitaminc_aead::Bytes<'static>` is not `Orderable`: it has no orde
    = note: there is no 8-bit target: an order term over 256 values reveals them, so an `i8` goes into `I16` or wider by name (`scheme.target(I16).encrypt(value)`), or into an equality index
    = note: bytes order only into a target named for them, `scheme.target(Bytes)`: no ordering operator compares bytes
    = help: the following other types implement trait `Orderable`:
-             &String
              &f32
              &f64
              &i128
@@ -180,6 +179,7 @@ error[E0277]: `vitaminc_aead::Bytes<'static>` is not `Orderable`: it has no orde
              &i32
              &i64
              &jiff::civil::date::Date
+             &jiff::timestamp::Timestamp
            and $N others
 note: required by a bound in `orderable`
   --> tests/ui/negative_space/bytes_have_no_target_of_their_own.rs:11:17
@@ -198,7 +198,6 @@ error[E0277]: `&vitaminc_aead::Bytes<'static>` is not `Orderable`: it has no ord
    = note: there is no 8-bit target: an order term over 256 values reveals them, so an `i8` goes into `I16` or wider by name (`scheme.target(I16).encrypt(value)`), or into an equality index
    = note: bytes order only into a target named for them, `scheme.target(Bytes)`: no ordering operator compares bytes
    = help: the following other types implement trait `Orderable`:
-             &String
              &f32
              &f64
              &i128
@@ -206,6 +205,7 @@ error[E0277]: `&vitaminc_aead::Bytes<'static>` is not `Orderable`: it has no ord
              &i32
              &i64
              &jiff::civil::date::Date
+             &jiff::timestamp::Timestamp
            and $N others
 note: required by a bound in `orderable`
   --> tests/ui/negative_space/bytes_have_no_target_of_their_own.rs:11:17
