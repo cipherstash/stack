@@ -186,15 +186,22 @@ where
 ///
 /// The codec writes a leaf as its length, a `u32`, and then its bytes.
 /// [`leaf_len`](Self::leaf_len) gives that length, and
-/// [`write_leaf`](Self::write_leaf) writes the bytes. Every type that is
-/// `AsRef<[u8]>` has this trait and writes its bytes as they are. A leaf
-/// made of several fields implements it to write those fields straight into
-/// the output, with no byte string built first.
+/// [`write_leaf`](Self::write_leaf) writes the bytes. A leaf made of
+/// several fields implements it to write those fields straight into the
+/// output, with no byte string built first.
 ///
-/// `write_leaf` must write exactly `leaf_len` bytes. The encoder checks
-/// this, and refuses the whole tree when a leaf writes any other number.
-/// The [`LeafWriter`] can only add bytes, so a leaf cannot change what the
-/// encoder wrote before it.
+/// `write_leaf` must write exactly `leaf_len` bytes. The [`LeafWriter`]
+/// takes at most `leaf_len` bytes: a write past that adds nothing, and the
+/// encoder refuses the whole tree. The encoder also refuses a leaf that
+/// writes fewer bytes. So the output never grows past
+/// [`encoded_ciphertext_len`]. The writer can only add bytes, so a leaf
+/// cannot change what the encoder wrote before it.
+///
+/// Every type that is `AsRef<[u8]>` has this trait through one blanket
+/// impl, and writes its bytes as they are. So such a type cannot have an
+/// impl of its own: Rust refuses the second impl as a conflict (E0119). A
+/// type that writes itself, for example with a header before its bytes,
+/// must not implement `AsRef<[u8]>`.
 ///
 /// ```
 /// use recipher_frame::{encode_ciphertext, encoded_ciphertext_len, EncodeLeaf, LeafWriter};
@@ -251,14 +258,29 @@ where
 }
 
 /// Where an [`EncodeLeaf`] writes its bytes. It can only add bytes to the
-/// end of the encoder's output.
+/// end of the encoder's output, and at most the leaf's
+/// [`leaf_len`](EncodeLeaf::leaf_len) bytes in all.
 pub struct LeafWriter<'a> {
     out: &'a mut Vec<u8>,
+    /// How many more bytes the leaf may write.
+    remaining: usize,
+    /// Set by a write past the leaf's length. The encoder then refuses the
+    /// tree.
+    overrun: bool,
 }
 
 impl LeafWriter<'_> {
     /// Add `bytes` to the end of the output.
+    ///
+    /// A write that would take the leaf past its
+    /// [`leaf_len`](EncodeLeaf::leaf_len) adds nothing, and the encoder
+    /// refuses the tree. So do the writes after it.
     pub fn write(&mut self, bytes: &[u8]) {
+        if self.overrun || bytes.len() > self.remaining {
+            self.overrun = true;
+            return;
+        }
+        self.remaining -= bytes.len();
         self.out.extend_from_slice(bytes);
     }
 }
@@ -357,19 +379,21 @@ fn write_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), CodecError> {
     Ok(())
 }
 
-/// Write a leaf as its length and its bytes, and check that it wrote the
-/// length it gave.
+/// Write a leaf as its length and its bytes. The leaf is refused when it
+/// tries to write past the length it gave, or writes fewer bytes.
 fn write_leaf<Leaf>(out: &mut Vec<u8>, leaf: &Leaf) -> Result<(), CodecError>
 where
     Leaf: EncodeLeaf + ?Sized,
 {
     let len = leaf.leaf_len();
     write_len(out, len)?;
-    let start = out.len();
-    leaf.write_leaf(&mut LeafWriter { out });
-    // A `LeafWriter` only adds bytes, so the output is at least `start`
-    // long.
-    if out.len() - start != len {
+    let mut writer = LeafWriter {
+        out,
+        remaining: len,
+        overrun: false,
+    };
+    leaf.write_leaf(&mut writer);
+    if writer.overrun || writer.remaining != 0 {
         return Err(CodecError);
     }
     Ok(())
@@ -708,8 +732,7 @@ fn decode_ciphertext_leaf<Leaf, E>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proptest::collection::vec;
-    use proptest::prelude::*;
+    use quickcheck::{Arbitrary, Gen};
     use quickcheck_macros::quickcheck;
     use vitaminc_aead::tags;
 
@@ -1173,58 +1196,103 @@ mod tests {
         }
     }
 
-    /// A tree of every node kind. Map keys come from a small alphabet, so
-    /// some maps repeat a key and the encoder refuses them.
-    fn any_tree() -> impl Strategy<Value = Node<Parts>> {
-        let parts = || vec(vec(any::<u8>(), 0..6), 0..4).prop_map(Parts);
-        let leaf = prop_oneof![
-            parts().prop_map(CipherText::Single),
-            parts().prop_map(CipherText::EmptySequence),
-            parts().prop_map(CipherText::EmptyMap),
-            (0usize..3).prop_map(|n| CipherText::Passthrough(frame(n))),
-        ];
-        leaf.prop_recursive(4, 48, 4, |inner| {
-            prop_oneof![
-                vec(inner.clone(), 0..4).prop_map(CipherText::Sequence),
-                vec(("[a-c]{0,2}", inner), 0..4).prop_map(CipherText::Map),
-            ]
-        })
+    /// A tree of every node kind, at most `depth` containers deep. Map keys
+    /// come from a small alphabet, so some maps repeat a key and the encoder
+    /// refuses them.
+    fn arbitrary_tree(g: &mut Gen, depth: usize) -> Node<Parts> {
+        let choices = if depth == 0 { 4 } else { 6 };
+        match u8::arbitrary(g) % choices {
+            0 => CipherText::Single(arbitrary_parts(g)),
+            1 => CipherText::EmptySequence(arbitrary_parts(g)),
+            2 => CipherText::EmptyMap(arbitrary_parts(g)),
+            3 => CipherText::Passthrough(frame(usize::arbitrary(g) % 3)),
+            4 => CipherText::Sequence(
+                (0..small(g))
+                    .map(|_| arbitrary_tree(g, depth - 1))
+                    .collect(),
+            ),
+            _ => CipherText::Map(
+                (0..small(g))
+                    .map(|_| {
+                        let key = g.choose(&["", "a", "b", "c", "ab", "ca"]).copied();
+                        (
+                            key.unwrap_or_default().to_owned(),
+                            arbitrary_tree(g, depth - 1),
+                        )
+                    })
+                    .collect(),
+            ),
+        }
     }
 
-    proptest! {
-        /// A leaf that writes its parts is written as the byte string of
-        /// those parts would be. The exported length is the length written.
-        #[test]
-        fn a_leaf_is_written_as_its_bytes_and_the_length_is_exact(ct in any_tree()) {
-            let as_bytes = map_tree(&ct, &|parts: &Parts| parts.0.concat());
-            let mut out = Vec::new();
-            let written = encode_ciphertext(&ct, &mut out);
-            let mut expected = Vec::new();
-            prop_assert_eq!(written, encode_ciphertext(&as_bytes, &mut expected));
-            prop_assert_eq!(&out, &expected);
-            if written.is_ok() {
-                prop_assert_eq!(encoded_ciphertext_len(&ct), Ok(out.len()));
-                prop_assert_eq!(encoded_ciphertext_len(&as_bytes), Ok(out.len()));
-            } else {
-                prop_assert!(out.is_empty());
-            }
-        }
+    /// A count from 0 to 3, for the parts of a leaf and the children of a
+    /// container.
+    fn small(g: &mut Gen) -> usize {
+        usize::arbitrary(g) % 4
+    }
 
-        /// Reading with a function that takes every leaf gives the tree
-        /// `decode_ciphertext` gives.
-        #[test]
-        fn a_leaf_function_that_takes_every_leaf_reads_the_same_tree(ct in any_tree()) {
-            let as_bytes = map_tree(&ct, &|parts: &Parts| parts.0.concat());
-            let mut out = Vec::new();
-            if encode_ciphertext(&as_bytes, &mut out).is_ok() {
-                let with: Ct = decode_ciphertext_with(&out, |leaf| {
-                    Ok::<_, core::convert::Infallible>(leaf.to_vec())
+    /// Up to three parts of up to five bytes each.
+    fn arbitrary_parts(g: &mut Gen) -> Parts {
+        Parts(
+            (0..small(g))
+                .map(|_| {
+                    (0..usize::arbitrary(g) % 6)
+                        .map(|_| u8::arbitrary(g))
+                        .collect()
                 })
-                .expect("decodes");
-                // The tree has no `PartialEq`, so compare what each writes.
-                prop_assert_eq!(encode(&with), encode(&decode(&out).expect("codec")));
-                prop_assert_eq!(encode(&with), out);
-            }
+                .collect(),
+        )
+    }
+
+    /// A generated tree for the property tests.
+    #[derive(Debug)]
+    struct AnyTree(Node<Parts>);
+
+    // `CipherText` has no `Clone`, and quickcheck needs one.
+    impl Clone for AnyTree {
+        fn clone(&self) -> Self {
+            AnyTree(map_tree(&self.0, &Parts::clone))
+        }
+    }
+
+    impl Arbitrary for AnyTree {
+        fn arbitrary(g: &mut Gen) -> Self {
+            AnyTree(arbitrary_tree(g, 4))
+        }
+    }
+
+    /// A leaf that writes its parts is written as the byte string of those
+    /// parts would be. The exported length is the length written.
+    #[quickcheck]
+    fn a_leaf_is_written_as_its_bytes_and_the_length_is_exact(AnyTree(ct): AnyTree) {
+        let as_bytes = map_tree(&ct, &|parts: &Parts| parts.0.concat());
+        let mut out = Vec::new();
+        let written = encode_ciphertext(&ct, &mut out);
+        let mut expected = Vec::new();
+        assert_eq!(written, encode_ciphertext(&as_bytes, &mut expected));
+        assert_eq!(out, expected);
+        if written.is_ok() {
+            assert_eq!(encoded_ciphertext_len(&ct), Ok(out.len()));
+            assert_eq!(encoded_ciphertext_len(&as_bytes), Ok(out.len()));
+        } else {
+            assert!(out.is_empty());
+        }
+    }
+
+    /// Reading with a function that takes every leaf gives the tree
+    /// `decode_ciphertext` gives.
+    #[quickcheck]
+    fn a_leaf_function_that_takes_every_leaf_reads_the_same_tree(AnyTree(ct): AnyTree) {
+        let as_bytes = map_tree(&ct, &|parts: &Parts| parts.0.concat());
+        let mut out = Vec::new();
+        if encode_ciphertext(&as_bytes, &mut out).is_ok() {
+            let with: Ct = decode_ciphertext_with(&out, |leaf| {
+                Ok::<_, core::convert::Infallible>(leaf.to_vec())
+            })
+            .expect("decodes");
+            // The tree has no `PartialEq`, so compare what each writes.
+            assert_eq!(encode(&with), encode(&decode(&out).expect("codec")));
+            assert_eq!(encode(&with), out);
         }
     }
 
@@ -1242,6 +1310,55 @@ mod tests {
             assert_eq!(encode_ciphertext(&ct, &mut out), Err(CodecError));
             assert_eq!(out, [0xEE], "a refused tree leaves the output untouched");
         }
+    }
+
+    /// A leaf that writes past its length in several writes.
+    struct Overrunning {
+        len: usize,
+        writes: Vec<Vec<u8>>,
+    }
+
+    impl EncodeLeaf for Overrunning {
+        fn leaf_len(&self) -> usize {
+            self.len
+        }
+
+        fn write_leaf(&self, out: &mut LeafWriter<'_>) {
+            for bytes in &self.writes {
+                out.write(bytes);
+            }
+        }
+    }
+
+    #[test]
+    fn a_leaf_that_writes_past_its_length_never_grows_the_reserved_output() {
+        // The leaf is last, after a passthrough, so any byte it wrote past
+        // its length would land beyond what the caller reserved.
+        let overruns = [
+            vec![vec![1; 64]],
+            vec![vec![1, 2], vec![3; 64]],
+            vec![vec![1, 2], Vec::new(), vec![3]],
+        ];
+        for writes in overruns {
+            let ct = CipherText::Sequence(vec![
+                CipherText::Passthrough(frame(1)),
+                CipherText::Single(Overrunning { len: 2, writes }),
+            ]);
+            let len = encoded_ciphertext_len(&ct).expect("a length");
+            let mut out = Vec::with_capacity(len);
+            let capacity = out.capacity();
+            assert_eq!(encode_ciphertext(&ct, &mut out), Err(CodecError));
+            assert!(out.is_empty(), "a refused tree leaves the output untouched");
+            assert_eq!(out.capacity(), capacity, "the output never grew");
+        }
+        // Within its length, a leaf may write in as many pieces as it likes.
+        let ct = CipherText::Single(Overrunning {
+            len: 3,
+            writes: vec![vec![1], Vec::new(), vec![2, 3]],
+        });
+        let mut out = Vec::new();
+        assert_eq!(encode_ciphertext(&ct, &mut out), Ok(()));
+        assert_eq!(out, [CT_SINGLE, 3, 0, 0, 0, 1, 2, 3]);
     }
 
     #[test]
@@ -1398,8 +1515,8 @@ mod tests {
     #[test]
     fn malformed_bytes_are_the_malformed_case_even_after_a_refused_leaf() {
         // Each tree's first leaf is one the function refuses, and the fault
-        // comes after it. The tree is malformed, so that is the error, as
-        // it would be if the leaves were read after the whole tree.
+        // comes after it. The tree is malformed, so that is the error,
+        // whatever the function said of a leaf.
         for (name, bytes) in malformed() {
             let mut calls = 0;
             assert_eq!(
@@ -1439,7 +1556,11 @@ mod tests {
     #[test]
     fn the_leaf_writer_shows_no_bytes() {
         let mut out = b"secret".to_vec();
-        let writer = LeafWriter { out: &mut out };
+        let writer = LeafWriter {
+            out: &mut out,
+            remaining: 0,
+            overrun: false,
+        };
         assert_eq!(format!("{writer:?}"), "LeafWriter { .. }");
     }
 
