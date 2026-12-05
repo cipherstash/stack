@@ -1925,8 +1925,14 @@ codec. After step 1.3, that fuzzing covers the new node.
 6. The derive: does a static record move to one walk too, after phase 1?
    Answered: yes, in step 1.4. The derive writes a declaration, as a plan
    builds one.
-7. Text in a query: what is the tree form of a JSON operator's answer? The
-   JSON operators return text, not bytes. Nobody has tried them as a tree.
+7. Text in a query: what is the tree form of a JSON operator's answer?
+   Answered, for a selector and a token: a term node with the raw bytes
+   in it. A list of tokens is a sequence of term nodes. Today the answer is
+   base64 text that binds as SQL `text` or `text[]`
+   (`packages/stack-encrypt/src/dynamic/query.rs:302`). The host type
+   writes the base64 and decides how the value binds. The element predicate
+   and the path predicate are whole EQL objects. Their form waits for the
+   JSON check and step 2.4.
 8. Go's visitor: is it in `encrypt/frame`, beside the codec, or in a
    package of its own? Step 1.5 proposes `encrypt/frame`. Does the interface
    also make every type embed the default? With that rule, a new kind of
