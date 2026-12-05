@@ -1586,20 +1586,21 @@ type, `eql-codegen` now also writes:
 
 A small hand-written part in each language has what every type shares:
 
-- the prefix on `c`, and its base64;
+- the base64 of `c`, and its prefix. The prefix comes from the EQL catalog
+  that `eql-codegen` reads. A reader accepts both prefixes (G9);
 - the hex of an equality term;
 - the list of positions in a match filter. A match term is its positions as
   little-endian `u16` values
   (`packages/stack-encrypt/src/sem/mod.rs:933`).
 
-Two rules move to the host type, because the guest no longer has the type:
+One rule moves to the host type, because the guest no longer has the type:
 
-- **Empty match text.** Rust's `TextMatch` refuses it in the guest. A plain
-  plan seals it and returns an empty term, so the host's `TextMatch` refuses
-  it. The host's `TextSearch` stores it with an empty filter, as Rust's
-  does.
-- **The stored `i`.** Rust's `TextEq` refuses a stored value whose `i` names
-  another column. See the open questions.
+- **The stored `i`.** On decrypt, the host type checks the stored `i`
+  against the plan's label, and refuses a value whose `i` differs. See
+  [The design](#the-design).
+
+Empty match text needs no rule in the host type. After G8, every match type
+stores it with an empty filter. A plain plan returns the same.
 
 Rust's own types in `eql-bindings` stay. Rust programs use them, and they
 are the reference. A conformance suite compares each language's value with
@@ -1610,15 +1611,16 @@ The order of work is the scalar text types, the order types, `TextSearch`,
 then the JSON search types. The experiment covered two of the scalar text
 types.
 
-**The type catalog.** Today the list of EQL types comes from the resolver
-(`packages/stack-encrypt/src/dynamic/target.rs:563`). Go's
+**No list of types to ask for.** Today the list of EQL types comes from
+the resolver (`packages/stack-encrypt/src/dynamic/target.rs:563`). Go's
 `Checker.Targets` asks the guest for the list
 (`languages/golang/encrypt/checker.go:73`), and `stashgen` reads it from
 there (`languages/golang/stashgen/engine.go:102`).
 
-After step 1.7, no resolver answers. This plan proposes that `eql-codegen`
-writes the catalog into each language, beside the types. See the open
-questions.
+After step 1.7, no resolver answers, and nothing needs one. The EQL package
+of each language has every concrete type that EQL defines, each with its
+visitor. A program names a type by using it. `stashgen` checks a tag
+against those types, where it asks the guest today.
 
 A type is done when its generated Go and TypeScript types pass the
 conformance suite. The step is done when every type whose check passed is
@@ -1949,7 +1951,9 @@ codec. After step 1.3, that fuzzing covers the new node.
 11. The readability refactor of the dynamic record path: does it merge
     before step 1.4? Answered: yes, as #2042, and step 1.4 stacks on it.
 12. The type catalog: where does an SDK read the list of EQL types once no
-    resolver answers? Step 1.6 proposes the generated code.
+    resolver answers? Answered: it does not read a list. The EQL package of
+    each language has every concrete type that EQL defines, each with its
+    visitor. That is the design of this plan.
 13. `eql-bindings`: is the removal of its public modules `encryption::query`
     and `encryption::targets` a major release of the five EQL artefacts?
 14. PR #1776: does the TypeScript half of step 1.5 build on its record path
