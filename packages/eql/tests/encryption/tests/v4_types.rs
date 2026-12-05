@@ -935,16 +935,21 @@ async fn text_match_filters_contain_their_substrings() {
     let named: text::TextMatch = by_name(&keyset, "TextMatch", frame("Alice@Example.com")).await;
     assert_eq!(named.bf, stored.bf);
 
-    // Text that cuts no token (one letter, or none) has no filter.
-    // eql-bindings refuses it for a stored value as well as a query: one
-    // filter type builds both, and an empty filter as a query would match
-    // every row. A two-letter word is a token of its own, so it stores.
+    // Text that cuts no token (one letter, or none) has no filter. A
+    // stored value keeps the empty filter, which no query finds. A query of
+    // such text is refused: an empty filter as a query would match every
+    // row. A two-letter word is a token of its own, so its filter is not
+    // empty.
     for short in ["a", "", " "] {
-        let stored: Result<text::TextMatch, _> = short
+        let stored: text::TextMatch = short
             .to_owned()
             .encrypt_into_with_context(&keyset, column())
-            .await;
-        assert!(stored.is_err(), "{short:?} cuts no token");
+            .await
+            .unwrap();
+        assert!(
+            stored.bf.0.is_empty(),
+            "{short:?} cuts no token, so its stored filter is empty"
+        );
         let query: Result<text::TextMatchQuery, _> = short
             .to_owned()
             .encrypt_into_with_context(&keyset, column())
@@ -1210,7 +1215,8 @@ async fn a_value_of_another_kind_is_refused_not_converted() {
 /// `TextSearch` column. `@@` with the query of the surname finds the rows
 /// that contain it as a whole word, such as "Ng" and "Mike Ng". The query
 /// does not find a longer name that the surname begins. A full-name query
-/// is its 3-grams, so it finds a longer name too.
+/// is its 3-grams, so it finds a longer name too. No query finds the two
+/// rows whose text cuts no token, in either column.
 #[test]
 #[ignore = "requires EQL_TEST_DATABASE_URL pointing to an EQL v4 database"]
 fn postgres_finds_two_letter_surnames() {
@@ -1240,6 +1246,10 @@ fn postgres_finds_two_letter_surnames() {
         (4, "Mike Nguyen"),
         (5, "Li Wei"),
         (6, "NG, Anna"),
+        // Text that cuts no token: both columns store the empty filter,
+        // which each domain's CHECK accepts, and no query below finds it.
+        (7, "A"),
+        (8, ""),
     ];
     for (id, name) in names {
         let (matched, search) = runtime.block_on(async {

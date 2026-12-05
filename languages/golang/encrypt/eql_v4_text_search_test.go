@@ -132,8 +132,8 @@ func TestV4TextSearchStoresEveryTermAndQueriesCarryOne(t *testing.T) {
 		t.Errorf(`the query "ng"'s bf %s is not the stored "Ng"'s %s`, q["bf"], ngTerms["bf"])
 	}
 	// Storing such text, an empty string included, keeps every term, the
-	// match term as the empty filter (where TextMatch refuses the text): Eq
-	// and Lt find the row through hm and op, and no Matches query does.
+	// match term as the empty filter (as TextMatch stores it): Eq and Lt
+	// find the row through hm and op, and no Matches query does.
 	short, err := testusers.EncryptEntry(ctx, cipher, []testusers.Entry{{ID: 2, Name: "A"}, {ID: 3, Name: ""}})
 	if err != nil {
 		t.Fatalf("storing short text in a TextSearch: %v", err)

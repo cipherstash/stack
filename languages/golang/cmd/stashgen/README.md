@@ -437,8 +437,8 @@ The ordered date, timestamp and numeric types answer the four comparisons, as do
 
 Any built-in Go integer field takes an integer type (ADR-0002) and seals at the type's width: an `int16` field always fits an `Integer`, and an `int64` field is range checked value by value, `Encrypt` refusing a value that does not fit with `encrypt.ErrEncoding`. `encrypt.Int128` and `encrypt.Uint128` are not converted. A float's width must match: a `float64` field is not a `Real`.
 A `TextMatch` field indexes the 3-grams of its text, and each two-letter word as a whole word. A 3-gram is a run of three characters, such as "mik" in "Mike". So a two-letter surname such as "Ng" is stored, and the query "ng" finds it. A query asks for its two-letter words only when the whole query is one two-letter word. So the query "Mike Ng" asks for its 3-grams alone, and finds "Mike Nguyen" too.
-A `TextMatch` field refuses text that cuts no token, such as an empty string or one letter; its query refuses such text too.
-A `TextSearch` field stores such text with an empty match filter, so its `Eq`, `Lt`, `Lte`, `Gt` and `Gte` queries find it and no `Matches` query does; those queries take such text too, and its `Matches` query refuses it.
+A `TextMatch` field stores text that cuts no token, such as an empty string or one letter, with an empty match filter. No `Matches` query finds that value, and a `Matches` query of such text is refused.
+A `TextSearch` field stores such text the same way. Its `Eq`, `Lt`, `Lte`, `Gt` and `Gte` queries find the value, and take such text too. Its `Matches` query refuses such text.
 Put the column on the left of `@@` (`WHERE name @@ $1::eql_v4.query_text_match`): the other operand order finds nothing until #1171 is fixed.
 `encrypt_into` with any other type is refused with the type's name and the reason it is not produced yet.
 Separate columns work today for four indexes: `equality`, `match`, `ore` and `ope`.

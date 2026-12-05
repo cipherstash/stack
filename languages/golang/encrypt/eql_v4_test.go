@@ -115,6 +115,45 @@ func TestV4FieldsSealToTheirEQLTypesAndOpenBack(t *testing.T) {
 	}
 }
 
+// A TextMatch field stores text that cuts no match token (one letter, an
+// empty string, or separators alone) with the empty filter, as a
+// TextSearch field does: a match filter is built the same way in every
+// type. The value opens to the text that went in. A Matches query of such
+// text is refused (TestV4QueriesMatchTheRustFixture).
+func TestV4TextMatchStoresTextThatCutsNoToken(t *testing.T) {
+	c := deterministicEQLClient(t)
+	ctx := context.Background()
+	cipher := c.DefaultKeyset()
+
+	short := []testusers.Profile{
+		{ID: 1, Name: "A", Email: "a@example.com"},
+		{ID: 2, Name: "", Email: "b@example.com"},
+		{ID: 3, Name: "  ", Email: "c@example.com"},
+	}
+	encrypted, err := testusers.EncryptProfile(ctx, cipher, short)
+	if err != nil {
+		t.Fatalf("storing text that cuts no token in a TextMatch: %v", err)
+	}
+	for i, e := range encrypted {
+		keys, terms := keysAndTerms(t, e.Name)
+		if keys != "bf,c,i,v" {
+			t.Errorf("stored keys for %q %s, want bf,c,i,v", short[i].Name, keys)
+		}
+		if string(terms["bf"]) != "[]" {
+			t.Errorf("stored filter for %q is %s, want []", short[i].Name, terms["bf"])
+		}
+	}
+	decrypted, err := testusers.DecryptProfile(ctx, cipher, encrypted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range short {
+		if decrypted[i] != short[i] {
+			t.Errorf("row %d: %+v, want %+v", i, decrypted[i], short[i])
+		}
+	}
+}
+
 // bloom is the set of filter positions in a TextMatch value or query.
 func bloom(t *testing.T, value []byte) map[int]bool {
 	t.Helper()

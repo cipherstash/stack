@@ -38,9 +38,8 @@
 //! The other term newtypes and the [`DomainType`] trait are shared with v3:
 //! a v4 `Ciphertext` or `Hmac256` is v3's type, so a change to its
 //! validation in `v3::terms` changes v4 too. v3's order terms
-//! (`OreBlock256`, `OpeCllw`) are not among them. Two v4 terms have no use
-//! in v3: [`terms::SearchBloomFilter`], the stored filter of a search
-//! domain, and [`terms::QueryBloomFilter`], the filter of a match query.
+//! (`OreBlock256`, `OpeCllw`) are not among them. One v4 term has no use
+//! in v3: [`terms::QueryBloomFilter`], the filter of a match query.
 //! What separates the two generations on the wire is the envelope's
 //! [`SchemaVersion`], which refuses the other generation's `v`.
 
@@ -88,8 +87,7 @@ pub use inventory::{all, all_query, all_range_query};
 /// The wire-field types of the v4 payloads:
 ///
 /// - v3's types that are not order terms, shared with v3;
-/// - [`SearchBloomFilter`](terms::SearchBloomFilter) and
-///   [`QueryBloomFilter`](terms::QueryBloomFilter);
+/// - [`QueryBloomFilter`](terms::QueryBloomFilter);
 /// - the JSON of the order terms, [`OreBlockHex`](terms::OreBlockHex),
 ///   and [`OpeHex`](terms::OpeHex), whose fields contain Stack Encrypt's
 ///   terms.
@@ -100,48 +98,6 @@ pub mod terms {
     use schemars::JsonSchema;
     use serde::{Deserialize, Serialize};
     use ts_rs::TS;
-
-    /// The `bf` term of a stored search value (`TextSearch`,
-    /// `TextSearchOre`): a [`BloomFilter`] that may be empty.
-    ///
-    /// Text that cuts no match token (empty, separator-only, or shorter than
-    /// three characters with no two-letter word, such as one letter) has no
-    /// match tokens. A search column stores it with
-    /// the empty filter, Stack Encrypt's answer for a stored value, so `=`
-    /// and `<` still find it through its `hm` and `op`, and no `@@` query
-    /// does: EQL's `matches` finds a stored filter only when it contains the
-    /// query's, and an EQL v4 search query's filter is never empty (the
-    /// match projection refuses such text, and the SQL refuses `"bf": []`).
-    ///
-    /// [`BloomFilter`], `TextMatch`'s stored filter, still refuses such
-    /// text, since `TextMatch` has no other term to find it by.
-    /// [`QueryBloomFilter`], the filter of every query, refuses it too. The
-    /// JSON and JSON Schema are [`BloomFilter`]'s. Only what Stack Encrypt
-    /// derives into it differs.
-    #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-    #[serde(transparent)]
-    pub struct SearchBloomFilter(pub BloomFilter);
-
-    /// [`BloomFilter`]'s schema, under its name: the wire format is one.
-    impl JsonSchema for SearchBloomFilter {
-        fn schema_name() -> std::borrow::Cow<'static, str> {
-            BloomFilter::schema_name()
-        }
-
-        fn schema_id() -> std::borrow::Cow<'static, str> {
-            BloomFilter::schema_id()
-        }
-
-        fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-            BloomFilter::json_schema(generator)
-        }
-    }
-
-    impl From<SearchBloomFilter> for BloomFilter {
-        fn from(filter: SearchBloomFilter) -> Self {
-            filter.0
-        }
-    }
 
     /// The `bf` term of a match query: a [`BloomFilter`] of the tokens the
     /// query keeps. `QueryBloomFilter` is the `bf` of `TextMatchQuery`,
@@ -163,9 +119,10 @@ pub mod terms {
     /// A query sends no token that a stored value of its own text lacks. So
     /// the rule changes no stored filter.
     ///
-    /// Text with no token is refused, as for [`BloomFilter`]: a query's
-    /// filter is never empty. Such text is empty, separators only, or one
-    /// letter. The JSON and JSON Schema are [`BloomFilter`]'s. Only what
+    /// Text with no token is refused: a query's filter is never empty. Such
+    /// text is empty, separators only, or one letter. A stored
+    /// [`BloomFilter`] of such text is the empty filter, which no query
+    /// finds. The JSON and JSON Schema are [`BloomFilter`]'s. Only what
     /// Stack Encrypt derives into it differs.
     #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
     #[serde(transparent)]
