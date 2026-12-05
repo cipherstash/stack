@@ -1143,12 +1143,12 @@ to G3 have merged into `next`. The others are based on it.
 | G1 | The readability refactor of the dynamic record path | #2042, merged |
 | G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, merged |
 | G3 | `vitaminc-normalize` moves into this repository | #2052, merged |
-| G4 | Long test blocks move to `tests.rs` files | Not started |
+| G4 | Long test blocks move to `tests.rs` files | #2055, draft |
 | G5 | The layout of `vitaminc-aead` | Not started |
 | G6 | The layout of the shared modules of `stack-encrypt` | Not started |
 | G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | Not started |
 | G8 | `TextMatch` stores the empty filter for text that cuts no token | #2054, draft |
-| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | Not started |
+| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2056, draft: the reader. The writer follows a release later |
 
 **G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
 0.10 that this repository calls, behind an `aes` feature. The pull request
