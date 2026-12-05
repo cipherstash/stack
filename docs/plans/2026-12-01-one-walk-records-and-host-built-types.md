@@ -1242,7 +1242,7 @@ is that nothing in the tree refuses a type that reads the wrong entry. The
 stored types are generated from one catalog and compared with Rust's bytes.
 That comparison is the check that catches a wrong read.
 
-**The passthrough length (proposed, not yet agreed).** A passthrough node is
+**The passthrough length.** A passthrough node is
 the frame of its value, written as it is, with no length
 (`packages/recipher-frame/src/transport.rs:16`). The frame format has 26
 tags. A reader has to walk that format to find the end of the node.
@@ -1863,8 +1863,8 @@ codec. After step 1.3, that fuzzing covers the new node.
    in the cipher's data model? Answered: in `stack-encrypt`, in the
    adapters of a declaration (`under`, `under_field`, and `context_from`).
    The spike changed no sink trait.
-2. Passthrough: does a passthrough node get a length? Step 1.3 proposes
-   one.
+2. Passthrough: does a passthrough node get a length? Answered: yes, a
+   `u32` length before the frame, as step 1.3 describes.
 3. A term outside a record: what does opening a tree do with a term node
    when no plan says to skip it? Step 1.3 cannot start until this has an
    answer.
