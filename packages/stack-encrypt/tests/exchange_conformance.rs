@@ -218,7 +218,7 @@ impl Serialize for Declaration<'_> {
 }
 
 fn plan_of(fields: &[(String, serde_json::Value)]) -> record::Plan {
-    record::plan(
+    record::Plan::from_frame(
         recipher_frame::serde::to_vec(&Declaration(fields))
             .unwrap()
             .as_protected_ref(),

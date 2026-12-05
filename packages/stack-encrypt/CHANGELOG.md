@@ -571,6 +571,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- **A plan is read with `Plan::from_frame`.** Three paths have moved too.
+  The code is the same. Only the names and the paths have changed.
+  - `dynamic::record::plan(frame)` is now `Plan::from_frame(frame)`.
+    `dynamic::record::plan_with(frame, resolver)` is now
+    `Plan::from_frame_with(frame, resolver)`. `Plan` is at
+    `dynamic::Plan` and `dynamic::record::Plan`, as before.
+  - `plan::IntoLabel` is now `dynamic::IntoLabel`. The trait needs the
+    `dynamic` feature, because only the dynamic interface uses it. The
+    `plan` module keeps `PlanError`.
+  - The module `dynamic::planned` is now `dynamic::record::planned`.
+    `Planned`, `QueryPlan`, `FieldHandle`, `DynamicQuery` and `QueryValue`
+    are still at `dynamic::`, so code that uses those paths needs no
+    change.
+
 - **A `Ciphertext` decrypts only into a type that is built from one scalar**
   (#2009). `OpaqueDecode` was implemented for every `Decrypt` type that is
   `Zeroize`. So `keyset.decrypt::<Vec<String>>(ciphertext)` compiled,
@@ -1184,7 +1198,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   | `#[derive(EncryptFrom, DecryptInto)]` | `#[derive(EncryptTarget, DecryptSource)]`, with the same `#[stash(..)]` attributes. The plaintext type derives `Zeroize`. A `struct = ..` record seals every plaintext field or marks it `#[stash(passthrough)]`. |
   | `cipher.encrypt(&value).context("a/b")` | `keyset.encrypt_tree(&value, &Label::parse("a/b")?)` |
   | `cipher.encrypt(&value).context(c).with((Equality, Ore))` | `value.encrypt_into_with_context::<Encrypted<(EqualityTerm, OreTerm<u32>)>, _>(&keyset, c)` |
-  | `Plan::context("users").fields()..build()` and `.using(&plan)` | A derived record, `#[stash(struct = User, scope = "users")]`. A program whose declaration is data parses it with `dynamic::record::plan` and runs `dynamic::Planned::new(&plan, value)`. |
+  | `Plan::context("users").fields()..build()` and `.using(&plan)` | A derived record, `#[stash(struct = User, scope = "users")]`. A program whose declaration is data parses it with `dynamic::Plan::from_frame` and runs `dynamic::Planned::new(&plan, value)`. |
   | `cipher.query(op::Eq, value).on(&plan)` | The field's reference: `EncryptedUser::EMAIL.eq(value).encrypt(&keyset)` |
   | `cipher.open(record).using(&plan)` | `P::decrypt_from(record, &keyset)` |
   | `plan::all((a, b))` | `a.zip(b)` on two `Pending` values, or `Pending::all`. Both wipe the plaintext a decrypt recovered if a later item fails. |
@@ -1293,7 +1307,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A data plan refuses an order index on bytes** (#1577).
   `dynamic::admits` no longer admits `ore`, `ope` or `ore_block` on a
-  `bytes` field, so `record::plan` refuses the declaration with
+  `bytes` field, so `Plan::from_frame` refuses the declaration with
   `index_not_admitted`. Go reaches the same check through the guest.
   Before, the declaration was accepted, each row stored an order term
   that anyone who held two rows could compare, and every ordering query
@@ -1459,7 +1473,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `stack_encrypt::Buffer`. `ValueFrame::into_inner` still returns
     `Protected<Vec<u8>>`.
   - The frame readers take a `ProtectedRef<'_, [u8]>` in place of a
-    `&[u8]`: `dynamic::context`, `record::plan`, `record::plan_with`,
+    `&[u8]`: `dynamic::context`, `Plan::from_frame`, `Plan::from_frame_with`,
     `ValueFrame::from_bytes`, `ValueFrame::check`, `IndexSpec::from_frame`,
     and `op::Stats::from_frame`. Pass a `Buffer` or a `ValueFrame` with
     `.as_protected_ref()`, and a `Protected<Vec<u8>>` with

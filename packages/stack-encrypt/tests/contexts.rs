@@ -287,7 +287,7 @@ mod a_data_plan {
 
     /// A data plan read from its JSON declaration.
     fn plan_of(declaration: serde_json::Value) -> DataPlan {
-        record::plan(to_vec(&declaration).unwrap().as_protected_ref()).unwrap()
+        record::Plan::from_frame(to_vec(&declaration).unwrap().as_protected_ref()).unwrap()
     }
 
     /// One record, as a binding sends it.

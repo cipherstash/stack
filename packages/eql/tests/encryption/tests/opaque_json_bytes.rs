@@ -207,7 +207,7 @@ fn plan(null: Option<&str>) -> record::Plan {
     if let Some(policy) = null {
         field["null"] = json!(policy);
     }
-    record::plan_with(
+    record::Plan::from_frame_with(
         dynamic::frame::serde::to_vec(&json!({ "profile": field }))
             .unwrap()
             .as_protected_ref(),

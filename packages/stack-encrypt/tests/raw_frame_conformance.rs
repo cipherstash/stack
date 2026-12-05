@@ -189,7 +189,7 @@ fn plan(read: &Declaration) -> record::Plan {
     if !read.null.is_empty() {
         spec["null"] = json!(read.null);
     }
-    record::plan(
+    record::Plan::from_frame(
         recipher_frame::serde::to_vec(&json!({"value": spec}))
             .unwrap()
             .as_protected_ref(),

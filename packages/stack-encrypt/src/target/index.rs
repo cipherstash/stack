@@ -94,7 +94,7 @@ use crate::StackCipherText;
 /// they are wire format; that is why this enum is exhaustive: a new index is
 /// something every binding has to be taught. With the `dynamic` feature, a
 /// plan spells an index as its key, or, for a match or JSON index with
-/// non-default options, as an object carrying them; `dynamic::record::plan`
+/// non-default options, as an object carrying them; `Plan::from_frame`
 /// documents that shape, and `IndexSpec::from_value` / `IndexSpec::to_value`
 /// read and write it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

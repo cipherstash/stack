@@ -73,7 +73,7 @@ fn plan() -> record::Plan {
             "target": {"name": "JsonSearch", "options": {"ordered": ORDERED}}
         }
     });
-    record::plan_with(
+    record::Plan::from_frame_with(
         dynamic::frame::serde::to_vec(&wire)
             .unwrap()
             .as_protected_ref(),

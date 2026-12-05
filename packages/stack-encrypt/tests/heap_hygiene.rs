@@ -388,7 +388,7 @@ fn spec<'a>(field: &'a str, outputs: &[&str], ty: Option<&str>) -> (&'a str, Own
 }
 
 fn plan() -> record::Plan {
-    record::plan(
+    record::Plan::from_frame(
         object(vec![
             spec("email", &["c", "eq", "match", "ore"], Some("string")),
             spec("doc", &["c"], None),
@@ -501,13 +501,13 @@ fn a_late_read_type_failure_leaves_no_plaintext_on_the_heap() {
     let rt = runtime();
     let cipher = rt.block_on(common::stack_cipher());
     let keyset = cipher.default_keyset();
-    let writer = record::plan(
+    let writer = record::Plan::from_frame(
         object(vec![spec("value", &["c"], None)])
             .into_buffer()
             .as_protected_ref(),
     )
     .unwrap();
-    let reader = record::plan(
+    let reader = record::Plan::from_frame(
         object(vec![spec("value", &["c"], Some("string"))])
             .into_buffer()
             .as_protected_ref(),
@@ -1053,7 +1053,7 @@ fn a_json_operators_input_leaves_no_plaintext_on_the_heap() {
         "profile": {"context": ["users", "profile"], "type": "json", "null": "sql",
                     "target": {"name": "JsonSearch", "options": {"ordered": ["$.age"]}}}
     });
-    let plan = record::plan_with(
+    let plan = record::Plan::from_frame_with(
         stack_encrypt::dynamic::frame::serde::to_vec(&wire)
             .unwrap()
             .as_protected_ref(),
@@ -1235,7 +1235,7 @@ fn an_escaped_literal_in_a_predicate_leaves_no_plaintext_on_the_heap() {
         "profile": {"context": ["users", "profile"], "type": "json", "null": "sql",
                     "target": {"name": "JsonSearch", "options": {"ordered": ["$.age"]}}}
     });
-    let plan = record::plan_with(
+    let plan = record::Plan::from_frame_with(
         stack_encrypt::dynamic::frame::serde::to_vec(&wire)
             .unwrap()
             .as_protected_ref(),
@@ -1280,7 +1280,7 @@ fn a_key_in_an_operators_input_leaves_no_plaintext_on_the_heap() {
         "profile": {"context": ["users", "profile"], "type": "json", "null": "sql",
                     "target": {"name": "JsonSearch", "options": {"ordered": ["$.age"]}}}
     });
-    let plan = record::plan_with(
+    let plan = record::Plan::from_frame_with(
         stack_encrypt::dynamic::frame::serde::to_vec(&wire)
             .unwrap()
             .as_protected_ref(),
@@ -2577,7 +2577,7 @@ mod json_index {
             "profile": {"context": ["users", "profile"], "type": "json", "null": "sql",
                         "target": "JsonSearch"}
         });
-        let plan = record::plan_with(
+        let plan = record::Plan::from_frame_with(
             stack_encrypt::dynamic::frame::serde::to_vec(&wire)
                 .unwrap()
                 .as_protected_ref(),
@@ -2636,7 +2636,7 @@ mod json_index {
             "profile": {"context": ["users", "profile"], "type": "json", "null": "sql",
                         "target": {"name": "JsonSearch", "options": {"ordered": ["$.age", "$.visits[*].at"]}}}
         });
-        let plan = record::plan_with(
+        let plan = record::Plan::from_frame_with(
             stack_encrypt::dynamic::frame::serde::to_vec(&wire)
                 .unwrap()
                 .as_protected_ref(),

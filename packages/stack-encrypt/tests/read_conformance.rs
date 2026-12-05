@@ -118,7 +118,7 @@ fn plan(decl: &Declaration, context_field: bool, context_name: &str) -> record::
         ));
     }
     fields.push(("value", framed(&spec)));
-    record::plan(object(fields).into_buffer().as_protected_ref()).unwrap()
+    record::Plan::from_frame(object(fields).into_buffer().as_protected_ref()).unwrap()
 }
 fn rows(input: &[Row], context_name: Option<&str>) -> OwnedFrame {
     frame(

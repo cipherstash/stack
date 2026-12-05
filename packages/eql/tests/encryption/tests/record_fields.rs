@@ -213,7 +213,7 @@ fn contact_plan() -> record::Plan {
         "age": {"context": ["contacts", "age"], "target": "IntegerOrd"},
         "profile": {"context": ["contacts", "profile"], "target": "JsonSearch"},
     });
-    record::plan_with(
+    record::Plan::from_frame_with(
         dynamic::frame::serde::to_vec(&wire)
             .unwrap()
             .as_protected_ref(),
@@ -553,7 +553,7 @@ fn lead_plan() -> record::Plan {
         "email": {"context": ["leads", "email"], "target": "TextEq"},
         "profile": {"context": ["leads", "profile"], "target": "JsonSearch"},
     });
-    record::plan_with(
+    record::Plan::from_frame_with(
         dynamic::frame::serde::to_vec(&wire)
             .unwrap()
             .as_protected_ref(),

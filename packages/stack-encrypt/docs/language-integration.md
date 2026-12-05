@@ -96,8 +96,8 @@ context argument.
 
 - A **plan**: the declaration of what each field is, as data. Section 4 has
   the grammar. Read it once, when the language SDK loads a declaration, and
-  keep it. [`crate::dynamic::record::plan`] reads one from its frame;
-  [`crate::dynamic::record::plan_with`] reads one that may name EQL types
+  keep it. [`crate::dynamic::record::Plan::from_frame`] reads one from its frame;
+  [`crate::dynamic::record::Plan::from_frame_with`] reads one that may name EQL types
   (see "EQL types" below). Both take the frame as a
   [`vitaminc_protected::ProtectedRef`]; call
   [`crate::AsProtectedRef::as_protected_ref`] on the bytes.
@@ -283,7 +283,7 @@ EQL types; the crate that does, `eql-bindings`, depends on this one. So the
 binding that links the EQL types passes a
 [`crate::dynamic::TargetResolver`], which the engine calls once per target
 field to run the named type's own plan: to
-[`crate::dynamic::record::plan_with`], to `Planned::with_resolver`, and to
+[`crate::dynamic::record::Plan::from_frame_with`], to `Planned::with_resolver`, and to
 [`crate::dynamic::record::Plan::query_with`] and
 [`crate::dynamic::record::Plan::field_with`].
 [`crate::dynamic::NoTargets`] is the resolver of a build without them; it
@@ -324,8 +324,8 @@ boundary hands over the plan's bytes on every call:
 ## 4. The plan grammar
 
 A plan is a map from field name to field spec. The grammar is defined by
-what [`crate::dynamic::record::plan_with`] accepts, in `src/dynamic/record.rs`;
-its docs and the module docs there are the full statement, and
+what [`crate::dynamic::record::Plan::from_frame_with`] accepts, in `src/dynamic/record/plan.rs`;
+its docs and the module docs of `src/dynamic/record.rs` are the full statement, and
 `conformance/stack-encrypt/declaration-grammar.md` states it as a contract
 with the cases every binding runs. The shape:
 
@@ -831,7 +831,7 @@ let keyset = cipher.default_keyset();
 let declaration = recipher_frame::serde::to_vec(&serde_json::json!({
     "age": { "context": ["profiles", "age"], "outputs": ["c", "eq"], "type": "int32" },
 }))?;
-let plan = record::plan(declaration.as_protected_ref())?;
+let plan = record::Plan::from_frame(declaration.as_protected_ref())?;
 let by_age = plan.query("age", Op::Eq)?;
 
 // A frame is moved into each call and wiped by it, so the row is written

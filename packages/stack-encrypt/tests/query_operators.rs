@@ -266,8 +266,8 @@ async fn data_term(
 async fn derived() -> Json {
     let cipher = deterministic_cipher(SEED).await;
     let keyset = cipher.default_keyset();
-    let plan =
-        record::plan(frame_of_json(&plan_json()).as_protected_ref()).expect("the plan parses");
+    let plan = record::Plan::from_frame(frame_of_json(&plan_json()).as_protected_ref())
+        .expect("the plan parses");
 
     let mut terms = Vec::new();
     for (field, operator, input) in queries() {

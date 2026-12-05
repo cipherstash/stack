@@ -44,8 +44,8 @@ use common::{deterministic_cipher, DeterministicSource};
 use recipher_frame::serde::from_slice;
 use serde_json::{json, Map, Value as Json};
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};
+use stack_encrypt::dynamic::IntoLabel;
 use stack_encrypt::dynamic::{frame::OwnedFrame, TermBytes, ValueKind};
-use stack_encrypt::plan::IntoLabel;
 use stack_encrypt::sem::MatchOptions;
 use stack_encrypt::target::{
     ciphertext, indexed, open, passthrough as carried, Borrowed, DeclaredContext, Encrypted,
@@ -467,7 +467,7 @@ async fn open_lowered(
 #[tokio::test]
 async fn the_chain_and_the_lowering_are_one_engine_today() {
     let cipher = deterministic_cipher(SEED).await;
-    let plan = record::plan(frame_of_json(&data_plan_json()).as_protected_ref())
+    let plan = record::Plan::from_frame(frame_of_json(&data_plan_json()).as_protected_ref())
         .expect("the data plan parses");
 
     let typed = json_of_record(seal_typed(&cipher).await);
@@ -502,7 +502,7 @@ async fn the_chain_and_the_lowering_are_one_engine_today() {
 async fn the_committed_fixture_opens_both_ways() {
     let update = common::fixture_updates_requested_or_panic();
     let cipher = deterministic_cipher(SEED).await;
-    let plan = record::plan(frame_of_json(&data_plan_json()).as_protected_ref())
+    let plan = record::Plan::from_frame(frame_of_json(&data_plan_json()).as_protected_ref())
         .expect("the data plan parses");
     let path = fixture_path();
 
@@ -783,7 +783,7 @@ async fn open_note_lowered(
 #[tokio::test]
 async fn the_chain_and_the_lowering_agree_on_a_context_field_today() {
     let cipher = deterministic_cipher(SEED).await;
-    let plan = record::plan(frame_of_json(&note_plan_json()).as_protected_ref())
+    let plan = record::Plan::from_frame(frame_of_json(&note_plan_json()).as_protected_ref())
         .expect("the data plan parses");
     assert_eq!(plan.context_field(), Some("tenant"));
 
@@ -834,7 +834,7 @@ async fn the_chain_and_the_lowering_agree_on_a_context_field_today() {
 async fn the_committed_context_field_case_opens_both_ways() {
     let update = common::fixture_updates_requested_or_panic();
     let cipher = deterministic_cipher(SEED).await;
-    let plan = record::plan(frame_of_json(&note_plan_json()).as_protected_ref())
+    let plan = record::Plan::from_frame(frame_of_json(&note_plan_json()).as_protected_ref())
         .expect("the data plan parses");
     let path = fixture_path();
 
@@ -907,7 +907,8 @@ async fn the_committed_context_field_case_opens_both_ways() {
 #[tokio::test]
 async fn the_fixture_records_are_bound_to_their_labels() {
     let cipher = deterministic_cipher(SEED).await;
-    let plan = record::plan(frame_of_json(&data_plan_json()).as_protected_ref()).expect("plan");
+    let plan = record::Plan::from_frame(frame_of_json(&data_plan_json()).as_protected_ref())
+        .expect("plan");
     let sealed = seal_lowered(&cipher, &plan).await;
     let CipherText::Map(mut fields) = sealed else {
         panic!("a map");

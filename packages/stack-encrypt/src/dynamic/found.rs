@@ -271,7 +271,7 @@ impl<'c> MapSink for Lookup<'_, 'c> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vitaminc_aead::plaintext::{Int, Raw};
+    use vitaminc_aead::plaintext::Int;
 
     /// [`Found::scalar`] returns the kind of a scalar, `Undefined`, or
     /// `Unknown` for a logical type that this build does not define. For a
@@ -309,29 +309,5 @@ mod tests {
                 "{logical:?} over {value:?}"
             );
         }
-    }
-
-    /// The same rule applies through a record source. A row of a batch has
-    /// the logical type date and a null value. `split_source` reports the
-    /// row as a null, and not as `Unknown`.
-    #[test]
-    fn a_row_that_is_a_known_logical_over_a_null_is_a_null() {
-        struct Rows;
-        impl vitaminc_aead::plaintext::Encrypt for &Rows {
-            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-                let mut seq = sink.seq(Some(1))?;
-                Raw(Some(Logical::Date), Physical::Null).visit(seq.element()?)?;
-                seq.end()
-            }
-        }
-        let Ok(super::super::source::SplitSource::Batch(rows)) =
-            super::super::source::split_source(&Rows)
-        else {
-            panic!("a batch");
-        };
-        assert!(
-            matches!(rows.as_slice(), [Err(Found::Null)]),
-            "the row is a null"
-        );
     }
 }

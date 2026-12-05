@@ -7,7 +7,7 @@ error[E0277]: the trait bound `std::string::String: stack_encrypt::dynamic::Quer
   |                    required by a bound introduced by this call
   |
 help: the following other types implement trait `stack_encrypt::dynamic::QueryValue`
- --> src/dynamic/planned.rs
+ --> src/dynamic/record/planned.rs
   |
   | impl QueryValue for OwnedFrame {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `OwnedFrame`
@@ -18,7 +18,7 @@ help: the following other types implement trait `stack_encrypt::dynamic::QueryVa
   | impl QueryValue for Frame<'_> {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Frame<'_>`
 note: required by a bound in `FieldHandle::<'p, R>::eq`
- --> src/dynamic/planned.rs
+ --> src/dynamic/record/planned.rs
   |
   |               pub fn $method<V: QueryValue>(self, value: V) -> Result<DynamicQuery<'p, R, V>, Error> {
   |                                 ^^^^^^^^^^ required by this bound in `FieldHandle::<'p, R>::eq`

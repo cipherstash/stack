@@ -30,8 +30,8 @@ use std::sync::atomic::Ordering;
 
 use common::frames::{frame, object};
 use common::{counting_cipher, recording_cipher};
+use stack_encrypt::dynamic::IntoLabel;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, NoTargets, Op, Operand, Planned};
-use stack_encrypt::plan::IntoLabel;
 use stack_encrypt::target::Scope;
 use stack_encrypt::{
     AsProtectedRef as _, CipherText, DecryptFrom, EncryptInto, Error, Label, PlanError,
@@ -59,7 +59,7 @@ fn field(context: &[&str], outputs: &[&str], kind: &str) -> OwnedFrame {
 }
 
 fn plan_of(declaration: Vec<(&str, OwnedFrame)>) -> Result<record::Plan, dynamic::Error> {
-    record::plan(object(declaration).into_buffer().as_protected_ref())
+    record::Plan::from_frame(object(declaration).into_buffer().as_protected_ref())
 }
 
 /// A plan whose context is in the declaration: `email` sealed and indexed

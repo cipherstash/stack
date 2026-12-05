@@ -12,7 +12,7 @@
 //! drawn from a small name alphabet so field names, output keys and map
 //! keys collide often, with passthroughs and duplicate keys anywhere.
 //!
-//! Two invariants. Neither `plan_with` nor `check_record` may panic on any
+//! Two invariants. Neither `Plan::from_frame_with` nor `check_record` may panic on any
 //! input. And for a plan that parses, `check_record` accepts the tree
 //! exactly when the model does — the rules from the record docs, written
 //! independently of the walk: one map, or a sequence of maps; every
@@ -24,14 +24,14 @@
 //!
 //! Plans parse under a fixed resolver holding one producible type, `TextEq`
 //! over strings, so the target checks in `Plan::new_with` and the `"eql"`
-//! node read in `record_row` run under fuzzing; every other target name is
+//! node read in `encrypted_record` run under fuzzing; every other target name is
 //! refused when the plan is built, as under `NoTargets`.
 
 use std::sync::OnceLock;
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
-use stack_encrypt::dynamic::record::{check_record, plan_with, Plan};
+use stack_encrypt::dynamic::record::{check_record, Plan};
 use stack_encrypt::dynamic::{
     frame::{Frame, OwnedFrame},
     Output, TargetDescriptor, TargetError, TargetOptions, TargetResolver, ValueKind,
@@ -433,7 +433,7 @@ fuzz_target!(|case: Case| {
         return;
     };
     let frame = frame.into_buffer();
-    let Ok(plan) = plan_with(frame.as_protected_ref(), &Fixed) else {
+    let Ok(plan) = Plan::from_frame_with(frame.as_protected_ref(), &Fixed) else {
         if trace {
             eprintln!("verdict: plan refused");
         }

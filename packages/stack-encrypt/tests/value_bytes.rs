@@ -210,7 +210,7 @@ async fn typed_section(cipher: &StackCipher<KeptKeys>, keys: &Kept) -> Json {
 fn plan(spec: &Json) -> Result<record::Plan, dynamic::Error> {
     let mut spec = spec.clone();
     spec["context"] = json!(CONTEXT);
-    record::plan(
+    record::Plan::from_frame(
         recipher_frame::serde::to_vec(&json!({ "value": spec }))
             .unwrap()
             .as_protected_ref(),
@@ -747,7 +747,7 @@ async fn a_timestamp_in_any_unit_seals_to_the_nanosecond_leaf() {
 #[tokio::test]
 async fn a_passthrough_timestamp_keeps_the_hosts_bytes() {
     let (cipher, _) = cipher().await;
-    let plan = record::plan(
+    let plan = record::Plan::from_frame(
         recipher_frame::serde::to_vec(&json!({
             "sealed": { "context": ["conformance", "sealed"], "outputs": ["c"], "type": "int32" },
             "value": { "context": ["conformance", "value"], "outputs": ["passthrough"], "type": "timestamp" },

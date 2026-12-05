@@ -59,7 +59,7 @@ async fn cipher() -> StackCipher<FakeDataKeySource> {
 /// A data plan read from its JSON declaration, with no EQL types.
 fn plan_of(declaration: serde_json::Value) -> record::Plan {
     let declaration = recipher_frame::serde::to_vec(&declaration).unwrap();
-    record::plan(declaration.as_protected_ref()).unwrap()
+    record::Plan::from_frame(declaration.as_protected_ref()).unwrap()
 }
 
 /// The data plan of a record with a searchable email and an ordered age,
@@ -135,7 +135,7 @@ fn target_plan() -> record::Plan {
         "email": { "context": ["users", "email"], "target": "Some" },
     }))
     .unwrap();
-    record::plan_with(declaration.as_protected_ref(), &OneType).unwrap()
+    record::Plan::from_frame_with(declaration.as_protected_ref(), &OneType).unwrap()
 }
 
 fn ada() -> OwnedFrame {

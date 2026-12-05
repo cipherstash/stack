@@ -531,7 +531,7 @@ mod dynamic_path {
             "notes": { "context": ["users", "notes"], "outputs": ["c"], "type": "string" },
         }))
         .expect("the plan is a frame");
-        let plan = record::plan(plan.as_protected_ref()).expect("the plan parses");
+        let plan = record::Plan::from_frame(plan.as_protected_ref()).expect("the plan parses");
         let user = recipher_frame::serde::to_vec(&json!({
             "email": "bob@example.com",
             "notes": "likes cats",

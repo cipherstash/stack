@@ -94,7 +94,7 @@ fn plan(case: &Case, with_bind: bool) -> record::Plan {
             ("type", frame("string")),
         ]),
     ));
-    record::plan(object(fields).into_buffer().as_protected_ref()).unwrap()
+    record::Plan::from_frame(object(fields).into_buffer().as_protected_ref()).unwrap()
 }
 /// The bytes a passthrough frame holds: a stored term.
 fn passthrough_bytes(payload: &stack_encrypt::PassthroughFrame) -> Vec<u8> {
@@ -298,7 +298,7 @@ async fn binding_conformance() {
                     ]),
                 ),
             ];
-            record::plan(object(tampered).into_buffer().as_protected_ref()).unwrap()
+            record::Plan::from_frame(object(tampered).into_buffer().as_protected_ref()).unwrap()
         };
         assert!(
             record::decrypt(keyset.clone(), stored(expected), &other, None)

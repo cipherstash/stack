@@ -4,8 +4,8 @@ use std::any::{type_name, Any};
 use std::fmt;
 use std::sync::Arc;
 
-use super::PlanError;
 use crate::Error;
+use crate::PlanError;
 
 /// One value in a [`FieldValues`]: the value, and its type's name so the
 /// record can say what it holds without showing it.

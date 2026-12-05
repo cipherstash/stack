@@ -61,7 +61,7 @@ fn plan() -> record::Plan {
             }
         }
     });
-    record::plan_with(
+    record::Plan::from_frame_with(
         dynamic::frame::serde::to_vec(&wire)
             .unwrap()
             .as_protected_ref(),
@@ -340,7 +340,7 @@ async fn a_document_does_not_open_under_another_column() {
     .unwrap()
     .await
     .unwrap();
-    let other = record::plan_with(
+    let other = record::Plan::from_frame_with(
         (dynamic::frame::serde::to_vec(&json!({
             "profile": {
                 "context": ["users", "other"],
@@ -487,7 +487,7 @@ fn a_document_field_answers_the_json_operators() {
             ("match", "predicate"),
         ]
     );
-    let unordered = record::plan_with(
+    let unordered = record::Plan::from_frame_with(
         (dynamic::frame::serde::to_vec(&json!({
             "profile": {"context": ["users", "profile"], "target": "JsonSearch"}
         }))
@@ -1130,7 +1130,7 @@ fn scoped_plan(tenant: u64, row: Option<u64>) -> record::Plan {
     if let Some(row) = row {
         wire["bind"] = json!([row]);
     }
-    record::plan_with(
+    record::Plan::from_frame_with(
         dynamic::frame::serde::to_vec(&wire)
             .unwrap()
             .as_protected_ref(),
