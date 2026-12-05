@@ -74,6 +74,8 @@ The format of a stored type is written once for each language.
 | Declaration | A value that says how a plaintext becomes a target: a sink for the walk, and a finishing step. See [A declaration](#a-declaration) |
 | Term | The bytes an index derives from a value, such as an equality term. A record stores terms beside the ciphertext, and a query sends them |
 | Leaf | One sealed scalar in the encrypted tree |
+| JSON tree | The stored form of a JSON document that can be searched: one entry for each node, with selectors and tokens. It is EQL's `JsonSearch`. The code in `stack-encrypt` calls it the JSON index |
+| Opaque JSON | A JSON document stored as one ciphertext of its JSON text, with no index. It is EQL's `Json` |
 | `StackCipherText` | The encrypted tree: leaves, maps, sequences, and passthrough values. Step 1.3 adds a node for a term |
 | AAD | Additional authenticated data: bytes that a leaf is sealed under and must be opened under. Here they come from the leaf's context and its place in the tree |
 | Resolver | The code in `eql-bindings` that builds an EQL type's stored form in Rust today, for every language |
@@ -170,7 +172,7 @@ Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 - `plaintext.encrypt_into::<T>()` is to `EncryptTarget<S>` what `collect` is
   to `FromIterator`. The impl of `EncryptTarget<S>` says which plaintext
   types a target takes.
-- The JSON index is one operation in a declaration.
+- The JSON tree is one operation in a declaration.
 - Today's combinators are removed when every target has moved:
   `Encryption`, `Decryption`, and `KeysetCipher::run`.
 - The encrypt sink has no context. One function derives each leaf's
@@ -348,7 +350,7 @@ Each adapter returns a small struct that is a declaration too.
 | Operation | `ciphertext()` | Seal the value |
 | Operation | `equality()`, and one for each other index | Derive the index's term |
 | Operation | `passthrough()` | Keep the value in the clear |
-| Operation | `json_document(options)` | Seal a document under the JSON index |
+| Operation | `json_document(options)` | Seal a document as a JSON tree |
 | Adapter | `a.zip(b)` | Both, from one walk, under one context |
 | Adapter | `a.convert_into(to)`, `a.try_convert_into(to)` | Convert what encrypt returns |
 | Adapter | `a.convert_from(from)` | Convert what decrypt takes into the parts that `a` opens |
@@ -642,7 +644,9 @@ three:
 - **A typed `JsonPlaintext` is written to text and parsed again.** Today's
   JSON operation reads it in place. The spike also turns a map from a
   language binding into a frame, and then into a `serde_json::Value`
-  (`target/declaration.rs:472`). Step 1.4 removes both copies.
+  (`target/declaration.rs:472`). Step 1.4 removes both copies. A typed
+  `JsonPlaintext` contains a parsed document. `next` hands that document
+  to the JSON tree directly.
 - **A function that returns a declaration has to state the type of its
   query term in its return type.** This is open question 24.
 
@@ -791,12 +795,12 @@ map.
 
 A JSON document has no such route:
 
-- **A plan cannot list the JSON index as an output.** A `json` field has to
+- **A plan cannot list the JSON tree as an output.** A `json` field has to
   name a target that stores a document, such as `JsonSearch`. A plan that
   lists the index as an output is refused with `JsonIndexPending`
   (`packages/stack-encrypt/src/refusal.rs:923`,
   `packages/stack-encrypt/src/dynamic/kind.rs:116`).
-- **The target builds the stored value in Rust.** The JSON index returns one
+- **The target builds the stored value in Rust.** The JSON tree code returns one
   document: a key header `h`, the entries `sv`, and the containment
   projection `q`. Rust's EQL type is that document's JSON with `v` and `i`
   added (`packages/eql/crates/eql-bindings/src/v4/json_tree.rs:481`). The
@@ -808,7 +812,7 @@ A JSON document has no such route:
 
 So the check has two parts, in this order:
 
-1. Stack Encrypt admits the JSON index as an output of a plain `json` field,
+1. Stack Encrypt admits the JSON tree as an output of a plain `json` field,
    and returns the document in the tree. The check has to say what form the
    document has there. No node of today's tree fits a document. A document
    is not one sealed leaf with terms beside it: each entry in `sv` has a
@@ -967,7 +971,7 @@ index/
   equality.rs   Equality, equality(), EqualityTerm
   matching/     Match, matching(), MatchTerms; tokenize.rs
   order.rs      Ore, Ope, OreBlock, their operations and terms
-  json/         the JSON index: json_document(), its walk, its seal, its queries
+  json/         the JSON tree: json_document(), its walk, its seal, its queries
   term_error.rs
 
 cipher/
@@ -1419,7 +1423,7 @@ seals the leaves and keys the terms.
      and the nonce generator. The stored bytes do not change.
    - The nonce generator is seeded once for each call, not once for each
      leaf.
-   - The JSON index (`packages/stack-encrypt/src/json/derive.rs`) moves to
+   - The JSON tree code (`packages/stack-encrypt/src/json/derive.rs`) moves to
      the new functions. Two tests outside `stack-encrypt` build an
      `Aes256Cipher` too: the EQL test `opaque_json_bytes.rs`, and the
      recipher-js test addon. They cannot call crate-private functions. See
@@ -1441,9 +1445,9 @@ seals the leaves and keys the terms.
    `map`, `try_map`, and `convert`.
 4. **Each index as a declaration:** its operation, and the operators it
    answers (`Answers`). The order is equality, order, match, and the JSON
-   index. The JSON index reads a typed `JsonPlaintext` in place, and a map
-   from a language binding is not turned into a frame first. Open question
-   28 asks how.
+   tree. A typed `JsonPlaintext` is handed to the JSON tree directly, as on
+   `next`. It is not written to text. A map from a language binding is not
+   turned into a frame first. See open questions 26 and 28.
 5. **The targets.** The built-in targets and the 19 targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
 6. **The derive** writes a struct's record: `record::<P>()`, with a
@@ -1478,7 +1482,7 @@ seals the leaves and keys the terms.
 
 Two parts stay as they are and join the record's one key request:
 
-- **The JSON index's own walk.** It derives selectors and tokens under the
+- **The JSON tree's own walk.** It derives selectors and tokens under the
   index key (`packages/stack-encrypt/src/json/derive.rs:848`), so it needs
   the keyset. It runs in the finishing step of `json_document()`, over the
   document that the sink staged.
@@ -1917,7 +1921,7 @@ This step is a possibility. It happens only if the standard declarations of
 sealed leaf beside it. The JSON check finds that out
 ([The JSON check](#the-json-check)).
 
-Today the scheme is in `packages/stack-encrypt/src/json/`: the JSON index,
+Today the scheme is in `packages/stack-encrypt/src/json/`: the JSON tree,
 the stored document, and the query terms. Each entry of a stored document
 has a ciphertext of its own
 (`packages/eql/crates/eql-bindings/src/v4/json_tree.rs:125`). Its selectors
@@ -1926,7 +1930,7 @@ and tokens are derived under the index key
 
 What moves to EQL:
 
-- the JSON index and its options;
+- the JSON tree and its options;
 - the stored document and the JSON query terms, with their EQL forms;
 - `eql_simulator`, the test copy of EQL's read functions.
 
@@ -2171,20 +2175,29 @@ codec. After step 1.3, that fuzzing covers the new node.
     that the closure and the name mean the same field. A hand-written
     declaration could get them wrong. A struct's record is built from
     closures, with no names. See [A declaration](#a-declaration).
-26. The JSON index's walk: does it become a sink? In the spike the sink
-    stages the document, and the index's own walk runs in the finishing
-    step. A sink could stage each node's path, kind, and canonical bytes,
-    and leave only the keyed work to the finishing step. No other part of
-    the design depends on the answer.
-27. JSON from a walked value: what does the JSON index do with a scalar
+26. The JSON tree's walk: does it become a sink? Answered: a sink is the
+    aim, and the JSON check decides. In the spike the sink stages the whole
+    document, and the tree's own walk runs in the finishing step. A sink
+    could stage each node's path, kind, and canonical bytes, and leave only
+    the keyed work to the finishing step. Step 2.4 needs that shape. If the
+    check finds that a sink does not work, the document is built once as it
+    is walked. The question comes back at step 2.4.
+27. JSON from a walked value: what does the JSON tree do with a scalar
     that JSON has no kind for? A date and bytes are two examples.
 28. JSON with no copies: how does the declaration read a document without
-    copying it first? The spike writes a typed `JsonPlaintext` to text. It
-    turns a map from a language binding into a frame. Step 1.4 removes both
-    copies. One way is the sink of question 26. That sink stages each node
-    of the document as the walk reaches it. Another way, for a typed
-    `JsonPlaintext`, is to hand the parsed document to the finishing step
-    with no walk.
+    copying it first? Answered, in two parts.
+
+    A typed `JsonPlaintext` contains a parsed document. It is handed to the
+    JSON tree directly, as on `next`, and the tree reads it in place.
+
+    Its walk is not used for this. The walk gives the document's JSON text.
+    That text is the opaque form, as decision record 0013 in
+    `packages/stack-encrypt/docs/adr` says. The spike used the walk, so it
+    parsed that text again.
+
+    A Rust struct or a record from a language binding becomes a document
+    as question 26 says. The spike turned a binding's map into a frame
+    first.
 29. The stored layout of a leaf: is `sealed/` the right module for it in
     `stack-encrypt`, or does it sit with the AES functions in `cipher/aes/`?
     Only the AES functions write it. The other stored types are in
