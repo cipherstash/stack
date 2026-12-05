@@ -2949,6 +2949,7 @@ dependencies = [
  "borsh",
  "criterion",
  "jiff",
+ "proptest",
  "quickcheck",
  "quickcheck_macros",
  "rmp-serde",
