@@ -123,6 +123,8 @@ Decisions by Dan Draper:
 - On encrypt, a record with no entry for a field is a null for an
   `"omitted"` field, as it is today. For any other field it is an error.
   Decided on 5 December 2026.
+- The Go SDK's struct tag becomes `null=omitted`. `null=sql` stays for a
+  time as a deprecated spelling. Decided on 5 December 2026.
 - On decrypt, a term that the declaration has no index for is ignored. A
   field that the declaration does not name is ignored too, unless the
   declaration asks for it to be refused. Decided on 5 December 2026.
@@ -2013,7 +2015,7 @@ codec. After step 1.3, that fuzzing covers the new node.
 39. The name of the null form that stores nothing: what replaces `"sql"`?
     Answered: `"omitted"`.
 40. The Go SDK's tag: does `null=sql` in a struct tag become
-    `null=omitted` too? The tag is in programs that use the SDK
-    (`languages/golang/stashgen/declaration.go:78`). The same word in every
-    SDK is clearer. The old word could stay for a time as a deprecated
-    spelling.
+    `null=omitted` too? Answered: yes, and `null=sql` stays for a time as a
+    deprecated spelling. The tag is in programs that use the SDK
+    (`languages/golang/stashgen/declaration.go:78`). A field takes the tag
+    whether or not it is stored as an EQL type.
