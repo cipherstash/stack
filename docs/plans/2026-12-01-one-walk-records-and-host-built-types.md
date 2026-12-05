@@ -1146,7 +1146,7 @@ to G3 have merged into `next`. The others are based on it.
 | G4 | Long test blocks move to `tests.rs` files | #2055, draft |
 | G5 | The layout of `vitaminc-aead` | Not started |
 | G6 | The layout of the shared modules of `stack-encrypt` | Not started |
-| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | Not started |
+| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2057, draft: `cargo vet` needs three crates covered |
 | G8 | `TextMatch` stores the empty filter for text that cuts no token | #2054, draft |
 | G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2056, draft: the reader. The writer follows a release later |
 
