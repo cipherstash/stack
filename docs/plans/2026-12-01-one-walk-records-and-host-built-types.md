@@ -1896,8 +1896,12 @@ codec. After step 1.3, that fuzzing covers the new node.
    dropped? Answered: the host type checks it against the plan's label, as
    the Go SDK does today. See [The design](#the-design).
 5. `eql-codegen`: where does it read each type's outputs, its match
-   options, and the prefix on `c`? Today the options are a Rust constant in
-   `eql-bindings`.
+   options, and the prefix on `c`? Answered: from the catalog,
+   `eql-domains`. The outputs are there already. The match options and the
+   prefix move there from two constants in `eql-bindings`
+   (`packages/eql/crates/eql-bindings/src/encryption.rs:398` and `:135`).
+   `eql-bindings` and the generated Go and TypeScript types all read them
+   from the catalog.
 6. The derive: does a static record move to one walk too, after phase 1?
    Answered: yes, in step 1.4. The derive writes a declaration, as a plan
    builds one.
