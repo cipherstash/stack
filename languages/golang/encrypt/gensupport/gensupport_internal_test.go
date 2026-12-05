@@ -786,8 +786,16 @@ func TestDeclarationLowersMatchOptions(t *testing.T) {
 	if plan.Field("email").Match != nil {
 		t.Fatalf("a bare match index has options: %+v", plan.Field("email").Match)
 	}
-	_, err = Declare("profiles").EncryptIndex("name", String, encrypt.Match(encrypt.MatchM(100))).plan()
-	if err == nil || !strings.Contains(err.Error(), `field "name"`) || !strings.Contains(err.Error(), "match option m is 100") {
-		t.Fatalf("a wrong option: %v", err)
+	// Each option's value is Stack Encrypt's to check: the host lowers it
+	// as given.
+	plan, err = Declare("profiles").EncryptIndex("name", String, encrypt.Match(encrypt.MatchM(100))).plan()
+	if err != nil || *plan.Field("name").Match.M != 100 {
+		t.Fatalf("a value Stack Encrypt refuses was not lowered as given: %v", err)
+	}
+	// An option given twice is the host's to see, when the declaration is
+	// built.
+	d := Declare("profiles").EncryptIndex("name", String, encrypt.Match(encrypt.MatchM(64), encrypt.MatchM(64)))
+	if err := d.Err(); err == nil || !strings.Contains(err.Error(), `field "name"`) || !strings.Contains(err.Error(), "match option m is given twice") {
+		t.Fatalf("an option given twice: %v", err)
 	}
 }

@@ -435,9 +435,14 @@ encrypt.Match(encrypt.MatchNgram(3), encrypt.MatchDowncase(true),
 ```
 
 A stored filter and a query term agree only under the same options, and a
-query of a field uses the field's options. A wrong option, or one given
-twice, is an error that names the option. The declaration returns it when it
-is first used. `stashgen` does not write index options yet.
+query of a field uses the field's options.
+
+An option given twice, or a nil option, is an error from the declaration's
+`Err` when it is built. Stack Encrypt checks each option's value when it
+reads the plan. Its refusal names the option, such as the reason `match_k`
+for a `k` outside 3 to 16. An `encrypt.Checker` gives that refusal before
+any call sends the plan, and so does the first call. `stashgen` does not
+write index options yet.
 
 Terms are byte-equal to the ones the Rust crate derives, so a term from
 `users.Fields.Email.Eq` compares against a stored term written from any

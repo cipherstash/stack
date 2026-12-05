@@ -169,9 +169,14 @@
 //		encrypt.MatchShortWords(true), encrypt.MatchK(6), encrypt.MatchM(2048))
 //
 // A stored filter and a query term agree only under the same options, and a
-// query of a field uses the field's options. A wrong option, or one given
-// twice, is an error that names the option. The declaration returns it when
-// it is first used. stashgen does not write index options yet.
+// query of a field uses the field's options. stashgen does not write index
+// options yet.
+//
+// An option given twice, or a nil option, is an error from the
+// declaration's Err when it is built. Stack Encrypt checks each option's
+// value when it reads the plan. Its refusal names the option. A [Checker]
+// gives that refusal before any call sends the plan, and so does the first
+// call.
 //
 // # Queries
 //

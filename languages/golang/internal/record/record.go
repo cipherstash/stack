@@ -138,22 +138,25 @@ type Field struct {
 
 // MatchOptions are a match index's options, as a plan gives them:
 // stack-encrypt's match options, by the same names. An option left nil
-// takes stack-encrypt's default. A field with no MatchOptions writes the bare
-// "match". A field with them writes the object {"match": {...}}, with only
-// the options set.
+// takes stack-encrypt's default. A field with no MatchOptions writes the
+// bare "match". A field with them writes the object {"match": {...}}, with
+// only the options set.
+//
+// stack-encrypt checks each option's value when it reads the plan, and its
+// refusal names the option: the reasons match_tokenizer, match_downcase,
+// match_short_words, match_k and match_m. [MatchOptions.Check] checks only
+// what the host alone knows.
 type MatchOptions struct {
-	// Tokenizer is how text is cut into tokens. The default is 3-grams.
+	// Tokenizer is how text is cut into tokens.
 	Tokenizer *Tokenizer
-	// Downcase says whether text is lower-cased first. The default is true.
+	// Downcase says whether text is lower-cased first.
 	Downcase *bool
 	// ShortWords says whether each word shorter than one n-gram is also a
-	// token. The default is false.
+	// token.
 	ShortWords *bool
-	// K is the number of filter bits each token sets: 3 to 16. The default
-	// is 3.
+	// K is the number of filter bits each token sets.
 	K *int
-	// M is the size of the filter in bits: a power of two from 32 to
-	// 65536. The default is 256.
+	// M is the size of the filter in bits.
 	M *int
 }
 
@@ -162,57 +165,60 @@ type MatchOptions struct {
 type Tokenizer struct {
 	// Standard names the standard tokenizer. Ngram is then 0.
 	Standard bool
-	// Ngram is the length of each n-gram, at least 1, when Standard is
-	// false.
+	// Ngram is the length of each n-gram, when Standard is false.
 	Ngram int
 }
 
-// Check needs stack-encrypt's default n-gram length and its bounds on the
-// match options: MatchOptions::default and MatchOptions::validate. The test
-// TestTheHostRefusesTheMatchOptionsTheEngineRefuses in package encrypt
-// fails when Check and stack-encrypt disagree.
-const (
-	defaultNgram  = 3
-	minShortNgram = 3
-	minK, maxK    = 3, 16
-	minM, maxM    = 32, 65536
-)
-
-// Check refuses a set of options that stack-encrypt refuses, with an error
-// that names the option.
+// Check refuses what only the host can see is wrong: a Tokenizer that
+// names both the standard tokenizer and an n-gram length. The wire form
+// has room for one. stack-encrypt checks every value.
 func (o *MatchOptions) Check() error {
-	ngram, standard := defaultNgram, false
-	if t := o.Tokenizer; t != nil {
-		switch {
-		case t.Standard && t.Ngram != 0:
-			return fmt.Errorf("match option tokenizer names the standard tokenizer and %d-grams; it takes one", t.Ngram)
-		case t.Standard:
-			standard = true
-		case t.Ngram < 1:
-			return fmt.Errorf("match option tokenizer: the n-gram length is %d, and it is at least 1", t.Ngram)
-		default:
-			ngram = t.Ngram
-		}
-	}
-	if o.ShortWords != nil && *o.ShortWords {
-		if standard {
-			return errors.New("match option short_words takes an n-gram tokenizer: the standard tokenizer already makes each word a token")
-		}
-		if ngram < minShortNgram {
-			return fmt.Errorf("match option short_words takes n-grams of %d or more, and the tokenizer cuts %d-grams", minShortNgram, ngram)
-		}
-	}
-	if o.K != nil && (*o.K < minK || *o.K > maxK) {
-		return fmt.Errorf("match option k is %d, and it is %d to %d", *o.K, minK, maxK)
-	}
-	if o.M != nil && (*o.M < minM || *o.M > maxM || *o.M&(*o.M-1) != 0) {
-		return fmt.Errorf("match option m is %d, and it is a power of two from %d to %d", *o.M, minM, maxM)
+	if t := o.Tokenizer; t != nil && t.Standard && t.Ngram != 0 {
+		return fmt.Errorf("match option tokenizer names the standard tokenizer and %d-grams; it takes one", t.Ngram)
 	}
 	return nil
 }
 
+// Clone is a copy of the options that shares no pointer with o, or nil
+// for nil.
+func (o *MatchOptions) Clone() *MatchOptions {
+	if o == nil {
+		return nil
+	}
+	c := &MatchOptions{
+		Downcase:   clonePtr(o.Downcase),
+		ShortWords: clonePtr(o.ShortWords),
+		K:          clonePtr(o.K),
+		M:          clonePtr(o.M),
+	}
+	if o.Tokenizer != nil {
+		t := *o.Tokenizer
+		c.Tokenizer = &t
+	}
+	return c
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
 // wire is the options object as the plan spells it: only the options set,
 // in the order stack-encrypt's form lists them.
+//
+// The bytes can differ from the ones stack-encrypt's own serializer writes
+// for the same options. That serializer writes the bare "match" for the
+// default options, writes every option, and leaves out short_words when it
+// is off. This writes the options given, even one equal to its default.
+//
+// The difference is safe: stack-encrypt reads both forms as the same
+// options, and the terms derive from the options it reads. A plan is sent
+// with each call and never stored. One test compares a Go plan with a plan
+// Rust wrote (readQueryFixture in package encrypt), and that plan has a
+// bare match index.
 func (o *MatchOptions) wire() value.Object {
 	out := value.Object{}
 	if t := o.Tokenizer; t != nil {

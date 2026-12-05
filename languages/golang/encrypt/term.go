@@ -20,9 +20,9 @@ type Index interface {
 	Output() record.Output
 	// String is the index's tag word.
 	String() string
-	// MatchOptions are the options of a match index, or nil under the
-	// defaults and for every other index. The error is a mistake in the
-	// options given to [Match], and names the option.
+	// MatchOptions are the options of a match index, as a copy, or nil
+	// under the defaults and for every other index. The error is a
+	// mistake in the options given to [Match], and names the option.
 	MatchOptions() (*record.MatchOptions, error)
 }
 
@@ -83,7 +83,7 @@ type matchOption func(*record.MatchOptions) error
 func (f matchOption) applyMatch(o *record.MatchOptions) error { return f(o) }
 
 // MatchNgram cuts the text into n-grams of length characters: the
-// tokenizer option. The default is 3-grams. The length is at least 1.
+// tokenizer option. The default is 3-grams.
 func MatchNgram(length int) MatchOption {
 	return matchOption(func(o *record.MatchOptions) error {
 		if o.Tokenizer != nil {
@@ -134,7 +134,7 @@ func MatchShortWords(shortWords bool) MatchOption {
 }
 
 // MatchK is the number of filter bits each token sets: the k option. The
-// default is 3. The value is 3 to 16.
+// default is 3.
 func MatchK(k int) MatchOption {
 	return matchOption(func(o *record.MatchOptions) error {
 		if o.K != nil {
@@ -146,7 +146,7 @@ func MatchK(k int) MatchOption {
 }
 
 // MatchM is the size of the filter in bits: the m option. The default is
-// 256. The value is a power of two from 32 to 65536.
+// 256.
 func MatchM(m int) MatchOption {
 	return matchOption(func(o *record.MatchOptions) error {
 		if o.M != nil {
@@ -163,9 +163,11 @@ func errMatchOptionTwice(name string) error {
 
 // Match is a full-text match index: the tokenized positions of a string.
 // Strings only. With no options it is Stack Encrypt's default match index.
-// Match returns no error. A wrong option, an option given twice, or a nil
-// option is refused when the declaration that names the index is first
-// used. The error names the option.
+// Match returns no error. An option given twice, or a nil option, is kept
+// in the index. The declaration that names the index reports it when it is
+// built. Stack Encrypt checks each option's value when it reads the
+// plan: a [Checker] refuses a wrong value before any call sends the plan,
+// and so does the first call. The error names the option.
 func Match(options ...MatchOption) Index {
 	if len(options) == 0 {
 		return index(record.Match)
@@ -199,7 +201,9 @@ func (m matchIndex) MatchOptions() (*record.MatchOptions, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
-	return m.options, nil
+	// A copy: the options were checked when Match built them, and every
+	// plan built from this index derives under them.
+	return m.options.Clone(), nil
 }
 
 // JSONOption is an option of the json index.

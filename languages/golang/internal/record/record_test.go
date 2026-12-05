@@ -319,33 +319,15 @@ func TestAPlanWithNoMatchOptionsWritesTheSameBytes(t *testing.T) {
 	}
 }
 
-// Validate refuses a wrong match option, naming the field and the option,
-// and match options on a field with no match index.
-func TestValidateRefusesAWrongMatchOptionByName(t *testing.T) {
-	yes := true
-	n := func(v int) *int { return &v }
-	cases := []struct {
-		name    string
-		options MatchOptions
-		want    string
-	}{
-		{"k below 3", MatchOptions{K: n(2)}, "match option k is 2"},
-		{"k above 16", MatchOptions{K: n(17)}, "match option k is 17"},
-		{"m not a power of two", MatchOptions{M: n(48)}, "match option m is 48"},
-		{"m of 0", MatchOptions{M: n(0)}, "match option m is 0"},
-		{"m above 65536", MatchOptions{M: n(131072)}, "match option m is 131072"},
-		{"0-grams", MatchOptions{Tokenizer: &Tokenizer{}}, "match option tokenizer"},
-		{"both tokenizers", MatchOptions{Tokenizer: &Tokenizer{Standard: true, Ngram: 3}}, "match option tokenizer"},
-		{"short words beside the standard tokenizer", MatchOptions{Tokenizer: &Tokenizer{Standard: true}, ShortWords: &yes}, "match option short_words"},
-		{"short words beside 2-grams", MatchOptions{Tokenizer: &Tokenizer{Ngram: 2}, ShortWords: &yes}, "match option short_words"},
-	}
-	for _, tc := range cases {
-		options := tc.options
-		p := &Plan{Context: []string{"profiles"}, Fields: []Field{{Name: "name", Kind: String, Outputs: []Output{Ciphertext, Match}, Match: &options}}}
-		err := p.Validate()
-		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), `field "name"`) {
-			t.Errorf("%s: %v, want an error naming the field and containing %q", tc.name, err, tc.want)
-		}
+// Validate refuses what only the host can see: a tokenizer that names both
+// forms, and match options on a field with no match index. It leaves each
+// option's value to stack-encrypt. stack-encrypt names the option it
+// refuses.
+func TestValidateChecksWhatOnlyTheHostCanSee(t *testing.T) {
+	both := &Plan{Context: []string{"profiles"}, Fields: []Field{{Name: "name", Kind: String, Outputs: []Output{Ciphertext, Match},
+		Match: &MatchOptions{Tokenizer: &Tokenizer{Standard: true, Ngram: 3}}}}}
+	if err := both.Validate(); err == nil || !strings.Contains(err.Error(), `field "name"`) || !strings.Contains(err.Error(), "match option tokenizer") {
+		t.Errorf("both tokenizers: %v", err)
 	}
 	noMatch := &Plan{Context: []string{"profiles"}, Fields: []Field{{Name: "name", Kind: String, Outputs: []Output{Ciphertext, Equality}, Match: &MatchOptions{}}}}
 	if err := noMatch.Validate(); err == nil || !strings.Contains(err.Error(), "no match index") {
@@ -354,5 +336,31 @@ func TestValidateRefusesAWrongMatchOptionByName(t *testing.T) {
 	target := &Plan{Context: []string{"profiles"}, Fields: []Field{{Name: "name", Kind: String, Target: "TextMatch", Match: &MatchOptions{}}}}
 	if err := target.Validate(); err == nil || !strings.Contains(err.Error(), "no match index") {
 		t.Errorf("match options on a target field: %v", err)
+	}
+	k, m := 2, 100
+	values := &Plan{Context: []string{"profiles"}, Fields: []Field{{Name: "name", Kind: String, Outputs: []Output{Ciphertext, Match},
+		Match: &MatchOptions{Tokenizer: &Tokenizer{Ngram: 0}, K: &k, M: &m}}}}
+	if err := values.Validate(); err != nil {
+		t.Errorf("Validate refused a value stack-encrypt checks: %v", err)
+	}
+}
+
+// Clone shares no pointer with the options it copies.
+func TestMatchOptionsCloneSharesNothing(t *testing.T) {
+	if (*MatchOptions)(nil).Clone() != nil {
+		t.Fatal("the clone of nil is not nil")
+	}
+	yes, k, m := true, 6, 2048
+	o := &MatchOptions{Tokenizer: &Tokenizer{Ngram: 3}, Downcase: &yes, ShortWords: &yes, K: &k, M: &m}
+	c := o.Clone()
+	if !reflect.DeepEqual(o, c) {
+		t.Fatalf("Clone = %+v, want %+v", c, o)
+	}
+	c.Tokenizer.Ngram, *c.Downcase, *c.ShortWords, *c.K, *c.M = 4, false, false, 3, 256
+	if o.Tokenizer.Ngram != 3 || !*o.Downcase || !*o.ShortWords || *o.K != 6 || *o.M != 2048 {
+		t.Fatalf("a change to the clone reached the original: %+v", o)
+	}
+	if empty := (&MatchOptions{}).Clone(); !reflect.DeepEqual(empty, &MatchOptions{}) {
+		t.Fatalf("Clone of no option set = %+v", empty)
 	}
 }

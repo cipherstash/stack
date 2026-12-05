@@ -55,8 +55,16 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   - With EQL's options (3-grams, lower case, short words, `k` = 6,
     `m` = 2048), a field stores the filter that EQL's `TextMatch` stores
     for the same text.
-  - A wrong option, an option given twice, or a nil option is an error that
-    names the option. The declaration returns it when it is first used.
+  - An option given twice, or a nil option, is an error from the
+    declaration's `Err` when it is built. Stack Encrypt checks each
+    option's value when it reads the plan. Its refusal names the option in
+    the message and in the reason: `match_tokenizer`, `match_downcase`,
+    `match_short_words`, `match_k` or `match_m`. An `encrypt.Checker` gives
+    that refusal before any call sends the plan.
+  - `MatchOptions` returns a copy, so a change to it changes no plan.
+  - The SDK names the field behind a failed term by deriving it again.
+    That step derives a match term under the default options only. So it
+    now refuses a match index with options.
   - `encrypt.Index` has a new method, `MatchOptions`.
   - `stashgen` still refuses index options, now because it does not write
     them.
