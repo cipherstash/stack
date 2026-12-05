@@ -117,8 +117,12 @@ Decisions by Dan Draper:
   be added later. Decided on 5 December 2026.
 - A plan says which of two forms a null takes: a value that is missing
   from the stored record, or a null that is sealed. The two are different
-  stored forms. The choice has nothing to do with a database, so the name
-  `"sql"` for the first form is wrong. Decided on 5 December 2026.
+  stored forms. The choice has nothing to do with a database, so the first
+  form is named `"omitted"`, not `"sql"`. The second keeps the name
+  `"sealed"`. Decided on 5 December 2026.
+- On encrypt, a record with no entry for a field is a null for an
+  `"omitted"` field, as it is today. For any other field it is an error.
+  Decided on 5 December 2026.
 - On decrypt, a term that the declaration has no index for is ignored. A
   field that the declaration does not name is ignored too, unless the
   declaration asks for it to be refused. Decided on 5 December 2026.
@@ -609,17 +613,25 @@ Stack Encrypt does not define one.
 null takes when the field is encrypted
 (`packages/stack-encrypt/src/dynamic/record/plan.rs:82`):
 
-| Today's name | The stored form |
-|---|---|
-| `"sealed"` | A null is sealed like a value, padded to the width of the field's type. The stored record does not show that the value is a null |
-| `"sql"` | A null gives no entry. The stored record has nothing for the field |
+| Today's name | New name | The stored form |
+|---|---|---|
+| `"sealed"` | `"sealed"` | A null is sealed like a value, padded to the width of the field's type. The stored record does not show that the value is a null |
+| `"sql"` | `"omitted"` | A null gives no entry. The stored record has nothing for the field |
 
 So a value that is missing is one stored form. A null that was encrypted
 is another. That difference is what the plan has to say.
 
-The difference is not about a database, although `"sql"` names one. The
-form that stores nothing gets a name that says what it is. Open question 39
-asks for the name.
+The difference is not about a database, although `"sql"` names one. So the
+form that stores nothing is named `"omitted"`.
+
+A plan has no type like Rust's `Option`. A record with no entry for a field
+is the way a binding gives no value. So encrypt keeps today's rule
+(`packages/stack-encrypt/src/dynamic/record/source.rs:162`):
+
+- for an `"omitted"` field, a record with no entry is a null, so nothing
+  is stored;
+- for any other field, a record with no entry is refused with
+  `FieldMissing`.
 
 The mode is an instruction for encrypt. Decrypt does not need it: an entry
 that is there opens, to a null if a null was sealed, and a missing entry
@@ -1995,10 +2007,13 @@ codec. After step 1.3, that fuzzing covers the new node.
     field keeps its old term after its index is removed. If decrypt refused
     that term, the old rows could not be read.
 38. Encrypt and a field that is not there: does encrypt seal the fields
-    that a record has, as decrypt opens them? A field's `"null"` says what
-    a null becomes. It does not say what happens when the record has no
-    entry for the field. Today encrypt takes that as a null for a `"sql"`
-    field, and refuses it for any other field
-    (`packages/stack-encrypt/src/dynamic/record/source.rs:162`).
+    that a record has, as decrypt opens them? Answered: no. Encrypt keeps
+    today's rule. A record with no entry for a field is a null for an
+    `"omitted"` field, and an error for any other field.
 39. The name of the null form that stores nothing: what replaces `"sql"`?
-    Today's code calls such a field absent.
+    Answered: `"omitted"`.
+40. The Go SDK's tag: does `null=sql` in a struct tag become
+    `null=omitted` too? The tag is in programs that use the SDK
+    (`languages/golang/stashgen/declaration.go:78`). The same word in every
+    SDK is clearer. The old word could stay for a time as a deprecated
+    spelling.
