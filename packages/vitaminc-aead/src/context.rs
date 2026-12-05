@@ -2,7 +2,7 @@
 //!
 //! This module provides [`ContextTag`], a wrapper that binds additional
 //! authenticated data (AAD) to a plaintext value **at the type level**. The
-//! AAD is an argument of [`encrypt`](crate::encrypt) and
+//! AAD is an argument of [`encrypt`](fn@crate::encrypt) and
 //! [`decrypt`](fn@crate::decrypt), and a tuple AAD such as `(extra, tag)` is
 //! nothing more than [`IntoAad`] composition, but it is opt-in at every call
 //! site and easy to forget. `ContextTag` moves the obligation into the type

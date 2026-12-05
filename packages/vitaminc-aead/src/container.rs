@@ -1,4 +1,4 @@
-/// The ciphertext tree [`encrypt`](crate::encrypt) produces and
+/// The ciphertext tree [`encrypt`](fn@crate::encrypt) produces and
 /// [`decrypt`](fn@crate::decrypt) consumes.
 ///
 /// The shape mirrors the structure of the plaintext that was encrypted: a

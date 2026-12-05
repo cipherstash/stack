@@ -20,7 +20,7 @@
 //! [`decrypt_into`]: crate::decrypt_into
 //! [`decrypt`]: fn@crate::decrypt
 //! [`encrypt_async`]: crate::encrypt_async
-//! [`encrypt`]: crate::encrypt
+//! [`encrypt`]: fn@crate::encrypt
 //! [`to_frame`]: crate::to_frame
 //!
 #![deny(missing_docs)]
@@ -39,7 +39,7 @@ mod date_value;
 #[cfg(feature = "rust_decimal")]
 mod decimal_value;
 pub mod decrypt;
-mod encrypt_sink;
+pub mod encrypt;
 pub mod frame;
 #[cfg(feature = "hlist")]
 #[cfg_attr(docsrs, doc(cfg(feature = "hlist")))]
@@ -49,7 +49,9 @@ pub mod leaf;
 mod nonce;
 pub mod plaintext;
 pub mod seal;
-pub mod shape;
+// Other crates are built against `shape`, the old path of `encrypt::shape`.
+#[doc(hidden)]
+pub use encrypt::shape;
 pub mod tags;
 #[cfg(feature = "jiff")]
 #[cfg_attr(docsrs, doc(cfg(feature = "jiff")))]
@@ -78,11 +80,11 @@ pub use plaintext::{
 pub use vitaminc_aead_derive::Encrypt;
 // Encryption: the sink, the ciphers and the entry points.
 #[doc(inline)]
-pub use encrypt_sink::{encrypt, encrypt_async, plan, EncryptError, EncryptSink};
+pub use encrypt::shape::{Refusal, Unencryptable};
+#[doc(inline)]
+pub use encrypt::{encrypt, encrypt_async, plan, EncryptError, EncryptSink};
 #[doc(inline)]
 pub use seal::{AsyncCipher, Cipher, Node, Opened, Pending};
-#[doc(inline)]
-pub use shape::{Refusal, Unencryptable};
 // Decryption: typed targets, and sinks of any kind.
 #[doc(inline)]
 pub use decrypt::walk::{decrypt_into, decrypt_into_async, decrypt_to_frame, walk, DecryptError};
