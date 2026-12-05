@@ -590,7 +590,7 @@ func TestV4ValuesUnderTheRCPrefixOpen(t *testing.T) {
 	}
 	opensToItsPlaintexts(t, c, frozen.Rows)
 
-	for _, prefix := range []string{"xx:1:", "rc:2:", "stack-encrypt:2:"} {
+	for _, prefix := range []string{"xx:1:", "rc:2:", "stack-encrypt:2:", "RC:1:", ""} {
 		other := encrypted[0]
 		other.Email = withPrefix(t, other.Email, prefix)
 		if _, err := testusers.DecryptProfile(ctx, cipher, []testusers.EncryptedProfile{other}); err == nil {

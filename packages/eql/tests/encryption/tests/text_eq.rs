@@ -40,10 +40,12 @@ async fn text_round_trips_through_json_and_both_canonical_directions() {
         assert_eq!(json.as_object().unwrap().len(), 4);
         // The marker is what separates this producer profile from
         // cipherstash-client ciphertext inside the payload; the `eql_v4`
-        // domain separates them in the database. Encryption
-        // and decryption read one constant, so a round trip cannot notice it
-        // changing. A value is still written with `stack-encrypt:1:`: a
-        // reader that takes only that prefix cannot open `rc:1:`.
+        // domain separates them in the database. The literal is pinned here
+        // for two reasons. Rows already stored start with it. And a reader
+        // takes more than one prefix, so a round trip passes whichever of
+        // them the writer writes. A value is still written with
+        // `stack-encrypt:1:`: a reader that takes only that prefix cannot
+        // open `rc:1:`.
         let encoded = json["c"].as_str().unwrap();
         assert!(
             encoded.starts_with("stack-encrypt:1:"),
@@ -240,23 +242,33 @@ async fn context_and_encoding_failures_are_rejected_before_retrieving_keys() {
             .contains("unsupported EQL ciphertext producer or version"),
         "a legacy payload is refused by name, not by a decode error: {error}"
     );
-    for encoded in [
-        "stack-encrypt:2:00000",
-        "stack-encrypt:1:",
-        "stack-encrypt:1:~",
-        "stack-encrypt:1:00000",
-        "stack-encrypt:1:AAAA",
-        "stack-encrypt:1:雪",
-        "rc:2:00000",
-        "rc:1:",
-        "rc:1:~",
-        "rc:1:00000",
-        "rc:1:AAAA",
-        "rc:1:雪",
+    // A prefix that no reader takes is refused by name. A prefix that a
+    // reader takes, with a body that is not a sealed leaf, is refused by the
+    // decoder: the error is not the one about the prefix. `is_err()` alone
+    // would pass both ways round.
+    const UNSUPPORTED: &str = "unsupported EQL ciphertext producer or version";
+    for (encoded, refused_by_name) in [
+        ("stack-encrypt:2:00000", true),
+        ("rc:2:00000", true),
+        ("stack-encrypt:1:", false),
+        ("stack-encrypt:1:~", false),
+        ("stack-encrypt:1:00000", false),
+        ("stack-encrypt:1:AAAA", false),
+        ("stack-encrypt:1:雪", false),
+        ("rc:1:", false),
+        ("rc:1:~", false),
+        ("rc:1:00000", false),
+        ("rc:1:AAAA", false),
+        ("rc:1:雪", false),
     ] {
         let mut invalid = stored.clone();
         invalid.c = Ciphertext(encoded.into());
-        assert!(String::decrypt_from(invalid, &cipher).await.is_err());
+        let error = String::decrypt_from(invalid, &cipher).await.unwrap_err();
+        assert_eq!(
+            error.to_string().contains(UNSUPPORTED),
+            refused_by_name,
+            "{encoded} is refused with: {error}"
+        );
     }
     assert!(calls.lock().unwrap().retrieve.is_empty());
     let mut moved = stored;
