@@ -52,7 +52,7 @@ pub const MAX_ROWS: u64 = i64::MAX as u64;
 
 impl Stats {
     /// Statistics from the index's declared prior
-    /// ([`MatchConfig::expected_tokens`](crate::sem::MatchConfig::expected_tokens))
+    /// ([`MatchConfig::expected_tokens`](crate::index::MatchConfig::expected_tokens))
     /// and an estimate of the rows the query scans.
     ///
     /// `rows` counts the rows the predicate can match: those whose value is

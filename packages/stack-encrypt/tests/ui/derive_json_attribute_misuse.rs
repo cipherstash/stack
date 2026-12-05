@@ -1,7 +1,7 @@
 //! `json(..)` takes `ordered = {..}`, `names = {..}` and `sealed_root = ..`, once, and only
 //! on a sealed field of a `struct = ..` record: a `plaintext` record's
 //! field and a passthrough field have no field reference to query it with.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;
 

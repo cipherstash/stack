@@ -39,7 +39,7 @@ Shared wire fields are reusable newtypes in
 | `BloomFilter` | `bf` | `Vec<i16>` (signed!) | `_match` domains |
 
 EQL v4 shares these except its order terms. A v4 `ob` field is Stack
-Encrypt's `stack_encrypt::sem::OreBlockTerm<T>` and an `op` field its
+Encrypt's `stack_encrypt::index::OreBlockTerm<T>` and an `op` field its
 `OpeTerm<T>`, over the type's plaintext (`v4::date::DateOrdOre::ob` is an
 `OreBlockTerm<Date>`). Each is one lowercase hex string on the wire, and
 reading a payload checks the term's structure, so an EQL v3 term or a term
@@ -521,7 +521,7 @@ that pair as its column in `i`:
 ```rust
 use eql_bindings::v4::{integer::IntegerOrd, json_tree::JsonTreeDocument, text::TextEq};
 use serde_json::json;
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::{DecryptFrom, DecryptSource, EncryptInto, EncryptTarget, StackCipher};
 use stack_kms::FakeDataKeySource;
 
@@ -595,7 +595,7 @@ one EQL field, to keep the example short:
 
 ```rust
 use eql_bindings::v4::text::TextEq;
-use stack_encrypt::target::Scope;
+use stack_encrypt::context::Scope;
 use stack_encrypt::{DecryptFrom, DecryptSource, EncryptInto, EncryptTarget, StackCipher};
 use stack_kms::FakeDataKeySource;
 

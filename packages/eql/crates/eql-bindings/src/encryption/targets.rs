@@ -96,16 +96,14 @@
 use std::fmt;
 
 use serde::{de::DeserializeOwned, Serialize};
+use stack_encrypt::context::{CallerContext, DeclaredContext, ExpectedContext, StoredContext};
 use stack_encrypt::dynamic::{
     frame::{Frame, OwnedFrame},
     TargetOptions, ValueKind,
 };
-use stack_encrypt::json::JsonOptions;
+use stack_encrypt::index::json::JsonOptions;
 use stack_encrypt::kms::MaybeSend;
-use stack_encrypt::target::{
-    CallerContext, DeclaredContext, DecryptSource, EncryptTarget, ExpectedContext, IndexSpec,
-    StoredContext,
-};
+use stack_encrypt::target::{DecryptSource, EncryptTarget, IndexSpec};
 use stack_encrypt::{Decrypt, Encrypt, Error, KeysetCipher, Label, NonEmpty, Pending, StackCipher};
 
 use crate::v4::targets::{decrypt_named, encrypt_named, query_named, TARGETS};
@@ -194,8 +192,8 @@ impl Target {
     /// for a type with no match index. Stack Encrypt answers `matches`
     /// through the type with them, cutting the query's tokens for `verify`
     /// as the stored filter was cut.
-    pub fn match_options(&self) -> Option<stack_encrypt::sem::MatchOptions> {
-        use stack_encrypt::sem::MatchConfig;
+    pub fn match_options(&self) -> Option<stack_encrypt::index::MatchOptions> {
+        use stack_encrypt::index::MatchConfig;
         self.indexes
             .contains(&"match")
             .then(super::EqlMatch::options)
@@ -303,7 +301,7 @@ pub enum TargetError {
         found: Option<ValueKind>,
     },
     /// The value is not a JSON document by the engine's rules, for a type
-    /// that stores one ([`stack_encrypt::json::parse_text`]). `code` is the
+    /// that stores one ([`stack_encrypt::index::json::parse_text`]). `code` is the
     /// engine's code for what was wrong, never a byte of the value.
     #[error("{target} stores a JSON document, and the value is not one: {source}")]
     Json {
@@ -557,7 +555,7 @@ fn decrypt_document<'a, K: 'static>(
     stored: &[u8],
 ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
     use crate::v4::json_tree::JsonTreeDocument;
-    use stack_encrypt::json::JsonPlaintext;
+    use stack_encrypt::index::json::JsonPlaintext;
     let value: JsonTreeDocument =
         serde_json::from_slice(stored).map_err(|source| TargetError::Stored {
             target: name,
@@ -817,7 +815,7 @@ mod logical {
 /// A JSON document crosses as its text, in a text or bytes value, and
 /// opens back to its text in a bytes value: the form a `json` field has in
 /// a data plan. The text is parsed by the engine's rules
-/// ([`stack_encrypt::json::parse_text`]) before any key is requested, and
+/// ([`stack_encrypt::index::json::parse_text`]) before any key is requested, and
 /// the parsed document is wiped when it is dropped.
 impl Plaintext for crate::v4::plaintext::JsonPlaintext {
     const KIND: ValueKind = ValueKind::Json;

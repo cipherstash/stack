@@ -4,7 +4,7 @@
 //! last answers equality, a nullable field with a query type, and a field reference
 //! reached through a record field.
 #![deny(warnings)]
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OreTerm};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{Encrypted, StackCipherText};
 use zeroize::Zeroize;

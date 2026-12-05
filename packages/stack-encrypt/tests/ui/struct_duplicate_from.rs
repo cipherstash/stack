@@ -1,7 +1,7 @@
 //! A plaintext field has one output in a `struct` derive. A term beside the
 //! ciphertext, a second field `from` the same plaintext field, is refused,
 //! naming the replacement: one field of type `Encrypted<Terms>`.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::StackCipherText;
 

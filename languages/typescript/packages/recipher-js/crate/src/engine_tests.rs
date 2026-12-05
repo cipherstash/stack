@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::dynamic::ValueKind;
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::kms::{
     DataKey, DataKeySource, DataKeyWithTag, DeterministicSource, Error, GenerateKeyPayload,
     IdentifiedBy, IndexKey, IndexKeySource, KeySourceKind, OwnIdentity, RetrieveKeyPayload,

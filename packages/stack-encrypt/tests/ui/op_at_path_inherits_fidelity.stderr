@@ -7,7 +7,7 @@ error[E0277]: `EqualityTerm` cannot answer `AtPath<stack_encrypt::op::Matches>`
   = help: the trait `stack_encrypt::op::Probabilistic` is not implemented for `EqualityTerm`
   = note: a term that answers `op::Matches` must implement `op::Probabilistic`
 help: the trait `stack_encrypt::op::Probabilistic` is implemented for `MatchQuery<O>`
- --> src/sem/mod.rs
+ --> src/index/mod.rs
   |
   | impl<O: MatchConfig> crate::op::Probabilistic for MatchQuery<O> {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

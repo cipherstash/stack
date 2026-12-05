@@ -4,12 +4,13 @@
 //! This module is private. Readers of the published docs only read the
 //! documentation on `EqlTargets`.
 
+use stack_encrypt::context::DeclaredContext;
 use stack_encrypt::dynamic::{
     self,
     frame::{Frame, OwnedFrame},
     TargetDescriptor, TargetOptions, TargetResolver,
 };
-use stack_encrypt::target::{DeclaredContext, IndexSpec};
+use stack_encrypt::target::IndexSpec;
 use stack_encrypt::{KeysetCipher, Label, Pending, StackCipher};
 
 use super::targets::{self, decrypt_under, encrypt_under, query_under, Target, TargetError};

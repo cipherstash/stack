@@ -92,7 +92,7 @@ The two paths refuse the same inputs with the same codes at the same
 stage: before any keyset is resolved and before any key is requested. Every
 `typed` entry of a refused case is `before_keyset`, and the runner refuses
 an `after_keyset` entry. Both paths call the one set of rules in the
-engine's `sem::query` module: the typed query through each index's
+engine's `index::query` module: the typed query through each index's
 `Supports::prepare`, and the binding through `check_query`, `query_term`
 and `verify`. A rule written there is a rule on both paths, and a rule
 written anywhere else is a drift this profile fails on.

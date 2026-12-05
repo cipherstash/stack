@@ -7,7 +7,7 @@
 //! hands the sink, so this module restates none of vitaminc's vocabulary.
 //! The derivation is the typed path's. That makes a term a cross-language
 //! contract: an equality term for a frame that contains `34` is the term
-//! that `34u32` derives as an [`EqualityTerm`](crate::sem::EqualityTerm).
+//! that `34u32` derives as an [`EqualityTerm`](crate::index::EqualityTerm).
 //!
 //! - **Equality** normalizes the scalar with `vitaminc-normalize` and runs
 //!   the PRF over the result, as the typed path does through that crate's
@@ -26,7 +26,7 @@
 //!
 //! # These are the query-probe path
 //!
-//! Same caveat as [`crate::sem`]: a term derived here is bound to the
+//! Same caveat as [`crate::index`]: a term derived here is bound to the
 //! context you pass and to nothing else. Use it to *query*. A term that is
 //! going to be **stored** should come from the record path, where it shares
 //! one context with the ciphertext beside it.
@@ -47,16 +47,16 @@ use vitaminc_normalize::{domain_of, normalize, NormalizeError};
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::{Error, Reason};
-use crate::json::{JsonOptions, JsonPath};
-use crate::sem::{
+use crate::context::CallerContext;
+use crate::index::json::{JsonOptions, JsonPath};
+use crate::index::{
     ope, order_error, order_pending, ore, ore_block, ore_block_error, target_of, DefaultMatch,
     MatchOptions, Side, TermError, Tokenizer,
 };
-use crate::target::{
-    chosen, CallerContext, Encryption, Index, IndexSpec, Pending, Source, WipeSource,
-};
+use crate::target::{chosen, Encryption, Index, IndexSpec, Source, WipeSource};
 use crate::value::{Date, Decimal, Timestamp};
 use crate::Orderable;
+use crate::Pending;
 use crate::{Encrypt, IntoPrfContext, KeysetCipher, NonEmpty};
 use vitaminc_ore::OrderTarget;
 
@@ -94,7 +94,7 @@ use vitaminc_ore::OrderTarget;
 ///
 /// `sealed_root` defaults to `true` and `ordered` to none
 /// ([`JsonOptions::default`]); each path in `ordered` is text
-/// [`JsonPath::parse`](crate::json::JsonPath::parse) takes, such as
+/// [`JsonPath::parse`](crate::index::json::JsonPath::parse) takes, such as
 /// `"$.age"` or `"$.orders[*].total"`, and one it refuses, or one that
 /// names an array position (`"$.scores[2]"`), refuses the index. A data plan
 /// reads and writes the JSON index and refuses to run it
@@ -340,7 +340,7 @@ impl Default for JsonOptionsWire {
 /// `Deserialize`); what is left to refuse is a path naming a position,
 /// which no ordering reaches.
 impl TryFrom<JsonOptionsWire> for JsonWire {
-    type Error = crate::sem::TermError;
+    type Error = crate::index::TermError;
     fn try_from(wire: JsonOptionsWire) -> Result<Self, Self::Error> {
         let options = JsonOptions {
             sealed_root: wire.sealed_root,
@@ -433,7 +433,7 @@ impl TryFrom<MatchOptionsWire> for MatchWire {
 ///
 /// ```
 /// use stack_encrypt::dynamic::{context, term};
-/// use stack_encrypt::sem::EqualityTerm;
+/// use stack_encrypt::index::EqualityTerm;
 /// use stack_encrypt::target::IndexSpec;
 /// use stack_encrypt::{AsProtectedRef, EncryptInto, StackCipher};
 ///
@@ -501,7 +501,7 @@ where
         .map_err(Error::Cipher)
 }
 
-/// The query refusals of a probe of `value` through `kind`: the `sem`
+/// The query refusals of a probe of `value` through `kind`: the `index`
 /// module's rules, as `query_term` applies them to a field's input.
 ///
 /// # Errors
@@ -522,14 +522,16 @@ fn prepare_probe<P: Encrypt>(kind: &IndexSpec, value: P) -> Result<(), Error> {
             .map_err(refused)
     };
     match kind {
-        IndexSpec::Equality => crate::sem::query::equality(value).map_err(refused),
+        IndexSpec::Equality => crate::index::query::equality(value).map_err(refused),
         IndexSpec::Match(options) => text_rule(value, &|text| {
-            crate::sem::query::match_tokens(text, options).map(drop)
+            crate::index::query::match_tokens(text, options).map(drop)
         }),
         IndexSpec::Ore | IndexSpec::Ope => {
-            text_rule(value, &|text| crate::sem::query::order_text(text, false))
+            text_rule(value, &|text| crate::index::query::order_text(text, false))
         }
-        IndexSpec::OreBlock => text_rule(value, &|text| crate::sem::query::order_text(text, true)),
+        IndexSpec::OreBlock => {
+            text_rule(value, &|text| crate::index::query::order_text(text, true))
+        }
         IndexSpec::Json(_) => Ok(()),
     }
 }
@@ -537,7 +539,7 @@ fn prepare_probe<P: Encrypt>(kind: &IndexSpec, value: P) -> Result<(), Error> {
 /// An index term in its frozen byte encoding, as a binding stores and
 /// compares it: the raw 32 PRF bytes of an equality term, a match term's
 /// positions, the raw CLLW bytes of an ORE or OPE term (see
-/// [`sem`](crate::sem)'s byte encodings).
+/// [`index`](crate::index)'s byte encodings).
 ///
 /// The term type of [`IndexSpec`]'s [`Index`] impl: a term derived through
 /// the dynamic path has no Rust term type to be, since the index was named
@@ -989,7 +991,7 @@ mod wire_form {
                 .as_deref(),
         )
     }
-    use crate::sem::{MatchConfig, Tokenizer};
+    use crate::index::{MatchConfig, Tokenizer};
     use crate::target::{Equality, Index, Match, Ope, Ore};
 
     /// Whole words, case kept: not the default configuration.

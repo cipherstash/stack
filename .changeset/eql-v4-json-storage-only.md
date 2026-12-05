@@ -6,7 +6,7 @@
 
 `eql-bindings` (the Rust crate released with this package):
 
-- `v4::json::Json` implements `EncryptTarget` and `DecryptSource` for `v4::plaintext::JsonPlaintext`, and for an `Option` of it. `JsonPlaintext` is Stack Encrypt's wipeable JSON document (`stack_encrypt::json::JsonPlaintext`): build it with `JsonPlaintext::from(value)` or `JsonPlaintext::parse(text)`.
+- `v4::json::Json` implements `EncryptTarget` and `DecryptSource` for `v4::plaintext::JsonPlaintext`, and for an `Option` of it. `JsonPlaintext` is Stack Encrypt's wipeable JSON document (`stack_encrypt::index::json::JsonPlaintext`): build it with `JsonPlaintext::from(value)` or `JsonPlaintext::parse(text)`.
 - The target table lists `Json` as producible, with the plaintext kind `json`, no index and no query. The by-name dispatch (`encryption::targets`) seals a document handed over as UTF-8 JSON text, in a text or bytes value, and opens it back to its text. Text that is not a document by Stack Encrypt's rules is refused before any key is requested (`TargetError::Json`, with a code and none of the text).
 - On decrypt, a `c` that opens but does not hold JSON text is `Error::OpenedType`: the value was sealed as another type.
 - The Go type `eql.JSON` is listed as producible too.

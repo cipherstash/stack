@@ -30,9 +30,9 @@ use std::sync::atomic::Ordering;
 
 use common::frames::{frame, object};
 use common::{counting_cipher, recording_cipher};
+use stack_encrypt::context::Scope;
 use stack_encrypt::dynamic::IntoLabel;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, NoTargets, Op, Operand, Planned};
-use stack_encrypt::target::Scope;
 use stack_encrypt::{
     AsProtectedRef as _, CipherText, DecryptFrom, EncryptInto, Error, Label, PlanError,
     StackCipherText,

@@ -22,7 +22,7 @@ use eql_bindings::v4::text::{
 };
 use eql_bindings::Identifier;
 use stack_encrypt::dynamic::frame::OwnedFrame;
-use stack_encrypt::sem::TermError;
+use stack_encrypt::index::TermError;
 use stack_encrypt::target::IndexSpec;
 use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, Label, NonEmpty};
 

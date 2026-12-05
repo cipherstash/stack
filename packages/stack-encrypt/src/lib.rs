@@ -81,7 +81,7 @@ assert_eq!(plaintext, "secret message");
 //! [`default_keyset`](StackCipher::default_keyset) is the client's own —
 //! the keyset a ZeroKMS administrator set for it — and is always that one.
 //! A client may use many others, one per tenant say; [`StackCipher::keyset`]
-//! selects any of them by id or name, loading it on first use. The [`keyset`](crate::keyset)
+//! selects any of them by id or name, loading it on first use. The [`keyset`](crate::cipher::keyset)
 //! module docs lay out the model.
 //!
 //! Use `encrypt_with_context` and `decrypt_with_context` for *associated data*
@@ -227,7 +227,7 @@ To choose the transport settings as well, build a
 
 A server that decrypts as the end user who signed in has no identity of its
 own. At startup there is no user, and each request has a different one.
-[`credential`] covers this case. The code differs from the access key path
+[`cipher::credential`] covers this case. The code differs from the access key path
 in two places:
 
 - The strategy is an `OidcFederationStrategy` built with
@@ -332,14 +332,14 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! can show the context it uses, before any key is requested. A derived
 //! record has `contexts()`, a plan that is data has
 //! `dynamic::record::Plan::contexts` (with the `dynamic` feature), and a
-//! prepared call has [`Pending::context`](target::Pending::context). The
+//! prepared call has [`Pending::context`]. The
 //! `testing` feature adds `assert_context!`, which pins a context in a
-//! test. See [`contexts`] for the rendering. A field with a binding shows
+//! test. See [`context::display`] for the rendering. A field with a binding shows
 //! its query context and its stored context; see
 //! [`CallerContext`] for the two.
 //!
 //! ```
-//! use stack_encrypt::sem::EqualityTerm;
+//! use stack_encrypt::index::EqualityTerm;
 //! use stack_encrypt::target::{DecryptSource, EncryptTarget};
 //! use stack_encrypt::{Encrypted, StackCipherText};
 //! use zeroize::Zeroize;
@@ -485,7 +485,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! `OpaqueBlob` encodes the value with Vitamin C's versioned storage
 //! profile. The Go SDK's opaque structs use the same profile. `OpaqueBlob`
 //! then seals the encoded bytes as one leaf, in the same way as a scalar.
-//! The [`blob`] module docs cover the format, the errors, what the
+//! The [`value::blob`] module docs cover the format, the errors, what the
 //! ciphertext's length reveals, and what is wiped.
 //!
 //! ```
@@ -514,16 +514,16 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! ## A JSON document
 //!
 //! A JSON document is a single value to the cipher: wrap a
-//! `serde_json::Value` in [`JsonPlaintext`](json::JsonPlaintext) and
+//! `serde_json::Value` in [`JsonPlaintext`](index::json::JsonPlaintext) and
 //! `encrypt` returns one ciphertext. The plaintext of that ciphertext is
 //! the document's JSON text. Every language reads JSON text the same way,
 //! so use it for a document that another SDK also reads. Nothing inside it
-//! can be searched. The [`json`] index is for a document that is queried.
+//! can be searched. The [`index::json`] index is for a document that is queried.
 //!
 //! ```
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
 //! use serde_json::json;
-//! use stack_encrypt::json::JsonPlaintext;
+//! use stack_encrypt::index::json::JsonPlaintext;
 //! # let cipher = stack_encrypt::StackCipher::builder()
 //! #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
 //! #     .init()
@@ -586,7 +586,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! - do not derive `Clone`, because each clone is another copy to wipe.
 //!
 //! Each field is sealed under its own context and nothing else, and the
-//! caller cannot add to it ([`target::DeclaredScopes`]). So two records of
+//! caller cannot add to it ([`context::DeclaredScopes`]). So two records of
 //! the same type can exchange a sealed field, and both still decrypt.
 //! Binding each field to its row needs the row ID declared on the record as
 //! a binding. The attributes that declare a caller's scope or binding are
@@ -637,8 +637,8 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! A record can also be derived from one whole value, with
 //! `#[stash(plaintext = String)]`. Every field is then derived from that
 //! value, under one context that the caller must supply
-//! ([`target::RequiredContext`]). For example, a [`Ciphertext`] field and an
-//! [`sem::EqualityTerm`] field make a value you can search for. A record of
+//! ([`context::RequiredContext`]). For example, a [`Ciphertext`] field and an
+//! [`index::EqualityTerm`] field make a value you can search for. A record of
 //! this kind can be a field of a `struct` record, like any target.
 //!
 //! A `Vec` of plaintext structs encrypts into a `Vec` of records with one
@@ -711,16 +711,15 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 /// makes its requests.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub mod audit;
-pub mod blob;
+#[doc(hidden)]
+pub mod __private;
 pub mod cipher;
-pub mod contexts;
-pub mod credential;
-mod scalar;
-pub use audit::{AuditMetadata, AuditValue, Audited};
-pub use blob::{BlobError, OpaqueBlob};
-pub use credential::{KeySource, WithCredential};
-pub use scalar::{Ciphertext, OpaqueDecode, OpaqueEncode};
+pub mod context;
+pub mod error;
+pub mod sealed;
+pub use cipher::audit::{AuditMetadata, AuditValue, Audited};
+pub use cipher::credential::{KeySource, WithCredential};
+pub use sealed::{Ciphertext, OpaqueDecode, OpaqueEncode};
 /// The identity of a key source that has one of its own: an access key, a
 /// saved login, or a test double. It is stack-auth's type.
 ///
@@ -730,41 +729,38 @@ pub use scalar::{Ciphertext, OpaqueDecode, OpaqueEncode};
 /// [`StackCipherBuilder::init`], where the compiler works it out from the
 /// key source.
 pub use stack_kms::OwnIdentity;
-#[cfg(test)]
-mod codes;
-pub mod descriptor;
+pub use value::blob::{BlobError, OpaqueBlob};
 #[cfg(feature = "dynamic")]
 pub mod dynamic;
 #[cfg(any(test, feature = "eql-simulator"))]
 pub mod eql_simulator;
 pub mod field_reference;
-pub mod json;
-pub mod keyset;
+pub mod index;
 pub mod op;
 pub mod plan;
-pub mod refusal;
-pub mod sem;
 pub mod target;
-#[cfg(feature = "testing")]
-pub mod testing;
 pub mod value;
 
+pub use cipher::keyset::KeysetCipher;
+pub use cipher::pending::Pending;
 #[cfg(feature = "http")]
 pub use cipher::WithAuthStrategy;
 pub use cipher::{
-    Error, LeafBytesError, NoKms, PendingStackCipherText, SealedValue, StackCipher,
-    StackCipherBuilder, StackCipherText, WithKeySource,
+    CipherRef, NoKms, PendingFuture, PendingStackCipherText, Request, Responses, StackCipher,
+    StackCipherBuilder, WithKeySource,
 };
-pub use contexts::{
+pub use context::descriptor::{Describe, Description, Descriptor, Label, LabelError};
+pub use context::display::{
     CallContexts, CallerShape, ContextTree, Contexts, FieldContext, Kind, LeafContext, Placeholder,
     SuppliedContext,
 };
-pub use descriptor::{Describe, Description, Descriptor, Label, LabelError};
+pub use context::CallerContext;
+pub use error::Error;
 pub use field_reference::{
     BetweenQuery, FieldQuery, FieldReference, Needs, QueryInput, Ready, ScopeInput,
 };
-pub use keyset::KeysetCipher;
 pub use plan::PlanError;
+pub use sealed::{LeafBytesError, SealedValue, StackCipherText};
 // stack-kms is a public dependency: `StackCipher` is generic over its
 // `DataKeySource`, and `StackCipherBuilder::kms` takes its `StackKms`. It is
 // versioned on its own (release-plz.toml), so a caller reaches it through
@@ -777,9 +773,9 @@ pub use stack_kms as kms;
 /// crate, so a binding encodes an error from any of them the same way.
 pub use stack_kms::{diagnostic, ErrorPayload};
 pub use target::{
-    CallerContext, CipherRef, DecryptField, DecryptFrom, DecryptSource, Decryptable, Decryption,
-    EncryptInto, EncryptTarget, Encrypted, Encryption, Equality, Index, IndexSpec, Indexes, Json,
-    Match, Ope, Ore, OreBlock, Pending, PendingFuture, Request, Responses, TermSet,
+    DecryptField, DecryptFrom, DecryptSource, Decryptable, Decryption, EncryptInto, EncryptTarget,
+    Encrypted, Encryption, Equality, Index, IndexSpec, Indexes, Json, Match, Ope, Ore, OreBlock,
+    TermSet,
 };
 
 // Re-export the vitaminc AEAD surface callers need to drive the cipher, so they
@@ -793,8 +789,8 @@ pub use vitaminc_aead::{
     IntoAad, IntoContext, Node, PassthroughFrame, ScalarTarget, Unspecified,
 };
 /// A type with an order target of its own: what an order index
-/// ([`Ore`], [`Ope`], [`OreBlock`]), an order term ([`sem::OreTerm`],
-/// [`sem::OpeTerm`], [`sem::OreBlockTerm`]) and the ordering operators
+/// ([`Ore`], [`Ope`], [`OreBlock`]), an order term ([`index::OreTerm`],
+/// [`index::OpeTerm`], [`index::OreBlockTerm`]) and the ordering operators
 /// ([`op::Lt`] and the others) are bounded by. It is vitaminc-ore's trait,
 /// and its table is vitaminc-ore's. This crate names no target.
 ///
@@ -834,19 +830,19 @@ pub use vitaminc_aead::{
 /// equality term.
 ///
 /// ```compile_fail
-/// use stack_encrypt::sem::OreTerm;
+/// use stack_encrypt::index::OreTerm;
 ///
 /// let _: Option<OreTerm<bool>> = None; // `bool` is not `Orderable`
 /// ```
 ///
 /// ```compile_fail
-/// use stack_encrypt::sem::OpeTerm;
+/// use stack_encrypt::index::OpeTerm;
 ///
 /// let _: Option<OpeTerm<u8>> = None; // `u8` is not `Orderable`
 /// ```
 ///
 /// ```compile_fail
-/// use stack_encrypt::sem::OreTerm;
+/// use stack_encrypt::index::OreTerm;
 ///
 /// let _: Option<OreTerm<Vec<u8>>> = None; // bytes are not `Orderable`
 /// ```

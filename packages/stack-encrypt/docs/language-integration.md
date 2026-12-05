@@ -229,7 +229,7 @@ that context in two ways:
 
 The stored value holds neither; whoever reads it supplies them again. A
 `Planned` call takes them as its context argument, built from
-[`crate::target::Scope`] and [`crate::target::Bind`]. A plan can also carry
+[`crate::context::Scope`] and [`crate::context::Bind`]. A plan can also carry
 them itself: a scope written into each field's context and a binding in
 the plan-level `"bind"` key (section 4). The full rules, with the cases
 every binding runs, are in `conformance/stack-encrypt/context-contract.md`.

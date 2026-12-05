@@ -1,6 +1,6 @@
 use super::*;
 use crate::dynamic::test_frame::Tree;
-use crate::sem::{MatchOptions, Tokenizer};
+use crate::index::{MatchOptions, Tokenizer};
 use vitaminc_aead::plaintext::{ParseValueKindError, Raw, TimeUnit};
 
 #[test]

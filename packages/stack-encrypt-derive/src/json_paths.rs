@@ -72,19 +72,19 @@ pub(crate) fn accessors(
     let paths = format_ident!("{}Paths", prefix);
     let at = format_ident!("{}At", prefix);
     let elements = format_ident!("{}Elements", prefix);
-    let json_mod = quote!(#krate::field_reference::json);
+    let json_mod = quote!(#krate::__private);
     let support = quote!(#json_mod::predicate_checks);
     let lookup_bounds = quote! {
-        W: #krate::field_reference::Place,
-        T: #krate::json::JsonQueries,
-        C: #krate::field_reference::ScopeInput,
+        W: #krate::__private::Place,
+        T: #krate::__private::JsonQueries,
+        C: #krate::__private::ScopeInput,
     };
     let mut lookups = Vec::new();
-    let reference = quote!(#krate::FieldReference<W, T, C, P, #paths>);
+    let reference = quote!(#krate::__private::FieldReference<W, T, C, P, #paths>);
     let bounds = quote! {
-        W: #krate::field_reference::Place,
-        T: #krate::json::JsonQueries,
-        C: #krate::field_reference::ScopeInput,
+        W: #krate::__private::Place,
+        T: #krate::__private::JsonQueries,
+        C: #krate::__private::ScopeInput,
     };
     let constant = field_name.to_uppercase();
 
@@ -148,7 +148,7 @@ pub(crate) fn accessors(
                 type Value = #ty;
                 type Accessor<W, T, C, P> = #json_mod::DeclaredPath<W, T, C, P, #ty, #order>;
                 fn path<W, T, C, P>(
-                    reference: #krate::FieldReference<W, T, C, P, Self>,
+                    reference: #krate::__private::FieldReference<W, T, C, P, Self>,
                 ) -> Self::Accessor<W, T, C, P>
                 where
                     #lookup_bounds
@@ -217,7 +217,7 @@ pub(crate) fn accessors(
             impl #support::ArrayLookup<#key> for #paths {
                 type Array = #members_type;
                 fn array<W, T, C, P>(
-                    reference: #krate::FieldReference<W, T, C, P, Self>,
+                    reference: #krate::__private::FieldReference<W, T, C, P, Self>,
                 ) -> #members_type<#json_mod::ArrayElements<W, T, C, P, #members_type>>
                 where
                     #lookup_bounds
@@ -363,10 +363,10 @@ pub(crate) fn accessors(
         impl #json_mod::DocumentPaths for #paths {
             type At<W, T, C, P> = #at<W, T, C, P>;
             type Elements<W, T, C, P> = #elements<W, T, C, P>;
-            fn at<W, T, C, P>(reference: #krate::FieldReference<W, T, C, P, Self>) -> Self::At<W, T, C, P> {
+            fn at<W, T, C, P>(reference: #krate::__private::FieldReference<W, T, C, P, Self>) -> Self::At<W, T, C, P> {
                 #at(reference)
             }
-            fn elements<W, T, C, P>(reference: #krate::FieldReference<W, T, C, P, Self>) -> Self::Elements<W, T, C, P> {
+            fn elements<W, T, C, P>(reference: #krate::__private::FieldReference<W, T, C, P, Self>) -> Self::Elements<W, T, C, P> {
                 #elements(reference)
             }
         }

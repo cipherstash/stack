@@ -12,10 +12,11 @@ use uuid::Uuid;
 use vitaminc_aead::frame::MAX_DEPTH;
 use vitaminc_protected::Controlled;
 
+use crate::context::AeadContext;
 use crate::dynamic::label::join;
 use crate::dynamic::term;
-use crate::sem::EqualityTerm;
-use crate::target::{ciphertext, indexed, AeadContext, Borrowed, DecryptSource, EncryptTarget};
+use crate::index::EqualityTerm;
+use crate::target::{ciphertext, indexed, Borrowed, DecryptSource, EncryptTarget};
 use crate::{nonempty, DecryptFrom, EncryptInto, Equality, Indexes, PlanError, StackCipher};
 
 /// `FakeDataKeySource` with call counters, so the batching contract —
@@ -428,7 +429,7 @@ mod given_a_plan_value {
         assert_eq!(
             plan.fields()[2].outputs(),
             [Output::Term(IndexSpec::Match(
-                crate::sem::MatchOptions::default()
+                crate::index::MatchOptions::default()
             ))],
             "a field can be indexed and never sealed"
         );
@@ -663,8 +664,8 @@ mod given_a_plan_value {
             ]),
         )]))
         .expect("parses");
-        let options = crate::sem::MatchOptions {
-            tokenizer: crate::sem::Tokenizer::Standard,
+        let options = crate::index::MatchOptions {
+            tokenizer: crate::index::Tokenizer::Standard,
             downcase: false,
             short_words: false,
             k: 6,
@@ -698,10 +699,10 @@ mod given_a_plan_value {
             "nick",
             ctx,
             vec![
-                Output::Term(IndexSpec::Match(crate::sem::MatchOptions::default())),
-                Output::Term(IndexSpec::Match(crate::sem::MatchOptions {
+                Output::Term(IndexSpec::Match(crate::index::MatchOptions::default())),
+                Output::Term(IndexSpec::Match(crate::index::MatchOptions {
                     k: 6,
-                    ..crate::sem::MatchOptions::default()
+                    ..crate::index::MatchOptions::default()
                 })),
             ],
         );
@@ -807,9 +808,9 @@ async fn an_indexed_field_without_a_type_is_refused_at_build() {
     let cipher = cipher().await;
     let keyset = cipher.default_keyset();
     fn wide() -> Tree {
-        crate::dynamic::test_frame::value_of(&IndexSpec::Match(crate::sem::MatchOptions {
+        crate::dynamic::test_frame::value_of(&IndexSpec::Match(crate::index::MatchOptions {
             k: 6,
-            ..crate::sem::MatchOptions::default()
+            ..crate::index::MatchOptions::default()
         }))
     }
     // Each case is refused for the missing type and nothing else: the
@@ -1170,7 +1171,7 @@ mod given_one_record {
         let matched = term(
             &keyset,
             &s("al smith"),
-            &IndexSpec::Match(crate::sem::MatchOptions::default()),
+            &IndexSpec::Match(crate::index::MatchOptions::default()),
             nick_ctx,
         )
         .await
@@ -1188,10 +1189,10 @@ mod given_one_record {
     async fn a_match_term_derives_under_the_plan_options() {
         let cipher = cipher().await;
         let keyset = cipher.default_keyset();
-        let options = crate::sem::MatchOptions {
+        let options = crate::index::MatchOptions {
             k: 6,
             m: 1024,
-            ..crate::sem::MatchOptions::default()
+            ..crate::index::MatchOptions::default()
         };
         let plan = plan(obj(vec![(
             "nick",
@@ -1219,7 +1220,7 @@ mod given_one_record {
             .await
             .expect("standalone");
         assert_eq!(stored, expected, "the term is the plan options' derivation");
-        let default = IndexSpec::Match(crate::sem::MatchOptions::default());
+        let default = IndexSpec::Match(crate::index::MatchOptions::default());
         let under_default = term(&keyset, &scalar, &default, ctx)
             .await
             .expect("default");
@@ -1306,7 +1307,7 @@ mod given_one_record {
         let cipher = cipher().await;
         let keyset = cipher.default_keyset();
         let frame = |value: Tree| OwnedFrame::of(&value).expect("a value");
-        let default_match = IndexSpec::Match(crate::sem::MatchOptions::default());
+        let default_match = IndexSpec::Match(crate::index::MatchOptions::default());
         // `c`, `eq` and `ore`: a ciphertext with its terms beside it.
         let age: Encrypted<(TermBytes, TermBytes)> = keyset
             .run(
@@ -3704,10 +3705,10 @@ mod given_a_typed_field {
     async fn a_typed_field_stores_the_term_the_dynamic_probe_derives() {
         let cipher = cipher().await;
         let keyset = cipher.default_keyset();
-        let wide = IndexSpec::Match(crate::sem::MatchOptions {
+        let wide = IndexSpec::Match(crate::index::MatchOptions {
             k: 6,
             m: 1024,
-            ..crate::sem::MatchOptions::default()
+            ..crate::index::MatchOptions::default()
         });
         for (ty, kind) in [
             ("uint32", IndexSpec::Equality),
@@ -3718,7 +3719,7 @@ mod given_a_typed_field {
             ("string", IndexSpec::Ope),
             (
                 "string",
-                IndexSpec::Match(crate::sem::MatchOptions::default()),
+                IndexSpec::Match(crate::index::MatchOptions::default()),
             ),
             ("string", wide),
         ] {
@@ -4197,8 +4198,9 @@ mod given_a_value_of_another_type {
 /// which is `eql-bindings`' to prove.
 mod given_a_target_field {
     use super::*;
+    use crate::context::CallerContext;
     use crate::dynamic::{NoTargets, TargetDescriptor, TargetError, TargetResolver};
-    use crate::target::{CallerContext, Decryption};
+    use crate::target::Decryption;
     use crate::SealedValue;
 
     struct FakeEql;
@@ -4311,7 +4313,7 @@ mod given_a_target_field {
             _: Option<&crate::dynamic::TargetOptions>,
             keyset: &'a KeysetCipher<'_, K>,
             label: &Label,
-            parts: &crate::target::DeclaredContext,
+            parts: &crate::context::DeclaredContext,
             plaintext: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             let _ = self.resolve(name)?;
@@ -4339,7 +4341,7 @@ mod given_a_target_field {
             name: &str,
             cipher: &'a StackCipher<K>,
             label: &Label,
-            parts: &crate::target::DeclaredContext,
+            parts: &crate::context::DeclaredContext,
             stored: &[u8],
         ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
             let _ = self.resolve(name)?;
@@ -4379,7 +4381,7 @@ mod given_a_target_field {
             _: &IndexSpec,
             keyset: &'a KeysetCipher<'_, K>,
             label: &Label,
-            scopes: &crate::target::DeclaredContext,
+            scopes: &crate::context::DeclaredContext,
             plaintext: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             let _ = self.resolve(name)?;
@@ -4576,7 +4578,7 @@ mod given_a_target_field {
     #[test]
     fn a_json_target_takes_the_index_options_and_defaults_them() {
         use crate::dynamic::TargetOptions;
-        use crate::json::{JsonOptions, JsonPath};
+        use crate::index::json::{JsonOptions, JsonPath};
         let bare = plan_with(
             obj(vec![(
                 "profile",
@@ -5386,7 +5388,7 @@ mod given_a_target_field {
             }
         };
         let under = |part: u32| {
-            CallerContext::from(crate::target::Scope::new(part))
+            CallerContext::from(crate::context::Scope::new(part))
                 .extend(NonEmpty::from(Label::parse("users/email").unwrap()))
         };
         let direct: EqualityTerm = "ada@example.com"
@@ -6089,7 +6091,7 @@ mod uuids_and_unknown_logical_types {
         }
         for index in [
             IndexSpec::Equality,
-            IndexSpec::Match(crate::sem::MatchOptions::default()),
+            IndexSpec::Match(crate::index::MatchOptions::default()),
             IndexSpec::Ore,
             IndexSpec::Ope,
             IndexSpec::OreBlock,

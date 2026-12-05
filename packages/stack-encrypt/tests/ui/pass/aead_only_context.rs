@@ -4,7 +4,8 @@
 //! record then accepts exactly what the canonical `StackCipherText` path
 //! accepts. `tests/ui/owned_aead_record_with_term.rs` pins the record such a
 //! context cannot declare.
-use stack_encrypt::target::{AeadContext, DecryptSource, EncryptTarget};
+use stack_encrypt::context::AeadContext;
+use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{
     ContextPiece, DecryptFrom, EncryptInto, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty,
     StackCipherText,

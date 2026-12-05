@@ -3,7 +3,7 @@
 //! declared for equality alone, a filter condition on a member its array
 //! does not order or on a member of another array, and any path of a field
 //! that declares none, do not compile. Each refusal names the path.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::predicate;
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;

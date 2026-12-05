@@ -1,11 +1,11 @@
 error[E0277]: the trait bound `NoCallerContext: AcceptsContext` is not satisfied
-  --> tests/ui/scalar_no_caller_context.rs:17:19
+  --> tests/ui/scalar_no_caller_context.rs:18:19
    |
-17 |     let _ = 42i32.encrypt_into_with_context::<Fixed, _>(keyset, ());
+18 |     let _ = 42i32.encrypt_into_with_context::<Fixed, _>(keyset, ());
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `AcceptsContext` is not implemented for `NoCallerContext`
    |
 help: the following other types implement trait `AcceptsContext`
-  --> src/target/input.rs
+  --> src/context/input.rs
    |
    | impl<C> AcceptsContext for RequiredContext<C> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `RequiredContext<C>`
@@ -14,15 +14,15 @@ help: the following other types implement trait `AcceptsContext`
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `OptionalContext<C>`
 
 error[E0277]: the trait bound `NoCallerContext: AcceptsContext` is not satisfied
-  --> tests/ui/scalar_no_caller_context.rs:18:44
+  --> tests/ui/scalar_no_caller_context.rs:19:44
    |
-18 |     let _ = i32::decrypt_from_with_context(Fixed, keyset, ());
+19 |     let _ = i32::decrypt_from_with_context(Fixed, keyset, ());
    |             ------------------------------ ^^^^^ the trait `AcceptsContext` is not implemented for `NoCallerContext`
    |             |
    |             required by a bound introduced by this call
    |
 help: the following other types implement trait `AcceptsContext`
-  --> src/target/input.rs
+  --> src/context/input.rs
    |
    | impl<C> AcceptsContext for RequiredContext<C> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `RequiredContext<C>`

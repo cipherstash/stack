@@ -1,7 +1,7 @@
 //! A part is `name: Type`, for one the caller passes, or `field = "name"`,
 //! for one stored in the row; nothing else goes inside `scope(..)` or
 //! `bind(..)`.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

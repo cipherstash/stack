@@ -1,6 +1,6 @@
 //! A record lists one scope and one binding: a second `scope(..)` or
 //! `bind(..)` is refused at the attribute, not merged.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

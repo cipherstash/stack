@@ -5,8 +5,8 @@ use crate::encryption::EqlMatch;
 use crate::v4::terms::{Hmac256, QueryBloomFilter};
 use crate::v4::SchemaVersion;
 use crate::Identifier;
+use stack_encrypt::index::{OpeTerm, OreBlockTerm};
 use stack_encrypt::op;
-use stack_encrypt::sem::{OpeTerm, OreBlockTerm};
 use stack_encrypt::{Equality, Match, Ope, OreBlock};
 /// The operators each EQL type answers in Stack Encrypt's typed
 /// query (`op::Answers`), by the wire names

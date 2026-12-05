@@ -1,13 +1,13 @@
 error[E0277]: the trait bound `Opaque: DecryptField<_, CallerContext>` is not satisfied
-  --> tests/ui/struct_field_must_open.rs:54:10
+  --> tests/ui/struct_field_must_open.rs:53:10
    |
-54 |     bio: Opaque,
+53 |     bio: Opaque,
    |          ^^^^^^ unsatisfied trait bound
    |
 help: the trait `DecryptField<_, CallerContext>` is not implemented for `Opaque`
-  --> tests/ui/struct_field_must_open.rs:39:1
+  --> tests/ui/struct_field_must_open.rs:38:1
    |
-39 | struct Opaque(#[allow(dead_code)] StackCipherText);
+38 | struct Opaque(#[allow(dead_code)] StackCipherText);
    | ^^^^^^^^^^^^^
    = help: the following other types implement trait `DecryptField<P, Ctx>`:
              `CipherText<SealedValue, PassthroughFrame>` implements `DecryptField<P, Ctx>`
@@ -21,15 +21,15 @@ help: the trait `DecryptField<_, CallerContext>` is not implemented for `Opaque`
            and $N others
 
 error[E0277]: the trait bound `Name: FromScalar` is not satisfied
-  --> tests/ui/struct_field_must_open.rs:53:11
+  --> tests/ui/struct_field_must_open.rs:52:11
    |
-53 |     name: StackCipherText,
+52 |     name: StackCipherText,
    |           ^^^^^^^^^^^^^^^ unsatisfied trait bound
    |
 help: the trait `FromScalar` is not implemented for `Name`
-  --> tests/ui/struct_field_must_open.rs:15:1
+  --> tests/ui/struct_field_must_open.rs:14:1
    |
-15 | struct Name(&'static str);
+14 | struct Name(&'static str);
    | ^^^^^^^^^^^
    = help: the following other types implement trait `FromScalar`:
              JsonPlaintext

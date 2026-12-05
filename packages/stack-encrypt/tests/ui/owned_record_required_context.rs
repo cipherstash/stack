@@ -1,7 +1,7 @@
 //! An owned record with `plaintext` requires the caller's context. A call that
 //! leaves it out is a compile error, to encrypt and to decrypt, even if the
 //! context type implements `Default`.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto};
 

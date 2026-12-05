@@ -21,8 +21,9 @@
 //!
 //! ```
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
-//! use stack_encrypt::sem::{EqualityTerm, OreTerm};
-//! use stack_encrypt::target::{indexed, Borrowed, CallerContext, Encrypted, Equality, Ore};
+//! use stack_encrypt::index::{EqualityTerm, OreTerm};
+//! use stack_encrypt::target::{indexed, Borrowed, Encrypted, Equality, Ore};
+//! use stack_encrypt::context::CallerContext;
 //! use stack_encrypt::{nonempty, StackCipher};
 //!
 //! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -66,21 +67,18 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use super::context::{AeadContext, CallerContext};
 use super::operations::{
     ciphertext, equality, json_terms, matching, matching_query, ope, open, ore, ore_block,
 };
 use super::source::{Owned, WipeSource};
-use super::{
-    DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption,
-    RequiredContext,
-};
-use crate::json::{JsonOptions, JsonTerms};
-use crate::op::Op;
-use crate::sem::{
+use super::{DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption};
+use crate::context::{AeadContext, CallerContext, RequiredContext};
+use crate::index::json::{JsonOptions, JsonTerms};
+use crate::index::{
     DefaultMatch, EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OpeTerm, OreBlockTerm,
     OreTerm, Side,
 };
+use crate::op::Op;
 use crate::StackCipherText;
 
 /// An index lowered to data: what crosses the FFI boundary and what a saved
@@ -329,12 +327,12 @@ pub struct OreBlock;
 /// The JSON index, over a [`serde_json::Value`] alone: one searchable
 /// document per value, with a path selector per node, a token chain, and
 /// a containment projection of the nodes' value selectors grouped by array
-/// element (the [`json`](crate::json) module).
+/// element (the [`json`](crate::index::json) module).
 ///
 /// Its term is a [`JsonTerms`], the document's one-way terms, which every
 /// query term is built from; the stored document is the output of the
 /// separate sealing operation, [`json_document`](super::json_document),
-/// and a [`JsonDocument`](crate::json::JsonDocument) target names it by
+/// and a [`JsonDocument`](crate::index::json::JsonDocument) target names it by
 /// type. The index answers `op::Contains`, `op::ContainedBy`, `op::AtPath(op::Eq)`
 /// and the orderings at a path, `op::AtPath(op::Gte)` and the rest.
 ///

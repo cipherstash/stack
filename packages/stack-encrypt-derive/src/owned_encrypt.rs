@@ -73,10 +73,10 @@ fn json_options_fns(input: &DeriveInput, record: &Record) -> TokenStream {
             Some(quote_spanned! {json.span=>
                 #[doc(hidden)]
                 #[allow(dead_code)]
-                fn #fn_name() -> ::core::result::Result<#krate::json::JsonOptions, #krate::sem::TermError> {
+                fn #fn_name() -> ::core::result::Result<#krate::__private::JsonOptions, #krate::__private::TermError> {
                     let paths: [&'static str; #count] = [#(#paths),*];
                     #[allow(unused_mut)]
-                    let mut options = #krate::json::JsonOptions::new().ordering(paths)?;
+                    let mut options = #krate::__private::JsonOptions::new().ordering(paths)?;
                     #sealed_root
                     ::core::result::Result::Ok(options)
                 }
@@ -142,12 +142,12 @@ fn field_references(input: &DeriveInput, record: &Record) -> TokenStream {
     let name = &input.ident;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let scope_ty = match (&record.parts.caller_scope, &record.parts.stored_scope) {
-        (Some((_, ty)), _) => quote!(#krate::target::Scope<#ty>),
+        (Some((_, ty)), _) => quote!(#krate::__private::Scope<#ty>),
         (None, Some(stored)) => {
             let ty = &stored.ty;
-            quote!(#krate::target::Scope<#ty>)
+            quote!(#krate::__private::Scope<#ty>)
         }
-        (None, None) => quote!(#krate::target::NoScope),
+        (None, None) => quote!(#krate::__private::NoScope),
     };
     let consts = record.fields.iter().filter_map(|field| {
         let Kind::Derived {
@@ -164,8 +164,8 @@ fn field_references(input: &DeriveInput, record: &Record) -> TokenStream {
             return None;
         };
         let query_ty = match query {
-            Some(query) => quote!(#krate::field_reference::Takes<#query>),
-            None => quote!(#krate::field_reference::TakesAny),
+            Some(query) => quote!(#krate::__private::Takes<#query>),
+            None => quote!(#krate::__private::TakesAny),
         };
         // A field that declares paths, ordered or not, has a type of its
         // own for them, through which it has `at()` and `elements()`.
@@ -193,8 +193,8 @@ fn field_references(input: &DeriveInput, record: &Record) -> TokenStream {
         Some(quote_spanned! {ty.span()=>
             #[doc = #doc]
             #[allow(dead_code, private_interfaces)]
-            pub const #const_name: #krate::FieldReference<#krate::field_reference::Root<Self>, #ty, #scope_ty, #query_ty #paths_ty> =
-                #krate::FieldReference::new(#field_name, #prefix, #identity, Self::contexts)#json_options;
+            pub const #const_name: #krate::__private::FieldReference<#krate::__private::Root<Self>, #ty, #scope_ty, #query_ty #paths_ty> =
+                #krate::__private::FieldReference::new(#field_name, #prefix, #identity, Self::contexts)#json_options;
         })
     });
     quote! {
@@ -214,16 +214,16 @@ pub(crate) fn encrypt_input(record: &Record) -> Type {
     let krate = &record.krate;
     if record.parts.caller_any() {
         let parts = record.parts_type(false);
-        return parse_quote!(#krate::target::RequiredContext<#parts>);
+        return parse_quote!(#krate::__private::RequiredContext<#parts>);
     }
     if let Some(field) = record.context_field() {
         let ty = &field.ty;
-        parse_quote!(#krate::target::StoredContext<#ty>)
+        parse_quote!(#krate::__private::StoredContext<#ty>)
     } else if record.by_field {
-        parse_quote!(#krate::target::DeclaredScopes)
+        parse_quote!(#krate::__private::DeclaredScopes)
     } else {
         let caller = caller_context(record);
-        parse_quote!(#krate::target::RequiredContext<#caller>)
+        parse_quote!(#krate::__private::RequiredContext<#caller>)
     }
 }
 
@@ -233,7 +233,7 @@ pub(crate) fn encrypt_input(record: &Record) -> Type {
 pub(crate) fn threaded_input(record: &Record) -> Type {
     let krate = &record.krate;
     let caller = caller_context(record);
-    parse_quote!(#krate::target::RequiredContext<#caller>)
+    parse_quote!(#krate::__private::RequiredContext<#caller>)
 }
 
 /// The context type that the fields of a `plaintext` record take. This is the
@@ -243,7 +243,7 @@ fn caller_context(record: &Record) -> Type {
     record
         .context_type
         .clone()
-        .unwrap_or_else(|| parse_quote!(#krate::target::CallerContext))
+        .unwrap_or_else(|| parse_quote!(#krate::__private::CallerContext))
 }
 
 /// A where-predicate with the span of the field it is about. So an error about
@@ -293,11 +293,11 @@ fn contexts_fn(input: &DeriveInput, record: &Record) -> TokenStream {
     // declaration needs.
     let (params, bounds) = if generic {
         (
-            quote!(<__S: #krate::target::Zeroize>),
+            quote!(<__S: #krate::__private::Zeroize>),
             quote! {
                 where
-                    Self: #krate::target::EncryptTarget<__S>,
-                    <Self as #krate::target::EncryptTarget<__S>>::ContextInput: #krate::SuppliedContext,
+                    Self: #krate::__private::EncryptTarget<__S>,
+                    <Self as #krate::__private::EncryptTarget<__S>>::ContextInput: #krate::__private::SuppliedContext,
             },
         )
     } else {
@@ -307,8 +307,8 @@ fn contexts_fn(input: &DeriveInput, record: &Record) -> TokenStream {
         #[automatically_derived]
         impl #impl_generics #name #ty_generics #where_clause {
             #[doc = #doc]
-            pub fn contexts #params () -> #krate::Contexts #bounds {
-                <Self as #krate::target::EncryptTarget<#source>>::encryption::<'_, ()>().contexts()
+            pub fn contexts #params () -> #krate::__private::Contexts #bounds {
+                <Self as #krate::__private::EncryptTarget<#source>>::encryption::<'_, ()>().contexts()
             }
         }
     }
@@ -325,20 +325,18 @@ fn root_context(record: &Record, source: &Type) -> TokenStream {
     let krate = &record.krate;
     let parts = &record.parts;
     let mut root = if parts.stored_any() {
-        let mut stored = quote!(#krate::target::StoredParts::none());
+        let mut stored = quote!(#krate::__private::StoredParts::none());
         let mut scope_name = quote!(::core::option::Option::None);
         let mut bind_name = quote!(::core::option::Option::None);
         if let Some(part) = &parts.stored_scope {
             let (from, ty, name) = (&part.from, &part.ty, &part.name);
             stored = quote!(#stored.scope(::core::clone::Clone::clone(&__source.#from)));
-            scope_name =
-                quote!(::core::option::Option::Some((#name, #krate::contexts::type_name::<#ty>())));
+            scope_name = quote!(::core::option::Option::Some((#name, #krate::__private::type_name::<#ty>())));
         }
         if let Some(part) = &parts.stored_bind {
             let (from, ty, name) = (&part.from, &part.ty, &part.name);
             stored = quote!(#stored.bind(::core::clone::Clone::clone(&__source.#from)));
-            bind_name =
-                quote!(::core::option::Option::Some((#name, #krate::contexts::type_name::<#ty>())));
+            bind_name = quote!(::core::option::Option::Some((#name, #krate::__private::type_name::<#ty>())));
         }
         quote!(.parts_from::<Self::ContextInput>(|__source: &#source| #stored, #scope_name, #bind_name))
     } else {
@@ -432,7 +430,7 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     let check = query.as_ref().map(|query| {
                         quote_spanned! {query.span()=>
                             let _ = |__source: &#source| {
-                                fn __query_field<__V, __F: #krate::field_reference::QueryField<__V> + ?Sized>(_: &__F) {}
+                                fn __query_field<__V, __F: #krate::__private::QueryField<__V> + ?Sized>(_: &__F) {}
                                 __query_field::<#query, _>(&__source.#from);
                             };
                         }
@@ -442,9 +440,9 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     let description = match json {
                         Some(_) => {
                             let fn_name = json_options_name(field);
-                            quote_spanned!(ty.span()=> #krate::json::seal_field::<#ty, _, __K>(Self::#fn_name()))
+                            quote_spanned!(ty.span()=> #krate::__private::seal_field::<#ty, _, __K>(Self::#fn_name()))
                         }
-                        None => quote_spanned!(ty.span()=> <#ty as #krate::target::EncryptTarget<_>>::encryption::<__K>()),
+                        None => quote_spanned!(ty.span()=> <#ty as #krate::__private::EncryptTarget<_>>::encryption::<__K>()),
                     };
                     quote_spanned! {ty.span()=>
                         #check
@@ -455,7 +453,7 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     }
                 }
                 Kind::Passthrough { from } => quote_spanned! {ty.span()=>
-                    let #local = #krate::target::passthrough::<_, __K, #krate::target::Borrowed, #krate::target::DeclaredContext>()
+                    let #local = #krate::__private::passthrough::<_, __K, #krate::__private::Borrowed, #krate::__private::DeclaredContext>()
                         .project(|__source: &#source| &__source.#from);
                 },
                 _ => unreachable!("only derived and passthrough fields participate"),
@@ -486,9 +484,9 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     let description = match json {
                         Some(_) => {
                             let fn_name = json_options_name(field);
-                            quote_spanned!(ty.span()=> #krate::json::seal_field_owned::<#ty, _, __K>(Self::#fn_name()))
+                            quote_spanned!(ty.span()=> #krate::__private::seal_field_owned::<#ty, _, __K>(Self::#fn_name()))
                         }
-                        None => quote_spanned!(ty.span()=> <#ty as #krate::target::EncryptTarget<_>>::owned_encryption::<__K>()),
+                        None => quote_spanned!(ty.span()=> <#ty as #krate::__private::EncryptTarget<_>>::owned_encryption::<__K>()),
                     };
                     // `under_field` wipes the field's plaintext when the
                     // context is refused before the field's target runs.
@@ -499,7 +497,7 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     }
                 }
                 Kind::Passthrough { .. } => quote_spanned! {ty.span()=>
-                    let #local = #krate::target::passthrough::<_, __K, #krate::target::Owned, #krate::target::DeclaredContext>();
+                    let #local = #krate::__private::passthrough::<_, __K, #krate::__private::Owned, #krate::__private::DeclaredContext>();
                 },
                 _ => unreachable!("only derived and passthrough fields participate"),
             }
@@ -566,13 +564,13 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
     trait_impl(
         input,
         &generics,
-        quote!(#krate::target::EncryptTarget<#source>),
+        quote!(#krate::__private::EncryptTarget<#source>),
         quote! {
             type ContextInput = #struct_input;
-            fn encryption<#lifetime, __K: 'static>() -> #krate::target::Encryption<#lifetime, #source, Self, __K, Self::ContextInput> where #source: #lifetime {
+            fn encryption<#lifetime, __K: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, __K, Self::ContextInput> where #source: #lifetime {
                 #borrowed_body
             }
-            fn owned_encryption<#lifetime, __K: 'static>() -> #krate::target::Encryption<#lifetime, #source, Self, __K, Self::ContextInput, #krate::target::Owned> where #source: #lifetime {
+            fn owned_encryption<#lifetime, __K: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, __K, Self::ContextInput, #krate::__private::Owned> where #source: #lifetime {
                 #owned_body
             }
         },
@@ -598,7 +596,7 @@ fn wipe_waiting(krate: &syn::Path, waiting: &[&Field]) -> TokenStream {
             quote!(#base.#first)
         };
         if field.is_derived() {
-            wipes.push(quote!(#krate::target::Zeroize::zeroize(&mut #place);));
+            wipes.push(quote!(#krate::__private::Zeroize::zeroize(&mut #place);));
         }
         if !last {
             let rest = syn::Index::from(1);
@@ -627,7 +625,7 @@ fn nested_tuple(locals: &[&Ident]) -> TokenStream {
 
 fn own_expr(krate: &syn::Path, context: &OwnContext) -> TokenStream {
     let OwnContext { prefix, field } = context;
-    quote!(#krate::nonempty!(#prefix).with(#field))
+    quote!(#krate::__private::nonempty!(#prefix).with(#field))
 }
 
 /// `#[stash(plaintext = T)]`, or no record attribute. Every field's target
@@ -656,7 +654,7 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
         if generic {
             generics
                 .params
-                .push(parse_quote!(__S: #krate::target::Zeroize));
+                .push(parse_quote!(__S: #krate::__private::Zeroize));
         }
         let predicates = &mut generics.make_where_clause().predicates;
         predicates.push(parse_quote!(Self: 'static));
@@ -674,16 +672,16 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
                 if generic {
                     predicates.push(spanned_predicate(
                         ty.span(),
-                        quote!(#ty: #krate::target::EncryptTarget<#source>),
+                        quote!(#ty: #krate::__private::EncryptTarget<#source>),
                     ));
                     predicates.push(spanned_predicate(
                         ty.span(),
-                        quote!(#threaded: ::core::convert::Into<<#ty as #krate::target::EncryptTarget<#source>>::ContextInput>),
+                        quote!(#threaded: ::core::convert::Into<<#ty as #krate::__private::EncryptTarget<#source>>::ContextInput>),
                     ));
                 }
                 let name = field_name(field);
                 quote_spanned! {ty.span()=>
-                    let #local = <#ty as #krate::target::EncryptTarget<#source>>::encryption::<__K>()
+                    let #local = <#ty as #krate::__private::EncryptTarget<#source>>::encryption::<__K>()
                         .accepting::<#threaded>()
                         .named(#name);
                 }
@@ -691,7 +689,7 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
             .collect();
         let indexes = fields.iter().map(|field| {
             let ty = &field.ty;
-            quote_spanned!(ty.span()=> __indexes.extend(<#ty as #krate::target::EncryptTarget<#source>>::indexes());)
+            quote_spanned!(ty.span()=> __indexes.extend(<#ty as #krate::__private::EncryptTarget<#source>>::indexes());)
         });
         let body = match &stored {
             None => {
@@ -709,10 +707,10 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
         impls.push(trait_impl(
             input,
             &generics,
-            quote!(#krate::target::EncryptTarget<#source>),
+            quote!(#krate::__private::EncryptTarget<#source>),
             quote! {
                 type ContextInput = #input_type;
-                fn encryption<#lifetime, __K: 'static>() -> #krate::target::Encryption<#lifetime, #source, Self, __K, Self::ContextInput> where #source: #lifetime {
+                fn encryption<#lifetime, __K: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, __K, Self::ContextInput> where #source: #lifetime {
                     #(#descriptions)*
                     let __described = #body;
                     // The derive sees the fields' types, not the indexes
@@ -721,15 +719,15 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
                     // here, before any key is requested. The refusal keeps
                     // the fields' contexts, so `contexts()` still shows
                     // them.
-                    if let ::core::result::Result::Err(__error) = #krate::target::check_indexes(
-                        &<Self as #krate::target::EncryptTarget<#source>>::indexes(),
+                    if let ::core::result::Result::Err(__error) = #krate::__private::check_indexes(
+                        &<Self as #krate::__private::EncryptTarget<#source>>::indexes(),
                     ) {
                         return __described.refused(__error);
                     }
                     __described
                 }
                 #owned
-                fn indexes() -> ::std::vec::Vec<#krate::target::IndexSpec> {
+                fn indexes() -> ::std::vec::Vec<#krate::__private::IndexSpec> {
                     let mut __indexes = ::std::vec::Vec::new();
                     #(#indexes)*
                     __indexes
@@ -769,13 +767,13 @@ fn owned_form(
     let local = &field.local;
     let name = field_name(field);
     quote! {
-        fn owned_encryption<#lifetime, __K: 'static>() -> #krate::target::Encryption<#lifetime, #source, Self, __K, Self::ContextInput, #krate::target::Owned> where #source: #lifetime {
-            let #local = <#ty as #krate::target::EncryptTarget<#source>>::owned_encryption::<__K>()
+        fn owned_encryption<#lifetime, __K: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, __K, Self::ContextInput, #krate::__private::Owned> where #source: #lifetime {
+            let #local = <#ty as #krate::__private::EncryptTarget<#source>>::owned_encryption::<__K>()
                 .accepting::<#threaded>()
                 .named(#name);
             let __described = #body;
-            if let ::core::result::Result::Err(__error) = #krate::target::check_indexes(
-                &<Self as #krate::target::EncryptTarget<#source>>::indexes(),
+            if let ::core::result::Result::Err(__error) = #krate::__private::check_indexes(
+                &<Self as #krate::__private::EncryptTarget<#source>>::indexes(),
             ) {
                 return __described.refused_wiping(__error);
             }

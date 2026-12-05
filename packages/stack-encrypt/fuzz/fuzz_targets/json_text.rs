@@ -2,10 +2,10 @@
 
 use libfuzzer_sys::fuzz_target;
 use serde_json::Value;
-use stack_encrypt::json::{parse_text, to_text, JsonTextError};
+use stack_encrypt::index::json::{parse_text, to_text, JsonTextError};
 
 // Fuzz the boundary parser a language SDK's JSON document goes through
-// (`json::parse_text`): the text is the caller's, so it must never panic.
+// (`index::json::parse_text`): the text is the caller's, so it must never panic.
 // It is the engine's own parser, so it is held to serde_json's, which it
 // must agree with:
 //

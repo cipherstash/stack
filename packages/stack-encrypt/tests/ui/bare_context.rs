@@ -5,7 +5,7 @@
 //! This holds on every path to a leaf: a term, a `plaintext` record, a
 //! record that stores its context, and a leaf sealed or opened directly. So
 //! the check cannot be skipped by passing the raw value.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{DecryptFrom, EncryptInto, KeysetCipher, StackCipher, StackCipherText};
 use stack_kms::FakeDataKeySource;

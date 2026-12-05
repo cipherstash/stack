@@ -33,7 +33,7 @@
 //! the same way: the engine when it seals and queries a document, and the
 //! derive when it checks a field's declared paths, or a `predicate!`, at
 //! compile time. Use it through
-//! `stack_encrypt::json`, which re-exports these types.
+//! `stack_encrypt::index::json`, which re-exports these types.
 //!
 //! ```
 //! use stack_encrypt_jsonpath::{JsonPath, Segment};

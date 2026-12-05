@@ -12,10 +12,11 @@
 //! `scope(..)` or a `bind(..)` attribute are in `scopes_and_bindings.rs`.
 #![cfg(feature = "testing")]
 
+use stack_encrypt::context::testing::required;
+use stack_encrypt::context::RequiredContext;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{DecryptSource, EncryptTarget, Encryption, RequiredContext};
-use stack_encrypt::testing::required;
+use stack_encrypt::target::{DecryptSource, EncryptTarget, Encryption};
 use stack_encrypt::{
     assert_context, assert_contexts, nonempty, ContextTree, DecryptFrom, EncryptInto, Encrypted,
     Equality, IntoContext as _, LeafContext, NonEmpty, StackCipher, StackCipherText,
@@ -202,7 +203,7 @@ mod a_target_that_takes_the_callers_context {
             <Encrypted<EqualityTerm> as EncryptTarget<String>>::encryption::<()>().contexts();
         assert_context!(
             contexts,
-            [required::<stack_encrypt::target::CallerContext>()]
+            [required::<stack_encrypt::context::CallerContext>()]
         );
     }
 
@@ -265,7 +266,7 @@ mod a_collection {
             String,
             (),
             stack_encrypt::target::Borrowed,
-            RequiredContext<stack_encrypt::target::CallerContext>,
+            RequiredContext<stack_encrypt::context::CallerContext>,
         >()
         .contexts();
         assert!(contexts.is_empty());
@@ -279,10 +280,10 @@ mod a_collection {
 mod a_data_plan {
     use super::*;
     use recipher_frame::serde::to_vec;
+    use stack_encrypt::context::testing::{caller_scope, from_plaintext, Expect};
     use stack_encrypt::dynamic::record::{self, FieldPlan, Output, Plan as DataPlan};
     use stack_encrypt::dynamic::{frame::OwnedFrame, Planned, ValueKind};
     use stack_encrypt::target::IndexSpec;
-    use stack_encrypt::testing::{caller_scope, from_plaintext, Expect};
     use stack_encrypt::{AsProtectedRef as _, Describe as _, Label, Placeholder};
 
     /// A data plan read from its JSON declaration.
@@ -408,7 +409,8 @@ mod a_data_plan {
 /// required one, as the call does.
 mod a_target_that_extends_its_own_context {
     use super::*;
-    use stack_encrypt::target::{indexed, Borrowed, CallerContext};
+    use stack_encrypt::context::CallerContext;
+    use stack_encrypt::target::{indexed, Borrowed};
 
     #[test]
     fn shows_its_own_context_then_the_callers() {
@@ -441,7 +443,7 @@ mod a_target_that_extends_its_own_context {
 /// placed.
 mod the_declaration_view_and_the_call_view {
     use super::*;
-    use stack_encrypt::target::{CallerContext, DeclaredContext};
+    use stack_encrypt::context::{CallerContext, DeclaredContext};
 
     /// `tree`, with every placeholder replaced by `value`.
     fn filled(tree: &ContextTree, value: &ContextTree) -> ContextTree {
@@ -528,8 +530,8 @@ async fn a_failed_call_says_it_failed() {
 /// does.
 mod a_json_document {
     use super::*;
-    use stack_encrypt::json::{JsonDocument, JsonPlaintext};
-    use stack_encrypt::target::CallerContext;
+    use stack_encrypt::context::CallerContext;
+    use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 
     #[tokio::test]
     async fn shows_its_context_when_sealed_and_when_opened() {
@@ -557,6 +559,6 @@ fn a_mapped_description_keeps_its_contexts() {
             .map(|encrypted| encrypted.terms.to_bytes().len());
     assert_context!(
         description.contexts(),
-        [required::<stack_encrypt::target::CallerContext>()]
+        [required::<stack_encrypt::context::CallerContext>()]
     );
 }

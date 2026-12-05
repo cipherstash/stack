@@ -15,7 +15,7 @@ note: required by a bound in `main::{closure#0}::declared`
    |
 35 |     let _ = predicate!(EncryptedCustomer::PROFILE, "$.agee >= 30");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `declared`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: this field declares no path `$.email`
   --> tests/ui/predicate_paths_must_be_declared.rs:37:52
@@ -34,7 +34,7 @@ note: required by a bound in `main::{closure#1}::declared`
    |
 37 |     let _ = predicate!(EncryptedCustomer::PROFILE, r#"$.email == "ada@example.com""#);
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `declared`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: this path is not ordered: declare it under `ordered` to compare it
   --> tests/ui/predicate_paths_must_be_declared.rs:39:52
@@ -57,7 +57,7 @@ note: required by a bound in `DeclaredPath::<W, T, C, P, V, O>::gt`
    |     where
    |         O: OrderedPathKind,
    |            ^^^^^^^^^^^^^^^ required by this bound in `DeclaredPath::<W, T, C, P, V, O>::gt`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: this field declares no array `$.visits[*]` whose elements have the ordered member `@.kind`
   --> tests/ui/predicate_paths_must_be_declared.rs:44:9
@@ -80,7 +80,7 @@ note: required by a bound in `main::{closure#3}::declared`
 44 | |         r#"exists($.visits[*] ? (@.place == "home" && @.kind == "walk-in"))"#
 45 | |     );
    | |_____^ required by this bound in `declared`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: this field declares no array `$.visits[*]` whose elements have the ordered member `@.at`
   --> tests/ui/predicate_paths_must_be_declared.rs:49:9
@@ -103,7 +103,7 @@ note: required by a bound in `main::{closure#4}::declared`
 49 | |         r#"exists($.visits[*] ? (@.place == "home" && @.at > 10))"#
 50 | |     );
    | |_____^ required by this bound in `declared`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: this field declares no array `$.visits[*]` whose elements have the ordered member `@.calls`
   --> tests/ui/predicate_paths_must_be_declared.rs:54:9
@@ -126,7 +126,7 @@ note: required by a bound in `main::{closure#5}::declared`
 54 | |         r#"exists($.visits[*] ? (@.place == "home" && @.calls > 5))"#
 55 | |     );
    | |_____^ required by this bound in `declared`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: this field declares no path `$.age`
   --> tests/ui/predicate_paths_must_be_declared.rs:57:53
@@ -141,4 +141,4 @@ note: required by a bound in `main::{closure#6}::declared`
    |
 57 |     let _ = predicate!(UndeclaredCustomer::PROFILE, "$.age >= 30");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `declared`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -26,7 +26,7 @@ use eql_bindings::Identifier;
 use jiff::civil::Date as CivilDate;
 use serde::de::DeserializeOwned;
 use stack_encrypt::dynamic::{frame::OwnedFrame, ValueKind};
-use stack_encrypt::target::transcode::Reader;
+use stack_encrypt::sealed::transcode::Reader;
 use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, Label, NonEmpty};
 
 fn frame<T: Encrypt>(value: T) -> OwnedFrame {

@@ -9,11 +9,11 @@ use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::kms::{
     DataKey, DataKeySource, DataKeyWithTag, FakeDataKeySource, GenerateKeyPayload, IdentifiedBy,
     IndexKey, IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
 };
-use stack_encrypt::sem::EqualityTerm;
 use stack_encrypt::{
     nonempty, AuditMetadata, Ciphertext, Decrypt, DecryptFrom, DecryptSource, EncryptInto,
     EncryptTarget, Error, Pending, StackCipher, StackCipherText,

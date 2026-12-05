@@ -1,7 +1,7 @@
 //! A record field's reference reaches the field references of the record it holds and
 //! no other: a field reference of another record would derive under a context no
 //! stored value has. A nullable record field is the same.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

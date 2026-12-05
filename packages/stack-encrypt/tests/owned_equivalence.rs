@@ -17,12 +17,12 @@ mod common;
 use common::frames::{frame, object, payload};
 use recipher_frame::serde::from_slice;
 use serde::Deserialize;
+use stack_encrypt::context::{DeclaredContext, DeclaredScopes};
 use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{
-    passthrough, Borrowed, DeclaredContext, DeclaredScopes, DecryptSource, Decryption,
-    EncryptTarget, Encryption,
+    passthrough, Borrowed, DecryptSource, Decryption, EncryptTarget, Encryption,
 };
 use stack_encrypt::{
     nonempty, AsProtectedRef, CipherText, Ciphertext, DecryptFrom, EncryptInto, PassthroughFrame,

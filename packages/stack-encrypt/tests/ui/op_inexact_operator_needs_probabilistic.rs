@@ -2,8 +2,9 @@
 //! a term that says how its answer is checked: an exact term cannot answer
 //! it.
 use stack_encrypt::op;
-use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{CallerContext, WipeSource, Encryption, Index, IndexSpec};
+use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::context::CallerContext;
+use stack_encrypt::target::{WipeSource, Encryption, Index, IndexSpec};
 use stack_encrypt::Equality;
 
 struct Shortcut;

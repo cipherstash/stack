@@ -15,13 +15,14 @@ use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 
 use serde_json::{json, Value};
+use stack_encrypt::context::{AeadContext, Scope};
 use stack_encrypt::eql_simulator;
-use stack_encrypt::json::{
+use stack_encrypt::error::refusal::Reason;
+use stack_encrypt::index::json::{
     JsonChildPlaintext, JsonDocument, JsonLeafQuery, JsonPlaintext, JsonQuery,
 };
-use stack_encrypt::refusal::Reason;
-use stack_encrypt::sem::TermError;
-use stack_encrypt::target::{AeadContext, DecryptSource, EncryptTarget, Scope};
+use stack_encrypt::index::TermError;
+use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{nonempty, DecryptFrom, EncryptInto, Error, KeysetCipher, StackCipher};
 use stack_kms::FakeDataKeySource;
 use zeroize::Zeroize;
@@ -228,13 +229,13 @@ mod given_a_document_field {
 /// field reference derives names an entry of the document.
 mod the_fields_options {
     use super::*;
-    use stack_encrypt::json::JsonSubtreeKey;
+    use stack_encrypt::index::json::JsonSubtreeKey;
 
     /// The entry the token in `key` names, as the server finds it.
     fn entry<'d>(
         doc: &'d JsonDocument,
         key: &JsonSubtreeKey,
-    ) -> Option<&'d stack_encrypt::json::JsonEntry> {
+    ) -> Option<&'d stack_encrypt::index::json::JsonEntry> {
         eql_simulator::find_by_token(doc, &key.token_bytes()[0]).map(|(_, entry)| entry)
     }
 
@@ -412,15 +413,15 @@ mod the_fields_options {
     /// names none: its field queries under the same options.
     struct AgeOrdered(JsonDocument);
 
-    fn age_ordered() -> stack_encrypt::json::JsonOptions {
-        stack_encrypt::json::JsonOptions::new()
+    fn age_ordered() -> stack_encrypt::index::json::JsonOptions {
+        stack_encrypt::index::json::JsonOptions::new()
             .ordering(["$.age"])
             .unwrap()
     }
 
     impl EncryptTarget<JsonPlaintext> for AgeOrdered {
         type ContextInput =
-            stack_encrypt::target::RequiredContext<stack_encrypt::target::CallerContext>;
+            stack_encrypt::context::RequiredContext<stack_encrypt::context::CallerContext>;
         fn encryption<'s, K: 'static>(
         ) -> stack_encrypt::Encryption<'s, JsonPlaintext, Self, K, Self::ContextInput>
         where
@@ -437,14 +438,14 @@ mod the_fields_options {
         const DECRYPTABLE: bool = true;
     }
 
-    impl stack_encrypt::json::JsonQueries for AgeOrdered {
-        type Query = <JsonDocument as stack_encrypt::json::JsonQueries>::Query;
+    impl stack_encrypt::index::json::JsonQueries for AgeOrdered {
+        type Query = <JsonDocument as stack_encrypt::index::json::JsonQueries>::Query;
         type LeafQuery = JsonLeafQuery;
-        type ElementsQuery = stack_encrypt::json::JsonElementsQuery;
-        type PredicateQuery = stack_encrypt::json::JsonPredicateQuery;
-        type Selector = stack_encrypt::json::JsonSelector;
+        type ElementsQuery = stack_encrypt::index::json::JsonElementsQuery;
+        type PredicateQuery = stack_encrypt::index::json::JsonPredicateQuery;
+        type Selector = stack_encrypt::index::json::JsonSelector;
         type Token = JsonSubtreeKey;
-        fn default_options() -> stack_encrypt::json::JsonOptions {
+        fn default_options() -> stack_encrypt::index::json::JsonOptions {
             age_ordered()
         }
         fn query(query: JsonQuery) -> Result<JsonQuery, Error> {
@@ -454,18 +455,18 @@ mod the_fields_options {
             Ok(query)
         }
         fn elements_query(
-            query: stack_encrypt::json::JsonElementsQuery,
-        ) -> Result<stack_encrypt::json::JsonElementsQuery, Error> {
+            query: stack_encrypt::index::json::JsonElementsQuery,
+        ) -> Result<stack_encrypt::index::json::JsonElementsQuery, Error> {
             Ok(query)
         }
         fn predicate_query(
-            query: stack_encrypt::json::JsonPredicateQuery,
-        ) -> Result<stack_encrypt::json::JsonPredicateQuery, Error> {
+            query: stack_encrypt::index::json::JsonPredicateQuery,
+        ) -> Result<stack_encrypt::index::json::JsonPredicateQuery, Error> {
             Ok(query)
         }
         fn selector(
-            selector: stack_encrypt::json::JsonSelector,
-        ) -> Result<stack_encrypt::json::JsonSelector, Error> {
+            selector: stack_encrypt::index::json::JsonSelector,
+        ) -> Result<stack_encrypt::index::json::JsonSelector, Error> {
             Ok(selector)
         }
         fn token(key: JsonSubtreeKey) -> Result<JsonSubtreeKey, Error> {
@@ -1611,13 +1612,14 @@ mod a_nullable_field {
 #[cfg(feature = "dynamic")]
 mod as_the_data_plan_derives {
     use super::*;
+    use stack_encrypt::context::DeclaredContext;
     use stack_encrypt::dynamic::{
         self,
         frame::{Frame, OwnedFrame},
         record, Op, Operand, TargetDescriptor, TargetError, TargetOptions, TargetResolver,
         ValueKind,
     };
-    use stack_encrypt::target::{DeclaredContext, IndexSpec};
+    use stack_encrypt::target::IndexSpec;
     use stack_encrypt::{AsProtectedRef as _, Label, Pending};
 
     /// A resolver holding `JsonSearch`, a document. The engine derives the

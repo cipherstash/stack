@@ -4,10 +4,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use stack_encrypt::target::{
-    AcceptsContext, DecryptSource, Decryption, EncryptTarget, Encryption, NoCallerContext,
-    OptionalContext, RequiredContext, ScalarContext,
+use stack_encrypt::context::{
+    AcceptsContext, NoCallerContext, OptionalContext, RequiredContext, ScalarContext,
 };
+use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption};
 use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto, Error};
 mod common;
 
@@ -641,8 +641,9 @@ async fn a_late_element_failure_in_a_column_field_wipes_the_recovered_prefix() {
 // target alone.
 mod an_optional_value {
     use super::*;
-    use stack_encrypt::sem::EqualityTerm;
-    use stack_encrypt::target::{AllowsNoContext, IndexSpec};
+    use stack_encrypt::context::AllowsNoContext;
+    use stack_encrypt::index::EqualityTerm;
+    use stack_encrypt::target::IndexSpec;
 
     #[tokio::test]
     async fn that_is_absent_stays_absent_and_requests_no_key() {

@@ -1,5 +1,6 @@
 use stack_encrypt::{DecryptFrom, EncryptInto};
-use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption, NoCallerContext};
+use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption};
+use stack_encrypt::context::NoCallerContext;
 struct Fixed;
 impl EncryptTarget<i32> for Fixed {
     type ContextInput = NoCallerContext;

@@ -21,7 +21,7 @@ help: the trait `zeroize::DefaultIsZeroes` is not implemented for `Unwiped`
            and $N others
    = note: required for `Unwiped` to implement `Zeroize`
 note: required by a bound in `OpaqueBlob`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | pub struct OpaqueBlob<T: Zeroize>(Zeroizing<T>);
    |                          ^^^^^^^ required by this bound in `OpaqueBlob`
@@ -49,7 +49,7 @@ help: the trait `zeroize::DefaultIsZeroes` is not implemented for `Unwiped`
            and $N others
    = note: required for `Unwiped` to implement `Zeroize`
 note: required by a bound in `OpaqueBlob`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | pub struct OpaqueBlob<T: Zeroize>(Zeroizing<T>);
    |                          ^^^^^^^ required by this bound in `OpaqueBlob`
@@ -63,15 +63,15 @@ error[E0277]: the trait bound `OpaqueBlob<Unwiped>: OpaqueEncode` is not satisfi
    |                           required by a bound introduced by this call
    |
 help: the trait `OpaqueEncode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: Serialize + Zeroize + Send + 'static> OpaqueEncode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::encrypt`
-  --> src/scalar.rs
+note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::encrypt`
+  --> src/sealed/ciphertext.rs
    |
    |     pub fn encrypt<S: OpaqueEncode>(&self, value: S) -> Pending<'_, Ciphertext, K> {
-   |                       ^^^^^^^^^^^^ required by this bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::encrypt`
+   |                       ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::encrypt`
 
 error[E0277]: the trait bound `Unwiped: zeroize::DefaultIsZeroes` is not satisfied
   --> tests/ui/opaque_blob_requires_zeroize.rs:14:20
@@ -96,7 +96,7 @@ help: the trait `zeroize::DefaultIsZeroes` is not implemented for `Unwiped`
            and $N others
    = note: required for `Unwiped` to implement `Zeroize`
 note: required by a bound in `OpaqueBlob`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | pub struct OpaqueBlob<T: Zeroize>(Zeroizing<T>);
    |                          ^^^^^^^ required by this bound in `OpaqueBlob`
@@ -124,7 +124,7 @@ help: the trait `zeroize::DefaultIsZeroes` is not implemented for `Unwiped`
            and $N others
    = note: required for `Unwiped` to implement `Zeroize`
 note: required by a bound in `OpaqueBlob`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | pub struct OpaqueBlob<T: Zeroize>(Zeroizing<T>);
    |                          ^^^^^^^ required by this bound in `OpaqueBlob`
@@ -152,7 +152,7 @@ help: the trait `zeroize::DefaultIsZeroes` is not implemented for `Unwiped`
            and $N others
    = note: required for `Unwiped` to implement `Zeroize`
 note: required by a bound in `OpaqueBlob`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | pub struct OpaqueBlob<T: Zeroize>(Zeroizing<T>);
    |                          ^^^^^^^ required by this bound in `OpaqueBlob`
@@ -173,15 +173,15 @@ error[E0277]: `OpaqueBlob<Unwiped>` cannot be decrypted from one `Ciphertext`
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
-  --> src/scalar.rs
+note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
+  --> src/sealed/ciphertext.rs
    |
    |     pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
-   |                       ^^^^^^^^^^^^ required by this bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
+   |                       ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
 
 error[E0277]: the trait bound `Unwiped: zeroize::DefaultIsZeroes` is not satisfied
   --> tests/ui/opaque_blob_requires_zeroize.rs:18:41
@@ -206,7 +206,7 @@ help: the trait `zeroize::DefaultIsZeroes` is not implemented for `Unwiped`
            and $N others
    = note: required for `Unwiped` to implement `Zeroize`
 note: required by a bound in `OpaqueBlob`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | pub struct OpaqueBlob<T: Zeroize>(Zeroizing<T>);
    |                          ^^^^^^^ required by this bound in `OpaqueBlob`

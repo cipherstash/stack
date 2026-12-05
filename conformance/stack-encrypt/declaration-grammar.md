@@ -120,7 +120,7 @@ Bare `"users/value"` is not a field label.
 
 A plain segment is nonempty and cannot contain `/`, parentheses, control
 characters, or the invisible format characters listed by `Label::check_segment`
-in `packages/stack-encrypt/src/descriptor.rs`. It cannot start with `b64:`, `-`,
+in `packages/stack-encrypt/src/context/descriptor.rs`. It cannot start with `b64:`, `-`,
 or an ASCII digit. That shared label rule is referenced rather than reimplemented
 by a binding. It applies to label segments, not SDK variable names.
 

@@ -30,7 +30,7 @@ use std::cmp::Ordering;
 
 use eql_bindings::encryption::targets;
 use stack_encrypt::dynamic::frame::OwnedFrame;
-use stack_encrypt::sem::OreBlockTerm;
+use stack_encrypt::index::OreBlockTerm;
 use stack_encrypt::value::{Date, Decimal, Timestamp};
 use stack_encrypt::Orderable;
 use stack_encrypt::{Encrypt, Label};

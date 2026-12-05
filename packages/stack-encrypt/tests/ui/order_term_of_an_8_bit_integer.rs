@@ -4,7 +4,7 @@
 //! `OreTerm<u8>`, an `OpeTerm<i8>` and an `Ore` index on an `i8` do not
 //! compile. A field with no order term has no ordering query. Each keeps
 //! its equality term.
-use stack_encrypt::sem::{OpeTerm, OreTerm};
+use stack_encrypt::index::{OpeTerm, OreTerm};
 use stack_encrypt::target::{indexed, Borrowed, Ore};
 use stack_kms::FakeDataKeySource;
 

@@ -63,7 +63,7 @@ does not change.
 ### Decryption authenticates first, and uses the strict parser
 
 The leaf is opened first. Only then is the text parsed, by
-`json::parse_text`. That parser reads a number as a 64-bit integer or a
+`index::json::parse_text`. That parser reads a number as a 64-bit integer or a
 double, refuses an object that names a member twice, and refuses text
 that is not valid Unicode. So a document read back never depends on which
 JSON parser a language uses.
@@ -164,7 +164,7 @@ under that feature is not served by this term.
 
 ## Consequences
 
-- `stack_encrypt::json::JsonPlaintext` is public. The dynamic interface's
+- `stack_encrypt::index::json::JsonPlaintext` is public. The dynamic interface's
   `JsonPlaintext` is the same type.
 - EQL's storage-only `Json` type is produced from a `JsonPlaintext`, and a
   data plan can name it as a field target.
