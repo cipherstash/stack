@@ -4,7 +4,7 @@
 //! Each test states the contexts of one shape of declaration with
 //! `assert_context!`, and the contexts of a call that runs it with
 //! `assert_contexts!`. The text the two views print is pinned by the unit
-//! tests of `contexts.rs`, since the Go module compares it. The shapes are:
+//! tests in `contexts/tests.rs`, since the Go module compares it. The shapes are:
 //! a static context (scenario 1 of the Stack Encrypt API plan), a context
 //! stored in the row, a nested record, a target that takes the caller's
 //! context, a collection, and a plan that is data, with its own context and
