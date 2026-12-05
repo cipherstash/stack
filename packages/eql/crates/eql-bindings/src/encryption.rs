@@ -125,7 +125,7 @@ use zeroize::Zeroize;
 
 use crate::{
     v3::terms::{BloomFilter, Ciphertext, Hmac256},
-    v4::terms::{QueryBloomFilter, SearchBloomFilter},
+    v4::terms::QueryBloomFilter,
     Identifier,
 };
 
@@ -409,31 +409,27 @@ impl MatchConfig for EqlMatch {
 }
 
 /// Builds EQL's bloom filter, the set bit positions as `smallint`s, from the
-/// native match terms built under [`EqlMatch`]: `TextMatch`'s stored
-/// filter. Every stored filter and every query filter is built under
+/// native match terms built under [`EqlMatch`]: the stored filter of
+/// `TextMatch`, `TextSearch` and `TextSearchOre`. Every stored filter and
+/// every query filter is built under
 /// [`EqlMatch`], so they agree on every token a query keeps. A query can
 /// keep fewer tokens than the same text stores. A query's filter is a
 /// [`QueryBloomFilter`] ([`QueryMatchVisitor`]). Matching
 /// cipherstash-client's parameters is not a goal, because cipherstash-client
 /// never writes an `eql_v4` column.
 ///
-/// Text that cuts no token (empty, separator-only, or shorter than a 3-gram
-/// with no two-letter word, such as one letter) is refused with
-/// [`TermError::EmptyTermText`]. Stack Encrypt stores such a value as the
-/// empty filter, but a `TextMatch` value with an empty filter is a row no
-/// operator can find. A query's filter is refused for such text too,
-/// because it must never be empty. A search domain's stored filter is a
-/// [`SearchBloomFilter`]. That filter can be empty
-/// ([`SearchMatchVisitor`]), since `=` and `<` find the value through its
-/// other terms.
+/// Some text cuts no token: empty text, text of separators only, or text
+/// shorter than a 3-gram with no two-letter word, such as one letter. Such
+/// text is stored as the empty filter, as Stack Encrypt stores it, in every
+/// type. No `@@` query finds an empty filter, because a query's filter is
+/// never empty. This crate refuses a query of such text
+/// ([`QueryMatchVisitor`]), and EQL v4's SQL raises on a query operand
+/// whose `bf` is empty.
 #[doc(hidden)]
 pub struct MatchVisitor;
 impl Visitor for MatchVisitor {
     type Value = BloomFilter;
     fn matching<O: MatchConfig>(self, terms: MatchTerms<O>) -> Result<Self::Value, Error> {
-        if terms.positions().is_empty() {
-            return Err(Error::Term(TermError::EmptyTermText));
-        }
         bloom_filter(terms.positions())
     }
 }
@@ -487,55 +483,19 @@ impl<P, Ctx> DecryptField<P, Ctx> for BloomFilter {
     }
 }
 
-/// Builds a stored search value's filter: [`MatchVisitor`]'s filter, except
-/// that text which cuts no token stores the empty filter instead of being
-/// refused (see [`SearchBloomFilter`]).
-#[doc(hidden)]
-pub struct SearchMatchVisitor;
-impl Visitor for SearchMatchVisitor {
-    type Value = SearchBloomFilter;
-    fn matching<O: MatchConfig>(self, terms: MatchTerms<O>) -> Result<Self::Value, Error> {
-        if terms.positions().is_empty() {
-            return Ok(SearchBloomFilter(BloomFilter(Vec::new())));
-        }
-        MatchVisitor.matching(terms).map(SearchBloomFilter)
-    }
-}
-impl Transcode for SearchBloomFilter {
-    type Visitor = SearchMatchVisitor;
-    fn visitor() -> Self::Visitor {
-        SearchMatchVisitor
-    }
-}
-impl<S: AsRef<str> + Zeroize> EncryptTarget<S> for SearchBloomFilter {
-    type ContextInput = RequiredContext<CallerContext>;
-    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
-    where
-        S: 's,
-    {
-        // The annotation names the match configuration, as for `BloomFilter`.
-        let terms: Encryption<'s, S, MatchTerms<EqlMatch>, K, CallerContext> = target::matching();
-        terms.accepting().transcode()
-    }
-}
-impl Decryptable for SearchBloomFilter {
-    const DECRYPTABLE: bool = false;
-}
-impl<P, Ctx> DecryptField<P, Ctx> for SearchBloomFilter {
-    fn decryption_field<K: 'static>(self, _: Ctx) -> Option<Decryption<P, K>> {
-        None
-    }
-}
-
 /// Builds a query's filter from the tokens the query keeps (see
-/// [`QueryBloomFilter`]). The filter is [`MatchVisitor`]'s, so text with no
-/// token is refused.
+/// [`QueryBloomFilter`]). Text with no token is refused with
+/// [`TermError::EmptyTermText`], so a query's filter is never empty: every
+/// stored filter contains the empty filter.
 #[doc(hidden)]
 pub struct QueryMatchVisitor;
 impl Visitor for QueryMatchVisitor {
     type Value = QueryBloomFilter;
     fn matching<O: MatchConfig>(self, terms: MatchTerms<O>) -> Result<Self::Value, Error> {
-        MatchVisitor.matching(terms).map(QueryBloomFilter)
+        if terms.positions().is_empty() {
+            return Err(Error::Term(TermError::EmptyTermText));
+        }
+        bloom_filter(terms.positions()).map(QueryBloomFilter)
     }
 }
 impl Transcode for QueryBloomFilter {

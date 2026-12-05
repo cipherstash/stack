@@ -328,7 +328,7 @@ pub fn render_query_functions_file(
     use crate::consts::sql_str;
     use crate::context::{
         domain_name, environment, mismatch_blocker_entry, query_domain_name, query_extractor_entry,
-        v4_optional_query_terms, wrapper_entry, FunctionsContext, SqlParam,
+        v4_query_term_raises, wrapper_entry, FunctionsContext, SqlParam,
     };
     let name = domain.full_name(family_name);
     let query_name = domain.query_name(family_name);
@@ -409,9 +409,11 @@ pub fn render_query_functions_file(
         query_types_path(family_name),
         scalar_path(family_name, &format!("{name}_functions.sql")),
     ];
-    // The v4 extractors over an operand with optional terms raise through the
-    // shared helper there.
-    if v4_optional_query_terms(domain) {
+    // A v4 extractor that raises does so through the shared helper there.
+    if Term::payload_terms(domain.terms)
+        .into_iter()
+        .any(|term| v4_query_term_raises(domain, term))
+    {
         requires.push(V3_SCALARS_BLOCKER.to_string());
     }
     let ctx = FunctionsContext {
@@ -2918,6 +2920,39 @@ mod tests {
             &super::cross_pair_domains(text, domain(text, "eq")),
         );
         assert!(!eq.contains("require_query_term") && !eq.contains("{{#v"));
+    }
+
+    /// A match query's filter is never empty in EQL v4, in any type: the
+    /// extractor over `query_text_match` raises on an operand whose `bf` is
+    /// missing or empty, as the search domains' extractors do. An empty
+    /// filter would find the stored values that no match query should find.
+    /// v3's extractor reads the term as before.
+    #[test]
+    fn a_v4_match_query_raises_without_a_filter() {
+        use crate::render::{render_str, EqlVersion};
+        let text = spec("text");
+        let functions = super::render_query_functions_file(
+            "text",
+            domain(text, "match"),
+            &super::cross_pair_domains(text, domain(text, "match")),
+        );
+        let f3 = render_str(&functions, EqlVersion::V3).unwrap();
+        let f4 = render_str(&functions, EqlVersion::V4).unwrap();
+        assert!(
+            !f3.contains("require_query_term"),
+            "the v3 extractor reads the filter as before: {f3}"
+        );
+        assert!(
+            f3.contains("AS $$ SELECT eql_v3_internal.bloom_filter(a::jsonb) $$;"),
+            "the v3 extractor reads the filter as before: {f3}"
+        );
+        let body =
+            "SELECT eql_v4_internal.bloom_filter(eql_v4_internal.require_query_term(a::jsonb, \
+                    'eql_v4.query_text_match', 'bf', '@@'))";
+        assert!(
+            f4.contains(body),
+            "the v4 extractor raises without a filter: {body} in {f4}"
+        );
     }
 
     #[test]

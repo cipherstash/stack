@@ -2,6 +2,7 @@
 -- REQUIRE: src/v3/schema.sql
 -- REQUIRE: src/v3/scalars/text/query_text_types.sql
 -- REQUIRE: src/v3/scalars/text/text_match_functions.sql
+-- REQUIRE: src/v3/scalars/functions.sql
 
 --! @file encrypted_domain/text/query_text_match_functions.sql
 --! @brief Functions for {{prefix}}.query_text_match.
@@ -9,10 +10,18 @@
 --! @brief Index extractor for {{prefix}}.query_text_match.
 --! @param a {{prefix}}.query_text_match
 --! @return {{prefix}}_internal.bloom_filter
+-- {{#v4}}
+--! @throws When the operand carries no `bf` term, the term @@ compare.
+-- {{/v4}}
 CREATE FUNCTION {{prefix}}.match_term(a {{prefix}}.query_text_match)
 RETURNS {{prefix}}_internal.bloom_filter
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+-- {{#v3}}
 AS $$ SELECT {{prefix}}_internal.bloom_filter(a::jsonb) $$;
+-- {{/v3}}
+-- {{#v4}}
+AS $$ SELECT {{prefix}}_internal.bloom_filter({{prefix}}_internal.require_query_term(a::jsonb, '{{prefix}}.query_text_match', 'bf', '@@')) $$;
+-- {{/v4}}
 
 --! @brief Operator wrapper for {{prefix}}.query_text_match.
 --! @param a public.{{prefix}}_text_match
