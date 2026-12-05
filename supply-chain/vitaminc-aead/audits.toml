@@ -286,3 +286,10 @@ trusted-publisher = "github:rust-lang/cc-rs"
 start = "2025-09-01"
 end = "2027-12-04"
 notes = "cc runs the C compiler for build scripts. Here aws-lc-sys uses it, directly and through cmake, to compile the AWS-LC C library. Versions up to 1.2.34 were published by the crates.io user rust-lang-owner. Later versions, 1.2.55 among them, are published by the crates.io trusted publisher of the rust-lang/cc-rs repository. 1.2.55 is the version in the graph."
+
+[[trusted.orderable-bytes]]
+criteria = "safe-to-run"
+trusted-publisher = "github:cipherstash/ore.rs"
+start = "2026-05-05"
+end = "2027-12-05"
+notes = "orderable-bytes is a CipherStash crate, published from the cipherstash/ore.rs repository by crates.io trusted publishing. vitaminc-normalize uses it only in tests, to check its decimal encoding against it byte for byte."
