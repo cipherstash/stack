@@ -125,6 +125,8 @@ Decisions by Dan Draper:
   Decided on 5 December 2026.
 - The Go SDK's struct tag becomes `null=omitted`. `null=sql` stays for a
   time as a deprecated spelling. Decided on 5 December 2026.
+- The next EQL release waits until this plan is done. What the plan no
+  longer needs is deleted, with no deprecation. Decided on 5 December 2026.
 - An EQL value's `c` is written with the prefix `rc:1:`, in place of
   `stack-encrypt:1:`. A reader accepts both, so every stored value still
   opens. Decided on 5 December 2026.
@@ -1956,6 +1958,9 @@ codec. After step 1.3, that fuzzing covers the new node.
     visitor. That is the design of this plan.
 13. `eql-bindings`: is the removal of its public modules `encryption::query`
     and `encryption::targets` a major release of the five EQL artefacts?
+    Answered: no. No release has the two modules: `eql-bindings` 3.0.6 has
+    no `encryption` module. The next EQL release waits until this plan is
+    done, so the modules are deleted before any release has them.
 14. PR #1776: does the TypeScript half of step 1.5 build on its record path
     or replace it? That PR adds records to the TypeScript package through
     `dynamic::Planned`.
@@ -2088,3 +2093,24 @@ codec. After step 1.3, that fuzzing covers the new node.
     with the new prefix. The first release accepts both prefixes and still
     writes the old one. The second release writes the new prefix. A program
     can then upgrade every reader before any writer changes.
+42. `stashgen`: does the Go SDK keep its code generator once the stored
+    types are built in Go? Dan Draper's view on 5 December 2026 is that the
+    generator stands in for an API that this design can give directly. The
+    Go parts of this plan assume that it stays: the checks in step 1.6, the
+    layout version in step 2.3, and question 16. Four facts apply:
+
+    - `stashgen` runs before the program compiles, so it cannot call a Go
+      type. It needs each type's name, plaintext, and outputs as data.
+      `eql-codegen` already writes a table of them
+      (`languages/golang/encrypt/eql/eql_gen.go:20`), and nothing reads it
+      today.
+    - `stashgen` asks the engine for the operators of each field, so it has
+      no copy of those rules
+      (`languages/golang/stashgen/engine.go:102`). Nobody has tried that
+      with a host-built type.
+    - A type that is written outside the EQL package has no path through
+      `stashgen`. The generator is a separate program, so it cannot import
+      the program's own package.
+    - `Checker.Targets` is a public method that returns the guest's list of
+      types (`languages/golang/encrypt/checker.go:73`). Step 1.7 leaves the
+      guest with no list.
