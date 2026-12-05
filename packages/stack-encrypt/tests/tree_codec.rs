@@ -1,10 +1,8 @@
-//! A tree of sealed values crosses the transport codec with no second tree
-//! of byte strings.
+//! The transport codec writes a tree of sealed values as it is.
 //!
 //! `SealedValue` writes its fields straight into the codec's output. These
-//! tests hold that to the bytes a tree of `SealedValue::to_bytes` leaves
-//! encodes to: the tree a binding built, leaf by leaf, before the codec
-//! took a sealed value. They also read the bytes back with
+//! tests compare those bytes with the bytes of the same tree with each leaf
+//! replaced by `SealedValue::to_bytes`. They also read the bytes back with
 //! `SealedValue::from_bytes` as each leaf's reader, and check that a leaf
 //! it refuses is reported with its own error.
 
@@ -18,8 +16,8 @@ use stack_encrypt::{
 };
 use uuid::Uuid;
 
-/// The tree a binding built to encode sealed values: each leaf replaced by
-/// its frozen byte encoding.
+/// The same tree with each leaf replaced by its frozen byte encoding,
+/// `SealedValue::to_bytes`.
 fn as_bytes(tree: &StackCipherText) -> Node<Vec<u8>> {
     match tree {
         CipherText::Single(leaf) => CipherText::Single(leaf.to_bytes()),
