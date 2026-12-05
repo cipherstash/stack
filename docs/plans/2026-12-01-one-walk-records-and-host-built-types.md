@@ -1,6 +1,6 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 4 December 2026. A spike of the
+Status: draft, 1 December 2026, updated 5 December 2026. A spike of the
 encrypt, decrypt, and query paths is in draft PR #2043. That PR is not for
 merging. Nothing else in this plan is built. Decisions by Dan Draper:
 
@@ -19,7 +19,7 @@ merging. Nothing else in this plan is built. Decisions by Dan Draper:
 - A query comes back as a `StackCipherText` too. That is the second phase.
 - The public API may change.
 
-Decisions from the spike, made between 2 December 2026 and 4 December 2026:
+Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 
 - A target says how it is encrypted with a declaration: a sink for one walk
   of the value, and a finishing step. The combinators become adapters over
@@ -44,6 +44,13 @@ Decisions from the spike, made between 2 December 2026 and 4 December 2026:
 - The AES-256-GCM cipher moves into `vitaminc-aead`, and
   `vitaminc-normalize` moves into this repository. Nothing here then depends
   on `vitaminc-encrypt` 0.10.
+- The AES-256-GCM cipher then moves into `stack-encrypt`, as crate-private
+  functions, not a trait. The stored layout of a leaf moves with it.
+  `vitaminc-aead` then has no encryption primitive and no key. It has the
+  tree format, the walk, and the `Cipher` trait. This was decided on
+  5 December 2026, after #2044 had moved the cipher into `vitaminc-aead`.
+- `cargo deny` and `cargo vet` cover `stack-encrypt` before the cipher moves
+  there, so that its AES dependencies stay checked.
 - The two crates get the layout in [Crate layout](#crate-layout).
 - `encrypt_tree` and `decrypt_tree` are removed. `run_decryption` is
   private.
@@ -519,8 +526,10 @@ query/          a typed query becomes a query term
 
 index/          each index: its operation, its term, what it answers
 operator/       the operators a query can ask (Eq, Lt, Matches, ..)
-cipher/         the client, its keysets, and the key requests of one call
+cipher/         the client, its keysets, the key requests of one call, and
+                the AES-256-GCM functions that seal and open a leaf
 sealed/         what is stored: Ciphertext, StackCipherText, the sealed leaf
+                and its stored layout
 context/        every context type
 value/          the plaintext types this crate adds
 
@@ -574,8 +583,10 @@ cipher/
   keyset_cache.rs
   pending/      Pending: mod.rs, combine.rs, request.rs, dispatch.rs, future.rs
   audit.rs  credential.rs  randomness.rs
+  aes/          seal() and open() for one leaf, the nonce, and the two
+                backends: aws_lc.rs and rust_crypto.rs
 
-sealed/         ciphertext.rs, tree.rs, leaves.rs, transcode.rs
+sealed/         ciphertext.rs, tree.rs, leaves.rs, transcode.rs, leaf_layout.rs
 context/        mod.rs, input.rs, descriptor.rs, label.rs, display.rs, testing.rs
 value/          mod.rs, json.rs, blob.rs
 
@@ -624,17 +635,18 @@ plaintext/      how a value describes itself
   sources/      std.rs, date.rs, decimal.rs, timestamp.rs, uuid.rs
   adapters/     tee.rs, lent.rs, either.rs, option.rs
 encrypt/        mod.rs: encrypt(); sink.rs: EncryptSink; shape.rs
-seal/           mod.rs: Cipher, Node::seal, open_with; node.rs: Node;
-                local/: the stored layout of a leaf
+seal/           mod.rs: Cipher, Node::seal, open_with; node.rs: Node
 decrypt/        mod.rs: decrypt(); walk.rs; target.rs: Decrypt, FromScalar;
                 sinks/: one file for each sink
 leaf/           mod.rs: scalars as bytes; tags.rs
 frame/          as today
-aes/            the AES-256-GCM cipher, with nonce.rs
 aad.rs
 ```
 
 `typed.rs` (1,647 lines) is the decrypt side. It is split into `decrypt/`.
+
+The AES cipher and the stored layout of a leaf are not in this tree. They
+move to `stack-encrypt` in step 1.4.
 
 ### The order of the modules
 
@@ -724,8 +736,8 @@ now. Each one stacks on #2042.
 
 | | What | State |
 |---|---|---|
-| G1 | The readability refactor of the dynamic record path | #2042, ready to merge |
-| G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, draft |
+| G1 | The readability refactor of the dynamic record path | #2042, merged |
+| G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, merged |
 | G3 | `vitaminc-normalize` moves into this repository | #2052, draft |
 | G4 | Long test blocks move to `tests.rs` files | Not started |
 | G5 | The layout of `vitaminc-aead` | Not started |
@@ -747,6 +759,16 @@ also makes these changes:
   target of the Go guests.
 - `aws-lc-rs` gets an audit in the `cargo vet` store, and the publisher of
   `aws-lc-sys` is trusted.
+
+The cipher does not stay in `vitaminc-aead`. Its only caller outside tests
+is `stack-encrypt`. For each leaf, `stack-encrypt` builds an `Aes256Cipher`
+from that leaf's data key (`leaf_cipher`,
+`packages/stack-encrypt/src/cipher.rs`). So `stack-encrypt` wraps a one-key
+cipher inside a cipher of its own. Its own cipher picks a key for each
+leaf.
+
+Each new `Aes256Cipher` also seeds a random number generator from system
+entropy, once for each leaf. Step 1.4 moves the cipher into `stack-encrypt`.
 
 **G3, `vitaminc-normalize`.** The crate comes with its git history, at the
 code of its 0.10.0 release, as `vitaminc-aead` did
@@ -954,6 +976,24 @@ seals the leaves and keys the terms.
    - A staged value is a `Node<Plaintext>`.
    - A tree is sealed and opened by closure.
    - `AsyncCipher` and the other APIs that the spike removed go here.
+   - The AES-256-GCM cipher moves into `stack-encrypt` as crate-private
+     functions. One seals a leaf under a key and an AAD. The other opens
+     one. The backend is still chosen by the target, so there is no trait.
+     `vitaminc-aead` loses its `aes` feature and its `aes` module.
+   - The stored layout of a leaf moves with it. That is `LocalCipherText`,
+     the writer, the reader, `WIRE_VERSION`, the AAD derivation `for_leaf`,
+     and the nonce generator. The stored bytes do not change.
+   - The nonce generator is seeded once for each call, not once for each
+     leaf.
+   - The JSON index (`packages/stack-encrypt/src/json/derive.rs`) moves to
+     the new functions. Two tests outside `stack-encrypt` build an
+     `Aes256Cipher` too: the EQL test `opaque_json_bytes.rs`, and the
+     recipher-js test addon. They cannot call crate-private functions. See
+     the open questions.
+   - Before this pull request, `cargo deny` and `cargo vet` cover
+     `stack-encrypt` (#1842). Otherwise aws-lc-rs, aws-lc-sys, and
+     aes-gcm leave the only graph the two tools check, and the audits
+     recorded in G2 apply to nothing.
    - This changes the public API of `stack-encrypt`. `eql-bindings` names a
      `stack-encrypt` version, so that version reaches crates.io before
      `eql-bindings` is published with it.
@@ -1367,6 +1407,8 @@ conformance suites pass on the new form.
 | A compile-fail test for each rule the compiler checks | 1.4 | New: one context for each target, the plaintext's type, and the operator. The spike tried each by hand |
 | The heap tests of `stack-encrypt` and EQL | G2, 1.4 | Must pass on both AES backends, with no free excluded |
 | `supply-chain/vitaminc-aead` | G2 | The `cargo vet` store and `deny.toml` cover the AES backends |
+| The supply-chain checks of `stack-encrypt` (#1842) | 1.4 | New, before the AES cipher moves there. They cover aws-lc-rs, aws-lc-sys, and aes-gcm |
+| The tests of the AES cipher, the wasm32 job, and the backend flag `vitaminc_aead_rust_crypto` | 1.4 | Move to `stack-encrypt` with the cipher. The flag is renamed |
 
 Issue #2004 is the differential fuzzing of the Go codec against the Rust
 codec. After step 1.3, that fuzzing covers the new node.
@@ -1520,3 +1562,11 @@ codec. After step 1.3, that fuzzing covers the new node.
 28. A typed `JsonPlaintext`: can the declaration read it in place, as
     today's operation does? The spike writes it to text and parses it
     again.
+29. The stored layout of a leaf: is `sealed/` the right module for it in
+    `stack-encrypt`, or does it sit with the AES functions in `cipher/aes/`?
+    Only the AES functions write it. The other stored types are in
+    `sealed/`.
+30. The two tests outside `stack-encrypt` that build an `Aes256Cipher`:
+    what do they seal with once the cipher is crate-private? A cipher for
+    tests in `vitaminc-aead`, or a `stack-encrypt` feature for tests, are
+    two options.
