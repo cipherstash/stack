@@ -20,6 +20,14 @@ linters:
       - path: (_test\.go|internal/guesttest/)
         linters:
           - gosec
+      # The frame codec and its value types convert between integer widths
+      # on purpose. They read and write integers in two's complement, and
+      # check every length, count and range against a limit before they
+      # convert one.
+      - path: encrypt/(frame|value)/
+        linters:
+          - gosec
+        text: G115
 
 formatters:
   enable:

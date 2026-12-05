@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
 // KindOf returns a phrase that names the kind of a decoded value, such as
@@ -16,38 +16,32 @@ import (
 // of the kind that it takes. So a program can log the error without
 // leaking the value.
 //
-// KindOf checks the vcvalue types first, so that it does not report a
-// sealed value as bytes. KindOf names any other Go value by its
-// reflect.Kind.
+// KindOf checks the types of package value first, so that it does not
+// report a date as a struct, or a UUID as bytes. KindOf names any other Go
+// value by its reflect.Kind.
 func KindOf(v any) string {
 	switch v.(type) {
-	case nil, vcvalue.TypedNull:
+	case nil:
 		return "null"
-	case vcvalue.Object:
+	case value.Object:
 		return "an object"
-	case vcvalue.Sealed:
-		return "an encrypted value"
-	case vcvalue.SealedEmptySeq:
-		return "an encrypted empty list"
-	case vcvalue.SealedEmptyMap:
-		return "an encrypted empty map"
-	case vcvalue.Plain:
+	case value.Plain:
 		return "a passthrough value"
-	case vcvalue.Tagged:
+	case value.Tagged:
 		return "a value of a type this build does not define"
-	case vcvalue.Int128, vcvalue.Uint128:
+	case value.Int128, value.Uint128:
 		return "a number"
-	case vcvalue.Date:
+	case value.Date:
 		return "a date"
-	case vcvalue.Timestamp:
+	case value.Timestamp:
 		return "a timestamp"
-	case vcvalue.Decimal:
+	case value.Decimal:
 		return "a decimal"
-	case vcvalue.UUID:
+	case value.UUID:
 		return "a UUID"
 	}
-	value := reflect.ValueOf(v)
-	switch value.Kind() {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
 	case reflect.Bool:
 		return "a boolean"
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
@@ -57,7 +51,7 @@ func KindOf(v any) string {
 	case reflect.String:
 		return "a string"
 	case reflect.Slice, reflect.Array:
-		if value.Type().Elem().Kind() == reflect.Uint8 {
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
 			return "bytes"
 		}
 		return "a list"
@@ -92,7 +86,7 @@ func BadAnswer(export string, problem error) error {
 // [BadAnswer]. That error names the export and wraps the error from the
 // decoder.
 func DecodeAnswer(export string, out []byte) (any, error) {
-	decoded, err := vcffi.Unmarshal(out)
+	decoded, err := frame.Unmarshal(out)
 	if err != nil {
 		return nil, BadAnswer(export, err)
 	}

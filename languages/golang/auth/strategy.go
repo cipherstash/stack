@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 	"github.com/tetratelabs/wazero/api"
 )
 
@@ -493,11 +493,11 @@ func (s *Strategy) refreshDeviceSession(ctx context.Context, refresh func(contex
 // quotes the frame: it carries the token.
 func decodeDeviceToken(raw []byte) (token string, refresh bool, err error) {
 	malformed := fmt.Errorf("%w: the guest's device session token is malformed", ErrInternal)
-	decoded, err := vcffi.Unmarshal(raw)
+	decoded, err := frame.Unmarshal(raw)
 	if err != nil {
 		return "", false, malformed
 	}
-	obj, ok := decoded.(vcvalue.Object)
+	obj, ok := decoded.(value.Object)
 	if !ok {
 		return "", false, malformed
 	}

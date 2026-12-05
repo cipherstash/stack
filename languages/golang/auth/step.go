@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 	"github.com/tetratelabs/wazero/api"
 )
 
@@ -81,7 +81,7 @@ var errMalformedStep = guest.BadAnswer("sa_auth_io", errStepMalformed)
 // [{"method", "url", "headers", "body"}, ...]}`. Every byte slice it
 // returns is its own copy.
 func decodeAuthStep(raw []byte) (*authStep, error) {
-	decoded, err := vcffi.Unmarshal(raw)
+	decoded, err := frame.Unmarshal(raw)
 	if err != nil {
 		return nil, guest.BadAnswer("sa_auth_io", fmt.Errorf("%w: %w", errStepMalformed, err))
 	}
@@ -97,7 +97,7 @@ func authStepFrom(decoded any) (*authStep, error) {
 		guest.WipeDecoded(decoded)
 		return nil, errMalformedStep
 	}
-	obj, ok := decoded.(vcvalue.Object)
+	obj, ok := decoded.(value.Object)
 	if !ok {
 		return refuse()
 	}
@@ -144,7 +144,7 @@ func decodeAuthRequest(item any) (authRequest, bool) {
 		guest.WipeDecoded(item)
 		return authRequest{}, false
 	}
-	obj, ok := item.(vcvalue.Object)
+	obj, ok := item.(value.Object)
 	if !ok {
 		return refuse()
 	}
@@ -213,13 +213,13 @@ func encodeResponses(responses []response) ([]byte, error) {
 		if body == nil {
 			body = []byte{}
 		}
-		items = append(items, vcvalue.Object{
+		items = append(items, value.Object{
 			{Key: "status", Value: r.status},
 			{Key: "headers", Value: headers},
 			{Key: "body", Value: body},
 		})
 	}
-	return vcffi.Marshal(items)
+	return frame.Marshal(items)
 }
 
 // run drives one token operation, started by the export start selects with

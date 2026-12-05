@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
 // When the answer of an auth guest is not an object, the error is
@@ -22,7 +22,7 @@ func TestAnAnswerThatIsNotAnObjectNamesTheExportAndItsKind(t *testing.T) {
 		{"secret-token", "a string"},
 		{[]byte("secret-key"), "bytes"},
 	} {
-		encoded, err := vcffi.Marshal(tc.answer)
+		encoded, err := frame.Marshal(tc.answer)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func TestAnAnswerThatIsNotAnObjectNamesTheExportAndItsKind(t *testing.T) {
 			t.Errorf("the error holds the answer: %v", err)
 		}
 	}
-	encoded, err := vcffi.Marshal(vcvalue.Object{{Key: "access_token", Value: "t"}})
+	encoded, err := frame.Marshal(value.Object{{Key: "access_token", Value: "t"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestAnAnswerThatIsNotAnObjectNamesTheExportAndItsKind(t *testing.T) {
 // value that the answer is.
 func TestListAnswersNameTheExportAndTheirKind(t *testing.T) {
 	marshal := func(v any) []byte {
-		out, err := vcffi.Marshal(v)
+		out, err := frame.Marshal(v)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,7 +95,7 @@ func TestListAnswersNameTheExportAndTheirKind(t *testing.T) {
 // contains the value of the field, because the value can be a token or a
 // key.
 func TestAnAnswersFieldsNameTheExport(t *testing.T) {
-	answer := fields{export: "sa_token", obj: vcvalue.Object{
+	answer := fields{export: "sa_token", obj: value.Object{
 		{Key: "access_token", Value: int64(7)},
 		{Key: "client_key", Value: "secret-key"},
 		{Key: "region", Value: []byte("secret")},
@@ -138,7 +138,7 @@ func TestAStepThatDoesNotReadNamesTheExport(t *testing.T) {
 
 func mustMarshalAuth(t *testing.T, v any) []byte {
 	t.Helper()
-	out, err := vcffi.Marshal(v)
+	out, err := frame.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}

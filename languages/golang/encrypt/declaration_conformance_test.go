@@ -13,9 +13,9 @@ import (
 	"testing"
 
 	"github.com/cipherstash/stack/languages/golang/encrypt"
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/record"
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 )
 
 type declarationCase struct {
@@ -40,18 +40,18 @@ type declarationError struct {
 // The corpus JSON projection fixes object order lexically, positive integers
 // as uint64 and negative integers as int64. This is test input conversion,
 // not SDK normalization. Non-JSON transport shapes use frame_hex instead.
-func declarationValue(t *testing.T, value any) any {
+func declarationValue(t *testing.T, val any) any {
 	t.Helper()
-	switch v := value.(type) {
+	switch v := val.(type) {
 	case map[string]any:
 		keys := make([]string, 0, len(v))
 		for key := range v {
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
-		object := make(vcvalue.Object, 0, len(keys))
+		object := make(value.Object, 0, len(keys))
 		for _, key := range keys {
-			object = append(object, vcvalue.Field{Key: key, Value: declarationValue(t, v[key])})
+			object = append(object, value.Field{Key: key, Value: declarationValue(t, v[key])})
 		}
 		return object
 	case []any:
@@ -60,11 +60,11 @@ func declarationValue(t *testing.T, value any) any {
 		}
 		return v
 	case json.Number:
-		value, err := declarationNumber(v.String())
+		val, err := declarationNumber(v.String())
 		if err != nil {
 			t.Fatal(err)
 		}
-		return value
+		return val
 	default:
 		return v
 	}
@@ -141,10 +141,10 @@ func checkDeclarationCases(t *testing.T, checker *encrypt.Checker, cases []decla
 			if (len(c.Input.JSON) == 0) == (c.Input.FrameHex == nil) {
 				t.Fatal("expected exactly one input representation")
 			}
-			var frame []byte
+			var raw []byte
 			var err error
 			if c.Input.FrameHex != nil {
-				frame, err = hex.DecodeString(*c.Input.FrameHex)
+				raw, err = hex.DecodeString(*c.Input.FrameHex)
 			} else {
 				decoder := json.NewDecoder(bytes.NewReader(c.Input.JSON))
 				decoder.UseNumber()
@@ -152,7 +152,7 @@ func checkDeclarationCases(t *testing.T, checker *encrypt.Checker, cases []decla
 				if err := decoder.Decode(&value); err != nil {
 					t.Fatal(err)
 				}
-				frame, err = vcffi.Marshal(declarationValue(t, value))
+				raw, err = frame.Marshal(declarationValue(t, value))
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -166,13 +166,13 @@ func checkDeclarationCases(t *testing.T, checker *encrypt.Checker, cases []decla
 					t.Fatalf("host Check: expected ErrEncoding, got %v", hostErr)
 				}
 			}
-			err = checker.CheckFrameForTest(ctx, frame)
+			err = checker.CheckFrameForTest(ctx, raw)
 			expected := c.ExpectedError
 			if c.BoundaryError != nil {
 				if accepted || c.Input.FrameHex == nil {
 					t.Fatal("boundary refusal requires a rejected raw frame")
 				}
-				if _, decodeErr := vcffi.Unmarshal(frame); decodeErr == nil {
+				if _, decodeErr := frame.Unmarshal(raw); decodeErr == nil {
 					t.Fatal("boundary refusal requires a malformed frame")
 				}
 				expected = c.BoundaryError

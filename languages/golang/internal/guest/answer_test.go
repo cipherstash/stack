@@ -5,25 +5,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 )
 
 // named is a defined Go type whose underlying type is string.
 type named string
 
 // KindOf names the kind of a decoded value, and never the value. KindOf
-// names a vcvalue type by what the type is, and any other Go value by its
-// reflect.Kind.
+// names a value type of package frame by what the type is, and any other Go
+// value by its reflect.Kind.
 func TestKindOfNamesAValueByItsKind(t *testing.T) {
 	for _, tc := range []struct {
 		value any
 		want  string
 	}{
 		{nil, "null"},
-		{vcvalue.TypedNull{}, "null"},
-		{vcvalue.Object{{Key: "secret", Value: "secret"}}, "an object"},
+		{value.Object{{Key: "secret", Value: "secret"}}, "an object"},
 		{[]any{"secret"}, "a list"},
 		{"secret", "a string"},
 		{[]byte("secret"), "bytes"},
@@ -36,19 +35,16 @@ func TestKindOfNamesAValueByItsKind(t *testing.T) {
 		{uint16(1), "a number"},
 		{uint32(1), "a number"},
 		{uint64(1), "a number"},
-		{vcvalue.Int128{}, "a number"},
-		{vcvalue.Uint128{}, "a number"},
+		{value.Int128{}, "a number"},
+		{value.Uint128{}, "a number"},
 		{float32(1), "a number"},
 		{float64(1), "a number"},
-		{vcvalue.Date{}, "a date"},
-		{vcvalue.Timestamp{}, "a timestamp"},
-		{vcvalue.Decimal{}, "a decimal"},
-		{vcvalue.UUID{}, "a UUID"},
-		{vcvalue.Sealed("secret"), "an encrypted value"},
-		{vcvalue.SealedEmptySeq("secret"), "an encrypted empty list"},
-		{vcvalue.SealedEmptyMap("secret"), "an encrypted empty map"},
-		{vcvalue.Plain{V: "secret"}, "a passthrough value"},
-		{vcvalue.Tagged{ID: 200, V: "secret"}, "a value of a type this build does not define"},
+		{value.Date{}, "a date"},
+		{value.Timestamp{}, "a timestamp"},
+		{value.Decimal{}, "a decimal"},
+		{value.UUID{}, "a UUID"},
+		{value.Plain{V: "secret"}, "a passthrough value"},
+		{value.Tagged{ID: 200, V: "secret"}, "a value of a type this build does not define"},
 		{int(1), "a number"},
 		{uint(1), "a number"},
 		{uintptr(1), "a number"},
@@ -96,7 +92,7 @@ func TestBadAnswerIsInternalAndNamesTheExport(t *testing.T) {
 // DecodeAnswer returns an ErrInternal error that names the export and wraps
 // the error from the decoder.
 func TestDecodeAnswerNamesTheExport(t *testing.T) {
-	encoded, err := vcffi.Marshal("users / email")
+	encoded, err := frame.Marshal("users / email")
 	if err != nil {
 		t.Fatal(err)
 	}
