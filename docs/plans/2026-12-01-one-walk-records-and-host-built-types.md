@@ -1560,8 +1560,9 @@ So the TypeScript half of this step starts with two native calls:
 - one that returns a record's tree as transport bytes;
 - one that takes a tree back, for decrypt.
 
-PR #1776 adds records to the package in another form. See the open
-questions.
+PR #1776 adds records to the package in another form, through
+`dynamic::Planned`, with each result built in Rust. That PR closes without
+merging. TypeScript records are built on the tree from the start.
 
 Rules for both:
 
@@ -2063,8 +2064,9 @@ codec. After step 1.3, that fuzzing covers the new node.
     no `encryption` module. The next EQL release waits until this plan is
     done, so the modules are deleted before any release has them.
 14. PR #1776: does the TypeScript half of step 1.5 build on its record path
-    or replace it? That PR adds records to the TypeScript package through
-    `dynamic::Planned`.
+    or replace it? Answered: it replaces it. #1776 closes without merging,
+    and step 1.5 builds TypeScript records on the tree from the start. The
+    issues that #1776 was to close, #1813 and #1803, stay open until then.
 15. `QueryTerm` in Go: does Go keep a deprecated `QueryTerm`, built from the
     new tree, after step 2.3? Step 2.3 gives the facts. The question is about
     Go alone.
