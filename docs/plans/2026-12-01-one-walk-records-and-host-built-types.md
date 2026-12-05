@@ -105,6 +105,13 @@ Decisions by Dan Draper:
   `TextSearch`. Decided on 5 December 2026.
 - `vitaminc-prf` and `vitaminc-ore` move into this repository. Decided on 5
   December 2026.
+- A conversion is declared for one direction at a time: `convert_into` for
+  what encrypt returns, and `convert_from` for what decrypt takes. Decrypt
+  has an input type of its own. One declaration still gives the fields and
+  their contexts for both directions. Decided on 5 December 2026.
+- The JSON scheme can move from `stack-encrypt` to EQL at the end of phase
+  2, if the standard declarations can declare a JSON document. Decided on 5
+  December 2026.
 
 Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 
@@ -266,8 +273,8 @@ Each adapter returns a small struct that is a declaration too.
 | Operation | `passthrough()` | Keep the value in the clear |
 | Operation | `json_document(options)` | Seal a document under the JSON index |
 | Adapter | `a.zip(b)` | Both, from one walk, under one context |
-| Adapter | `a.map(f)`, `a.try_map(f)` | Convert the output |
-| Adapter | `a.convert(to, from)` | Convert the output, with the inverse beside it, so that the target still opens |
+| Adapter | `a.convert_into(to)`, `a.try_convert_into(to)` | Convert what encrypt returns |
+| Adapter | `a.convert_from(from)` | Convert what decrypt takes into the parts that `a` opens |
 | Adapter | `a.accepting::<C>()` | Take a context that converts to the one `a` needs |
 | Adapter | `a.under(own)` | Run under a context of its own |
 | Adapter | `a.entry("email")` | Read the entry of that name from a record |
@@ -287,20 +294,26 @@ fn indexed_equality() -> impl Declaration<Output = Encrypted<EqualityTerm>> {
     ciphertext()                         // seal the value
         .accepting::<CallerContext>()    // take the context the term takes
         .zip(equality())                 // and derive its equality term
-        // The output of `zip` is a pair: (StackCipherText, EqualityTerm).
-        .convert(
-            // `to`: the pair becomes the stored type.
-            |(ciphertext, terms)| Encrypted { ciphertext, terms },
-            // `from`: the stored type becomes the pair again, for decrypt.
-            |stored: Encrypted<EqualityTerm>| (stored.ciphertext, stored.terms),
-        )
+        // Encrypt returns a pair: (StackCipherText, EqualityTerm).
+        // `convert_into` makes the pair the stored type.
+        .convert_into(|(ciphertext, terms)| Encrypted { ciphertext, terms })
+        // Decrypt takes the parts that open. A term has none, so its
+        // part is `()`. `convert_from` gives those parts from a stored
+        // value.
+        .convert_from(|stored: Encrypted<EqualityTerm>| (stored.ciphertext, ()))
 }
 ```
 
-`zip` joins two declarations, and its output is a pair. `convert` turns the
-pair into a named type with its first function. Its second function turns
-a stored value back into the pair. Decrypt uses the second function to take
-the stored value apart.
+`zip` joins two declarations, and encrypt returns a pair. The two
+conversions are separate:
+
+- `convert_into` changes only what encrypt returns. Here it turns the pair
+  into a named type.
+- `convert_from` changes only what decrypt takes. Here it takes a stored
+  value apart, and gives the ciphertext. Decrypt never reads the term.
+
+The spike has one adapter for both, `convert(to, from)`, and `map` for a
+conversion with no way back. Step 1.4 builds the two separate adapters.
 
 **A record.** A struct of two fields is one expression. The derive writes
 it. `label(..)` stands for a field's own label:
@@ -314,10 +327,8 @@ struct EncryptedUser {
 indexed_equality().under(label("users/email")).entry("email")
     .zip(ciphertext().under(label("users/age")).entry("age"))
     .record()
-    .convert(
-        |(email, age)| EncryptedUser { email, age },
-        |stored: EncryptedUser| (stored.email, stored.age),
-    )
+    .convert_into(|(email, age)| EncryptedUser { email, age })
+    .convert_from(|stored: EncryptedUser| (stored.email, stored.age))
 ```
 
 On encrypt, the record is walked once. The entry `email` goes to both the
@@ -326,8 +337,9 @@ second ciphertext's sink. In the finishing step, each field takes the
 caller's context under its own label. One key request covers both
 ciphertexts.
 
-On decrypt, the second function of `convert` takes an `EncryptedUser`
-apart. Each ciphertext opens under its field's context.
+On decrypt, `convert_from` takes an `EncryptedUser` apart. Each field's
+own `convert_from` then gives its ciphertext, and each ciphertext opens
+under its field's context.
 
 **A plan.** A plan builds the same kind of declaration at run time. It is
 the dynamic form of the record above. Each field's label and name come from
@@ -362,16 +374,24 @@ iterator.
 | Call | Trait | What the declaration gives |
 |---|---|---|
 | Encrypt | `Declaration` | The sink and the finishing step |
-| Decrypt | `Open` | The stored target is taken apart under the one context, and one key request follows. Each tree is then opened, and its plaintext is walked into the sink of the output. That sink is a frame for a binding, or a Rust type |
+| Decrypt | `Open` | `Open` has an input type of its own: the parts of the stored target that open. Those parts are taken apart under the one context, and one key request follows. Each tree is then opened, and its plaintext is walked into the sink of the output. That sink is a frame for a binding, or a Rust type |
 | Query | `Answers<Op>` | `field.query::<Eq, _>()` is the declaration of the term that a query sends for `Eq`, under the field's own context |
 
-Decrypt runs a declaration backwards. Most adapters only arrange or name
-values, so they run backwards too. `map` and `try_map` cannot. Each takes
-a function, and Rust cannot run a function backwards. So a declaration that
-uses `map` or `try_map` cannot decrypt.
+**One structure, two conversions.** The fields, their names, and each
+field's context are declared once, and both directions use them. A
+conversion is declared for one direction:
 
-`convert` takes the backwards function as well. So a target that has to
-decrypt uses `convert` in place of `map`.
+- A declaration with `convert_into` and no `convert_from` encrypts and
+  gives its query terms. It does not decrypt, and the compiler says so. A
+  query type is declared this way: a query term has nothing to open.
+- A declaration with `convert_from` decrypts. Its input can be smaller than
+  what encrypt returns. A field with an index can decrypt from its
+  ciphertext alone.
+
+A separate declaration for decrypt was considered. It would state each
+field's label and entry name a second time. A mismatch between the two
+would fail only at run time, as an AEAD error. One structure cannot
+disagree with itself.
 
 **What the compiler checks.**
 
@@ -623,11 +643,12 @@ the query's filter. A query that Stack Encrypt builds never has an empty
 filter: the query refuses text that cuts no token (`v4/mod.rs:113`). So no
 such query finds a stored empty filter.
 
-A query operand built by hand is different. An `eql_v4.query_text_match`
-operand with `"bf": []` finds the `TextMatch` values that store the empty
-filter, and no other value. The search query domains raise on such an
-operand, and `query_text_match` does not. The review of #2054 found this.
-Open question 33 asks whether `query_text_match` raises too.
+A query operand built by hand needs a second change. Before G8, an
+`eql_v4.query_text_match` operand with `"bf": []` was accepted, where the
+search query domains raise on such an operand. With stored empty filters,
+that operand would find the `TextMatch` values that store one. So G8 also
+makes `query_text_match` raise on an empty filter. A match query's filter
+is then never empty, in any type and from any producer.
 
 G8 of the groundwork changes the Rust types, so the host types have one
 rule to copy. The check then covers a value that is built from three
@@ -711,8 +732,9 @@ encrypt/
   operations/
     ciphertext.rs    ciphertext(), with its finishing step
     passthrough.rs   passthrough()
-  adapters/     one file each: zip, map, try_map, convert, accepting, under,
-                entry, record, fields, option, under_field, context_from
+  adapters/     one file each: zip, convert_into, convert_from, accepting,
+                under, entry, record, fields, option, under_field,
+                context_from
   targets.rs    EncryptTarget for Ciphertext and StackCipherText
   collections.rs  Vec<S> into Vec<T>, and Option<S> into Option<T>
 
@@ -985,6 +1007,9 @@ three types then have one filter type, `BloomFilter`. The type
 `SearchBloomFilter` is removed: it has not been in a release. A match query
 of such text is still refused.
 
+In EQL v4's SQL, `query_text_match` raises on an empty filter, as the
+search query domains do.
+
 G8 is the one groundwork item that changes a result. A Go program gets
 `ErrTerm` today when it stores such text in a `TextMatch` field. After G8,
 the value is stored.
@@ -1195,8 +1220,10 @@ seals the leaves and keys the terms.
    `passthrough()`, and the adapters, in `encrypt/`. Today's combinators
    stay where they are. The caller's context is checked before the walk
    ([The order of the checks](#the-order-of-the-checks)).
-3. **Decrypt.** `Open`, and `decrypt/`. `Open` takes only the parts of a
-   stored value that open, so a stored value with no term decrypts.
+3. **Decrypt.** `Open`, and `decrypt/`. `Open` has an input type of its
+   own: the parts of a stored value that open. So a stored value with no
+   term decrypts. `convert_into` and `convert_from` replace the spike's
+   `map`, `try_map`, and `convert`.
 4. **Each index as a declaration:** its operation, and the operators it
    answers (`Answers`). The order is equality, order, match, and the JSON
    index. The JSON index reads a typed `JsonPlaintext` in place, and a map
@@ -1489,6 +1516,7 @@ Done when all of these are true:
 | 2.1 | The dynamic query path returns a `StackCipherText` |
 | 2.2 | Query types read it with a visitor, in each language |
 | 2.3 | `QueryTerm` and each SDK's second reader are removed |
+| 2.4 | The JSON scheme moves to EQL, if the JSON check allows it |
 
 Phase 2 needs steps 1.3, 1.5, and 1.7. After step 1.7 no resolver builds a
 query, so the answer has one form to change. Phase 2 does not need step
@@ -1571,6 +1599,40 @@ files of the Go SDK. Three conformance suites read the operand.
 
 Done when each SDK has one reader for records and queries, and the query
 conformance suites pass on the new form.
+
+### 2.4 The JSON scheme moves to EQL (possible)
+
+This step is a possibility. It happens only if the standard declarations of
+`stack-encrypt` can declare a JSON document: each node as a term with a
+sealed leaf beside it. The JSON check finds that out
+([The JSON check](#the-json-check)).
+
+Today the scheme is in `packages/stack-encrypt/src/json/`: the JSON index,
+the stored document, and the query terms. Each entry of a stored document
+has a ciphertext of its own
+(`packages/eql/crates/eql-bindings/src/v4/json_tree.rs:125`). Its selectors
+and tokens are derived under the index key
+(`packages/stack-encrypt/src/json/derive.rs:848`).
+
+What moves to EQL:
+
+- the JSON index and its options;
+- the stored document and the JSON query terms, with their EQL forms;
+- `eql_simulator`, the test copy of EQL's read functions.
+
+What the move gives:
+
+- `stack-encrypt` names no EQL JSON query form. Step 1.7 leaves two
+  mentions of EQL in `stack-encrypt`, and this step removes both.
+- The JSON type is built in Go and TypeScript in the same way as every
+  other stored type.
+
+What the move costs: the scheme's leakage design would be in EQL. That
+design includes the selectors and the order of entries. The other indexes
+stay in `stack-encrypt`, so a review of the indexes reads two places.
+
+Done when `stack-encrypt` has no `json` module, and the JSON conformance
+suites and the PostgreSQL tests pass unchanged.
 
 ## What does not change
 
@@ -1779,12 +1841,10 @@ codec. After step 1.3, that fuzzing covers the new node.
     what do they seal with once the cipher is crate-private? A cipher for
     tests in `vitaminc-aead`, or a `stack-encrypt` feature for tests, are
     two options.
-31. The JSON scheme: does it belong in EQL, not in `stack-encrypt`? It
-    could move if the standard declarations of `stack-encrypt` can declare
-    a JSON document: each node as a term with a sealed leaf beside it. Then
-    `stack-encrypt` would not name EQL's JSON query forms. The JSON check
-    would also build the type in Go or TypeScript in the same way. Today
-    the scheme is in `packages/stack-encrypt/src/json/`.
+31. The JSON scheme: does it belong in EQL, not in `stack-encrypt`?
+    Answered: it can move at the end of phase 2, as step 2.4, if the
+    standard declarations of `stack-encrypt` can declare a JSON document.
+    The JSON check finds that out.
 32. Text that cuts no token: which rule do `TextMatch` and `TextSearch`
     share? Answered: both store the empty filter, as `TextSearch` does
     today. No query that Stack Encrypt builds finds that filter, and a
@@ -1794,5 +1854,12 @@ codec. After step 1.3, that fuzzing covers the new node.
     types.
 33. A hand-built match query with an empty filter: does
     `eql_v4.query_text_match` raise on `"bf": []`, as the search query
-    domains do? Today such an operand finds the `TextMatch` values that
-    store the empty filter. The change is to the generated SQL bundle.
+    domains do? Answered: yes. G8 adds the raise to the generated SQL of
+    EQL v4.
+34. `convert_from` and a term: can a term's empty part be left out of what
+    `convert_from` returns? In the example, a ciphertext with a term gives
+    `(stored.ciphertext, ())`. Nobody has built the two adapters, so it is
+    also not known whether the compiler infers their closure types.
+35. A row that comes back in part: how does decrypt open some fields of a
+    record and not others? The spike refuses a record with a missing field.
+    A database query can return some columns only.
