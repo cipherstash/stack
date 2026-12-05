@@ -115,8 +115,13 @@ Decisions by Dan Draper:
 - `zip` leaves a side that opens nothing out of what decrypt takes. A
   declaration says in its type whether it opens, so a term that opens can
   be added later. Decided on 5 December 2026.
-- `"null": "sql"` does not belong in the plan that a language binding
-  sends. Decided on 5 December 2026.
+- A plan says which of two forms a null takes: a value that is missing
+  from the stored record, or a null that is sealed. The two are different
+  stored forms. The choice has nothing to do with a database, so the name
+  `"sql"` for the first form is wrong. Decided on 5 December 2026.
+- On decrypt, a term that the declaration has no index for is ignored. A
+  field that the declaration does not name is ignored too, unless the
+  declaration asks for it to be refused. Decided on 5 December 2026.
 - The form that crosses to a language binding is not frozen. Only the
   stored format is. Decided on 5 December 2026.
 - Decrypt opens the fields that a stored record has. The output type
@@ -291,7 +296,7 @@ Each adapter returns a small struct that is a declaration too.
 | Adapter | `a.entry("email")` | Read the entry of that name from a record |
 | Adapter | `a.under_field("email")` | Run `a` under the record's context, then its own name. For a record whose context is one of its fields |
 | Adapter | `fields.context_from("tenant")` | Read the record's context from its entry `tenant`, keep that entry in the clear, and hand the context to each field |
-| Adapter | `fields.record()` | Refuse an entry that no field takes |
+| Adapter | `fields.record()` | On encrypt, refuse an entry that no field takes |
 | Collection | `Option<A>` | A part that a field has or does not have |
 | Collection | `Fields<A>` | The fields of a record, collected from an iterator |
 
@@ -600,18 +605,30 @@ type then decides:
 A type that maps a row for an ORM is the place for a "not selected" state.
 Stack Encrypt does not define one.
 
-**`"null": "sql"` leaves the plan.** It is the one place where Stack
-Encrypt names the database
-(`packages/stack-encrypt/src/dynamic/record/plan.rs:82`). It does two
-things today:
+**The two forms of a null.** A plan field's `"null"` says which form a
+null takes when the field is encrypted
+(`packages/stack-encrypt/src/dynamic/record/plan.rs:82`):
 
-- on encrypt, a null gives no entry in the stored record, and so does a
-  missing field (`packages/stack-encrypt/src/dynamic/record/source.rs:162`);
-- on decrypt, a missing field opens as a null (`dynamic/record.rs:961`).
+| Today's name | The stored form |
+|---|---|
+| `"sealed"` | A null is sealed like a value, padded to the width of the field's type. The stored record does not show that the value is a null |
+| `"sql"` | A null gives no entry. The stored record has nothing for the field |
 
-With the rule above, the decrypt half has nothing left to do. An SDK reads
-the database row itself. So the SDK has the facts: which columns were null,
-and which were not selected. Open question 38 asks about the encrypt half.
+So a value that is missing is one stored form. A null that was encrypted
+is another. That difference is what the plan has to say.
+
+The difference is not about a database, although `"sql"` names one. The
+form that stores nothing gets a name that says what it is. Open question 39
+asks for the name.
+
+The mode is an instruction for encrypt. Decrypt does not need it: an entry
+that is there opens, to a null if a null was sealed, and a missing entry
+gives nothing.
+
+Today decrypt reads the mode, and opens a missing `"sql"` field as a null
+(`dynamic/record.rs:961`). With the rule above, the SDK does that. An SDK
+reads the database row itself. So the SDK has the facts: which columns were
+null, and which were not selected.
 
 Three comments call part of the plan's form a frozen wire format
 (`dynamic/record/plan.rs:104`, `dynamic/kind.rs:11`, and
@@ -631,8 +648,8 @@ pull request of its own, after the plan builds its declaration:
 - a missing field that is not `"null": "sql"` is no longer refused by the
   record path. The plaintext type still refuses it when the type cannot
   take a missing field;
-- a missing field no longer opens as a null, and a plan no longer has
-  `"null": "sql"`. The SDK decides what a missing field means.
+- a missing field no longer opens as a null. The SDK decides what a
+  missing field means.
 
 Neither of the first two experiments checked these:
 
@@ -1955,9 +1972,14 @@ codec. After step 1.3, that fuzzing covers the new node.
     [A row that comes back in part](#a-row-that-comes-back-in-part).
 36. A null column and a column that was not selected: how does a stored
     record tell them apart? Answered: it does not. The SDK reads the row,
-    so the SDK knows. `"null": "sql"` leaves the plan.
+    so the SDK knows.
 37. An entry that the declaration does not name: does decrypt ignore it?
-    Today's decrypt ignores it, at two levels
+    Answered, in two parts. A term that the declaration has no index for is
+    always ignored. A field that the declaration does not name is ignored
+    by default. A declaration can ask for it to be refused. The name of
+    that adapter is not chosen.
+
+    Today's decrypt ignores both
     (`packages/stack-encrypt/src/dynamic/record.rs:901`). A stored field
     that the plan does not open is ignored. So is an output of a field that
     the plan does not open, such as a term. The spike refuses a field that
@@ -1973,6 +1995,10 @@ codec. After step 1.3, that fuzzing covers the new node.
     field keeps its old term after its index is removed. If decrypt refused
     that term, the old rows could not be read.
 38. Encrypt and a field that is not there: does encrypt seal the fields
-    that a record has, as decrypt opens them? The question follows from
-    `"null": "sql"` leaving the plan. Today encrypt refuses a missing field
-    that is not `"null": "sql"`.
+    that a record has, as decrypt opens them? A field's `"null"` says what
+    a null becomes. It does not say what happens when the record has no
+    entry for the field. Today encrypt takes that as a null for a `"sql"`
+    field, and refuses it for any other field
+    (`packages/stack-encrypt/src/dynamic/record/source.rs:162`).
+39. The name of the null form that stores nothing: what replaces `"sql"`?
+    Today's code calls such a field absent.
