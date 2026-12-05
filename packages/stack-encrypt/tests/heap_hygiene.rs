@@ -659,7 +659,8 @@ struct ThreeTexts {
 }
 
 impl stack_encrypt::target::DecryptSource<ThreeTexts> for ThreeLeaves {
-    type ContextInput = stack_encrypt::target::RequiredContext<stack_encrypt::target::AeadContext>;
+    type ContextInput =
+        stack_encrypt::context::RequiredContext<stack_encrypt::context::AeadContext>;
     fn decryption<K: 'static>(
         self,
         context: Self::ContextInput,
@@ -682,7 +683,7 @@ impl stack_encrypt::target::DecryptSource<ThreeTexts> for ThreeLeaves {
 /// two recovered is wiped, not dropped as it is.
 #[test]
 fn a_late_failure_in_a_hand_written_zip_leaves_no_plaintext_on_the_heap() {
-    use stack_encrypt::target::AeadContext;
+    use stack_encrypt::context::AeadContext;
     use stack_encrypt::{DecryptFrom, EncryptInto, StackCipherText};
     let rt = runtime();
     let cipher = rt.block_on(common::stack_cipher());
@@ -724,12 +725,13 @@ struct Column(Vec<stack_encrypt::Ciphertext>);
 
 impl stack_encrypt::target::DecryptSource<Vec<String>> for Column {
     type ContextInput =
-        stack_encrypt::target::OptionalContext<stack_encrypt::target::ScalarContext>;
+        stack_encrypt::context::OptionalContext<stack_encrypt::context::ScalarContext>;
     fn decryption<K: 'static>(
         self,
         context: Self::ContextInput,
     ) -> stack_encrypt::target::Decryption<Vec<String>, K> {
-        use stack_encrypt::target::{AllowsNoContext, DecryptSource, Decryption};
+        use stack_encrypt::context::AllowsNoContext;
+        use stack_encrypt::target::{DecryptSource, Decryption};
         let _ = context;
         Decryption::all(self.0.into_iter().map(|row| {
             <stack_encrypt::Ciphertext as DecryptSource<String>>::decryption(
@@ -848,9 +850,10 @@ fn a_typed_query_leaves_no_plaintext_on_the_heap() {
 /// call is the one that loads the keyset.
 #[test]
 fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::context::CallerContext;
     use stack_encrypt::kms::{FakeCredentialKeySource, SecretToken};
     use stack_encrypt::sem::{DefaultMatch, EqualityTerm, MatchTerms, OreTerm};
-    use stack_encrypt::target::{matching, Borrowed, CallerContext};
+    use stack_encrypt::target::{matching, Borrowed};
     use stack_encrypt::{Ciphertext, EncryptInto, StackCipher};
     let rt = runtime();
     let not_loaded = || {
@@ -993,7 +996,7 @@ impl stack_encrypt::dynamic::TargetResolver for Documents {
         _: Option<&stack_encrypt::dynamic::TargetOptions>,
         _: &'a stack_encrypt::KeysetCipher<'_, K>,
         _: &stack_encrypt::Label,
-        _: &stack_encrypt::target::DeclaredContext,
+        _: &stack_encrypt::context::DeclaredContext,
         _: stack_encrypt::dynamic::frame::Frame<'_>,
     ) -> Result<stack_encrypt::Pending<'a, Vec<u8>, K>, stack_encrypt::dynamic::TargetError> {
         unreachable!("a check seals nothing")
@@ -1003,7 +1006,7 @@ impl stack_encrypt::dynamic::TargetResolver for Documents {
         _: &str,
         _: &'a stack_encrypt::StackCipher<K>,
         _: &stack_encrypt::Label,
-        _: &stack_encrypt::target::DeclaredContext,
+        _: &stack_encrypt::context::DeclaredContext,
         _: &[u8],
     ) -> Result<stack_encrypt::Pending<'a, OwnedFrame, K>, stack_encrypt::dynamic::TargetError>
     {
@@ -1015,7 +1018,7 @@ impl stack_encrypt::dynamic::TargetResolver for Documents {
         _: &stack_encrypt::target::IndexSpec,
         _: &'a stack_encrypt::KeysetCipher<'_, K>,
         _: &stack_encrypt::Label,
-        _: &stack_encrypt::target::DeclaredContext,
+        _: &stack_encrypt::context::DeclaredContext,
         _: stack_encrypt::dynamic::frame::Frame<'_>,
     ) -> Result<stack_encrypt::Pending<'a, Vec<u8>, K>, stack_encrypt::dynamic::TargetError> {
         unreachable!("a document's operators are the engine's")
@@ -2044,9 +2047,9 @@ mod json_plaintext {
     /// is wiped with the refusal, not dropped as it is.
     #[test]
     fn a_json_plaintext_refused_a_document_leaves_no_plaintext_on_the_heap() {
+        use stack_encrypt::context::{CallerContext, Scope};
         use stack_encrypt::json::JsonDocument;
         use stack_encrypt::plan::PlanError;
-        use stack_encrypt::target::{CallerContext, Scope};
         use stack_encrypt::EncryptInto;
         let rt = runtime();
         let cipher = rt.block_on(common::stack_cipher());
@@ -2068,8 +2071,8 @@ mod json_plaintext {
     /// the `JsonPlaintext` into the seal.
     #[test]
     fn a_json_plaintext_sealed_into_a_document_field_leaves_no_plaintext_on_the_heap() {
+        use stack_encrypt::context::{CallerContext, RequiredContext};
         use stack_encrypt::json::{JsonDocument, JsonOptions, JsonTarget};
-        use stack_encrypt::target::{CallerContext, RequiredContext};
         let rt = runtime();
         let (cipher, generates, _) = rt.block_on(common::counting_cipher());
         let keyset = cipher.default_keyset();
@@ -2090,9 +2093,9 @@ mod json_plaintext {
     /// wiped with the refusal, and no key is requested.
     #[test]
     fn a_json_plaintext_refused_a_document_field_leaves_no_plaintext_on_the_heap() {
+        use stack_encrypt::context::{CallerContext, RequiredContext, Scope};
         use stack_encrypt::json::{JsonDocument, JsonOptions, JsonTarget};
         use stack_encrypt::plan::PlanError;
-        use stack_encrypt::target::{CallerContext, RequiredContext, Scope};
         let rt = runtime();
         let (cipher, generates, _) = rt.block_on(common::counting_cipher());
         let keyset = cipher.default_keyset();
@@ -2117,8 +2120,8 @@ mod json_plaintext {
     /// length of the document's one long string.
     #[test]
     fn a_json_plaintext_sealed_into_a_document_field_is_not_copied() {
+        use stack_encrypt::context::{CallerContext, RequiredContext};
         use stack_encrypt::json::{JsonDocument, JsonOptions, JsonTarget};
-        use stack_encrypt::target::{CallerContext, RequiredContext};
         // A length no other block in the seal has.
         const LONG: usize = 12_289;
         let long = || {
@@ -2230,11 +2233,10 @@ mod json_plaintext {
 mod one_field_record {
     use super::*;
 
+    use stack_encrypt::context::{CallerContext, RequiredContext};
     use stack_encrypt::plan::PlanError;
     use stack_encrypt::sem::EqualityTerm;
-    use stack_encrypt::target::{
-        equality, CallerContext, Decryptable, EncryptTarget, Encryption, IndexSpec, RequiredContext,
-    };
+    use stack_encrypt::target::{equality, Decryptable, EncryptTarget, Encryption, IndexSpec};
     use stack_encrypt::{EncryptInto, Error, StackCipherText};
 
     /// A field type that declares one index twice, so a record holding it
@@ -2321,10 +2323,11 @@ mod json_index {
     use std::borrow::Cow;
 
     use serde_json::{json, Value};
+    use stack_encrypt::context::{AeadContext, CallerContext};
     use stack_encrypt::json::{
         JsonDocument, JsonNode, JsonOptions, JsonPath, JsonPlaintext, JsonQuery,
     };
-    use stack_encrypt::target::{json_document, AeadContext, Borrowed, CallerContext};
+    use stack_encrypt::target::{json_document, Borrowed};
     use stack_encrypt::{DecryptFrom, StackCipher};
     use stack_kms::{
         DataKey, DataKeySource, DataKeyWithTag, DeterministicSource, GenerateKeyPayload,

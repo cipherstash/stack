@@ -636,7 +636,7 @@ impl JsonSubtreeKey {
     /// # async fn example() -> Result<(), stack_encrypt::Error> {
     /// use serde_json::json;
     /// use stack_encrypt::json::{JsonDocument, JsonOptions, JsonPath, JsonPlaintext};
-    /// use stack_encrypt::target::{AeadContext, CallerContext};
+    /// use stack_encrypt::context::{AeadContext, CallerContext};
     /// // `eql_simulator` needs this crate's `eql-simulator` feature. The
     /// // feature is off by default.
     /// use stack_encrypt::{eql_simulator, nonempty, DecryptFrom, EncryptInto, StackCipher};

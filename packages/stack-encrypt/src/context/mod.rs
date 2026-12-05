@@ -28,6 +28,18 @@
 //! structured identity of its descriptor survives the trip into a boxed
 //! operation description. A record that stores its own identifier declares
 //! `NonEmpty<T>` instead.
+
+pub mod descriptor;
+pub mod display;
+mod input;
+#[cfg(feature = "testing")]
+pub mod testing;
+
+pub use input::{
+    AcceptsContext, AllowsNoContext, ContextInput, DeclaredScopes, NoCallerContext,
+    OptionalContext, RequiredContext, ScalarContext,
+};
+
 use crate::{ContextPiece, Descriptor, Error, IntoContext, MaybeEmpty, NonEmpty};
 
 /// Prove a context nonempty at the point it is used. The core-owned types
@@ -379,7 +391,7 @@ impl AeadContext {
     /// [`validated`](Self::validated), and also check that the descriptor
     /// of this context fits in a ZeroKMS request.
     ///
-    /// [`ciphertext`](super::ciphertext) runs this check before it takes the
+    /// [`ciphertext`](crate::target::ciphertext) runs this check before it takes the
     /// plaintext. So when the context is refused, no copy of the plaintext
     /// has been made.
     pub(super) fn sealable(self) -> Result<NonEmpty<Self>, Error> {
@@ -484,7 +496,7 @@ impl<T> Scope<T> {
 /// [`Scope::scope`], starting with the outermost record's scope:
 ///
 /// ```
-/// use stack_encrypt::target::Scope;
+/// use stack_encrypt::context::Scope;
 ///
 /// let company_tenant = 7u64;
 /// let office_tenant = 42u64;
@@ -612,7 +624,7 @@ impl<'c, T: IntoContext<'c> + MaybeEmpty> ScopePart for Scope<T> {
         part_of(self.0)
     }
     fn type_name() -> Option<String> {
-        Some(crate::contexts::short_type_name::<T>())
+        Some(crate::context::display::short_type_name::<T>())
     }
 }
 impl<'c, T: IntoContext<'c> + MaybeEmpty> ScopePart for Option<Scope<T>> {
@@ -620,7 +632,7 @@ impl<'c, T: IntoContext<'c> + MaybeEmpty> ScopePart for Option<Scope<T>> {
         self.map_or((None, false), ScopePart::into_piece)
     }
     fn type_name() -> Option<String> {
-        Some(crate::contexts::short_type_name::<T>())
+        Some(crate::context::display::short_type_name::<T>())
     }
 }
 impl BindPart for NoBind {
@@ -636,7 +648,7 @@ impl<'c, T: IntoContext<'c> + MaybeEmpty> BindPart for Bind<T> {
         part_of(self.0)
     }
     fn type_name() -> Option<String> {
-        Some(crate::contexts::short_type_name::<T>())
+        Some(crate::context::display::short_type_name::<T>())
     }
 }
 impl<'c, T: IntoContext<'c> + MaybeEmpty> BindPart for Option<Bind<T>> {
@@ -644,7 +656,7 @@ impl<'c, T: IntoContext<'c> + MaybeEmpty> BindPart for Option<Bind<T>> {
         self.map_or((None, false), BindPart::into_piece)
     }
     fn type_name() -> Option<String> {
-        Some(crate::contexts::short_type_name::<T>())
+        Some(crate::context::display::short_type_name::<T>())
     }
 }
 
@@ -676,25 +688,25 @@ parts_conversions! {
 }
 
 /// The caller's parts, as the required input of a record that lists them.
-impl<S: ScopePart, B: BindPart> From<Parts<S, B>> for super::input::RequiredContext<Parts<S, B>> {
+impl<S: ScopePart, B: BindPart> From<Parts<S, B>> for self::input::RequiredContext<Parts<S, B>> {
     fn from(parts: Parts<S, B>) -> Self {
-        use super::input::AcceptsContext as _;
+        use self::input::AcceptsContext as _;
         Self::supplied(parts)
     }
 }
 /// The caller's parts, as the optional input of a record that stores them.
-impl<S: ScopePart, B: BindPart> From<Parts<S, B>> for super::input::OptionalContext<Parts<S, B>> {
+impl<S: ScopePart, B: BindPart> From<Parts<S, B>> for self::input::OptionalContext<Parts<S, B>> {
     fn from(parts: Parts<S, B>) -> Self {
-        use super::input::AcceptsContext as _;
+        use self::input::AcceptsContext as _;
         Self::supplied(parts)
     }
 }
 /// A record's fields run under the declared context the caller's parts
 /// extend: what `accepting` converts the record's input into.
-impl<S: ScopePart, B: BindPart> From<super::input::RequiredContext<Parts<S, B>>>
+impl<S: ScopePart, B: BindPart> From<self::input::RequiredContext<Parts<S, B>>>
     for DeclaredContext
 {
-    fn from(input: super::input::RequiredContext<Parts<S, B>>) -> Self {
+    fn from(input: self::input::RequiredContext<Parts<S, B>>) -> Self {
         Self(vec![input.into_inner().into()])
     }
 }
@@ -792,7 +804,7 @@ impl StoredParts {
 /// against the parts it stores. For generated code. Sealed: the three
 /// inputs below implement it.
 #[doc(hidden)]
-pub trait CheckedInput: super::input::ContextInput + checked_sealed::Sealed {
+pub trait CheckedInput: self::input::ContextInput + checked_sealed::Sealed {
     /// The context the record opens under: [`StoredParts::checked`].
     ///
     /// # Errors
@@ -800,23 +812,23 @@ pub trait CheckedInput: super::input::ContextInput + checked_sealed::Sealed {
     /// As [`StoredParts::checked`].
     fn checked(self, stored: StoredParts) -> Result<DeclaredContext, Error>;
 }
-impl<S: ScopePart, B: BindPart> CheckedInput for super::input::RequiredContext<Parts<S, B>> {
+impl<S: ScopePart, B: BindPart> CheckedInput for self::input::RequiredContext<Parts<S, B>> {
     fn checked(self, stored: StoredParts) -> Result<DeclaredContext, Error> {
         stored.checked(Some(self.into_inner()))
     }
 }
-impl<S: ScopePart, B: BindPart> CheckedInput for super::input::OptionalContext<Parts<S, B>> {
+impl<S: ScopePart, B: BindPart> CheckedInput for self::input::OptionalContext<Parts<S, B>> {
     fn checked(self, stored: StoredParts) -> Result<DeclaredContext, Error> {
         stored.checked(self.into_inner())
     }
 }
 mod checked_sealed {
     pub trait Sealed {}
-    impl<S, B> Sealed for crate::target::RequiredContext<super::Parts<S, B>> {}
-    impl<S, B> Sealed for crate::target::OptionalContext<super::Parts<S, B>> {}
-    impl Sealed for crate::target::DeclaredScopes {}
+    impl<S, B> Sealed for crate::context::RequiredContext<super::Parts<S, B>> {}
+    impl<S, B> Sealed for crate::context::OptionalContext<super::Parts<S, B>> {}
+    impl Sealed for crate::context::DeclaredScopes {}
 }
-impl CheckedInput for super::input::DeclaredScopes {
+impl CheckedInput for self::input::DeclaredScopes {
     fn checked(self, stored: StoredParts) -> Result<DeclaredContext, Error> {
         let mut context = stored.checked(None::<Parts<NoScope, NoBind>>)?;
         context.append(self.into());
@@ -1080,7 +1092,7 @@ impl<'c, T: MaybeEmpty + PartialEq + IntoContext<'c>> ExpectedContext<T> {
     /// type in the example on [`ContextFromField`].
     ///
     /// ```
-    /// use stack_encrypt::target::{ContextFromField, DeclaredContext, ExpectedContext, Scope};
+    /// use stack_encrypt::context::{ContextFromField, DeclaredContext, ExpectedContext, Scope};
     /// use stack_encrypt::{
     ///     nonempty, CallerContext, ContextPiece, Descriptor, Error, IntoContext, MaybeEmpty,
     ///     NonEmpty,
@@ -1276,7 +1288,7 @@ impl<T> StoredContext<T> {
 /// A type that stores a table and a column, as an EQL type does:
 ///
 /// ```
-/// use stack_encrypt::target::ContextFromField;
+/// use stack_encrypt::context::ContextFromField;
 /// use stack_encrypt::{nonempty, ContextPiece, IntoContext, MaybeEmpty, NonEmpty};
 ///
 /// #[derive(Clone, Debug, PartialEq)]
@@ -1707,7 +1719,7 @@ mod tests {
 #[cfg(test)]
 mod part_tests {
     use super::*;
-    use crate::target::input::DeclaredScopes;
+    use crate::context::input::DeclaredScopes;
 
     /// An AEAD context with neither scope nor binding is empty, and seals
     /// nothing; one with a binding alone is not, since the binding is in

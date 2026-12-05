@@ -7,7 +7,7 @@ use eql_bindings::v4::text::{TextEq, TextEqQuery};
 use eql_bindings::v4::SchemaVersion;
 use eql_bindings::Identifier;
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::transcode::{Reader, Transcode};
+use stack_encrypt::sealed::transcode::{Reader, Transcode};
 use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, NonEmpty};
 use vitaminc_aead::plaintext::Sink;
 use zeroize::Zeroize;

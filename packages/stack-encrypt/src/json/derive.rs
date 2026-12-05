@@ -35,9 +35,10 @@ use super::{
     JsonChild, JsonChildPlaintext, JsonDocument, JsonEntry, JsonExtracted, JsonHeader, JsonOptions,
     JsonSubtree, Tag,
 };
+use crate::context::{AeadContext, RequiredContext};
 use crate::keyset::KeysetState;
 use crate::sem::TermError;
-use crate::target::{AeadContext, Decryption, Pending, Request, RequiredContext};
+use crate::target::{Decryption, Pending, Request};
 use crate::target::{Held, Source};
 use crate::ContextPiece;
 use crate::{DecryptSource, Descriptor, Error, KeysetCipher, NonEmpty, StackCipher};
@@ -1613,8 +1614,10 @@ fn open_child<T: zeroize::Zeroize + 'static, K: 'static>(
         [read] if !read.probe => read.clone(),
         _ => {
             return Decryption::failed(
-                crate::refusal::Error::bad_source(crate::refusal::Reason::JsonPathWildcard)
-                    .into_crate(),
+                crate::error::refusal::Error::bad_source(
+                    crate::error::refusal::Reason::JsonPathWildcard,
+                )
+                .into_crate(),
             )
         }
     };

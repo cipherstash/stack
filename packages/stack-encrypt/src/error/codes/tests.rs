@@ -62,8 +62,8 @@ fn every_variant() -> Vec<Row> {
         Error::Other(_) => Error::Other(cause()),
         // The same refusal as the dynamic `Error::Source` row, whose
         // code it shows through.
-        Error::Input(_) => Error::Input(Box::new(crate::refusal::Error::bad_source(
-            crate::refusal::Reason::FieldMissing,
+        Error::Input(_) => Error::Input(Box::new(crate::error::refusal::Error::bad_source(
+            crate::error::refusal::Reason::FieldMissing,
         ))),
         Error::UnsupportedShape => Error::UnsupportedShape,
         Error::ContextMismatch { .. } => Error::ContextMismatch {
@@ -386,12 +386,14 @@ fn every_payload() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
             json!({ "field": "age" }),
         ),
         (
-            Box::new(Error::Input(Box::new(crate::refusal::Error::Predicate {
-                field: None,
-                reason: crate::refusal::Reason::JsonPredicateSyntax,
-                construct: "a path",
-                at: 3,
-            }))),
+            Box::new(Error::Input(Box::new(
+                crate::error::refusal::Error::Predicate {
+                    field: None,
+                    reason: crate::error::refusal::Reason::JsonPredicateSyntax,
+                    construct: "a path",
+                    at: 3,
+                },
+            ))),
             json!({ "reason": "json_predicate_syntax", "construct": "a path", "at": 3 }),
         ),
         (

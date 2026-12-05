@@ -14,17 +14,17 @@
 
 // One context per target, threaded through the declaration tree:
 // packages/stack-encrypt/docs/adr/0004-one-context-per-target-threaded-through-the-declaration-tree.md.
-use super::context::{
-    AeadContext, CallerContext, DeclaredContext, Extends, StoredContext, StoredParts,
-};
 use super::conversion::{DecryptSource, EncryptTarget};
 use super::core::{encrypt_native, open_native, Term};
-use super::input::{AcceptsContext, NoCallerContext, RequiredContext};
 use super::source::{
     Borrowed, ConsumeSource, Guarded, Held, Owned, Source, SourceMode, WipeSource,
 };
 use super::{CipherRef, Pending};
-use crate::contexts::{self, Contexts, Placeholder, Shape, Shapes, SuppliedContext};
+use crate::context::display::{self, Contexts, Placeholder, Shape, Shapes, SuppliedContext};
+use crate::context::{AcceptsContext, NoCallerContext, RequiredContext};
+use crate::context::{
+    AeadContext, CallerContext, DeclaredContext, Extends, StoredContext, StoredParts,
+};
 use crate::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
 use crate::{Error, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty, StackCipher, StackCipherText};
 use stack_kms::MaybeSend;
@@ -149,7 +149,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
     where
         Ctx: SuppliedContext,
     {
-        contexts::resolve(self.shapes.clone(), Ctx::supplies())
+        display::resolve(self.shapes.clone(), Ctx::supplies())
     }
     /// Name every leaf after the field of a record the leaves belong to. A
     /// leaf a nested record already named becomes `<name>.<its name>`. The
@@ -157,7 +157,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
     /// generated code calls it.
     #[doc(hidden)]
     pub fn named(mut self, name: &str) -> Self {
-        self.shapes = contexts::name(self.shapes, name);
+        self.shapes = display::name(self.shapes, name);
         self
     }
     /// A description whose output is already known — metadata a record
@@ -239,16 +239,16 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
             mode: PhantomData,
         }
     }
-    /// Drive the destination's [`Visitor`](super::transcode::Visitor) from
+    /// Drive the destination's [`Visitor`](crate::sealed::transcode::Visitor) from
     /// this operation's native output, moving leaves and markers across
     /// without an intermediate tree.
-    pub fn transcode<U: super::transcode::Transcode + 'static>(
+    pub fn transcode<U: crate::sealed::transcode::Transcode + 'static>(
         self,
     ) -> Encryption<'s, S, U, K, Ctx, M>
     where
-        T: super::transcode::Reader,
+        T: crate::sealed::transcode::Reader,
     {
-        self.try_map(|output| super::transcode::Reader::read(output, U::visitor()))
+        self.try_map(|output| crate::sealed::transcode::Reader::read(output, U::visitor()))
     }
     /// Run both descriptions over the same source, under the one context this
     /// description is handed, settling their key requests in one batch.
@@ -385,8 +385,8 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
     where
         Ctx: From<CallerContext>,
     {
-        let own = contexts::piece_of(own);
-        self.shapes = contexts::substitute(self.shapes, &Shape::under(own.get().clone()));
+        let own = display::piece_of(own);
+        self.shapes = display::substitute(self.shapes, &Shape::under(own.get().clone()));
         let Self { build, shapes, .. } = self;
         Encryption {
             build: Box::new(move |source, cipher, cx: DeclaredContext| {
@@ -426,7 +426,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
         C: Into<DeclaredContext> + 's,
     {
         let Self { build, shapes, .. } = self;
-        let shapes = contexts::substitute(shapes, &Shape::stored_parts(scope, bind));
+        let shapes = display::substitute(shapes, &Shape::stored_parts(scope, bind));
         Encryption {
             build: Box::new(move |source, cipher, caller: C| {
                 let stored = read(source.view());
@@ -445,7 +445,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
     /// **This method is for generated code.**
     #[doc(hidden)]
     pub fn caller_names(mut self, scope: Option<&'static str>, bind: Option<&'static str>) -> Self {
-        self.shapes = contexts::substitute(self.shapes, &Shape::named_caller(scope, bind));
+        self.shapes = display::substitute(self.shapes, &Shape::named_caller(scope, bind));
         self
     }
     /// Run this whole subtree under `own`, extended by the surrounding
@@ -465,8 +465,8 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
         C: Extends + 's,
         Ctx: From<C>,
     {
-        let own = contexts::piece_of(own);
-        self.shapes = contexts::substitute(self.shapes, &Shape::under(own.get().clone()));
+        let own = display::piece_of(own);
+        self.shapes = display::substitute(self.shapes, &Shape::under(own.get().clone()));
         self.needing(move |cx: C| cx.extend(own).into())
     }
     /// [`refused`](Self::refused), for the owned form of a derived record.
@@ -637,7 +637,8 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's> Encryption<'s, S, T, K, Ctx> {
     ///
     /// ```
     /// use stack_encrypt::sem::EqualityTerm;
-    /// use stack_encrypt::target::{EncryptTarget, Encryption, NoCallerContext};
+    /// use stack_encrypt::target::{EncryptTarget, Encryption};
+    /// use stack_encrypt::context::NoCallerContext;
     /// use stack_encrypt::{EncryptInto, NonEmpty, StackCipher};
     /// use zeroize::Zeroize;
     ///
@@ -710,16 +711,16 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's> Encryption<'s, S, T, K, Ctx> {
         C: Clone + MaybeEmpty + 's,
     {
         let Self { build, shapes, .. } = self;
-        let shapes = contexts::substitute(
+        let shapes = display::substitute(
             shapes,
             &Shape::Placeholder(Placeholder::from_plaintext(
                 "context",
-                contexts::short_type_name::<NonEmpty<C>>(),
+                display::short_type_name::<NonEmpty<C>>(),
             )),
         );
         Encryption {
             build: Box::new(
-                move |source, cipher, _: NoCallerContext| match super::context::nonempty(
+                move |source, cipher, _: NoCallerContext| match crate::context::nonempty(
                     pick(source.view()).clone(),
                 ) {
                     Ok(context) => build(source, cipher, Ctx::supplied(context)),
@@ -753,7 +754,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's> Encryption<'s, S, T, K, Ctx> {
         G: for<'b> FnOnce(&'b S) -> Result<crate::Label, Error> + MaybeSend + 's,
     {
         let Self { build, shapes, .. } = self;
-        let shapes = contexts::substitute(
+        let shapes = display::substitute(
             shapes,
             &Shape::under_label(
                 Placeholder::from_plaintext(field.to_owned(), "Label"),
@@ -998,7 +999,7 @@ where
 {
     Encryption {
         build: Box::new(choose),
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         mode: PhantomData,
     }
 }
@@ -1082,7 +1083,7 @@ where
                 Pending::failed(cipher, e)
             }
         }),
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         mode: PhantomData,
     }
 }
@@ -1099,17 +1100,22 @@ where
 /// it does not turn this into an EQL ciphertext or term operation. A wrapper may
 /// require caller context with [`RequiredContext`], or
 /// declare a nonempty context with [`Encryption::under`].
-pub fn scalar_ciphertext<'s, S: crate::OpaqueEncode, K: 'static>(
-) -> Encryption<'s, S, crate::Ciphertext, K, super::OptionalContext<super::ScalarContext>> {
+pub fn scalar_ciphertext<'s, S: crate::OpaqueEncode, K: 'static>() -> Encryption<
+    's,
+    S,
+    crate::Ciphertext,
+    K,
+    crate::context::OptionalContext<crate::context::ScalarContext>,
+> {
     Encryption {
         build: Box::new(
-            move |source, cipher, context: super::OptionalContext<super::ScalarContext>| {
+            move |source, cipher, context: crate::context::OptionalContext<crate::context::ScalarContext>| {
                 let piece = context.piece();
-                crate::scalar::sealed::Encode::seal(source.borrowed(), cipher, piece.clone())
+                crate::sealed::ciphertext::sealed::Encode::seal(source.borrowed(), cipher, piece.clone())
                     .under_context(piece.clone(), piece)
             },
         ),
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         mode: PhantomData,
     }
 }
@@ -1190,7 +1196,7 @@ macro_rules! term_operation {
                         }
                     }
                 }),
-                shapes: contexts::caller_leaf(),
+                shapes: display::caller_leaf(),
                 mode: PhantomData,
             }
         }
@@ -1222,7 +1228,7 @@ macro_rules! term_operation {
                         Err(e) => Pending::failed(cipher, e),
                     }
                 }),
-                shapes: contexts::caller_leaf(),
+                shapes: display::caller_leaf(),
                 mode: PhantomData,
             }
         }
@@ -1295,7 +1301,7 @@ pub fn json_terms<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
     options: JsonOptions,
 ) -> Encryption<'s, serde_json::Value, JsonTerms, K, CallerContext, M> {
     Encryption {
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         build: Box::new(move |source, cipher, cx: CallerContext| {
             let (query, stored) = (cx.query(), cx.stored());
             let pending = match cx.validated() {
@@ -1350,7 +1356,7 @@ pub fn json_document<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
                 }
             }
         }),
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         mode: PhantomData,
     }
 }
@@ -1604,7 +1610,8 @@ impl<K: 'static> KeysetCipher<'_, K> {
     ///
     /// ```
     /// # async fn example() -> Result<(), stack_encrypt::Error> {
-    /// use stack_encrypt::target::{self, AeadContext, Owned};
+    /// use stack_encrypt::target::{self, Owned};
+    /// use stack_encrypt::context::AeadContext;
     /// use stack_encrypt::{nonempty, StackCipher, StackCipherText};
     /// use vitaminc_protected::Protected;
     ///
@@ -1660,7 +1667,8 @@ impl<K: 'static> KeysetCipher<'_, K> {
     ///
     /// ```
     /// # async fn example() -> Result<(), stack_encrypt::Error> {
-    /// use stack_encrypt::target::{self, AeadContext, Decryption};
+    /// use stack_encrypt::target::{self, Decryption};
+    /// use stack_encrypt::context::AeadContext;
     /// use stack_encrypt::{nonempty, EncryptInto, StackCipher, StackCipherText};
     ///
     /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from

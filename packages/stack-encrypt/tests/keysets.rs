@@ -909,8 +909,9 @@ async fn reader() -> StackCipher<Reader> {
 #[tokio::test]
 async fn opening_an_open_root_json_document_loads_its_keyset_once() {
     use serde_json::json;
+    use stack_encrypt::context::{AeadContext, CallerContext};
     use stack_encrypt::json::{JsonDocument, JsonOptions, JsonPlaintext};
-    use stack_encrypt::target::{json_document, AeadContext, Borrowed, CallerContext};
+    use stack_encrypt::target::{json_document, Borrowed};
 
     let value = json!({"a": [1, {"b": "two"}], "c": null});
     let seal = |sealed_root: bool| {

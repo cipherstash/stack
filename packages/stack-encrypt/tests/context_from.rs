@@ -8,8 +8,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use stack_encrypt::context::NoCallerContext;
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{DecryptSource, EncryptTarget, Encryption, NoCallerContext};
+use stack_encrypt::target::{DecryptSource, EncryptTarget, Encryption};
 use stack_encrypt::{DecryptFrom, EncryptInto, Error, NonEmpty, StackCipherText};
 use zeroize::Zeroize;
 mod common;

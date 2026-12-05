@@ -10,7 +10,8 @@ use crate::v4::plaintext::JsonPlaintext;
 use crate::v4::plaintext::Timestamp;
 use stack_encrypt::dynamic::frame::{Frame, OwnedFrame};
 use stack_encrypt::dynamic::ValueKind;
-use stack_encrypt::target::{CallerContext, IndexSpec};
+use stack_encrypt::context::CallerContext;
+use stack_encrypt::target::IndexSpec;
 use stack_encrypt::{KeysetCipher, Pending};
 /// Every EQL type a plan may name as a target, in
 /// `eql-domains::CATALOG` order: one per stored scalar domain, then

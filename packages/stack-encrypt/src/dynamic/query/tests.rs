@@ -1283,7 +1283,7 @@ impl TargetResolver for MatchType {
         _: Option<&crate::dynamic::TargetOptions>,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: &crate::target::DeclaredContext,
+        _: &crate::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("a query encrypts nothing")
@@ -1293,7 +1293,7 @@ impl TargetResolver for MatchType {
         _: &str,
         _: &'a crate::StackCipher<K>,
         _: &Label,
-        _: &crate::target::DeclaredContext,
+        _: &crate::context::DeclaredContext,
         _: &[u8],
     ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         unreachable!("a query decrypts nothing")
@@ -1304,7 +1304,7 @@ impl TargetResolver for MatchType {
         _: &IndexSpec,
         keyset: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: &crate::target::DeclaredContext,
+        _: &crate::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         Ok(Pending::ready(keyset, Ok(br#"{"bf":[1,5,2047]}"#.to_vec())))
@@ -1444,7 +1444,7 @@ impl TargetResolver for OneType {
         _: Option<&crate::dynamic::TargetOptions>,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: &crate::target::DeclaredContext,
+        _: &crate::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("a query encrypts nothing")
@@ -1454,7 +1454,7 @@ impl TargetResolver for OneType {
         _: &str,
         _: &'a crate::StackCipher<K>,
         _: &Label,
-        _: &crate::target::DeclaredContext,
+        _: &crate::context::DeclaredContext,
         _: &[u8],
     ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         unreachable!("a query decrypts nothing")
@@ -1465,7 +1465,7 @@ impl TargetResolver for OneType {
         _: &IndexSpec,
         keyset: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: &crate::target::DeclaredContext,
+        _: &crate::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         Ok(Pending::ready(keyset, Ok(br#"{"hm":"00"}"#.to_vec())))
@@ -1551,7 +1551,7 @@ impl TargetResolver for OrderedText {
         _: Option<&crate::dynamic::TargetOptions>,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: &crate::target::DeclaredContext,
+        _: &crate::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("a query encrypts nothing")
@@ -1561,7 +1561,7 @@ impl TargetResolver for OrderedText {
         _: &str,
         _: &'a crate::StackCipher<K>,
         _: &Label,
-        _: &crate::target::DeclaredContext,
+        _: &crate::context::DeclaredContext,
         _: &[u8],
     ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         unreachable!("a query decrypts nothing")
@@ -1572,7 +1572,7 @@ impl TargetResolver for OrderedText {
         _: &IndexSpec,
         keyset: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: &crate::target::DeclaredContext,
+        _: &crate::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         Ok(Pending::ready(

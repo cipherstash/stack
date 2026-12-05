@@ -43,7 +43,7 @@
 //! ```
 //! use stack_encrypt::sem::EqualityTerm;
 //! use stack_encrypt::target::{DecryptSource, EncryptTarget};
-//! use stack_encrypt::testing::{bind, scope, Expect};
+//! use stack_encrypt::context::testing::{bind, scope, Expect};
 //! use stack_encrypt::{assert_context, Encrypted};
 //! use zeroize::Zeroize;
 //!
@@ -72,7 +72,7 @@ use std::borrow::Cow;
 
 use vitaminc_aead::ContextPiece;
 
-use crate::contexts::{
+use crate::context::display::{
     short_type_name, CallContexts, ContextTree, Contexts, LeafContext, Placeholder,
 };
 
@@ -147,7 +147,7 @@ impl Expect {
 /// array literal of one part would state as the bare part `email`.
 ///
 /// ```
-/// use stack_encrypt::testing::list;
+/// use stack_encrypt::context::testing::list;
 /// use stack_encrypt::{assert_context, ContextTree, IntoContext as _};
 ///
 /// // A list of one part, as a data plan's one-segment label is.
@@ -443,7 +443,7 @@ fn first_difference(
 /// [`Placeholder`] from [`scope`], [`bind`], [`stored_scope`],
 /// [`stored_bind`], [`required`], [`optional`], or [`caller_scope`], or a
 /// nested array of parts. The failure names the first part that differs.
-/// See the [module docs](crate::testing).
+/// See the [module docs](crate::context::testing).
 ///
 /// A field is named by its identifier, or by a string for a name an
 /// identifier cannot spell: a nested record's field, `"owner.email"`, or a
@@ -453,19 +453,19 @@ fn first_difference(
 #[macro_export]
 macro_rules! assert_context {
     ($subject:expr, [$($part:expr),* $(,)?] $(,)?) => {{
-        let __stated: &[$crate::testing::Expect] = &[$($crate::testing::Expect::from($part)),*];
+        let __stated: &[$crate::context::testing::Expect] = &[$($crate::context::testing::Expect::from($part)),*];
         if let ::core::result::Result::Err(__message) =
-            $crate::testing::check_single(&$subject, $crate::testing::Stated::One(__stated))
+            $crate::context::testing::check_single(&$subject, $crate::context::testing::Stated::One(__stated))
         {
             ::core::panic!("assert_context! failed: {}", __message);
         }
     }};
     ($subject:expr, query = [$($query:expr),* $(,)?], stored = [$($stored:expr),* $(,)?] $(,)?) => {{
-        let __query: &[$crate::testing::Expect] = &[$($crate::testing::Expect::from($query)),*];
-        let __stored: &[$crate::testing::Expect] = &[$($crate::testing::Expect::from($stored)),*];
-        if let ::core::result::Result::Err(__message) = $crate::testing::check_single(
+        let __query: &[$crate::context::testing::Expect] = &[$($crate::context::testing::Expect::from($query)),*];
+        let __stored: &[$crate::context::testing::Expect] = &[$($crate::context::testing::Expect::from($stored)),*];
+        if let ::core::result::Result::Err(__message) = $crate::context::testing::check_single(
             &$subject,
-            $crate::testing::Stated::Both { query: __query, stored: __stored },
+            $crate::context::testing::Stated::Both { query: __query, stored: __stored },
         ) {
             ::core::panic!("assert_context! failed: {}", __message);
         }
@@ -522,7 +522,7 @@ macro_rules! assert_contexts {
         let mut __index: usize = 0;
         $crate::__assert_contexts_each!(__subject, __index; $($contexts)*);
         if let ::core::result::Result::Err(__message) =
-            $crate::testing::check_count(__subject, __index)
+            $crate::context::testing::check_count(__subject, __index)
         {
             ::core::panic!("assert_contexts! failed: {}", __message);
         }
@@ -535,12 +535,12 @@ macro_rules! assert_contexts {
 macro_rules! __assert_contexts_each {
     ($subject:ident, $index:ident;) => {};
     ($subject:ident, $index:ident; { query = [$($query:expr),* $(,)?], stored = [$($stored:expr),* $(,)?] $(,)? } $(, $($rest:tt)*)?) => {
-        let __query: &[$crate::testing::Expect] = &[$($crate::testing::Expect::from($query)),*];
-        let __stored: &[$crate::testing::Expect] = &[$($crate::testing::Expect::from($stored)),*];
-        if let ::core::result::Result::Err(__message) = $crate::testing::check_nth(
+        let __query: &[$crate::context::testing::Expect] = &[$($crate::context::testing::Expect::from($query)),*];
+        let __stored: &[$crate::context::testing::Expect] = &[$($crate::context::testing::Expect::from($stored)),*];
+        if let ::core::result::Result::Err(__message) = $crate::context::testing::check_nth(
             $subject,
             $index,
-            $crate::testing::Stated::Both { query: __query, stored: __stored },
+            $crate::context::testing::Stated::Both { query: __query, stored: __stored },
         ) {
             ::core::panic!("assert_contexts! failed: {}", __message);
         }
@@ -548,11 +548,11 @@ macro_rules! __assert_contexts_each {
         $crate::__assert_contexts_each!($subject, $index; $($($rest)*)?);
     };
     ($subject:ident, $index:ident; [$($part:expr),* $(,)?] $(, $($rest:tt)*)?) => {
-        let __stated: &[$crate::testing::Expect] = &[$($crate::testing::Expect::from($part)),*];
-        if let ::core::result::Result::Err(__message) = $crate::testing::check_nth(
+        let __stated: &[$crate::context::testing::Expect] = &[$($crate::context::testing::Expect::from($part)),*];
+        if let ::core::result::Result::Err(__message) = $crate::context::testing::check_nth(
             $subject,
             $index,
-            $crate::testing::Stated::One(__stated),
+            $crate::context::testing::Stated::One(__stated),
         ) {
             ::core::panic!("assert_contexts! failed: {}", __message);
         }
@@ -560,11 +560,11 @@ macro_rules! __assert_contexts_each {
         $crate::__assert_contexts_each!($subject, $index; $($($rest)*)?);
     };
     ($subject:ident, $index:ident; $part:expr $(, $($rest:tt)*)?) => {
-        let __stated: &[$crate::testing::Expect] = &[$crate::testing::Expect::from($part)];
-        if let ::core::result::Result::Err(__message) = $crate::testing::check_nth(
+        let __stated: &[$crate::context::testing::Expect] = &[$crate::context::testing::Expect::from($part)];
+        if let ::core::result::Result::Err(__message) = $crate::context::testing::check_nth(
             $subject,
             $index,
-            $crate::testing::Stated::One(__stated),
+            $crate::context::testing::Stated::One(__stated),
         ) {
             ::core::panic!("assert_contexts! failed: {}", __message);
         }
@@ -591,23 +591,23 @@ macro_rules! __assert_context_fields {
         $crate::__assert_context_fields!($subject; $field => [$($part),*] $(, $($rest)*)?);
     };
     ($subject:ident; $field:expr => { query = [$($query:expr),* $(,)?], stored = [$($stored:expr),* $(,)?] $(,)? } $(, $($rest:tt)*)?) => {
-        let __query: &[$crate::testing::Expect] = &[$($crate::testing::Expect::from($query)),*];
-        let __stored: &[$crate::testing::Expect] = &[$($crate::testing::Expect::from($stored)),*];
-        if let ::core::result::Result::Err(__message) = $crate::testing::check_field(
+        let __query: &[$crate::context::testing::Expect] = &[$($crate::context::testing::Expect::from($query)),*];
+        let __stored: &[$crate::context::testing::Expect] = &[$($crate::context::testing::Expect::from($stored)),*];
+        if let ::core::result::Result::Err(__message) = $crate::context::testing::check_field(
             $subject,
             $field,
-            $crate::testing::Stated::Both { query: __query, stored: __stored },
+            $crate::context::testing::Stated::Both { query: __query, stored: __stored },
         ) {
             ::core::panic!("assert_context! failed: {}", __message);
         }
         $crate::__assert_context_fields!($subject; $($($rest)*)?);
     };
     ($subject:ident; $field:expr => [$($part:expr),* $(,)?] $(, $($rest:tt)*)?) => {
-        let __stated: &[$crate::testing::Expect] = &[$($crate::testing::Expect::from($part)),*];
-        if let ::core::result::Result::Err(__message) = $crate::testing::check_field(
+        let __stated: &[$crate::context::testing::Expect] = &[$($crate::context::testing::Expect::from($part)),*];
+        if let ::core::result::Result::Err(__message) = $crate::context::testing::check_field(
             $subject,
             $field,
-            $crate::testing::Stated::One(__stated),
+            $crate::context::testing::Stated::One(__stated),
         ) {
             ::core::panic!("assert_context! failed: {}", __message);
         }

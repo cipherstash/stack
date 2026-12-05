@@ -15,7 +15,7 @@ use crate::{CipherText, Error, PassthroughFrame, SealedValue, StackCipherText};
 /// An encrypted output that can drive a destination visitor.
 ///
 /// Implemented by the native [`StackCipherText`] tree and by every term
-/// type; [`Encryption::transcode`](super::Encryption::transcode) calls it on
+/// type; [`Encryption::transcode`](crate::target::Encryption::transcode) calls it on
 /// an operation's completed output.
 pub trait Reader: Sized {
     /// Hand this output to `visitor`, consuming it.
@@ -130,7 +130,7 @@ pub trait Visitor: Sized {
     }
 }
 /// A destination that names its visitor, so an
-/// [`Encryption`](super::Encryption) can be transcoded into it by type alone.
+/// [`Encryption`](crate::target::Encryption) can be transcoded into it by type alone.
 /// Choosing the visitor sees neither plaintext nor cipher.
 pub trait Transcode: Sized {
     /// The visitor that builds this destination.

@@ -38,7 +38,8 @@
 //!
 //! ```
 //! use stack_encrypt::sem::{EqualityTerm, OreTerm};
-//! use stack_encrypt::target::{EncryptTarget, Scope};
+//! use stack_encrypt::target::EncryptTarget;
+//! use stack_encrypt::context::Scope;
 //! use stack_encrypt::{EncryptInto, Encrypted, StackCipher};
 //! use zeroize::Zeroize;
 //!
@@ -188,13 +189,14 @@ use zeroize::Zeroize;
 
 pub mod json;
 
-use crate::contexts::Contexts;
+use crate::context::display::Contexts;
+use crate::context::{DeclaredContext, NoScope, Scope, Scopes};
 use crate::json::FieldOptions;
 use crate::op::{
     Answers, Between, Eq, Gt, Gte, Input, LabelledTarget, Lt, Lte, Matches, Operator, QueryToken,
     Supports,
 };
-use crate::target::{DeclaredContext, NoScope, Pending, Scope, Scopes};
+use crate::target::Pending;
 use crate::{KeysetCipher, Label, NonEmpty};
 
 /// A field of a derived record, as a value that a query starts from.

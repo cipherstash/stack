@@ -17,11 +17,9 @@
 //!   key is requested.
 use std::sync::atomic::Ordering;
 
+use stack_encrypt::context::{Bind, CallerContext, ContextFromField, NoCallerContext, Scope};
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{
-    Bind, CallerContext, ContextFromField, DecryptField, DecryptSource, EncryptTarget, Encryption,
-    NoCallerContext, Scope,
-};
+use stack_encrypt::target::{DecryptField, DecryptSource, EncryptTarget, Encryption};
 use stack_encrypt::{
     nonempty, Ciphertext, ContextPiece, DecryptFrom, Descriptor, EncryptInto, Encrypted, Error,
     IntoContext, MaybeEmpty, NonEmpty, PlanError,

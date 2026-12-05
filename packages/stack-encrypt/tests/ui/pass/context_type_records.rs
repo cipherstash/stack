@@ -3,10 +3,8 @@
 //! it cannot take. Each record is encrypted and opened under a
 //! `NonEmpty<u64>`.
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{
-    equality, DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption,
-    IndexSpec, RequiredContext,
-};
+use stack_encrypt::target::{equality, DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption, IndexSpec};
+use stack_encrypt::context::RequiredContext;
 use stack_encrypt::{DecryptFrom, EncryptInto, NonEmpty, StackCipher, StackCipherText};
 use stack_kms::FakeDataKeySource;
 

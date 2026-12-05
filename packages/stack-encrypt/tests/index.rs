@@ -13,13 +13,14 @@ mod common;
 use std::sync::atomic::Ordering;
 
 use common::{counting_cipher, stack_cipher};
+use stack_encrypt::context::{AeadContext, CallerContext};
 use stack_encrypt::sem::{
     DefaultMatch, EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OpeTerm, OreTerm, Tokenizer,
 };
 use stack_encrypt::target::{
-    ciphertext, equality, indexed, matching, ope, ore, passthrough, AeadContext, Borrowed,
-    CallerContext, DecryptSource, Decryption, EncryptTarget, Encrypted, Encryption, Equality,
-    Index, IndexSpec, Indexes, Match, Ope, Ore, Owned,
+    ciphertext, equality, indexed, matching, ope, ore, passthrough, Borrowed, DecryptSource,
+    Decryption, EncryptTarget, Encrypted, Encryption, Equality, Index, IndexSpec, Indexes, Match,
+    Ope, Ore, Owned,
 };
 use stack_encrypt::{nonempty, DecryptFrom, EncryptInto, Error, StackCipherText};
 use stack_kms::{FakeDataKeySource, IdentifiedBy};

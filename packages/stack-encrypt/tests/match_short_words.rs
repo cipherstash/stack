@@ -238,8 +238,9 @@ mod given_short_words {
     /// `matching` stores such text as the empty filter.
     mod given_the_query_cut_alone {
         use super::*;
+        use stack_encrypt::context::CallerContext;
         use stack_encrypt::sem::DefaultMatch;
-        use stack_encrypt::target::{matching, matching_query, Borrowed, CallerContext};
+        use stack_encrypt::target::{matching, matching_query, Borrowed};
 
         fn caller() -> CallerContext {
             CallerContext::from(nonempty!("people/name"))

@@ -24,9 +24,10 @@ use super::{
     wipe_value, IndexPath, JsonElementsMember, JsonElementsQuery, JsonLeafQuery, JsonOptions,
     JsonPath, JsonPredicateQuery, JsonQuery, JsonSelector, JsonSubtreeKey,
 };
-use crate::refusal::{Error, Found, Reason};
+use crate::context::{AeadContext, CallerContext, DeclaredContext};
+use crate::error::refusal::{Error, Found, Reason};
 use crate::sem::TermError;
-use crate::target::{AeadContext, CallerContext, DeclaredContext, Owned};
+use crate::target::Owned;
 use crate::{ContextPiece, KeysetCipher, Label, NonEmpty, Pending};
 
 /// A document parsed from an input, wiped when it drops.

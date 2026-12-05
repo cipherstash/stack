@@ -463,7 +463,8 @@ only `IntoAad`:
 
 ```rust,no_run
 use stack_encrypt::{EncryptInto, NonEmpty, StackCipherText};
-use stack_encrypt::target::{AeadContext, DecryptSource, EncryptTarget};
+use stack_encrypt::context::AeadContext;
+use stack_encrypt::target::{DecryptSource, EncryptTarget};
 
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(plaintext = String, context_type = AeadContext)]

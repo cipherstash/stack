@@ -102,10 +102,8 @@ use stack_encrypt::dynamic::{
 };
 use stack_encrypt::json::JsonOptions;
 use stack_encrypt::kms::MaybeSend;
-use stack_encrypt::target::{
-    CallerContext, DeclaredContext, DecryptSource, EncryptTarget, ExpectedContext, IndexSpec,
-    StoredContext,
-};
+use stack_encrypt::context::{CallerContext, DeclaredContext, ExpectedContext, StoredContext};
+use stack_encrypt::target::{DecryptSource, EncryptTarget, IndexSpec};
 use stack_encrypt::{Decrypt, Encrypt, Error, KeysetCipher, Label, NonEmpty, Pending, StackCipher};
 
 use crate::v4::targets::{decrypt_named, encrypt_named, query_named, TARGETS};

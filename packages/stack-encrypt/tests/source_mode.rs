@@ -15,12 +15,13 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use stack_encrypt::context::{AeadContext, CallerContext};
+use stack_encrypt::context::{RequiredContext, StoredContext};
 use stack_encrypt::sem::{DefaultMatch, EqualityTerm, MatchTerms};
+use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::target::{
-    ciphertext, equality, matching, AeadContext, Borrowed, CallerContext, Encrypted, Encryption,
-    Owned,
+    ciphertext, equality, matching, Borrowed, Encrypted, Encryption, Owned,
 };
-use stack_encrypt::target::{EncryptTarget, RequiredContext, StoredContext};
 use stack_encrypt::{
     nonempty, DecryptFrom, Encrypt, EncryptInto, KeysetCipher, Label, NonEmpty, StackCipherText,
 };
@@ -687,7 +688,7 @@ impl AsRef<str> for Wiped {
 type SealedEqualAndMatched = Encrypted<(EqualityTerm, MatchTerms)>;
 
 fn an_empty_scope() -> RequiredContext<CallerContext> {
-    RequiredContext::from(CallerContext::from(stack_encrypt::target::Scope::new(
+    RequiredContext::from(CallerContext::from(stack_encrypt::context::Scope::new(
         String::new(),
     )))
 }
@@ -751,7 +752,7 @@ async fn a_value_with_a_ciphertext_and_two_terms_is_wiped_once() {
 /// it is handed once: after it is read, and when the context is refused.
 #[tokio::test]
 async fn each_owned_operation_wipes_its_value_once() {
-    use stack_encrypt::target::Scope;
+    use stack_encrypt::context::Scope;
     let cipher = stack_cipher().await;
     let keyset = cipher.default_keyset();
     let empty = || CallerContext::from(Scope::new(String::new()));
@@ -891,7 +892,7 @@ struct EncryptedCard {
 /// empty part is refused, and the value is wiped once.
 #[tokio::test]
 async fn a_query_value_refused_for_its_scope_is_wiped_once() {
-    use stack_encrypt::target::Scope;
+    use stack_encrypt::context::Scope;
     let cipher = stack_cipher().await;
     let keyset = cipher.default_keyset();
     let (value, wipes) = Wiped::new(NUMBER);

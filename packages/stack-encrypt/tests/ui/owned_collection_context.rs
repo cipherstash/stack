@@ -2,9 +2,8 @@
 //! of a `RequiredContext` target cannot omit the context, even for a `u64`
 //! that implements `Default`, and a column of a `NoCallerContext` target
 //! cannot be handed one.
-use stack_encrypt::target::{
-    DecryptSource, Decryption, EncryptTarget, Encryption, NoCallerContext, RequiredContext,
-};
+use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption};
+use stack_encrypt::context::{NoCallerContext, RequiredContext};
 use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto};
 
 struct Required(Ciphertext);

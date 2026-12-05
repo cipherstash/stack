@@ -30,10 +30,8 @@ use stack_encrypt::json::{
     JsonOptions, JsonPath, JsonPlaintext, JsonPredicateQuery, JsonQueries, JsonQuery, JsonSelector,
     JsonSubtree, JsonSubtreeKey, JsonTarget,
 };
-use stack_encrypt::target::{
-    json_document, AeadContext, Borrowed, DecryptSource, EncryptTarget, ExpectedContext, Index,
-    IndexSpec, Json, Owned, RequiredContext, StoredContext,
-};
+use stack_encrypt::target::{json_document, Borrowed, DecryptSource, EncryptTarget, Index, IndexSpec, Json, Owned};
+use stack_encrypt::context::{AeadContext, ExpectedContext, RequiredContext, StoredContext};
 use stack_encrypt::{DecryptField, Decryptable, Decryption, Encryption, Error, NonEmpty};
 use ts_rs::TS;
 use zeroize::Zeroize;

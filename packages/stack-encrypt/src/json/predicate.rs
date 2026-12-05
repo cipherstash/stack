@@ -45,7 +45,7 @@ use super::inputs::{
     Derived, Input, Parsed, Predicate, Under,
 };
 use super::{parse_text, IndexPath, JsonOptions, JsonPath, JsonPredicateQuery};
-use crate::refusal::{Error, Reason};
+use crate::error::refusal::{Error, Reason};
 use crate::{KeysetCipher, Pending};
 
 /// A grammar refusal as the crate's refusal: the same construct and

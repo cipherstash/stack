@@ -25,12 +25,13 @@ use std::path::PathBuf;
 use common::frames::{frame as value_of, object, payload};
 use common::{deterministic_cipher, DeterministicSource};
 use serde_json::{json, Map, Value as Json};
+use stack_encrypt::context::CallerContext;
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};
 use stack_encrypt::dynamic::{
     context, frame::OwnedFrame, query_term, NoTargets, Op, Operand, Reason, ValueKind,
 };
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{equality, Borrowed, CallerContext, IndexSpec};
+use stack_encrypt::target::{equality, Borrowed, IndexSpec};
 use stack_encrypt::{CipherText, KeysetCipher, SealedValue, StackCipher, StackCipherText};
 use vitaminc_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
 use vitaminc_aead::plaintext::{MapSink, Sink};

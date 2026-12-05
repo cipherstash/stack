@@ -4,7 +4,8 @@
 //! type implements `Answers`.
 use stack_encrypt::field_reference::{FieldReference, Root};
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{equality, EncryptTarget, Encryption, IndexSpec, RequiredContext};
+use stack_encrypt::target::{equality, EncryptTarget, Encryption, IndexSpec};
+use stack_encrypt::context::RequiredContext;
 use stack_encrypt::{op, Equality, NonEmpty};
 
 struct ByTenant;

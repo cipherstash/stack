@@ -12,10 +12,11 @@ use uuid::Uuid;
 use vitaminc_aead::frame::MAX_DEPTH;
 use vitaminc_protected::Controlled;
 
+use crate::context::AeadContext;
 use crate::dynamic::label::join;
 use crate::dynamic::term;
 use crate::sem::EqualityTerm;
-use crate::target::{ciphertext, indexed, AeadContext, Borrowed, DecryptSource, EncryptTarget};
+use crate::target::{ciphertext, indexed, Borrowed, DecryptSource, EncryptTarget};
 use crate::{nonempty, DecryptFrom, EncryptInto, Equality, Indexes, PlanError, StackCipher};
 
 /// `FakeDataKeySource` with call counters, so the batching contract —
@@ -4197,8 +4198,9 @@ mod given_a_value_of_another_type {
 /// which is `eql-bindings`' to prove.
 mod given_a_target_field {
     use super::*;
+    use crate::context::CallerContext;
     use crate::dynamic::{NoTargets, TargetDescriptor, TargetError, TargetResolver};
-    use crate::target::{CallerContext, Decryption};
+    use crate::target::Decryption;
     use crate::SealedValue;
 
     struct FakeEql;
@@ -4311,7 +4313,7 @@ mod given_a_target_field {
             _: Option<&crate::dynamic::TargetOptions>,
             keyset: &'a KeysetCipher<'_, K>,
             label: &Label,
-            parts: &crate::target::DeclaredContext,
+            parts: &crate::context::DeclaredContext,
             plaintext: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             let _ = self.resolve(name)?;
@@ -4339,7 +4341,7 @@ mod given_a_target_field {
             name: &str,
             cipher: &'a StackCipher<K>,
             label: &Label,
-            parts: &crate::target::DeclaredContext,
+            parts: &crate::context::DeclaredContext,
             stored: &[u8],
         ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
             let _ = self.resolve(name)?;
@@ -4379,7 +4381,7 @@ mod given_a_target_field {
             _: &IndexSpec,
             keyset: &'a KeysetCipher<'_, K>,
             label: &Label,
-            scopes: &crate::target::DeclaredContext,
+            scopes: &crate::context::DeclaredContext,
             plaintext: Frame<'_>,
         ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
             let _ = self.resolve(name)?;
@@ -5386,7 +5388,7 @@ mod given_a_target_field {
             }
         };
         let under = |part: u32| {
-            CallerContext::from(crate::target::Scope::new(part))
+            CallerContext::from(crate::context::Scope::new(part))
                 .extend(NonEmpty::from(Label::parse("users/email").unwrap()))
         };
         let direct: EqualityTerm = "ada@example.com"

@@ -5,9 +5,10 @@ use proptest::prelude::*;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
+use stack_encrypt::context::CallerContext;
 use stack_encrypt::json::JsonPlaintext;
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{equality, Borrowed, CallerContext};
+use stack_encrypt::target::{equality, Borrowed};
 use stack_encrypt::{nonempty, Ciphertext, Controlled, DecryptFrom, EncryptInto, Error, Protected};
 use zeroize::Zeroize;
 

@@ -1,8 +1,8 @@
 //! Single opaque ciphertexts over the existing sealed-leaf storage format.
 
+use crate::context::{OptionalContext, ScalarContext};
 use crate::target::{
-    DecryptFrom, DecryptSource, Decryption, EncryptInto, EncryptTarget, Encryption,
-    OptionalContext, Pending, ScalarContext,
+    DecryptFrom, DecryptSource, Decryption, EncryptInto, EncryptTarget, Encryption, Pending,
 };
 use crate::{CipherText, ContextPiece, Error, KeysetCipher, LeafBytesError, SealedValue};
 use vitaminc_aead::plaintext::Scalar;

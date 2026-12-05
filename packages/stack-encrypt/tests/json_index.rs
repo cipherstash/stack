@@ -31,6 +31,7 @@ mod common;
 
 use common::stack_cipher;
 use serde_json::{json, Map, Value};
+use stack_encrypt::context::{AeadContext, CallerContext};
 use stack_encrypt::eql_simulator;
 #[cfg(feature = "dynamic")]
 use stack_encrypt::json::JsonQuery;
@@ -39,9 +40,7 @@ use stack_encrypt::json::{
     JsonSubtree, JsonSubtreeKey, Tag,
 };
 use stack_encrypt::sem::TermError;
-use stack_encrypt::target::{
-    AeadContext, CallerContext, DecryptField, Decryption, IndexSpec, Json,
-};
+use stack_encrypt::target::{DecryptField, Decryption, IndexSpec, Json};
 use stack_encrypt::{nonempty, DecryptFrom, EncryptInto, Error, StackCipher};
 use stack_kms::FakeDataKeySource;
 
@@ -364,6 +363,7 @@ fn scalar_in_array(stored: &Value, needle: &Value) -> bool {
 /// the query a binding sends.
 #[cfg(feature = "dynamic")]
 mod query {
+    use stack_encrypt::context::DeclaredContext;
     use stack_encrypt::dynamic::{
         self,
         frame::{Frame, OwnedFrame},
@@ -371,7 +371,6 @@ mod query {
         ValueKind,
     };
     use stack_encrypt::json::JsonLeafQuery;
-    use stack_encrypt::target::DeclaredContext;
     use stack_encrypt::{AsProtectedRef as _, KeysetCipher, Label, Pending};
     use stack_kms::{DataKeySource, IndexKeySource};
 

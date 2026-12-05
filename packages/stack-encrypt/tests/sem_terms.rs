@@ -6,10 +6,11 @@
 
 use std::cmp::Ordering;
 
+use stack_encrypt::context::{AcceptsContext, CallerContext};
 use stack_encrypt::sem::{
     DefaultMatch, EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OpeTerm, OreTerm, Tokenizer,
 };
-use stack_encrypt::target::{matching_query, AcceptsContext, Borrowed, CallerContext};
+use stack_encrypt::target::{matching_query, Borrowed};
 use stack_encrypt::{EncryptInto, EncryptTarget, Error, KeysetCipher, NonEmpty, StackCipher};
 use stack_kms::{FakeDataKeySource, IdentifiedBy};
 use uuid::Uuid;

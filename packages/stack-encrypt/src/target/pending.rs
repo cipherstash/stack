@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use super::request::{tally, KeysetAnswer, Request, RequestKind, Responses};
 use crate::audit::{AuditMetadata, Audited, Unverified};
-use crate::contexts::CallContexts;
+use crate::context::display::CallContexts;
 use crate::credential::{KeySource, WithCredential};
 use crate::keyset::{Kept, KeysetState, Selected};
 use crate::OwnIdentity;

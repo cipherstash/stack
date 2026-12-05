@@ -31,9 +31,10 @@ use super::query::target_operators;
 use super::{Op, ValueKind};
 use vitaminc_aead::frame::{Frame, OwnedFrame};
 
+use crate::context::DeclaredContext;
 use crate::json::JsonOptions;
 use crate::sem::MatchOptions;
-use crate::target::{DeclaredContext, IndexSpec};
+use crate::target::IndexSpec;
 use crate::{KeysetCipher, Label, Pending, StackCipher};
 
 /// One EQL type a plan may name as a target, as the host describes it.

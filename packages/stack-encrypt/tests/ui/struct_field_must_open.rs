@@ -3,9 +3,8 @@
 //! (`DecryptField<F, CallerContext>`). A plaintext field with no `Decrypt`,
 //! such as one that borrows its text, cannot be opened into, and a target
 //! with no `DecryptField` cannot open.
-use stack_encrypt::target::{
-    AeadContext, DecryptSource, Decryptable, EncryptTarget, Encryption, RequiredContext,
-};
+use stack_encrypt::context::{AeadContext, RequiredContext};
+use stack_encrypt::target::{DecryptSource, Decryptable, EncryptTarget, Encryption};
 use stack_encrypt::{Encrypt, StackCipherText};
 use vitaminc_aead::plaintext::Sink;
 use zeroize::Zeroize;

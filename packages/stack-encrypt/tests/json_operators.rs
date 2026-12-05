@@ -65,7 +65,7 @@ impl TargetResolver for Documents {
         options: Option<&TargetOptions>,
         keyset: &'a KeysetCipher<'_, K>,
         label: &Label,
-        parts: &stack_encrypt::target::DeclaredContext,
+        parts: &stack_encrypt::context::DeclaredContext,
         plaintext: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         let options = options
@@ -90,7 +90,7 @@ impl TargetResolver for Documents {
         _: &str,
         _: &'a StackCipher<K>,
         _: &Label,
-        _: &stack_encrypt::target::DeclaredContext,
+        _: &stack_encrypt::context::DeclaredContext,
         _: &[u8],
     ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         unreachable!("these tests open documents through reads")
@@ -102,7 +102,7 @@ impl TargetResolver for Documents {
         _: &IndexSpec,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: &stack_encrypt::target::DeclaredContext,
+        _: &stack_encrypt::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("the JSON operators are the engine's")
@@ -2147,7 +2147,7 @@ mod element_match {
                 options: Option<&TargetOptions>,
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
-                parts: &stack_encrypt::target::DeclaredContext,
+                parts: &stack_encrypt::context::DeclaredContext,
                 plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.encrypt(name, options, keyset, label, parts, plaintext)
@@ -2157,7 +2157,7 @@ mod element_match {
                 name: &str,
                 cipher: &'a StackCipher<K>,
                 label: &Label,
-                parts: &stack_encrypt::target::DeclaredContext,
+                parts: &stack_encrypt::context::DeclaredContext,
                 bytes: &[u8],
             ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
                 Documents.decrypt(name, cipher, label, parts, bytes)
@@ -2168,7 +2168,7 @@ mod element_match {
                 index: &IndexSpec,
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
-                scopes: &stack_encrypt::target::DeclaredContext,
+                scopes: &stack_encrypt::context::DeclaredContext,
                 plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.query(name, index, keyset, label, scopes, plaintext)
@@ -3254,7 +3254,7 @@ mod compiled_match {
                 options: Option<&TargetOptions>,
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
-                parts: &stack_encrypt::target::DeclaredContext,
+                parts: &stack_encrypt::context::DeclaredContext,
                 plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.encrypt(name, options, keyset, label, parts, plaintext)
@@ -3264,7 +3264,7 @@ mod compiled_match {
                 name: &str,
                 cipher: &'a StackCipher<K>,
                 label: &Label,
-                parts: &stack_encrypt::target::DeclaredContext,
+                parts: &stack_encrypt::context::DeclaredContext,
                 bytes: &[u8],
             ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
                 Documents.decrypt(name, cipher, label, parts, bytes)
@@ -3275,7 +3275,7 @@ mod compiled_match {
                 index: &IndexSpec,
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
-                scopes: &stack_encrypt::target::DeclaredContext,
+                scopes: &stack_encrypt::context::DeclaredContext,
                 plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.query(name, index, keyset, label, scopes, plaintext)

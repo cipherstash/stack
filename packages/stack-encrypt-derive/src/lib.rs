@@ -87,7 +87,8 @@
 //!
 //! ```
 //! use stack_encrypt::sem::EqualityTerm;
-//! use stack_encrypt::target::{Bind, DecryptSource, EncryptTarget, Scope};
+//! use stack_encrypt::context::{Bind, Scope};
+//! use stack_encrypt::target::{DecryptSource, EncryptTarget};
 //! use stack_encrypt::{DecryptFrom, EncryptInto, Encrypted, StackCipher};
 //! use zeroize::Zeroize;
 //!
@@ -215,7 +216,7 @@
 //! encrypted output in its own shape declares the core operation that produces
 //! it and finishes the declaration with `.transcode()`: the cipher runs the
 //! operation and then hands its native output, leaf by leaf, to a
-//! `Visitor` (in `stack_encrypt::target::transcode`) the field type
+//! `Visitor` (in `stack_encrypt::sealed::transcode`) the field type
 //! names. The visitor implements only the shapes the field stores; the trait's
 //! defaults refuse every other shape with `Error::UnsupportedShape`. Nothing
 //! is serialised, re-encrypted, or gathered into an intermediate tree on the
@@ -223,8 +224,9 @@
 //!
 //! ```
 //! use stack_encrypt::sem::EqualityTerm;
-//! use stack_encrypt::target::transcode::{Transcode, Visitor};
-//! use stack_encrypt::target::{self, CallerContext, EncryptTarget, RequiredContext};
+//! use stack_encrypt::sealed::transcode::{Transcode, Visitor};
+//! use stack_encrypt::target::{self, EncryptTarget};
+//! use stack_encrypt::context::{CallerContext, RequiredContext};
 //! use stack_encrypt::{
 //!     CipherText, Controlled, Decryptable, EncryptInto, Encryption, Error, Encrypt, EncryptRef,
 //!     Protected, SealedValue, StackCipher, nonempty,

@@ -52,6 +52,8 @@
 //! A `Uuid` has an equality term and no order term: an order index over a
 //! `Uuid` does not compile.
 
+pub mod blob;
+
 /// A calendar date with no time of day and no time zone.
 ///
 /// ```

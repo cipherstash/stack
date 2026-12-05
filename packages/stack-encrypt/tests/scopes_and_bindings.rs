@@ -11,10 +11,11 @@
 
 mod common;
 
+use stack_encrypt::context::testing::{bind, scope, stored_bind, stored_scope, Expect};
+use stack_encrypt::context::{Bind, Scope};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{Bind, DecryptSource, EncryptTarget, Scope};
-use stack_encrypt::testing::{bind, scope, stored_bind, stored_scope, Expect};
+use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{
     assert_context, nonempty, DecryptFrom, EncryptInto, Encrypted, Error, StackCipher,
     StackCipherText,
@@ -34,7 +35,7 @@ async fn cipher() -> StackCipher<FakeDataKeySource> {
 async fn query_term<'a>(
     keyset: &stack_encrypt::KeysetCipher<'a, FakeDataKeySource>,
     email: &str,
-    context: stack_encrypt::target::CallerContext,
+    context: stack_encrypt::context::CallerContext,
 ) -> EqualityTerm {
     let probe: Encrypted<EqualityTerm> = String::from(email)
         .encrypt_into_with_context(keyset, context)
@@ -524,8 +525,8 @@ fn a_record_with_no_binding_has_one_context_per_field() {
 /// its binding and under nothing less.
 mod a_bound_json_document {
     use super::*;
+    use stack_encrypt::context::CallerContext;
     use stack_encrypt::json::{JsonDocument, JsonPath, JsonPlaintext};
-    use stack_encrypt::target::CallerContext;
 
     fn profile() -> stack_encrypt::NonEmpty<(&'static str, &'static str)> {
         nonempty!("users").with("profile")
@@ -622,8 +623,8 @@ mod a_bound_json_document {
 mod a_binding_in_a_query {
     use super::*;
     use common::frames::frame;
+    use stack_encrypt::context::DeclaredContext;
     use stack_encrypt::dynamic::{record, Op, Operand, Planned, QueryTerm};
-    use stack_encrypt::target::DeclaredContext;
     use stack_encrypt::{AsProtectedRef, PlanError};
     use std::sync::atomic::Ordering;
 

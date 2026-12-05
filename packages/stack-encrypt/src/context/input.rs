@@ -14,7 +14,7 @@
 //! example, `RequiredContext<u64>` stays required, although `u64` has a
 //! default of zero.
 
-use super::context::{CallerContext, DeclaredContext, ExpectedContext, StoredContext};
+use super::{CallerContext, DeclaredContext, ExpectedContext, StoredContext};
 use crate::{ContextPiece, IntoContext, NonEmpty};
 
 mod sealed {
@@ -244,7 +244,8 @@ impl<T> AcceptsContext for ExpectedContext<T> {
 /// Keep an owned context when the same value is needed for sealing and opening:
 ///
 /// ```no_run
-/// use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto, target::ScalarContext};
+/// use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto};
+/// use stack_encrypt::context::ScalarContext;
 /// # async fn example<K: stack_encrypt::kms::DataKeySource + stack_encrypt::kms::IndexKeySource + Sync + 'static>(cipher: &stack_encrypt::StackCipher<K>) -> Result<(), stack_encrypt::Error> {
 /// let context = ScalarContext::from(("users", "age"));
 /// let encrypted: Ciphertext = 42i32

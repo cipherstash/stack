@@ -92,7 +92,7 @@ use std::sync::Arc;
 
 use vitaminc_aead::{ContextPiece, IntoAad};
 
-use crate::target::{
+use crate::context::{
     AeadContext, Bind, BindPart, CallerContext, DeclaredContext, DeclaredScopes, NoCallerContext,
     OptionalContext, Parts, RequiredContext, Scope, ScopePart,
 };
@@ -752,7 +752,7 @@ pub trait SuppliedContext: sealed::Sealed {
 }
 
 mod sealed {
-    use crate::target::{
+    use crate::context::{
         AeadContext, CallerContext, DeclaredContext, DeclaredScopes, NoCallerContext,
         OptionalContext, RequiredContext, StoredContext,
     };
@@ -788,7 +788,7 @@ impl<C: PartsShape> SuppliedContext for RequiredContext<C> {
     }
 }
 /// A record that stores its context takes it as a `NonEmpty<T>`.
-impl<T> SuppliedContext for crate::target::StoredContext<T> {
+impl<T> SuppliedContext for crate::context::StoredContext<T> {
     fn supplies() -> CallerShape {
         NonEmpty::<T>::parts_shape()
     }
@@ -822,12 +822,12 @@ pub trait PartsShape: parts_sealed::Sealed {
 }
 mod parts_sealed {
     pub trait Sealed {}
-    impl<S, B> Sealed for crate::target::Parts<S, B> {}
-    impl<T> Sealed for crate::target::Scope<T> {}
-    impl<T> Sealed for crate::target::Bind<T> {}
-    impl Sealed for crate::target::CallerContext {}
-    impl Sealed for crate::target::AeadContext {}
-    impl Sealed for crate::target::ScalarContext {}
+    impl<S, B> Sealed for crate::context::Parts<S, B> {}
+    impl<T> Sealed for crate::context::Scope<T> {}
+    impl<T> Sealed for crate::context::Bind<T> {}
+    impl Sealed for crate::context::CallerContext {}
+    impl Sealed for crate::context::AeadContext {}
+    impl Sealed for crate::context::ScalarContext {}
     impl<T> Sealed for crate::NonEmpty<T> {}
     macro_rules! sealed_integers {
         ($($ty:ty),* $(,)?) => {$( impl Sealed for $ty {} )*};
@@ -861,7 +861,7 @@ macro_rules! one_scope_shapes {
         }
     )*};
 }
-one_scope_shapes!(CallerContext, AeadContext, crate::target::ScalarContext);
+one_scope_shapes!(CallerContext, AeadContext, crate::context::ScalarContext);
 impl<T> PartsShape for NonEmpty<T> {
     fn parts_shape() -> CallerShape {
         CallerShape::scope(Placeholder::of::<Self>())

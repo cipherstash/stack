@@ -812,7 +812,8 @@ fn render_targets_from(rows: &[Row]) -> String {
 
         use stack_encrypt::dynamic::frame::{Frame, OwnedFrame};
         use stack_encrypt::dynamic::ValueKind;
-        use stack_encrypt::target::{CallerContext, IndexSpec};
+        use stack_encrypt::context::CallerContext;
+        use stack_encrypt::target::IndexSpec;
 
         #imports
         use crate::encryption::targets::{#helpers refuse, refuse_query, Opener, Target, TargetError};

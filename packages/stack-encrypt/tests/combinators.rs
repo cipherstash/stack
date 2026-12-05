@@ -22,14 +22,16 @@ use std::fmt::Debug;
 use std::sync::atomic::Ordering;
 
 use common::{counting_cipher, recording_cipher, stack_cipher};
+use stack_encrypt::context::{
+    AeadContext, AllowsNoContext, CallerContext, DeclaredContext, RequiredContext, Scope,
+};
 use stack_encrypt::kms::{FakeDataKeySource, IdentifiedBy};
 use stack_encrypt::sem::{
     EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OpeTerm, OreBlockTerm, OreTerm, Tokenizer,
 };
 use stack_encrypt::target::{
-    self, equality, indexed, matching, open, passthrough, AeadContext, AllowsNoContext, Borrowed,
-    CallerContext, DeclaredContext, DecryptField, DecryptSource, Decryptable, Decryption,
-    EncryptTarget, Encrypted, Encryption, IndexSpec, Indexes, RequiredContext, Scope, TermSet,
+    self, equality, indexed, matching, open, passthrough, Borrowed, DecryptField, DecryptSource,
+    Decryptable, Decryption, EncryptTarget, Encrypted, Encryption, IndexSpec, Indexes, TermSet,
 };
 use stack_encrypt::{
     nonempty, CipherText, Decrypt, DecryptFrom, Encrypt, EncryptInto, Equality, Error,

@@ -7,7 +7,7 @@ error[E0277]: a field whose type stores a `std::string::String` as its context c
    = help: the trait `ContextFromField` is not implemented for `std::string::String`
    = note: the record gives each field a context of its own: the record's scope, then the field's name. Implement `ContextFromField` for `std::string::String` to store that context
 help: the following other types implement trait `From<T>`
-  --> src/target/context.rs
+  --> src/context/mod.rs
    |
    |   impl<'c, T: Clone + IntoContext<'c>> From<NonEmpty<T>> for StoredContext<T> {
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `StoredContext<T>` implements `From<NonEmpty<T>>`

@@ -22,7 +22,8 @@
 //! ```
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
 //! use stack_encrypt::sem::{EqualityTerm, OreTerm};
-//! use stack_encrypt::target::{indexed, Borrowed, CallerContext, Encrypted, Equality, Ore};
+//! use stack_encrypt::target::{indexed, Borrowed, Encrypted, Equality, Ore};
+//! use stack_encrypt::context::CallerContext;
 //! use stack_encrypt::{nonempty, StackCipher};
 //!
 //! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -66,15 +67,12 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use super::context::{AeadContext, CallerContext};
 use super::operations::{
     ciphertext, equality, json_terms, matching, matching_query, ope, open, ore, ore_block,
 };
 use super::source::{Owned, WipeSource};
-use super::{
-    DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption,
-    RequiredContext,
-};
+use super::{DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption};
+use crate::context::{AeadContext, CallerContext, RequiredContext};
 use crate::json::{JsonOptions, JsonTerms};
 use crate::op::Op;
 use crate::sem::{

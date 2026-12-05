@@ -7,13 +7,13 @@
 //! `encrypt_into` for a record, `decrypt_from` for a stored row, and the
 //! same for a query value under a [`QueryPlan`]. The caller's scopes and
 //! bindings come as the one context argument, built from
-//! [`Scope`](crate::target::Scope) and [`Bind`](crate::target::Bind), and
+//! [`Scope`](crate::context::Scope) and [`Bind`](crate::context::Bind), and
 //! a query takes scopes only: a binding on a query is refused before any
 //! key is requested ([`PlanError::BindInQuery`]).
 //!
 //! ```
 //! use stack_encrypt::dynamic::{record, Op, Planned, QueryTerm, frame::OwnedFrame};
-//! use stack_encrypt::target::Scope;
+//! use stack_encrypt::context::Scope;
 //! use stack_encrypt::{AsProtectedRef, DecryptFrom, EncryptInto, StackCipher, StackCipherText};
 //! use std::collections::BTreeMap;
 //! use recipher_frame::serde::to_vec;
@@ -86,7 +86,10 @@ use super::{
     into_encrypted_records, into_source_records, name_target, open_record, shape_record,
     write_record, Absent, EncryptedRecord, FieldPlan, Plan, SourceRecord,
 };
-use crate::contexts::{self, CallerShape, Contexts, LeafContext, Placeholder};
+use crate::context::display::{self, CallerShape, Contexts, LeafContext, Placeholder};
+use crate::context::{
+    AeadContext, CallerContext, DeclaredContext, ExpectedContext, OptionalContext,
+};
 use crate::dynamic::label::{field_label, join, IntoLabel, FROM_CALL, FROM_PLAN};
 use crate::dynamic::one_or_many::OneOrMany;
 use crate::dynamic::query::{field_operators, find, query_term, QueryTerm};
@@ -94,9 +97,8 @@ use crate::dynamic::target::{NoTargets, TargetResolver};
 use crate::dynamic::{Error, Op, Reason, TermBytes};
 use crate::kms::MaybeSend;
 use crate::target::{
-    ciphertext, indexed, inspect, open, AeadContext, Borrowed, CallerContext, DeclaredContext,
-    DecryptSource, Decryption, EncryptTarget, Encrypted, Encryption, ExpectedContext, IndexSpec,
-    Indexes, OptionalContext, Owned, Pending,
+    ciphertext, indexed, inspect, open, Borrowed, DecryptSource, Decryption, EncryptTarget,
+    Encrypted, Encryption, IndexSpec, Indexes, Owned, Pending,
 };
 use crate::target::{Step, YIELD_EVERY};
 use crate::{
@@ -165,7 +167,7 @@ impl<'p, V, R> Planned<'p, Plan, V, R> {
     ///
     /// As [`Plan::contexts`].
     pub fn contexts(&self) -> Result<Contexts, crate::Error> {
-        Ok(contexts::resolve(
+        Ok(display::resolve(
             self.plan.caller_shapes()?,
             CallerShape::both(caller_scope(), caller_bind()),
         ))
@@ -367,7 +369,7 @@ where
         Planned<'p, Plan, V, R>: 's,
     {
         Encryption::from_build(
-            contexts::caller_leaf(),
+            display::caller_leaf(),
             move |source: &Planned<'p, Plan, V, R>, cipher, context: Self::ContextInput| {
                 encrypt_record(
                     cipher,
@@ -385,7 +387,7 @@ where
         Planned<'p, Plan, V, R>: 's,
     {
         Encryption::from_owned_build(
-            contexts::caller_leaf(),
+            display::caller_leaf(),
             move |source: Planned<'p, Plan, V, R>, cipher, context: Self::ContextInput| {
                 let Planned {
                     plan,
@@ -956,7 +958,7 @@ impl QueryPlan {
     ///
     /// As [`Plan::contexts`].
     pub fn contexts(&self) -> Result<LeafContext, crate::Error> {
-        let contexts = contexts::resolve(
+        let contexts = display::resolve(
             self.plan.caller_shapes()?,
             CallerShape::scope(caller_scope()),
         );
@@ -1007,7 +1009,7 @@ where
         Planned<'p, QueryPlan, V, R>: 's,
     {
         Encryption::from_build(
-            contexts::caller_leaf(),
+            display::caller_leaf(),
             move |source: &Planned<'p, QueryPlan, V, R>, cipher, context: Self::ContextInput| {
                 let scopes = context
                     .into_inner()
@@ -1025,7 +1027,7 @@ where
         Planned<'p, QueryPlan, V, R>: 's,
     {
         Encryption::from_owned_build(
-            contexts::caller_leaf(),
+            display::caller_leaf(),
             move |source: Planned<'p, QueryPlan, V, R>, cipher, context: Self::ContextInput| {
                 let scopes = context
                     .into_inner()

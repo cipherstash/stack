@@ -10,10 +10,10 @@ use std::cmp::Ordering;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::Arc;
 
+use stack_encrypt::context::{CallerContext, DeclaredContext, NoCallerContext, RequiredContext};
 use stack_encrypt::sem::{EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OreTerm};
 use stack_encrypt::target::{
-    ciphertext, equality, CallerContext, DeclaredContext, DecryptSource, Decryption, EncryptTarget,
-    Encryption, NoCallerContext, Pending, Request, RequiredContext,
+    ciphertext, equality, DecryptSource, Decryption, EncryptTarget, Encryption, Pending, Request,
 };
 use stack_encrypt::{
     nonempty, DecryptFrom, EmptyError, EncryptInto, Error, NonEmpty, StackCipher, StackCipherText,

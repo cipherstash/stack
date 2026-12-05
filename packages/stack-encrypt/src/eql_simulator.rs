@@ -44,7 +44,7 @@
 //! use serde_json::json;
 //! use stack_encrypt::eql_simulator;
 //! use stack_encrypt::json::{JsonDocument, JsonOptions, JsonPath, JsonPlaintext};
-//! use stack_encrypt::target::{AeadContext, CallerContext};
+//! use stack_encrypt::context::{AeadContext, CallerContext};
 //! use stack_encrypt::{nonempty, DecryptFrom, EncryptInto, StackCipher};
 //!
 //! let cipher = StackCipher::builder()

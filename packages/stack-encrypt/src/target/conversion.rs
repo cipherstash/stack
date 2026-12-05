@@ -1,9 +1,7 @@
 //! Owned conversions over core-owned declarations.
 
-use super::{
-    AcceptsContext, AllowsNoContext, CipherRef, ContextInput, Decryption, Encryption, IndexSpec,
-    Owned, Pending,
-};
+use super::{CipherRef, Decryption, Encryption, IndexSpec, Owned, Pending};
+use crate::context::{AcceptsContext, AllowsNoContext, ContextInput};
 use crate::KeysetCipher;
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroize;

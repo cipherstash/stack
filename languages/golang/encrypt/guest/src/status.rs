@@ -438,7 +438,7 @@ mod tests {
     /// classified as the dynamic path classifies it.
     #[test]
     fn an_input_refusal_is_the_callers_input() {
-        use stack_encrypt::refusal::{Error, Reason};
+        use stack_encrypt::error::refusal::{Error, Reason};
         let refused = Error::Source {
             field: None,
             row: None,

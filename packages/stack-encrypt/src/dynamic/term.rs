@@ -47,14 +47,13 @@ use vitaminc_normalize::{domain_of, normalize, NormalizeError};
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::{Error, Reason};
+use crate::context::CallerContext;
 use crate::json::{JsonOptions, JsonPath};
 use crate::sem::{
     ope, order_error, order_pending, ore, ore_block, ore_block_error, target_of, DefaultMatch,
     MatchOptions, Side, TermError, Tokenizer,
 };
-use crate::target::{
-    chosen, CallerContext, Encryption, Index, IndexSpec, Pending, Source, WipeSource,
-};
+use crate::target::{chosen, Encryption, Index, IndexSpec, Pending, Source, WipeSource};
 use crate::value::{Date, Decimal, Timestamp};
 use crate::Orderable;
 use crate::{Encrypt, IntoPrfContext, KeysetCipher, NonEmpty};

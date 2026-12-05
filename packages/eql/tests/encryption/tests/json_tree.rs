@@ -30,7 +30,8 @@ use stack_encrypt::json::{
     JsonChildPlaintext, JsonDocument, JsonLeafQuery, JsonOptions, JsonPath, JsonPlaintext,
     JsonQuery, JsonSelector, JsonSubtreeKey, Segment,
 };
-use stack_encrypt::target::{json_document, Borrowed, CallerContext};
+use stack_encrypt::target::{json_document, Borrowed};
+use stack_encrypt::context::CallerContext;
 use stack_encrypt::{AsProtectedRef as _, DecryptFrom, Label, NonEmpty};
 
 fn column() -> NonEmpty<Identifier> {

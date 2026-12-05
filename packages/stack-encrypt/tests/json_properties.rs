@@ -30,11 +30,11 @@ use common::stack_cipher;
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 use serde_json::{json, Map, Value};
+use stack_encrypt::context::{AeadContext, CallerContext};
 use stack_encrypt::eql_simulator;
 use stack_encrypt::json::{
     JsonDocument, JsonNode, JsonOptions, JsonPath, JsonPlaintext, JsonSubtree, Segment,
 };
-use stack_encrypt::target::{AeadContext, CallerContext};
 use stack_encrypt::{nonempty, DecryptFrom, Error, StackCipher};
 use stack_kms::FakeDataKeySource;
 

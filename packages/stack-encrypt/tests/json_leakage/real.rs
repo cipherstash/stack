@@ -18,13 +18,14 @@
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
+use stack_encrypt::context::{CallerContext, DeclaredContext};
 use stack_encrypt::dynamic::{
     self,
     frame::{Frame, OwnedFrame},
     record, Op, Operand, TargetDescriptor, TargetError, TargetOptions, TargetResolver, ValueKind,
 };
 use stack_encrypt::json::{JsonDocument, JsonLeafQuery, JsonOptions, JsonPath, JsonQuery};
-use stack_encrypt::target::{json_document, Borrowed, CallerContext, DeclaredContext, IndexSpec};
+use stack_encrypt::target::{json_document, Borrowed, IndexSpec};
 use stack_encrypt::{nonempty, AsProtectedRef as _, KeysetCipher, Label, Pending, StackCipher};
 use stack_kms::FakeDataKeySource;
 

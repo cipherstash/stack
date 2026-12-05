@@ -5,7 +5,7 @@ error[E0277]: the trait bound `RequiredContext<CallerContext>: AllowsNoContext` 
    |                                                     ^^^^^^^^^^^^ the trait `AllowsNoContext` is not implemented for `RequiredContext<CallerContext>`
    |
 help: the following other types implement trait `AllowsNoContext`
-  --> src/target/input.rs
+  --> src/context/input.rs
    |
    | impl AllowsNoContext for NoCallerContext {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NoCallerContext`
@@ -31,7 +31,7 @@ error[E0277]: the trait bound `RequiredContext<CallerContext>: AllowsNoContext` 
    |                                       ^^^^^^^^^^^^ the trait `AllowsNoContext` is not implemented for `RequiredContext<CallerContext>`
    |
 help: the following other types implement trait `AllowsNoContext`
-  --> src/target/input.rs
+  --> src/context/input.rs
    |
    | impl AllowsNoContext for NoCallerContext {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NoCallerContext`
@@ -59,7 +59,7 @@ error[E0277]: the trait bound `RequiredContext<AeadContext>: AllowsNoContext` is
    |                                         the trait `AllowsNoContext` is not implemented for `RequiredContext<AeadContext>`
    |
 help: the following other types implement trait `AllowsNoContext`
-  --> src/target/input.rs
+  --> src/context/input.rs
    |
    | impl AllowsNoContext for NoCallerContext {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NoCallerContext`
@@ -87,7 +87,7 @@ error[E0277]: the trait bound `RequiredContext<CallerContext>: AllowsNoContext` 
    |                required by a bound introduced by this call
    |
 help: the following other types implement trait `AllowsNoContext`
-  --> src/target/input.rs
+  --> src/context/input.rs
    |
    | impl AllowsNoContext for NoCallerContext {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NoCallerContext`

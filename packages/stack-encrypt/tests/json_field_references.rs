@@ -15,13 +15,14 @@ use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 
 use serde_json::{json, Value};
+use stack_encrypt::context::{AeadContext, Scope};
 use stack_encrypt::eql_simulator;
+use stack_encrypt::error::refusal::Reason;
 use stack_encrypt::json::{
     JsonChildPlaintext, JsonDocument, JsonLeafQuery, JsonPlaintext, JsonQuery,
 };
-use stack_encrypt::refusal::Reason;
 use stack_encrypt::sem::TermError;
-use stack_encrypt::target::{AeadContext, DecryptSource, EncryptTarget, Scope};
+use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{nonempty, DecryptFrom, EncryptInto, Error, KeysetCipher, StackCipher};
 use stack_kms::FakeDataKeySource;
 use zeroize::Zeroize;
@@ -420,7 +421,7 @@ mod the_fields_options {
 
     impl EncryptTarget<JsonPlaintext> for AgeOrdered {
         type ContextInput =
-            stack_encrypt::target::RequiredContext<stack_encrypt::target::CallerContext>;
+            stack_encrypt::context::RequiredContext<stack_encrypt::context::CallerContext>;
         fn encryption<'s, K: 'static>(
         ) -> stack_encrypt::Encryption<'s, JsonPlaintext, Self, K, Self::ContextInput>
         where
@@ -1611,13 +1612,14 @@ mod a_nullable_field {
 #[cfg(feature = "dynamic")]
 mod as_the_data_plan_derives {
     use super::*;
+    use stack_encrypt::context::DeclaredContext;
     use stack_encrypt::dynamic::{
         self,
         frame::{Frame, OwnedFrame},
         record, Op, Operand, TargetDescriptor, TargetError, TargetOptions, TargetResolver,
         ValueKind,
     };
-    use stack_encrypt::target::{DeclaredContext, IndexSpec};
+    use stack_encrypt::target::IndexSpec;
     use stack_encrypt::{AsProtectedRef as _, Label, Pending};
 
     /// A resolver holding `JsonSearch`, a document. The engine derives the

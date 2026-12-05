@@ -27,7 +27,7 @@ use stack_encrypt::dynamic::{
     self, frame::OwnedFrame, record, FieldPlan, Op, Operand, TargetDescriptor, ValueKind,
 };
 use stack_encrypt::op::{Probabilistic, Stats};
-use stack_encrypt::target::Scope;
+use stack_encrypt::context::Scope;
 use stack_encrypt::{ContextPiece, Encrypt, Error, KeysetCipher, NonEmpty, StackCipher};
 use stack_encrypt::{DecryptSource, EncryptInto, EncryptTarget};
 use std::cmp::Ordering;

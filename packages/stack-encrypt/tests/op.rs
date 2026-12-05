@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use common::{stack_cipher, CountingSource};
+use stack_encrypt::context::{CallerContext, NoScope, Scope};
 use stack_encrypt::field_reference::Root;
 use stack_encrypt::kms::IdentifiedBy;
 use stack_encrypt::op::{self, Limit, Probabilistic, Stats};
@@ -23,8 +24,7 @@ use stack_encrypt::sem::{
     TermError, Tokenizer,
 };
 use stack_encrypt::target::{
-    CallerContext, DecryptSource, EncryptTarget, Encryption, Index, IndexSpec, NoScope, Scope,
-    WipeSource,
+    DecryptSource, EncryptTarget, Encryption, Index, IndexSpec, WipeSource,
 };
 use stack_encrypt::{
     nonempty, DecryptFrom, EncryptInto, Encrypted, Equality, Error, FieldReference, Label,

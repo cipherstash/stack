@@ -24,7 +24,7 @@ use vitaminc_aead::plaintext::{
     Encrypt as _, EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
 };
 
-use crate::refusal::Found;
+use crate::error::refusal::Found;
 
 impl Found {
     /// The kind of a scalar, from the logical type and the physical value

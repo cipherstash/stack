@@ -5,9 +5,8 @@
 //! `EncryptRef`. The operation wipes the value it is handed, which is
 //! `Zeroize`.
 use stack_encrypt::sem::{EqualityTerm, MatchTerms, OpeTerm, OreTerm};
-use stack_encrypt::target::{
-    ciphertext, equality, matching, ope, ore, CallerContext, Owned, Pending,
-};
+use stack_encrypt::target::{ciphertext, equality, matching, ope, ore, Owned, Pending};
+use stack_encrypt::context::CallerContext;
 use stack_encrypt::{nonempty, Encrypt, EncryptRef, KeysetCipher, Orderable, StackCipherText};
 use stack_kms::FakeDataKeySource;
 use zeroize::Zeroize;

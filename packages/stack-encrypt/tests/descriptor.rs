@@ -9,8 +9,9 @@
 mod common;
 
 use common::recording_cipher;
+use stack_encrypt::context::Scope;
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{DecryptSource, EncryptTarget, Encrypted, Scope};
+use stack_encrypt::target::{DecryptSource, EncryptTarget, Encrypted};
 use stack_encrypt::{
     nonempty, DecryptFrom, Describe, Descriptor, EncryptInto, Error, Label, NonEmpty,
     StackCipherText,

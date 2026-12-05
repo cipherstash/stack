@@ -267,7 +267,7 @@ fn the_supplied_context_of_each_input_is_what_the_caller_passes() {
         CallerShape::both(Placeholder::scope::<u64>(), Placeholder::bind::<u128>())
     );
     assert_eq!(
-        OptionalContext::<Parts<Option<Scope<u64>>, crate::target::NoBind>>::supplies(),
+        OptionalContext::<Parts<Option<Scope<u64>>, crate::context::NoBind>>::supplies(),
         CallerShape::scope(Placeholder::scope::<u64>().as_optional())
     );
     assert_eq!(

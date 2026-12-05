@@ -751,7 +751,8 @@ fn query_tokens(value: &OwnedFrame, options: &MatchOptions) -> Result<QueryToken
 /// use stack_encrypt::dynamic::{check_query, frame, record, Op, Reason, frame::OwnedFrame};
 /// use stack_encrypt::AsProtectedRef;
 /// # use stack_encrypt::dynamic::{TargetDescriptor, TargetError, TargetOptions, TargetResolver, ValueKind};
-/// # use stack_encrypt::target::{DeclaredContext, IndexSpec};
+/// # use stack_encrypt::context::DeclaredContext;
+/// # use stack_encrypt::target::IndexSpec;
 /// # use stack_encrypt::{KeysetCipher, Label, Pending, StackCipher};
 /// # /// A host whose `JsonSearch` names the compiled predicate's domain.
 /// # struct Documents;

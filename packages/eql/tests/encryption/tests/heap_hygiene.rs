@@ -597,7 +597,7 @@ mod owned_seals {
     use serde_json::{json, Value};
     use stack_encrypt::json::{JsonOptions, JsonPlaintext, JsonTarget};
     use stack_encrypt::plan::PlanError;
-    use stack_encrypt::target::{CallerContext, DeclaredContext, Scope, StoredContext};
+    use stack_encrypt::context::{CallerContext, DeclaredContext, Scope, StoredContext};
     use stack_encrypt::{nonempty, EncryptInto, EncryptTarget, Error, NonEmpty};
 
     fn column() -> NonEmpty<Identifier> {

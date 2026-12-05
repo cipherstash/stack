@@ -4,7 +4,8 @@
 //! scope's type and no other, and takes them once.
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{EncryptTarget, Scope};
+use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::context::Scope;
 use stack_encrypt::{Encrypted, StackCipher};
 use zeroize::Zeroize;
 

@@ -43,9 +43,9 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, Op, Operand, Planned, QueryTerm};
 use stack_encrypt::json::JsonPlaintext;
-use stack_encrypt::target::transcode::Reader as _;
-use stack_encrypt::target::{AeadContext, Bind, Parts, Scope};
-use stack_encrypt::testing::{bind, scope, Expect};
+use stack_encrypt::sealed::transcode::Reader as _;
+use stack_encrypt::context::{AeadContext, Bind, Parts, Scope};
+use stack_encrypt::context::testing::{bind, scope, Expect};
 use stack_encrypt::{
     assert_context, nonempty, AsProtectedRef as _, CipherText, Controlled as _, DecryptFrom,
     DecryptSource, EncryptInto, EncryptTarget, Error, NonEmpty, StackCipherText,

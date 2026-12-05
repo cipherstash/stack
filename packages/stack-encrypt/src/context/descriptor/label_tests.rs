@@ -142,7 +142,7 @@ fn a_reserved_character_is_not_quoted() {
 /// file, so the Rust and Go rules cannot drift apart silently.
 fn segment_fixture() -> (Vec<String>, Vec<String>) {
     let json: serde_json::Value =
-        serde_json::from_str(include_str!("../../tests/fixtures/label_segments.json"))
+        serde_json::from_str(include_str!("../../../tests/fixtures/label_segments.json"))
             .expect("a valid fixture");
     let list = |key: &str| {
         json[key]

@@ -50,7 +50,7 @@ use super::{absence, take, Absent, FieldPlan, NullMode, Output, Plan};
 use crate::dynamic::kind::convert;
 use crate::dynamic::one_or_many::OneOrMany;
 use crate::dynamic::{Error, Reason, TargetError};
-use crate::refusal::Found;
+use crate::error::refusal::Found;
 use vitaminc_aead::plaintext::SealedNull;
 
 // =============================================================================

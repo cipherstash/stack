@@ -122,11 +122,12 @@ use stack_kms::MaybeSend;
 pub(crate) mod stats;
 pub use stats::{Limit, Stats, DEFAULT_CONFIDENCE, MAX_ROWS};
 
+use crate::context::DeclaredContext;
 use crate::sem::{
     query, EqualityTerm, MatchConfig, MatchQuery, MatchTerms, OpeTerm, OreBlockTerm, OreTerm,
     QueryTokens, RangeQuery,
 };
-use crate::target::{DeclaredContext, Equality, Index, Match, Ope, Ore, OreBlock, Owned, Pending};
+use crate::target::{Equality, Index, Match, Ope, Ore, OreBlock, Owned, Pending};
 use crate::{Error, KeysetCipher, Label, NonEmpty, Orderable};
 
 /// A query operator: a unit type naming what a query asks of the server,

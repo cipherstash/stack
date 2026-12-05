@@ -11,7 +11,7 @@
 //! the response-scoping rules that keep one fulfilment from consuming a
 //! sibling's key material are unit-testable on their own.
 
-use super::context::AeadContext;
+use crate::context::AeadContext;
 use std::sync::Arc;
 
 use stack_kms::{DataKey, DataKeyWithTag, Iv};
@@ -76,7 +76,7 @@ impl Request {
     /// A descriptor is rendered from the context's parts, so the context
     /// need only convert into an [`AeadContext`]: any `IntoContext` type a
     /// [`StackCipherText`](crate::StackCipherText) seals under can request
-    /// the key it seals with, and a [`CallerContext`](super::CallerContext)
+    /// the key it seals with, and a [`CallerContext`](crate::context::CallerContext)
     /// converts as it is.
     pub fn generate_data_key(context: impl Into<AeadContext>) -> Self {
         Self::generate_under(Descriptor::of(context.into()))

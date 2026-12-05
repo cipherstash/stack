@@ -334,7 +334,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! `dynamic::record::Plan::contexts` (with the `dynamic` feature), and a
 //! prepared call has [`Pending::context`](target::Pending::context). The
 //! `testing` feature adds `assert_context!`, which pins a context in a
-//! test. See [`contexts`] for the rendering. A field with a binding shows
+//! test. See [`context::display`] for the rendering. A field with a binding shows
 //! its query context and its stored context; see
 //! [`CallerContext`] for the two.
 //!
@@ -485,7 +485,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! `OpaqueBlob` encodes the value with Vitamin C's versioned storage
 //! profile. The Go SDK's opaque structs use the same profile. `OpaqueBlob`
 //! then seals the encoded bytes as one leaf, in the same way as a scalar.
-//! The [`blob`] module docs cover the format, the errors, what the
+//! The [`value::blob`] module docs cover the format, the errors, what the
 //! ciphertext's length reveals, and what is wiped.
 //!
 //! ```
@@ -586,7 +586,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! - do not derive `Clone`, because each clone is another copy to wipe.
 //!
 //! Each field is sealed under its own context and nothing else, and the
-//! caller cannot add to it ([`target::DeclaredScopes`]). So two records of
+//! caller cannot add to it ([`context::DeclaredScopes`]). So two records of
 //! the same type can exchange a sealed field, and both still decrypt.
 //! Binding each field to its row needs the row ID declared on the record as
 //! a binding. The attributes that declare a caller's scope or binding are
@@ -637,7 +637,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! A record can also be derived from one whole value, with
 //! `#[stash(plaintext = String)]`. Every field is then derived from that
 //! value, under one context that the caller must supply
-//! ([`target::RequiredContext`]). For example, a [`Ciphertext`] field and an
+//! ([`context::RequiredContext`]). For example, a [`Ciphertext`] field and an
 //! [`sem::EqualityTerm`] field make a value you can search for. A record of
 //! this kind can be a field of a `struct` record, like any target.
 //!
@@ -714,15 +714,14 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[doc(hidden)]
 pub mod __private;
 pub mod audit;
-pub mod blob;
 pub mod cipher;
-pub mod contexts;
+pub mod context;
 pub mod credential;
-mod scalar;
+pub mod error;
+pub mod sealed;
 pub use audit::{AuditMetadata, AuditValue, Audited};
-pub use blob::{BlobError, OpaqueBlob};
 pub use credential::{KeySource, WithCredential};
-pub use scalar::{Ciphertext, OpaqueDecode, OpaqueEncode};
+pub use sealed::{Ciphertext, OpaqueDecode, OpaqueEncode};
 /// The identity of a key source that has one of its own: an access key, a
 /// saved login, or a test double. It is stack-auth's type.
 ///
@@ -732,9 +731,7 @@ pub use scalar::{Ciphertext, OpaqueDecode, OpaqueEncode};
 /// [`StackCipherBuilder::init`], where the compiler works it out from the
 /// key source.
 pub use stack_kms::OwnIdentity;
-#[cfg(test)]
-mod codes;
-pub mod descriptor;
+pub use value::blob::{BlobError, OpaqueBlob};
 #[cfg(feature = "dynamic")]
 pub mod dynamic;
 #[cfg(any(test, feature = "eql-simulator"))]
@@ -744,29 +741,26 @@ pub mod json;
 pub mod keyset;
 pub mod op;
 pub mod plan;
-pub mod refusal;
 pub mod sem;
 pub mod target;
-#[cfg(feature = "testing")]
-pub mod testing;
 pub mod value;
 
 #[cfg(feature = "http")]
 pub use cipher::WithAuthStrategy;
-pub use cipher::{
-    Error, LeafBytesError, NoKms, PendingStackCipherText, SealedValue, StackCipher,
-    StackCipherBuilder, StackCipherText, WithKeySource,
-};
-pub use contexts::{
+pub use cipher::{NoKms, PendingStackCipherText, StackCipher, StackCipherBuilder, WithKeySource};
+pub use context::descriptor::{Describe, Description, Descriptor, Label, LabelError};
+pub use context::display::{
     CallContexts, CallerShape, ContextTree, Contexts, FieldContext, Kind, LeafContext, Placeholder,
     SuppliedContext,
 };
-pub use descriptor::{Describe, Description, Descriptor, Label, LabelError};
+pub use context::CallerContext;
+pub use error::Error;
 pub use field_reference::{
     BetweenQuery, FieldQuery, FieldReference, Needs, QueryInput, Ready, ScopeInput,
 };
 pub use keyset::KeysetCipher;
 pub use plan::PlanError;
+pub use sealed::{LeafBytesError, SealedValue, StackCipherText};
 // stack-kms is a public dependency: `StackCipher` is generic over its
 // `DataKeySource`, and `StackCipherBuilder::kms` takes its `StackKms`. It is
 // versioned on its own (release-plz.toml), so a caller reaches it through
@@ -779,9 +773,9 @@ pub use stack_kms as kms;
 /// crate, so a binding encodes an error from any of them the same way.
 pub use stack_kms::{diagnostic, ErrorPayload};
 pub use target::{
-    CallerContext, CipherRef, DecryptField, DecryptFrom, DecryptSource, Decryptable, Decryption,
-    EncryptInto, EncryptTarget, Encrypted, Encryption, Equality, Index, IndexSpec, Indexes, Json,
-    Match, Ope, Ore, OreBlock, Pending, PendingFuture, Request, Responses, TermSet,
+    CipherRef, DecryptField, DecryptFrom, DecryptSource, Decryptable, Decryption, EncryptInto,
+    EncryptTarget, Encrypted, Encryption, Equality, Index, IndexSpec, Indexes, Json, Match, Ope,
+    Ore, OreBlock, Pending, PendingFuture, Request, Responses, TermSet,
 };
 
 // Re-export the vitaminc AEAD surface callers need to drive the cipher, so they

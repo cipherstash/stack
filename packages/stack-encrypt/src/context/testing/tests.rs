@@ -127,14 +127,17 @@ fn the_placeholder_helpers_name_their_parts() {
     );
     assert_eq!(scope::<u64>("tenant").to_string(), "{tenant: u64}");
     assert_eq!(bind::<u128>("row").to_string(), "{row: u128}");
-    assert_eq!(bind::<u128>("row").kind(), crate::contexts::Kind::Bind);
+    assert_eq!(
+        bind::<u128>("row").kind(),
+        crate::context::display::Kind::Bind
+    );
     assert_eq!(
         stored_scope::<u64>("tenant"),
         Placeholder::from_plaintext("tenant", "u64")
     );
     assert_eq!(
         stored_bind::<u128>("id").kind(),
-        crate::contexts::Kind::Bind
+        crate::context::display::Kind::Bind
     );
     assert_eq!(
         stored_bind::<u128>("id").to_string(),
@@ -169,15 +172,16 @@ fn a_subject_without_one_context_says_why() {
         "{message}"
     );
 
-    let empty = crate::contexts::resolve(Vec::new(), crate::contexts::CallerShape::none());
+    let empty =
+        crate::context::display::resolve(Vec::new(), crate::context::display::CallerShape::none());
     let message = check_single(&empty, one(&[Expect::from("users")])).unwrap_err();
     assert!(
         message.contains("the declaration seals and indexes nothing"),
         "{message}"
     );
-    let named = crate::contexts::resolve(
-        crate::contexts::name(crate::contexts::caller_leaf(), "email"),
-        crate::contexts::CallerShape::none(),
+    let named = crate::context::display::resolve(
+        crate::context::display::name(crate::context::display::caller_leaf(), "email"),
+        crate::context::display::CallerShape::none(),
     );
     let message = check_single(&named, one(&[Expect::from("users")])).unwrap_err();
     assert!(
@@ -257,12 +261,14 @@ fn each_context_of_a_call_is_checked_in_order() {
 #[test]
 fn a_binding_needs_both_contexts_stated() {
     let own = crate::nonempty!("users").with("email");
-    let with_binding = crate::contexts::resolve(
-        crate::contexts::substitute(
-            crate::contexts::caller_leaf(),
-            &crate::contexts::Shape::under(crate::contexts::piece_of(own).into_inner()),
+    let with_binding = crate::context::display::resolve(
+        crate::context::display::substitute(
+            crate::context::display::caller_leaf(),
+            &crate::context::display::Shape::under(
+                crate::context::display::piece_of(own).into_inner(),
+            ),
         ),
-        crate::contexts::CallerShape::bind(Placeholder::bind::<u128>()),
+        crate::context::display::CallerShape::bind(Placeholder::bind::<u128>()),
     );
     let leaf = with_binding.single().unwrap();
     let message = check_single(leaf, one(&[Expect::from("users")])).unwrap_err();

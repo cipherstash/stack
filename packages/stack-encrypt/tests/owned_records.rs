@@ -12,11 +12,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use stack_encrypt::context::{
+    AcceptsContext, AeadContext, Bind, NoCallerContext, OptionalContext, RequiredContext,
+    ScalarContext, Scope,
+};
 use stack_encrypt::sem::{EqualityTerm, MatchTerms, OreTerm};
 use stack_encrypt::target::{
-    AcceptsContext, AeadContext, Bind, DecryptField, DecryptSource, Decryptable, Decryption,
-    EncryptTarget, Encryption, NoCallerContext, OptionalContext, Owned, RequiredContext,
-    ScalarContext, Scope,
+    DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption, Owned,
 };
 use stack_encrypt::{
     nonempty, Ciphertext, Controlled, DecryptFrom, EncryptInto, Encrypted, Error, NonEmpty,
