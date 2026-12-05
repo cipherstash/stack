@@ -1144,7 +1144,7 @@ to G3 have merged into `next`. The others are based on it.
 | G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, merged |
 | G3 | `vitaminc-normalize` moves into this repository | #2052, merged |
 | G4 | Long test blocks move to `tests.rs` files | #2055, draft |
-| G5 | The layout of `vitaminc-aead` | Not started |
+| G5 | The layout of `vitaminc-aead` | #2061, draft, stacked on #2055 |
 | G6 | The layout of the shared modules of `stack-encrypt` | Not started |
 | G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2057, draft: `cargo vet` needs three crates covered |
 | G8 | `TextMatch` stores the empty filter for text that cuts no token | #2054, draft |
