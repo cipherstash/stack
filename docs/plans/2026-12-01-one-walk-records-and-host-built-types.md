@@ -2183,7 +2183,10 @@ codec. After step 1.3, that fuzzing covers the new node.
     check finds that a sink does not work, the document is built once as it
     is walked. The question comes back at step 2.4.
 27. JSON from a walked value: what does the JSON tree do with a scalar
-    that JSON has no kind for? A date and bytes are two examples.
+    that JSON has no kind for? A date and bytes are two examples. Answered:
+    it refuses the value. The JSON tree takes JSON kinds only, and the
+    caller converts anything else first. A document read back is then the
+    same value that went in.
 28. JSON with no copies: how does the declaration read a document without
     copying it first? Answered, in two parts.
 
