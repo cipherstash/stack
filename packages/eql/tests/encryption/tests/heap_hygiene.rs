@@ -10,13 +10,6 @@
 //! indexed, when the value is refused or fails to open, and when the
 //! pending work is dropped before its keys arrive. stack-encrypt's
 //! `tests/heap_hygiene.rs` holds its dynamic paths the same way.
-//!
-//! One free is excluded by name: vitaminc-encrypt 0.6.0's aws-lc backend
-//! (`backend::aws_lc::CipherKey::seal`, native builds only) frees an unwiped
-//! plaintext buffer on every seal; that is vitaminc's to fix. It is counted
-//! and printed, never silent, and every other free on those paths is still
-//! watched. The spy recognises these frees by their backtrace, so a build
-//! without symbols fails rather than passes.
 
 //!
 //! Unix only: the spy scans a freed block with libc's `memmem`, not as a
@@ -55,16 +48,8 @@ thread_local! {
 /// threads, and the findings below are one set.
 static GATE: Mutex<()> = Mutex::new(());
 
-/// The marked frees seen, as backtraces; and how many each exclusion took.
+/// The marked frees seen, as backtraces.
 static FOUND: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static EXCLUDED: Mutex<[usize; 1]> = Mutex::new([0; 1]);
-
-/// The frames whose frees are excluded, each with what it is (see the module
-/// docs): vitaminc's aws-lc seal.
-const EXCLUSIONS: [(&str, &str); 1] = [(
-    "vitaminc_encrypt::backend::aws_lc::CipherKey::seal",
-    "vitaminc's aws-lc seal",
-)];
 
 /// Whether the `len` bytes at `ptr` hold [`MARK`]. A freed block can hold
 /// bytes Rust never initialised (a `Vec`'s spare capacity, a struct's
@@ -112,21 +97,10 @@ unsafe impl GlobalAlloc for Spy {
             if holds_mark(ptr, layout.size()) {
                 BUSY.with(|busy| busy.set(true));
                 let trace = std::backtrace::Backtrace::force_capture().to_string();
-                // Symbol demangling differs by platform: Linux writes
-                // `<…::CipherKey>::seal`, macOS `…::CipherKey::seal`. Match
-                // with the angle brackets dropped.
-                let plain = trace.replace(['<', '>'], "");
-                if let Some(at) = EXCLUSIONS
-                    .iter()
-                    .position(|(frame, _)| plain.contains(frame))
-                {
-                    EXCLUDED.lock().unwrap()[at] += 1;
-                } else {
-                    FOUND
-                        .lock()
-                        .unwrap()
-                        .push(format!("{} bytes freed unwiped:\n{trace}", layout.size()));
-                }
+                FOUND
+                    .lock()
+                    .unwrap()
+                    .push(format!("{} bytes freed unwiped:\n{trace}", layout.size()));
                 BUSY.with(|busy| busy.set(false));
             }
         }
@@ -163,17 +137,10 @@ fn allocations_of(size: usize, what: &str, f: impl FnOnce()) -> usize {
 /// [`watched`], for a caller already holding [`GATE`].
 fn watched_in_gate<T>(what: &str, f: impl FnOnce() -> T) -> T {
     FOUND.lock().unwrap().clear();
-    *EXCLUDED.lock().unwrap() = [0; 1];
     WATCHING.with(|on| on.set(true));
     let out = f();
     WATCHING.with(|on| on.set(false));
     let found = std::mem::take(&mut *FOUND.lock().unwrap());
-    let excluded = std::mem::take(&mut *EXCLUDED.lock().unwrap());
-    for ((_, name), skipped) in EXCLUSIONS.iter().zip(excluded) {
-        if skipped > 0 {
-            eprintln!("{what}: skipped {skipped} unwiped frees in {name}");
-        }
-    }
     assert!(
         found.is_empty(),
         "{what}: {} heap blocks were freed with plaintext in them:\n{}",

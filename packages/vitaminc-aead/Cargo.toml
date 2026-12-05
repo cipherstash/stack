@@ -18,7 +18,7 @@ rust-version = "1.89.0"
 publish = false
 
 [package.metadata.docs.rs]
-features = ["jiff", "rust_decimal", "uuid", "hlist"]
+features = ["aes", "jiff", "rust_decimal", "uuid"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
@@ -31,9 +31,6 @@ bytes = { version = "^1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2.0.18"
 zeroize = { version = "1", features = ["derive"] }
-# `stream::iter(..).buffered(..)` for the bounded per-leaf defaults of
-# `AsyncCipher`'s `seal_many` and `open_many`. No runtime.
-futures-util = { version = "0.3.31", default-features = false, features = ["alloc"] }
 
 # Optional `Encrypt` sources for logical types: a date and a timestamp,
 # a decimal, and a uuid. Each is a few lines over the core model.
@@ -57,19 +54,27 @@ version = "1"
 default-features = false
 optional = true
 
+# The AES-256-GCM cipher (`aes`): aws-lc-rs on native targets, RustCrypto's
+# aes-gcm on wasm32.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.aws-lc-rs]
+version = "1.17.0"
+optional = true
+
+[dependencies.aes-gcm]
+version = "0.10"
+default-features = false
+features = ["aes", "alloc", "zeroize"]
+optional = true
+
 [features]
+# The AES-256-GCM `Cipher` and its key, in the `aes` module.
+aes = ["dep:aws-lc-rs", "dep:aes-gcm"]
+# Not an API. Forces the RustCrypto backend on native targets, so its tests
+# run without a wasm toolchain.
+_test-rust-crypto-backend = ["aes"]
 jiff = ["dep:jiff"]
 rust_decimal = ["dep:rust_decimal"]
 uuid = ["dep:uuid"]
-# Opt-in HList-based ciphertext shape. Trades the dynamic `Cipher::Ok` enum
-# (heap-allocated `Vec`s, `Box<dyn Any>` passthrough) for a per-call typed
-# builder where the full structural shape is encoded in the type system —
-# no heap nodes, no type erasure, statically-typed passthrough access.
-#
-# Best suited to native Rust performance-sensitive paths; the dynamic
-# default remains preferable for wasm32 / JS bindings where bundle size
-# and runtime-determined shapes matter more.
-hlist = []
 # Not an API. Makes `plaintext::render`, the path notation tests assert
 # against, reachable from sibling crates' tests. Only path-only
 # dev-dependencies turn it on, so no published build has it.
@@ -86,6 +91,12 @@ quickcheck = "1.1.0"
 quickcheck_macros = "1.2.0"
 # Compile-fail tests for the derive macros' guards — see tests/derive_ui.rs.
 trybuild = "1.0.118"
-futures-executor = "0.3.31"
 serde_json = "1"
 jiff = { version = "1.0.1", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+
+[[test]]
+name = "aes_cipher"
+required-features = ["aes"]

@@ -1,25 +1,20 @@
 // These definitions precede the README so rustdoc links to the version being built.
 // The README supplies published-API URLs for GitHub. See docs/documentation.md.
-//! [`AsyncCipher`]: crate::AsyncCipher
 //! [`CipherText`]: crate::CipherText
 //! [`Cipher`]: crate::Cipher
-//! [`ContextTag`]: crate::ContextTag
 //! [`Decrypt`]: trait@crate::Decrypt
 //! [`Encrypt`]: trait@crate::Encrypt
 //! [`FrameWriter`]: crate::FrameWriter
 //! [`Frame`]: crate::Frame
 //! [`IntoAad`]: crate::IntoAad
-//! [`LeafTypeAad`]: crate::LeafTypeAad
 //! [`PassthroughFrame`]: crate::PassthroughFrame
 //! [`Scalar`]: trait@crate::Scalar
 //! [`Sink::passthrough`]: crate::Sink::passthrough
 //! [`Sink`]: crate::Sink
 //! [`Tee`]: crate::Tee
 //! [`Unspecified`]: crate::Unspecified
-//! [`decrypt_async`]: crate::decrypt_async
 //! [`decrypt_into`]: crate::decrypt_into
 //! [`decrypt`]: crate::decrypt
-//! [`encrypt_async`]: crate::encrypt_async
 //! [`encrypt`]: crate::encrypt
 //! [`to_frame`]: crate::to_frame
 //!
@@ -28,19 +23,19 @@
 #![deny(clippy::unwrap_used, clippy::todo, unsafe_code, unused_imports)]
 #![doc = include_str!("../README.md")]
 mod aad;
+#[cfg(feature = "aes")]
+#[cfg_attr(docsrs, doc(cfg(feature = "aes")))]
+pub mod aes;
 mod ciphertext;
 mod container;
-mod context;
 #[cfg(feature = "jiff")]
 mod date_value;
 #[cfg(feature = "rust_decimal")]
 mod decimal_value;
 mod encrypt_sink;
 pub mod frame;
-#[cfg(feature = "hlist")]
-#[cfg_attr(docsrs, doc(cfg(feature = "hlist")))]
-pub mod hlist;
 pub mod leaf;
+#[cfg(feature = "aes")]
 mod nonce;
 pub mod plaintext;
 pub mod seal;
@@ -70,19 +65,18 @@ pub use plaintext::{
 pub use vitaminc_aead_derive::Encrypt;
 // Encryption: the sink, the ciphers and the entry points.
 #[doc(inline)]
-pub use encrypt_sink::{encrypt, encrypt_async, plan, EncryptError, EncryptSink};
+pub use encrypt_sink::{encrypt, plan, EncryptError, EncryptSink};
 #[doc(inline)]
-pub use seal::{AsyncCipher, Cipher, Node, Opened, Pending};
+pub use seal::{Cipher, Node, Plaintext};
 #[doc(inline)]
 pub use shape::{Refusal, Unencryptable};
 // Decryption: typed targets, and sinks of any kind.
 #[doc(inline)]
 pub use typed::{
-    decrypt, decrypt_async, DecodeError, Decrypt, DecryptProtected, FromScalar, ScalarTarget,
-    TakesScalar,
+    decrypt, DecodeError, Decrypt, DecryptProtected, FromScalar, ScalarTarget, TakesScalar,
 };
 #[doc(inline)]
-pub use walk::{decrypt_into, decrypt_into_async, decrypt_to_frame, walk, DecryptError};
+pub use walk::{decrypt_into, walk, DecryptError};
 // The frame: a value as transport bytes, and back.
 #[doc(inline)]
 pub use frame::{to_frame, Frame, FrameWriter, OwnedFrame, PassthroughFrame};
@@ -99,17 +93,14 @@ pub use timestamp::{OutOfRange, Timestamp};
 #[cfg(feature = "uuid")]
 pub use uuid_value::Uuid;
 
+pub use aad::{Context, ContextPiece, IntoAad, IntoContext};
+#[cfg(feature = "aes")]
+pub(crate) use ciphertext::CipherTextBuilder;
 #[doc(inline)]
-#[allow(deprecated)]
-pub use aad::{Aad, AadPiece};
-pub use aad::{Context, ContextPiece, IntoAad, IntoContext, LeafTypeAad};
-#[doc(inline)]
-pub use ciphertext::{CipherTextBuilder, LocalCipherText, WIRE_VERSION};
+pub use ciphertext::{LocalCipherText, WIRE_VERSION};
 #[doc(inline)]
 pub use container::CipherText;
-#[doc(inline)]
-pub use context::ContextTag;
-#[doc(inline)]
-pub use nonce::{Nonce, NonceGenerator, RandomNonceGenerator};
+#[cfg(feature = "aes")]
+pub(crate) use nonce::{NonceGenerator, RandomNonceGenerator};
 #[doc(inline)]
 pub use unspecified::Unspecified;

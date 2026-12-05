@@ -2,8 +2,8 @@
 //!
 //! Two steps, mirroring encryption:
 //!
-//! 1. [`open_all`] or [`open_all_async`]: derive each leaf's AAD from its
-//!    position, open every leaf (one `open_many` call for an async cipher),
+//! 1. [`open_with`]: derive each leaf's AAD from its position, open every
+//!    leaf,
 //!    and put the plaintexts back into the tree.
 //! 2. [`walk`]: feed the opened tree to the sink, scalar by scalar,
 //!    physical plus logical. A Go guest passes a
@@ -17,11 +17,11 @@
 use core::convert::Infallible;
 use std::collections::HashSet;
 
-use vitaminc_protected::{Buffer, Controlled};
+use vitaminc_protected::Controlled;
 
 use crate::leaf::{self, Item};
 use crate::plaintext::{Error, MapSink, SeqSink, Sink, SourceError};
-use crate::seal::{open_all, open_all_async, AsyncCipher, Cipher, Node, OpenError, Opened};
+use crate::seal::{open_with, Cipher, Node, OpenError, Plaintext};
 use crate::{CipherText, IntoAad};
 
 /// Why decryption failed.
@@ -74,7 +74,7 @@ impl<E> DecryptError<E> {
 fn opening<E, C>(e: OpenError<C>) -> DecryptError<E, C> {
     match e {
         OpenError::Cipher(c) => DecryptError::Cipher(c),
-        OpenError::Malformed | OpenError::Count(_) => DecryptError::Malformed,
+        OpenError::Malformed => DecryptError::Malformed,
     }
 }
 
@@ -108,39 +108,10 @@ where
     A: IntoAad<'a>,
 {
     walk(
-        open_all(cipher, node, &aad.into_aad()).map_err(opening)?,
+        open_with(node, &aad.into_aad(), |leaf, aad| cipher.open(leaf, aad)).map_err(opening)?,
         sink,
     )
     .map_err(DecryptError::with_cipher)
-}
-
-/// Decrypt through an async cipher. Every leaf is opened before the sink
-/// sees anything, so the sink itself is never awaited.
-///
-/// The sink is held across the await, so the future is `Send` only if the
-/// sink is. A caller with a sink that is not (a builder of JavaScript
-/// values) awaits [`open_all_async`] and then calls [`walk`] itself.
-///
-/// # Errors and cancellation
-///
-/// Has the same partial-output behavior as [`decrypt_into`] once walking starts.
-/// While opening is suspended the sink has not been visited. Dropping the future
-/// drops owned state but cannot guarantee cancellation of a remote request.
-pub async fn decrypt_into_async<'a, C, S, A>(
-    cipher: &C,
-    node: Node<C::Leaf>,
-    aad: A,
-    sink: S,
-) -> Result<S::Ok, DecryptError<S::Error, C::Error>>
-where
-    C: AsyncCipher,
-    S: Sink,
-    A: IntoAad<'a>,
-{
-    let opened = open_all_async(cipher, node, &aad.into_aad())
-        .await
-        .map_err(opening)?;
-    walk(opened, sink).map_err(DecryptError::with_cipher)
 }
 
 fn sealed_any<'n, L: 'n>(mut nodes: impl Iterator<Item = &'n Node<L>>) -> bool {
@@ -159,8 +130,8 @@ fn sealed_any<'n, L: 'n>(mut nodes: impl Iterator<Item = &'n Node<L>>) -> bool {
 /// [`DecryptError::Auth`] for a nonempty empty-container marker, or
 /// [`DecryptError::Sink`] for a refused value. Earlier sink writes are not
 /// rolled back when a later node fails.
-pub fn walk<S: Sink>(node: Node<Opened>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
-    let empty_marker = |plaintext: Opened| match plaintext.risky_ref().is_empty() {
+pub fn walk<S: Sink>(node: Node<Plaintext>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
+    let empty_marker = |plaintext: Plaintext| match plaintext.risky_ref().is_empty() {
         true => Ok(()),
         false => Err(DecryptError::Auth),
     };
@@ -191,7 +162,10 @@ pub fn walk<S: Sink>(node: Node<Opened>, sink: S) -> Result<S::Ok, DecryptError<
     }
 }
 
-fn walk_seq<S: Sink>(items: Vec<Node<Opened>>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
+fn walk_seq<S: Sink>(
+    items: Vec<Node<Plaintext>>,
+    sink: S,
+) -> Result<S::Ok, DecryptError<S::Error>> {
     if !sealed_any(items.iter()) {
         return Err(DecryptError::Malformed);
     }
@@ -203,7 +177,7 @@ fn walk_seq<S: Sink>(items: Vec<Node<Opened>>, sink: S) -> Result<S::Ok, Decrypt
 }
 
 fn walk_map<S: Sink>(
-    entries: Vec<(String, Node<Opened>)>,
+    entries: Vec<(String, Node<Plaintext>)>,
     sink: S,
 ) -> Result<S::Ok, DecryptError<S::Error>> {
     let mut seen = HashSet::with_capacity(entries.len());
@@ -217,24 +191,6 @@ fn walk_map<S: Sink>(
         walk(value, map.entry(&key)?)?;
     }
     Ok(map.end()?)
-}
-
-/// Decrypt into a frame: the Go guest's whole `decrypt`.
-///
-/// The frame is plaintext, so it is built in a [`Buffer`]
-/// and wiped on every error path.
-pub fn decrypt_to_frame<'a, C, A>(
-    cipher: &C,
-    node: Node<C::Leaf>,
-    aad: A,
-) -> Result<Buffer, DecryptError<crate::frame::FrameWriteError, C::Error>>
-where
-    C: Cipher,
-    A: IntoAad<'a>,
-{
-    let mut out = Buffer::new();
-    decrypt_into(cipher, node, aad, crate::frame::FrameWriter::new(&mut out))?;
-    Ok(out)
 }
 
 #[cfg(test)]
@@ -324,7 +280,7 @@ mod tests {
     #[test]
     fn every_marker_that_is_not_empty_is_an_auth_failure() {
         let tampered = || Protected::new(vec![1]);
-        let nodes: [Node<Opened>; 2] = [
+        let nodes: [Node<Plaintext>; 2] = [
             CipherText::EmptySequence(tampered()),
             CipherText::EmptyMap(tampered()),
         ];
@@ -362,7 +318,7 @@ mod tests {
             Err(DecryptError::Malformed)
         ));
         // Duplicate keys.
-        let node: Node<Opened> = CipherText::Map(vec![
+        let node: Node<Plaintext> = CipherText::Map(vec![
             ("k".into(), leaf(&[0x00])),
             ("k".into(), leaf(&[0x00])),
         ]);
@@ -371,14 +327,14 @@ mod tests {
             Err(DecryptError::Malformed)
         ));
         // Nothing sealed.
-        let node: Node<Opened> =
+        let node: Node<Plaintext> =
             CipherText::Sequence(vec![CipherText::Passthrough(PassthroughFrame(vec![0x00]))]);
         assert!(matches!(
             walk(node, Record(&mut Vec::new())),
             Err(DecryptError::Malformed)
         ));
         // A passthrough that is not a frame.
-        let node: Node<Opened> = CipherText::Passthrough(PassthroughFrame(vec![0xF0]));
+        let node: Node<Plaintext> = CipherText::Passthrough(PassthroughFrame(vec![0xF0]));
         assert!(matches!(
             walk(node, Record(&mut Vec::new())),
             Err(DecryptError::Malformed)
@@ -395,19 +351,6 @@ mod tests {
             decrypt_into(&Mock, moved, "ctx", Record(&mut Vec::new())),
             Err(DecryptError::Cipher(_))
         ));
-    }
-
-    #[test]
-    fn decrypt_to_frame_is_the_frame_of_the_source() {
-        let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
-        let frame = decrypt_to_frame(&Mock, sealed, "ctx").expect("decrypts");
-        assert_eq!(
-            frame.risky_ref().as_slice(),
-            crate::to_frame(sample())
-                .expect("frames")
-                .risky_ref()
-                .as_slice()
-        );
     }
 
     use crate::frame::PassthroughFrame;

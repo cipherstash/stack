@@ -688,7 +688,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!
 //! A `KeysetCipher` seals through a vitaminc `Cipher`; everything vitaminc
 //! can encrypt remains available through [`KeysetCipher::encrypt_tree`]. Its data model, AAD derivations and
-//! the leaf wire format are vitaminc's (`vitaminc_encrypt::Aes256Cipher`, AES-256-GCM under a random
+//! the leaf wire format are vitaminc's (`vitaminc_aead::aes::Aes256Cipher`, AES-256-GCM under a random
 //! per-leaf nonce vitaminc generates itself). The ZeroKMS `iv` a [`SealedValue`]
 //! carries is *not* that nonce: it identifies the data key, and is sent back to
 //! ZeroKMS with the key `tag` to re-derive it — under the same [`Descriptor`]
@@ -752,8 +752,8 @@ pub mod value;
 #[cfg(feature = "http")]
 pub use cipher::WithAuthStrategy;
 pub use cipher::{
-    Error, LeafBytesError, NoKms, PendingStackCipherText, SealedValue, StackCipher,
-    StackCipherBuilder, StackCipherText, WithKeySource,
+    Error, LeafBytesError, NoKms, SealedValue, StackCipher, StackCipherBuilder, StackCipherText,
+    WithKeySource,
 };
 pub use contexts::{
     CallContexts, CallerShape, ContextTree, Contexts, FieldContext, Kind, LeafContext, Placeholder,
@@ -789,8 +789,8 @@ pub use target::{
 // `IntoAad` and `IntoPrfContext` are vitaminc's blankets over it, so both
 // derivations see the same bytes.
 pub use vitaminc_aead::{
-    CipherText, Context, ContextPiece, ContextTag, DecodeError, Decrypt, Encrypt, EncryptRef,
-    IntoAad, IntoContext, Node, PassthroughFrame, ScalarTarget, Unspecified,
+    CipherText, Context, ContextPiece, DecodeError, Decrypt, Encrypt, EncryptRef, IntoAad,
+    IntoContext, Node, PassthroughFrame, ScalarTarget, Unspecified,
 };
 /// A type with an order target of its own: what an order index
 /// ([`Ore`], [`Ope`], [`OreBlock`]), an order term ([`sem::OreTerm`],
@@ -851,10 +851,6 @@ pub use vitaminc_aead::{
 /// let _: Option<OreTerm<Vec<u8>>> = None; // bytes are not `Orderable`
 /// ```
 pub use vitaminc_ore::Orderable;
-// The vitaminc 0.4 names, deprecated there; re-exported for one transition so
-// a caller that spelled them keeps compiling with a warning.
-#[allow(deprecated)]
-pub use vitaminc_aead::{Aad, AadPiece};
 
 // Likewise the PRF context surface, so a caller who needs the PRF view of a
 // context has no direct `vitaminc-prf` dependency for it.

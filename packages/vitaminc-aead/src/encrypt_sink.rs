@@ -1,13 +1,9 @@
 //! Encryption as a sink.
 //!
 //! [`EncryptSink`] turns each scalar into tagged leaf plaintext and owns
-//! every container rule in one place:
+//! every rule about a value's shape in one place:
 //!
-//! - a sequence element is sealed under
-//!   [`Context::for_sequence_element`], a map value under
-//!   [`Context::for_map_entry`] of its key;
-//! - an empty sequence or map is an authenticated empty marker under
-//!   [`Context::for_empty_sequence`] or [`Context::for_empty_map`];
+//! - an empty sequence or map is a marker leaf with no plaintext;
 //! - a passthrough subtree is framed, in the clear;
 //! - the value keeps the [`shape`] rules: no duplicate keys,
 //!   at least one leaf sealed in every container with children, no child
@@ -22,13 +18,19 @@
 //! sink holds only a borrow of its parent's place and its own index or
 //! key, so the path is built only when a value is refused.
 //!
-//! The sink never calls a cipher. It plans a tree of [`Pending`] leaves,
-//! each with its plaintext and the AAD its position derives, and
-//! [`seal_all`] or [`seal_all_async`] seals them afterwards. So the walk
-//! is synchronous whatever the cipher is, and terms collected by a sink
-//! teed with this one are complete before the first await.
+//! The sink never calls a cipher and holds no context. It walks a value
+//! into a tree of [`Plaintext`] leaves: the value, staged for encryption.
+//! [`Node::seal`] seals that tree afterwards, and derives each leaf's AAD
+//! from its place: a sequence element under
+//! [`for_sequence_element`](crate::Context::for_sequence_element), a map
+//! value under [`for_map_entry`](crate::Context::for_map_entry) of its key,
+//! an empty sequence or map under
+//! [`for_empty_sequence`](crate::Context::for_empty_sequence) or
+//! [`for_empty_map`](crate::Context::for_empty_map). Opening derives them
+//! through the same function. So the walk is synchronous
+//! whatever the cipher is, and terms collected by a sink teed with this
+//! one are complete before any key is fetched.
 
-use core::future::Future;
 use core::marker::PhantomData;
 
 use vitaminc_protected::{Controlled, Protected};
@@ -39,27 +41,22 @@ use crate::plaintext::{
     Encrypt, EncryptRef, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
     Step,
 };
-use crate::seal::{
-    seal_all, seal_all_async, AsyncCipher, Cipher, LeafCount, Node, Pending, SealError,
-};
+use crate::seal::{Cipher, Node, Plaintext};
 use crate::shape::{
     self, refuse, Locate, MapRules, Refusal, Root, SeqRules, Settle, Unencryptable,
 };
-use crate::{CipherText, Context, IntoAad};
+use crate::{CipherText, IntoAad};
 
 /// Why encryption failed.
 ///
 /// A cipher's own error is printed in the message rather than chained as
 /// the `source()`, so a cipher error type need not implement `Error`.
 ///
-/// Detected data-model and batch-count violations are errors, including
-/// a value too long for the frame's `u32` length
-/// prefixes ([`Unencryptable::Unwritable`],
-/// [`Unencryptable::UnframablePassthrough`]) and a cipher that returns the
-/// wrong number of leaves ([`EncryptError::Count`]). The value often comes
-/// from a host (a JavaScript object, a Go frame) and the cipher may be a
-/// remote key provider, so neither is under the caller's control. A panic
-/// there would let hostile input or a bad response abort the process: in
+/// A violation of the data model is an error, including a value too long
+/// for the frame's `u32` length prefixes ([`Unencryptable::Unwritable`],
+/// [`Unencryptable::UnframablePassthrough`]). The value often comes from a
+/// host (a JavaScript object, a Go frame), so it is not under the caller's
+/// control. A panic there would let hostile input abort the process: in
 /// the Node binding, a panic aborts Node.
 ///
 /// A type that derives `Encrypt` cannot hit most of these. The derive
@@ -84,15 +81,19 @@ pub enum EncryptError<E> {
     /// value. See [`Refusal`].
     #[error("cannot encrypt: {0}")]
     Shape(Refusal),
-    /// The cipher returned the wrong number of leaves: a cipher bug, not a
-    /// problem with the value.
-    #[error("cipher returned {0}")]
-    Count(LeafCount),
 }
 
 impl<E> Error for EncryptError<E> {
     fn source(error: SourceError) -> Self {
         Self::Source(error)
+    }
+}
+
+/// A frame writer teed beside the encrypting sink reports through the
+/// walk's one error type.
+impl<E> From<crate::frame::FrameWriteError> for EncryptError<E> {
+    fn from(error: crate::frame::FrameWriteError) -> Self {
+        Self::Source(SourceError::new(error))
     }
 }
 
@@ -102,17 +103,9 @@ impl<E> From<Refusal> for EncryptError<E> {
     }
 }
 
-impl<E> From<SealError<E>> for EncryptError<E> {
-    fn from(error: SealError<E>) -> Self {
-        match error {
-            SealError::Cipher(e) => Self::Cipher(e),
-            SealError::Count(count) => Self::Count(count),
-        }
-    }
-}
-
-/// Walk a source into a tree of pending leaves. No cipher is involved:
-/// this is the whole of the data-model work, and it is synchronous.
+/// Walk a source into a tree of plaintext leaves: the value, staged for
+/// encryption. No cipher and no context is involved: this is the whole of
+/// the data-model work, and it is synchronous.
 ///
 /// # Errors
 ///
@@ -123,17 +116,13 @@ impl<E> From<SealError<E>> for EncryptError<E> {
 /// # Examples
 ///
 /// ```
-/// use vitaminc_aead::{plan, CipherText};
-/// let tree = plan::<_, std::convert::Infallible, _>(42u32, "account")?;
-/// assert!(matches!(tree, CipherText::Single(_)));
+/// use vitaminc_aead::{plan, Node};
+/// let staged = plan::<_, std::convert::Infallible>(42u32)?;
+/// assert!(matches!(staged, Node::Single(_)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn plan<'a, P, E, A>(value: P, aad: A) -> Result<Node<Pending>, EncryptError<E>>
-where
-    P: Encrypt,
-    A: IntoAad<'a>,
-{
-    value.visit(EncryptSink::root(aad))
+pub fn plan<P: Encrypt, E>(value: P) -> Result<Node<Plaintext>, EncryptError<E>> {
+    value.visit(EncryptSink::new())
 }
 
 /// Encrypt any source.
@@ -155,52 +144,29 @@ where
     C: Cipher,
     A: IntoAad<'a>,
 {
-    Ok(seal_all(cipher, plan(value, aad)?)?)
-}
-
-/// Encrypt any source through an async cipher. A cipher with a batch API
-/// seals the document in one round trip.
-///
-/// The walk happens here, before this returns, and the future holds only
-/// the planned leaves. So the future is `Send` even when the source is not
-/// (a JavaScript object behind a host binding).
-///
-/// # Errors and cancellation
-///
-/// Planning failures are stored in the returned future and reported when it is
-/// polled. Sealing errors and incorrect batch result counts return no tree.
-/// Dropping the future drops its plan and protected buffers; any remote work
-/// already submitted by the cipher may still finish. See [`AsyncCipher`].
-pub fn encrypt_async<'a, 'c, P, C, A>(
-    value: P,
-    cipher: &'c C,
-    aad: A,
-) -> impl Future<Output = Result<Node<C::Leaf>, EncryptError<C::Error>>> + Send + 'c
-where
-    P: Encrypt,
-    C: AsyncCipher,
-    A: IntoAad<'a>,
-{
-    let planned = plan(value, aad);
-    async move { Ok(seal_all_async(cipher, planned?).await?) }
+    plan(value)?
+        .seal(&aad.into_aad(), |plaintext, aad| {
+            cipher.seal(plaintext, aad)
+        })
+        .map_err(EncryptError::Cipher)
 }
 
 /// Where a finished node goes: back to the caller, or into a parent. It
 /// also knows where the node sits, for a refusal.
 pub trait Slot: Locate {
     type Ok;
-    fn put(self, node: Node<Pending>) -> Self::Ok;
+    fn put(self, node: Node<Plaintext>) -> Self::Ok;
 }
 
 impl Slot for Root {
-    type Ok = Node<Pending>;
-    fn put(self, node: Node<Pending>) -> Node<Pending> {
+    type Ok = Node<Plaintext>;
+    fn put(self, node: Node<Plaintext>) -> Node<Plaintext> {
         node
     }
 }
 
 /// Tell a container's rules how its child ended.
-fn settle(settle: Settle<'_>, node: &Node<Pending>) {
+fn settle(settle: Settle<'_>, node: &Node<Plaintext>) {
     if matches!(node, CipherText::Passthrough(_)) {
         settle.passthrough();
     } else {
@@ -211,7 +177,7 @@ fn settle(settle: Settle<'_>, node: &Node<Pending>) {
 /// An element slot in a parent sequence: the parent's items, this
 /// element's hold on the parent's rules, and the parent's place.
 pub struct Push<'s> {
-    items: &'s mut Vec<Node<Pending>>,
+    items: &'s mut Vec<Node<Plaintext>>,
     settle: Settle<'s>,
     parent: &'s dyn Locate,
 }
@@ -224,7 +190,7 @@ impl Locate for Push<'_> {
 
 impl Slot for Push<'_> {
     type Ok = ();
-    fn put(self, node: Node<Pending>) {
+    fn put(self, node: Node<Plaintext>) {
         settle(self.settle, &node);
         self.items.push(node);
     }
@@ -234,7 +200,7 @@ impl Slot for Push<'_> {
 /// on the parent's rules, which also lends it the key, and the parent's
 /// place.
 pub struct Entry<'s> {
-    entries: &'s mut Vec<(String, Node<Pending>)>,
+    entries: &'s mut Vec<(String, Node<Plaintext>)>,
     settle: Settle<'s>,
     parent: &'s dyn Locate,
 }
@@ -249,38 +215,78 @@ impl Slot for Entry<'_> {
     type Ok = ();
     /// The key stays in the parent's rules until the map ends, and the
     /// entry holds an empty string in its place, which does not allocate.
-    fn put(self, node: Node<Pending>) {
+    fn put(self, node: Node<Plaintext>) {
         settle(self.settle, &node);
         self.entries.push((String::new(), node));
     }
 }
 
-/// The encrypting sink.
+/// The sink that walks a value into a `Node<Plaintext>`: a tree of
+/// plaintext leaves, staged for encryption.
+///
+/// It holds no context and calls no cipher. A leaf's AAD comes from its
+/// place in the tree, and [`Node::seal`] derives it, as the function that
+/// opens does.
 ///
 /// `E` is the cipher's error type, so this sink can be teed with others
 /// before any cipher is involved; the sink itself never produces
 /// `EncryptError::Cipher`.
-pub struct EncryptSink<E, O = Root> {
-    aad: Context<'static>,
+pub struct EncryptSink<O, E> {
     out: O,
     /// How far below the root this node sits.
     depth: usize,
     _error: PhantomData<E>,
 }
 
-impl<E> EncryptSink<E, Root> {
-    /// A sink for a whole value under `aad`. Its `Ok` is the planned tree.
-    pub fn root<'a>(aad: impl IntoAad<'a>) -> Self {
+impl<E> EncryptSink<Root, E> {
+    /// A sink for a whole value. Its `Ok` is the value staged for
+    /// encryption, with nothing sealed.
+    pub fn new() -> Self {
+        Self::at(Root)
+    }
+}
+
+impl<E> Default for EncryptSink<Root, E> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<O: Slot, E> EncryptSink<O, E> {
+    /// A sink for a whole value, whose tree goes to `out` when the walk
+    /// ends.
+    fn at(out: O) -> Self {
         Self {
-            aad: aad.into_aad().into_owned(),
-            out: Root,
+            out,
             depth: 0,
             _error: PhantomData,
         }
     }
 }
 
-impl<E, O: Slot> EncryptSink<E, O> {
+/// A place a caller lends for one whole value's tree. A refusal's path
+/// starts at that value.
+impl Locate for &mut Option<Node<Plaintext>> {
+    fn locate(&self, _: &mut Vec<Step>) {}
+}
+
+impl Slot for &mut Option<Node<Plaintext>> {
+    type Ok = ();
+    fn put(self, node: Node<Plaintext>) {
+        *self = Some(node);
+    }
+}
+
+impl<'s, E> EncryptSink<&'s mut Option<Node<Plaintext>>, E> {
+    /// A sink for a whole value, which is written to `place`, staged for
+    /// encryption, when the walk ends. A caller that walks several values in one pass (the
+    /// fields of a record) lends a place for each.
+    pub fn into(place: &'s mut Option<Node<Plaintext>>) -> Self {
+        Self::at(place)
+    }
+}
+
+impl<O: Slot, E> EncryptSink<O, E> {
     /// Plan one scalar as one leaf: its tag, then its payload.
     fn leaf(self, ty: Option<Logical>, v: Physical<'_>) -> Result<O::Ok, EncryptError<E>> {
         shape::scalar(self.depth, ty, &v, &self.out)?;
@@ -295,10 +301,7 @@ impl<E, O: Slot> EncryptSink<E, O> {
                 },
             )
         })?;
-        Ok(self.out.put(CipherText::Single(Pending {
-            plaintext,
-            aad: self.aad,
-        })))
+        Ok(self.out.put(CipherText::Single(plaintext)))
     }
 
     /// Plan an absent value of a fixed-width type as one leaf: a typed
@@ -310,25 +313,20 @@ impl<E, O: Slot> EncryptSink<E, O> {
         let ty = leaf::sealed_null_type(ty);
         let mut plaintext = Protected::new(Vec::with_capacity(leaf::typed_null_len(ty)));
         leaf::write_typed_null(ty, plaintext.risky_inner_mut());
-        Ok(self.out.put(CipherText::Single(Pending {
-            plaintext,
-            aad: self.aad,
-        })))
+        Ok(self.out.put(CipherText::Single(plaintext)))
     }
 }
 
-fn marker(aad: Context<'static>) -> Pending {
-    Pending {
-        plaintext: Protected::new(Vec::new()),
-        aad,
-    }
+/// The plaintext of an empty container's marker leaf: nothing.
+fn marker() -> Protected<Vec<u8>> {
+    Protected::new(Vec::new())
 }
 
-impl<E, O: Slot> Sink for EncryptSink<E, O> {
+impl<O: Slot, E> Sink for EncryptSink<O, E> {
     type Ok = O::Ok;
     type Error = EncryptError<E>;
-    type Seq = EncryptSeq<E, O>;
-    type Map = EncryptMap<E, O>;
+    type Seq = EncryptSeq<O, E>;
+    type Map = EncryptMap<O, E>;
 
     fn scalar(self, ty: Option<Logical>, v: Physical<'_>) -> Result<O::Ok, Self::Error> {
         self.leaf(ty, v)
@@ -341,8 +339,6 @@ impl<E, O: Slot> Sink for EncryptSink<E, O> {
     fn seq(self, len: Option<usize>) -> Result<Self::Seq, Self::Error> {
         shape::container(self.depth, &self.out)?;
         Ok(EncryptSeq {
-            element_aad: self.aad.for_sequence_element(),
-            aad: self.aad,
             items: Vec::with_capacity(len.unwrap_or(0).min(1024)),
             rules: SeqRules::new(),
             out: self.out,
@@ -354,7 +350,6 @@ impl<E, O: Slot> Sink for EncryptSink<E, O> {
     fn map(self, _len: Option<usize>) -> Result<Self::Map, Self::Error> {
         shape::container(self.depth, &self.out)?;
         Ok(EncryptMap {
-            aad: self.aad,
             entries: Vec::new(),
             rules: MapRules::new(),
             out: self.out,
@@ -375,27 +370,24 @@ impl<E, O: Slot> Sink for EncryptSink<E, O> {
     }
 }
 
-pub struct EncryptSeq<E, O> {
-    aad: Context<'static>,
-    element_aad: Context<'static>,
-    items: Vec<Node<Pending>>,
+pub struct EncryptSeq<O, E> {
+    items: Vec<Node<Plaintext>>,
     rules: SeqRules,
     out: O,
     depth: usize,
     _error: PhantomData<E>,
 }
 
-impl<E, O: Slot> SeqSink for EncryptSeq<E, O> {
+impl<O: Slot, E> SeqSink for EncryptSeq<O, E> {
     type Ok = O::Ok;
     type Error = EncryptError<E>;
     type Element<'s>
-        = EncryptSink<E, Push<'s>>
+        = EncryptSink<Push<'s>, E>
     where
         Self: 's;
 
     fn element(&mut self) -> Result<Self::Element<'_>, Self::Error> {
         Ok(EncryptSink {
-            aad: self.element_aad.clone(),
             out: Push {
                 settle: self.rules.element(&self.out)?,
                 items: &mut self.items,
@@ -409,7 +401,7 @@ impl<E, O: Slot> SeqSink for EncryptSeq<E, O> {
     fn end(self) -> Result<O::Ok, Self::Error> {
         self.rules.end(&self.out)?;
         let node = if self.items.is_empty() {
-            CipherText::EmptySequence(marker(self.aad.for_empty_sequence()))
+            CipherText::EmptySequence(marker())
         } else {
             CipherText::Sequence(self.items)
         };
@@ -417,10 +409,9 @@ impl<E, O: Slot> SeqSink for EncryptSeq<E, O> {
     }
 }
 
-pub struct EncryptMap<E, O> {
-    aad: Context<'static>,
+pub struct EncryptMap<O, E> {
     /// Each entry's node, in order, with an empty key until the map ends.
-    entries: Vec<(String, Node<Pending>)>,
+    entries: Vec<(String, Node<Plaintext>)>,
     /// The only copy of each key, which `end` moves into `entries`.
     rules: MapRules,
     out: O,
@@ -428,17 +419,16 @@ pub struct EncryptMap<E, O> {
     _error: PhantomData<E>,
 }
 
-impl<E, O: Slot> MapSink for EncryptMap<E, O> {
+impl<O: Slot, E> MapSink for EncryptMap<O, E> {
     type Ok = O::Ok;
     type Error = EncryptError<E>;
     type Entry<'s>
-        = EncryptSink<E, Entry<'s>>
+        = EncryptSink<Entry<'s>, E>
     where
         Self: 's;
 
     fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, Self::Error> {
         Ok(EncryptSink {
-            aad: self.aad.for_map_entry(key),
             out: Entry {
                 settle: self.rules.entry(key, &self.out)?,
                 entries: &mut self.entries,
@@ -457,7 +447,7 @@ impl<E, O: Slot> MapSink for EncryptMap<E, O> {
             }
         }
         let node = if self.entries.is_empty() {
-            CipherText::EmptyMap(marker(self.aad.for_empty_map()))
+            CipherText::EmptyMap(marker())
         } else {
             CipherText::Map(self.entries)
         };
@@ -496,14 +486,11 @@ mod tests {
                 sink.passthrough(&Throws)
             }
         }
-        assert!(matches!(
-            plan::<_, (), _>(Doc, "ctx"),
-            Err(EncryptError::Source(_))
-        ));
+        assert!(matches!(plan::<_, ()>(Doc), Err(EncryptError::Source(_))));
     }
 
-    fn planned<P: Encrypt>(p: P) -> Result<Node<Pending>, EncryptError<Refused>> {
-        plan(p, "ctx")
+    fn planned<P: Encrypt>(p: P) -> Result<Node<Plaintext>, EncryptError<Refused>> {
+        plan(p)
     }
 
     /// Why a plan was refused and where, the path written out by
@@ -524,7 +511,7 @@ mod tests {
         let node = planned(34u32).expect("plans");
         let leaves = leaves_with_aad(node, &"ctx".into_aad());
         assert_eq!(leaves.len(), 1);
-        assert_eq!(leaves[0].0.plaintext.risky_ref(), &[0x06, 34, 0, 0, 0]);
+        assert_eq!(leaves[0].0.risky_ref(), &[0x06, 34, 0, 0, 0]);
         assert_eq!(leaves[0].1, "ctx".into_aad());
     }
 
@@ -533,7 +520,7 @@ mod tests {
         let node = planned(None::<String>).expect("plans");
         assert!(matches!(node, CipherText::Single(_)));
         let leaves = leaves_with_aad(node, &"ctx".into_aad());
-        assert_eq!(leaves[0].0.plaintext.risky_ref(), &[0x00]);
+        assert_eq!(leaves[0].0.risky_ref(), &[0x00]);
         assert_eq!(leaves[0].1, "ctx".into_aad());
     }
 
@@ -542,10 +529,10 @@ mod tests {
         let node = planned(None::<u32>).expect("plans");
         assert!(matches!(node, CipherText::Single(_)));
         let leaves = leaves_with_aad(node, &"ctx".into_aad());
-        assert_eq!(leaves[0].0.plaintext.risky_ref(), &[0x15, 0x06, 0, 0, 0]);
+        assert_eq!(leaves[0].0.risky_ref(), &[0x15, 0x06, 0, 0, 0]);
         assert_eq!(leaves[0].1, "ctx".into_aad());
         let some = leaves_with_aad(planned(Some(34u32)).expect("plans"), &"ctx".into_aad());
-        assert_eq!(some[0].0.plaintext.risky_ref().len(), 5);
+        assert_eq!(some[0].0.risky_ref().len(), 5);
     }
 
     /// A timestamp and its typed null are sealed in nanoseconds, whatever
@@ -565,7 +552,7 @@ mod tests {
         }
         let leaf = |p: Millis| {
             let leaves = leaves_with_aad(planned(p).expect("plans"), &"ctx".into_aad());
-            leaves[0].0.plaintext.risky_ref().to_vec()
+            leaves[0].0.risky_ref().to_vec()
         };
         let mut some = vec![0x13];
         some.extend_from_slice(&0i64.to_le_bytes());
@@ -579,16 +566,14 @@ mod tests {
     #[test]
     fn a_typed_null_too_deep_is_refused_like_a_scalar() {
         use crate::plaintext::{FixedType, Width};
-        let sink = EncryptSink::<Refused, Root> {
-            aad: "ctx".into_aad().into_owned(),
+        let sink = EncryptSink::<Root, Refused> {
             out: Root,
             depth: crate::frame::MAX_DEPTH + 1,
             _error: PhantomData,
         };
         let err = sink
             .typed_null(FixedType::plain(Width::I8).expect("fixed"))
-            .err()
-            .expect("too deep");
+            .expect_err("too deep");
         assert!(matches!(err, EncryptError::Shape(_)), "{err:?}");
     }
 
@@ -737,7 +722,7 @@ mod tests {
         let mut scalars = 0;
         let (node, ()) = vec![1u32, 2]
             .visit(Tee(
-                EncryptSink::<Refused>::root("ctx"),
+                EncryptSink::<Root, Refused>::new(),
                 Count(&mut scalars, PhantomData),
             ))
             .expect("walks");
@@ -1021,7 +1006,7 @@ mod tests {
         let mut scalars = 0;
         let invalid = Raw(Some(Logical::Uuid), Physical::Bytes(&[0; 3]));
         let teed = Users(invalid).visit(Tee(
-            EncryptSink::<Refused>::root("ctx"),
+            EncryptSink::<Root, Refused>::new(),
             Count(&mut scalars, PhantomData),
         ));
         assert_eq!(
@@ -1032,9 +1017,7 @@ mod tests {
 
     #[test]
     fn a_refusal_shows_its_path_only_on_request() {
-        let err = plan::<_, &str, _>(Users(Dup), "ctx")
-            .err()
-            .expect("refused");
+        let err = plan::<_, &str>(Users(Dup)).expect_err("refused");
         // Neither the message nor `Debug` names a key; `Debug` keeps the
         // path's shape.
         assert_eq!(err.to_string(), "cannot encrypt: duplicate key");
@@ -1096,10 +1079,6 @@ mod tests {
         assert_eq!(
             shape(Unencryptable::TooDeep),
             "cannot encrypt: value nests deeper than 128 levels"
-        );
-        assert_eq!(
-            EncryptError::<&str>::Count(LeafCount::TooFew).to_string(),
-            "cipher returned too few leaves"
         );
         assert_eq!(
             EncryptError::<&str>::Cipher("down").to_string(),

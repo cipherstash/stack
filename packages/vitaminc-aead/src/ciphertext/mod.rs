@@ -1,9 +1,15 @@
+// The staged writer and reader of a leaf's layout. Only the `aes` cipher
+// writes and reads leaves, so they are built only with it.
+#[cfg(feature = "aes")]
 mod read_monads;
+#[cfg(feature = "aes")]
 mod write_monads;
 use bytes::Bytes;
+#[cfg(feature = "aes")]
 use read_monads::CipherTextReader;
 use serde::{Deserialize, Serialize};
-pub use write_monads::CipherTextBuilder;
+#[cfg(feature = "aes")]
+pub(crate) use write_monads::CipherTextBuilder;
 
 /// First byte of every [`LocalCipherText`] — the wire-format version.
 ///
@@ -23,10 +29,8 @@ pub use write_monads::CipherTextBuilder;
 /// but what they hold depends on who sealed them: the legacy `Value`
 /// path (`vitaminc-aead-value` 0.5 and the Go binding) sealed tagged
 /// scalars, while `vitaminc-encrypt` 0.5's `Encrypt` path sealed raw,
-/// untagged bytes. Nothing in a version 1 leaf tells the two apart, so a
-/// reader that reads tags opens version 1 only where it knows the leaf came
-/// from the `Value` path, by passing it to `read_version_in` on the reader
-/// from [`LocalCipherText::into_reader`].
+/// untagged bytes. Nothing in a version 1 leaf tells the two apart, so
+/// this crate's cipher opens version 2 only.
 pub const WIRE_VERSION: u8 = 2;
 
 /// A sealed leaf: `version(1) ‖ nonce ‖ ciphertext ‖ tag`.
@@ -42,7 +46,8 @@ impl LocalCipherText {
 
     /// Consume the leaf and begin staged version/nonce parsing.
     /// Authentication remains the cipher implementation's responsibility.
-    pub fn into_reader(self) -> CipherTextReader {
+    #[cfg(feature = "aes")]
+    pub(crate) fn into_reader(self) -> CipherTextReader {
         CipherTextReader::new(self.0)
     }
 
@@ -70,9 +75,10 @@ impl From<Vec<u8>> for LocalCipherText {
 }
 
 #[cfg(test)]
+#[cfg(feature = "aes")]
 mod tests {
     use super::*;
-    use crate::Nonce;
+    use crate::nonce::Nonce;
     use vitaminc_protected::{Controlled, Protected};
 
     #[test]
@@ -85,7 +91,7 @@ mod tests {
             .accepts_ciphertext_and_tag_ok(|mut ciphertext| {
                 ciphertext.copy_from_slice(&[2u8; 10]);
                 ciphertext.extend([3u8; 16]);
-                Ok(ciphertext)
+                Ok::<_, ()>(ciphertext)
             })
             .build()?;
 
@@ -111,7 +117,7 @@ mod tests {
             .accepts_ciphertext_and_tag_ok(|mut ciphertext| {
                 ciphertext.copy_from_slice(&[2u8; 10]);
                 ciphertext.extend([3u8; 16]);
-                Ok(ciphertext)
+                Ok::<_, ()>(ciphertext)
             })
             .build()?;
 
@@ -129,7 +135,7 @@ mod tests {
                 assert_eq!(&data[10..], [3u8; 16]);
                 // Write in the same way as AWS-LC/Ring does
                 data[..10].copy_from_slice(&[0u8; 10]);
-                Ok(10)
+                Ok::<_, ()>(10)
             })
             .read()?;
 

@@ -167,6 +167,8 @@ use crate::{
 #[cfg(test)]
 use crate::{ContextPiece, NonEmpty};
 
+#[cfg(test)]
+mod one_sink;
 mod plan;
 pub mod planned;
 mod source;

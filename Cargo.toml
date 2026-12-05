@@ -23,6 +23,8 @@ members = [
   "packages/vitaminc-aead",
   "packages/recipher-frame",
   "packages/vitaminc-aead-derive",
+  # SPIKE: see the patch table at the end.
+  "packages/vitaminc-normalize",
   "languages/typescript/packages/auth",
   "languages/typescript/packages/profile",
   "languages/typescript/packages/stack-auth-wasm",
@@ -155,14 +157,13 @@ web-time = "1.1"
 zeroize = { version = "1.8.1", features = ["derive"] }
 # This is needed because lock_api 0.4.6 was breaking things and the branch forces the use of 0.4.12
 temp-env = { git = "https://github.com/cipherstash/temp-env", branch = "main" }
-vitaminc = { version = "0.10.0", features = ["random", "protected", "encrypt"] }
+vitaminc = { version = "0.10.0", features = ["random", "protected"] }
 # The AEAD crates live in this repository (packages/vitaminc-aead*,
 # packages/recipher-frame).
 vitaminc-aead = { path = "./packages/vitaminc-aead", version = "0.10.0" }
 # The transport frame and ciphertext codec every language binding carries
 # across its FFI boundary. Optional in stack-encrypt (the `dynamic` feature).
 recipher-frame = { path = "./packages/recipher-frame", version = "0.10.0" }
-vitaminc-encrypt = "0.10.0"
 vitaminc-hmac = "0.10.0"
 # Normalized equality terms (Unicode 16 NFC text, one integer encoding for
 # every width), which `vitaminc-prf`'s `normalize` feature derives over.
@@ -186,3 +187,7 @@ vitaminc-protected = "0.10.0"
 [patch.crates-io]
 vitaminc-aead = { path = "./packages/vitaminc-aead" }
 vitaminc-aead-derive = { path = "./packages/vitaminc-aead-derive" }
+# SPIKE, not for merging. A copy of the published vitaminc-normalize 0.10.0,
+# so that the spike can show what that crate has to change. The crate lives
+# in cipherstash/vitaminc, and the real change is a release from there.
+vitaminc-normalize = { path = "./packages/vitaminc-normalize" }

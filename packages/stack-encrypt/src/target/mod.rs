@@ -162,6 +162,9 @@ mod collections;
 mod context;
 mod conversion;
 pub(crate) mod core;
+#[cfg(feature = "dynamic")]
+#[allow(dead_code)]
+pub(crate) mod declaration;
 pub(crate) mod index;
 mod input;
 mod operations;
@@ -170,7 +173,9 @@ mod request;
 mod source;
 pub mod transcode;
 
-pub(crate) use self::core::{bind_pending, seal_pending};
+#[cfg(test)]
+pub(crate) use self::core::retrieve_requests;
+pub(crate) use self::core::{encrypt_opaque, open_pending};
 pub use context::{
     AeadContext, Bind, BindPart, CallerContext, CheckedInput, ContextFromField, DeclaredContext,
     Extends, NoBind, NoScope, Parts, Scope, ScopePart, Scopes, StoredParts,

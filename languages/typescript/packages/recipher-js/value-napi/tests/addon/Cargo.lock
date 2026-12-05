@@ -890,7 +890,6 @@ dependencies = [
  "recipher-value-napi",
  "serde_json",
  "vitaminc-aead",
- "vitaminc-encrypt",
  "vitaminc-protected",
 ]
 
@@ -1128,8 +1127,9 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vitaminc-aead"
 version = "0.10.0"
 dependencies = [
+ "aes-gcm",
+ "aws-lc-rs",
  "bytes",
- "futures-util",
  "jiff",
  "rust_decimal",
  "serde",
@@ -1158,20 +1158,6 @@ checksum = "431a7fb023688dba855e52b9c4e44c942418dde8ea08a2b115cf6a7f762fa5b9"
 dependencies = [
  "mutants",
  "vitaminc-protected",
-]
-
-[[package]]
-name = "vitaminc-encrypt"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e68d89e2587529db55a10fa59cb11be8a7505b4af473c8a0bec238c803190ec5"
-dependencies = [
- "aes-gcm",
- "aws-lc-rs",
- "vitaminc-aead",
- "vitaminc-protected",
- "vitaminc-random",
- "zeroize",
 ]
 
 [[package]]
