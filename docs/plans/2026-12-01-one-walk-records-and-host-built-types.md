@@ -1842,10 +1842,10 @@ Removed:
 - the generated code that takes only a term's bytes
   (`languages/golang/encrypt/gensupport/field.go:121`).
 
-**A deprecated `QueryTerm` in Go (to consider).** The Go SDK is the only
-SDK that programs use today. So Go could keep its `QueryTerm` for a time,
-marked deprecated, and build it from the new tree. This applies to Go
-alone: the Rust `QueryTerm` is removed with no shim. Three facts apply:
+**No deprecated `QueryTerm` in Go.** A deprecated form, built from the new
+tree, was considered for Go. It would have kept an old generated file
+compiling. Step 1.8 has no generated files, so Go's `QueryTerm` is removed
+with no deprecated form, as Rust's is. These facts were weighed:
 
 - A program cannot call `Cipher.QueryTerm` itself. The method takes a plan
   type from an `internal` package
@@ -1856,10 +1856,6 @@ alone: the Rust `QueryTerm` is removed with no shim. Three facts apply:
 - A generated file names the version of its layout
   (`languages/golang/encrypt/gensupport/gensupport.go:35`). A file from
   another layout does not compile.
-
-So the shim matters most for a generated file that was written before the
-change. Nobody has checked whether steps 1.6 and 1.7 already change that
-layout. See the open questions.
 
 Removing `QueryTerm` is not a small change. `QueryTerm` and its operand are
 public. Outside tests, 12 Rust source files name `QueryTerm` today: seven in
@@ -2068,9 +2064,12 @@ codec. After step 1.3, that fuzzing covers the new node.
     and step 1.5 builds TypeScript records on the tree from the start. The
     issues that #1776 was to close, #1813 and #1803, stay open until then.
 15. `QueryTerm` in Go: does Go keep a deprecated `QueryTerm`, built from the
-    new tree, after step 2.3? Step 2.3 gives the facts. The question is about
-    Go alone.
-16. `Cipher`'s methods that take a plan: do they change in step 1.4? Six
+    new tree, after step 2.3? Answered: no. A deprecated form was for
+    generated files. Step 1.8 has none. `QueryTerm` is removed in Go with
+    no deprecated form.
+16. `Cipher`'s methods that take a plan: do they change in step 1.4?
+    Answered: step 1.8 stops exporting them. Only generated code calls
+    them, and step 1.8 has none. Six
     methods beside `QueryTerm` take a `*record.Plan` from `internal/record`:
     `Verify`, `TargetLimit`, `Contexts`, `Seal`, `Open`, and `JSONOpen`
     (`languages/golang/encrypt/query.go:305`,
