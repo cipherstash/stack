@@ -1522,7 +1522,7 @@ likely to use it later.
 - **Why `encrypt/frame`.** The codec for the tree is in that public
   package. With the reader beside the codec, one package reads the tree.
   The experiment had a package of its own, `encrypt/transcode`. A second
-  package is not needed now. See the open questions.
+  package is not needed.
 - **Why not an `internal` package.** Go lets only code inside
   `languages/golang` import a package under `languages/golang/internal`.
   `encrypt/eql` is inside. A type in another module is not.
@@ -1533,8 +1533,10 @@ likely to use it later.
   name everything that the visitor's methods take. `encrypt/frame` imports
   the standard library and `encrypt/value` alone.
 - **The cost.** The visitor becomes public API of the Go module. A new kind
-  of node adds a method to the interface. That change breaks a type that
-  does not embed the default. See the open questions.
+  of node adds a method to the interface. So the interface has one
+  unexported method that only the default has. Every type then has to
+  embed the default. A new kind of node breaks no type: the default
+  refuses it. gRPC's Go code does the same.
 
 **TypeScript needs the tree first.** Today the package gives TypeScript one
 opaque `Ciphertext`, for a single value
@@ -1934,9 +1936,10 @@ codec. After step 1.3, that fuzzing covers the new node.
    and the path predicate are whole EQL objects. Their form waits for the
    JSON check and step 2.4.
 8. Go's visitor: is it in `encrypt/frame`, beside the codec, or in a
-   package of its own? Step 1.5 proposes `encrypt/frame`. Does the interface
-   also make every type embed the default? With that rule, a new kind of
-   node does not break a type that is written outside this repository.
+   package of its own? Answered: in `encrypt/frame`. Does the interface
+   also make every type embed the default? Answered: yes. The interface
+   has one unexported method that only the default has. A new kind of node
+   then does not break a type that is written outside this repository.
 9. The crates of the term sinks: when do they move? Answered:
    `vitaminc-normalize` moved in G3. `vitaminc-prf` and `vitaminc-ore`
    move in G7.
