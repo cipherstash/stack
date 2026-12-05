@@ -539,7 +539,7 @@ fn prepare_probe<P: Encrypt>(kind: &IndexSpec, value: P) -> Result<(), Error> {
 /// An index term in its frozen byte encoding, as a binding stores and
 /// compares it: the raw 32 PRF bytes of an equality term, a match term's
 /// positions, the raw CLLW bytes of an ORE or OPE term (see
-/// [`sem`](crate::index)'s byte encodings).
+/// [`index`](crate::index)'s byte encodings).
 ///
 /// The term type of [`IndexSpec`]'s [`Index`] impl: a term derived through
 /// the dynamic path has no Rust term type to be, since the index was named

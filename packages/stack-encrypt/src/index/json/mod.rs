@@ -119,7 +119,7 @@
 //! a document. The alphabet has no `"` or `\`, so a JSON string carries it
 //! unescaped. The header's bytes are a frozen layout, [`JsonHeader`]. The
 //! derivations are versioned by their PAE domain labels, as every other
-//! term kind's are ([`sem`](crate::index)): a change to any of them is a new
+//! term kind's are ([`index`](crate::index)): a change to any of them is a new
 //! version, never an edit in place.
 
 // The design this module implements, and why: docs/plans/2026-10-17-json-tree-index.md.

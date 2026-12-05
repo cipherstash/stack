@@ -93,7 +93,7 @@
 //! answer. A field of a plan that is data is data, so there an operator no
 //! index of the field answers is refused when the query plan is made,
 //! before any key is requested. So are the values a query refuses, which
-//! the `sem` module states once for the typed query and the dynamic path:
+//! the `index` module states once for the typed query and the dynamic path:
 //! match text that cuts no token under the index's tokenizer, whose filter
 //! would match every row ([`TermError::EmptyTermText`]), and text an
 //! equality or order index cannot normalize. The stored side has no
@@ -732,7 +732,7 @@ pub trait Supports<Op: Operator, In: Input<Op::Arity>>: Index<In::Plaintext> {
     /// any key is requested, and keeps the verifier until the term is
     /// derived. So a verifier exists only for an input the index accepted,
     /// and a refused query costs no key request. The refusals are the
-    /// `sem` module's, one function per index, which the dynamic path
+    /// `index` module's, one function per index, which the dynamic path
     /// calls as well: what a binding refuses at its boundary is what this
     /// refuses.
     fn prepare(&self, input: &In) -> Result<Self::Verifier, Error>;

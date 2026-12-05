@@ -599,7 +599,7 @@ fn operand(derived: Derived) -> Result<Operand, crate::Error> {
         },
         Derived::Selector(selector) => Operand::Text(selector.to_string()),
         Derived::Node(key) => {
-            // `json::inputs::derive` checked the key holds one token.
+            // `index::json::inputs::derive` checked the key holds one token.
             Operand::Text(key.tokens().concat())
         }
         Derived::Read(key) => Operand::TextList(key.tokens()),

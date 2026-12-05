@@ -473,7 +473,7 @@ async fn ore_term_encoding_is_the_raw_cllw_bytes() {
     // Byte-identical to the raw CLLW output pinned in term_bytes.rs — the
     // wrapper adds no framing. Same *shape* as the CLLW bytes EQL stores, but
     // not comparable with rows cipherstash-client wrote: the key derivations
-    // differ (see the `sem` module docs).
+    // differ (see the `index` module docs).
     assert_eq!(
         hex(term.as_bytes()),
         "1ba4d59ccb15d505519ad854229ec0c106644fa8b8944ec54c68a1f324499d82"
