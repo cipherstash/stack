@@ -6,7 +6,7 @@ use vitaminc_protected::{Controlled, Protected};
 /// Vitaminc does not support smaller key sizes to ensure quantum security and compatibility with AWS-LC.
 ///
 /// A `Key` is deliberately not an [`Encrypt`](crate::Encrypt)
-/// source or a [`Decrypt`](crate::typed::Decrypt) target. A
+/// source or a [`Decrypt`](crate::decrypt::Decrypt) target. A
 /// `Encrypt` walk hands each scalar to a [`Sink`](crate::Sink),
 /// and any crate can write a sink, so it would be a way to copy the key
 /// bytes out that a search for `risky_` does not find.

@@ -45,6 +45,8 @@
 //!
 //! [`Decrypt`] is re-exported from the crate root.
 
+pub(crate) mod walk;
+
 use core::marker::PhantomData;
 use std::collections::{BTreeMap, HashMap};
 
@@ -55,8 +57,8 @@ use crate::plaintext::{
     EncryptRef, Error, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
 };
 use crate::seal::{AsyncCipher, Cipher, Node};
-use crate::walk::{decrypt_into, decrypt_into_async, DecryptError};
 use crate::IntoAad;
+use walk::{decrypt_into, decrypt_into_async, DecryptError};
 
 /// Derive [`Decrypt`] for a struct or a fieldless enum: the sink that builds
 /// it. A struct reads a map keyed by field name; a fieldless enum reads an

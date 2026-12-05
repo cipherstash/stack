@@ -260,7 +260,7 @@ fn int() -> LeafTypeAad<'static> {
     LeafTypeAad::physical("schema", Kind::Int)
 }
 
-fn opens<T: crate::typed::Decrypt>(
+fn opens<T: crate::decrypt::Decrypt>(
     sealed: Node<Leaf>,
     aad: LeafTypeAad<'_>,
 ) -> Result<T, DecryptError<crate::DecodeError, Refused>> {

@@ -17,7 +17,7 @@ use vitaminc_protected::Protected;
 /// `crate::EncryptSink` and the opening walk, so a value encrypted
 /// from static Rust seals the same tagged leaves a host value does and
 /// every ciphertext is self-describing. Drive it with
-/// [`crate::encrypt`] and [`crate::decrypt`].
+/// [`crate::encrypt`] and [`crate::decrypt`](fn@crate::decrypt).
 ///
 /// The nonce generator is a `RefCell`, so the cipher is `!Sync`: it is
 /// used from one thread at a time.
