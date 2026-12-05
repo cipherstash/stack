@@ -619,9 +619,15 @@ already stores such text that way
 `eql-bindings` alone.
 
 The rule changes no query. EQL finds a stored filter only when it contains
-the query's filter. A query's filter is never empty: the query refuses text
-that cuts no token (`v4/mod.rs:113`). So no query finds a stored empty
-filter.
+the query's filter. A query that Stack Encrypt builds never has an empty
+filter: the query refuses text that cuts no token (`v4/mod.rs:113`). So no
+such query finds a stored empty filter.
+
+A query operand built by hand is different. An `eql_v4.query_text_match`
+operand with `"bf": []` finds the `TextMatch` values that store the empty
+filter, and no other value. The search query domains raise on such an
+operand, and `query_text_match` does not. The review of #2054 found this.
+Open question 33 asks whether `query_text_match` raises too.
 
 G8 of the groundwork changes the Rust types, so the host types have one
 rule to copy. The check then covers a value that is built from three
@@ -1781,7 +1787,12 @@ codec. After step 1.3, that fuzzing covers the new node.
     the scheme is in `packages/stack-encrypt/src/json/`.
 32. Text that cuts no token: which rule do `TextMatch` and `TextSearch`
     share? Answered: both store the empty filter, as `TextSearch` does
-    today. No query finds that filter, and a query of such text is still
-    refused. The other rule is that both refuse such text. That rule would
-    refuse an empty string in a `TextSearch` field. Today `=` and `<` can
-    find such a string. G8 changes the Rust types.
+    today. No query that Stack Encrypt builds finds that filter, and a
+    query of such text is still refused. The other rule is that both refuse
+    such text. That rule would refuse an empty string in a `TextSearch`
+    field. Today `=` and `<` can find such a string. G8 changes the Rust
+    types.
+33. A hand-built match query with an empty filter: does
+    `eql_v4.query_text_match` raise on `"bf": []`, as the search query
+    domains do? Today such an operand finds the `TextMatch` values that
+    store the empty filter. The change is to the generated SQL bundle.
