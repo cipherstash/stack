@@ -1466,6 +1466,9 @@ Done when:
 - no field's value is copied into a frame of its own;
 - a value with an index is walked once;
 - a stored value that keeps only its ciphertext decrypts;
+- a declaration lists its contexts without a run, as `contexts()` does
+  today;
+- a plaintext given by value is wiped, also when the call is refused;
 - a context that is refused is refused before the plaintext is walked,
   unless the context is read from a field of the record;
 - every target has one declaration, and nothing uses `Encryption` or
@@ -2101,9 +2104,17 @@ codec. After step 1.3, that fuzzing covers the new node.
     read from a field of the record is checked after the walk, because the
     walk reads it. See [The order of the checks](#the-order-of-the-checks).
 22. `contexts()`: how does a declaration report its contexts without a run,
-    as `Encryption::contexts` does? The spike does not have it.
+    as `Encryption::contexts` does? Answered: it stays, as a requirement of
+    step 1.4. Each adapter that sets a context reports it, as each
+    combinator does today
+    (`packages/stack-encrypt/src/target/operations.rs:148`). The spike does
+    not have it.
 23. The owned mode: how does a declaration wipe a plaintext it is given by
-    value? Today `SourceMode` does this.
+    value? Answered: it stays, as a requirement of step 1.4. A plaintext
+    given by value is wiped once the walk has read it, and also when the
+    call is refused. Today `SourceMode` does this
+    (`packages/stack-encrypt/src/target/source.rs:52`). The spike has no
+    rule for it.
 24. Return types: is a long return type acceptable for a declaration written
     by hand? A function that returns a declaration has to state its query
     term's type, as in
