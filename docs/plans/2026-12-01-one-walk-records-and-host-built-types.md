@@ -1262,9 +1262,11 @@ Changes:
     (`packages/vitaminc-aead/src/walk.rs:146`). Both have to leave out a
     term too. Otherwise a container of terms alone passes the rule that
     refuses a container with no sealed leaf.
-  - `walk` (`packages/vitaminc-aead/src/walk.rs:162`) has to do something
-    with a term node. Open question 3 asks what. This step cannot start
-    until that question has an answer.
+  - `walk` (`packages/vitaminc-aead/src/walk.rs:162`) leaves a term node
+    out. A term is an entry of a map. The sink is not given that entry.
+    `walk` tells the sink a map's length first, so it counts the entries
+    that are not terms. A term at the root, or as an element of a sequence,
+    is refused as malformed.
 - `recipher-frame`: the new kind and the length, in both directions. The
   encoder still refuses what the decoder would refuse.
 - `stack-encrypt`: `shape_record` writes a term node in place of
@@ -1866,8 +1868,9 @@ codec. After step 1.3, that fuzzing covers the new node.
 2. Passthrough: does a passthrough node get a length? Answered: yes, a
    `u32` length before the frame, as step 1.3 describes.
 3. A term outside a record: what does opening a tree do with a term node
-   when no plan says to skip it? Step 1.3 cannot start until this has an
-   answer.
+   when no plan says to skip it? Answered: `walk` leaves it out. A term
+   opens nothing, as decided for decrypt. A term at the root of a tree, or
+   as an element of a sequence, is refused as malformed.
 4. The stored `i`: does the host type check it on decrypt, or is the check
    dropped? Authenticated encryption still binds the leaf to its field.
 5. `eql-codegen`: where does it read each type's outputs, its match
