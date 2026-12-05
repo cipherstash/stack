@@ -202,6 +202,12 @@ exclude_re = [
   # protected vector. `Protected::new(vec![0])` and `Protected::from(vec![0])`
   # return the same. Its other replacements stay gated.
   'vitaminc-normalize/src/scalar\.rs:\d+:\d+: replace null -> Protected<Vec<u8>> with Protected::(new|from)\(vec!\[0\]\)$',
+  # vitaminc-ore — equivalent. `Nulls::target` returns the marker the
+  # policy is set on. Every marker it can hold is a fixed-width marker: a
+  # zero-sized type with one value, which is also what `Default::default()`
+  # returns. Its sibling `RuntimeNulls::target` holds an `OrderTarget` and
+  # stays gated.
+  'vitaminc-ore/src/target\.rs:\d+:\d+: replace Nulls<T, P>::target -> T with Default::default\(\)$',
 ]
 
 # Headroom over the measured baseline before a slow-but-correct mutant is

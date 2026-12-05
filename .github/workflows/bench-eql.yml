@@ -72,6 +72,8 @@ on:
       - "packages/recipher-frame/**"
       - "packages/vitaminc-aead-derive/**"
       - "packages/vitaminc-normalize/**"
+      - "packages/vitaminc-prf/**"
+      - "packages/vitaminc-ore/**"
       - "packages/stack-kms/**"
       - "packages/stack-auth/**"
       - "packages/stack-profile/**"

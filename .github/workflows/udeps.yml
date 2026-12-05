@@ -22,6 +22,8 @@ on:
       - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
       - languages/typescript/packages/stack-auth-wasm/**
@@ -46,6 +48,8 @@ on:
       - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
       - languages/typescript/packages/stack-auth-wasm/**
