@@ -1,11 +1,12 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 5 December 2026. The decisions in
+Status: draft, 1 December 2026, updated 6 December 2026. The decisions in
 [Decisions](#decisions) are Dan Draper's. The steps are a proposal.
 
 A spike of the encrypt, decrypt, and query paths is in draft PR #2043. That
-PR is not for merging. Nothing else in this plan is built. Code is cited as
-it stands on `next` at `b939de404`.
+PR is not for merging. The table in [Groundwork](#groundwork) says which
+groundwork pull requests exist. No other step is built. Code is cited as it
+stands on `next` at `b939de404`.
 
 ## Contents
 
@@ -1236,7 +1237,7 @@ the value is stored.
 |---:|---|---|
 | 1.1 | Go's plan carries match options | Nothing |
 | 1.2 | The tree codec takes any leaf | Nothing |
-| 1.3 | A term node, and a length on a passthrough node | #2003, 1.2, and an answer to open question 3 |
+| 1.3 | A term node, and a length on a passthrough node | #2003, 1.2 |
 | 1.4 | One walk: declarations | The groundwork. A plan's declaration writes term nodes once 1.3 is in |
 | 1.5 | A deserializer and a visitor in Go and TypeScript | #2003, 1.3 |
 | 1.6 | The stored types in each language | 1.1, 1.5, and each type's check above |
