@@ -116,8 +116,9 @@ Decisions by Dan Draper:
   one-way term is `()`. So a term that opens can be added later. Decided on
   5 December 2026.
 - Decrypt opens the fields that a stored record has. The output type
-  decides what a missing field means. Stack Encrypt does not refuse a record
-  for a field that is not there. Decided on 5 December 2026.
+  decides what a missing field means. The record path does not refuse a
+  record for a field that is not there. Stack Encrypt does not model the
+  database: EQL and an ORM adapter do. Decided on 5 December 2026.
 
 Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 
@@ -595,8 +596,9 @@ The rule changes two things that a caller gets today. Step 1.4's pull
 requests keep behaviour unchanged, so the rule is not one of them. It is a
 pull request of its own, after the plan builds its declaration:
 
-- a missing field that is not `"null": "sql"` is no longer refused by
-  Stack Encrypt;
+- a missing field that is not `"null": "sql"` is no longer refused by the
+  record path. The plaintext type still refuses it when the type cannot
+  take a missing field;
 - a missing `"null": "sql"` field no longer opens as a null. Open question
   36 asks how a null column is then told apart from a missing one.
 
@@ -1922,5 +1924,9 @@ codec. After step 1.3, that fuzzing covers the new node.
 36. A null column and a column that was not selected: how does a stored
     record tell them apart? Today a `"null": "sql"` field that was null is
     left out of the record, so both look the same.
-37. An entry that the declaration does not name: is it still refused on
-    decrypt? Today it is.
+37. An entry that the declaration does not name: does decrypt ignore it?
+    Today's decrypt ignores it, at two levels
+    (`packages/stack-encrypt/src/dynamic/record.rs:901`). A stored field
+    that the plan does not open is ignored. So is an output of a field that
+    the plan does not open, such as a term. The spike refuses a field that
+    the declaration does not name.
