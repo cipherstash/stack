@@ -4687,8 +4687,6 @@ name = "vitaminc-prf"
 version = "0.10.0"
 dependencies = [
  "mutants",
- "quickcheck",
- "quickcheck_macros",
  "thiserror 2.0.18",
  "vitaminc-aead 0.10.0",
  "vitaminc-context 0.10.0",
