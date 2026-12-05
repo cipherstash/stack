@@ -571,6 +571,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- **Modules are grouped by what they contain.** The code is the same. Only
+  the paths have changed. The names at the crate root are the same, so code
+  that uses them needs no change. These paths have moved:
+  - `cipher::Error` is now `error::Error`. `refusal` is now
+    `error::refusal`.
+  - `descriptor` is now `context::descriptor`. `contexts` is now
+    `context::display`. `testing` is now `context::testing`.
+  - The context types and inputs in `target` are now in `context`. They
+    are these:
+    - `AcceptsContext`, `AeadContext`, `AllowsNoContext`, `Bind`,
+      `BindPart`, `CallerContext`, `CheckedInput`, `ContextFromField`
+    - `ContextInput`, `DeclaredContext`, `DeclaredScopes`,
+      `ExpectedContext`, `Extends`, `NoBind`, `NoCallerContext`, `NoScope`
+    - `OptionalContext`, `Parts`, `RequiredContext`, `ScalarContext`,
+      `Scope`, `ScopePart`, `Scopes`, `StoredContext`, `StoredParts`
+  - `blob` is now `value::blob`.
+  - `cipher::SealedValue`, `cipher::LeafBytesError` and
+    `cipher::StackCipherText` are now in `sealed`. `target::transcode` is
+    now `sealed::transcode`.
+  - `keyset`, `audit` and `credential` are now `cipher::keyset`,
+    `cipher::audit` and `cipher::credential`.
+  - `target::CipherRef`, `target::PendingFuture`, `target::Request` and
+    `target::Responses` are now in `cipher`. `target::Pending` is at the
+    crate root only, as `Pending`.
+  - `sem` is now `index`. `json` is now `index::json`.
+  - `#[derive(EncryptTarget)]`, `#[derive(DecryptSource)]` and
+    `predicate!` now name only the hidden module `__private`.
+
 - **The re-exports `Aad` and `AadPiece` are removed.** They were deprecated
   names for `Context` and `ContextPiece`, which are still re-exported. Use
   those.
