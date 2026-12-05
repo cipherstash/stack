@@ -251,6 +251,14 @@ func TestADeclarationReportsARepeatedMatchOption(t *testing.T) {
 	}
 }
 
+// wide is 1 << bits as an int, computed when the test runs. A Go int of 32
+// bits holds no such value, so there the shift gives 0. Stack Encrypt
+// refuses 0 with the same reason.
+func wide(bits uint) int {
+	n := 1
+	return n << bits
+}
+
 // Stack Encrypt checks each option's value, and its refusal names the
 // option in its reason and its message. A checker refuses the declaration
 // before any call sends the plan. Encrypt refuses it too, and its error
@@ -268,11 +276,11 @@ func TestAWrongMatchOptionIsRefusedByName(t *testing.T) {
 		{"m not a power of two", []encrypt.MatchOption{encrypt.MatchM(3000)}, "match_m", `"m"`},
 		{"m below 32", []encrypt.MatchOption{encrypt.MatchM(16)}, "match_m", `"m"`},
 		{"m above 65536", []encrypt.MatchOption{encrypt.MatchM(131072)}, "match_m", `"m"`},
-		{"m too wide for 32 bits", []encrypt.MatchOption{encrypt.MatchM(1 << 40)}, "match_m", `"m"`},
+		{"m too wide for 32 bits", []encrypt.MatchOption{encrypt.MatchM(wide(40))}, "match_m", `"m"`},
 		{"an n-gram of 0", []encrypt.MatchOption{encrypt.MatchNgram(0)}, "match_tokenizer", `"tokenizer"`},
 		{"a negative n-gram", []encrypt.MatchOption{encrypt.MatchNgram(-1)}, "match_tokenizer", `"tokenizer"`},
 		// The guest is wasm32, where a usize has 32 bits.
-		{"an n-gram the guest cannot read", []encrypt.MatchOption{encrypt.MatchNgram(1 << 32)}, "match_tokenizer", `"tokenizer"`},
+		{"an n-gram the guest cannot read", []encrypt.MatchOption{encrypt.MatchNgram(wide(32))}, "match_tokenizer", `"tokenizer"`},
 		{"short words beside the standard tokenizer", []encrypt.MatchOption{encrypt.MatchStandard(), encrypt.MatchShortWords(true)}, "match_short_words", `"short_words"`},
 		{"short words beside 2-grams", []encrypt.MatchOption{encrypt.MatchNgram(2), encrypt.MatchShortWords(true)}, "match_short_words", `"short_words"`},
 	}
