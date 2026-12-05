@@ -23,7 +23,7 @@ Every query path follows this rule, so a query's filter and its verify agree. Th
 
 A query twin's filter has a new field type, `v4::terms::QueryBloomFilter`. A query twin is the struct that contains a query's terms. The new type is the `bf` of `TextMatchQuery`, `TextSearchMatchQuery`, `TextSearchOreMatchQuery`, `TextSearchQuery`, and `TextSearchOreQuery`. `QueryBloomFilter` has the JSON and JSON Schema of `BloomFilter`. Only fields of the `v4` module change, and that module is not released yet.
 
-Text with no token at all, such as one letter or nothing, is stored with the empty filter in all three types. No `@@` query finds that filter. A query of such text is refused.
+Text with no token at all, such as one letter or nothing, is stored with the empty filter in all three types. A query of such text is refused, so no query that `eql-bindings` builds finds that filter. A `query_text_match` operand built by hand with `"bf": []` does find a `TextMatch` value with the empty filter, and no other value.
 
 **The v4 match format now includes short-word tokens.** A filter of text holding a two-letter word gains that word's bits; text with none derives the filter it did. EQL v4 is unreleased, so this is the format it ships with: a v4 value written by an earlier build that holds a two-letter word lacks the word's bits, and a query naming that word does not find it until the value is re-encrypted.
 

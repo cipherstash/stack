@@ -15,17 +15,6 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Changed
 
-- **A `TextMatch` field stores text that cuts no token.** Such text is an
-  empty string, one letter, or separators alone. Before, `Encrypt` refused
-  it with `ErrTerm`. Now the value is stored with an empty match filter, as
-  a `TextSearch` field and a plain `match` index store it. So a match filter
-  is built the same way in every type.
-  - No `Matches` query finds a value with an empty filter. A `Matches` query
-    of such text is still refused with `ErrTerm`.
-  - The empty filter tells anyone who can read the column that the value
-    cuts no token.
-  - A program that relied on the refusal to reject short text has to check
-    the text itself.
 - **Tokens are refreshed in the background, before they expire** (#1962).
   An access-key or device-session `auth.Strategy` now runs a goroutine that
   refreshes its token between 90 seconds and two minutes before the token
@@ -90,6 +79,17 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Breaking
 
+- **A `TextMatch` field stores text that cuts no token.** Such text is an
+  empty string, one letter, or separators alone. Before, `Encrypt` refused
+  it with `ErrTerm`. Now the value is stored with an empty match filter, as
+  a `TextSearch` field and a plain `match` index store it. So a match filter
+  is built the same way in every type.
+  - A program that relied on the refusal to reject short text has to check
+    the text itself.
+  - No `Matches` query finds a value with an empty filter. A `Matches` query
+    of such text is still refused with `ErrTerm`.
+  - The empty filter tells anyone who can read the column that the value
+    cuts no token.
 - **vitaminc's Go packages `vcvalue` and `vcffi` are now `encrypt/value`
   and `encrypt/frame`.** `encrypt.Date`, `Decimal`, `Int128` and `Uint128`
   are still aliases, now of the types in `encrypt/value`. Code that names

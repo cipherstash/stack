@@ -421,8 +421,13 @@ impl MatchConfig for EqlMatch {
 /// Some text cuts no token: empty text, text of separators only, or text
 /// shorter than a 3-gram with no two-letter word, such as one letter. Such
 /// text is stored as the empty filter, as Stack Encrypt stores it, in every
-/// type. No `@@` query finds an empty filter, because a query's filter is
-/// never empty ([`QueryMatchVisitor`]).
+/// type. No query that this crate builds finds an empty filter, because
+/// such a query's filter is never empty ([`QueryMatchVisitor`]).
+///
+/// A `query_text_match` operand built by hand with `"bf": []` does find a
+/// `TextMatch` value with the empty filter, and no other value. EQL v4's
+/// search query domains raise on such an operand. `query_text_match` does
+/// not.
 #[doc(hidden)]
 pub struct MatchVisitor;
 impl Visitor for MatchVisitor {
@@ -483,8 +488,8 @@ impl<P, Ctx> DecryptField<P, Ctx> for BloomFilter {
 
 /// Builds a query's filter from the tokens the query keeps (see
 /// [`QueryBloomFilter`]). Text with no token is refused with
-/// [`TermError::EmptyTermText`]: an empty filter is contained by every
-/// stored filter, so a query with one would return every row.
+/// [`TermError::EmptyTermText`], so a query's filter is never empty: every
+/// stored filter contains the empty filter.
 #[doc(hidden)]
 pub struct QueryMatchVisitor;
 impl Visitor for QueryMatchVisitor {

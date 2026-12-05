@@ -216,12 +216,18 @@ other order finds nothing until #1171 is fixed.
 
 Some text cuts no token, such as an empty string or one letter. Every match
 type stores such text with the empty filter, `"bf": []`: `TextMatch`,
-`TextSearch` and `TextSearchOre`. No `@@` query finds an empty filter,
-because a query's filter is never empty. A `TextMatchQuery` of such text is
-refused: an empty filter as a query would match every row. The empty filter
-tells anyone who can read the column that the value cuts no token. (A `@@`
-between two stored values, which no producer builds, is not a query: two
-stored empty filters match each other there, as in v3.)
+`TextSearch` and `TextSearchOre`. A query of such text is refused, so a
+query's filter is never empty, and no query that this crate builds finds an
+empty filter. The empty filter tells anyone who can read the column that the
+value cuts no token.
+
+EQL's SQL treats an empty filter in two more ways:
+
+- A `query_text_match` operand built by hand with `"bf": []` finds the
+  `TextMatch` values that have the empty filter, and no other value. The
+  search query domains raise on such an operand.
+- A `@@` between two stored values is not a query. No producer builds
+  one. Two stored empty filters match each other there, as in v3.
 
 `TextSearch` stores all three terms (`TextEq`'s `hm`, `TextOrd`'s `op` and
 `TextMatch`'s `bf`). `=` and `<` find text that cuts no token through `hm`
