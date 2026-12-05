@@ -78,7 +78,7 @@ The format of a stored type is written once for each language.
 | Resolver | The code in `eql-bindings` that builds an EQL type's stored form in Rust today, for every language |
 | Deserializer and visitor | In Go or TypeScript, the deserializer reads the tree and calls the visitor for each node. The visitor builds the value |
 | Spike | Code written to test the design, in draft PR #2043. It is not for merging |
-| G1 to G6 | The six groundwork pull requests. See [Groundwork](#groundwork) |
+| G1 to G7 | The seven groundwork pull requests. See [Groundwork](#groundwork) |
 
 ## Decisions
 
@@ -98,6 +98,13 @@ Decisions by Dan Draper:
   map key above the node says what kind of term it is.
 - A query comes back as a `StackCipherText` too. That is the second phase.
 - The public API may change.
+- Decrypt needs only what opens. A stored value that has no term still
+  decrypts. Decided on 5 December 2026.
+- A match filter is built the same way in every EQL type. `TextMatch` and
+  `TextSearch` follow one rule for text that cuts no token. Decided on 5
+  December 2026.
+- `vitaminc-prf` and `vitaminc-ore` move into this repository. Decided on 5
+  December 2026.
 
 Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 
@@ -264,14 +271,46 @@ Each adapter returns a small struct that is a declaration too.
 | Adapter | `a.accepting::<C>()` | Take a context that converts to the one `a` needs |
 | Adapter | `a.under(own)` | Run under a context of its own |
 | Adapter | `a.entry("email")` | Read the entry of that name from a record |
-| Adapter | `a.under_field("email")`, `fields.context_from("tenant")` | For a record whose context is the value of one of its fields |
+| Adapter | `a.under_field("email")` | Run `a` under the record's context, then its own name. For a record whose context is one of its fields |
+| Adapter | `fields.context_from("tenant")` | Read the record's context from its entry `tenant`, keep that entry in the clear, and hand the context to each field |
 | Adapter | `fields.record()` | Refuse an entry that no field takes |
 | Collection | `Option<A>` | A part that a field has or does not have |
 | Collection | `Fields<A>` | The fields of a record, collected from an iterator |
 
-A record of two fields is one expression. The derive writes it:
+**A field.** A value stored as a ciphertext with an equality term is one
+declaration. The spike calls it `indexed_equality()`, and it does what
+today's `indexed(Equality)` does
+(`packages/stack-encrypt/src/target/declaration.rs:507` in the spike):
 
 ```rust
+fn indexed_equality() -> impl Declaration<Output = Encrypted<EqualityTerm>> {
+    ciphertext()                         // seal the value
+        .accepting::<CallerContext>()    // take the context the term takes
+        .zip(equality())                 // and derive its equality term
+        // The output of `zip` is a pair: (StackCipherText, EqualityTerm).
+        .convert(
+            // `to`: the pair becomes the stored type.
+            |(ciphertext, terms)| Encrypted { ciphertext, terms },
+            // `from`: the stored type becomes the pair again, for decrypt.
+            |stored: Encrypted<EqualityTerm>| (stored.ciphertext, stored.terms),
+        )
+}
+```
+
+`zip` joins two declarations, and its output is a pair. `convert` turns the
+pair into a named type with its first function. Its second function turns
+a stored value back into the pair. Decrypt uses the second function to take
+the stored value apart.
+
+**A record.** A struct of two fields is one expression. The derive writes
+it. `label(..)` stands for a field's own label:
+
+```rust
+struct EncryptedUser {
+    email: Encrypted<EqualityTerm>,
+    age: StackCipherText,
+}
+
 indexed_equality().under(label("users/email")).entry("email")
     .zip(ciphertext().under(label("users/age")).entry("age"))
     .record()
@@ -281,14 +320,36 @@ indexed_equality().under(label("users/email")).entry("email")
     )
 ```
 
-A plan builds the same declaration at run time:
+On encrypt, the record is walked once. The entry `email` goes to both the
+ciphertext's sink and the equality term's sink. The entry `age` goes to the
+second ciphertext's sink. In the finishing step, each field takes the
+caller's context under its own label. One key request covers both
+ciphertexts.
+
+On decrypt, the second function of `convert` takes an `EncryptedUser`
+apart. Each ciphertext opens under its field's context.
+
+**A plan.** A plan builds the same kind of declaration at run time. It is
+the dynamic form of the record above. Each field's label and name come from
+the plan:
 
 ```rust
 plan.fields().iter()
-    .map(|field| planned(field)?.under(own).entry(name))
+    .map(|field| {
+        // `label` is the plan's label. With the field's identity it
+        // gives the field's own label, such as `users/email`.
+        let own = join(label, field.identity())?;
+        Ok(planned(field)?.under(own).entry(field.name()))
+    })
     .collect::<Result<Fields<_>, _>>()?
     .record()
 ```
+
+`planned(field)` is the field's declaration. The plan says whether the
+field has a ciphertext, a term, and a value in the clear. So the
+declaration has each of the three as an `Option`. In the spike,
+`fields_under_label` builds the record and `planned` builds a field
+(`packages/stack-encrypt/src/dynamic/record/one_sink.rs:588` and `:504`).
 
 `zip` cannot join a plan's fields. Each `zip` makes a new type, and the
 number of a plan's fields is known only at run time. So every field of a
@@ -304,8 +365,13 @@ iterator.
 | Decrypt | `Open` | The stored target is taken apart under the one context, and one key request follows. Each tree is then opened, and its plaintext is walked into the sink of the output. That sink is a frame for a binding, or a Rust type |
 | Query | `Answers<Op>` | `field.query::<Eq, _>()` is the declaration of the term that a query sends for `Eq`, under the field's own context |
 
-`map` and `try_map` are the two adapters that do not open, because a
-function has no inverse. A target that has to open ends with `convert`.
+Decrypt runs a declaration backwards. Most adapters only arrange or name
+values, so they run backwards too. `map` and `try_map` cannot. Each takes
+a function, and Rust cannot run a function backwards. So a declaration that
+uses `map` or `try_map` cannot decrypt.
+
+`convert` takes the backwards function as well. So a target that has to
+decrypt uses `convert` in place of `map`.
 
 **What the compiler checks.**
 
@@ -407,17 +473,58 @@ The spike does not cover:
 - `contexts()` without a run, and the kinds of error. Every refusal in the
   spike is `Error::Aead`.
 
-The spike differs from today's code in four ways. Each is in the open
-questions:
+The spike differs from today's code in four ways. Step 1.4 fixes the first
+three:
 
-- Decrypt refuses a stored record that has no term. Today's decrypt ignores
-  terms.
-- The value is walked before the context is checked. Today the context is
-  checked first.
-- A typed `JsonPlaintext` is written to text and parsed again. Today's JSON
-  operation reads it in place.
-- A function that returns a declaration has to state the type of its query
-  term in its return type.
+- **Decrypt refuses a stored field that has no term.** Today's decrypt
+  ignores terms. This is wrong: a field with an index would not decrypt
+  from its ciphertext alone. The cause is that `Open::retrieve` takes the
+  whole stored output, term included
+  (`target/declaration/open.rs:69` in the spike). The spike rebuilds that
+  output from the stored map, and refuses a map with no `eq`
+  (`dynamic/record/one_sink.rs:567`). The term is then never read
+  (`open.rs:221`). Step 1.4 changes `Open` to take only the parts that
+  open.
+- **On encrypt, the value is walked before the context is checked.** Today
+  the context is checked first. Decrypt is not affected: the spike checks
+  the context before anything opens (`open.rs:196`). Step 1.4 checks the
+  caller's context before the walk. See [The order of the
+  checks](#the-order-of-the-checks).
+- **A typed `JsonPlaintext` is written to text and parsed again.** Today's
+  JSON operation reads it in place. The spike also turns a map from a
+  language binding into a frame, and then into a `serde_json::Value`
+  (`target/declaration.rs:472`). Step 1.4 removes both copies.
+- **A function that returns a declaration has to state the type of its
+  query term in its return type.** This is open question 24.
+
+### The order of the checks
+
+These are the checks of a context, in the spike and today. Each runs before
+a key is requested:
+
+- no scope or binding is empty;
+- a field with a term has a scope to derive the term under;
+- the key descriptor fits in a ZeroKMS request;
+- for a record whose context is a field: the field is present, with a label
+  as its value.
+
+In the spike's encrypt, `run` walks the value first. These checks run
+afterwards, in the finishing step (`target/declaration.rs:231`). The
+effects of that order:
+
+- **Security.** When the context is refused, nothing is sealed or returned.
+  No key is requested either. This is as today. But the plaintext has
+  already been copied into the staged value. The staged value is wiped
+  when it is dropped.
+- **Speed.** A call that is refused for its context pays for one walk.
+  Other calls are unchanged.
+- **Correctness.** When both the plaintext and the context are wrong, the
+  error is about the plaintext. Today it is about the context.
+
+A context read from a record's field can only be checked after the walk,
+because the walk is what reads it. Every other check can come first. So
+step 1.4 checks the caller's context before the walk, and checks a context
+field after it.
 
 Neither of the first two experiments checked these:
 
@@ -501,9 +608,19 @@ The rustdoc gives a reason (`v4/mod.rs:104`). `=` and `<` still find a
 search value through `hm` and its order term. A `TextMatch` value with an
 empty filter is a row that no operator can find.
 
-So the two host types differ by one rule. `TextMatch` refuses a match term
-that has no positions, and `TextSearch` accepts it. The check covers that
-rule, and a value that is built from three terms.
+That difference is wrong. A match filter is built the same way in every EQL
+type, whatever other terms the type has. A rule that depends on the other
+terms would tie the match operator to them. A query would then have to
+combine two terms, and that breaks the usual pattern of an EQL query.
+
+Today no query finds a stored empty filter. EQL finds a stored filter only
+when it contains the query's filter. A query's filter is never empty: the
+query refuses text that cuts no token (`v4/mod.rs:113`). So one rule for
+both types does not change any query. Open question 32 asks which rule.
+
+The Rust types change to the one rule before step 1.6, so the host types
+have one rule to copy. The check then covers a value that is built from
+three terms.
 
 ## Crate layout
 
@@ -552,9 +669,9 @@ Each rule is a test that can be applied to any file.
 ```
 lib.rs          the crate docs: the three calls. 29 names at the root.
 
-encrypt/        a plaintext becomes a target
-decrypt/        a stored target becomes a plaintext
-query/          a typed query becomes a query term
+encrypt/        a plaintext becomes encrypted
+decrypt/        an encrypted value becomes a plaintext
+query/          a typed query becomes an encrypted query term
 
 index/          each index: its operation, its term, what it answers
 operator/       the operators a query can ask (Eq, Lt, Matches, ..)
@@ -586,13 +703,13 @@ encrypt/
   adapters/     one file each: zip, map, try_map, convert, accepting, under,
                 entry, record, fields, option, under_field, context_from
   targets.rs    EncryptTarget for Ciphertext and StackCipherText
-  batch.rs      Vec<S> into Vec<T>, and Option<S> into Option<T>
+  collections.rs  Vec<S> into Vec<T>, and Option<S> into Option<T>
 
 decrypt/
   mod.rs        the keyset's and the cipher's decrypt methods, DecryptFrom
   traits.rs     Open, DecryptSource
   targets.rs    DecryptSource for Ciphertext and StackCipherText
-  batch.rs      Vec<T> into Vec<P>, and Option<T> into Option<P>
+  collections.rs  Vec<T> into Vec<P>, and Option<T> into Option<P>
 
 query/
   mod.rs        FieldQuery and its encrypt call, Answers,
@@ -765,17 +882,18 @@ second dependency.
 ## Groundwork
 
 These pull requests do not change how a record is encrypted. They can start
-now. Each is labelled G, for groundwork, and a number. G1 and G2 have
+now. Each is labelled G, for groundwork, and a number. G1 to G3 have
 merged into `next`. The others are based on it.
 
 | | What | State |
 |---|---|---|
 | G1 | The readability refactor of the dynamic record path | #2042, merged |
 | G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, merged |
-| G3 | `vitaminc-normalize` moves into this repository | #2052, draft |
+| G3 | `vitaminc-normalize` moves into this repository | #2052, merged |
 | G4 | Long test blocks move to `tests.rs` files | Not started |
 | G5 | The layout of `vitaminc-aead` | Not started |
 | G6 | The layout of the shared modules of `stack-encrypt` | Not started |
+| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | Not started |
 
 **G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
 0.10 that this repository calls, behind an `aes` feature. The pull request
@@ -814,9 +932,7 @@ The crate's own changes are not in this step. They follow from the
 `vitaminc-aead` changes in the first pull request of step 1.4, so they go
 there. Every user of the API that changes is in this repository.
 
-The `cargo vet` and `cargo deny` store does not cover the crate yet. That
-needs three decisions: a build script to allow, and two crates to audit or
-exempt. #2052 lists them.
+#2052 also added the crate to the `cargo vet` and `cargo deny` store.
 
 **G4 to G6, the layout.** Each is a move with no change in behaviour:
 
@@ -829,6 +945,25 @@ exempt. #2052 lists them.
 
 The rest of the layout comes with step 1.4: `encrypt/`, `decrypt/`,
 `query/`, and `dynamic/plan/`.
+
+**G7, the two crates of terms.** Equality terms are derived with
+`vitaminc-prf`. The order term sink is in `vitaminc-ore`.
+
+Both crates come with their git history, at the code of their 0.10.0
+release, as G3 did. This repository uses both at 0.10.0 from crates.io
+today (`Cargo.toml:172`). Both depend on `vitaminc-aead` and
+`vitaminc-normalize`. Those two crates are already here.
+
+The order schemes `clww-ore` and `ore-rs` come from `cipherstash/ore.rs`
+and depend on both crates. So the `[patch.crates-io]` table of each
+workspace that resolves them adds both, as it does for `vitaminc-normalize`.
+The EQL timing generator pins `vitaminc-ore` at `=0.10.0`
+(`packages/eql/tests/timing/ore_block_v2/ctgen/Cargo.toml:20`), so its
+table changes too. The `cargo vet` and `cargo deny` store covers both
+crates.
+
+The move changes no library code. The changes to their sinks come with
+step 1.4.
 
 ## Phase 1: the record path
 
@@ -1034,11 +1169,15 @@ seals the leaves and keys the terms.
      crates.io before `eql-bindings` is published with it.
 2. **The trait and its adapters.** `Declaration`, `ciphertext()`,
    `passthrough()`, and the adapters, in `encrypt/`. Today's combinators
-   stay where they are.
-3. **Decrypt.** `Open`, and `decrypt/`.
+   stay where they are. The caller's context is checked before the walk
+   ([The order of the checks](#the-order-of-the-checks)).
+3. **Decrypt.** `Open`, and `decrypt/`. `Open` takes only the parts of a
+   stored value that open, so a stored value with no term decrypts.
 4. **Each index as a declaration:** its operation, and the operators it
    answers (`Answers`). The order is equality, order, match, and the JSON
-   index.
+   index. The JSON index reads a typed `JsonPlaintext` in place, and a map
+   from a language binding is not turned into a frame first. Open question
+   28 asks how.
 5. **The targets.** The built-in targets and the 19 targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
 6. **The derive** writes a declaration for a record, and the walk of the
@@ -1101,6 +1240,9 @@ Done when:
 - the tests that count key requests still count one for a batch;
 - no field's value is copied into a frame of its own;
 - a value with an index is walked once;
+- a stored value that keeps only its ciphertext decrypts;
+- a context that is refused is refused before the plaintext is walked,
+  unless the context is read from a field of the record;
 - every target has one declaration, and nothing uses `Encryption` or
   `Decryption`;
 - in a record of several fields, a leaf moved to another field's position
@@ -1295,7 +1437,9 @@ Two mentions of EQL stay in `stack-encrypt`. This plan does not change them,
 and #2033 says to leave both:
 
 - The JSON query operands. They serialize to EQL's `eql_v4.query_json_*`
-  forms (`packages/stack-encrypt/src/json/query.rs:403` and `:434`).
+  forms (`packages/stack-encrypt/src/json/query.rs:403` and `:434`). Open
+  question 31 asks whether the JSON scheme moves to EQL. That move would
+  remove this mention too.
 - The module `eql_simulator` (`packages/stack-encrypt/src/lib.rs:739`), a
   test copy of EQL's read functions.
 
@@ -1378,7 +1522,8 @@ Removed:
 
 **A deprecated `QueryTerm` in Go (to consider).** The Go SDK is the only
 SDK that programs use today. So Go could keep its `QueryTerm` for a time,
-marked deprecated, and build it from the new tree. Three facts apply:
+marked deprecated, and build it from the new tree. This applies to Go
+alone: the Rust `QueryTerm` is removed with no shim. Three facts apply:
 
 - A program cannot call `Cipher.QueryTerm` itself. The method takes a plan
   type from an `internal` package
@@ -1497,10 +1642,6 @@ codec. After step 1.3, that fuzzing covers the new node.
 
 ## Not in this plan
 
-- The move of `vitaminc-prf` and `vitaminc-ore` into this repository. The
-  steps above use their sinks as published. The match sink can go in
-  `stack-encrypt`, as the order sink is in `vitaminc-ore`. `vitaminc-normalize`
-  does move: it is G3 of the groundwork.
 - A plan for a nested record. One walk makes it possible. Today a plan
   names top-level fields only.
 - The developer API of the TypeScript SDK. A sketch exists, and it belongs
@@ -1536,9 +1677,9 @@ codec. After step 1.3, that fuzzing covers the new node.
    package of its own? Step 1.5 proposes `encrypt/frame`. Does the interface
    also make every type embed the default? With that rule, a new kind of
    node does not break a type that is written outside this repository.
-9. The crates of the term sinks: when do they move? `vitaminc-normalize`
-   moves in step 1.4. No step here needs `vitaminc-prf` or `vitaminc-ore` to
-   move.
+9. The crates of the term sinks: when do they move? Answered:
+   `vitaminc-normalize` moved in G3. `vitaminc-prf` and `vitaminc-ore`
+   move in G7.
 10. Draft PR #2031: does it close?
 11. The readability refactor of the dynamic record path: does it merge
     before step 1.4? Answered: yes, as #2042, and step 1.4 stacks on it.
@@ -1550,7 +1691,8 @@ codec. After step 1.3, that fuzzing covers the new node.
     or replace it? That PR adds records to the TypeScript package through
     `dynamic::Planned`.
 15. `QueryTerm` in Go: does Go keep a deprecated `QueryTerm`, built from the
-    new tree, after step 2.3? Step 2.3 gives the facts.
+    new tree, after step 2.3? Step 2.3 gives the facts. The question is about
+    Go alone.
 16. `Cipher`'s methods that take a plan: do they change in step 1.4? Six
     methods beside `QueryTerm` take a `*record.Plan` from `internal/record`:
     `Verify`, `TargetLimit`, `Contexts`, `Seal`, `Open`, and `JSONOpen`
@@ -1570,12 +1712,12 @@ codec. After step 1.3, that fuzzing covers the new node.
 19. Decrypt's type check: what tells the compiler that a target opens to a
     given plaintext type? Encrypt has `EncryptTarget<S>`.
 20. A stored record with no term: does decrypt ignore the missing term?
-    Today's decrypt ignores terms. The spike's decrypt refuses a record
-    that lacks one, so step 1.4 has to change that.
+    Answered: yes. Decrypt needs only what opens. Step 1.4 changes `Open` so
+    that it never reads a term.
 21. The order of the checks: does the context have to be checked before the
-    plaintext is read? Today's code checks the context first. In the spike
-    the walk comes first, so a refused context drops a staged value. The
-    staged value is wiped.
+    plaintext is read? Proposed: yes, for the caller's context. A context
+    read from a field of the record is checked after the walk, because the
+    walk reads it. See [The order of the checks](#the-order-of-the-checks).
 22. `contexts()`: how does a declaration report its contexts without a run,
     as `Encryption::contexts` does? The spike does not have it.
 23. The owned mode: how does a declaration wipe a plaintext it is given by
@@ -1584,7 +1726,10 @@ codec. After step 1.3, that fuzzing covers the new node.
     by hand? A function that returns a declaration has to state its query
     term's type, as in
     `Answers<Eq, Right<Here>, Query: Declaration<Output = EqualityTerm>>`.
-    A derive writes that.
+    A function that returns `impl Iterator<Item = u32>` has to state `Item`
+    in the same way. The extra part is `Right<Here>`. It tells the compiler
+    which side of a `zip` has the index for `Eq`. A derive writes it. By
+    hand it is noise.
 25. `field(..)` and `entry(..)`: is it enough that a derive writes both
     from one name? The compiler does not check that the closure and the
     name mean the same field.
@@ -1595,9 +1740,13 @@ codec. After step 1.3, that fuzzing covers the new node.
     the design depends on the answer.
 27. JSON from a walked value: what does the JSON index do with a scalar
     that JSON has no kind for? A date and bytes are two examples.
-28. A typed `JsonPlaintext`: can the declaration read it in place, as
-    today's operation does? The spike writes it to text and parses it
-    again.
+28. JSON with no copies: how does the declaration read a document without
+    copying it first? The spike writes a typed `JsonPlaintext` to text. It
+    turns a map from a language binding into a frame. Step 1.4 removes both
+    copies. One way is the sink of question 26. That sink stages each node
+    of the document as the walk reaches it. Another way, for a typed
+    `JsonPlaintext`, is to hand the parsed document to the finishing step
+    with no walk.
 29. The stored layout of a leaf: is `sealed/` the right module for it in
     `stack-encrypt`, or does it sit with the AES functions in `cipher/aes/`?
     Only the AES functions write it. The other stored types are in
@@ -1606,3 +1755,15 @@ codec. After step 1.3, that fuzzing covers the new node.
     what do they seal with once the cipher is crate-private? A cipher for
     tests in `vitaminc-aead`, or a `stack-encrypt` feature for tests, are
     two options.
+31. The JSON scheme: does it belong in EQL, not in `stack-encrypt`? It
+    could move if the standard declarations of `stack-encrypt` can declare
+    a JSON document: each node as a term with a sealed leaf beside it. Then
+    `stack-encrypt` would not name EQL's JSON query forms. The JSON check
+    would also build the type in Go or TypeScript in the same way. Today
+    the scheme is in `packages/stack-encrypt/src/json/`.
+32. Text that cuts no token: which rule do `TextMatch` and `TextSearch`
+    share? Proposed: both store the empty filter, as `TextSearch` does
+    today. No query finds that filter, and a query of such text is still
+    refused. The other rule is that both refuse such text. That rule would
+    refuse an empty string in a `TextSearch` field. Today `=` and `<` can
+    find such a string. The change to the Rust types goes before step 1.6.
