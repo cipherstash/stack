@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `aes::Aes256Cipher` and `aes::Key`, behind the new `aes` feature: the AES-256-GCM cipher that seals and opens this crate's leaves.
+  They are the parts of `vitaminc-encrypt` 0.10 that the stack crates call: `Aes256Cipher::new`, its `Cipher` impl, and `Key::from([u8; 32])`.
+  The cipher uses aws-lc-rs on native targets, and RustCrypto's `aes-gcm` on wasm32.
+  It opens wire version 2 leaves only.
 - `ScalarTarget` (also `typed::ScalarTarget`): a trait for a decrypt target that is built from one scalar.
   `ScalarTarget` is the decrypt-side counterpart of `Scalar`.
   Code that decrypts exactly one leaf bounds its target on `ScalarTarget`, so a target that needs a sequence or a map does not compile.
@@ -57,8 +61,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The decrypt sink of `OwnedFrame` writes through them, reporting `DecodeError`.
 - `DecodeError` implements `From<FrameWriteError>`: a scalar its logical type does not admit is `DecodeError::Expected`, a source's failure is `DecodeError::Source`, and any other refusal is `DecodeError::Source` with the writer's error as its source.
 
+### Removed
+
+- The deprecated names `Aad` and `AadPiece`. Use `Context` and `ContextPiece`.
+- `CipherTextBuilder`, `Nonce`, `NonceGenerator`, `RandomNonceGenerator` and `LocalCipherText::into_reader` are private.
+  They were public so that a cipher in another crate could write and read a leaf.
+  The only such cipher is now `aes::Aes256Cipher`, in this crate.
+  `LocalCipherText` and `WIRE_VERSION` are still public.
+
 ### Security
 
+- The AES seal on aws-lc-rs no longer frees a copy of the plaintext without wiping it.
+  aws-lc-rs makes the buffer longer for the tag before it encrypts, and a buffer with no spare room moves to a new block.
+  The old block still held the plaintext.
+  The backend now makes room for the tag first, and wipes the old block before it is freed.
+- A seal that fails wipes and clears its buffer, on both backends. Before, the buffer still held the plaintext when the caller dropped it.
 - `plaintext::SourceError` prints `SourceError(..)` in `Debug`, and none of the error it wraps.
   The wrapped error comes from the caller's code, and its text can include the value that failed.
   Before, `Debug` printed that text, so `{:?}`, a log line, or a panic from `unwrap` could print the value.

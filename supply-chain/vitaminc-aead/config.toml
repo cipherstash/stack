@@ -84,14 +84,6 @@ criteria = "safe-to-deploy"
 version = "0.6.1"
 criteria = "safe-to-deploy"
 
-[[exemptions.aws-lc-rs]]
-version = "1.18.0"
-criteria = "safe-to-run"
-
-[[exemptions.aws-lc-sys]]
-version = "0.44.0"
-criteria = "safe-to-run"
-
 [[exemptions.bitvec]]
 version = "1.0.1"
 criteria = "safe-to-deploy"
@@ -115,10 +107,6 @@ criteria = "safe-to-deploy"
 [[exemptions.bytes]]
 version = "1.12.1"
 criteria = "safe-to-deploy"
-
-[[exemptions.cc]]
-version = "1.2.55"
-criteria = "safe-to-run"
 
 [[exemptions.cfg_aliases]]
 version = "0.2.1"
@@ -495,10 +483,6 @@ criteria = "safe-to-run"
 [[exemptions.vitaminc-context]]
 version = "0.10.0"
 criteria = "safe-to-deploy"
-
-[[exemptions.vitaminc-encrypt]]
-version = "0.10.0"
-criteria = "safe-to-run"
 
 [[exemptions.vitaminc-normalize]]
 version = "0.10.0"

@@ -173,7 +173,7 @@ parts joined by `/` (`users/email`; a nested list is parenthesised,
 so one text part can never read as two, and an empty part inside a list is
 the bare `b64:`. Rendered by one function, `Descriptor::from_piece`, and
 **frozen**: a change re-keys everything. Finer than the encodings for a
-pre-encoded `Aad` (opaque bytes) and coarser for shapes that render alike
+pre-encoded `Context` (opaque bytes) and coarser for shapes that render alike
 (`7i64` and `7u64`): seal and open must present the context in the same
 shape. The descriptor is derived, never authored: nothing takes a descriptor
 string from a caller.

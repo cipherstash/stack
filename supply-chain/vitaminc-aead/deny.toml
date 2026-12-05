@@ -49,7 +49,20 @@ allow = [
   "Unlicense",
 ]
 confidence-threshold = 0.8
-exceptions = []
+# ISC is a short permissive licence, like MIT. It is allowed only for the
+# crates below, so a new ISC crate still fails here and is reviewed.
+exceptions = [
+  # The AES-256-GCM cipher on native targets (vitaminc-aead's `aes`
+  # feature). Its licence is "ISC AND (Apache-2.0 OR ISC)".
+  { crate = "aws-lc-rs", allow = ["ISC"] },
+  # aws-lc-rs's bindings to the AWS-LC C library, bundled in the crate. Its
+  # licence names ISC, Apache-2.0, MIT and BSD-3-Clause, for parts of
+  # AWS-LC; only ISC is not on the allow list above.
+  { crate = "aws-lc-sys", allow = ["ISC"] },
+  # aws-lc-rs's default `ring-io` and `ring-sig-verify` features use it to
+  # read input. Licence: ISC.
+  { crate = "untrusted", allow = ["ISC"] },
+]
 
 [licenses.private]
 ignore = true
@@ -72,8 +85,21 @@ deny = []
 # decides whether to add it.
 allow-build-scripts = [
   "alloca",
+  # aws-lc-rs: checks that `fips` and `non-fips` are not both on, and passes
+  # the include path aws-lc-sys exports on to crates that build against it.
+  # It reads environment variables only, and starts no process.
+  "aws-lc-rs",
+  # aws-lc-sys: compiles the bundled AWS-LC C library with the cc crate (or
+  # CMake, when asked) and links it. It starts the C compiler, and can use a
+  # system AWS-LC instead when AWS_LC_SYS_SYSTEM_DIR is set.
+  "aws-lc-sys",
   "borsh",
   "crunchy",
+  # generic-array 0.14: a dependency of RustCrypto's aes-gcm, the AES-256-GCM
+  # cipher on wasm32. The build script asks version_check for the rustc
+  # version. version_check runs `rustc --version`. The script sets one cfg
+  # when the version is 1.41 or later. It does nothing else.
+  "generic-array",
   "getrandom",
   "libc",
   "num-traits",

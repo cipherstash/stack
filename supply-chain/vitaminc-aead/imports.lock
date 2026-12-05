@@ -1,12 +1,24 @@
 
 # cargo-vet imports lock
 
+[[publisher.aws-lc-sys]]
+version = "0.45.0"
+when = "2026-09-01"
+user-id = 156764
+user-login = "justsmth"
+user-name = "Justin W Smith"
+
 [[publisher.bumpalo]]
 version = "3.19.1"
 when = "2025-12-16"
 user-id = 696
 user-login = "fitzgen"
 user-name = "Nick Fitzgerald"
+
+[[publisher.cc]]
+version = "1.2.55"
+when = "2026-01-30"
+trusted-publisher = "github:rust-lang/cc-rs"
 
 [[publisher.unicode-normalization]]
 version = "0.1.25"
@@ -434,6 +446,12 @@ as correct and otherwise this crate is good to go.
 who = "Pat Hickey <phickey@fastly.com>"
 criteria = "safe-to-deploy"
 version = "0.1.0"
+
+[[audits.bytecode-alliance.audits.pkg-config]]
+who = "Pat Hickey <phickey@fastly.com>"
+criteria = "safe-to-deploy"
+version = "0.3.25"
+notes = "This crate shells out to the pkg-config executable, but it appears to sanitize inputs reasonably."
 
 [[audits.bytecode-alliance.audits.pkg-config]]
 who = "Alex Crichton <alex@alexcrichton.com>"
@@ -969,12 +987,6 @@ criteria = ["safe-to-deploy", "does-not-implement-crypto"]
 version = "0.1.46"
 notes = "Contains no unsafe"
 aggregated-from = "https://chromium.googlesource.com/chromium/src/+/main/third_party/rust/chromium_crates_io/supply-chain/audits.toml?format=TEXT"
-
-[[audits.google.audits.pkg-config]]
-who = "Alexandre Courbot <acourbot@chromium.org>"
-criteria = "safe-to-run"
-version = "0.3.26"
-aggregated-from = "https://chromium.googlesource.com/chromiumos/third_party/rust_crates/+/refs/heads/main/cargo-vet/audits.toml?format=TEXT"
 
 [[audits.google.audits.potential_utf]]
 who = "Manish Goregaokar <manishearth@google.com>"
@@ -1813,6 +1825,12 @@ aggregated-from = "https://raw.githubusercontent.com/mozilla-firefox/firefox/mai
 who = "edgul <ed.guloien@gmail.com>"
 criteria = "safe-to-deploy"
 delta = "2.3.1 -> 2.3.2"
+aggregated-from = "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/supply-chain/audits.toml"
+
+[[audits.mozilla.audits.pkg-config]]
+who = "Mike Hommey <mh+mozilla@glandium.org>"
+criteria = "safe-to-deploy"
+delta = "0.3.25 -> 0.3.26"
 aggregated-from = "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/supply-chain/audits.toml"
 
 [[audits.mozilla.audits.potential_utf]]

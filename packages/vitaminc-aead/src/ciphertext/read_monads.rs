@@ -1,4 +1,5 @@
-use crate::{Nonce, Unspecified};
+use crate::nonce::Nonce;
+use crate::Unspecified;
 use bytes::{Buf, Bytes};
 use std::array;
 use vitaminc_protected::{Controlled, Protected};
@@ -21,25 +22,11 @@ impl CipherTextReader {
     /// leaf AAD ([`Context::for_leaf`](crate::Context::for_leaf)), so a relabeled
     /// version that happens to parse still fails tag verification.
     pub fn read_version(self) -> Result<VersionedReader, Unspecified> {
-        self.read_version_in(&[super::WIRE_VERSION])
-            .map(|(_, reader)| reader)
-    }
-
-    /// Like [`read_version`](Self::read_version), but accepts any version in
-    /// `accepted` and returns the one it read, so the caller can bind that
-    /// version into the leaf AAD. Only a reader that knows where its older
-    /// leaves came from should pass a version other than
-    /// [`WIRE_VERSION`](super::WIRE_VERSION); see that constant for why.
-    pub fn read_version_in(self, accepted: &[u8]) -> Result<(u8, VersionedReader), Unspecified> {
         let mut buf = self.0;
-        if buf.is_empty() {
+        if buf.is_empty() || buf.get_u8() != super::WIRE_VERSION {
             return Err(Unspecified);
         }
-        let version = buf.get_u8();
-        if !accepted.contains(&version) {
-            return Err(Unspecified);
-        }
-        Ok((version, VersionedReader(buf)))
+        Ok(VersionedReader(buf))
     }
 }
 
@@ -151,22 +138,6 @@ mod tests {
                 "version {version} must be rejected"
             );
         }
-    }
-
-    #[test]
-    fn read_version_in_accepts_only_the_listed_versions() {
-        for version in 0..=u8::MAX {
-            let read = CipherTextReader::new(Bytes::from(vec![version, 9]))
-                .read_version_in(&[1, WIRE_VERSION])
-                .map(|(read, rest)| (read, rest.0));
-            if version == 1 || version == WIRE_VERSION {
-                assert_eq!(read, Ok((version, Bytes::from_static(&[9]))));
-            } else {
-                assert!(read.is_err(), "version {version} must be rejected");
-            }
-        }
-        let empty = CipherTextReader::new(Bytes::new()).read_version_in(&[1, WIRE_VERSION]);
-        assert!(empty.is_err());
     }
 
     #[test]

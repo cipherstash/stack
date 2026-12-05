@@ -35,7 +35,7 @@ This crate provides the data model and the traversals for encrypting structured 
 
 ## Usage
 
-The examples below use a cipher that keeps the plaintext in the clear and authenticates the AAD, so they run without a key. A real one is `vitaminc_encrypt::Aes256Cipher`.
+The examples below use a cipher that keeps the plaintext in the clear and authenticates the AAD, so they run without a key. A real one is `aes::Aes256Cipher`, built with the `aes` feature.
 
 ```rust
 # use vitaminc_aead::{Cipher, Context, Unspecified};
@@ -78,7 +78,7 @@ use vitaminc_aead::{Cipher, Context, Unspecified};
 use vitaminc_protected::{Controlled, Protected};
 
 /// Not a cipher: it stores the plaintext as it is, to show the trait
-/// shape only. For real data, use `vitaminc_encrypt::Aes256Cipher`.
+/// shape only. For real data, use `vitaminc_aead::aes::Aes256Cipher`.
 struct ClearTextForExamplesOnly;
 
 impl Cipher for ClearTextForExamplesOnly {
@@ -403,20 +403,9 @@ Host bindings do not convert their values into a Rust value tree. [`Frame`] is a
 
 [`Tee`] runs two sinks over one walk. `vitaminc-normalize` uses it to produce equality terms beside encryption, so a document is walked once and every term exists before any cipher is called.
 
-### Nonce Generation
+### AES-256-GCM
 
-The crate provides nonce generation utilities for AEAD operations:
-
-```rust
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-use vitaminc_aead::{NonceGenerator, RandomNonceGenerator};
-
-// Create a random nonce generator for 12-byte nonces
-let generator = RandomNonceGenerator::<12>::init()?;
-let nonce = generator.generate()?;
-# Ok(())
-# }
-```
+With the `aes` feature, the `aes` module has the crate's cipher, `Aes256Cipher`, and its 32-byte `Key`. It seals each leaf as `version ‖ nonce ‖ ciphertext ‖ tag`, under a fresh random 96-bit nonce, and binds the wire version into the leaf's AAD. It uses `aws-lc-rs` on native targets and RustCrypto's `aes-gcm` on `wasm32`. Both produce the same bytes.
 
 ## Security Considerations
 

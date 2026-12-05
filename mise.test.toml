@@ -36,6 +36,9 @@
 # prebuilt.
 "cargo:cargo-deny" = "0.20.2"
 "cargo:cargo-vet" = "0.10.3"
+# Runs vitaminc-aead's wasm32-wasip1 test binaries; see
+# `test:vitaminc-aead:wasip1`. A prebuilt release from GitHub.
+"aqua:bytecodealliance/wasmtime" = "50.0.3"
 
 [env]
 # Annoyingly if you pass --env test to mise it doesn't set this automatically

@@ -64,7 +64,7 @@
 //! Each leaf ([`SealedValue`]) stores the ZeroKMS keyset id, `iv` and key
 //! `tag` — enough to retrieve the data key — plus a vitaminc
 //! [`LocalCipherText`] sealed under that key by
-//! [`vitaminc_encrypt::Aes256Cipher`] (AES-256-GCM via vitaminc's backend:
+//! [`vitaminc_aead::aes::Aes256Cipher`] (AES-256-GCM via vitaminc's backend:
 //! `aws-lc-rs` on native, RustCrypto on wasm32; vitaminc's own random nonce
 //! and versioned leaf layout). The leaf AAD is the labelled derivation
 //! `leaf_aad` (private):
@@ -103,12 +103,12 @@ use stack_kms::{EnvKeyProvider, KeyProvider, StackKms, StackKmsBuilder};
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 use stack_kms::{FallbackKeyProvider, ProfileKeyProvider};
 use uuid::Uuid;
+use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
 use vitaminc_aead::seal::seal_all;
 use vitaminc_aead::{
     Cipher, CipherText, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
     LocalCipherText, Node, Pending, Unspecified,
 };
-use vitaminc_encrypt::{Aes256Cipher, Key as AesKey};
 use vitaminc_protected::Protected;
 
 use crate::credential::KeySource;
@@ -1719,7 +1719,7 @@ pub struct SealedValue {
     /// ZeroKMS key tag: required to retrieve the key, and bound into the
     /// leaf's AAD so the ciphertext is tied to its data key.
     tag: Vec<u8>,
-    /// The leaf sealed by [`vitaminc_encrypt::Aes256Cipher`] under the data
+    /// The leaf sealed by [`vitaminc_aead::aes::Aes256Cipher`] under the data
     /// key: `version ‖ nonce ‖ ciphertext ‖ gcm_tag`.
     ciphertext: LocalCipherText,
 }

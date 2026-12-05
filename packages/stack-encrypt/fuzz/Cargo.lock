@@ -131,9 +131,9 @@ checksum = "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8"
 
 [[package]]
 name = "aws-lc-rs"
-version = "1.18.0"
+version = "1.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce2b2dcc879c3bae0d371e77c99f2238400ef24ec001394befa67b6e543add9e"
+checksum = "b281d307588d634de920874890732659e2e7672f72b5e10e81badc1a8a83621e"
 dependencies = [
  "aws-lc-sys",
  "untrusted",
@@ -142,9 +142,9 @@ dependencies = [
 
 [[package]]
 name = "aws-lc-sys"
-version = "0.44.0"
+version = "0.45.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f09fae7be8bb3174e05c6afdb34199e6dc0c7c04ba9fa237b1967adfbde27483"
+checksum = "9bff6c3b54fad79a2e60b8102caf565819711497c1f5f092f49508e2f5c31b27"
 dependencies = [
  "cc",
  "cmake",
@@ -2210,7 +2210,6 @@ dependencies = [
  "uuid",
  "vitaminc 0.10.0",
  "vitaminc-aead 0.10.0",
- "vitaminc-encrypt 0.10.0",
  "vitaminc-hmac",
  "vitaminc-normalize",
  "vitaminc-ore",
@@ -2714,10 +2713,10 @@ checksum = "35042fb7a81d72dc43c53fec835e61027f18b4d01cc0f7e12d6c6a6ffbf3bfb9"
 dependencies = [
  "vitaminc-aead 0.5.1",
  "vitaminc-context 0.5.1",
- "vitaminc-encrypt 0.5.1",
+ "vitaminc-encrypt",
  "vitaminc-protected 0.5.1",
  "vitaminc-random 0.5.1",
- "vitaminc-traits 0.5.1",
+ "vitaminc-traits",
 ]
 
 [[package]]
@@ -2726,12 +2725,8 @@ version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60ae27c0d0e6980d2f30683384ed591a9dafa943b18faaa6bfb456757b5e10ef"
 dependencies = [
- "vitaminc-aead 0.10.0",
- "vitaminc-context 0.10.0",
- "vitaminc-encrypt 0.10.0",
  "vitaminc-protected 0.10.0",
  "vitaminc-random 0.10.0",
- "vitaminc-traits 0.10.0",
 ]
 
 [[package]]
@@ -2753,6 +2748,8 @@ dependencies = [
 name = "vitaminc-aead"
 version = "0.10.0"
 dependencies = [
+ "aes-gcm",
+ "aws-lc-rs",
  "bytes",
  "futures-util",
  "jiff",
@@ -2817,20 +2814,6 @@ dependencies = [
  "vitaminc-aead 0.5.1",
  "vitaminc-protected 0.5.1",
  "vitaminc-random 0.5.1",
- "zeroize",
-]
-
-[[package]]
-name = "vitaminc-encrypt"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e68d89e2587529db55a10fa59cb11be8a7505b4af473c8a0bec238c803190ec5"
-dependencies = [
- "aes-gcm",
- "aws-lc-rs",
- "vitaminc-aead 0.10.0",
- "vitaminc-protected 0.10.0",
- "vitaminc-random 0.10.0",
  "zeroize",
 ]
 
@@ -3015,22 +2998,6 @@ dependencies = [
  "thiserror 2.0.18",
  "vitaminc-protected 0.5.1",
  "vitaminc-random 0.5.1",
- "zeroize",
-]
-
-[[package]]
-name = "vitaminc-traits"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31fba5af175073f24768a8b06dd054ad696c7e6051dda1316c3814043a36d8e0"
-dependencies = [
- "anyhow",
- "bytes",
- "rmp-serde",
- "serde",
- "thiserror 2.0.18",
- "vitaminc-protected 0.10.0",
- "vitaminc-random 0.10.0",
  "zeroize",
 ]
 
