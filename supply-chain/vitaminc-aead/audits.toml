@@ -35,6 +35,12 @@ implies = "crypto-reviewed"
 
 [[audits.aws-lc-rs]]
 who = "Dan Draper <dan@cipherstash.com>"
+criteria = "safe-to-deploy"
+version = "1.18.0"
+notes = "Read build.rs and every line with unsafe in src/ (367 of 367), with the surrounding code and callers. No fs, net, process or env use; no proc macros. Soundness relies on AWS-LC's documented contracts (thread safety of EVP_PKEY/RSA/EC_KEY, ownership on success for assign/set0, output sizes), covered by trusting the aws-lc-sys publisher. Defect: with the non-default legacy-des feature, the streaming cipher API accepts an AES key with an Iv64 context, and EVP_*Init_ex then reads 16 bytes from an 8-byte buffer (only a debug_assert checks the IV length; cipher/streaming.rs). Not reachable with default features. Minor: assume_init on a partly written AES_KEY (cipher/key.rs, key_wrap.rs) and from_raw_parts_mut over fresh malloc memory (rsa/encryption/oaep.rs)."
+
+[[audits.aws-lc-rs]]
+who = "Dan Draper <dan@cipherstash.com>"
 criteria = ["safe-to-deploy", "crypto-reviewed"]
 delta = "1.17.3 -> 1.18.2"
 notes = "Full read of the delta: ML-DSA stabilised out of unstable, RSA KeyPair::from_components validated with RSA_check_key, out-of-place AEAD seal_out_of_place_scatter with every buffer length checked before EVP_AEAD_CTX_seal_scatter, and 1.18.1's fail-closed tightening of seal_in_place_append_tag (post-Extend length verified before the FFI capacity is passed), streaming-cipher IV-context validation, and RSA digest-algorithm matching enforced on the ParsedPublicKey path. Zeroization only improved (ECDH agree returns Zeroizing<Vec<u8>>, KeyEncryptionKey zeroizes on drop); no change to rand/SystemRandom, AES-GCM, HMAC, nonce or tag handling, and the new branches are on public lengths only. No feature or build.rs change; aws-lc-sys moves 0.43 to 0.46 (AWS-LC 5.2 to 5.11, including the EVP_DecryptUpdate padded-mode fix the new canary tests pin) and is audited separately. One semantic change: hkdf::Salt::from(Okm<Algorithm>) now takes the Salt algorithm from the Okm's requested Algorithm rather than the PRK's; vitaminc does not use that path."
@@ -122,6 +128,12 @@ who = "Dan Draper <dan@cipherstash.com>"
 criteria = "safe-to-deploy"
 delta = "3.4.0 -> 3.4.1"
 notes = "One doc-comment path fix in src/wasi_heap_sync.rs; no code change. build.rs unchanged."
+
+[[audits.pin-project-lite]]
+who = "Dan Draper <dan@cipherstash.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.17 -> 0.2.19"
+notes = "Read the full diff (46 files) and the changed macro rules in src/lib.rs. The changes make pin_project! reject: project_replace together with PinnedDrop; a handwritten Drop when the PinnedDrop impl is removed by cfg (new GeneratedDrop/DetectDrop/verify_drop check); a PinnedDrop impl for a different type (invariant &mut *mut Self check); #[project(!X)] for X other than Unpin; and (0.2.18) a handwritten Drop on an unsized type (MustNotImplDrop blanket now ?Sized). No new unsafe operations in generated code; one new unsafe impl of a method-less marker trait. No build script, normal dependencies or features; still no_std, macro_rules only. Dev-dependency rustversion replaced by build-context. The packed UI test was moved out of the run; the packed check itself is unchanged."
 
 [[audits.portable-atomic]]
 who = "Dan Draper <dan@cipherstash.com>"
