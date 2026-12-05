@@ -30,6 +30,8 @@ on:
       - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - Cargo.toml
       - mise.toml
       - pnpm-lock.yaml
@@ -50,6 +52,8 @@ on:
       - packages/recipher-frame/**
       - packages/vitaminc-aead-derive/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - Cargo.toml
       - mise.toml
       - pnpm-lock.yaml
