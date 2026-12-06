@@ -13,15 +13,16 @@ use std::sync::atomic::Ordering;
 
 use common::frames::{frame, object};
 use miette::Diagnostic as _;
+use stack_encrypt::context::{DeclaredContext, Scope};
 use stack_encrypt::dynamic::{
     self,
     frame::{Frame, OwnedFrame},
     record, Op, Operand, Planned, QueryTerm, TargetDescriptor, TargetError, TargetResolver,
     ValueKind,
 };
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::sem::EqualityTerm;
-use stack_encrypt::target::{DeclaredContext, DecryptSource, EncryptTarget, IndexSpec, Scope};
+use stack_encrypt::target::{DecryptSource, EncryptTarget, IndexSpec};
 use stack_encrypt::{
     nonempty, AsProtectedRef, DecryptFrom, Descriptor, EncryptInto, Encrypted, Error, KeysetCipher,
     Label, NonEmpty, Pending, PlanError, StackCipher, StackCipherText,
@@ -98,7 +99,7 @@ impl TargetResolver for OneType {
         _: Option<&dynamic::TargetOptions>,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: &stack_encrypt::target::DeclaredContext,
+        _: &stack_encrypt::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("these tests query, and encrypt nothing")
@@ -108,7 +109,7 @@ impl TargetResolver for OneType {
         _: &str,
         _: &'a StackCipher<K>,
         _: &Label,
-        _: &stack_encrypt::target::DeclaredContext,
+        _: &stack_encrypt::context::DeclaredContext,
         _: &[u8],
     ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         unreachable!("these tests query, and decrypt nothing")
@@ -119,7 +120,7 @@ impl TargetResolver for OneType {
         _: &IndexSpec,
         keyset: &'a KeysetCipher<'_, K>,
         label: &Label,
-        scopes: &stack_encrypt::target::DeclaredContext,
+        scopes: &stack_encrypt::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         let context = scopes.clone().under(NonEmpty::from(label.clone()));
@@ -233,13 +234,13 @@ mod a_record_under_a_plan {
         let keyset = cipher.default_keyset();
         let plan = plan();
         let row: StackCipherText = Planned::new(&plan, ada())
-            .encrypt_into_with_context(&keyset, stack_encrypt::target::Bind::new(9u128))
+            .encrypt_into_with_context(&keyset, stack_encrypt::context::Bind::new(9u128))
             .await
             .unwrap();
         let back = OwnedFrame::decrypt_from_with_context(
             Planned::new(&plan, row),
             &keyset,
-            stack_encrypt::target::Bind::new(9u128),
+            stack_encrypt::context::Bind::new(9u128),
         )
         .await
         .unwrap();
@@ -596,7 +597,7 @@ mod a_query_plan {
             .encrypt(&keyset)
             .await
             .unwrap();
-        let typed: Encrypted<stack_encrypt::sem::MatchTerms> = String::from("engines")
+        let typed: Encrypted<stack_encrypt::index::MatchTerms> = String::from("engines")
             .encrypt_into_with_context(&keyset, nonempty!("users").with("bio").with(42u64))
             .await
             .unwrap();

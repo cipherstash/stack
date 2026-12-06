@@ -52,7 +52,7 @@ vitaminc-normalize = { workspace = true }
 vitaminc-ore = { workspace = true }
 vitaminc-prf = { workspace = true }
 vitaminc-protected = { workspace = true }
-# The generator the JSON index draws its permutations from (`json::shuffle`):
+# The generator the JSON index draws its permutations from (`index::json::shuffle`):
 # `vitaminc::random::SafeRand`, seeded from the operating system.
 vitaminc = { workspace = true }
 # `rand::seq::SliceRandom::shuffle`, the Fisher–Yates shuffle `SafeRand`
@@ -116,7 +116,7 @@ ore-rs = { workspace = true }
 miette = { workspace = true }
 # `float_roundtrip`: the JSON index stores a number leaf as its shortest
 # round-trip text and parses it back when the entry or the sealed root
-# opens (`json::derive::decode_node`, `json::plain::PlainJson::parse`).
+# opens (`index::json::derive::decode_node`, `index::json::plain::PlainJson::parse`).
 # serde_json's default float parser is fast and can land one unit in the
 # last place off the `f64` that text names; this one returns the nearest
 # `f64`, so the value opens to the one sealed (#1364). It costs slower

@@ -1,7 +1,9 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use stack_encrypt::json::{JsonDocument, JsonHeader, JsonLeafQuery, JsonNode, JsonSelectorSet};
+use stack_encrypt::index::json::{
+    JsonDocument, JsonHeader, JsonLeafQuery, JsonNode, JsonSelectorSet,
+};
 
 // Fuzz the JSON index's wire decoders. A stored `json_tree` document, and
 // every entry `->` or a walk returns, come back from the database through

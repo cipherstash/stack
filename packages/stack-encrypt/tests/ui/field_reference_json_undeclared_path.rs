@@ -3,7 +3,7 @@
 //! an `elements()` accessor for a path that is not an array, do not
 //! compile. A field that declares no paths has no `at()` or `elements()`:
 //! it names its paths as text.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;
 

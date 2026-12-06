@@ -146,7 +146,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{"t": "members", "c": "email"}` in `i`. The field writes the terms the
   type writes on its own under `Identifier::for_column("members",
   "email")`, and the terms a data plan that names the type writes.
-  - `Identifier` implements `stack_encrypt::target::ContextFromField`.
+  - `Identifier` implements `stack_encrypt::context::ContextFromField`.
   - A record can list a scope or a binding, such as `scope(tenant: u64)`
     or `bind(row: u128)`, supplied by the caller or stored in the row. The
     terms of an EQL field then derive under the column and the scope. The
@@ -169,7 +169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     derived record write the same terms, and each opens the other's
     values. This is the path the Go module takes.
   - The encrypt input of an EQL type is the hidden
-    `stack_encrypt::target::StoredContext<Identifier>`. A caller passes a
+    `stack_encrypt::context::StoredContext<Identifier>`. A caller passes a
     `NonEmpty<Identifier>`. Generic code names the input as
     `ContextInput: AcceptsContext<Value = NonEmpty<Identifier>>`.
 
@@ -285,8 +285,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     sends the term its index stores.
 - **A v4 order term is Stack Encrypt's own, typed by its plaintext**
   (`stack-encrypt` feature). An `ob` field is
-  `stack_encrypt::sem::OreBlockTerm<T>` and an `op` field
-  `stack_encrypt::sem::OpeTerm<T>`, over the type's plaintext:
+  `stack_encrypt::index::OreBlockTerm<T>` and an `op` field
+  `stack_encrypt::index::OpeTerm<T>`, over the type's plaintext:
   `DateOrdOre::ob` is an `OreBlockTerm<Date>`, `IntegerOrd::op` an
   `OpeTerm<i32>`. Each is one lowercase hex string on the wire (`ob` was a
   one-element array) and is decoded through `from_bytes` when a payload is

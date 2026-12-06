@@ -1,7 +1,7 @@
 error[E0277]: the trait bound `NoCallerContext: From<CallerContext>` is not satisfied
-  --> tests/ui/owned_record_field_context.rs:54:12
+  --> tests/ui/owned_record_field_context.rs:52:12
    |
-54 |     fixed: Fixed,
+52 |     fixed: Fixed,
    |            ^^^^^ the trait `From<CallerContext>` is not implemented for `NoCallerContext`
    |
 note: required by a bound in `Encryption::<'s, S, T, K, Ctx, M>::under_field`
@@ -14,9 +14,9 @@ note: required by a bound in `Encryption::<'s, S, T, K, Ctx, M>::under_field`
    |              ^^^^^^^^^^^^^^^^^^^ required by this bound in `Encryption::<'s, S, T, K, Ctx, M>::under_field`
 
 error[E0277]: the trait bound `u64: From<CallerContext>` is not satisfied
-  --> tests/ui/owned_record_field_context.rs:55:12
+  --> tests/ui/owned_record_field_context.rs:53:12
    |
-55 |     bound: Bound,
+53 |     bound: Bound,
    |            ^^^^^ the trait `From<CallerContext>` is not implemented for `u64`
    |
    = help: the following other types implement trait `From<T>`:

@@ -1,6 +1,6 @@
 //! A JSON query of a record that lists a scope needs the scope before it
 //! can be encrypted, as any field query does.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::StackCipher;

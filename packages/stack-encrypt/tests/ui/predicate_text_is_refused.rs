@@ -2,7 +2,7 @@
 //! compiles: text that does not parse, and a construct the JSON index
 //! cannot answer whatever the variables hold, do not compile. Each refusal
 //! names the construct and its byte offset.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::predicate;
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;

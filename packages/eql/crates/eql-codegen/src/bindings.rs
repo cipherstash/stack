@@ -941,7 +941,7 @@ fn family_imports(version: EqlVersion, used: &FamilyTerms) -> TokenStream {
     let used_idents: Vec<_> = used.terms.iter().map(|t| format_ident!("{t}")).collect();
     let sem = (!used.sem.is_empty()).then(|| {
         let idents = used.sem.iter().map(|t| format_ident!("{t}"));
-        quote!(use stack_encrypt::sem::{ #(#idents),* };)
+        quote!(use stack_encrypt::index::{ #(#idents),* };)
     });
     let module = format_ident!("{}", module_name(version));
     quote! {
@@ -1583,7 +1583,7 @@ pub fn render_v4_term_formats_rs() -> String {
                 term.json_key()
             );
             let detail = format!(
-                " Names the JSON of a [`stack_encrypt::sem::{}`] field for TypeScript and JSON \
+                " Names the JSON of a [`stack_encrypt::index::{}`] field for TypeScript and JSON \
                  Schema, and holds no term itself. Its pattern, `{pattern}`, takes the prefixes \
                  the domain CHECKs require.",
                 format.rust_type

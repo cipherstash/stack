@@ -15,7 +15,7 @@ use miette::Diagnostic;
 use serde::Deserialize;
 use serde_json::json;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, Error, NoTargets, Op};
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OpeTerm, OreBlockTerm, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OpeTerm, OreBlockTerm, OreTerm};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{AsProtectedRef as _, Encrypted, KeysetCipher, StackCipher};
 use std::{

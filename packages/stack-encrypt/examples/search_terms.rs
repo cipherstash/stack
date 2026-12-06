@@ -18,7 +18,7 @@
 //! `CS_WORKSPACE_CRN` and `CS_CLIENT_ID` / `CS_CLIENT_KEY` instead (see the
 //! `zerokms_auth` example for the lookup order).
 
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OreTerm};
 
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{nonempty, EncryptInto, StackCipher, StackCipherText};

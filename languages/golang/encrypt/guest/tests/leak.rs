@@ -810,7 +810,7 @@ fn scenarios() -> Vec<(&'static str, Tree)> {
         "a cause no one vouches for",
         failure("prf", &["stack_encrypt::prf_failed"], || {
             Err::<(), _>(fail_error(&stack_encrypt::Error::Term(
-                stack_encrypt::sem::TermError::Prf(Box::new(std::io::Error::other(ZEROKMS_BODY))),
+                stack_encrypt::index::TermError::Prf(Box::new(std::io::Error::other(ZEROKMS_BODY))),
             )))
         }),
     ));

@@ -13,8 +13,10 @@ use eql_bindings::v4::json_tree::{
 };
 use eql_bindings::Identifier;
 use serde_json::{json, Value};
-use stack_encrypt::json::{JsonOptions, JsonPath, JsonPlaintext, JsonSelector, JsonSubtreeKey};
-use stack_encrypt::target::{CallerContext, DeclaredContext, Scope};
+use stack_encrypt::context::{CallerContext, DeclaredContext, Scope};
+use stack_encrypt::index::json::{
+    JsonOptions, JsonPath, JsonPlaintext, JsonSelector, JsonSubtreeKey,
+};
 use stack_encrypt::{
     nonempty, DecryptFrom, DecryptSource, EncryptInto, EncryptTarget, Error, NonEmpty,
 };

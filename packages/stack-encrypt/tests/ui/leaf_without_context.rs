@@ -1,7 +1,7 @@
 //! A leaf, a record that hands the caller's context to one, and a column of
 //! either all need a `NonEmpty<_>` context. A call that leaves the context
 //! out does not compile, and `()` is not a context, so no leaf accepts it.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{DecryptFrom, EncryptInto, KeysetCipher, StackCipher, StackCipherText};
 use stack_kms::FakeDataKeySource;

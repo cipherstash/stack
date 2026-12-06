@@ -2,7 +2,7 @@
 //! field of a `struct = ..` record only when the stored type can be built
 //! from the field's own context (`ContextFromField`). A `String` cannot, so
 //! the field is a compile error.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::Ciphertext;
 

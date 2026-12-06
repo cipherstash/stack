@@ -119,7 +119,7 @@
           "an_owned_column_is_one_logical_batch_and_releases_captures_once"
         ],
         "pending": [
-          "target::pending::tests::zipped_fulfilments_never_share_key_material"
+          "cipher::pending::tests::zipped_fulfilments_never_share_key_material"
         ],
         "go": [
           "TestClientKeyIsConsumedAndNeverPrinted",
@@ -269,8 +269,8 @@
         "runtime": ["shared_record_runtime_profile"],
         "reads": ["shared_record_read_profile"],
         "pending": [
-          "target::pending::tests::an_over_long_descriptor_is_refused_before_any_call",
-          "target::pending::tests::a_lazy_column_stops_building_after_a_local_failure"
+          "cipher::pending::tests::an_over_long_descriptor_is_refused_before_any_call",
+          "cipher::pending::tests::a_lazy_column_stops_building_after_a_local_failure"
         ],
         "go": [
           "TestRuntimeConformance",
@@ -298,12 +298,12 @@
           "an_empty_owned_column_makes_no_provider_call"
         ],
         "pending": [
-          "target::pending::tests::one_pending_asking_for_many_keys_is_one_call",
-          "target::pending::tests::all_merges_a_column_into_one_call_preserving_order",
-          "target::pending::tests::generate_and_retrieve_are_one_call_each",
-          "target::pending::tests::retrieves_group_by_keyset_and_return_in_request_order",
-          "target::pending::tests::all_of_nothing_resolves_empty_without_io",
-          "target::pending::tests::dispatch_forwards_each_requests_descriptor_in_order"
+          "cipher::pending::tests::one_pending_asking_for_many_keys_is_one_call",
+          "cipher::pending::tests::all_merges_a_column_into_one_call_preserving_order",
+          "cipher::pending::tests::generate_and_retrieve_are_one_call_each",
+          "cipher::pending::tests::retrieves_group_by_keyset_and_return_in_request_order",
+          "cipher::pending::tests::all_of_nothing_resolves_empty_without_io",
+          "cipher::pending::tests::dispatch_forwards_each_requests_descriptor_in_order"
         ]
       }
     },

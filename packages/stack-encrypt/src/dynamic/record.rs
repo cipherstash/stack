@@ -159,7 +159,7 @@ use self::planned::{check_stored, check_values, opening_base, Planned};
 use self::values::FieldValues;
 use super::{Error, Found, NoTargets, Reason, TargetError, TargetResolver, TermBytes};
 #[cfg(test)]
-use crate::target::{CallerContext, DeclaredContext};
+use crate::context::{CallerContext, DeclaredContext};
 use crate::target::{Encrypted, IndexSpec};
 use crate::{
     CipherRef, CipherText, KeysetCipher, Label, PassthroughFrame, Pending, StackCipherText,

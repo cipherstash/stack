@@ -14,18 +14,19 @@
 
 // One context per target, threaded through the declaration tree:
 // packages/stack-encrypt/docs/adr/0004-one-context-per-target-threaded-through-the-declaration-tree.md.
-use super::context::{
-    AeadContext, CallerContext, DeclaredContext, Extends, StoredContext, StoredParts,
-};
 use super::conversion::{DecryptSource, EncryptTarget};
 use super::core::{encrypt_native, open_native, Term};
-use super::input::{AcceptsContext, NoCallerContext, RequiredContext};
 use super::source::{
     Borrowed, ConsumeSource, Guarded, Held, Owned, Source, SourceMode, WipeSource,
 };
-use super::{CipherRef, Pending};
-use crate::contexts::{self, Contexts, Placeholder, Shape, Shapes, SuppliedContext};
-use crate::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
+use crate::cipher::CipherRef;
+use crate::context::display::{self, Contexts, Placeholder, Shape, Shapes, SuppliedContext};
+use crate::context::{AcceptsContext, NoCallerContext, RequiredContext};
+use crate::context::{
+    AeadContext, CallerContext, DeclaredContext, Extends, StoredContext, StoredParts,
+};
+use crate::index::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
+use crate::Pending;
 use crate::{Error, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty, StackCipher, StackCipherText};
 use stack_kms::MaybeSend;
 use std::fmt;
@@ -149,7 +150,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
     where
         Ctx: SuppliedContext,
     {
-        contexts::resolve(self.shapes.clone(), Ctx::supplies())
+        display::resolve(self.shapes.clone(), Ctx::supplies())
     }
     /// Name every leaf after the field of a record the leaves belong to. A
     /// leaf a nested record already named becomes `<name>.<its name>`. The
@@ -157,7 +158,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
     /// generated code calls it.
     #[doc(hidden)]
     pub fn named(mut self, name: &str) -> Self {
-        self.shapes = contexts::name(self.shapes, name);
+        self.shapes = display::name(self.shapes, name);
         self
     }
     /// A description whose output is already known — metadata a record
@@ -239,16 +240,16 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
             mode: PhantomData,
         }
     }
-    /// Drive the destination's [`Visitor`](super::transcode::Visitor) from
+    /// Drive the destination's [`Visitor`](crate::sealed::transcode::Visitor) from
     /// this operation's native output, moving leaves and markers across
     /// without an intermediate tree.
-    pub fn transcode<U: super::transcode::Transcode + 'static>(
+    pub fn transcode<U: crate::sealed::transcode::Transcode + 'static>(
         self,
     ) -> Encryption<'s, S, U, K, Ctx, M>
     where
-        T: super::transcode::Reader,
+        T: crate::sealed::transcode::Reader,
     {
-        self.try_map(|output| super::transcode::Reader::read(output, U::visitor()))
+        self.try_map(|output| crate::sealed::transcode::Reader::read(output, U::visitor()))
     }
     /// Run both descriptions over the same source, under the one context this
     /// description is handed, settling their key requests in one batch.
@@ -385,8 +386,8 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
     where
         Ctx: From<CallerContext>,
     {
-        let own = contexts::piece_of(own);
-        self.shapes = contexts::substitute(self.shapes, &Shape::under(own.get().clone()));
+        let own = display::piece_of(own);
+        self.shapes = display::substitute(self.shapes, &Shape::under(own.get().clone()));
         let Self { build, shapes, .. } = self;
         Encryption {
             build: Box::new(move |source, cipher, cx: DeclaredContext| {
@@ -426,7 +427,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
         C: Into<DeclaredContext> + 's,
     {
         let Self { build, shapes, .. } = self;
-        let shapes = contexts::substitute(shapes, &Shape::stored_parts(scope, bind));
+        let shapes = display::substitute(shapes, &Shape::stored_parts(scope, bind));
         Encryption {
             build: Box::new(move |source, cipher, caller: C| {
                 let stored = read(source.view());
@@ -445,7 +446,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
     /// **This method is for generated code.**
     #[doc(hidden)]
     pub fn caller_names(mut self, scope: Option<&'static str>, bind: Option<&'static str>) -> Self {
-        self.shapes = contexts::substitute(self.shapes, &Shape::named_caller(scope, bind));
+        self.shapes = display::substitute(self.shapes, &Shape::named_caller(scope, bind));
         self
     }
     /// Run this whole subtree under `own`, extended by the surrounding
@@ -465,8 +466,8 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
         C: Extends + 's,
         Ctx: From<C>,
     {
-        let own = contexts::piece_of(own);
-        self.shapes = contexts::substitute(self.shapes, &Shape::under(own.get().clone()));
+        let own = display::piece_of(own);
+        self.shapes = display::substitute(self.shapes, &Shape::under(own.get().clone()));
         self.needing(move |cx: C| cx.extend(own).into())
     }
     /// [`refused`](Self::refused), for the owned form of a derived record.
@@ -636,8 +637,9 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's> Encryption<'s, S, T, K, Ctx> {
     /// `Identifier` differs from `String`.
     ///
     /// ```
-    /// use stack_encrypt::sem::EqualityTerm;
-    /// use stack_encrypt::target::{EncryptTarget, Encryption, NoCallerContext};
+    /// use stack_encrypt::index::EqualityTerm;
+    /// use stack_encrypt::target::{EncryptTarget, Encryption};
+    /// use stack_encrypt::context::NoCallerContext;
     /// use stack_encrypt::{EncryptInto, NonEmpty, StackCipher};
     /// use zeroize::Zeroize;
     ///
@@ -710,16 +712,16 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's> Encryption<'s, S, T, K, Ctx> {
         C: Clone + MaybeEmpty + 's,
     {
         let Self { build, shapes, .. } = self;
-        let shapes = contexts::substitute(
+        let shapes = display::substitute(
             shapes,
             &Shape::Placeholder(Placeholder::from_plaintext(
                 "context",
-                contexts::short_type_name::<NonEmpty<C>>(),
+                display::short_type_name::<NonEmpty<C>>(),
             )),
         );
         Encryption {
             build: Box::new(
-                move |source, cipher, _: NoCallerContext| match super::context::nonempty(
+                move |source, cipher, _: NoCallerContext| match crate::context::nonempty(
                     pick(source.view()).clone(),
                 ) {
                     Ok(context) => build(source, cipher, Ctx::supplied(context)),
@@ -753,7 +755,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's> Encryption<'s, S, T, K, Ctx> {
         G: for<'b> FnOnce(&'b S) -> Result<crate::Label, Error> + MaybeSend + 's,
     {
         let Self { build, shapes, .. } = self;
-        let shapes = contexts::substitute(
+        let shapes = display::substitute(
             shapes,
             &Shape::under_label(
                 Placeholder::from_plaintext(field.to_owned(), "Label"),
@@ -998,7 +1000,7 @@ where
 {
     Encryption {
         build: Box::new(choose),
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         mode: PhantomData,
     }
 }
@@ -1082,7 +1084,7 @@ where
                 Pending::failed(cipher, e)
             }
         }),
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         mode: PhantomData,
     }
 }
@@ -1099,17 +1101,22 @@ where
 /// it does not turn this into an EQL ciphertext or term operation. A wrapper may
 /// require caller context with [`RequiredContext`], or
 /// declare a nonempty context with [`Encryption::under`].
-pub fn scalar_ciphertext<'s, S: crate::OpaqueEncode, K: 'static>(
-) -> Encryption<'s, S, crate::Ciphertext, K, super::OptionalContext<super::ScalarContext>> {
+pub fn scalar_ciphertext<'s, S: crate::OpaqueEncode, K: 'static>() -> Encryption<
+    's,
+    S,
+    crate::Ciphertext,
+    K,
+    crate::context::OptionalContext<crate::context::ScalarContext>,
+> {
     Encryption {
         build: Box::new(
-            move |source, cipher, context: super::OptionalContext<super::ScalarContext>| {
+            move |source, cipher, context: crate::context::OptionalContext<crate::context::ScalarContext>| {
                 let piece = context.piece();
-                crate::scalar::sealed::Encode::seal(source.borrowed(), cipher, piece.clone())
+                crate::sealed::ciphertext::sealed::Encode::seal(source.borrowed(), cipher, piece.clone())
                     .under_context(piece.clone(), piece)
             },
         ),
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         mode: PhantomData,
     }
 }
@@ -1190,7 +1197,7 @@ macro_rules! term_operation {
                         }
                     }
                 }),
-                shapes: contexts::caller_leaf(),
+                shapes: display::caller_leaf(),
                 mode: PhantomData,
             }
         }
@@ -1222,7 +1229,7 @@ macro_rules! term_operation {
                         Err(e) => Pending::failed(cipher, e),
                     }
                 }),
-                shapes: contexts::caller_leaf(),
+                shapes: display::caller_leaf(),
                 mode: PhantomData,
             }
         }
@@ -1232,16 +1239,16 @@ term_operation!(
     /// The equality term of `S` under the context the tree hands it. Requires
     /// only that `S` describes itself (`Encrypt`), as one scalar with an
     /// equality domain; not recoverable encryption.
-    equality, crate::sem::EqualityTerm, wipe(EncryptRef::lend), [], [S: crate::Encrypt + EncryptRef]
+    equality, crate::index::EqualityTerm, wipe(EncryptRef::lend), [], [S: crate::Encrypt + EncryptRef]
 );
 term_operation!(
     /// The match term of any text `S`, under the context the tree hands it,
     /// tokenised and hashed as `O` declares. The term is a stored value's
     /// filter, with every token of the text. A query's filter comes from
     /// [`matching_query`].
-    matching, crate::sem::MatchTerms<O>,
-    view(<crate::sem::MatchTerms<O> as Term<&S, K, _>>::encrypt_from),
-    [O: crate::sem::MatchConfig + 'static], [S: AsRef<str>]
+    matching, crate::index::MatchTerms<O>,
+    view(<crate::index::MatchTerms<O> as Term<&S, K, _>>::encrypt_from),
+    [O: crate::index::MatchConfig + 'static], [S: AsRef<str>]
 );
 term_operation!(
     /// The match term that a query of the text `S` sends, under the context
@@ -1250,7 +1257,7 @@ term_operation!(
     /// tokens. A field query of a match index derives this term
     /// ([`Index::query_operation`](super::Index::query_operation)).
     ///
-    /// With [`short_words`](crate::sem::MatchOptions::short_words) on, a
+    /// With [`short_words`](crate::index::MatchOptions::short_words) on, a
     /// query keeps its short words only when its whole text is shorter than
     /// one n-gram. "Ng" asks for the word `ng`. "Mike Ng" asks for its
     /// trigrams alone, so it finds "Mike Nguyen" as well as "Mike Ng". With
@@ -1258,30 +1265,30 @@ term_operation!(
     /// token.
     ///
     /// Text with no token is refused
-    /// ([`TermError::EmptyTermText`](crate::sem::TermError::EmptyTermText)),
+    /// ([`TermError::EmptyTermText`](crate::index::TermError::EmptyTermText)),
     /// since its empty filter would match every row. [`matching`] stores
     /// such text as the empty filter. A field query refuses it earlier, when
     /// it is prepared ([`Supports::prepare`](crate::op::Supports::prepare)).
-    matching_query, crate::sem::MatchTerms<O>,
-    view(crate::sem::match_query),
-    [O: crate::sem::MatchConfig + 'static], [S: AsRef<str>]
+    matching_query, crate::index::MatchTerms<O>,
+    view(crate::index::match_query),
+    [O: crate::index::MatchConfig + 'static], [S: AsRef<str>]
 );
 term_operation!(
     /// The order-revealing term of `S` under the context the tree hands it.
     /// The bound is the leaf's own: it says which `S` has an order target.
-    ore, crate::sem::OreTerm<S>, wipe(std::convert::identity), [],
+    ore, crate::index::OreTerm<S>, wipe(std::convert::identity), [],
     [S: crate::Orderable + EncryptRef + 'static]
 );
 term_operation!(
     /// The order-preserving term of `S` under the context the tree hands it,
     /// with the same bounds as [`ore`].
-    ope, crate::sem::OpeTerm<S>, wipe(std::convert::identity), [],
+    ope, crate::index::OpeTerm<S>, wipe(std::convert::identity), [],
     [S: crate::Orderable + EncryptRef + 'static]
 );
 term_operation!(
     /// The block ORE term of `S` under the context the tree hands it, with
     /// the same bounds as [`ore`].
-    ore_block, crate::sem::OreBlockTerm<S>, wipe(std::convert::identity), [],
+    ore_block, crate::index::OreBlockTerm<S>, wipe(std::convert::identity), [],
     [S: crate::Orderable + EncryptRef + 'static]
 );
 
@@ -1295,11 +1302,11 @@ pub fn json_terms<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
     options: JsonOptions,
 ) -> Encryption<'s, serde_json::Value, JsonTerms, K, CallerContext, M> {
     Encryption {
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         build: Box::new(move |source, cipher, cx: CallerContext| {
             let (query, stored) = (cx.query(), cx.stored());
             let pending = match cx.validated() {
-                Ok(ctx) => crate::json::terms_pending(
+                Ok(ctx) => crate::index::json::terms_pending(
                     source.view(),
                     &options,
                     cipher,
@@ -1310,7 +1317,7 @@ pub fn json_terms<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
             };
             // The terms are derived by now; a document this description
             // owns (the one a query asks about) is wiped rather than dropped.
-            source.release(|value| drop(crate::json::PlainJson::protect(value)));
+            source.release(|value| drop(crate::index::json::PlainJson::protect(value)));
             pending
         }),
         mode: PhantomData,
@@ -1335,7 +1342,7 @@ pub fn json_document<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
                 Ok(ctx) => {
                     let (query_context, stored_context) = CallerContext::both_nonempty(ctx);
                     // The sealing wipes a document it is given.
-                    crate::json::seal_pending(
+                    crate::index::json::seal_pending(
                         source,
                         &options,
                         cipher,
@@ -1345,12 +1352,12 @@ pub fn json_document<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
                     .under_context(query, stored)
                 }
                 Err(e) => {
-                    source.release(|value| drop(crate::json::PlainJson::protect(value)));
+                    source.release(|value| drop(crate::index::json::PlainJson::protect(value)));
                     Pending::failed(cipher, e)
                 }
             }
         }),
-        shapes: contexts::caller_leaf(),
+        shapes: display::caller_leaf(),
         mode: PhantomData,
     }
 }
@@ -1364,7 +1371,7 @@ pub fn json_document<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
 /// ```
 /// # async fn example() -> Result<(), stack_encrypt::Error> {
 /// use serde_json::json;
-/// use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+/// use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 /// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::{nonempty, DecryptFrom, EncryptInto, StackCipher};
 ///
@@ -1604,7 +1611,8 @@ impl<K: 'static> KeysetCipher<'_, K> {
     ///
     /// ```
     /// # async fn example() -> Result<(), stack_encrypt::Error> {
-    /// use stack_encrypt::target::{self, AeadContext, Owned};
+    /// use stack_encrypt::target::{self, Owned};
+    /// use stack_encrypt::context::AeadContext;
     /// use stack_encrypt::{nonempty, StackCipher, StackCipherText};
     /// use vitaminc_protected::Protected;
     ///
@@ -1660,7 +1668,8 @@ impl<K: 'static> KeysetCipher<'_, K> {
     ///
     /// ```
     /// # async fn example() -> Result<(), stack_encrypt::Error> {
-    /// use stack_encrypt::target::{self, AeadContext, Decryption};
+    /// use stack_encrypt::target::{self, Decryption};
+    /// use stack_encrypt::context::AeadContext;
     /// use stack_encrypt::{nonempty, EncryptInto, StackCipher, StackCipherText};
     ///
     /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -1736,7 +1745,7 @@ impl<P: crate::Decrypt + zeroize::Zeroize + Send + 'static> DecryptSource<P> for
     }
 }
 impl<S: crate::Encrypt + EncryptRef + zeroize::Zeroize> EncryptTarget<S>
-    for crate::sem::EqualityTerm
+    for crate::index::EqualityTerm
 {
     type ContextInput = RequiredContext<CallerContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
@@ -1749,8 +1758,8 @@ impl<S: crate::Encrypt + EncryptRef + zeroize::Zeroize> EncryptTarget<S>
         vec![super::IndexSpec::Equality]
     }
 }
-impl<S: AsRef<str> + zeroize::Zeroize, O: crate::sem::MatchConfig + 'static> EncryptTarget<S>
-    for crate::sem::MatchTerms<O>
+impl<S: AsRef<str> + zeroize::Zeroize, O: crate::index::MatchConfig + 'static> EncryptTarget<S>
+    for crate::index::MatchTerms<O>
 {
     type ContextInput = RequiredContext<CallerContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
@@ -1766,7 +1775,7 @@ impl<S: AsRef<str> + zeroize::Zeroize, O: crate::sem::MatchConfig + 'static> Enc
 macro_rules! owned_order_term {
     ($($ty:ident, $operation:ident, $spec:ident;)+) => {$(
         impl<S: crate::Orderable + EncryptRef + zeroize::Zeroize + 'static> EncryptTarget<S>
-            for crate::sem::$ty<S>
+            for crate::index::$ty<S>
         {
             type ContextInput = RequiredContext<CallerContext>;
             fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
@@ -1855,7 +1864,8 @@ impl<T: Decryptable> Decryptable for Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{nonempty, sem::EqualityTerm, EncryptInto};
+    use crate::index::EqualityTerm;
+    use crate::{nonempty, EncryptInto};
     use stack_kms::FakeDataKeySource;
 
     #[tokio::test]

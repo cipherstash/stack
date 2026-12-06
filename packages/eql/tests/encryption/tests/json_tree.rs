@@ -25,12 +25,13 @@ use eql_bindings::v4::json_tree::{
 };
 use eql_bindings::Identifier;
 use serde_json::{json, Map, Value};
+use stack_encrypt::context::CallerContext;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, Op, Operand};
-use stack_encrypt::json::{
+use stack_encrypt::index::json::{
     JsonChildPlaintext, JsonDocument, JsonLeafQuery, JsonOptions, JsonPath, JsonPlaintext,
     JsonQuery, JsonSelector, JsonSubtreeKey, Segment,
 };
-use stack_encrypt::target::{json_document, Borrowed, CallerContext};
+use stack_encrypt::target::{json_document, Borrowed};
 use stack_encrypt::{AsProtectedRef as _, DecryptFrom, Label, NonEmpty};
 
 fn column() -> NonEmpty<Identifier> {

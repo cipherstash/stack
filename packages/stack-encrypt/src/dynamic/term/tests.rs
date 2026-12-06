@@ -1,7 +1,7 @@
 use super::*;
 use crate::dynamic::test_frame::Tree;
 use crate::dynamic::{context, Output};
-use crate::sem::{EqualityTerm, MatchTerms, OpeTerm, OreTerm, TermError};
+use crate::index::{EqualityTerm, MatchTerms, OpeTerm, OreTerm, TermError};
 use crate::{nonempty, EncryptInto, StackCipher};
 use stack_kms::FakeDataKeySource;
 use vitaminc_aead::plaintext::Raw;
@@ -102,7 +102,7 @@ async fn a_refused_term_in_a_record_keeps_its_kind() {
         assert!(
             matches!(
                 refused,
-                Err(crate::Error::Term(crate::sem::TermError::Normalize(_)))
+                Err(crate::Error::Term(crate::index::TermError::Normalize(_)))
             ),
             "{kind:?}: {refused:?}"
         );
@@ -801,7 +801,7 @@ mod given_an_index_spec {
 
     fn non_default_match() -> MatchOptions {
         MatchOptions {
-            tokenizer: crate::sem::Tokenizer::Standard,
+            tokenizer: crate::index::Tokenizer::Standard,
             downcase: false,
             short_words: false,
             k: 6,
@@ -870,7 +870,7 @@ mod given_an_index_spec {
         let cases = [
             non_default_match(),
             MatchOptions {
-                tokenizer: crate::sem::Tokenizer::Ngram { length: 4 },
+                tokenizer: crate::index::Tokenizer::Ngram { length: 4 },
                 ..MatchOptions::default()
             },
             MatchOptions {
@@ -890,7 +890,7 @@ mod given_an_index_spec {
                 ..MatchOptions::default()
             },
             MatchOptions {
-                tokenizer: crate::sem::Tokenizer::Ngram { length: 4 },
+                tokenizer: crate::index::Tokenizer::Ngram { length: 4 },
                 short_words: true,
                 ..MatchOptions::default()
             },
@@ -991,7 +991,7 @@ mod given_an_index_spec {
         assert_eq!(
             index_of(&wire).expect("reads"),
             IndexSpec::Match(MatchOptions {
-                tokenizer: crate::sem::Tokenizer::Ngram { length: 4 },
+                tokenizer: crate::index::Tokenizer::Ngram { length: 4 },
                 k: 5,
                 m: 64,
                 ..MatchOptions::default()
@@ -1008,7 +1008,7 @@ mod given_an_index_spec {
         assert_eq!(
             index_of(&wire).expect("reads"),
             IndexSpec::Match(MatchOptions {
-                tokenizer: crate::sem::Tokenizer::Standard,
+                tokenizer: crate::index::Tokenizer::Standard,
                 downcase: false,
                 m: 2048,
                 ..MatchOptions::default()
@@ -1177,10 +1177,10 @@ mod given_an_index_spec {
     #[tokio::test]
     async fn match_options_drive_the_derivation() {
         struct Wide;
-        impl crate::sem::MatchConfig for Wide {
+        impl crate::index::MatchConfig for Wide {
             fn options() -> MatchOptions {
                 MatchOptions {
-                    tokenizer: crate::sem::Tokenizer::Standard,
+                    tokenizer: crate::index::Tokenizer::Standard,
                     downcase: false,
                     short_words: false,
                     k: 6,
@@ -1221,7 +1221,7 @@ mod given_an_index_spec {
     #[tokio::test]
     async fn short_words_drive_the_derivation() {
         struct ShortWords;
-        impl crate::sem::MatchConfig for ShortWords {
+        impl crate::index::MatchConfig for ShortWords {
             fn options() -> MatchOptions {
                 MatchOptions {
                     short_words: true,
@@ -1229,7 +1229,7 @@ mod given_an_index_spec {
                 }
             }
         }
-        let options = <ShortWords as crate::sem::MatchConfig>::options();
+        let options = <ShortWords as crate::index::MatchConfig>::options();
         let cipher = cipher().await;
         let keyset = cipher.default_keyset();
         let probe = |text: &'static str| {

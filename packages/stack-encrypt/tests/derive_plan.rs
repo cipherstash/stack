@@ -10,10 +10,13 @@ mod common;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 use common::{counting_cipher, recording_cipher, stack_cipher};
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OpeTerm, OreTerm};
+use stack_encrypt::context::{
+    AeadContext, CallerContext, DeclaredContext, DeclaredScopes, RequiredContext,
+};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OpeTerm, OreTerm};
 use stack_encrypt::target::{
-    AeadContext, CallerContext, DeclaredContext, DeclaredScopes, DecryptField, DecryptSource,
-    Decryptable, Decryption, EncryptTarget, Encrypted, Encryption, IndexSpec, RequiredContext,
+    DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encrypted, Encryption,
+    IndexSpec,
 };
 use stack_encrypt::{
     nonempty, DecryptFrom, EmptyError, EncryptInto, Error, NonEmpty, PlanError, StackCipherText,

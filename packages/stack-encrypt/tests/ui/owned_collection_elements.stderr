@@ -102,7 +102,7 @@ error[E0277]: `u8` cannot be decrypted from one `Ciphertext`
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

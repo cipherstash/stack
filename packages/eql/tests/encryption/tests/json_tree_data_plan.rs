@@ -37,7 +37,7 @@ use eql_bindings::Identifier;
 use serde_json::{json, Value};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, TargetError};
 use stack_encrypt::eql_simulator;
-use stack_encrypt::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonQuery};
+use stack_encrypt::index::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonQuery};
 use stack_encrypt::{CipherText, DecryptFrom, Encrypt, KeysetCipher, Label, NonEmpty};
 
 /// The options the documents are sealed under on both paths.
@@ -656,7 +656,7 @@ async fn every_operand_is_in_the_eql_wire_form_and_finds_what_it_should() {
     assert_eq!(serde_json::to_value(&bound).unwrap(), one(&lt));
     let age = keyset
         .json_selector(
-            &stack_encrypt::json::JsonPath::parse("$.age").unwrap(),
+            &stack_encrypt::index::json::JsonPath::parse("$.age").unwrap(),
             column(),
         )
         .await
@@ -702,7 +702,7 @@ async fn every_operand_is_in_the_eql_wire_form_and_finds_what_it_should() {
     );
     assert_eq!(between.domain(), Some("eql_v4.query_json_leaf"));
 
-    let path = stack_encrypt::json::JsonPath::parse("$.visits[*].at").unwrap();
+    let path = stack_encrypt::index::json::JsonPath::parse("$.visits[*].at").unwrap();
     let selector = data_term(
         &keyset,
         &plan,
@@ -749,7 +749,7 @@ async fn every_operand_is_in_the_eql_wire_form_and_finds_what_it_should() {
     let children = data_term(&keyset, &plan, "children", &[("path", json!("$.visits"))]).await;
     let visits = keyset
         .json_subtree_key(
-            &stack_encrypt::json::JsonPath::parse("$.visits").unwrap(),
+            &stack_encrypt::index::json::JsonPath::parse("$.visits").unwrap(),
             &options(),
             column(),
         )
@@ -858,7 +858,7 @@ fn a_json_operator_refuses_what_it_cannot_answer() {
 
 /// The engine's document under a stored EQL document: its entries, `h`, `sv`
 /// and `q` without the envelope.
-fn engine_document(stored: &JsonTreeDocument) -> stack_encrypt::json::JsonDocument {
+fn engine_document(stored: &JsonTreeDocument) -> stack_encrypt::index::json::JsonDocument {
     let mut value = serde_json::to_value(stored).unwrap();
     let object = value.as_object_mut().unwrap();
     let _ = object.remove("v");
@@ -868,7 +868,7 @@ fn engine_document(stored: &JsonTreeDocument) -> stack_encrypt::json::JsonDocume
 
 /// The rows `json_tree_subtree(doc, tokens, 0)` returns, as the SQL writes
 /// them: each node with its header, ordinal and depth grafted.
-fn subtree_rows(doc: &stack_encrypt::json::JsonDocument, tokens: &[String]) -> Vec<String> {
+fn subtree_rows(doc: &stack_encrypt::index::json::JsonDocument, tokens: &[String]) -> Vec<String> {
     use base64::Engine;
     let tokens: Vec<[u8; 16]> = tokens
         .iter()
@@ -892,7 +892,7 @@ fn subtree_rows(doc: &stack_encrypt::json::JsonDocument, tokens: &[String]) -> V
 
 /// The entry `doc -> selector` returns: the first entry carrying it in
 /// stored order.
-fn extracted_row(doc: &stack_encrypt::json::JsonDocument, selector: &str) -> Option<String> {
+fn extracted_row(doc: &stack_encrypt::index::json::JsonDocument, selector: &str) -> Option<String> {
     use base64::Engine;
     let selector: [u8; 16] = base64::engine::general_purpose::STANDARD
         .decode(selector)

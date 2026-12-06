@@ -3,10 +3,8 @@
 //! capability, and back. A `Vec<u8>` is one byte leaf, so it is one
 //! `Ciphertext`, and a `Vec<Vec<u8>>` is a column of them. `tests/ui/owned_collection_elements.rs` and
 //! `tests/ui/owned_collection_context.rs` pin the forms that must not.
-use stack_encrypt::target::{
-    AcceptsContext, DecryptSource, Decryption, EncryptTarget, Encryption, NoCallerContext,
-    OptionalContext, RequiredContext, ScalarContext,
-};
+use stack_encrypt::context::{AcceptsContext, NoCallerContext, OptionalContext, RequiredContext, ScalarContext};
+use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption};
 use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto, KeysetCipher, StackCipher};
 use stack_kms::FakeDataKeySource;
 

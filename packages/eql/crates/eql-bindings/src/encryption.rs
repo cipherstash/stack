@@ -88,7 +88,7 @@
 //! use eql_bindings::v4::text::TextEq;
 //! fn require<T: stack_encrypt::target::EncryptTarget<
 //!     String,
-//!     ContextInput = stack_encrypt::target::NoCallerContext,
+//!     ContextInput = stack_encrypt::context::NoCallerContext,
 //! >>() {}
 //! require::<TextEq>();
 //! ```
@@ -108,14 +108,12 @@ mod resolver;
 pub use resolver::EqlTargets;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use stack_encrypt::sem::{
+use stack_encrypt::context::{AeadContext, CallerContext, ContextFromField, RequiredContext};
+use stack_encrypt::index::{
     EqualityTerm, MatchConfig, MatchOptions, MatchTerms, TermError, Tokenizer,
 };
-use stack_encrypt::target::transcode::{Reader, Transcode, Visitor};
-use stack_encrypt::target::{
-    self, AeadContext, CallerContext, ContextFromField, DecryptSource, EncryptTarget, IndexSpec,
-    Owned, RequiredContext,
-};
+use stack_encrypt::sealed::transcode::{Reader, Transcode, Visitor};
+use stack_encrypt::target::{self, DecryptSource, EncryptTarget, IndexSpec, Owned};
 use stack_encrypt::{
     CipherText, ContextPiece, Decrypt, DecryptField, Decryptable, Decryption, Describe,
     Description, Encrypt, EncryptRef, Encryption, Error, IntoContext, MaybeEmpty, NonEmpty,

@@ -5,13 +5,13 @@ use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::StackCipherText;
 
 #[derive(EncryptTarget)]
-#[stash(struct = User, scope = "users", context_type = stack_encrypt::target::AeadContext)]
+#[stash(struct = User, scope = "users", context_type = stack_encrypt::context::AeadContext)]
 struct ByField {
     name: StackCipherText,
 }
 
 #[derive(EncryptTarget)]
-#[stash(plaintext = String, context_type = stack_encrypt::target::AeadContext)]
+#[stash(plaintext = String, context_type = stack_encrypt::context::AeadContext)]
 struct Stored {
     #[stash(context_field)]
     tenant: String,
@@ -19,7 +19,7 @@ struct Stored {
 }
 
 #[derive(EncryptTarget)]
-#[stash(context_type = stack_encrypt::target::AeadContext, context_type = stack_encrypt::target::AeadContext)]
+#[stash(context_type = stack_encrypt::context::AeadContext, context_type = stack_encrypt::context::AeadContext)]
 struct Twice {
     c: StackCipherText,
 }

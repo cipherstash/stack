@@ -13,7 +13,7 @@ license-file = "LICENSE"
 # group: stack-encrypt parses every path through this crate, and
 # stack-encrypt-derive parses a field's declared paths through it at compile
 # time, so the three release together. stack-encrypt re-exports the types at
-# `stack_encrypt::json`.
+# `stack_encrypt::index::json`.
 
 [dependencies]
 # A path deserializes from its text and serializes as it, as a plan's
