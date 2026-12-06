@@ -1,5 +1,5 @@
-/// The ciphertext tree [`encrypt`](crate::encrypt) produces and
-/// [`decrypt`](crate::decrypt) consumes.
+/// The ciphertext tree [`encrypt`](fn@crate::encrypt) produces and
+/// [`decrypt`](fn@crate::decrypt) consumes.
 ///
 /// The shape mirrors the structure of the plaintext that was encrypted: a
 /// scalar yields [`Single`](CipherText::Single), while non-empty sequences
@@ -11,7 +11,7 @@
 /// represented recursively. An absent value (`Option::None`, a host null)
 /// is a null leaf, a `Single` like any other scalar: the plain null, or a
 /// typed null padded to its type's length (see
-/// [`tags::TYPED_NULL`](crate::tags::TYPED_NULL)).
+/// [`tags::TYPED_NULL`](crate::leaf::tags::TYPED_NULL)).
 ///
 /// The two parameters:
 ///

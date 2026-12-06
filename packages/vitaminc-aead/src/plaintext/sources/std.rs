@@ -4,7 +4,7 @@
 //! and text leaves, as they were for 0.5's `Encrypt` trait. For the same reason
 //! as then, `u8` on its own is not a source: if it were, the generic `Vec<T>`
 //! sequence impl would overlap the `Vec<u8>` byte leaf. An 8-bit value from
-//! a host still arrives as [`Int::U8`](super::Int::U8); a Rust caller that needs one uses
+//! a host still arrives as [`Int::U8`](crate::plaintext::Int::U8); a Rust caller that needs one uses
 //! [`Raw`].
 
 use std::collections::{BTreeMap, HashMap};
@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, HashMap};
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected, ProtectedRef};
 use zeroize::Zeroize;
 
-use super::kinds::{FixedType, Float, Logical, Physical, Width};
-use super::{depth, visit_seq, Encrypt, EncryptRef, MapSink, Scalar, SeqSink, Sink};
+use crate::plaintext::kinds::{FixedType, Float, Logical, Physical, Width};
+use crate::plaintext::{depth, visit_seq, Encrypt, EncryptRef, MapSink, Scalar, SeqSink, Sink};
 
 macro_rules! int {
     ($($ty:ty => $width:ident),* $(,)?) => {
@@ -477,8 +477,8 @@ struct Discard;
 /// [`Discard`] never fails on its own; this only carries a source's error.
 struct Discarded;
 
-impl super::Error for Discarded {
-    fn source(_: super::SourceError) -> Self {
+impl crate::plaintext::Error for Discarded {
+    fn source(_: crate::plaintext::SourceError) -> Self {
         Discarded
     }
 }
@@ -668,10 +668,10 @@ impl Encrypt for rust_decimal::Decimal {
     const FIXED: Option<FixedType> =
         FixedType::new(Some(Logical::Decimal { scale: 0 }), Width::I128);
     fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        let (scale, mantissa) = super::kinds::decimal::parts(self);
+        let (scale, mantissa) = crate::plaintext::kinds::decimal::parts(self);
         sink.scalar(
             Some(Logical::Decimal { scale }),
-            Physical::Int(super::kinds::Int::I128(mantissa)),
+            Physical::Int(crate::plaintext::kinds::Int::I128(mantissa)),
         )
     }
 }

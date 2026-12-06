@@ -30,7 +30,7 @@
 //!   leaf in walk order.
 //! * **Decrypt** — [`StackCipher::decrypt`] batches **one** `retrieve_keys`
 //!   call per keyset the leaves were sealed under and zips each key onto
-//!   its leaf. vitaminc's [`decrypt`](vitaminc_aead::decrypt) then opens
+//!   its leaf. vitaminc's [`decrypt`](fn@vitaminc_aead::decrypt) then opens
 //!   every leaf through `BoundKeys`, the opening half, and walks the opened
 //!   tree into the value's [`Decrypt`] sink.
 //!

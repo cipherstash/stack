@@ -387,7 +387,7 @@ impl Width {
 /// a **typed null** padded to the type's own leaf length, so a sealed
 /// `None` and a sealed `Some` are the same length. See
 /// [`Sink::typed_null`](crate::plaintext::Sink::typed_null) and
-/// [`tags::TYPED_NULL`](crate::tags::TYPED_NULL).
+/// [`tags::TYPED_NULL`](crate::leaf::tags::TYPED_NULL).
 ///
 /// A `FixedType` is normalised to how its leaf is written, so two are equal
 /// exactly when their typed nulls are the same bytes. A logical type with a

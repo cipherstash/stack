@@ -3,8 +3,8 @@
 use vitaminc_protected::{OpaqueDebug, TimingSafeEq};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use crate::decrypt::FromScalar;
 use crate::plaintext::{depth, Encrypt, FixedType, Logical, Physical, Scalar, Sink, Width};
-use crate::typed::FromScalar;
 
 /// A uuid, held as its sixteen bytes and wiped when it is dropped.
 ///

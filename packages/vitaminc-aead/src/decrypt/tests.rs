@@ -1,9 +1,13 @@
 use super::*;
 use crate::plaintext::Encrypt;
+use crate::plaintext::{EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink};
 use crate::plaintext::{Int, Raw, Width};
 use crate::seal::mock::{Mock, Remote};
 use crate::{encrypt, encrypt_async};
 use futures_executor::block_on;
+use std::collections::{BTreeMap, HashMap};
+use vitaminc_protected::{Controlled, Protected};
+use zeroize::Zeroize;
 
 fn round_trip<T: Decrypt>(
     p: impl Encrypt,

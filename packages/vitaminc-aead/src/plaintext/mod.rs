@@ -19,13 +19,13 @@
 //! `Sink` is implemented inside vitaminc and its host bindings. Application
 //! code implements `Encrypt`, usually by derive.
 
+mod adapters;
 pub mod depth;
 #[cfg(test)]
 mod encrypt_ref_tests;
 pub mod kinds;
 mod path;
-mod sources;
-mod tee;
+pub(crate) mod sources;
 mod value_kind;
 
 pub use kinds::{
@@ -43,7 +43,7 @@ pub use sources::{Bytes, Raw};
 pub mod __private {
     pub use super::sources::discard_one;
 }
-pub use tee::Tee;
+pub use adapters::{Lent, Tee};
 pub use value_kind::{ParseValueKindError, SealedNull, ValueKind};
 
 /// A value that can describe itself to a [`Sink`].
@@ -168,36 +168,6 @@ where
     const REF_FIXED: Option<FixedType> = <&T as Encrypt>::FIXED;
     fn visit_ref<S: Sink>(&self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit(sink)
-    }
-}
-
-/// A borrowed plaintext as an [`Encrypt`] source: what
-/// [`EncryptRef::lend`] returns. It walks exactly as `&T` does.
-pub struct Lent<'a, T: ?Sized>(&'a T);
-
-impl<T: ?Sized> Clone for Lent<'_, T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<T: ?Sized> Copy for Lent<'_, T> {}
-
-impl<T: ?Sized + EncryptRef> Encrypt for Lent<'_, T> {
-    const DEPTH: Option<usize> = T::REF_DEPTH;
-    const FIXED: Option<FixedType> = T::REF_FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        self.0.visit_ref(sink)
-    }
-}
-
-/// A borrow of a `Lent` walks as the `Lent` does, so a `Lent` is itself
-/// [`EncryptRef`]: it can sit in a container walked by reference
-/// (`&Vec<Lent<T>>`) or in a derived struct's field.
-impl<T: ?Sized + EncryptRef> Encrypt for &Lent<'_, T> {
-    const DEPTH: Option<usize> = T::REF_DEPTH;
-    const FIXED: Option<FixedType> = T::REF_FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        self.0.visit_ref(sink)
     }
 }
 
@@ -385,7 +355,7 @@ pub trait Sink: Sized {
     /// It means what `scalar(None, Physical::Null)` means; the type is
     /// there so its length can be hidden. The encrypting sink seals it as a
     /// typed null padded to the type's leaf length (see
-    /// [`tags::TYPED_NULL`](crate::tags::TYPED_NULL)), the frame carries
+    /// [`tags::TYPED_NULL`](crate::leaf::tags::TYPED_NULL)), the frame carries
     /// it, and a typed decode target reads it only as an `Option` of the
     /// same type. A sink that only needs to know a value is absent treats
     /// it as a null. A sink that forwards to other sinks must forward it as

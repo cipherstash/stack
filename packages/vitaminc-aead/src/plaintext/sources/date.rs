@@ -4,9 +4,9 @@ use ::jiff::civil;
 use vitaminc_protected::{OpaqueDebug, TimingSafeEq};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use crate::decrypt::FromScalar;
 use crate::plaintext::kinds::jiff as conv;
 use crate::plaintext::{depth, Encrypt, FixedType, Int, Logical, Physical, Scalar, Sink, Width};
-use crate::typed::FromScalar;
 
 /// A calendar date, held as its count of days since 1970-01-01 and wiped
 /// when it is dropped.
