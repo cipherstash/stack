@@ -216,9 +216,16 @@ const ct = {
     e: { t: 'eseq', v: leaf },
     m: { t: 'emap', v: leaf },
     u: { t: 'pt', v: undefined },
+    q: { t: 'term', v: Buffer.from([0xab, 0xcd]) },
+    z: { t: 'term', v: Buffer.alloc(0) },
   },
 }
 assert.deepEqual(addon.ciphertextRoundTrip(ct), ct)
+// A term's value is bytes, and nothing else.
+assert.throws(
+  () => addon.ciphertextRoundTrip({ t: 'term', v: 'ab' }),
+  /Buffer|buffer|ArrayBuffer|TypedArray/,
+)
 // The retired absent marker is no node kind: a `None` is a sealed null leaf.
 assert.throws(
   () => addon.ciphertextRoundTrip({ t: 'none', v: leaf }),
