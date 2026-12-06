@@ -295,6 +295,51 @@ describe('a visitor', () => {
     expect(calls).toBe(0)
   })
 
+  it('gets copies of the bytes from a Node Buffer, which it may keep', () => {
+    const written = encodeCipherText({
+      kind: 'sequence',
+      elements: [
+        { kind: 'sealed', leaf: Uint8Array.of(1, 2) },
+        { kind: 'term', term: Uint8Array.of(3, 4) },
+        { kind: 'passthrough', frame: Uint8Array.of(5, 6) },
+        { kind: 'emptySequence', marker: Uint8Array.of(7) },
+        { kind: 'emptyMap', marker: Uint8Array.of(8) },
+      ],
+    }).unwrap()
+    const input = Buffer.from(written)
+    const read = decodeCipherText(input, tree)
+    input.fill(0)
+    const node = read.unwrap()
+    expect(node.kind).toBe('sequence')
+    if (node.kind !== 'sequence') return
+    const kept = node.elements.map((element) => {
+      switch (element.kind) {
+        case 'sealed':
+          return element.leaf
+        case 'term':
+          return element.term
+        case 'passthrough':
+          return element.frame
+        case 'emptySequence':
+        case 'emptyMap':
+          return element.marker
+        default:
+          return new Uint8Array()
+      }
+    })
+    expect(kept.map((bytes) => Array.from(bytes))).toEqual([
+      [1, 2],
+      [3, 4],
+      [5, 6],
+      [7],
+      [8],
+    ])
+    for (const bytes of kept) {
+      expect(Buffer.isBuffer(bytes)).toBe(false)
+      expect(bytes.buffer).not.toBe(input.buffer)
+    }
+  })
+
   it('gets copies of the bytes, which it may keep', () => {
     const bytes = encodeCipherText({
       kind: 'sealed',

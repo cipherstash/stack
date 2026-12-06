@@ -192,12 +192,25 @@ class Cursor {
     return n
   }
 
-  /** A length and that many bytes, as a view of the input. */
+  /**
+   * A length and that many bytes, as a view of the input. Use `copy` for
+   * bytes a visitor is given.
+   */
   chunk(): Uint8Array {
     const n = this.count()
     const out = this.bytes.subarray(this.pos, this.pos + n)
     this.pos += n
     return out
+  }
+
+  /**
+   * A length and that many bytes, in a buffer of their own. A Node
+   * `Buffer`'s `slice` returns a view of the same memory. The `Uint8Array`
+   * constructor always copies, so the copy is made with it. The caller may
+   * then wipe or reuse its input.
+   */
+  copy(): Uint8Array {
+    return new Uint8Array(this.chunk())
   }
 
   key(): string {
@@ -330,15 +343,15 @@ function visit<T>(
   try {
     switch (kind) {
       case SEALED:
-        return visitor.sealed(c.chunk().slice())
+        return visitor.sealed(c.copy())
       case EMPTY_SEQUENCE:
-        return visitor.emptySequence(c.chunk().slice())
+        return visitor.emptySequence(c.copy())
       case EMPTY_MAP:
-        return visitor.emptyMap(c.chunk().slice())
+        return visitor.emptyMap(c.copy())
       case TERM:
-        return visitor.term(c.chunk().slice())
+        return visitor.term(c.copy())
       case PASSTHROUGH:
-        return visitor.passthrough(passthroughFrame(c, depth).slice())
+        return visitor.passthrough(new Uint8Array(passthroughFrame(c, depth)))
       case SEQUENCE:
         return visitSequence(c, depth, visitor, c.count())
       case MAP:
