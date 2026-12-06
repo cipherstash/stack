@@ -1518,6 +1518,7 @@ name = "recipher-frame"
 version = "0.10.0"
 dependencies = [
  "vitaminc-aead 0.10.0",
+ "vitaminc-protected 0.10.0",
 ]
 
 [[package]]

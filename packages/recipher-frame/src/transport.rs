@@ -39,6 +39,7 @@
 use std::collections::HashSet;
 
 use vitaminc_aead::{CipherText, Frame, Node, PassthroughFrame};
+use vitaminc_protected::OpaqueDebug;
 
 // The framing tags and the depth bound live with the frame in
 // `vitaminc_aead::frame`, so this codec and the frame cannot drift apart.
@@ -260,12 +261,18 @@ where
 /// Where an [`EncodeLeaf`] writes its bytes. It can only add bytes to the
 /// end of the encoder's output, and at most the leaf's
 /// [`leaf_len`](EncodeLeaf::leaf_len) bytes in all.
+///
+/// Its `Debug` output masks the bytes written so far, because they can hold
+/// a passthrough's plaintext.
+#[derive(OpaqueDebug)]
 pub struct LeafWriter<'a> {
     out: &'a mut Vec<u8>,
     /// How many more bytes the leaf may write.
+    #[non_sensitive]
     remaining: usize,
     /// Set by a write past the leaf's length. The encoder then refuses the
     /// tree.
+    #[non_sensitive]
     overrun: bool,
 }
 
@@ -282,14 +289,6 @@ impl LeafWriter<'_> {
         }
         self.remaining -= bytes.len();
         self.out.extend_from_slice(bytes);
-    }
-}
-
-impl core::fmt::Debug for LeafWriter<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        // The output can hold a passthrough's plaintext, so none of it is
-        // shown.
-        f.write_str("LeafWriter { .. }")
     }
 }
 
@@ -1561,7 +1560,15 @@ mod tests {
             remaining: 0,
             overrun: false,
         };
-        assert_eq!(format!("{writer:?}"), "LeafWriter { .. }");
+        let shown = format!("{writer:?}");
+        assert!(
+            !shown.contains("secret") && !shown.contains("115"),
+            "the written bytes must not be shown: {shown}"
+        );
+        assert!(
+            shown.contains("remaining: 0") && shown.contains("overrun: false"),
+            "the counts are shown: {shown}"
+        );
     }
 
     /// Refused, or decoded and written back as the same bytes. `encode`
