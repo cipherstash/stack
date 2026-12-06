@@ -1,19 +1,26 @@
-//! Stored rows, frozen: records the `next` build wrote, which every later
+//! Stored rows, frozen: records earlier builds wrote, which every later
 //! build must still open, and whose terms every later build must still
 //! derive.
 //!
 //! The other record fixtures (`record_lowering.json`, `value_kinds.json`,
 //! `query_operators.json`) prove that two authors of one record agree
-//! *today*, and are regenerated when the encoding moves. This one is the
-//! opposite: `tests/fixtures/stored_rows_v1.json` is written once and never
-//! regenerated, so a change that alters the bytes of a stored row (the leaf
-//! encoding, the AAD, a term derivation, the stored tree's shape) fails
-//! here instead of being regenerated away. Nothing in this file writes it
-//! except [`write_stored_rows_v1`], which is ignored, and refuses to run when
-//! the file exists. `STACK_ENCRYPT_UPDATE_FIXTURES` does not touch it.
+//! *today*, and are regenerated when the encoding moves. These are the
+//! opposite: `tests/fixtures/stored_rows_v1.json` and `stored_rows_v2.json`
+//! are each written once and never regenerated, so a change that alters the
+//! bytes of a stored row (the leaf encoding, the AAD, a term derivation, the
+//! stored tree's shape) fails here instead of being regenerated away.
+//! Nothing in this file writes them except [`write_stored_rows_v1`] and
+//! [`write_stored_rows_v2`], which are ignored, and refuse to run when the
+//! file exists. `STACK_ENCRYPT_UPDATE_FIXTURES` does not touch them.
 //!
-//! A deliberate change to the stored format adds `stored_rows_v2.json`
-//! beside this one. It never edits v1, and it says how v1 rows migrate.
+//! A deliberate change to the stored format adds a new version beside
+//! these. It never edits an earlier one, and it says how earlier rows
+//! migrate.
+//!
+//! v1 holds each term as a passthrough of a bytes value. v2 holds each term
+//! as a term node. A v1 row still opens, because decrypt reads no index
+//! output. Its re-seal check reads each v1 term as the term node it maps to
+//! ([`v1_terms_as_term_nodes`]).
 //! Order terms are the one exception, for as long as the README says: a
 //! deliberate change to how one is derived re-freezes only the `ore` and
 //! `ope` terms that moved, by running the check with
@@ -41,15 +48,30 @@ use stack_encrypt::target::IndexSpec;
 use stack_encrypt::StackCipherText as Node;
 use stack_encrypt::{
     AsProtectedRef as _, CipherText, Label, PassthroughFrame, Protected, SealedValue, StackCipher,
-    StackCipherText,
+    StackCipherText, Term,
 };
 
 /// The seed of the deterministic key source the rows were sealed under. Part
 /// of the frozen contract, as is `stack_kms::DeterministicSource` itself.
 const SEED: [u8; 32] = *b"stack-encrypt stored rows v1    ";
 
-fn fixture_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stored_rows_v1.json")
+fn fixture_path(version: Version) -> PathBuf {
+    let name = match version {
+        Version::V1 => "stored_rows_v1.json",
+        Version::V2 => "stored_rows_v2.json",
+    };
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+/// A version of the frozen file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Version {
+    /// Each term is a passthrough of a bytes value.
+    V1,
+    /// Each term is a term node.
+    V2,
 }
 
 // ---- hex ----------------------------------------------------------------------
@@ -71,7 +93,8 @@ fn unhex(text: &str) -> Vec<u8> {
 /// A stored tree as JSON, one object per node, so every shape round-trips:
 /// `{"leaf": hex}` (a `SealedValue`'s frozen bytes), `{"seq": [..]}`,
 /// `{"empty_seq": hex}`, `{"map": [[key, node], ..]}` (in stored order),
-/// `{"empty_map": hex}` and `{"passthrough": hex}` (the payload's frame).
+/// `{"empty_map": hex}`, `{"passthrough": hex}` (the payload's frame) and
+/// `{"term": hex}` (the term's bytes).
 fn json_of_node(node: Node) -> Json {
     match node {
         CipherText::Single(leaf) => json!({ "leaf": hex(&leaf.to_bytes()) }),
@@ -87,6 +110,7 @@ fn json_of_node(node: Node) -> Json {
         }),
         CipherText::EmptyMap(leaf) => json!({ "empty_map": hex(&leaf.to_bytes()) }),
         CipherText::Passthrough(payload) => json!({ "passthrough": hex(&payload.0) }),
+        CipherText::Term(term) => json!({ "term": hex(term.as_bytes()) }),
     }
 }
 
@@ -127,6 +151,7 @@ fn node_of_json(json: &Json) -> Node {
         "passthrough" => {
             CipherText::Passthrough(PassthroughFrame(unhex(value.as_str().expect("hex"))))
         }
+        "term" => CipherText::Term(Term::new(unhex(value.as_str().expect("hex")))),
         other => panic!("not a node kind: {other}"),
     }
 }
@@ -154,13 +179,87 @@ fn skeleton(json: &Json) -> Json {
     }
 }
 
-/// Whether a stored map entry is an order term: `["ore", {"passthrough": ..}]`
-/// or the same under `"ope"`.
+/// Whether a stored map entry is an order term: `["ore", {"term": ..}]` or
+/// the same under `"ope"`. In v1 the node is a `"passthrough"`.
 fn is_order_term(pair: &Json) -> bool {
     matches!(pair[0].as_str(), Some("ore" | "ope"))
         && pair[1]
             .as_object()
-            .is_some_and(|node| node.contains_key("passthrough"))
+            .is_some_and(|node| node.contains_key("term") || node.contains_key("passthrough"))
+}
+
+/// The frame tag of a bytes value, and the length of its `u32` length.
+const BYTES_TAG: &str = "0b";
+const LENGTH_HEX: usize = 8;
+
+/// A row of v1 with each term as the term node it maps to.
+///
+/// v1 holds a term as `{"passthrough": hex}`, the frame of a bytes value:
+/// the tag `0x0b`, a `u32` length and the bytes. It maps to
+/// `{"term": <the bytes>}`. Only an output of a field other than `c` and
+/// `passthrough` is a term, and it panics on any other passthrough there,
+/// so the mapping cannot hide a changed term.
+fn v1_terms_as_term_nodes(json: &Json) -> Json {
+    let object = json.as_object().expect("a node");
+    let (kind, value) = object.iter().next().expect("one entry");
+    match kind.as_str() {
+        "seq" => json!({
+            "seq": value.as_array().expect("a list").iter().map(v1_terms_as_term_nodes).collect::<Vec<_>>()
+        }),
+        "map" => json!({
+            "map": value
+                .as_array()
+                .expect("a list")
+                .iter()
+                .map(|pair| json!([pair[0], v1_field_as_term_nodes(&pair[1])]))
+                .collect::<Vec<_>>()
+        }),
+        _ => json.clone(),
+    }
+}
+
+/// [`v1_terms_as_term_nodes`] for one field's map of outputs.
+fn v1_field_as_term_nodes(field: &Json) -> Json {
+    let Some(outputs) = field.get("map").and_then(Json::as_array) else {
+        return field.clone();
+    };
+    let outputs: Vec<Json> = outputs
+        .iter()
+        .map(|pair| {
+            let key = pair[0].as_str().expect("a key");
+            match pair[1].get("passthrough").and_then(Json::as_str) {
+                Some(frame) if key != "passthrough" && key != "c" => {
+                    json!([key, { "term": v1_term_bytes(key, frame) }])
+                }
+                _ => pair.clone(),
+            }
+        })
+        .collect();
+    json!({ "map": outputs })
+}
+
+/// The term bytes inside a v1 term's frame, as hex. Panics unless the frame
+/// is exactly one bytes value.
+fn v1_term_bytes<'a>(key: &str, frame: &'a str) -> &'a str {
+    let (tag, rest) = frame.split_at(2);
+    assert_eq!(tag, BYTES_TAG, "{key}: a v1 term is a bytes value");
+    let (length, bytes) = rest.split_at(LENGTH_HEX);
+    let length = u32::from_le_bytes(unhex(length).try_into().expect("a u32"));
+    assert_eq!(
+        usize::try_from(length).expect("a length") * 2,
+        bytes.len(),
+        "{key}: a v1 term's length is the length of its bytes"
+    );
+    bytes
+}
+
+/// A term node in v1's form: a passthrough of a bytes value. The inverse
+/// of [`v1_terms_as_term_nodes`] for one node, used to re-freeze a v1
+/// order term.
+fn term_node_as_v1(node: &Json) -> Json {
+    let bytes = node["term"].as_str().expect("a term node");
+    let length = u32::try_from(bytes.len() / 2).expect("a term fits a u32");
+    json!({ "passthrough": format!("{BYTES_TAG}{}{bytes}", hex(&length.to_le_bytes())) })
 }
 
 /// [`skeleton`] with every order term's bytes masked: what must stay
@@ -299,7 +398,11 @@ fn refreeze_order_terms(stored: &mut Json, resealed: &Json) {
                     continue;
                 };
                 if is_order_term(pair) {
-                    pair[1] = their[1].clone();
+                    pair[1] = if pair[1].get("passthrough").is_some() {
+                        term_node_as_v1(&their[1])
+                    } else {
+                        their[1].clone()
+                    };
                 } else {
                     refreeze_order_terms(&mut pair[1], &their[1]);
                 }
@@ -360,19 +463,20 @@ fn expected_of(case: &Json) -> Option<Label> {
 
 // ---- the check --------------------------------------------------------------
 
-/// Every frozen row opens to exactly the frame it opened to when it was
-/// written, and sealing its source again today gives the same tree: the
-/// same shape and keys, the same terms, the same passthroughs.
+/// Every frozen row of `version` opens to exactly the frame it opened to
+/// when it was written, and sealing its source again today gives the same
+/// tree: the same shape and keys, the same terms, the same passthroughs.
+/// A v1 row's terms are compared as the term nodes they map to.
 ///
 /// With `STACK_ENCRYPT_REFREEZE_ORDER_TERMS=1` it instead re-freezes the
 /// `ore` and `ope` terms that moved, the one edit the README allows, after
 /// asserting that nothing else did: every row still opens as it did, and
 /// the resealed tree matches the stored one in everything but its order
 /// terms' bytes.
-#[tokio::test]
-async fn every_frozen_row_opens_and_seals_as_it_did() {
+async fn check(version: Version) {
     let refreeze = std::env::var("STACK_ENCRYPT_REFREEZE_ORDER_TERMS").is_ok_and(|v| v == "1");
-    let text = std::fs::read_to_string(fixture_path()).expect("stored_rows_v1.json is committed");
+    let path = fixture_path(version);
+    let text = std::fs::read_to_string(&path).expect("the frozen file is committed");
     let mut fixture: Json = serde_json::from_str(&text).expect("the fixture is JSON");
     assert_eq!(fixture["key_source"]["kind"], json!("deterministic-sha256"));
     assert_eq!(fixture["key_source"]["seed"], json!(hex(&SEED)));
@@ -403,6 +507,10 @@ async fn every_frozen_row_opens_and_seals_as_it_did() {
         let source = Protected::new(unhex(case["source"].as_str().expect("hex")));
         let stored = &case["stored"];
         let kept = without_retired(stored, &case["plan"]);
+        let kept = match version {
+            Version::V1 => v1_terms_as_term_nodes(&kept),
+            Version::V2 => kept,
+        };
 
         let opened = open(&cipher, node_of_json(stored), &plan, expected_of(case)).await;
         assert_eq!(
@@ -435,8 +543,20 @@ async fn every_frozen_row_opens_and_seals_as_it_did() {
     if refreeze {
         let mut text = serde_json::to_string_pretty(&fixture).expect("serialise");
         text.push('\n');
-        std::fs::write(fixture_path(), text).expect("write the fixture");
+        std::fs::write(&path, text).expect("write the fixture");
     }
+}
+
+/// [`check`] over `stored_rows_v1.json`.
+#[tokio::test]
+async fn every_frozen_row_opens_and_seals_as_it_did() {
+    check(Version::V1).await;
+}
+
+/// [`check`] over `stored_rows_v2.json`.
+#[tokio::test]
+async fn every_frozen_v2_row_opens_and_seals_as_it_did() {
+    check(Version::V2).await;
 }
 
 // ---- writing the fixture, once ----------------------------------------------
@@ -691,11 +811,33 @@ fn cases() -> Vec<Case> {
 #[tokio::test]
 #[ignore = "writes stored_rows_v1.json once; the file is frozen and never regenerated"]
 async fn write_stored_rows_v1() {
-    let path = fixture_path();
+    write(
+        Version::V1,
+        "FROZEN. Records the next build stored, under a deterministic key source. Every later build must open each one to `opened` and seal its `source` to the same shape, terms and passthroughs. Read by tests/stored_rows.rs; the schema is in README.md beside this file. Never regenerate this file, and edit it only as README.md allows for order terms: a change to the stored format adds stored_rows_v2.json beside it. Formatting with pnpm run code:fix may change this file's layout; its parsed content must never change, this note excepted.",
+    )
+    .await;
+}
+
+/// Write `stored_rows_v2.json`, once, as [`write_stored_rows_v1`] does. v2
+/// holds each term as a term node.
+#[tokio::test]
+#[ignore = "writes stored_rows_v2.json once; the file is frozen and never regenerated"]
+async fn write_stored_rows_v2() {
+    write(
+        Version::V2,
+        "FROZEN. Records stored under a deterministic key source, with each term as a term node. Every later build must open each one to `opened` and seal its `source` to the same shape, terms and passthroughs. Read by tests/stored_rows.rs; the schema is in README.md beside this file. Never regenerate this file, and edit it only as README.md allows for order terms: a change to the stored format adds a new version beside it. Formatting with pnpm run code:fix may change this file's layout; its parsed content must never change, this note excepted.",
+    )
+    .await;
+}
+
+/// Seal every case and write the file of `version`. Refuses when the file
+/// exists.
+async fn write(version: Version, comment: &str) {
+    let path = fixture_path(version);
     assert!(
         !path.exists(),
         "{} is frozen: it records rows an earlier build stored, and is never regenerated. \
-         A change to the stored format adds stored_rows_v2.json beside it; order terms are \
+         A change to the stored format adds a new version beside it; order terms are \
          re-frozen by the check itself (tests/fixtures/README.md).",
         path.display()
     );
@@ -720,7 +862,7 @@ async fn write_stored_rows_v1() {
         }));
     }
     let fixture = json!({
-        "_comment": "FROZEN. Records the next build stored, under a deterministic key source. Every later build must open each one to `opened` and seal its `source` to the same shape, terms and passthroughs. Read by tests/stored_rows.rs; the schema is in README.md beside this file. Never regenerate this file, and edit it only as README.md allows for order terms: a change to the stored format adds stored_rows_v2.json beside it. Formatting with pnpm run code:fix may change this file's layout; its parsed content must never change, this note excepted.",
+        "_comment": comment,
         "key_source": { "kind": "deterministic-sha256", "seed": hex(&SEED) },
         "keyset_id": cipher.default_keyset().keyset_id().await.unwrap().to_string(),
         "cases": written,
