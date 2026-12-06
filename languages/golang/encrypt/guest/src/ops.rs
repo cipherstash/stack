@@ -671,7 +671,7 @@ fn encode_answer<T: serde::Serialize>(answer: &T) -> Result<Vec<u8>, u32> {
     crate::io::to_host(&frame).ok_or(STATUS_INTERNAL)
 }
 
-/// Read a stored record's ciphertext tree. Each leaf is read in the frozen
+/// Read an encrypted record's ciphertext tree. Each leaf is read in the frozen
 /// [`SealedValue`] byte format as the tree is decoded. A malformed tree is
 /// reported as malformed, even when a leaf before the fault is not in that
 /// format. Otherwise, a refused leaf is reported with its own error.
