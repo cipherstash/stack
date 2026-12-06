@@ -8,7 +8,11 @@
 //! Otherwise it uses portable code.
 //!
 //! Only the code the CPU selects runs, so CI runs this test on x86_64 and on
-//! aarch64. `cpu_features_are_reported` prints what the machine has.
+//! aarch64. `given_this_machine` prints what the machine has.
+//!
+//! This test checks the `sha2` that `stack-encrypt` depends on, 0.11.
+//! `Cargo.lock` also has a `sha2` 0.10. `stack-kms` and `stack-auth` use
+//! it. This test does not check that copy.
 //!
 //! The vectors are in `tests/fixtures/shabytetestvectors`, as NIST publishes
 //! them. The README in that folder says where they come from.
@@ -44,9 +48,20 @@ const PIECE_SIZES: [usize; 7] = [1, 63, 64, 65, 127, 128, 129];
 /// The runs of whole blocks fed to `update` in one call.
 const BLOCK_RUNS: [usize; 6] = [1, 2, 3, 4, 5, 8];
 
-/// The seed of the random split of each message. A failure names it and the
-/// split, so the same split can be run again.
+/// The base seed of the random split of each message. `split_seed` mixes in
+/// the message's place in the file, so each message has a split of its own.
+/// A failure names that seed and the split, so the same split can be run
+/// again.
 const SPLIT_SEED: [u8; 32] = [0x5a; 32];
+
+/// The seed of the random split of the message at `index`.
+fn split_seed(index: usize) -> [u8; 32] {
+    let mut seed = SPLIT_SEED;
+    for (byte, index_byte) in seed.iter_mut().zip((index as u64).to_le_bytes()) {
+        *byte ^= index_byte;
+    }
+    seed
+}
 
 /// The CPU features `sha2` picks its code by, as one line.
 fn cpu_features() -> &'static str {
@@ -178,6 +193,7 @@ fn parse(file: &str, text: &str) -> Vectors {
                     bytes.clear();
                 }
                 assert_eq!(bytes.len(), len, "{file}:{line}: Msg is not Len bits long");
+                assert!(msg.is_none(), "{file}:{line}: a second Msg in one record");
                 msg = Some(bytes);
             }
             "Seed" => {
@@ -191,6 +207,10 @@ fn parse(file: &str, text: &str) -> Vectors {
                     .parse()
                     .unwrap_or_else(|e| panic!("{file}:{line}: bad COUNT {value:?}: {e}"));
                 assert!(count.is_none(), "{file}:{line}: COUNT before the last MD");
+                assert!(
+                    bits.is_none() && msg.is_none(),
+                    "{file}:{line}: COUNT before the last record's MD"
+                );
                 count = Some(value);
             }
             "MD" => {
@@ -261,7 +281,6 @@ fn cut<'a>(msg: &'a [u8], sizes: &[usize]) -> Vec<&'a [u8]> {
 /// `PIECE_SIZES`, and in one random split.
 fn check_messages<D: Digest>(file: &str, vectors: &Vectors, block: usize) {
     let features = cpu_features();
-    let mut rng = TestRng::from_seed(RngAlgorithm::ChaCha, &SPLIT_SEED);
     for (index, Message { bits, msg, md }) in vectors.messages.iter().enumerate() {
         assert_eq!(
             D::digest(msg).to_vec(),
@@ -275,11 +294,13 @@ fn check_messages<D: Digest>(file: &str, vectors: &Vectors, block: usize) {
                 "{file} vector {index} (Len {bits}): pieces of {size} bytes; {features}"
             );
         }
+        let seed = split_seed(index);
+        let mut rng = TestRng::from_seed(RngAlgorithm::ChaCha, &seed);
         let sizes = random_split(&mut rng, msg.len(), block);
         assert_eq!(
             digest_of_pieces::<D>(cut(msg, &sizes)),
             *md,
-            "{file} vector {index} (Len {bits}): random split {sizes:?} from seed {SPLIT_SEED:02x?}; {features}"
+            "{file} vector {index} (Len {bits}): random split {sizes:?} from seed {seed:02x?}; {features}"
         );
     }
 }
@@ -373,12 +394,16 @@ fn load(file: &str, text: &str, digest_len: usize, messages: usize, checkpoints:
     vectors
 }
 
-/// Prints the CPU features `sha2` selects its code by, so a CI log shows
-/// which code ran. The test asserts nothing: every machine is checked the
-/// same way.
-#[test]
-fn cpu_features_are_reported() {
-    println!("sha2 CPU features: {}", cpu_features());
+mod given_this_machine {
+    use super::*;
+
+    /// Prints the CPU features `sha2` selects its code by, so a CI log shows
+    /// which code ran. The test asserts nothing: every machine is checked
+    /// the same way.
+    #[test]
+    fn its_cpu_features_are_printed() {
+        println!("sha2 CPU features: {}", cpu_features());
+    }
 }
 
 macro_rules! known_answers {

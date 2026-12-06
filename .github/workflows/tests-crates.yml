@@ -265,8 +265,9 @@ jobs:
   # `sha2` picks its SHA-256 and SHA-512 code at run time from the CPU, and
   # the `rust` job above runs only on x86_64. This runs three stack-encrypt
   # tests on an aarch64 runner, where `sha2` uses the SHA2 and SHA3
-  # instructions. `sha2_known_answers` checks `sha2` against NIST's test
-  # vectors. `term_bytes` and `frozen_bytes` pin derivations that go through
+  # instructions. `sha2_known_answers` checks `sha2` 0.11 against NIST's test
+  # vectors. It does not check the `sha2` 0.10 that stack-kms and stack-auth
+  # use. `term_bytes` and `frozen_bytes` pin derivations that go through
   # HMAC-SHA256, so they check HMAC on the same CPU. `--no-capture` puts the
   # CPU features the test prints in the log.
   #
