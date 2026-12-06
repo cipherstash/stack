@@ -237,13 +237,10 @@ fn single_field_plan(field: &str, context: Tree) -> Vec<u8> {
 
 /// The bytes of a term node in a decoded record tree.
 fn term_bytes(node: &Node<Vec<u8>>) -> Vec<u8> {
-    let CipherText::Passthrough(frame) = node else {
-        panic!("expected a passthrough term node");
+    let CipherText::Term(term) = node else {
+        panic!("expected a term node");
     };
-    let Tree::Bytes(b) = decode(&frame.0) else {
-        panic!("expected a passthrough bytes term node");
-    };
-    b.as_slice().to_vec()
+    term.as_bytes().to_vec()
 }
 
 fn row(age: u32, name: &str) -> Tree {

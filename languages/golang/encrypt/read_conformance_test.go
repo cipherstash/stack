@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/cipherstash/stack/languages/golang/encrypt"
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
 	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/record"
 )
@@ -58,7 +59,7 @@ func readTree(stored []record.Sealed, contextField bool, contextName string) []a
 			fields[contextName] = map[string]any{"passthrough": value.Plain{V: row[contextName].Context}}
 		}
 		if field, ok := row["value"]; ok {
-			fields["value"] = map[string]any{"c": encrypt.Ciphertext(field.Ciphertext), "eq": value.Plain{V: field.Terms[record.Equality]}}
+			fields["value"] = map[string]any{"c": encrypt.Ciphertext(field.Ciphertext), "eq": frame.Term(field.Terms[record.Equality])}
 		}
 		batch[i] = fields
 	}

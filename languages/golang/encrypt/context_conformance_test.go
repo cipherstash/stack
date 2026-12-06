@@ -296,7 +296,7 @@ func TestContextBoundaries(t *testing.T) {
 			}
 			tree := make([]any, len(sealed))
 			for i, row := range sealed {
-				tree[i] = map[string]any{"tenant": map[string]any{"passthrough": value.Plain{V: row["tenant"].Context}}, "text": map[string]any{"c": encrypt.Ciphertext(row["text"].Ciphertext), "eq": value.Plain{V: row["text"].Terms[record.Equality]}}}
+				tree[i] = map[string]any{"tenant": map[string]any{"passthrough": value.Plain{V: row["tenant"].Context}}, "text": map[string]any{"c": encrypt.Ciphertext(row["text"].Ciphertext), "eq": frame.Term(row["text"].Terms[record.Equality])}}
 			}
 			switch c.Mutation {
 			case "none":

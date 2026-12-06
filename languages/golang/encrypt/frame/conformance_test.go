@@ -1,6 +1,7 @@
 package frame
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -172,6 +173,7 @@ func TestSharedValueConformance(t *testing.T) {
 		}
 		Malformed           []struct{ Name, Transport string }
 		CiphertextMalformed []struct{ Name, Transport string } `json:"ciphertext_malformed"`
+		CiphertextVectors   []struct{ Name, Transport string } `json:"ciphertext_vectors"`
 	}
 	if err := json.Unmarshal(data, &corpus); err != nil {
 		t.Fatal(err)
@@ -268,6 +270,30 @@ func TestSharedValueConformance(t *testing.T) {
 			}
 			if _, err := UnmarshalCipherText(testLeaves(), raw); err != ErrMalformed {
 				t.Fatalf("got %v, want ErrMalformed", err)
+			}
+		})
+	}
+	// A ciphertext vector decodes, and encodes back to the same bytes. Each
+	// vector's map keys are in sorted order, the order Go writes them in.
+	if len(corpus.CiphertextVectors) == 0 {
+		t.Fatal("the corpus has no ciphertext vectors")
+	}
+	for _, row := range corpus.CiphertextVectors {
+		t.Run(row.Name, func(t *testing.T) {
+			raw, err := hex.DecodeString(row.Transport)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tree, err := UnmarshalCipherText(testLeaves(), raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := MarshalCipherText(testLeaves(), tree)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(encoded, raw) {
+				t.Fatalf("got %x, want %s", encoded, row.Transport)
 			}
 		})
 	}

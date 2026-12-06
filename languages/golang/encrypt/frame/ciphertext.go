@@ -1,6 +1,7 @@
 package frame
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
@@ -17,6 +18,9 @@ import (
 //     or an authenticated marker for an empty sequence or map.
 //   - Plain{V: ...}, a passthrough value. Anyone can read it without the
 //     key.
+//   - [Term], a search term: bytes that an index derived from a value. A
+//     term is not encrypted and not authenticated. A term is an entry of a
+//     map.
 //   - []any, a sequence of ciphertext nodes.
 //   - map[string]any, a record of named nodes.
 //
@@ -46,7 +50,18 @@ const (
 	ctPassthrough byte = 0x05
 	ctEmptySeq    byte = 0x06
 	ctEmptyMap    byte = 0x07
+	ctTerm        byte = 0x08
 )
+
+// Term is a search term in a ciphertext tree: the bytes that an index, such
+// as an equality index, derived from a value. The map key above the term,
+// such as "eq", says which index. A term is not encrypted and not
+// authenticated. It is never plaintext.
+//
+// In the transport bytes a term is the tag 0x08, a 32-bit length, and the
+// bytes. The codec reads and writes a term anywhere in a tree. Opening a
+// tree refuses a term at the root or as an element of a sequence.
+type Term []byte
 
 // LeafKind is one of the three kinds of sealed leaf in the ciphertext
 // encoding. The stored bytes of a leaf do not record its kind. The kind is
@@ -71,8 +86,8 @@ const (
 //
 //   - Classify reports whether v is one of the caller's leaf values. If v is
 //     one, Classify returns its kind and its bytes. The codec never passes
-//     one of its own node types to Classify: []any, map[string]any, or
-//     Plain. A LeafSet therefore cannot treat a subtree as one leaf. The
+//     one of its own node types to Classify: []any, map[string]any, Plain,
+//     or Term. A LeafSet therefore cannot treat a subtree as one leaf. The
 //     encoder refuses a value that Classify does not accept, as plaintext
 //     that is not marked.
 //   - Make builds the caller's leaf value for a kind that the decoder read.
@@ -213,6 +228,10 @@ func encodeCipherText(leaves LeafSet, out []byte, v any, depth int) ([]byte, err
 			return nil, ErrTooDeep
 		}
 		out = append(out, ctPassthrough)
+		// The length of the value comes first, so a reader can skip the
+		// node. Reserve it, encode the value, then write the length.
+		at := len(out)
+		out = append(out, 0, 0, 0, 0)
 		// Encode the plaintext value as one value node. The node counts
 		// against the same depth limit as the ciphertext around it, at
 		// depth+1. The Rust codec encodes CT_PASSTHROUGH the same way.
@@ -225,7 +244,15 @@ func encodeCipherText(leaves LeafSet, out []byte, v any, depth int) ([]byte, err
 		if done != 1 {
 			return nil, fmt.Errorf("frame: EncryptValue must write exactly one complete passthrough value, and wrote %d", done)
 		}
+		size := len(st.buf) - at - 4
+		if uint64(size) > maxUint32 {
+			return nil, fmt.Errorf("frame: length %d out of range", size)
+		}
+		binary.LittleEndian.PutUint32(st.buf[at:], uint32(size))
 		return st.buf, nil
+	case Term:
+		out = append(out, ctTerm)
+		return appendChunk(out, n)
 	default:
 		if kind, bytes, ok := leaves.Classify(v); ok {
 			tag, err := leafTag(kind)
@@ -305,13 +332,37 @@ func decodeCipherText(leaves LeafSet, r *reader, depth int) (any, error) {
 		}
 		return fields, nil
 	case ctPassthrough:
-		// A passthrough node contains one plaintext value node. The value is
-		// decoded one level deeper.
-		v, err := decodeValue(r, depth+1)
+		// A passthrough node is a length, then exactly one plaintext value
+		// node in that many bytes. The value is decoded one level deeper.
+		n, err := r.count()
 		if err != nil {
 			return nil, err
 		}
+		s, err := r.take(n)
+		if err != nil {
+			return nil, err
+		}
+		inner := &reader{buf: s}
+		v, err := decodeValue(inner, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		if !inner.finished() {
+			return nil, ErrMalformed
+		}
 		return value.Plain{V: v}, nil
+	case ctTerm:
+		n, err := r.count()
+		if err != nil {
+			return nil, err
+		}
+		s, err := r.take(n)
+		if err != nil {
+			return nil, err
+		}
+		term := make(Term, len(s))
+		copy(term, s)
+		return term, nil
 	default:
 		return nil, ErrMalformed
 	}

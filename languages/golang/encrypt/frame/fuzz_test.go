@@ -40,6 +40,7 @@ func addCorpusSeeds(f *testing.F, wrap func([]byte) []byte) {
 	var corpus struct {
 		Vectors, Malformed, Normalized []struct{ Transport string }
 		CiphertextMalformed            []struct{ Transport string } `json:"ciphertext_malformed"`
+		CiphertextVectors              []struct{ Transport string } `json:"ciphertext_vectors"`
 	}
 	if err := json.Unmarshal(data, &corpus); err != nil {
 		f.Fatal(err)
@@ -52,10 +53,10 @@ func addCorpusSeeds(f *testing.F, wrap func([]byte) []byte) {
 		}
 		f.Add(wrap(raw))
 	}
-	// The malformed ciphertext vectors are added as seeds unchanged. The
-	// ciphertext targets must refuse them. The value targets must not read
-	// them as a value.
-	for _, row := range corpus.CiphertextMalformed {
+	// The ciphertext vectors are added as seeds unchanged. The ciphertext
+	// targets must refuse the malformed ones and read back the others. The
+	// value targets must not read any of them as a value.
+	for _, row := range append(corpus.CiphertextMalformed, corpus.CiphertextVectors...) {
 		raw, err := hex.DecodeString(row.Transport)
 		if err != nil {
 			f.Fatal(err)
@@ -279,8 +280,21 @@ func cipherCanonicalForm(data []byte) []byte {
 				out = append(out, e.bytes...)
 			}
 		case ctPassthrough:
+			// The length holds one value. That value can change when it is
+			// encoded again, so the length is the length of its canonical
+			// form.
+			n, _ := r.count()
+			payload, _ := r.take(n)
+			var inner []byte
+			canonicalValue(&reader{buf: payload}, &inner)
 			out = append(out, tag)
-			canonicalValue(r, &out)
+			out = binary.LittleEndian.AppendUint32(out, uint32(len(inner)))
+			out = append(out, inner...)
+		case ctTerm:
+			start := r.pos
+			n, _ := r.count()
+			_, _ = r.take(n)
+			out = append(append(out, tag), r.buf[start:r.pos]...)
 		}
 	}
 	walk()
@@ -331,10 +345,17 @@ func FuzzUnmarshalCipherText(f *testing.F) {
 	f.Add([]byte{0x04, 1, 0, 0, 0, 1, 0, 0, 0, 'a', 0x01, 1, 0, 0, 0, 0xAB}) // ctMap{a: leaf}
 	f.Add([]byte{0x06, 1, 0, 0, 0, 0xAB})                                    // ctEmptySeq
 	f.Add([]byte{0x07, 1, 0, 0, 0, 0xAB})                                    // ctEmptyMap
-	f.Add([]byte{0x05, 0x00})                                                // ctPassthrough(Null)
+	f.Add([]byte{0x05, 1, 0, 0, 0, 0x00})                                    // ctPassthrough(Null)
+	f.Add([]byte{0x05, 0x00})                                                // ctPassthrough with no length: malformed
+	f.Add([]byte{0x05, 2, 0, 0, 0, 0x00, 0x00})                              // two values in one passthrough: malformed
+	f.Add([]byte{0x08, 2, 0, 0, 0, 0xAB, 0xCD})                              // ctTerm
+	f.Add([]byte{0x08, 3, 0, 0, 0, 0xAB})                                    // ctTerm past the end: malformed
+	f.Add([]byte{0x04, 1, 0, 0, 0, 2, 0, 0, 0, 'e', 'q', 0x08, 0, 0, 0, 0})  // ctMap{eq: empty term}
 	f.Add([]byte{0x03, 0xFF, 0xFF, 0xFF, 0xFF})                              // hostile count
 	// Extended scalars as passthrough nodes inside a ciphertext.
-	addCorpusSeeds(f, func(raw []byte) []byte { return append([]byte{0x05}, raw...) })
+	addCorpusSeeds(f, func(raw []byte) []byte {
+		return append(binary.LittleEndian.AppendUint32([]byte{0x05}, uint32(len(raw))), raw...)
+	})
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		v, err := UnmarshalCipherText(testLeaves(), data)
@@ -387,12 +408,14 @@ func TestCanonicalWalkers(t *testing.T) {
 		{"millisecond envelope in an object", canonicalForm, cat([]byte{0xF1, 1, 0, 0, 0, 1, 0, 0, 0, 'k'}, millis), cat([]byte{0xF1, 1, 0, 0, 0, 1, 0, 0, 0, 'k'}, nanos)},
 		{"second envelope over an i8", canonicalForm, []byte{0xF3, 3, 0, 0x0C, 10}, []byte{0x13, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
 		{"sealed leaf of 0x01", cipherCanonicalForm, []byte{0x01, 1, 0, 0, 0, 0x01}, []byte{0x01, 1, 0, 0, 0, 0x01}},
-		{"ciphertext passthrough", cipherCanonicalForm, []byte{0x03, 1, 0, 0, 0, 0x05, 0xF0, 1, 0, 0, 0, 0x01}, []byte{0x03, 1, 0, 0, 0, 0x05, 0xF0, 1, 0, 0, 0, 0x00}},
-		{"ciphertext passthrough negative zero", cipherCanonicalForm, cat([]byte{0x05}, negativeZero), cat([]byte{0x05}, zero)},
+		{"ciphertext passthrough", cipherCanonicalForm, []byte{0x03, 1, 0, 0, 0, 0x05, 6, 0, 0, 0, 0xF0, 1, 0, 0, 0, 0x01}, []byte{0x03, 1, 0, 0, 0, 0x05, 6, 0, 0, 0, 0xF0, 1, 0, 0, 0, 0x00}},
+		{"ciphertext passthrough negative zero", cipherCanonicalForm, cat([]byte{0x05, 17, 0, 0, 0}, negativeZero), cat([]byte{0x05, 17, 0, 0, 0}, zero)},
+		{"ciphertext passthrough length follows its value", cipherCanonicalForm, cat([]byte{0x05, 12, 0, 0, 0}, millis), cat([]byte{0x05, 13, 0, 0, 0}, nanos)},
+		{"ciphertext term of 0x01", cipherCanonicalForm, []byte{0x08, 1, 0, 0, 0, 0x01}, []byte{0x08, 1, 0, 0, 0, 0x01}},
 		{"ciphertext map in key order", cipherCanonicalForm, cat(ctMapHeader, entryA, entryB), cat(ctMapHeader, entryA, entryB)},
 		{"ciphertext map out of key order", cipherCanonicalForm, cat(ctMapHeader, entryB, entryA), cat(ctMapHeader, entryA, entryB)},
 		{"ciphertext map nested in a sequence", cipherCanonicalForm, cat([]byte{0x03, 1, 0, 0, 0}, ctMapHeader, entryB, entryA), cat([]byte{0x03, 1, 0, 0, 0}, ctMapHeader, entryA, entryB)},
-		{"ciphertext map entries keep their own children", cipherCanonicalForm, cat(ctMapHeader, entryB, cat([]byte{1, 0, 0, 0, 'a', 0x05}, negativeZero)), cat(ctMapHeader, cat([]byte{1, 0, 0, 0, 'a', 0x05}, zero), entryB)},
+		{"ciphertext map entries keep their own children", cipherCanonicalForm, cat(ctMapHeader, entryB, cat([]byte{1, 0, 0, 0, 'a', 0x05, 17, 0, 0, 0}, negativeZero)), cat(ctMapHeader, cat([]byte{1, 0, 0, 0, 'a', 0x05, 17, 0, 0, 0}, zero), entryB)},
 	} {
 		if got := tc.walk(tc.data); !bytes.Equal(got, tc.want) {
 			t.Errorf("%s: got %x, want %x", tc.name, got, tc.want)
