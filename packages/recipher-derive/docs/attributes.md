@@ -136,7 +136,7 @@ struct User {
 # }
 # let user = round_trip(User { name: "Ada".into() });
 # assert_eq!(user.name, "Ada");
-# let plan = recipher_aead::plan::<_, std::convert::Infallible, _>(user, ()).unwrap();
+# let plan = recipher_aead::plan::<_, std::convert::Infallible>(user).unwrap();
 # let recipher_aead::CipherText::Map(entries) = plan else { panic!("expected a map") };
 # assert_eq!(entries[0].0, "n");
 ```
