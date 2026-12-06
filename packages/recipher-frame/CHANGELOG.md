@@ -9,6 +9,21 @@
 ### Added
 
 - `OwnedFrame` is re-exported from `vitaminc-aead`, with the rest of the frame.
+- The ciphertext codec takes any leaf that implements the new `EncodeLeaf` trait.
+  A leaf gives its length and writes its own bytes through a `LeafWriter`.
+  So a leaf made of several fields is written straight into the output.
+  Every `AsRef<[u8]>` type implements `EncodeLeaf`, so code that encodes a tree of byte strings compiles unchanged.
+  The encoder refuses a leaf that writes a number of bytes other than its length.
+- `encoded_ciphertext_len` gives the number of bytes `encode_ciphertext` writes for a tree, so a caller can reserve the output first.
+- `decode_ciphertext_with` reads each leaf with a function the caller gives.
+  The error type, `DecodeError`, has two cases.
+  `Malformed` is for bytes that are not one ciphertext tree.
+  `RefusedLeaf` contains the function's error for the first leaf it refused.
+  A malformed tree is `Malformed` even when a leaf before the fault was refused.
+
+### Wire format
+
+- The ciphertext codec writes and reads the same bytes as before.
 
 
 ## [0.10.0] - 2026-11-19

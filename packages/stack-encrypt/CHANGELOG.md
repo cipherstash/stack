@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`SealedValue` implements `recipher_frame::EncodeLeaf`.** The transport
+  codec writes a sealed value as the bytes `SealedValue::to_bytes` returns,
+  straight into its output. So a binding encodes a `StackCipherText` as it
+  is, with no second tree of byte strings. To read the tree back, pass
+  `SealedValue::from_bytes` to `recipher_frame::decode_ciphertext_with` as
+  the leaf reader. The bytes are the same as before.
+
 - **Encrypt and decrypt one value whose type is known only at run time**
   (#2009). `dynamic::value` has two functions for a value in a frame. The
   two functions are the run-time counterparts of the typed `keyset.encrypt`
