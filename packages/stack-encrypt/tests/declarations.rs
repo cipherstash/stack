@@ -127,7 +127,7 @@ fn shared_declaration_grammar() {
         if let Some(boundary) = case.boundary_error {
             assert!(!case.accepted);
             assert!(
-                vitaminc_aead::Frame::parse(frame.risky_ref()).is_err(),
+                recipher_aead::Frame::parse(frame.risky_ref()).is_err(),
                 "{}: boundary refusal requires a malformed frame",
                 case.id
             );

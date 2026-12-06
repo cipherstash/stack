@@ -802,12 +802,12 @@ impl QueryToken {
 /// The check reads the value in place, so nothing is copied.
 impl<S> Supports<Eq, S> for Equality
 where
-    S: crate::Encrypt + vitaminc_aead::EncryptRef + zeroize::Zeroize + 'static,
+    S: crate::Encrypt + recipher_aead::EncryptRef + zeroize::Zeroize + 'static,
 {
     type Query = EqualityTerm;
     type Verifier = ();
     fn prepare(&self, value: &S) -> Result<(), Error> {
-        Ok(query::equality(vitaminc_aead::EncryptRef::lend(value))?)
+        Ok(query::equality(recipher_aead::EncryptRef::lend(value))?)
     }
     fn query((): (), term: EqualityTerm, _: QueryToken) -> EqualityTerm {
         term
@@ -856,7 +856,7 @@ impl<O> Match<O> {
 macro_rules! orders {
     ($($index:ident => $term:ident, block: $block:literal),+ $(,)?) => {$(
         orders!(@one $index => $term, $block; Lt, Lte, Gt, Gte);
-        impl<S: Orderable + vitaminc_aead::EncryptRef + zeroize::Zeroize + 'static> Supports<Between, (S, S)> for $index {
+        impl<S: Orderable + recipher_aead::EncryptRef + zeroize::Zeroize + 'static> Supports<Between, (S, S)> for $index {
             type Query = RangeQuery<$term<S>>;
             type Verifier = ();
             fn prepare(&self, (lo, hi): &(S, S)) -> Result<(), Error> {
@@ -867,7 +867,7 @@ macro_rules! orders {
                 RangeQuery::new(lo, hi)
             }
         }
-        impl<S: Orderable + vitaminc_aead::EncryptRef + zeroize::Zeroize + 'static> Answers<Between, (S, S)> for $term<S> {
+        impl<S: Orderable + recipher_aead::EncryptRef + zeroize::Zeroize + 'static> Answers<Between, (S, S)> for $term<S> {
             type Via = $index;
         }
         impl $index {
@@ -877,7 +877,7 @@ macro_rules! orders {
         }
     )+};
     (@one $index:ident => $term:ident, $block:literal; $($op:ident),+) => {$(
-        impl<S: Orderable + vitaminc_aead::EncryptRef + zeroize::Zeroize + 'static> Supports<$op, S> for $index {
+        impl<S: Orderable + recipher_aead::EncryptRef + zeroize::Zeroize + 'static> Supports<$op, S> for $index {
             type Query = $term<S>;
             type Verifier = ();
             fn prepare(&self, value: &S) -> Result<(), Error> {
@@ -887,7 +887,7 @@ macro_rules! orders {
                 term
             }
         }
-        impl<S: Orderable + vitaminc_aead::EncryptRef + zeroize::Zeroize + 'static> Answers<$op, S> for $term<S> {
+        impl<S: Orderable + recipher_aead::EncryptRef + zeroize::Zeroize + 'static> Answers<$op, S> for $term<S> {
             type Via = $index;
         }
     )+};
@@ -959,7 +959,7 @@ impl<T: LabelledTarget> LabelledTarget for crate::target::Encrypted<T> {}
 
 impl<S> Answers<Eq, S> for EqualityTerm
 where
-    S: crate::Encrypt + vitaminc_aead::EncryptRef + zeroize::Zeroize + 'static,
+    S: crate::Encrypt + recipher_aead::EncryptRef + zeroize::Zeroize + 'static,
 {
     type Via = Equality;
 }

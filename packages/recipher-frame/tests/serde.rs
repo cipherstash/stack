@@ -8,8 +8,8 @@ use std::fmt;
 use recipher_frame::serde::{self as transport, from_slice, Error, PathSegment};
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Serialize};
-use vitaminc_aead::plaintext::{Int, Logical, MapSink, Physical, Raw, Sink};
-use vitaminc_aead::{Encrypt, FrameWriter};
+use recipher_aead::plaintext::{Int, Logical, MapSink, Physical, Raw, Sink};
+use recipher_aead::{Encrypt, FrameWriter};
 use vitaminc_protected::{Buffer, Controlled};
 
 /// Write `value`, and take the frame out of its `Buffer`.
@@ -403,7 +403,7 @@ fn trailing_bytes_and_a_truncated_frame_are_refused() {
 /// passthrough is a transport choice, not data: both are refused.
 #[test]
 fn a_logical_scalar_and_a_passthrough_are_refused() {
-    let date = vitaminc_aead::to_frame(Raw(Some(Logical::Date), Physical::Int(Int::I32(1))))
+    let date = recipher_aead::to_frame(Raw(Some(Logical::Date), Physical::Int(Int::I32(1))))
         .expect("frames");
     let error = from_slice::<Seen>(date.risky_ref_for_test()).expect_err("refused");
     assert!(error.message().contains("logical type"), "{error}");
@@ -705,7 +705,7 @@ fn a_unit_variant_reads_its_null_payload() {
     {
         let mut out = FrameWriter::new(&mut bytes).seq(Some(2)).expect("seq");
         {
-            let mut map = vitaminc_aead::plaintext::SeqSink::element(&mut out)
+            let mut map = recipher_aead::plaintext::SeqSink::element(&mut out)
                 .expect("element")
                 .map(Some(1))
                 .expect("map");
@@ -716,9 +716,9 @@ fn a_unit_variant_reads_its_null_payload() {
             map.end().expect("end");
         }
         "ore"
-            .visit(vitaminc_aead::plaintext::SeqSink::element(&mut out).expect("element"))
+            .visit(recipher_aead::plaintext::SeqSink::element(&mut out).expect("element"))
             .expect("ore");
-        vitaminc_aead::plaintext::SeqSink::end(out).expect("end");
+        recipher_aead::plaintext::SeqSink::end(out).expect("end");
     }
     assert_eq!(
         from_slice::<Vec<Index>>(bytes.risky_ref()).expect("reads"),
@@ -1473,7 +1473,7 @@ fn a_string_reads_only_text_and_bytes_only_bytes() {
     );
 
     // A logical scalar or a passthrough still says which it was.
-    let date = vitaminc_aead::to_frame(Raw(Some(Logical::Date), Physical::Int(Int::I32(1))))
+    let date = recipher_aead::to_frame(Raw(Some(Logical::Date), Physical::Int(Int::I32(1))))
         .expect("frames");
     let error = from_slice::<String>(date.risky_ref_for_test()).expect_err("refused");
     assert!(error.message().contains("logical type"), "{error}");

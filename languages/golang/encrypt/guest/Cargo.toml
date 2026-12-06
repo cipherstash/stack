@@ -103,5 +103,4 @@ strip = true
 # copies, as the root workspace does (see its [patch.crates-io]).
 [patch.crates-io]
 vitaminc-aead = { path = "../../../../packages/vitaminc-aead" }
-vitaminc-aead-derive = { path = "../../../../packages/vitaminc-aead-derive" }
 vitaminc-normalize = { path = "../../../../packages/vitaminc-normalize" }

@@ -7,10 +7,10 @@ use napi::bindgen_prelude::{AsyncTask, Buffer, FnArgs, JsObjectValue, JsValue, O
 use napi::{Env, Error, Result, Status, Task};
 use napi_derive::napi;
 use recipher_value_napi::{JsBuilder, JsCipherText, JsFault, JsRef, Refusal, Wrapper, Wrappers};
-use vitaminc_aead::aes::{Aes256Cipher, Key};
-use vitaminc_aead::seal::Cipher;
-use vitaminc_aead::LocalCipherText;
-use vitaminc_aead::{
+use recipher_aead::aes::{Aes256Cipher, Key};
+use recipher_aead::seal::Cipher;
+use recipher_aead::LocalCipherText;
+use recipher_aead::{
     decrypt, decrypt_into, encrypt, to_frame, CipherText, Context, DecryptError, Encrypt,
     EncryptError, Float, Frame, Int, Logical, MapSink, Node, PassthroughFrame, Physical, SeqSink,
     Sink, TimeUnit,
@@ -380,7 +380,7 @@ pub fn ciphertext_with_payload(ct_levels: u32, value_levels: u32) -> Result<Ct> 
     // Written at the payload's depth, as the encrypt sink writes it, so a
     // payload too deep for the frame's own limit is still a frame here and
     // the projection's limit is what refuses it.
-    let payload = vitaminc_aead::to_frame(Nest {
+    let payload = recipher_aead::to_frame(Nest {
         levels: value_levels as usize,
         wrap: "array".into(),
     });

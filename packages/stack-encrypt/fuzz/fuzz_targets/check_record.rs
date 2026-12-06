@@ -41,7 +41,7 @@ use stack_encrypt::{
     StackCipherText,
 };
 use uuid::Uuid;
-use vitaminc_aead::plaintext::{visit_map, Physical, Raw, Sink};
+use recipher_aead::plaintext::{visit_map, Physical, Raw, Sink};
 use vitaminc_protected::{AsProtectedRef as _, Controlled};
 
 /// A value as a binding sends it: its frame. `None` for a value no frame

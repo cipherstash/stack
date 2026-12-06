@@ -8,8 +8,8 @@ use std::collections::HashMap;
 
 use stack_encrypt::{CipherText, ContextTag, Encrypt, PassthroughFrame, SealedValue, StackCipher};
 use stack_kms::FakeDataKeySource;
-use vitaminc_aead::plaintext::{MapSink, Sink};
-use vitaminc_aead::Decrypt;
+use recipher_aead::plaintext::{MapSink, Sink};
+use recipher_aead::Decrypt;
 use vitaminc_protected::{Controlled, Protected};
 
 async fn cipher() -> StackCipher<FakeDataKeySource> {
@@ -333,7 +333,7 @@ impl Encrypt for Row {
 /// A passthrough payload: the frame of `value`, in the clear.
 fn clear(value: u32) -> PassthroughFrame {
     PassthroughFrame(
-        vitaminc_aead::to_frame(value)
+        recipher_aead::to_frame(value)
             .expect("a u32 frames")
             .risky_unwrap(),
     )

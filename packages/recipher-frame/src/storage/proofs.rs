@@ -14,7 +14,7 @@
 //!
 //! Run with `cargo kani -p recipher-frame --features serde`.
 
-use vitaminc_aead::tags;
+use recipher_aead::tags;
 
 use super::{
     body, node, Cursor, ErrorKind, Invalid, MapKey, ARRAY, HEADER, MAGIC, MAP, MAX_DEPTH, SOME,

@@ -1,15 +1,15 @@
 //! Transport-only binary encoding for ciphertext trees crossing an FFI
 //! boundary (e.g. the Go/WASI binding's wasm linear-memory copy). The
 //! value side of the transport is the frame ([`Frame`],
-//! [`FrameWriter`](vitaminc_aead::FrameWriter)),
-//! which lives in `vitaminc-aead` next to the leaf codec it shares.
+//! [`FrameWriter`](recipher_aead::FrameWriter)),
+//! which lives in `recipher-aead` next to the leaf codec it shares.
 //!
 //! This is a **transport encoding, not a storage format**: it exists so a
 //! host language and a guest can hand each other a tree in one linear-memory
 //! copy. This encoding has no stability guarantee. For versioned value blobs,
 //! use the storage profile (`storage`, enabled by the `serde` feature).
 //! The sealed leaf payload (`[tag] ++ payload`, see
-//! [`tags`](vitaminc_aead::tags)) is also a stable format; it lives inside
+//! [`tags`](recipher_aead::tags)) is also a stable format; it lives inside
 //! the AEAD envelope and is separate from this codec.
 //!
 //! A ciphertext node is one byte of kind, then its payload: a sealed leaf
@@ -29,11 +29,11 @@
 
 use std::collections::HashSet;
 
-use vitaminc_aead::{CipherText, Frame, Node, PassthroughFrame};
+use recipher_aead::{CipherText, Frame, Node, PassthroughFrame};
 
 // The framing tags and the depth bound live with the frame in
-// `vitaminc_aead::frame`, so this codec and the frame cannot drift apart.
-pub use vitaminc_aead::frame::{ARRAY, MAX_DEPTH, OBJECT, PASSTHROUGH};
+// `recipher_aead::frame`, so this codec and the frame cannot drift apart.
+pub use recipher_aead::frame::{ARRAY, MAX_DEPTH, OBJECT, PASSTHROUGH};
 
 /// A single sealed leaf.
 pub const CT_SINGLE: u8 = 0x01;
@@ -339,7 +339,7 @@ where
 mod tests {
     use super::*;
     use quickcheck_macros::quickcheck;
-    use vitaminc_aead::tags;
+    use recipher_aead::tags;
 
     type Ct = Node<Vec<u8>>;
 

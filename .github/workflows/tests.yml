@@ -101,11 +101,11 @@ jobs:
               - '!docs/**'
               # The Go module, and Rust crates these jobs do not test. The auth
               # and profile bindings compile stack-auth and stack-profile, which
-              # stay in. The auth binding also compiles the vitaminc-aead
+              # stay in. The auth binding also compiles the recipher-aead
               # crates, through crates.io's `vitaminc` 0.10, but nothing these
               # jobs run reaches them: tests-crates.yml builds and tests the
               # bindings and those crates when either changes. These jobs
-              # build nothing that uses vitaminc-normalize: only stack-encrypt
+              # build nothing that uses recipher-normalize: only stack-encrypt
               # reaches it.
               - '!languages/golang/**'
               - '!packages/stack-encrypt/**'
@@ -115,7 +115,7 @@ jobs:
               - '!packages/stack-guest-abi/**'
               - '!packages/vitaminc-aead/**'
               - '!packages/recipher-frame/**'
-              - '!packages/vitaminc-aead-derive/**'
+              - '!packages/recipher-derive/**'
               - '!packages/vitaminc-normalize/**'
               - '!packages/stack-auth/fuzz/**'
               # The TypeScript SDK on Stack Encrypt. Nothing these jobs build

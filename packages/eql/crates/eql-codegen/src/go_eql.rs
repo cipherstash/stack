@@ -23,7 +23,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use vitaminc_aead::plaintext::ValueKind;
+use recipher_aead::plaintext::ValueKind;
 
 use crate::targets::{rows, Row};
 

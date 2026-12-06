@@ -42,9 +42,9 @@ by `.github/workflows/release-golang.yml` as `languages/golang/vX.Y.Z` and
 for security reports on the same terms as the npm packages above.
 
 It also carries the source of three Rust crates moved from
-`cipherstash/vitaminc`: **`vitaminc-aead`**, **`recipher-frame`** and
-**`vitaminc-aead-derive`** (`packages/vitaminc-aead`,
-`packages/recipher-frame`, `packages/vitaminc-aead-derive`). They define
+`cipherstash/vitaminc`: **`recipher-aead`**, **`recipher-frame`** and
+**`recipher-derive`** (`packages/recipher-aead`,
+`packages/recipher-frame`, `packages/recipher-derive`). They define
 the value types Stack Encrypt seals, how each is encoded, and how a value is
 sealed. Their crates.io releases up to 0.10.0 were published from
 `cipherstash/vitaminc`, the frame crate's under its old name
@@ -54,15 +54,15 @@ and 0.2.0-pre that some builds still reach come from crates.io. The three
 crates are licensed under MIT, and are in scope for security reports on the
 same terms as the npm packages above.
 
-The source of a fourth crate, **`vitaminc-normalize`**
-(`packages/vitaminc-normalize`), moved from `cipherstash/vitaminc` in the
+The source of a fourth crate, **`recipher-normalize`**
+(`packages/recipher-normalize`), moved from `cipherstash/vitaminc` in the
 same way. It derives the bytes an equality term is computed from. Its
 crates.io releases up to 0.10.0 were published from `cipherstash/vitaminc`.
 Every build made from this repository that uses `vitaminc-normalize` 0.10
 uses the copy here. A `stack-encrypt` from crates.io uses the crates.io
 release, because `cargo publish` drops the patch that selects the copy.
 
-`vitaminc-normalize` is licensed under MIT. It is in scope for security
+`recipher-normalize` is licensed under MIT. It is in scope for security
 reports on the same terms as the npm packages above.
 
 The `encrypttest` module ships test builds of the

@@ -41,8 +41,8 @@ use stack_encrypt::{
     AsProtectedRef as _, CipherText, Label, PassthroughFrame, Protected, SealedValue, StackCipher,
     StackCipherText,
 };
-use vitaminc_aead::plaintext::{Float, Int, Logical, MapSink, Physical, SeqSink, Sink};
-use vitaminc_aead::FrameWriter;
+use recipher_aead::plaintext::{Float, Int, Logical, MapSink, Physical, SeqSink, Sink};
+use recipher_aead::FrameWriter;
 
 /// The seed of the deterministic key source the rows were sealed under. Part
 /// of the frozen contract, as is `stack_kms::DeterministicSource` itself.
@@ -523,7 +523,7 @@ const AT: i128 = 1_792_198_923_123_456_789;
 /// composite field of each shape, an untyped field, a field whose key is not
 /// its label's last segment, and a passthrough.
 fn every_kind() -> (Json, Value) {
-    use vitaminc_aead::plaintext::TimeUnit;
+    use recipher_aead::plaintext::TimeUnit;
     let ts = Logical::Timestamp(TimeUnit::Nanos);
     #[rustfmt::skip]
     let fields: Vec<(&'static str, &'static str, &'static [&'static str], Value)> = vec![

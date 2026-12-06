@@ -39,8 +39,8 @@
 
 use std::cell::{Cell, RefCell};
 
-use vitaminc_aead::frame::{FrameMap, FrameSeq, FrameWriteError, FrameWriter, OwnedFrame};
-use vitaminc_aead::plaintext::{
+use recipher_aead::frame::{FrameMap, FrameSeq, FrameWriteError, FrameWriter, OwnedFrame};
+use recipher_aead::plaintext::{
     Encrypt, EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
 };
 use vitaminc_protected::Buffer;
@@ -51,7 +51,7 @@ use crate::dynamic::kind::convert;
 use crate::dynamic::one_or_many::OneOrMany;
 use crate::dynamic::{Error, Reason, TargetError};
 use crate::refusal::Found;
-use vitaminc_aead::plaintext::SealedNull;
+use recipher_aead::plaintext::SealedNull;
 
 // =============================================================================
 // The source as records that fit the plan
@@ -762,8 +762,8 @@ mod tests {
     use super::*;
     use crate::dynamic::test_frame::Tree;
     use crate::ErrorPayload;
-    use vitaminc_aead::frame::{Frame, ARRAY};
-    use vitaminc_aead::plaintext::{Int, Raw, SourceError, Width};
+    use recipher_aead::frame::{Frame, ARRAY};
+    use recipher_aead::plaintext::{Int, Raw, SourceError, Width};
 
     fn s(value: &str) -> Tree {
         Tree::String(value.into())
@@ -866,7 +866,7 @@ mod tests {
 
         // A typed null, at the top or as a batch element, is a null.
         let mut one = Vec::new();
-        vitaminc_aead::leaf::write_typed_null(ty, &mut one);
+        recipher_aead::leaf::write_typed_null(ty, &mut one);
         let top = Frame::parse(&one).expect("a frame");
         assert!(
             matches!(
@@ -960,7 +960,7 @@ mod tests {
         impl Encrypt for &Fails {
             fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
                 let fail = || {
-                    <S::Error as vitaminc_aead::plaintext::Error>::source(SourceError::msg(
+                    <S::Error as recipher_aead::plaintext::Error>::source(SourceError::msg(
                         "getter threw",
                     ))
                 };
@@ -1035,7 +1035,7 @@ mod tests {
         impl Encrypt for &At {
             fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
                 let fail = || {
-                    <S::Error as vitaminc_aead::plaintext::Error>::source(SourceError::msg(
+                    <S::Error as recipher_aead::plaintext::Error>::source(SourceError::msg(
                         "getter threw",
                     ))
                 };
@@ -1153,7 +1153,7 @@ mod tests {
     #[test]
     fn a_row_that_is_a_known_logical_over_a_null_is_a_null() {
         struct Rows;
-        impl vitaminc_aead::plaintext::Encrypt for &Rows {
+        impl recipher_aead::plaintext::Encrypt for &Rows {
             fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
                 let mut seq = sink.seq(Some(1))?;
                 Raw(Some(Logical::Date), Physical::Null).visit(seq.element()?)?;

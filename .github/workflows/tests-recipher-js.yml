@@ -28,7 +28,7 @@ on:
       - packages/stack-encrypt-jsonpath/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
+      - packages/recipher-derive/**
       - packages/vitaminc-normalize/**
       - Cargo.toml
       - mise.toml
@@ -48,7 +48,7 @@ on:
       - packages/stack-encrypt-jsonpath/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
+      - packages/recipher-derive/**
       - packages/vitaminc-normalize/**
       - Cargo.toml
       - mise.toml

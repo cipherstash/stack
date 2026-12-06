@@ -69,4 +69,3 @@ strip = true
 # workspace does (see its [patch.crates-io]).
 [patch.crates-io]
 vitaminc-aead = { path = "../../../../packages/vitaminc-aead" }
-vitaminc-aead-derive = { path = "../../../../packages/vitaminc-aead-derive" }

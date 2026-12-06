@@ -9,7 +9,7 @@ use eql_bindings::Identifier;
 use stack_encrypt::sem::EqualityTerm;
 use stack_encrypt::target::transcode::{Reader, Transcode};
 use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, NonEmpty};
-use vitaminc_aead::plaintext::Sink;
+use recipher_aead::plaintext::Sink;
 use zeroize::Zeroize;
 
 fn column() -> NonEmpty<Identifier> {

@@ -386,7 +386,7 @@ mod tests {
     use super::{as_kind, fixed_width, opened_as, readable, Declared, Opened};
     use stack_encrypt::dynamic::frame::OwnedFrame;
     use stack_encrypt::dynamic::ValueKind;
-    use vitaminc_aead::plaintext::{FixedType, Width};
+    use recipher_aead::plaintext::{FixedType, Width};
 
     #[test]
     fn a_ciphertext_is_read_as_a_kind_the_package_exports_and_no_other() {

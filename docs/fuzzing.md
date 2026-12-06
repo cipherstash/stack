@@ -186,7 +186,7 @@ them. For example, an `undefined` comes back as null. A timestamp in
 seconds, milliseconds, or microseconds comes back in nanoseconds.
 
 The targets need no guest. The seeds come from two files: the value corpus,
-`conformance/vitaminc-aead/value-conformance.json`, and the storage corpus,
+`conformance/recipher-aead/value-conformance.json`, and the storage corpus,
 `packages/recipher-frame/testdata/storage-v1.json`.
 
 | Go fuzz target | package | what it decodes |

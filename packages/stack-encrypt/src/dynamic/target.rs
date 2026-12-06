@@ -29,7 +29,7 @@ use std::fmt;
 
 use super::query::target_operators;
 use super::{Op, ValueKind};
-use vitaminc_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::frame::{Frame, OwnedFrame};
 
 use crate::json::JsonOptions;
 use crate::sem::MatchOptions;

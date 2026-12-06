@@ -17,7 +17,7 @@ name: Kani (storage reader)
 # so they do not run on every pull request that touches the crates:
 #
 #   * pull_request: when the reader or its proofs change (storage.rs,
-#     storage/, the crate manifest), when the vitaminc-aead modules the
+#     storage/, the crate manifest), when the recipher-aead modules the
 #     reader calls change (leaf.rs, tags.rs, frame.rs), or this workflow.
 #   * schedule: nightly on the default branch, and only when something the
 #     reader compiles from (the frame and aead sources, their manifests, the
@@ -39,9 +39,9 @@ on:
       - packages/recipher-frame/src/storage.rs
       - packages/recipher-frame/src/storage/**
       - packages/recipher-frame/Cargo.toml
-      - packages/vitaminc-aead/src/leaf.rs
-      - packages/vitaminc-aead/src/tags.rs
-      - packages/vitaminc-aead/src/frame.rs
+      - packages/recipher-aead/src/leaf.rs
+      - packages/recipher-aead/src/tags.rs
+      - packages/recipher-aead/src/frame.rs
       - .github/workflows/kani.yml
   schedule:
     # Nightly at 05:41 UTC. Scheduled runs fire from the default branch only.
@@ -113,8 +113,8 @@ jobs:
           changed=$(git diff --no-renames --name-only "$last" HEAD -- \
             packages/recipher-frame/src \
             packages/recipher-frame/Cargo.toml \
-            packages/vitaminc-aead/src \
-            packages/vitaminc-aead/Cargo.toml \
+            packages/recipher-aead/src \
+            packages/recipher-aead/Cargo.toml \
             Cargo.toml Cargo.lock .github/workflows/kani.yml)
           if [ -n "$changed" ]; then
             echo "Changed since $last:"; echo "$changed"

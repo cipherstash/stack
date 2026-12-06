@@ -652,7 +652,7 @@ mod the_ciphertext {
     use eql_bindings::v4::terms::Ciphertext;
     use stack_encrypt::target::{AeadContext, EncryptTarget, RequiredContext};
     use stack_encrypt::{nonempty, Encrypt};
-    use vitaminc_aead::plaintext::Sink;
+    use recipher_aead::plaintext::Sink;
     use zeroize::Zeroize;
 
     /// A `String` that counts its clones.

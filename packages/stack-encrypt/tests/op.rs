@@ -782,7 +782,7 @@ async fn a_match_query_is_cut_in_nfc_and_refuses_text_with_no_normal_form() {
         matches!(
             refused,
             Err(Error::Term(TermError::Normalize(
-                vitaminc_normalize::NormalizeError::UnassignedCodePoint
+                recipher_normalize::NormalizeError::UnassignedCodePoint
             )))
         ),
         "{refused:?}"

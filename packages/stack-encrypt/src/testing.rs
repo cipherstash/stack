@@ -70,7 +70,7 @@
 
 use std::borrow::Cow;
 
-use vitaminc_aead::ContextPiece;
+use recipher_aead::ContextPiece;
 
 use crate::contexts::{
     short_type_name, CallContexts, ContextTree, Contexts, LeafContext, Placeholder,
@@ -713,7 +713,7 @@ mod tests {
 
     #[test]
     fn every_literal_becomes_the_part_it_names() {
-        use vitaminc_aead::IntoContext;
+        use recipher_aead::IntoContext;
         fn part<'a>(value: impl IntoContext<'a>) -> ContextTree {
             ContextTree::from_piece(&value.into_context())
         }

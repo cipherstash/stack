@@ -22,13 +22,13 @@ on:
       - packages/stack-kms/**
       - packages/stack-encrypt/**
       - conformance/stack-encrypt/**
-      - conformance/vitaminc-aead/**
+      - conformance/recipher-aead/**
       - packages/stack-encrypt-derive/**
       - packages/stack-encrypt-jsonpath/**
       - packages/stack-guest-abi/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
+      - packages/recipher-derive/**
       - packages/vitaminc-normalize/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
@@ -53,13 +53,13 @@ on:
       - packages/stack-kms/**
       - packages/stack-encrypt/**
       - conformance/stack-encrypt/**
-      - conformance/vitaminc-aead/**
+      - conformance/recipher-aead/**
       - packages/stack-encrypt-derive/**
       - packages/stack-encrypt-jsonpath/**
       - packages/stack-guest-abi/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
+      - packages/recipher-derive/**
       - packages/vitaminc-normalize/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
@@ -148,8 +148,8 @@ jobs:
       # crates' optional features one at a time. The run above tests the AES
       # cipher with aws-lc-rs only. This also tests it with the RustCrypto
       # backend, and runs stack-encrypt's heap_hygiene test with it.
-      - name: vitaminc-aead feature combinations
-        run: mise run test:vitaminc-aead:features
+      - name: recipher-aead feature combinations
+        run: mise run test:recipher-aead:features
 
       - name: doctests
         run: mise run test:doc
@@ -262,11 +262,11 @@ jobs:
             rm -rf -- "${target_dir}/package"
           done
 
-  # vitaminc-aead's tests on wasm32-wasip1, the target the Go guests build
+  # recipher-aead's tests on wasm32-wasip1, the target the Go guests build
   # for, with wasmtime as the test runner. On that target the `aes` feature
   # uses RustCrypto's aes-gcm. The task says which tests it skips and why.
-  vitaminc-aead-wasip1:
-    name: vitaminc-aead tests on wasm32-wasip1
+  recipher-aead-wasip1:
+    name: recipher-aead tests on wasm32-wasip1
     runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 30
     env:
@@ -292,8 +292,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
 
-      - name: vitaminc-aead tests on wasm32-wasip1 (wasmtime)
-        run: mise run test:vitaminc-aead:wasip1
+      - name: recipher-aead tests on wasm32-wasip1 (wasmtime)
+        run: mise run test:recipher-aead:wasip1
 
   # rustdoc checks intra-doc links but never fetches a URL, so this checks
   # the web links in the crates' docs with lychee. It reads every crate under

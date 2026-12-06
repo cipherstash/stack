@@ -36,7 +36,7 @@ napi-derive = "3"
 # The value bridge: every JavaScript value is read and built through it.
 recipher-value-napi = { path = "../value-napi" }
 # The frame `JsBuilder::build` takes. The version the engine resolves.
-vitaminc-aead = "0.10.0"
+recipher-aead = { path = "../../../../../packages/recipher-aead", version = "0.10.0" }
 # `OpaqueDebug`, and the protected buffer a frame is held in. The version
 # the engine resolves.
 vitaminc-protected = "0.10.0"

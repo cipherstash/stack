@@ -21,7 +21,7 @@ out. A frame represents a value independently of the host language:
 - [`PassthroughFrame`] is an owned frame: the payload a ciphertext carries
   for a passthrough subtree, in every binding and in static Rust.
 
-These live in `vitaminc-aead`, next to the leaf codec they share with the
+These live in `recipher-aead`, next to the leaf codec they share with the
 sealed leaf format, and are re-exported here.
 
 The ciphertext codec, [`encode_ciphertext`] and [`decode_ciphertext`],
@@ -29,7 +29,7 @@ carries a [`CipherText`] tree whose passthrough payloads are frames. The
 Go guest uses it in both directions.
 
 ```rust
-use vitaminc_aead::{CipherText, Node};
+use recipher_aead::{CipherText, Node};
 use recipher_frame::{decode_ciphertext, encode_ciphertext};
 
 let tree: Node<Vec<u8>> = CipherText::Single(vec![0xAB; 16]);
@@ -232,16 +232,16 @@ floor. See the [workspace compatibility policy](https://github.com/cipherstash/v
 License: MIT.
 
 <!-- GitHub API links target the latest release; src/lib.rs resolves these for rustdoc. -->
-[`CipherText`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/enum.CipherText.html
+[`CipherText`]: https://docs.rs/recipher-aead/latest/recipher_aead/enum.CipherText.html
 [`CodecError`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/struct.CodecError.html
-[`Encrypt`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Encrypt.html
+[`Encrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Encrypt.html
 [`FrameError`]: https://docs.rs/recipher-frame/latest/recipher_frame/struct.FrameError.html
 [`FrameWriter`]: https://docs.rs/recipher-frame/latest/recipher_frame/struct.FrameWriter.html
 [`Frame`]: https://docs.rs/recipher-frame/latest/recipher_frame/struct.Frame.html
 [`MAX_DEPTH`]: https://docs.rs/recipher-frame/latest/recipher_frame/constant.MAX_DEPTH.html
 [`OwnedFrame`]: https://docs.rs/recipher-frame/latest/recipher_frame/struct.OwnedFrame.html
 [`PassthroughFrame`]: https://docs.rs/recipher-frame/latest/recipher_frame/struct.PassthroughFrame.html
-[`Sink`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Sink.html
+[`Sink`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Sink.html
 [`decode_ciphertext`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/fn.decode_ciphertext.html
 [`encode_ciphertext`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/fn.encode_ciphertext.html
 [`tags`]: https://docs.rs/recipher-frame/latest/recipher_frame/tags/index.html

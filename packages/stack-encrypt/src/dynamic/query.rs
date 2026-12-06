@@ -88,9 +88,9 @@ use crate::op::{Limit, Stats};
 use crate::sem::{match_limit, MatchOptions, QueryTokens, Side, TermError};
 use crate::target::IndexSpec;
 use crate::{KeysetCipher, Pending};
-use vitaminc_aead::frame::{Frame, OwnedFrame};
-use vitaminc_aead::plaintext::{Logical, Physical};
-use vitaminc_aead::Encrypt;
+use recipher_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::plaintext::{Logical, Physical};
+use recipher_aead::Encrypt;
 
 pub use crate::op::Op;
 
@@ -2191,7 +2191,7 @@ mod tests {
     /// finds `34.00`.
     #[tokio::test]
     async fn the_new_kinds_derive_the_typed_paths_terms() {
-        use vitaminc_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
+        use recipher_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
         let cipher = cipher().await;
         let keyset = cipher.default_keyset();
         let plan = record::Plan::from_frame(

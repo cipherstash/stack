@@ -142,7 +142,7 @@ pub use term::{term, TermBytes};
 /// The value kinds, the type a plan field declares in its `"type"` key:
 /// vitaminc's. A kind's names are frozen wire format; see [`admits`] and
 /// [`read`] for what a kind means to this engine.
-pub use vitaminc_aead::plaintext::{ParseValueKindError, ValueKind};
+pub use recipher_aead::plaintext::{ParseValueKindError, ValueKind};
 
 /// vitaminc's transport frame and ciphertext codec (`recipher-frame`,
 /// with its `serde` module): the bytes a binding hands this module, and the
@@ -155,7 +155,7 @@ pub use recipher_frame as frame;
 /// builds against the vitaminc this crate does. Two versions of vitaminc in
 /// one build do not fail loudly: an [`OwnedFrame`](frame::OwnedFrame) stops
 /// meeting the other version's `Decrypt` bound.
-pub use vitaminc_aead::plaintext;
+pub use recipher_aead::plaintext;
 
 /// Bytes, written as a frame's bytes leaf rather than a list of integers.
 struct WireBytes<'a>(&'a [u8]);

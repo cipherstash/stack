@@ -294,7 +294,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   path: the engine orders them, which it can only do for types of its own.
   Nothing a caller writes changes. The `jiff` and `rust_decimal`
   features now turn on Stack Encrypt's features of those names, and the
-  crate no longer depends on `vitaminc-aead` directly.
+  crate no longer depends on `recipher-aead` directly.
 
 - **Range query operands for `eql_v4.between`** (`stack-encrypt` feature).
   Every ordered v4 family has two: `IntegerRangeOreQuery` and
@@ -514,7 +514,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`TextEq` and `TextEqQuery` compare text in Unicode 16 NFC**
   (`stack-encrypt` feature). Their `hm` is Stack Encrypt's equality term,
-  which now derives through `vitaminc-normalize`: `café` written with a
+  which now derives through `recipher-normalize`: `café` written with a
   precomposed `é` and with `e` and a combining accent is one value, and
   text holding a code point unassigned in Unicode 16 is refused, when it is
   stored as well as when it is queried. Case and

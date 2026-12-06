@@ -28,16 +28,16 @@
 //! database format and treats the sealed leaves opaquely. Within that
 //! scope the node shape should still change only deliberately (apps may
 //! have persisted it), but it is not a cross-language wire commitment;
-//! only the leaf byte format (the leaf codec in `vitaminc-aead`) is frozen.
+//! only the leaf byte format (the leaf codec in `recipher-aead`) is frozen.
 //!
-//! [`Node`]: vitaminc_aead::Node
+//! [`Node`]: recipher_aead::Node
 
 use napi::bindgen_prelude::{
     Array, Buffer, BufferSlice, FromNapiValue, JsObjectValue, JsValue, Object, ToNapiValue,
     TypeName, Unknown,
 };
 use napi::{sys, Env, Error, Result, Status, ValueType};
-use vitaminc_aead::{CipherText, Frame, PassthroughFrame};
+use recipher_aead::{CipherText, Frame, PassthroughFrame};
 use vitaminc_protected::Controlled;
 
 use crate::js::{
@@ -122,7 +122,7 @@ impl NapiPassthrough for PassthroughFrame {
     }
 
     fn from_js(value: Unknown<'_>, depth: usize) -> Result<Self> {
-        let frame = vitaminc_aead::to_frame(JsRef::at_depth(value, depth)).map_err(frame_error)?;
+        let frame = recipher_aead::to_frame(JsRef::at_depth(value, depth)).map_err(frame_error)?;
         Ok(PassthroughFrame(frame.risky_ref().to_vec()))
     }
 
@@ -408,7 +408,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::{drop_flat, exceeds_depth, CipherText, NapiPassthrough, MAX_DEPTH};
-    use vitaminc_aead::{to_frame, PassthroughFrame};
+    use recipher_aead::{to_frame, PassthroughFrame};
     use vitaminc_protected::Controlled;
 
     type Node<P> = CipherText<Vec<u8>, P>;
@@ -439,11 +439,11 @@ mod tests {
     /// `levels` arrays around `true`, as a frame payload.
     fn payload(levels: usize) -> Node<PassthroughFrame> {
         struct Arrays(usize);
-        impl vitaminc_aead::Encrypt for Arrays {
-            fn visit<S: vitaminc_aead::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-                use vitaminc_aead::SeqSink;
+        impl recipher_aead::Encrypt for Arrays {
+            fn visit<S: recipher_aead::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                use recipher_aead::SeqSink;
                 if self.0 == 0 {
-                    return sink.scalar(None, vitaminc_aead::Physical::Bool(true));
+                    return sink.scalar(None, recipher_aead::Physical::Bool(true));
                 }
                 let mut seq = sink.seq(Some(1))?;
                 Arrays(self.0 - 1).visit(seq.element()?)?;

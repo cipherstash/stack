@@ -53,8 +53,8 @@ use common::frames::{frame, object};
 use stack_encrypt::dynamic::{frame::OwnedFrame, query_term, record, verify, NoTargets, Op};
 use stack_encrypt::eql_simulator;
 use stack_encrypt::nonempty;
-use vitaminc_aead::plaintext::{Physical, Raw};
-use vitaminc_aead::Frame;
+use recipher_aead::plaintext::{Physical, Raw};
+use recipher_aead::Frame;
 
 /// What every plaintext under test carries.
 const MARK: &[u8] = b"zq-heap-marker-7f3a9c";

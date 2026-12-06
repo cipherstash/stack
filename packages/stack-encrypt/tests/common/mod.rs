@@ -313,7 +313,7 @@ pub async fn deterministic_cipher(seed: [u8; 32]) -> StackCipher<DeterministicSo
 pub fn passthrough<P: stack_encrypt::Encrypt>(value: P) -> stack_encrypt::PassthroughFrame {
     use vitaminc_protected::Controlled;
     stack_encrypt::PassthroughFrame(
-        vitaminc_aead::to_frame(value)
+        recipher_aead::to_frame(value)
             .expect("a passthrough value frames")
             .risky_unwrap(),
     )
@@ -321,9 +321,9 @@ pub fn passthrough<P: stack_encrypt::Encrypt>(value: P) -> stack_encrypt::Passth
 
 /// The `u32` a passthrough payload carries.
 pub fn passthrough_u32(payload: &stack_encrypt::PassthroughFrame) -> u32 {
-    use vitaminc_aead::Decrypt;
+    use recipher_aead::Decrypt;
     let frame = payload.parse().expect("one frame");
-    vitaminc_aead::Encrypt::visit(frame, u32::sink()).expect("a u32")
+    recipher_aead::Encrypt::visit(frame, u32::sink()).expect("a u32")
 }
 
 /// Values as a binding sends them: Rust values written as frames, and an
@@ -332,7 +332,7 @@ pub fn passthrough_u32(payload: &stack_encrypt::PassthroughFrame) -> u32 {
 pub mod frames {
     use stack_encrypt::dynamic::frame::OwnedFrame;
     use stack_encrypt::Encrypt;
-    use vitaminc_aead::plaintext::{visit_map, Sink};
+    use recipher_aead::plaintext::{visit_map, Sink};
     use vitaminc_protected::Controlled;
 
     /// A Rust value as its frame.

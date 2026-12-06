@@ -28,10 +28,10 @@ use std::marker::PhantomData;
 use std::ops::Range;
 
 use ::serde::ser::{self, Serialize};
-use vitaminc_aead::frame::{FrameWriteError, ARRAY, MAX_DEPTH, OBJECT};
-use vitaminc_aead::leaf::{self, Form, ScalarError};
-use vitaminc_aead::plaintext::{Float, Int, Physical};
-use vitaminc_aead::tags::{self, STORAGE_MAP, STORAGE_SOME};
+use recipher_aead::frame::{FrameWriteError, ARRAY, MAX_DEPTH, OBJECT};
+use recipher_aead::leaf::{self, Form, ScalarError};
+use recipher_aead::plaintext::{Float, Int, Physical};
+use recipher_aead::tags::{self, STORAGE_MAP, STORAGE_SOME};
 use vitaminc_protected::{Buffer, Controlled};
 
 use crate::serde::{At, Error, Profile};

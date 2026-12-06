@@ -48,7 +48,7 @@ use std::io;
 use napi::bindgen_prelude::{JsValue, Null, ToNapiValue, Unknown};
 use napi::{Env, Status};
 use serde_json::Value;
-use vitaminc_aead::{EncryptRef, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink};
+use recipher_aead::{EncryptRef, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink};
 use vitaminc_protected::Buffer;
 
 use crate::error::{JsFault, NoJsonForm};
@@ -373,7 +373,7 @@ impl MapSink for JsonMap<'_> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use vitaminc_aead::{Encrypt, Int};
+    use recipher_aead::{Encrypt, Int};
     use vitaminc_protected::Controlled;
 
     use super::*;

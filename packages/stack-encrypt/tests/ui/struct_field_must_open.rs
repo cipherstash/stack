@@ -7,7 +7,7 @@ use stack_encrypt::target::{
     AeadContext, DecryptSource, Decryptable, EncryptTarget, Encryption, RequiredContext,
 };
 use stack_encrypt::{Encrypt, StackCipherText};
-use vitaminc_aead::plaintext::Sink;
+use recipher_aead::plaintext::Sink;
 use zeroize::Zeroize;
 
 /// Text it borrows: it seals, and there is nothing to open it into.

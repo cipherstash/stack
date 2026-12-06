@@ -16,7 +16,7 @@ import (
 // valueCorpus is the path of the value corpus. Go, Rust, and Node all read
 // that file. The README beside the corpus says which sections each language
 // checks.
-const valueCorpus = "../../../../conformance/vitaminc-aead/value-conformance.json"
+const valueCorpus = "../../../../conformance/recipher-aead/value-conformance.json"
 
 // isoDate and rfc3339ish match the date and timestamp forms in the corpus.
 // Those forms include a negative year, written as a sign and six digits. The

@@ -36,7 +36,7 @@
 //! one. They disagree in both directions, each in named cases:
 //!
 //! * The descriptor is *finer* for a pre-encoded
-//!   [`Context`](vitaminc_aead::Context), which is one opaque bytes part.
+//!   [`Context`](recipher_aead::Context), which is one opaque bytes part.
 //!   `("tenant", 7u64)` renders `tenant/7u64`; the same tuple passed
 //!   through `into_aad()` first encodes to the same AAD bytes but renders
 //!   `b64:` + those bytes. ZeroKMS refuses what the AEAD would open.
@@ -58,7 +58,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use base64ct::{Base64Url, Encoding};
-use vitaminc_aead::{ContextPiece, IntoAad, IntoContext};
+use recipher_aead::{ContextPiece, IntoAad, IntoContext};
 use vitaminc_protected::{MaybeEmpty, NonEmpty};
 
 /// A context rendered as the string sent to ZeroKMS with every data-key
@@ -693,7 +693,7 @@ impl AsRef<str> for Descriptor {
 
 #[cfg(test)]
 mod tests {
-    use vitaminc_aead::Context;
+    use recipher_aead::Context;
     use vitaminc_protected::{nonempty, NonEmpty};
 
     use super::*;

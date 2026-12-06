@@ -9,7 +9,7 @@
 //! contract: an equality term for a frame that contains `34` is the term
 //! that `34u32` derives as an [`EqualityTerm`](crate::sem::EqualityTerm).
 //!
-//! - **Equality** normalizes the scalar with `vitaminc-normalize` and runs
+//! - **Equality** normalizes the scalar with `recipher-normalize` and runs
 //!   the PRF over the result, as the typed path does through that crate's
 //!   `Terms` sink. Every integer width of one number is one term, text is
 //!   compared in Unicode 16 NFC, and a date, timestamp, decimal or uuid has
@@ -36,13 +36,13 @@ use std::convert::Infallible;
 use std::marker::PhantomData;
 
 use stack_kms::{DataKeySource, IndexKeySource};
-use vitaminc_aead::frame::OwnedFrame;
-use vitaminc_aead::plaintext::{
+use recipher_aead::frame::OwnedFrame;
+use recipher_aead::plaintext::{
     Error as SinkError, FixedType, Float, Int, Logical, MapSink, Physical, SeqSink, Sink,
     SourceError,
 };
-use vitaminc_aead::{EncryptRef, FromScalar};
-use vitaminc_normalize::{domain_of, normalize, NormalizeError};
+use recipher_aead::{EncryptRef, FromScalar};
+use recipher_normalize::{domain_of, normalize, NormalizeError};
 
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -979,7 +979,7 @@ mod tests {
     use crate::sem::{EqualityTerm, MatchTerms, OpeTerm, OreTerm, TermError};
     use crate::{nonempty, EncryptInto, StackCipher};
     use stack_kms::FakeDataKeySource;
-    use vitaminc_aead::plaintext::Raw;
+    use recipher_aead::plaintext::Raw;
     use vitaminc_protected::AsProtectedRef as _;
     use vitaminc_protected::Controlled;
 
@@ -1224,7 +1224,7 @@ mod tests {
 
     fn instant(nanos: i128) -> OwnedFrame {
         logical(
-            Logical::Timestamp(vitaminc_aead::plaintext::TimeUnit::Nanos),
+            Logical::Timestamp(recipher_aead::plaintext::TimeUnit::Nanos),
             nanos,
         )
     }
@@ -1351,7 +1351,7 @@ mod tests {
                 )
                 .expect("in range"),
                 Tree::Typed(
-                    Logical::Timestamp(vitaminc_aead::plaintext::TimeUnit::Nanos),
+                    Logical::Timestamp(recipher_aead::plaintext::TimeUnit::Nanos),
                     Box::new(Tree::Int128(1_700_000_000_123_456_789))
                 ),
                 "timestamp"
@@ -1440,13 +1440,13 @@ mod tests {
                 let ctx = ctx.clone();
                 let keyset = &keyset;
                 async move {
-                    let frame = vitaminc_aead::Frame::parse(&frame).expect("a frame");
+                    let frame = recipher_aead::Frame::parse(&frame).expect("a frame");
                     term(keyset, frame, &kind, ctx).await.expect("derives")
                 }
             };
             macro_rules! typed {
                 ($value:expr, $label:literal) => {
-                    let frame = vitaminc_aead::to_frame($value)
+                    let frame = recipher_aead::to_frame($value)
                         .expect("frames")
                         .risky_ref()
                         .to_vec();
@@ -1501,11 +1501,11 @@ mod tests {
             // The `UINT8` tag and its byte: no Rust source walks a `u8` as an
             // int, but a host's frame can carry one. It has the `u8`
             // equality term, which is every width's, and no order term.
-            let frame = vec![vitaminc_aead::tags::UINT8, 200];
+            let frame = vec![recipher_aead::tags::UINT8, 200];
             assert_eq!(
                 derive(frame, IndexSpec::Equality).await,
                 derive(
-                    vitaminc_aead::to_frame(200u64)
+                    recipher_aead::to_frame(200u64)
                         .expect("frames")
                         .risky_ref()
                         .to_vec(),
@@ -1515,11 +1515,11 @@ mod tests {
                 "one equality term per number, whatever its width"
             );
             for (label, frame) in [
-                ("u8", vec![vitaminc_aead::tags::UINT8, 200]),
-                ("i8", vec![vitaminc_aead::tags::INT8, 0xf8]),
+                ("u8", vec![recipher_aead::tags::UINT8, 200]),
+                ("i8", vec![recipher_aead::tags::INT8, 0xf8]),
             ] {
                 for kind in [IndexSpec::Ore, IndexSpec::Ope] {
-                    let frame = vitaminc_aead::Frame::parse(&frame).expect("a frame");
+                    let frame = recipher_aead::Frame::parse(&frame).expect("a frame");
                     let result = term(&keyset, frame, &kind, ctx.clone()).await;
                     assert!(
                         matches!(&result, Err(Error::Term { kind: k, .. }) if *k == kind),
@@ -1539,7 +1539,7 @@ mod tests {
             }
         }
 
-        /// vitaminc-normalize's baseline: a decimal's scale is normalised,
+        /// recipher-normalize's baseline: a decimal's scale is normalised,
         /// so `1.5`, `1.50` and `1.500` are one term, and a timestamp's term
         /// is truncated to the microsecond, so two instants in one
         /// microsecond are one term and the next microsecond is another.

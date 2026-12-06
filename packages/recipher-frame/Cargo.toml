@@ -32,7 +32,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 all-features = true
 
 [dependencies]
-vitaminc-aead = { version = "0.10.0", path = "../vitaminc-aead" }
+recipher-aead = { version = "0.10.0", path = "../recipher-aead" }
 vitaminc-protected = { version = "0.10.0", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 
@@ -55,7 +55,7 @@ serde_json = "1"
 # the jiff and rust_decimal conversions. vitaminc 0.10.0 also listed
 # vitaminc-encrypt here, for a fixture test that no longer exists; no code
 # uses it, so cargo-udeps refused it and it is gone.
-vitaminc-aead = { path = "../vitaminc-aead", features = ["jiff", "rust_decimal"] }
+recipher-aead = { path = "../recipher-aead", features = ["jiff", "rust_decimal"] }
 jiff = { version = "1.0.1", default-features = false }
 vitaminc-protected = "0.10.0"
 rust_decimal = { version = "1.41", default-features = false, features = ["std"] }

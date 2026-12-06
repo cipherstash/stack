@@ -192,7 +192,7 @@ where
 ///
 /// Both methods take an owned `Vec` of payloads (rather than `impl IntoIterator`)
 /// so the trait stays simple to implement and the returned futures are easy to
-/// box behind an async `vitaminc_aead::Decipher`.
+/// box behind an async `recipher_aead::Decipher`.
 ///
 /// The returned futures are bounded by [`MaybeSend`]: `Send` on native targets
 /// so callers can drive them on a multi-threaded runtime, unbounded on wasm32

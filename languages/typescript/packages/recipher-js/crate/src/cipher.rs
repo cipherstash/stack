@@ -21,7 +21,7 @@ use napi_derive::napi;
 use stack_encrypt::dynamic::{frame::OwnedFrame, value, Found, Reason, ValueKind};
 use stack_encrypt::kms::{DataKeySource, IndexKeySource, StackKms};
 use stack_encrypt::{CipherRef, DecryptFrom, KeysetCipher, Pending, StackCipher};
-use vitaminc_aead::plaintext::SealedNull;
+use recipher_aead::plaintext::SealedNull;
 use vitaminc_protected::OpaqueDebug;
 
 use crate::ciphertext::{Ciphertext, Declared};

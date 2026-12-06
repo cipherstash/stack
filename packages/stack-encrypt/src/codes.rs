@@ -113,7 +113,7 @@ mod tests {
             TermError::EmptyTermText => TermError::EmptyTermText,
             TermError::NoEqualityTerm => TermError::NoEqualityTerm,
             TermError::Normalize(_) => {
-                TermError::Normalize(vitaminc_normalize::NormalizeError::UnassignedCodePoint)
+                TermError::Normalize(recipher_normalize::NormalizeError::UnassignedCodePoint)
             },
             TermError::Bytes(_) => TermError::Bytes(TermBytesError::OddMatchTermsLength(3)),
             TermError::JsonPath(_) => TermError::JsonPath(crate::json::JsonPathError {
@@ -223,7 +223,7 @@ mod tests {
             Error::SourceFailed { .. } => Error::SourceFailed {
                 field: Some(name()),
                 row: None,
-                cause: vitaminc_aead::plaintext::SourceError::msg("getter threw"),
+                cause: recipher_aead::plaintext::SourceError::msg("getter threw"),
             },
             Error::Record { .. } => Error::bad_record(Reason::NoCiphertextNode),
             Error::Predicate { .. } => Error::Predicate {
@@ -458,7 +458,7 @@ mod tests {
             (Box::new(TermError::NoEqualityTerm), json!({})),
             (
                 Box::new(TermError::Normalize(
-                    vitaminc_normalize::NormalizeError::UnassignedCodePoint,
+                    recipher_normalize::NormalizeError::UnassignedCodePoint,
                 )),
                 json!({}),
             ),
@@ -606,7 +606,7 @@ mod tests {
                 Box::new(Error::SourceFailed {
                     field: Some(name()),
                     row: Some(0),
-                    cause: vitaminc_aead::plaintext::SourceError::msg("getter threw"),
+                    cause: recipher_aead::plaintext::SourceError::msg("getter threw"),
                 }),
                 json!({ "field": "email", "reason": "source_failed", "row": 0 }),
             ),

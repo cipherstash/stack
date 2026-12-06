@@ -15,8 +15,8 @@ use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vitaminc::random::SafeRand;
-use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
-use vitaminc_aead::{Cipher, Context, IntoAad, IntoContext, LocalCipherText};
+use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
+use recipher_aead::{Cipher, Context, IntoAad, IntoContext, LocalCipherText};
 use vitaminc_hmac::HmacSha256Prf;
 use vitaminc_prf::{BlockVisitor, IntoPrfContext, PrfValue};
 use vitaminc_protected::{AsProtectedRef, Controlled, Protected};
@@ -1350,7 +1350,7 @@ fn child_plaintext(label: Label, value: JsonPlaintext) -> Result<JsonChildPlaint
 /// request is made.
 fn key_retrieval(
     header: &JsonHeader,
-    context: vitaminc_aead::ContextPiece<'static>,
+    context: recipher_aead::ContextPiece<'static>,
 ) -> Result<(Request, Context<'static>), Error> {
     let descriptor = Descriptor::from_piece(&context);
     descriptor.check()?;

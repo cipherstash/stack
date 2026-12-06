@@ -211,8 +211,8 @@
 use serde::de::{self, Deserializer, Visitor};
 use serde::Deserialize;
 use serde_json::Value;
-use vitaminc_aead::plaintext::visit_map;
-use vitaminc_aead::Sink;
+use recipher_aead::plaintext::visit_map;
+use recipher_aead::Sink;
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroizing;
 
@@ -228,7 +228,7 @@ use crate::json::{
     JsonSubtreeKey,
 };
 use crate::{DecryptFrom, Encrypt, KeysetCipher, Pending};
-use vitaminc_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::frame::{Frame, OwnedFrame};
 
 /// The SQL type a JSON operand binds as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

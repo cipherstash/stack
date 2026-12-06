@@ -15,7 +15,7 @@
 //
 // The Rust crate recipher-frame implements the same encodings. The Go code
 // and the Rust code share nothing. The tests of both read the same two files
-// of expected bytes: the value corpus in conformance/vitaminc-aead, and the
+// of expected bytes: the value corpus in conformance/recipher-aead, and the
 // storage corpus in packages/recipher-frame/testdata.
 //
 // The codec reads and writes the types of package

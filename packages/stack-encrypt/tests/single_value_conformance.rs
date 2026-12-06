@@ -27,8 +27,8 @@ use stack_encrypt::{
     AsProtectedRef as _, CipherRef, Ciphertext, ContextPiece, Decrypt as _, Encrypt as _, Error,
     IntoContext, KeysetCipher, Pending, StackCipher,
 };
-use vitaminc_aead::frame::{Frame, PASSTHROUGH};
-use vitaminc_aead::plaintext::{FixedType, Width};
+use recipher_aead::frame::{Frame, PASSTHROUGH};
+use recipher_aead::plaintext::{FixedType, Width};
 
 const PROFILE: &str = "single-value-v1";
 

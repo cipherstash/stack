@@ -23,11 +23,11 @@
 /languages/typescript/packages/profile/ @cipherstash/developers
 /languages/typescript/packages/stack-auth-wasm/ @cipherstash/developers
 
-# vitaminc's AEAD crates and vitaminc-normalize, moved from
+# vitaminc's AEAD crates and recipher-normalize, moved from
 # cipherstash/vitaminc, and the value conformance corpus the AEAD crates'
 # tests read. Not published from here yet.
-/packages/vitaminc-aead/                @cipherstash/developers
+/packages/recipher-aead/                @cipherstash/developers
 /packages/recipher-frame/               @cipherstash/developers
-/packages/vitaminc-aead-derive/         @cipherstash/developers
-/packages/vitaminc-normalize/           @cipherstash/developers
-/conformance/vitaminc-aead/             @cipherstash/developers
+/packages/recipher-derive/         @cipherstash/developers
+/packages/recipher-normalize/           @cipherstash/developers
+/conformance/recipher-aead/             @cipherstash/developers

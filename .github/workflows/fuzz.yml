@@ -32,7 +32,7 @@ on:
       - packages/stack-encrypt/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
+      - packages/recipher-derive/**
       - packages/vitaminc-normalize/**
       - Cargo.toml
       - Cargo.lock

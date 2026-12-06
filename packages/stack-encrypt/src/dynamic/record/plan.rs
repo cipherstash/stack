@@ -16,8 +16,8 @@ use crate::dynamic::{not_admitted, Error, Found, NoTargets, Reason, TargetError,
 use crate::dynamic::{TargetOptions, ValueKind};
 use crate::target::{CallerContext, DeclaredContext, IndexSpec};
 use crate::{ContextPiece, Label, NonEmpty};
-use vitaminc_aead::frame::Frame;
-use vitaminc_aead::IntoContext as _;
+use recipher_aead::frame::Frame;
+use recipher_aead::IntoContext as _;
 
 /// The map key a target field's EQL value rides under in a stored record:
 /// wire format, like the output keys (see the

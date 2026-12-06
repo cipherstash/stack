@@ -13,7 +13,7 @@ use stack_encrypt::{
     SealedValue, StackCipherText,
 };
 use std::sync::atomic::Ordering;
-use vitaminc_aead::plaintext::Sink;
+use recipher_aead::plaintext::Sink;
 use zeroize::Zeroize;
 
 #[derive(Clone, Debug, PartialEq)]

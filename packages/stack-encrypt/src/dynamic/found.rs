@@ -19,8 +19,8 @@
 
 use std::cell::{Cell, RefCell};
 
-use vitaminc_aead::frame::{Frame, FrameWriteError};
-use vitaminc_aead::plaintext::{
+use recipher_aead::frame::{Frame, FrameWriteError};
+use recipher_aead::plaintext::{
     Encrypt as _, EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
 };
 
@@ -271,7 +271,7 @@ impl<'c> MapSink for Lookup<'_, 'c> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vitaminc_aead::plaintext::Int;
+    use recipher_aead::plaintext::Int;
 
     /// [`Found::scalar`] returns the kind of a scalar, `Undefined`, or
     /// `Unknown` for a logical type that this build does not define. For a

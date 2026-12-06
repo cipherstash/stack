@@ -13,7 +13,7 @@ import (
 // typedNullAnswers lists the typed null of each fixed-width type. The
 // encoder writes a typed null for a nil pointer to the type. The Rust codec
 // writes the same bytes for the same type, and the leaf tests of
-// vitaminc-aead check them. Each row also has a value of the type. The typed
+// recipher-aead check them. Each row also has a value of the type. The typed
 // null must be as long as the encoded value.
 var typedNullAnswers = []struct {
 	name    string

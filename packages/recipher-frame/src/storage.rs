@@ -39,11 +39,11 @@ use std::fmt;
 
 use ::serde::ser::Serialize;
 use ::serde::Deserialize;
-use vitaminc_aead::frame::__private::SeenKeys;
-use vitaminc_aead::frame::{ARRAY, MAX_DEPTH, OBJECT};
-use vitaminc_aead::leaf::{self, Form};
-use vitaminc_aead::plaintext::Physical;
-use vitaminc_aead::tags;
+use recipher_aead::frame::__private::SeenKeys;
+use recipher_aead::frame::{ARRAY, MAX_DEPTH, OBJECT};
+use recipher_aead::leaf::{self, Form};
+use recipher_aead::plaintext::Physical;
+use recipher_aead::tags;
 use vitaminc_protected::{Buffer, Controlled};
 
 use crate::serde::{self as transport, from_validated, PathSegment, Profile, Reason};

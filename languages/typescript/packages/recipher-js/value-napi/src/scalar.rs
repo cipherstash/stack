@@ -8,8 +8,8 @@ use std::fmt;
 
 use jiff::fmt::temporal::Pieces;
 use rust_decimal::Decimal;
-use vitaminc_aead::plaintext::kinds::{decimal as kinds_decimal, jiff as kinds_jiff};
-use vitaminc_aead::{Float, Int, Logical, Physical, TimeUnit};
+use recipher_aead::plaintext::kinds::{decimal as kinds_decimal, jiff as kinds_jiff};
+use recipher_aead::{Float, Int, Logical, Physical, TimeUnit};
 
 use crate::error::NoJsonForm;
 
@@ -249,7 +249,7 @@ pub(crate) fn timestamp(text: &str) -> Result<Int, ConversionError> {
         + i128::from(time.second())
         - i128::from(offset.seconds());
     let nanos = seconds * 1_000_000_000 + i128::from(time.subsec_nanosecond());
-    vitaminc_aead::plaintext::kinds::timestamp_nanos(TimeUnit::Nanos, Int::I128(nanos))
+    recipher_aead::plaintext::kinds::timestamp_nanos(TimeUnit::Nanos, Int::I128(nanos))
         .map(nanos_int)
         .ok_or(ConversionError::InvalidTimestamp)
 }
@@ -317,7 +317,7 @@ pub(crate) fn date_millis(ms: f64) -> Result<Int, ConversionError> {
     }
     // `as` saturates, and anything that saturates is out of range anyway.
     let count = Int::I64(ms as i64);
-    if Logical::Timestamp(TimeUnit::Millis).admits(&vitaminc_aead::Physical::Int(count)) {
+    if Logical::Timestamp(TimeUnit::Millis).admits(&recipher_aead::Physical::Int(count)) {
         Ok(count)
     } else {
         Err(ConversionError::InvalidTimestamp)
@@ -328,7 +328,7 @@ pub(crate) fn date_millis(ms: f64) -> Result<Int, ConversionError> {
 /// it is whole milliseconds. Every stored timestamp is inside the wire's
 /// range, which is narrower than `Date`'s, so the count always fits.
 pub(crate) fn timestamp_js_millis(unit: TimeUnit, count: Int) -> Option<f64> {
-    let nanos = vitaminc_aead::plaintext::kinds::timestamp_nanos(unit, count)?;
+    let nanos = recipher_aead::plaintext::kinds::timestamp_nanos(unit, count)?;
     kinds_jiff::timestamp_count(TimeUnit::Millis, nanos).map(|ms| ms as f64)
 }
 
@@ -410,7 +410,7 @@ pub(crate) fn uuid_text(bytes: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vitaminc_aead::plaintext::kinds::{MAX_TIMESTAMP_NANOS, MIN_TIMESTAMP_NANOS};
+    use recipher_aead::plaintext::kinds::{MAX_TIMESTAMP_NANOS, MIN_TIMESTAMP_NANOS};
 
     #[test]
     fn a_whole_number_in_the_safe_range_is_a_json_integer() {

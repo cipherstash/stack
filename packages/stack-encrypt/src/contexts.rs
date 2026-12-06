@@ -90,7 +90,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
-use vitaminc_aead::{ContextPiece, IntoAad};
+use recipher_aead::{ContextPiece, IntoAad};
 
 use crate::target::{
     AeadContext, Bind, BindPart, CallerContext, DeclaredContext, DeclaredScopes, NoCallerContext,
@@ -1269,7 +1269,7 @@ fn declared_chain(declared: &DeclaredContext) -> Vec<Shape> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vitaminc_aead::IntoContext;
+    use recipher_aead::IntoContext;
 
     fn shown<'a>(value: impl IntoContext<'a>) -> String {
         ContextTree::from_piece(&value.into_context()).to_string()

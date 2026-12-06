@@ -15,12 +15,12 @@
 // Workspace crates release together; keep cross-crate links on that version.
 #![deny(missing_docs)]
 #![doc = concat!(
-    "\n[`CipherText`]: https://docs.rs/vitaminc-aead/", env!("CARGO_PKG_VERSION"),
-    "/vitaminc_aead/enum.CipherText.html\n",
-    "\n[`Encrypt`]: https://docs.rs/vitaminc-aead/", env!("CARGO_PKG_VERSION"),
-    "/vitaminc_aead/trait.Encrypt.html\n",
-    "\n[`Sink`]: https://docs.rs/vitaminc-aead/", env!("CARGO_PKG_VERSION"),
-    "/vitaminc_aead/trait.Sink.html\n",
+    "\n[`CipherText`]: https://docs.rs/recipher-aead/", env!("CARGO_PKG_VERSION"),
+    "/recipher_aead/enum.CipherText.html\n",
+    "\n[`Encrypt`]: https://docs.rs/recipher-aead/", env!("CARGO_PKG_VERSION"),
+    "/recipher_aead/trait.Encrypt.html\n",
+    "\n[`Sink`]: https://docs.rs/recipher-aead/", env!("CARGO_PKG_VERSION"),
+    "/recipher_aead/trait.Sink.html\n",
 )]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(clippy::unwrap_used, clippy::todo, unsafe_code, unused_imports)]
@@ -40,12 +40,12 @@ mod write;
 
 pub use transport::{decode_ciphertext, encode_ciphertext, CodecError};
 /// The frame: a value as transport bytes, and back. These live in
-/// `vitaminc-aead` next to the leaf codec they share, and are re-exported
+/// `recipher-aead` next to the leaf codec they share, and are re-exported
 /// here so a binding that depends on this crate has the whole transport.
-pub use vitaminc_aead::frame::{
+pub use recipher_aead::frame::{
     Elements, FrameError, FrameWriteError, OwnedFrameContainer, OwnedFrameSink, ARRAY, MAX_DEPTH,
     OBJECT, PASSTHROUGH,
 };
-/// The leaf tag table, which lives with the leaf codec in `vitaminc-aead`.
-pub use vitaminc_aead::tags;
-pub use vitaminc_aead::{to_frame, Frame, FrameWriter, OwnedFrame, PassthroughFrame};
+/// The leaf tag table, which lives with the leaf codec in `recipher-aead`.
+pub use recipher_aead::tags;
+pub use recipher_aead::{to_frame, Frame, FrameWriter, OwnedFrame, PassthroughFrame};

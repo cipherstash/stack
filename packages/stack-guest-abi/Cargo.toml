@@ -23,7 +23,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 # `value`: a `HostValue` describes itself to vitaminc's plaintext model and
 # crosses to the host as a transport frame.
-vitaminc-aead = { workspace = true }
+recipher-aead = { workspace = true }
 recipher-frame = { workspace = true }
 # `HostValue::Bytes` holds its bytes in `Protected`, and `transport` uses
 # `OpaqueDebug` for its response, whose body can carry

@@ -9,7 +9,7 @@ import { REPO_ROOT } from './lib/repo-root.mjs'
  * `value-napi/tests/value-conformance.cjs` reads its own copy,
  * `tests/testdata/value-conformance.json`, so a package-scoped run (a
  * mutation run's copy of the workspace) finds its input. The corpus itself
- * is `conformance/vitaminc-aead/value-conformance.json`, which the Rust
+ * is `conformance/recipher-aead/value-conformance.json`, which the Rust
  * crates read. This file holds the copy to it on every pull request, in
  * `test:scripts`, so a case added or corrected in one fails here until the
  * other matches.
@@ -21,7 +21,7 @@ import { REPO_ROOT } from './lib/repo-root.mjs'
 
 const COPY =
   'languages/typescript/packages/recipher-js/value-napi/tests/testdata/value-conformance.json'
-const CORPUS = 'conformance/vitaminc-aead/value-conformance.json'
+const CORPUS = 'conformance/recipher-aead/value-conformance.json'
 
 const read = (path) => JSON.parse(readFileSync(join(REPO_ROOT, path), 'utf8'))
 

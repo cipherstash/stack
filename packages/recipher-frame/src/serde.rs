@@ -5,7 +5,7 @@
 //! This is a serde data format, as `serde_json` is for JSON. It is for data
 //! a host exchanges with Rust that is not plaintext to seal: a call's
 //! options, a plan, statistics, a result. Plaintext crosses as a frame
-//! walked into a [`Sink`](vitaminc_aead::plaintext::Sink), never through
+//! walked into a [`Sink`](recipher_aead::plaintext::Sink), never through
 //! serde.
 //!
 //! # The mapping
@@ -140,11 +140,11 @@ use ::serde::de::{
 };
 use ::serde::ser::{self, Serialize};
 use ::serde::Deserialize;
-use vitaminc_aead::frame::{ARRAY, OBJECT, PASSTHROUGH};
-use vitaminc_aead::leaf::{self, Form};
-use vitaminc_aead::plaintext::{Float, Int, Logical, Physical};
-use vitaminc_aead::tags::{self, STORAGE_MAP, STORAGE_SOME};
-use vitaminc_aead::Frame;
+use recipher_aead::frame::{ARRAY, OBJECT, PASSTHROUGH};
+use recipher_aead::leaf::{self, Form};
+use recipher_aead::plaintext::{Float, Int, Logical, Physical};
+use recipher_aead::tags::{self, STORAGE_MAP, STORAGE_SOME};
+use recipher_aead::Frame;
 use vitaminc_protected::Buffer;
 
 use crate::write::{write, AsTransport};
@@ -1220,8 +1220,8 @@ mod tests {
     #[test]
     fn a_typed_null_is_refused() {
         let null_u32 = [
-            vitaminc_aead::tags::TYPED_NULL,
-            vitaminc_aead::tags::UINT32,
+            recipher_aead::tags::TYPED_NULL,
+            recipher_aead::tags::UINT32,
             0,
             0,
             0,

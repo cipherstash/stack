@@ -2,7 +2,7 @@
 use super::{CipherRef, Pending, Request, Responses};
 use crate::cipher::{bind_keys, open_keyed, KeyedCipherText, PendingStackCipherText};
 use crate::{Descriptor, Error, KeysetCipher, StackCipher, StackCipherText};
-use vitaminc_aead::{CipherText, Decrypt, Encrypt, IntoAad, IntoContext};
+use recipher_aead::{CipherText, Decrypt, Encrypt, IntoAad, IntoContext};
 use vitaminc_protected::NonEmpty;
 
 /// Internal term operation. It is deliberately inaccessible to target authors.

@@ -7,13 +7,13 @@
 //! define the encoding. The Go module reads it with its frame codec, in
 //! `languages/golang/encrypt/frame`.
 //!
-//! A `HostValue` implements the [`Encrypt`] model of `vitaminc-aead`.
+//! A `HostValue` implements the [`Encrypt`] model of `recipher-aead`.
 //! [`encode`](HostValue::encode) therefore uses the frame writer of
 //! `recipher-frame`. [`decode`](HostValue::decode) reads a frame back
 //! through a [`Sink`]. The tests use `decode` to check what a host is given.
 
 use recipher_frame::{to_frame, Frame, FrameError, FrameWriteError};
-use vitaminc_aead::plaintext::{
+use recipher_aead::plaintext::{
     visit_map, visit_seq, Encrypt, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink,
     SourceError,
 };
@@ -145,7 +145,7 @@ pub enum DecodeError {
     Source,
 }
 
-impl vitaminc_aead::plaintext::Error for DecodeError {
+impl recipher_aead::plaintext::Error for DecodeError {
     fn source(_: SourceError) -> Self {
         Self::Source
     }
@@ -256,7 +256,7 @@ impl<O: Put> Sink for ValueSink<O> {
     }
 
     /// A guest never hands its host a passthrough.
-    fn passthrough<P: ?Sized + vitaminc_aead::EncryptRef>(
+    fn passthrough<P: ?Sized + recipher_aead::EncryptRef>(
         self,
         _: &P,
     ) -> Result<O::Ok, DecodeError> {
@@ -379,14 +379,14 @@ mod tests {
     /// writes none itself, but a frame may hold one.
     #[test]
     fn a_typed_null_reads_back_as_a_null() {
-        use vitaminc_aead::plaintext::Width;
+        use recipher_aead::plaintext::Width;
         for ty in [
             FixedType::new(None, Width::I64),
             FixedType::new(Some(Logical::Date), Width::I32),
         ] {
             let ty = ty.expect("a fixed-width type");
             let mut frame = Vec::new();
-            vitaminc_aead::leaf::write_typed_null(ty, &mut frame);
+            recipher_aead::leaf::write_typed_null(ty, &mut frame);
             assert!(
                 matches!(HostValue::decode(&frame), Ok(HostValue::Null)),
                 "{ty:?}"

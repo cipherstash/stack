@@ -19,7 +19,7 @@ cargo-fuzz = true
 # same line stack-encrypt builds on.
 vitaminc-protected = "0.10.0"
 # The sinks the record harness writes its plans and passthroughs through.
-vitaminc-aead = "0.10.0"
+recipher-aead = { path = "../../recipher-aead", version = "0.10.0" }
 libfuzzer-sys = "0.4"
 # Structure-aware inputs for `check_record`: the mirror types derive
 # `Arbitrary`, so the fuzzer mutates trees and plans, not bytes.
@@ -88,5 +88,4 @@ resolver = "2"
 # copies, as the root workspace does (see its [patch.crates-io]).
 [patch.crates-io]
 vitaminc-aead = { path = "../../vitaminc-aead" }
-vitaminc-aead-derive = { path = "../../vitaminc-aead-derive" }
 vitaminc-normalize = { path = "../../vitaminc-normalize" }

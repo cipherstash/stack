@@ -42,7 +42,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use eql_domains::{Domain, DomainFamily, Shape, Term};
-use vitaminc_aead::plaintext::ValueKind;
+use recipher_aead::plaintext::ValueKind;
 
 use crate::bindings::{
     encryption_gap, format_rs, plaintext_of, query_projection_ident, query_term_newtype,

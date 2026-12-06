@@ -2,17 +2,17 @@
 //! test spells, written as frame bytes, and a frame read back as one.
 //!
 //! The tree is a test's own notation, never a type the engine takes: every
-//! entry point reads frames ([`OwnedFrame`](vitaminc_aead::frame::OwnedFrame), or bytes),
+//! entry point reads frames ([`OwnedFrame`](recipher_aead::frame::OwnedFrame), or bytes),
 //! and a tree reaches one only as its frame or as an [`Encrypt`] source.
 //! [`frame_of`] writes objects and arrays by hand, so a test can send a
 //! repeated key, which no frame writer would.
 
-use vitaminc_aead::frame::{FrameError, FrameWriteError};
-use vitaminc_aead::plaintext::{
+use recipher_aead::frame::{FrameError, FrameWriteError};
+use recipher_aead::plaintext::{
     visit_map, visit_seq, Error as _, FixedType, Float, Int, Logical, MapSink, Physical, SeqSink,
     Sink, SourceError,
 };
-use vitaminc_aead::{to_frame, DecodeError, Decrypt, Encrypt, EncryptRef, Frame};
+use recipher_aead::{to_frame, DecodeError, Decrypt, Encrypt, EncryptRef, Frame};
 use vitaminc_protected::Controlled;
 
 /// A value as a test spells it: each scalar at its own width, a logical
@@ -85,7 +85,7 @@ impl Tree {
     /// from the tree's frame: `None` for a null, an `undefined`, a
     /// passthrough, or a tree no frame holds.
     pub(crate) fn kind(&self) -> Option<super::ValueKind> {
-        vitaminc_aead::frame::OwnedFrame::of(self)
+        recipher_aead::frame::OwnedFrame::of(self)
             .ok()?
             .frame()
             .kind()
@@ -115,17 +115,17 @@ pub(crate) fn frame_of(value: &Tree) -> vitaminc_protected::Protected<Vec<u8>> {
 }
 
 /// [`frame_of`] in an owned frame of its own, as a binding hands one over.
-pub(crate) fn owned_frame_of(value: &Tree) -> vitaminc_aead::frame::OwnedFrame {
+pub(crate) fn owned_frame_of(value: &Tree) -> recipher_aead::frame::OwnedFrame {
     let mut bytes = vitaminc_protected::Buffer::new();
     bytes.extend_from_slice(frame_of(value).risky_ref());
-    vitaminc_aead::frame::OwnedFrame::from_buffer(bytes).expect("a frame")
+    recipher_aead::frame::OwnedFrame::from_buffer(bytes).expect("a frame")
 }
 
 fn write(value: &Tree, out: &mut Vec<u8>) {
     let count = |len: usize| u32::try_from(len).expect("short").to_le_bytes();
     match value {
         Tree::Object(entries) => {
-            out.push(vitaminc_aead::frame::OBJECT);
+            out.push(recipher_aead::frame::OBJECT);
             out.extend_from_slice(&count(entries.len()));
             for (key, value) in entries {
                 out.extend_from_slice(&count(key.len()));
@@ -134,7 +134,7 @@ fn write(value: &Tree, out: &mut Vec<u8>) {
             }
         }
         Tree::Array(items) => {
-            out.push(vitaminc_aead::frame::ARRAY);
+            out.push(recipher_aead::frame::ARRAY);
             out.extend_from_slice(&count(items.len()));
             for item in items {
                 write(item, out);
@@ -352,7 +352,7 @@ impl<O: Put> MapSink for TreeMap<O> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vitaminc_aead::plaintext::TimeUnit;
+    use recipher_aead::plaintext::TimeUnit;
 
     /// One tree of every variant, nested in each container.
     fn every_variant() -> Vec<Tree> {

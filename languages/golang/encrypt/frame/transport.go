@@ -11,7 +11,7 @@ import (
 // node. The tag says what kind of node follows.
 //
 // Each scalar tag has the same value as the tag of a sealed leaf in
-// vitaminc-aead, so one byte means one type in both encodings. The
+// recipher-aead, so one byte means one type in both encodings. The
 // sealed-leaf tags never change. The tags for an array and an object exist
 // only in the transport bytes. The sealed format has no tags for containers,
 // because the ciphertext tree has a node for each container.

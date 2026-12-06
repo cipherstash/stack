@@ -789,7 +789,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     typed field: it holds a UUID and nothing else, and a `bytes` field
     does not hold a UUID. Its null can be sealed (`"null": "sealed"`) as
     long as a value. It takes an equality index, whose term is the one
-    `vitaminc-normalize` gives a UUID and never matches the same sixteen
+    `recipher-normalize` gives a UUID and never matches the same sixteen
     bytes as a byte string. It takes no order index and no match index:
     a plan that asks for one is refused with `index_not_admitted`. A
     `match` on `ValueKind` that lists every variant needs a `Uuid` arm.
@@ -818,7 +818,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ValueFrame` no longer rewrites a timestamp in seconds, milliseconds or
   microseconds to nanoseconds. A passthrough field now stores exactly the
   bytes the host sent, and opens to them. A sealed timestamp is unchanged:
-  `vitaminc-aead` seals every unit as the same instant in nanoseconds,
+  `recipher-aead` seals every unit as the same instant in nanoseconds,
   so the leaves and terms are the bytes they were. Rows stored before
   this change still open.
 
@@ -1855,7 +1855,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrong. A query of `undefined` is refused the same way. In a field that
   declares no type, and inside a container, `undefined` is kept as it is.
 
-- **`dynamic::ValueKind` is defined in `vitaminc-aead`** (#1907). It is
+- **`dynamic::ValueKind` is defined in `recipher-aead`** (#1907). It is
   re-exported at the same path, with the same 21 variants and names, so
   code that names a kind does not change. What moved with it:
   - `ValueKind::holds` and `name` are unchanged.
@@ -1864,7 +1864,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `ValueKind::sealed_null()` is now public, and returns
     `Option<SealedNull>` (`Plain` or `Typed(FixedType)`) in place of
     `Option<Option<FixedType>>`.
-  - `ParseValueKindError` is `vitaminc-aead`'s, re-exported at the same
+  - `ParseValueKindError` is `recipher-aead`'s, re-exported at the same
     path, with the same message.
 
   No name, stored byte or frame byte changes.

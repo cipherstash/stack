@@ -34,9 +34,9 @@ use stack_kms::{
     IndexKey, IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
 };
 use uuid::Uuid;
-use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
-use vitaminc_aead::seal::Cipher;
-use vitaminc_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
+use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
+use recipher_aead::seal::Cipher;
+use recipher_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
 use vitaminc_protected::{Buffer, Controlled as _, Protected};
 
 const SEED: [u8; 32] = *b"eql opaque json bytes v1        ";
@@ -176,7 +176,7 @@ fn reveal(keys: &Keys, c: Ciphertext, column: NonEmpty<Identifier>) -> String {
         opened: RefCell::default(),
     };
     let mut out = Buffer::default();
-    vitaminc_aead::decrypt_into(
+    recipher_aead::decrypt_into(
         &reveal,
         tree,
         column.into_context(),
@@ -223,8 +223,8 @@ fn frame<T: Encrypt>(value: T) -> OwnedFrame {
 fn row(value: OwnedFrame) -> OwnedFrame {
     struct Row(OwnedFrame);
     impl Encrypt for Row {
-        fn visit<S: vitaminc_aead::plaintext::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            vitaminc_aead::plaintext::visit_map(sink, Some(1), [("profile", &self.0)])
+        fn visit<S: recipher_aead::plaintext::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            recipher_aead::plaintext::visit_map(sink, Some(1), [("profile", &self.0)])
         }
     }
     frame(Row(value))
@@ -360,9 +360,9 @@ async fn an_absent_document_is_the_plain_null() {
     assert_eq!(reveal(&keys, none.c, column()), NULL_LEAF);
 
     let null = || {
-        frame(vitaminc_aead::plaintext::Raw(
+        frame(recipher_aead::plaintext::Raw(
             None,
-            vitaminc_aead::plaintext::Physical::Null,
+            recipher_aead::plaintext::Physical::Null,
         ))
     };
     assert_eq!(

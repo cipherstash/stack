@@ -30,7 +30,7 @@ use crate::{Error, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty, StackCipher,
 use stack_kms::MaybeSend;
 use std::fmt;
 use std::marker::PhantomData;
-use vitaminc_aead::EncryptRef;
+use recipher_aead::EncryptRef;
 
 // What a description is handed is a `Source`: a borrow in the default
 // `Borrowed` mode, the value itself in `Owned` mode (see `SourceMode`). The

@@ -9,7 +9,7 @@
 //! The vocabulary is vitaminc's [`ValueKind`], whose
 //! [`name`](ValueKind::name)s (`"uint64"`, `"string"`, …, `"array"`,
 //! `"object"`) are frozen wire format;
-//! [`Frame::kind`](vitaminc_aead::frame::Frame::kind) says which kind a
+//! [`Frame::kind`](recipher_aead::frame::Frame::kind) says which kind a
 //! value is. Beside it, this module adds two rules:
 //!
 //! - [`admits`]: which indexes a kind is defined for, so a plan asking for
@@ -37,12 +37,12 @@
 //! field has none is refused when it is built
 //! ([`Error::UntypedIndex`], naming the field). A field that only seals, or
 //! only carries its value through, may leave it out: no term derives from it.
-use vitaminc_aead::plaintext::{Float, Int, Logical, Physical, Raw, ValueKind};
-use vitaminc_aead::Encrypt;
+use recipher_aead::plaintext::{Float, Int, Logical, Physical, Raw, ValueKind};
+use recipher_aead::Encrypt;
 use zeroize::Zeroize;
 
 use super::term::{OneScalar, Refused};
-use vitaminc_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::frame::{Frame, OwnedFrame};
 
 use super::{Error, Reason};
 use crate::target::IndexSpec;
@@ -53,7 +53,7 @@ use crate::target::IndexSpec;
 /// instead, so a plan can be refused when it is built rather than when its
 /// first value arrives. The kind is asked through a value of it
 /// ([`ValueKind::zero`]): every value of a kind is treated alike by these
-/// rules. Equality is vitaminc's: every kind `vitaminc-normalize` gives an
+/// rules. Equality is vitaminc's: every kind `recipher-normalize` gives an
 /// equality domain, which is every integer of every width, both floats, a
 /// decimal, a date, a timestamp, text, bytes and a UUID, and not a boolean.
 /// The rest are this crate's: match over text alone, and ORE, OPE and block
@@ -360,7 +360,7 @@ mod tests {
     use super::*;
     use crate::dynamic::test_frame::Tree;
     use crate::sem::{MatchOptions, Tokenizer};
-    use vitaminc_aead::plaintext::{ParseValueKindError, Raw, TimeUnit};
+    use recipher_aead::plaintext::{ParseValueKindError, Raw, TimeUnit};
 
     #[test]
     fn kind_names_parse_back_exactly() {
@@ -552,12 +552,12 @@ mod tests {
     }
 
     /// Equality is vitaminc's table: a kind admits it exactly when
-    /// `vitaminc-normalize` gives the kind's values an equality domain.
+    /// `recipher-normalize` gives the kind's values an equality domain.
     #[test]
     fn admits_equality_exactly_where_vitaminc_gives_a_domain() {
         for kind in value_kinds() {
             let has_domain = matches!(
-                vitaminc_normalize::terms(sample(kind)).as_deref(),
+                recipher_normalize::terms(sample(kind)).as_deref(),
                 Ok([term]) if term.path.steps().is_empty()
             );
             assert_eq!(
@@ -630,7 +630,7 @@ mod tests {
         }
     }
 
-    /// A UUID admits equality, which `vitaminc-normalize` gives a domain of
+    /// A UUID admits equality, which `recipher-normalize` gives a domain of
     /// its own, distinct from the same sixteen bytes as bytes. It admits no
     /// order index, which no ordering operator would use, and no match.
     #[test]

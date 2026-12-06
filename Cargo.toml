@@ -3,10 +3,10 @@ resolver = "2"
 
 # The stack-* crates imported from cipherstash-suite, the three node bindings
 # that wrap them, and the crates moved from cipherstash/vitaminc: the three
-# AEAD crates and vitaminc-normalize.
+# AEAD crates and recipher-normalize.
 # The root is one of three Cargo workspaces in this repository: EQL and
-# protect-ffi keep their own (see `exclude`). EQL patches vitaminc-aead and
-# vitaminc-normalize to the copies here, as this workspace does. protect-ffi
+# protect-ffi keep their own (see `exclude`). EQL patches recipher-aead and
+# recipher-normalize to the copies here, as this workspace does. protect-ffi
 # resolves no vitaminc-aead 0.10.
 members = [
   "packages/stack-auth",
@@ -16,18 +16,18 @@ members = [
   "packages/stack-encrypt-derive",
   "packages/stack-encrypt-jsonpath",
   "packages/stack-guest-abi",
-  # The AEAD crates moved from cipherstash/vitaminc. vitaminc-aead and
+  # The AEAD crates moved from cipherstash/vitaminc. recipher-aead and
   # vitaminc-aead-derive keep their crates.io names, and are not published
   # from here yet; see the patch table at the end. recipher-frame was
   # vitaminc-aead-frame: only crates in this repository depend on it, so it
   # could take a name of its own.
-  "packages/vitaminc-aead",
+  "packages/recipher-aead",
   "packages/recipher-frame",
-  "packages/vitaminc-aead-derive",
+  "packages/recipher-derive",
   # Moved from cipherstash/vitaminc after the AEAD crates. It keeps its
   # crates.io name, and is not published from here yet; see the patch table
   # at the end.
-  "packages/vitaminc-normalize",
+  "packages/recipher-normalize",
   "languages/typescript/packages/auth",
   "languages/typescript/packages/profile",
   "languages/typescript/packages/stack-auth-wasm",
@@ -161,28 +161,28 @@ zeroize = { version = "1.8.1", features = ["derive"] }
 # This is needed because lock_api 0.4.6 was breaking things and the branch forces the use of 0.4.12
 temp-env = { git = "https://github.com/cipherstash/temp-env", branch = "main" }
 vitaminc = { version = "0.10.0", features = ["random", "protected"] }
-# The AEAD crates live in this repository (packages/vitaminc-aead*,
+# The AEAD crates live in this repository (packages/recipher-aead*,
 # packages/recipher-frame).
-vitaminc-aead = { path = "./packages/vitaminc-aead", version = "0.10.0" }
+recipher-aead = { path = "./packages/recipher-aead", version = "0.10.0" }
 # The transport frame and ciphertext codec every language binding carries
 # across its FFI boundary. Optional in stack-encrypt (the `dynamic` feature).
 recipher-frame = { path = "./packages/recipher-frame", version = "0.10.0" }
 vitaminc-hmac = "0.10.0"
 # Normalized equality terms (Unicode 16 NFC text, one integer encoding for
 # every width). `vitaminc-prf`'s `normalize` feature derives over them. The
-# crate is in this repository (packages/vitaminc-normalize).
-vitaminc-normalize = { path = "./packages/vitaminc-normalize", version = "0.10.0" }
+# crate is in this repository (packages/recipher-normalize).
+recipher-normalize = { path = "./packages/recipher-normalize", version = "0.10.0" }
 # The text order key: the system ADR-0002's fold, pinned to Unicode 16,
 # which text ORE and OPE terms are derived over (ADR-0009).
 vitaminc-ore = { version = "0.10.0", features = ["prf"] }
 vitaminc-prf = { version = "0.10.0", features = ["normalize"] }
 vitaminc-protected = "0.10.0"
 
-# vitaminc-aead, vitaminc-aead-derive and vitaminc-normalize moved here from
+# recipher-aead, recipher-derive and recipher-normalize moved here from
 # cipherstash/vitaminc. They are not published from here yet. Crates from
 # crates.io depend on them at 0.10:
-# - vitaminc-aead: the `vitaminc` umbrella, vitaminc-prf and vitaminc-ore;
-# - vitaminc-normalize: vitaminc-prf (its `normalize` feature) and
+# - recipher-aead: the `vitaminc` umbrella, vitaminc-prf and vitaminc-ore;
+# - recipher-normalize: vitaminc-prf (its `normalize` feature) and
 #   vitaminc-ore.
 # The order schemes clww-ore and ore-rs depend on vitaminc-prf and
 # vitaminc-ore. This table makes all of them build against the copies here.
@@ -193,5 +193,4 @@ vitaminc-protected = "0.10.0"
 # workspace that resolves these crates has the same table.
 [patch.crates-io]
 vitaminc-aead = { path = "./packages/vitaminc-aead" }
-vitaminc-aead-derive = { path = "./packages/vitaminc-aead-derive" }
 vitaminc-normalize = { path = "./packages/vitaminc-normalize" }

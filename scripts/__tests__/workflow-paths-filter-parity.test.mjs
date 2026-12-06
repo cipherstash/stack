@@ -203,7 +203,7 @@ const EXPECTED_ASYMMETRIES = new Map([
     'pull_request (the storage reader and its proofs) is the only filtered trigger; the nightly schedule takes no paths and checks the wider inputs itself',
   ],
   [
-    '.github/workflows/supply-chain-vitaminc-aead.yml',
+    '.github/workflows/supply-chain-recipher-aead.yml',
     'pull_request is the only filtered trigger; the nightly cargo deny run takes no paths, since a new advisory changes no file',
   ],
 ])

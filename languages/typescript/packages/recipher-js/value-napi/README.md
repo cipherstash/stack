@@ -4,7 +4,7 @@ This crate is the JavaScript value bridge of `@cipherstash/recipher`. The
 value bridge converts values between JavaScript and Rust:
 
 - The bridge reads a Node-API value as a value of the plaintext model of
-  `vitaminc-aead`.
+  `recipher-aead`.
 - The bridge builds a JavaScript value from a value of that model.
 
 The plaintext model describes a value as scalars, sequences, and maps. The
@@ -25,7 +25,7 @@ and `RcUuid`. vitaminc names the same classes with the prefix `Vc`, such as
 `VcDate`.
 
 `tests/testdata/value-conformance.json` is a copy of
-`conformance/vitaminc-aead/value-conformance.json`. That file contains the
+`conformance/recipher-aead/value-conformance.json`. That file contains the
 test vectors that the Rust, Node, and Go bindings all check. The tests of
 this crate read the copy, so a test run that covers only this package finds
 the file. `scripts/__tests__/recipher-js-value-corpus-parity.test.mjs` fails
@@ -34,7 +34,7 @@ then run `pnpm run code:fix`.
 
 ## What this crate provides
 
-[`Encrypt`] and [`Sink`] are traits of `vitaminc-aead`. A JavaScript value
+[`Encrypt`] and [`Sink`] are traits of `recipher-aead`. A JavaScript value
 that comes in implements `Encrypt`. A `Sink` builds the JavaScript value
 that goes out. This crate provides both sides of that conversion:
 
@@ -485,6 +485,6 @@ This crate requires the Rust standard library (`std`). This crate targets
 native Node.js addons. This crate is not a WebAssembly binding.
 
 <!-- src/lib.rs resolves these for rustdoc. -->
-[`Encrypt`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Encrypt.html
-[`Sink`]: https://docs.rs/vitaminc-aead/latest/vitaminc_aead/trait.Sink.html
+[`Encrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Encrypt.html
+[`Sink`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Sink.html
 [`JsFault`]: src/error.rs

@@ -241,7 +241,7 @@ pub(crate) fn vars_object(vars: &Value) -> Result<(), Error> {
 /// A number has the kind that the engine reads it as: an unsigned 64-bit
 /// integer, a signed 64-bit integer, or a float.
 fn json_kind(value: &Value) -> Found {
-    use vitaminc_aead::plaintext::ValueKind;
+    use recipher_aead::plaintext::ValueKind;
     Found::Kind(match value {
         Value::Null => return Found::Null,
         Value::Bool(_) => ValueKind::Bool,

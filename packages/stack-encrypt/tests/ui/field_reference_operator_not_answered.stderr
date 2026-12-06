@@ -13,7 +13,7 @@ help: the trait `Answers<stack_encrypt::op::Gt, _>` is not implemented for `Equa
    |
    | / impl<S> Answers<Eq, S> for EqualityTerm
    | | where
-   | |     S: crate::Encrypt + vitaminc_aead::EncryptRef + zeroize::Zeroize + 'static,
+   | |     S: crate::Encrypt + recipher_aead::EncryptRef + zeroize::Zeroize + 'static,
    | |_______________________________________________________________________________^
    = help: for that trait implementation, expected `stack_encrypt::op::Eq`, found `stack_encrypt::op::Gt`
    = note: required for `Encrypted<EqualityTerm>` to implement `Answers<stack_encrypt::op::Gt, _>`

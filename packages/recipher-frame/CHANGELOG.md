@@ -8,7 +8,7 @@
 
 ### Added
 
-- `OwnedFrame` is re-exported from `vitaminc-aead`, with the rest of the frame.
+- `OwnedFrame` is re-exported from `recipher-aead`, with the rest of the frame.
 
 
 ## [0.10.0] - 2026-11-19

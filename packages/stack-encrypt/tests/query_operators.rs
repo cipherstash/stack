@@ -27,7 +27,7 @@ use stack_encrypt::op::{Limit, Probabilistic, Stats};
 use stack_encrypt::sem::{EqualityTerm, MatchQuery, MatchTerms, OreTerm};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{Encrypted, KeysetCipher};
-use vitaminc_aead::plaintext::{Physical, Raw};
+use recipher_aead::plaintext::{Physical, Raw};
 use zeroize::Zeroize;
 
 const SEED: [u8; 32] = *b"stack-encrypt record fixture v1 ";

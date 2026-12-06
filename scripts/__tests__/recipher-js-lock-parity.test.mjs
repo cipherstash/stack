@@ -115,18 +115,18 @@ describe('napi and vitaminc parity between recipher-js and the test addon', () =
     // The floor: a lock that stopped naming them would make the comparison
     // below vacuous.
     expect(both).toContain('napi')
-    expect(both).toContain('vitaminc-aead')
+    expect(both).toContain('recipher-aead')
   })
 
   it('compares only what the bridge reaches', () => {
-    // The workspace lock names vitaminc-aead twice: the bridge's, and the
+    // The workspace lock names recipher-aead twice: the bridge's, and the
     // older one the engine reaches. A walk that read every package would
     // compare both and fail on a difference the suites cannot see.
     const named = lockPackages(read(WORKSPACE_LOCK)).filter(
-      (pkg) => pkg.name === 'vitaminc-aead',
+      (pkg) => pkg.name === 'recipher-aead',
     )
     expect(named.length).toBeGreaterThan(1)
-    expect(workspace.get('vitaminc-aead')).toHaveLength(1)
+    expect(workspace.get('recipher-aead')).toHaveLength(1)
   })
 
   it.each(both)('resolves the same %s in both locks', (name) => {
