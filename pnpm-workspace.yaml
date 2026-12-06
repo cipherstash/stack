@@ -71,6 +71,10 @@ catalogs:
 # peer of claude-agent-sdk (`^1.29.0`), pinned by the same kind of explicit
 # wizard dependency.
 overrides:
+  # Code scanning #449; Dependabot #301 and #304 — Windows command injection
+  # (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh). The 7.1.1 fix also covers
+  # the batch-file detection bypass, GHSA-w3gc-668g-rf8f / CVE-2026-137197.
+  'cross-spawn@>=7.0.0 <7.1.1': '7.1.1'
   # #96, #115-#127 — Next.js middleware bypass / SSRF / DoS / XSS batch
   # (GHSA-267c-6grr-h53f, GHSA-26hh-7cqf-hhc6, GHSA-36qx-fr4f-26g5, et al.)
   # #213, #214 GHSA-2xp9-vwfh-vxw4 / CVE-2026-75604 (CRITICAL) — patched 15.5.24.
