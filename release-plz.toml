@@ -21,12 +21,14 @@
 #   feature), so a crates.io release of `eql-bindings` needs the matching
 #   `stack-encrypt` published first.
 #
-# Every other workspace member is `publish = false` in its Cargo.toml and is
-# also listed below with `release = false`, so `release-plz update` does not
-# bump its version or write its changelog either. Each also repeats
-# `publish = false`: the workspace `publish = true` applies to every package
-# that does not override it, and release-plz refuses to run when that
-# contradicts the Cargo.toml.
+# Every other workspace member is listed below with `release = false`, so
+# `release-plz update` does not bump its version or write its changelog. Each
+# also has `publish = false` here. Most are `publish = false` in their
+# Cargo.toml too. The workspace `publish = true` applies to every package
+# that does not override it. release-plz refuses to run when that
+# contradicts the Cargo.toml. The four recipher crates are the exception:
+# their manifests allow publishing, because their owner publishes them by
+# hand (see their entries below).
 #
 # Tags are release-plz's default, `<crate>-v<semver>`. No workflow triggers
 # on any of them.
@@ -83,14 +85,15 @@ name = "stack-auth-wasm"
 release = false
 publish = false
 
-# The AEAD crates moved here from cipherstash/vitaminc. crates.io's 0.10.0
-# was published from vitaminc. They publish from here before the next
-# stack-encrypt release: vitaminc-aead and vitaminc-aead-derive under the same
-# names, and the frame crate as recipher-frame (it was vitaminc-aead-frame).
-# Until then they are listed here so that release-plz neither bumps nor
-# publishes them.
+# The crates moved here from cipherstash/vitaminc, under new names:
+# recipher-aead, recipher-frame, recipher-derive and recipher-normalize.
+# They are publishable, and their manifests say so, but release-plz neither
+# bumps nor publishes them. The owner publishes the first 0.10.0 of each by
+# hand, in this order: recipher-derive, then recipher-aead, then
+# recipher-normalize and recipher-frame. Each name is reserved on crates.io
+# by a 0.1.0 with no code.
 [[package]]
-name = "vitaminc-aead"
+name = "recipher-aead"
 release = false
 publish = false
 
@@ -100,14 +103,22 @@ release = false
 publish = false
 
 [[package]]
-name = "vitaminc-aead-derive"
+name = "recipher-derive"
 release = false
 publish = false
 
-# vitaminc-normalize moved here from cipherstash/vitaminc after the AEAD
-# crates. crates.io's 0.10.0 was published from vitaminc. It is listed here
-# so that release-plz neither bumps nor publishes it. It stays listed until
-# it is published from here under the same name.
+[[package]]
+name = "recipher-normalize"
+release = false
+publish = false
+
+# Thin crates under the old names, for the patch tables. They only
+# re-export recipher-aead and recipher-normalize, and are never published.
+[[package]]
+name = "vitaminc-aead"
+release = false
+publish = false
+
 [[package]]
 name = "vitaminc-normalize"
 release = false

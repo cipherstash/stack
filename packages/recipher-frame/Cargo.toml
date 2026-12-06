@@ -1,6 +1,6 @@
 [package]
 name = "recipher-frame"
-description = "Transport frame and ciphertext codec for carrying Vitamin-C AEAD values and ciphertexts across an FFI boundary, and a versioned storage profile for values that are kept. Part of the Vitamin-C cryptographic suite."
+description = "Transport frame and ciphertext codec for carrying recipher-aead values and ciphertexts across an FFI boundary, and a versioned storage profile for values that are kept."
 documentation = "https://docs.rs/recipher-frame"
 version = "0.10.0"
 repository = "https://github.com/cipherstash/stack"
@@ -11,12 +11,6 @@ license = "MIT"
 keywords = ["cryptography", "security"]
 categories = ["cryptography"]
 rust-version = "1.89.0"
-# Not published yet. The crate was vitaminc-aead-frame, and crates.io still
-# serves vitaminc-aead-frame 0.10.0, published from cipherstash/vitaminc. Only
-# crates in this repository depend on it, and they name it by path, so no
-# workspace patches crates.io for it. release-plz.toml lists it with
-# `release = false`.
-publish = false
 # scripts/ holds the storage corpus append-only check, which
 # .github/workflows/storage-corpus.yml runs on a pull request that changes
 # testdata/ or scripts/, against the pull request's base branch. It reads git

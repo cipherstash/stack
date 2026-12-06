@@ -1,6 +1,6 @@
 [package]
 name = "recipher-derive"
-description = "Derive macros for recipher-aead. Part of the VitaminC cryptographic suite."
+description = "Derive macros for recipher-aead: Encrypt and Decrypt."
 documentation = "https://docs.rs/recipher-derive"
 version = "0.10.0"
 repository = "https://github.com/cipherstash/stack"
@@ -11,11 +11,6 @@ license = "MIT"
 keywords = ["cryptography", "security"]
 categories = ["cryptography"]
 rust-version = "1.89.0"
-# Not published from this repository yet: crates.io serves 0.10.0, which was
-# published from cipherstash/vitaminc. release-plz.toml lists it with
-# `release = false`. Every workspace that resolves it patches crates.io's
-# copy to this one.
-publish = false
 
 [lib]
 proc-macro = true
@@ -32,8 +27,10 @@ syn = { version = "3", features = ["full", "extra-traits"] }
 
 [dev-dependencies]
 # Compile and run the public attribute examples against their consumer APIs.
-# The `vitaminc` umbrella comes from crates.io, and resolves vitaminc-aead
-# and this crate through the workspace's `[patch.crates-io]`.
+# The `vitaminc` umbrella comes from crates.io and depends on vitaminc-aead,
+# the old name of recipher-aead. The workspace's `[patch.crates-io]` points
+# that name at the thin crate, which re-exports recipher-aead. So the
+# umbrella's `aead` module is recipher-aead.
 recipher-aead = { path = "../recipher-aead" }
 vitaminc = { version = "0.10.0", default-features = false, features = ["aead"] }
 zeroize = { version = "1", features = ["derive"] }

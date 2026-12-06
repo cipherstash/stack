@@ -1,6 +1,6 @@
 [package]
 name = "recipher-normalize"
-description = "Normalized equality terms for the plaintext data model. Part of the Vitamin-C cryptographic suite."
+description = "Normalized equality terms for the plaintext data model of recipher-aead."
 documentation = "https://docs.rs/recipher-normalize"
 version = "0.10.0"
 repository = "https://github.com/cipherstash/stack"
@@ -11,11 +11,6 @@ license = "MIT"
 keywords = ["cryptography", "security"]
 categories = ["cryptography"]
 rust-version = "1.89.0"
-# Not published from this repository yet: crates.io serves 0.10.0, which was
-# published from cipherstash/vitaminc. release-plz.toml lists it with
-# `release = false`. Every workspace that resolves it patches crates.io's
-# copy to this one.
-publish = false
 
 [dependencies]
 recipher-aead = { version = "0.10.0", path = "../recipher-aead" }

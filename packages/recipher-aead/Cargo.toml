@@ -1,6 +1,6 @@
 [package]
 name = "recipher-aead"
-description = "Authenticated Encryption with Associated Data (AEAD) primitives. Part of the Vitamin-C cryptographic suite."
+description = "Authenticated encryption with associated data (AEAD) for structured values: the plaintext data model, the sealed leaf codec, the transport frame and the AES-256-GCM cipher."
 documentation = "https://docs.rs/recipher-aead"
 version = "0.10.0"
 repository = "https://github.com/cipherstash/stack"
@@ -11,11 +11,6 @@ license = "MIT"
 keywords = ["cryptography", "security"]
 categories = ["cryptography"]
 rust-version = "1.89.0"
-# Not published from this repository yet: crates.io serves 0.10.0, which was
-# published from cipherstash/vitaminc. release-plz.toml lists it with
-# `release = false`. Every workspace that resolves it patches crates.io's
-# copy to this one.
-publish = false
 
 [package.metadata.docs.rs]
 features = ["aes", "jiff", "rust_decimal", "uuid", "hlist"]
@@ -100,8 +95,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(recipher_aead_rust_crypto)
 
 [dev-dependencies]
 # Only the test that pins `into_aad` and `into_prf_context` to the same
-# bytes needs the PRF crate. It comes from crates.io, and resolves this
-# crate through the workspace's `[patch.crates-io]`.
+# bytes needs the PRF crate. It comes from crates.io and names this crate
+# by its old name. The workspace's `[patch.crates-io]` points that name at
+# the thin crate in packages/vitaminc-aead, which re-exports this one.
 vitaminc-prf = "0.10.0"
 vitaminc-context = { version = "0.10.0", features = ["arbitrary"] }
 quickcheck = "1.1.0"
