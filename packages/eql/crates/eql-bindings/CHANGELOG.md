@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A stored `c` may start with `rc:1:`.** A reader takes `rc:1:` or
+  `stack-encrypt:1:` before the base64 of the sealed leaf. With the same
+  base64, both open to the same value. Any other prefix is still refused
+  with the error "unsupported EQL ciphertext producer or version".
+  - A new value is still written with `stack-encrypt:1:`.
+  - A later release writes `rc:1:`. A reader from an earlier release
+    refuses that prefix, so upgrade every reader to this release first.
 - **Read one child of a JSON tree node** (#1677). Your app can now decrypt
   one entry that `eql_v4.json_tree_children` returned, without fetching
   the parent's whole subtree.

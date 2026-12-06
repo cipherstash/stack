@@ -41,6 +41,13 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Added
 
+- A stored EQL value whose `c` starts with `rc:1:` decrypts. With the same
+  base64 after the prefix, it opens to the same value as one whose `c`
+  starts with `stack-encrypt:1:`. The SDK still writes values with
+  `stack-encrypt:1:`. A later release writes `rc:1:`. A release before
+  this one cannot read that prefix. So upgrade every program that reads EQL
+  values to this release before any program that writes them moves to
+  the later release.
 - `gensupport.UUID`, the kind `"uuid"`: a field that the engine seals and
   opens as a UUID. A UUID is sixteen bytes with the logical type UUID. The
   field takes an equality index, and no order or match index. The value of

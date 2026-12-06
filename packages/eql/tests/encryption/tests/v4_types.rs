@@ -2052,6 +2052,32 @@ async fn frozen_json_rows_the_go_sdk_stored_still_open() {
     }
 }
 
+/// Each stored value's `c` with its `stack-encrypt:1:` prefix replaced by
+/// `rc:1:`, in memory: the committed file does not change.
+fn under_the_rc_prefix(stored: &mut std::collections::BTreeMap<String, serde_json::Value>) {
+    for (name, value) in stored.iter_mut() {
+        let c = value["c"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: a stored value has a `c`"));
+        let body = c
+            .strip_prefix("stack-encrypt:1:")
+            .unwrap_or_else(|| panic!("{name}: the frozen rows carry the old prefix"));
+        value["c"] = serde_json::Value::String(format!("rc:1:{body}"));
+    }
+}
+
+/// The frozen `Json` rows open the same when each `c` carries `rc:1:`.
+#[tokio::test]
+async fn frozen_json_rows_open_under_the_rc_prefix() {
+    let mut fixture = go_settings::frozen();
+    assert!(!fixture.rows.is_empty());
+    let cipher = go_rows::cipher(&fixture.seed).await;
+    for row in &mut fixture.rows {
+        under_the_rc_prefix(&mut row.stored);
+        go_settings::open_row(&cipher, row).await;
+    }
+}
+
 /// The Go-sealed smallint rows in PostgreSQL: each value passes its domain
 /// check, and `=` with the fixture's `SmallintEq` query (which the Go SDK's
 /// test derives byte for byte) finds the rows holding that value.
@@ -2609,6 +2635,19 @@ async fn frozen_rows_the_go_sdk_stored_still_open() {
     assert!(!fixture.rows.is_empty());
     let cipher = go_rows::cipher(&fixture.seed).await;
     for row in &fixture.rows {
+        go_rows::open_row(&cipher, row).await;
+    }
+}
+
+/// The frozen rows open to the same plaintexts when each `c` carries
+/// `rc:1:`, field by field.
+#[tokio::test]
+async fn frozen_rows_open_under_the_rc_prefix() {
+    let mut fixture = go_rows::frozen();
+    assert!(!fixture.rows.is_empty());
+    let cipher = go_rows::cipher(&fixture.seed).await;
+    for row in &mut fixture.rows {
+        under_the_rc_prefix(&mut row.stored);
         go_rows::open_row(&cipher, row).await;
     }
 }

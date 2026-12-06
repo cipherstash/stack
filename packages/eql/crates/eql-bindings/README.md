@@ -367,8 +367,10 @@ only `v`, `i`, and `hm` and requests no data keys. Neither EQL type implements
 the plaintext-side `Encrypt` or `Decrypt` traits.
 
 This is a **new producer profile**, independent of existing cipherstash-client
-ciphertext and terms. `c` is `stack-encrypt:1:` followed by padded standard base64 of Stack
-Encrypt's native `SealedValue` bytes; `hm` is the native 32-byte equality term
+ciphertext and terms. `c` is a prefix followed by padded standard base64 of Stack
+Encrypt's native `SealedValue` bytes. A writer writes the prefix `stack-encrypt:1:`.
+A reader takes `stack-encrypt:1:` or `rc:1:` and gets the same value from each, and
+refuses any other prefix. `hm` is the native 32-byte equality term
 encoded as hex. Serde handles the final EQL JSON envelope only. SQL consumes
 these payloads through the `public.eql_v4_text_eq` and
 `eql_v4.query_text_eq` domains and their equality extractor index. Writers and
@@ -508,7 +510,7 @@ assumed. Outcomes against today's sources:
 | Writer | Reader and query producer | Outcome |
 | --- | --- | --- |
 | Rust (`stack-encrypt` profile) | Rust (`stack-encrypt` profile) | **Proven.** `tests/encryption/tests/text_eq.rs`: JSON round trip, both canonical directions, PostgreSQL insert and equality query. `tests/encryption/tests/v4_types.rs`: the same for the other producible v4 types, in both directions between the typed plaintexts and the by-name dispatch's value frames. |
-| JS / FFI (`cipherstash-client` profile) | Rust | **Not supported.** `c` lacks the `stack-encrypt:1:` prefix and is refused loudly on decryption. A Rust probe against such a column is accepted by SQL and matches nothing. |
+| JS / FFI (`cipherstash-client` profile) | Rust | **Not supported.** `c` has neither the `stack-encrypt:1:` nor the `rc:1:` prefix and is refused loudly on decryption. A Rust probe against such a column is accepted by SQL and matches nothing. |
 | Rust (`stack-encrypt` profile) | JS / FFI | **Not supported.** The JS reader does not know the `stack-encrypt:1:` prefix and the two profiles' equality terms never match. |
 
 Rows 2 and 3 need compatible encryption, decryption and index derivation on
