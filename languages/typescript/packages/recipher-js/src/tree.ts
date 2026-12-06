@@ -419,7 +419,8 @@ function visitMap<T>(
  * active while the child is read, so a visitor of the child cannot move
  * its parent's reader. When the child's visitor fails, the reader moves to
  * the end of the child. A parent visitor that goes on reading then reads
- * its next child from where that child starts.
+ * its next child from where that child starts. The same holds when the
+ * child's visitor throws.
  */
 function child<T>(
   c: Cursor,
@@ -442,6 +443,11 @@ function child<T>(
     if (e instanceof Malformed) {
       return err(malformed())
     }
+    // A visitor threw. Move to the end of the child before the exception
+    // leaves. A parent visitor that catches it then reads its next child
+    // from where that child starts.
+    c.pos = start
+    skip(c, depth)
     throw e
   } finally {
     c.active = outer

@@ -459,6 +459,39 @@ describe('a reader', () => {
     )
   })
 
+  it('reads the next child from its start after a child throws', () => {
+    const text = (value: string) => new TextEncoder().encode(value)
+    const bytes = encodeCipherText({
+      kind: 'sequence',
+      elements: [
+        {
+          kind: 'map',
+          entries: [['a', { kind: 'sealed', leaf: text('INSIDE-CHILD') }]],
+        },
+        { kind: 'sealed', leaf: text('SECOND') },
+      ],
+    }).unwrap()
+    class Thrower extends DefaultVisitor<null> {
+      override map(entries: MapReader): R<null> {
+        entries.nextKey()
+        throw new Error('the visitor threw')
+      }
+    }
+    class Leaf extends DefaultVisitor<string> {
+      override sealed(leaf: Uint8Array) {
+        return ok(new TextDecoder().decode(leaf))
+      }
+    }
+    class Parent extends DefaultVisitor<string | undefined> {
+      override sequence(elements: SequenceReader): R<string | undefined> {
+        expect(() => elements.next(new Thrower())).toThrow('the visitor threw')
+        const next = elements.next(new Leaf())
+        return next === undefined ? ok(undefined) : next
+      }
+    }
+    expect(decodeCipherText(bytes, new Parent()).unwrap()).toBe('SECOND')
+  })
+
   it('needs a key before a value', () => {
     class ValueFirst extends DefaultVisitor<null> {
       override map(entries: MapReader) {
