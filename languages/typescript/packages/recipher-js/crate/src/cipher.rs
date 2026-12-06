@@ -52,6 +52,7 @@ macro_rules! with_engine {
         }
     };
 }
+pub(crate) use with_engine;
 
 /// A cipher: the engine, and the keysets it can use. A keyset is a group
 /// of keys in ZeroKMS, CipherStash's key service.
@@ -140,6 +141,32 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
         ciphertext: Unknown<'_>,
     ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
         open(env, &self.engine, ciphertext, Confined::No)
+    }
+
+    /// Decrypts a record from its ciphertext tree, with the plan it was
+    /// encrypted with. `tree` is the transport bytes that
+    /// `keyset.encryptRecord` returned. The record can be from any of this
+    /// cipher's keysets. A batch of records decrypts to an array of
+    /// records.
+    ///
+    /// Only the sealed fields and the passthrough fields come back. A search
+    /// term is one-way.
+    ///
+    /// Resolves to an `Err` with the code `recipher_js::not_a_tree` when
+    /// `tree` is not a `Uint8Array` of one ciphertext tree. A plan
+    /// that does not fit the tree is Stack Encrypt's error. The promise
+    /// does not reject.
+    #[napi(
+        ts_args_type = "tree: Uint8Array, plan: Readonly<Record<string, unknown>>",
+        ts_return_type = "Promise<Result<unknown, RecipherError>>"
+    )]
+    pub fn decrypt_record<'e>(
+        &self,
+        env: &'e Env,
+        tree: Unknown<'_>,
+        plan: Unknown<'_>,
+    ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
+        crate::record::decrypt(env, &self.engine, tree, plan)
     }
 
     /// Returns the type's name.
@@ -262,6 +289,37 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
         ciphertext: Unknown<'_>,
     ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
         open(env, &self.engine, ciphertext, Confined::ToDefault)
+    }
+
+    /// Encrypts a record with a plan, and returns the record's ciphertext
+    /// tree as transport bytes. Read the tree with `decodeCipherText`.
+    ///
+    /// A record is an object of fields, or an array of them for a batch. The
+    /// plan names each field: the context it is encrypted under, its
+    /// outputs, and its type. For example:
+    ///
+    /// ```ts
+    /// { age: { context: ['users', 'age'], outputs: ['c', 'eq'], type: 'uint32' } }
+    /// ```
+    ///
+    /// The keyset makes one key request for the whole call. Transport bytes
+    /// are not a stored format: store what a type builds from the tree, not
+    /// the bytes. A passthrough field is plaintext in the bytes.
+    ///
+    /// A plan that Stack Encrypt refuses, or a record that does not fit the
+    /// plan, resolves to Stack Encrypt's error. The promise does not
+    /// reject.
+    #[napi(
+        ts_args_type = "record: unknown, plan: Readonly<Record<string, unknown>>",
+        ts_return_type = "Promise<Result<Uint8Array, RecipherError>>"
+    )]
+    pub fn encrypt_record<'e>(
+        &self,
+        env: &'e Env,
+        record: Unknown<'_>,
+        plan: Unknown<'_>,
+    ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
+        crate::record::encrypt(env, &self.engine, record, plan)
     }
 
     /// Returns the type's name.

@@ -99,6 +99,11 @@ pub(crate) enum Error {
         help("Read stored bytes with Ciphertext.fromBytes.")
     )]
     NotACiphertext,
+    /// `decryptRecord` given something that is not the transport bytes of
+    /// one ciphertext tree.
+    #[error("decryptRecord takes a ciphertext tree, as the bytes that encryptRecord returns")]
+    #[diagnostic(code(recipher_js::not_a_tree))]
+    NotATree,
     /// `Ciphertext.fromBytes` given something that is not bytes.
     #[error("a ciphertext is read from a Uint8Array")]
     #[diagnostic(code(recipher_js::not_bytes))]
@@ -598,6 +603,7 @@ mod tests {
             Error::null_value(None),
             Error::UnsafeInteger,
             Error::NotACiphertext,
+            Error::NotATree,
             Error::NotBytes,
             Error::Options,
             Error::JsonKind,
@@ -623,6 +629,7 @@ mod tests {
                 | Error::NullValue { .. }
                 | Error::UnsafeInteger
                 | Error::NotACiphertext
+                | Error::NotATree
                 | Error::NotBytes
                 | Error::Options
                 | Error::JsonKind
@@ -673,6 +680,7 @@ mod tests {
             }
             Error::Value
             | Error::Threw
+            | Error::NotATree
             | Error::NotBytes
             | Error::OpenedType { .. }
             | Error::NotADocument

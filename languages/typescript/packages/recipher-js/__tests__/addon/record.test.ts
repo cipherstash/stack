@@ -1,0 +1,159 @@
+/**
+ * Records through the language binding: `keyset.encryptRecord` returns a
+ * ciphertext tree, the TypeScript reader reads it, and
+ * `cipher.decryptRecord` takes it back.
+ */
+import { describe, expect, it } from 'vitest'
+import { err, ok, type RecipherError, type Result } from '../../src/index'
+import { testCipher } from '../../src/testing'
+import {
+  type CipherTextNode,
+  DefaultVisitor,
+  decodeCipherText,
+  encodeCipherText,
+  type MapReader,
+  type SequenceReader,
+  type Visitor,
+} from '../../src/tree'
+
+const plan = {
+  age: { context: ['users', 'age'], outputs: ['c', 'eq'], type: 'uint32' },
+  name: { context: ['users', 'name'], outputs: ['passthrough'] },
+}
+
+/** What a reader finds under one field: its output names, in order. */
+class Outputs extends DefaultVisitor<string[]> {
+  override map(entries: MapReader) {
+    const names: string[] = []
+    for (;;) {
+      const key = entries.nextKey()
+      if (key === undefined) return ok(names)
+      if (key.isErr()) return key.map(() => names)
+      names.push(key.value)
+    }
+  }
+}
+
+/** The fields of one record, and the outputs under each. */
+class Fields extends DefaultVisitor<Record<string, string[]>> {
+  override map(entries: MapReader) {
+    const fields: Record<string, string[]> = {}
+    for (;;) {
+      const key = entries.nextKey()
+      if (key === undefined) return ok(fields)
+      if (key.isErr()) return key.map(() => fields)
+      const outputs = entries.nextValue(new Outputs())
+      if (outputs.isErr()) return outputs.map(() => fields)
+      fields[key.value] = outputs.value
+    }
+  }
+}
+
+/** Reads every node, so the tree can be written back. */
+class Whole implements Visitor<CipherTextNode> {
+  sealed(leaf: Uint8Array) {
+    return ok<CipherTextNode, RecipherError>({ kind: 'sealed', leaf })
+  }
+  emptySequence(marker: Uint8Array) {
+    return ok<CipherTextNode, RecipherError>({ kind: 'emptySequence', marker })
+  }
+  emptyMap(marker: Uint8Array) {
+    return ok<CipherTextNode, RecipherError>({ kind: 'emptyMap', marker })
+  }
+  passthrough(frame: Uint8Array) {
+    return ok<CipherTextNode, RecipherError>({ kind: 'passthrough', frame })
+  }
+  term(term: Uint8Array) {
+    return ok<CipherTextNode, RecipherError>({ kind: 'term', term })
+  }
+  sequence(elements: SequenceReader): Result<CipherTextNode, RecipherError> {
+    const out: CipherTextNode[] = []
+    for (;;) {
+      const next = elements.next(this)
+      if (next === undefined) {
+        return ok<CipherTextNode, RecipherError>({
+          kind: 'sequence',
+          elements: out,
+        })
+      }
+      if (next.isErr()) return next
+      out.push(next.value)
+    }
+  }
+  map(entries: MapReader): Result<CipherTextNode, RecipherError> {
+    const out: [string, CipherTextNode][] = []
+    for (;;) {
+      const key = entries.nextKey()
+      if (key === undefined) {
+        return ok<CipherTextNode, RecipherError>({ kind: 'map', entries: out })
+      }
+      if (key.isErr()) return err<RecipherError, CipherTextNode>(key.error)
+      const value = entries.nextValue(this)
+      if (value.isErr()) return value
+      out.push([key.value, value.value])
+    }
+  }
+}
+
+class Rows extends DefaultVisitor<number> {
+  override sequence(elements: SequenceReader) {
+    return ok(elements.remaining())
+  }
+}
+
+describe('a record', () => {
+  it('encrypts to a tree that TypeScript reads, and decrypts from it', async () => {
+    const cipher = (await testCipher()).unwrap()
+    const record = { age: 34, name: 'Ada' }
+    const tree = (
+      await cipher.defaultKeyset().encryptRecord(record, plan)
+    ).unwrap()
+    expect(tree).toBeInstanceOf(Uint8Array)
+
+    const fields = decodeCipherText(tree, new Fields()).unwrap()
+    expect(Object.keys(fields).sort()).toEqual(['age', 'name'])
+    expect(fields.age).toEqual(['c', 'eq'])
+    expect(fields.name).toEqual(['passthrough'])
+
+    const opened = (await cipher.decryptRecord(tree, plan)).unwrap()
+    expect(opened).toEqual({ age: 34n, name: 'Ada' })
+  })
+
+  it('decrypts a batch that TypeScript read and wrote back', async () => {
+    const cipher = (await testCipher()).unwrap()
+    const rows = [
+      { age: 1, name: 'a' },
+      { age: 2, name: 'b' },
+    ]
+    const tree = (
+      await cipher.defaultKeyset().encryptRecord(rows, plan)
+    ).unwrap()
+    expect(decodeCipherText(tree, new Rows()).unwrap()).toBe(2)
+
+    const written = encodeCipherText(
+      decodeCipherText(tree, new Whole()).unwrap(),
+    ).unwrap()
+    expect(written).toEqual(tree)
+    const opened = (await cipher.decryptRecord(written, plan)).unwrap()
+    expect(opened).toEqual([
+      { age: 1n, name: 'a' },
+      { age: 2n, name: 'b' },
+    ])
+  })
+
+  it('refuses bytes that are not one tree, and names no value', async () => {
+    const cipher = (await testCipher()).unwrap()
+    const tree = (
+      await cipher.defaultKeyset().encryptRecord({ age: 34, name: 'Ada' }, plan)
+    ).unwrap()
+    for (const bad of [
+      tree.subarray(0, tree.length - 1),
+      Uint8Array.of(0x02),
+      'not bytes',
+    ]) {
+      const out = await cipher.decryptRecord(bad as Uint8Array, plan)
+      expect(out.err()?.code).toBe('recipher_js::not_a_tree')
+      expect(out.err()?.message).not.toContain('Ada')
+    }
+  })
+})

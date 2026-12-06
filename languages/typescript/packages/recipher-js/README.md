@@ -381,12 +381,41 @@ The package's `build` and `test` scripts never run cargo.
 The addon is loaded when the package is imported.
 The ECMAScript module (ESM) build and the CommonJS build load the same addon, so the two builds share its classes.
 
+## Records as ciphertext trees
+
+`keyset.encryptRecord(record, plan)` encrypts a record and returns its ciphertext tree, as transport bytes.
+A record is an object of fields, or an array of them.
+The plan names each field: the context it is encrypted under, its outputs, and its type.
+An output is the sealed value (`c`), a passthrough value, or a search term such as `eq`.
+
+```ts
+const plan = {
+  age: { context: ['users', 'age'], outputs: ['c', 'eq'], type: 'uint32' },
+}
+const tree = (await keyset.encryptRecord({ age: 34 }, plan)).unwrap()
+const record = (await cipher.decryptRecord(tree, plan)).unwrap()
+```
+
+Read a tree with `decodeCipherText(tree, visitor)`.
+A visitor has one method for each kind of node: `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` and `term`.
+Extend `DefaultVisitor`, and write only the methods for the nodes you read.
+`DefaultVisitor` refuses every other kind with the code `recipher_js::unsupported_shape`.
+A visitor reads a sequence or a map through the reader it is given.
+The reader skips each child that the visitor does not read.
+
+The reader checks the whole tree before it calls a visitor.
+Bytes that are not one tree are an `Err` with the code `recipher_js::malformed_tree`.
+`encodeCipherText(node)` writes a tree back.
+
+Transport bytes are not a stored format, so do not store them.
+A passthrough value is plaintext in the bytes.
+
 ## What is not here yet
 
 These features are not built yet:
 
 - `opaque(..)`, for a whole object;
-- records;
+- stored types built from a record's tree;
 - search terms;
 - credentials passed in code;
 - named keysets;
