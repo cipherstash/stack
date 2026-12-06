@@ -52,8 +52,11 @@ A version moved and the store does not cover it.
    only change is to `imports.lock`, a trusted registry already audits the
    version: commit `imports.lock`.
 2. Otherwise nobody has read the delta. Read it with
-   `cargo vet --store-path supply-chain/vitaminc-aead diff <crate> <old> <new>`
+   `cargo vet diff --store-path supply-chain/vitaminc-aead <crate> <old> <new>`
    and record it with
-   `cargo vet --store-path supply-chain/vitaminc-aead certify <crate> <old> <new>`.
+   `cargo vet certify --store-path supply-chain/vitaminc-aead <crate> <old> <new>`.
+   A subcommand refuses `--store-path` before its name, so the option goes
+   after it. Then run the `cargo vet` command above without `--locked`, and
+   check the diff of `config.toml` as well as `audits.toml`.
    An exemption instead of an audit is a decision for the reviewer of the
    pull request, not a way to make the check pass.
