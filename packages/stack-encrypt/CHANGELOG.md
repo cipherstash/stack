@@ -1831,6 +1831,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A refused match option is named in the plan's refusal.** A record
+  plan whose match index has a wrong option value was refused with the
+  reason `unknown_output`. That reason names no option. The reason now
+  names the option and says what it takes:
+  - `match_tokenizer`: the tokenizer is not `"standard"` or
+    `{"ngram": <length>}`, or the length is 0 or too large for the build to
+    read. On wasm32 that includes a length of 2^32 or more.
+  - `match_downcase`: `downcase` is not a boolean.
+  - `match_short_words`: `short_words` is not a boolean, or is true beside
+    the standard tokenizer or n-grams shorter than 3.
+  - `match_k`: `k` is not an integer from 3 to 16.
+  - `match_m`: `m` is not a power of two from 32 to 65536.
+
+  `IndexSpec::from_frame` gives the same reasons. An options object with a
+  key that is not an option is still `unknown_output`, as is an output that
+  is not one. The error is still `Error::Plan`, with the code
+  `stack_encrypt::dynamic_plan` and the field named. A binding that reads
+  the reason sees the new names. `Reason` is `#[non_exhaustive]`, so the
+  new values add no match arm a binding must write.
+
 - **The `Debug` text of `OpaqueBlob<T>` and `JsonPlaintext` has changed.**
   Both types now derive vitaminc's `OpaqueDebug`, as the crate's other
   secret types do. The text starts with the type's full path and masks the

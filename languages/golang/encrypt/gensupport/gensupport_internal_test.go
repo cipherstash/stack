@@ -768,3 +768,34 @@ func TestAnOpenedValueOfAnotherTypeNamesNoKind(t *testing.T) {
 		t.Errorf("the opaque refusal names what it opened as: %v", err)
 	}
 }
+
+// A match index's options reach the field's plan, and a match index with
+// none leaves the plan's field without them.
+func TestDeclarationLowersMatchOptions(t *testing.T) {
+	plan, err := Declare("profiles").
+		EncryptIndex("name", String, encrypt.Match(encrypt.MatchNgram(4), encrypt.MatchK(6))).
+		EncryptIndex("email", String, encrypt.Equality, encrypt.Match()).
+		plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := plan.Field("name").Match
+	if name == nil || name.Tokenizer == nil || name.Tokenizer.Ngram != 4 || name.K == nil || *name.K != 6 || name.M != nil || name.Downcase != nil || name.ShortWords != nil {
+		t.Fatalf("name's match options = %+v", name)
+	}
+	if plan.Field("email").Match != nil {
+		t.Fatalf("a bare match index has options: %+v", plan.Field("email").Match)
+	}
+	// Each option's value is Stack Encrypt's to check: the host lowers it
+	// as given.
+	plan, err = Declare("profiles").EncryptIndex("name", String, encrypt.Match(encrypt.MatchM(100))).plan()
+	if err != nil || *plan.Field("name").Match.M != 100 {
+		t.Fatalf("a value Stack Encrypt refuses was not lowered as given: %v", err)
+	}
+	// An option given twice is the host's to see, when the declaration is
+	// built.
+	d := Declare("profiles").EncryptIndex("name", String, encrypt.Match(encrypt.MatchM(64), encrypt.MatchM(64)))
+	if err := d.Err(); err == nil || !strings.Contains(err.Error(), `field "name"`) || !strings.Contains(err.Error(), "match option m is given twice") {
+		t.Fatalf("an option given twice: %v", err)
+	}
+}
