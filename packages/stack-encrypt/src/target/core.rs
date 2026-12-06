@@ -28,9 +28,11 @@ pub(crate) trait Term<S, K, Ctx>: Sized {
 /// and uses no context. The context is applied when the staged value is
 /// sealed.
 ///
-/// A refused context drops `source` as it is. Every caller passes a borrow,
-/// or checks the context first ([`ciphertext`](super::ciphertext) does), so
-/// no plaintext copy reaches that path.
+/// The context is checked before anything else. When it is refused, an
+/// owned `source` is still walked into a staged value. The staged value
+/// wipes its plaintext when it is dropped. So a refusal never frees a plaintext
+/// without wiping it. A borrowed `source` is walked the same way, and the
+/// caller keeps the value it lent.
 pub(crate) fn encrypt_opaque<'a, 'c, S: Encrypt, K, T: IntoContext<'c>>(
     source: S,
     cipher: &'a KeysetCipher<'_, K>,
@@ -39,6 +41,8 @@ pub(crate) fn encrypt_opaque<'a, 'c, S: Encrypt, K, T: IntoContext<'c>>(
     let context = context.into_context();
     let descriptor = Descriptor::from_piece(&context);
     if let Err(error) = descriptor.check() {
+        // Dropping the staged value wipes its leaves.
+        drop(recipher_aead::plan::<_, Unspecified>(source));
         return Pending::failed(cipher, error);
     }
     let piece = context.clone().into_owned();
@@ -133,4 +137,50 @@ fn retrieve_requests(tree: &StackCipherText, descriptor: &Descriptor) -> Vec<Req
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    use recipher_aead::{Encrypt, Sink};
+    use stack_kms::FakeDataKeySource;
+
+    use crate::{Descriptor, Error, StackCipher};
+
+    /// A source that records whether it was walked. An owned plaintext is
+    /// wiped by its walk, so a source that is never walked is freed with
+    /// its plaintext still in it.
+    struct Walked(Arc<AtomicBool>);
+
+    impl Encrypt for Walked {
+        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.0.store(true, Ordering::SeqCst);
+            "secret".visit(sink)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_context_still_walks_an_owned_source() {
+        let cipher = StackCipher::builder()
+            .kms(FakeDataKeySource::new())
+            .init()
+            .await
+            .unwrap();
+        let keyset = cipher.default_keyset();
+        let walked = Arc::new(AtomicBool::new(false));
+        let context = "a".repeat(Descriptor::MAX_LEN + 1);
+        let refused = keyset
+            .encrypt_tree(Walked(Arc::clone(&walked)), context.as_str())
+            .await;
+        assert!(
+            matches!(refused, Err(Error::DescriptorTooLong { .. })),
+            "an over-long context is refused"
+        );
+        assert!(
+            walked.load(Ordering::SeqCst),
+            "the refused source was walked, so its plaintext was wiped"
+        );
+    }
 }
