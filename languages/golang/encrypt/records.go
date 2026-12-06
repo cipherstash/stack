@@ -91,22 +91,9 @@ func (cph *Cipher) Seal(ctx context.Context, plan *record.Plan, rows []record.So
 		return nil, err
 	}
 	defer wipe(out)
-	tree, err := unmarshalCipherText(out)
+	sealed, err := frame.DecodeCipherText(out, sealedRows{p: p, rows: len(rows)})
 	if err != nil {
 		return nil, guest.BadAnswer("se_encrypt_record", err)
-	}
-	items, ok := tree.([]any)
-	if !ok {
-		return nil, guest.BadAnswer("se_encrypt_record", fmt.Errorf("it is %s, not a list of rows", guest.KindOf(tree)))
-	}
-	if len(items) != len(rows) {
-		return nil, guest.BadAnswer("se_encrypt_record", countMismatch("rows", len(items), len(rows)))
-	}
-	sealed := make([]record.Sealed, len(items))
-	for i, item := range items {
-		if sealed[i], err = sealedOf(p, item); err != nil {
-			return nil, guest.BadAnswer("se_encrypt_record", fmt.Errorf("row %d: %w", i, err))
-		}
 	}
 	return sealed, nil
 }
@@ -376,65 +363,63 @@ func nilEncryptable(v any) bool {
 	return false
 }
 
-// sealedOf lifts one decoded record node into the per-field outputs.
-func sealedOf(p *record.Plan, node any) (record.Sealed, error) {
-	fields, ok := node.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("record came back as %T", node)
+// The visitors below read the answer of se_encrypt_record: a list of rows,
+// each a map of field to outputs, as frame.DecodeCipherText hands it over.
+// They build the per-field outputs directly, with no tree in between. Each
+// error says where in the answer the node was, and never what it held.
+
+// sealedRows reads the list of rows. rows is how many rows were sent.
+type sealedRows struct {
+	frame.DefaultVisitor[[]record.Sealed]
+	p    *record.Plan
+	rows int
+}
+
+func (v sealedRows) Sequence(items *frame.SequenceReader) ([]record.Sealed, error) {
+	if items.Remaining() != v.rows {
+		return nil, countMismatch("rows", items.Remaining(), v.rows)
 	}
-	sealed := make(record.Sealed, len(fields))
-	for name, outputs := range fields {
+	sealed := make([]record.Sealed, 0, v.rows)
+	for i := 0; ; i++ {
+		row, ok, err := frame.NextElement(items, sealedRow{p: v.p})
+		if err != nil {
+			return nil, fmt.Errorf("row %d: %w", i, err)
+		}
+		if !ok {
+			return sealed, nil
+		}
+		sealed = append(sealed, row)
+	}
+}
+
+// sealedRow reads one row: a map of each field to its outputs.
+type sealedRow struct {
+	frame.DefaultVisitor[record.Sealed]
+	p *record.Plan
+}
+
+func (v sealedRow) Map(fields *frame.MapReader) (record.Sealed, error) {
+	p := v.p
+	sealed := make(record.Sealed, fields.Remaining())
+	for {
+		name, ok, err := fields.NextKey()
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			break
+		}
 		if p.Field(name) == nil && name != p.ContextField {
 			return nil, fmt.Errorf("the engine returned a field %q the plan does not name", name)
 		}
-		om, ok := outputs.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("field %q came back as %T", name, outputs)
-		}
 		var o record.Outputs
 		if name == p.ContextField {
-			// The context field comes back as it went in: a passthrough
-			// carrying the label, which the record stores in the clear.
-			if len(om) != 1 {
-				return nil, fmt.Errorf("the context field %q came back with %d outputs", name, len(om))
-			}
-			plain, ok := om[string(record.Passthrough)].(value.Plain)
-			if !ok {
-				return nil, fmt.Errorf("the context field %q did not come back as a passthrough", name)
-			}
-			if o.Context, ok = plain.V.(string); !ok {
-				return nil, fmt.Errorf("the context field %q came back as a %T, not a string", name, plain.V)
-			}
-			sealed[name] = o
-			continue
+			o, err = frame.NextValue(fields, contextOutputs{name: name})
+		} else {
+			o, err = frame.NextValue(fields, fieldOutputs{name: name})
 		}
-		for key, out := range om {
-			if key == string(record.Ciphertext) {
-				leaf, ok := out.(Ciphertext)
-				if !ok {
-					return nil, fmt.Errorf("field %q: the ciphertext is a %T, not one leaf", name, out)
-				}
-				o.Ciphertext = leaf
-				continue
-			}
-			if key == record.EQLKey {
-				// The EQL value's JSON, as a passthrough byte node; the
-				// ciphertext is inside the JSON.
-				value, err := passthroughBytes(out)
-				if err != nil {
-					return nil, fmt.Errorf("field %q: the EQL value: %v", name, err)
-				}
-				o.EQL = value
-				continue
-			}
-			term, err := termBytes(out)
-			if err != nil {
-				return nil, fmt.Errorf("field %q output %q: %v", name, key, err)
-			}
-			if o.Terms == nil {
-				o.Terms = map[record.Output][]byte{}
-			}
-			o.Terms[record.Output(key)] = term
+		if err != nil {
+			return nil, err
 		}
 		sealed[name] = o
 	}
@@ -452,26 +437,105 @@ func sealedOf(p *record.Plan, node any) (record.Sealed, error) {
 	return sealed, nil
 }
 
-// termBytes unwraps a term node.
-func termBytes(node any) ([]byte, error) {
-	term, ok := node.(frame.Term)
-	if !ok {
-		return nil, fmt.Errorf("term node is %T, not a term", node)
-	}
-	return term, nil
+// contextOutputs reads the outputs of the context field. The field comes
+// back as it went in: a passthrough that contains the label. The record
+// stores the label in the clear.
+type contextOutputs struct {
+	frame.DefaultVisitor[record.Outputs]
+	name string
 }
 
-// passthroughBytes unwraps a passthrough node whose value is bytes.
-func passthroughBytes(node any) ([]byte, error) {
-	plain, ok := node.(value.Plain)
-	if !ok {
-		return nil, fmt.Errorf("node is %T, not a passthrough", node)
+func (v contextOutputs) Map(outputs *frame.MapReader) (record.Outputs, error) {
+	if n := outputs.Remaining(); n != 1 {
+		return record.Outputs{}, fmt.Errorf("the context field %q came back with %d outputs", v.name, n)
 	}
+	key, _, err := outputs.NextKey()
+	if err != nil {
+		return record.Outputs{}, err
+	}
+	if key != string(record.Passthrough) {
+		return record.Outputs{}, fmt.Errorf("the context field %q did not come back as a passthrough", v.name)
+	}
+	label, err := frame.NextValue(outputs, passthroughString{})
+	if err != nil {
+		return record.Outputs{}, fmt.Errorf("the context field %q: %w", v.name, err)
+	}
+	return record.Outputs{Context: label}, nil
+}
+
+// fieldOutputs reads the outputs of one field: its ciphertext, its EQL
+// value, and a term for each index.
+type fieldOutputs struct {
+	frame.DefaultVisitor[record.Outputs]
+	name string
+}
+
+func (v fieldOutputs) Map(outputs *frame.MapReader) (record.Outputs, error) {
+	var o record.Outputs
+	for {
+		key, ok, err := outputs.NextKey()
+		if err != nil {
+			return record.Outputs{}, err
+		}
+		if !ok {
+			return o, nil
+		}
+		switch key {
+		case string(record.Ciphertext):
+			if o.Ciphertext, err = frame.NextValue(outputs, oneLeaf{}); err != nil {
+				return record.Outputs{}, fmt.Errorf("field %q: the ciphertext is not one leaf: %w", v.name, err)
+			}
+		case record.EQLKey:
+			// The EQL value's JSON, as a passthrough byte node; the
+			// ciphertext is inside the JSON.
+			if o.EQL, err = frame.NextValue(outputs, passthroughBytes{}); err != nil {
+				return record.Outputs{}, fmt.Errorf("field %q: the EQL value: %w", v.name, err)
+			}
+		default:
+			term, err := frame.NextValue(outputs, termNode{})
+			if err != nil {
+				return record.Outputs{}, fmt.Errorf("field %q output %q: %w", v.name, key, err)
+			}
+			if o.Terms == nil {
+				o.Terms = map[record.Output][]byte{}
+			}
+			o.Terms[record.Output(key)] = term
+		}
+	}
+}
+
+// oneLeaf reads a sealed leaf as a Ciphertext.
+type oneLeaf struct {
+	frame.DefaultVisitor[Ciphertext]
+}
+
+func (oneLeaf) Sealed(leaf []byte) (Ciphertext, error) { return Ciphertext(leaf), nil }
+
+// termNode reads a term node as its bytes.
+type termNode struct{ frame.DefaultVisitor[[]byte] }
+
+func (termNode) Term(term frame.Term) ([]byte, error) { return term, nil }
+
+// passthroughBytes reads a passthrough node whose value is bytes.
+type passthroughBytes struct{ frame.DefaultVisitor[[]byte] }
+
+func (passthroughBytes) Passthrough(plain value.Plain) ([]byte, error) {
 	b, ok := plain.V.([]byte)
 	if !ok {
-		return nil, fmt.Errorf("passthrough payload is %T, not bytes", plain.V)
+		return nil, errors.New("the passthrough value is not bytes")
 	}
 	return b, nil
+}
+
+// passthroughString reads a passthrough node whose value is a string.
+type passthroughString struct{ frame.DefaultVisitor[string] }
+
+func (passthroughString) Passthrough(plain value.Plain) (string, error) {
+	label, ok := plain.V.(string)
+	if !ok {
+		return "", errors.New("the passthrough value is not a string")
+	}
+	return label, nil
 }
 
 // errNoCiphertext is a stored record missing a field the plan seals.
