@@ -4,6 +4,11 @@ Every fixture here is Biome-formatted. After regenerating one, run `pnpm
 run code:fix` before committing. Each test compares its fixture as parsed
 JSON, so the layout does not fail it.
 
+The one exception is the `shabytetestvectors` folder. That folder has SHA-2
+test vectors from the US National Institute of Standards and Technology
+(NIST), in NIST's own text format, which is not JSON. Biome does not format
+them. The folder's README says where they come from.
+
 # Record fixture: `record_lowering.json`
 
 One declaration, two authors, one engine. Typed Rust code (the engine's
