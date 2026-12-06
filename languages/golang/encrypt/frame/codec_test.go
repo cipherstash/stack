@@ -650,27 +650,47 @@ func TestMarshalRejectsDepthBomb(t *testing.T) {
 	}
 }
 
-// A []any nested to the limit encodes, as the decoders read it. Each
+// A value nested to the limit encodes, as the decoders read it. Each
 // element of a []any is an interface, and the interface adds no level of
-// its own.
+// its own. An empty sequence or map is a value too: it may be at the
+// limit, and one level past it is refused.
 func TestMarshalTakesAnyNestedToTheLimit(t *testing.T) {
-	var v any
-	for range maxDepth {
-		v = []any{v}
+	cases := []struct {
+		name  string
+		inner any
+	}{
+		{"a nil", nil},
+		{"an empty sequence", []any{}},
+		{"an empty map", map[string]any{}},
 	}
-	buf, err := Marshal(v)
-	if err != nil {
-		t.Fatalf("Marshal at the limit: %v", err)
-	}
-	back, err := Unmarshal(buf)
-	if err != nil {
-		t.Fatalf("Unmarshal at the limit: %v", err)
-	}
-	if !reflect.DeepEqual(back, v) {
-		t.Fatal("the value read back differs")
-	}
-	if _, err := Marshal([]any{v}); !errors.Is(err, ErrTooDeep) {
-		t.Fatalf("one level past the limit: got %v, want ErrTooDeep", err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			v := tc.inner
+			for range maxDepth {
+				v = []any{v}
+			}
+			buf, err := Marshal(v)
+			if err != nil {
+				t.Fatalf("Marshal at the limit: %v", err)
+			}
+			back, err := Unmarshal(buf)
+			if err != nil {
+				t.Fatalf("Unmarshal at the limit: %v", err)
+			}
+			again, err := Marshal(back)
+			if err != nil {
+				t.Fatalf("Marshal of the value read back: %v", err)
+			}
+			if !bytes.Equal(again, buf) {
+				t.Fatal("the value read back encodes to other bytes")
+			}
+			if _, err := Marshal([]any{v}); !errors.Is(err, ErrTooDeep) {
+				t.Fatalf("one level past the limit: got %v, want ErrTooDeep", err)
+			}
+			if _, err := Marshal(map[string]any{"k": v}); !errors.Is(err, ErrTooDeep) {
+				t.Fatalf("one level past the limit, in a map: got %v, want ErrTooDeep", err)
+			}
+		})
 	}
 }
 

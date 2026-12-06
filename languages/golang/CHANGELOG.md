@@ -268,8 +268,9 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   encoder counted each element of a `[]any` as one level, and the `[]any`
   as another. So it refused a value nested past 64 levels. The decoders, in
   Go and in Rust, read values nested to 128 levels. A passthrough value
-  that the SDK read could then fail to encode again. Now the encoder takes
-  what the decoders take.
+  that the SDK read could then fail to encode again. The encoder also
+  refused an empty sequence or map at the deepest level. Now the encoder
+  takes what the decoders take.
 - **Other calls no longer wait behind a token refresh** (#1958). An
   `auth.Strategy` is shared by every encrypt and decrypt in a process, and
   about once every 15 minutes its token is refreshed with the token
