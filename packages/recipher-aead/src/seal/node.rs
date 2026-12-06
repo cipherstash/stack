@@ -1,3 +1,5 @@
+use vitaminc_protected::{OpaqueDebug, TimingSafeEq};
+
 /// The ciphertext tree [`encrypt`](fn@crate::encrypt) produces and
 /// [`decrypt`](fn@crate::decrypt) consumes.
 ///
@@ -28,6 +30,11 @@
 /// has no canonical byte representation: hosts project it onto their native
 /// structures (a JS object tree, the Go binding's transport codec), with
 /// leaves as opaque byte strings.
+///
+/// A [`Term`](CipherText::Term) holds a search term that an index derived
+/// from a value, stored beside the value's ciphertext. Nothing in this
+/// crate writes one: a caller that derives terms puts each in a map, under
+/// a key that says which term it is.
 #[derive(Debug)]
 pub enum CipherText<Leaf, P> {
     /// A single sealed value.
@@ -52,4 +59,43 @@ pub enum CipherText<Leaf, P> {
     /// unauthenticated**. Non-sensitive data only — see
     /// [`Sink::passthrough`](crate::Sink::passthrough).
     Passthrough(P),
+    /// A search term: bytes an index derived from a value. It is not
+    /// encrypted and not authenticated, and it is not a sealed leaf, so it
+    /// does not count as the sealed content of the container it is in.
+    ///
+    /// A term is an entry of a map. Opening and walking a tree skip it,
+    /// and refuse one at the root or as an element of a sequence.
+    Term(Term),
+}
+
+/// The bytes of a search term, such as an equality term.
+///
+/// The bytes do not say what kind of term they are: the map key above the
+/// [`CipherText::Term`] node says that. A term is derived from a value but
+/// is not the value, and it is kept in the clear beside the value's
+/// ciphertext. Its `Debug` output does not show the bytes.
+#[derive(Clone, OpaqueDebug, TimingSafeEq)]
+pub struct Term(Vec<u8>);
+
+impl Term {
+    /// A term made of these bytes.
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
+    /// The term's bytes.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// The term's bytes, owned.
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+impl From<Vec<u8>> for Term {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
 }

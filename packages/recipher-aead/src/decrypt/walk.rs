@@ -12,7 +12,8 @@
 //!
 //! The walk checks the rules the encrypt sink enforced: an empty marker
 //! must be empty, a container must have something sealed in it, and map
-//! keys must be distinct.
+//! keys must be distinct. A term is an entry of a map that the sink is not
+//! given: the walk leaves it out, and refuses one anywhere else.
 
 use core::convert::Infallible;
 use std::collections::HashSet;
@@ -21,7 +22,9 @@ use vitaminc_protected::{Buffer, Controlled};
 
 use crate::leaf::{self, Item};
 use crate::plaintext::{Error, MapSink, SeqSink, Sink, SourceError};
-use crate::seal::{open_all, open_all_async, AsyncCipher, Cipher, Node, OpenError, Opened};
+use crate::seal::{
+    open_all, open_all_async, sealed_any, AsyncCipher, Cipher, Node, OpenError, Opened,
+};
 use crate::{CipherText, IntoAad};
 
 /// Why decryption failed.
@@ -143,19 +146,19 @@ where
     walk(opened, sink).map_err(DecryptError::with_cipher)
 }
 
-fn sealed_any<'n, L: 'n>(mut nodes: impl Iterator<Item = &'n Node<L>>) -> bool {
-    nodes.any(|n| !matches!(n, CipherText::Passthrough(_)))
-}
-
 /// Feed an opened tree to a sink.
 ///
 /// This function does no cryptographic authentication; the caller supplies
 /// already-opened leaves. It consumes the tree and wipes each protected leaf
 /// buffer when dropped, including unvisited leaves on failure.
 ///
+/// A [`Term`](CipherText::Term) entry of a map is left out: the sink is
+/// not given it, and the map's length counts only the other entries.
+///
 /// # Errors
 ///
-/// Returns [`DecryptError::Malformed`] for invalid structure or leaf encoding,
+/// Returns [`DecryptError::Malformed`] for invalid structure or leaf encoding
+/// (a term at the root or as an element of a sequence included),
 /// [`DecryptError::Auth`] for a nonempty empty-container marker, or
 /// [`DecryptError::Sink`] for a refused value. Earlier sink writes are not
 /// rolled back when a later node fails.
@@ -188,6 +191,8 @@ pub fn walk<S: Sink>(node: Node<Opened>, sink: S) -> Result<S::Ok, DecryptError<
             let frame = frame.parse().map_err(|_| DecryptError::Malformed)?;
             Ok(sink.passthrough(&frame)?)
         }
+        // A term is read only as an entry of a map, by `walk_map`.
+        CipherText::Term(_) => Err(DecryptError::Malformed),
     }
 }
 
@@ -212,11 +217,16 @@ fn walk_map<S: Sink>(
     {
         return Err(DecryptError::Malformed);
     }
-    let mut map = sink.map(Some(entries.len()))?;
-    for (key, value) in entries {
+    let values = entries.len() - entries.iter().filter(|(_, v)| is_term(v)).count();
+    let mut map = sink.map(Some(values))?;
+    for (key, value) in entries.into_iter().filter(|(_, v)| !is_term(v)) {
         walk(value, map.entry(&key)?)?;
     }
     Ok(map.end()?)
+}
+
+fn is_term(node: &Node<Opened>) -> bool {
+    matches!(node, CipherText::Term(_))
 }
 
 /// Decrypt into a frame: the Go guest's whole `decrypt`.
@@ -383,6 +393,20 @@ mod tests {
             walk(node, Record(&mut Vec::new())),
             Err(DecryptError::Malformed)
         ));
+        // A term anywhere but as an entry of a map, and a map that holds
+        // nothing sealed beside its terms.
+        let term = || CipherText::Term(crate::Term::new(vec![1, 2]));
+        let refused: [Node<Opened>; 3] = [
+            term(),
+            CipherText::Sequence(vec![leaf(&[0x00]), term()]),
+            CipherText::Map(vec![("eq".into(), term())]),
+        ];
+        for node in refused {
+            assert!(matches!(
+                walk(node, Record(&mut Vec::new())),
+                Err(DecryptError::Malformed)
+            ));
+        }
     }
 
     #[test]

@@ -25,6 +25,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`CipherText::Term`**, a search term: bytes an index derived from a value.
+  A term is not encrypted and not authenticated.
+  It is an entry of a map. The new type `Term` contains its bytes. Its `Debug` output shows no bytes.
+  - Sealing keeps a term where it is. A term does not count as a sealed leaf.
+    So a container that contains only terms and passthroughs is refused.
+  - `walk` leaves a term out: the sink is not given that entry, and a map's length counts only the other entries.
+  - A term at the root or as an element of a sequence is refused as malformed.
+  Code that matches every variant of `CipherText` needs an arm for `Term`.
+
 - `aes::Aes256Cipher` and `aes::Key`, behind the new `aes` feature: the AES-256-GCM cipher that seals and opens this crate's leaves.
   They are the parts of `vitaminc-encrypt` 0.10 that the stack crates call: `Aes256Cipher::new`, its `Cipher` impl, and `Key::from([u8; 32])`.
   The cipher uses aws-lc-rs on native targets, and RustCrypto's `aes-gcm` on wasm32.
