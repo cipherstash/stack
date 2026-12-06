@@ -85,12 +85,6 @@ notes = "Serializer::for_suffix clamps a start_position past the end of the targ
 who = "Dan Draper <dan@cipherstash.com>"
 criteria = "safe-to-deploy"
 delta = "0.12.1 -> 0.13.0"
-notes = "Read all of src/ for 0.13.0 and the diff from 0.12.1. No unsafe (unsafe_code = forbid), no build script, no I/O. The HMAC  construction is unchanged. The std and reset features are removed. The new zeroize feature only turns on digest/zeroize. Sources match RustCrypto/MACs at the hmac-v0.13.0 tag."
-
-[[audits.hmac]]
-who = "Dan Draper <dan@cipherstash.com>"
-criteria = "safe-to-deploy"
-delta = "0.12.1 -> 0.13.0"
 notes = "Read all of src/ for 0.13.0 and the diff from 0.12.1. No unsafe (unsafe_code = forbid), no build script, no I/O. The HMAC construction is unchanged. The std and reset features are removed. The new zeroize feature only turns on digest/zeroize. Sources match RustCrypto/MACs at the hmac-v0.13.0 tag."
 
 [[audits.jiff]]
