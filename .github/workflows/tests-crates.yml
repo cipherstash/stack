@@ -183,21 +183,36 @@ jobs:
       # version is on crates.io, cargo warns rather than fails on a dry run of
       # it.
       #
-      # One failure is a warning, not an error: a dependency cargo cannot find
-      # on crates.io at all, when that dependency is named in
-      # `awaiting_first_publish`. Those are crates of this workspace that will
-      # be published but have not been yet, so no packaged build can resolve
-      # them until they are. `cargo publish` refuses the crate that needs one
-      # at release time, so nothing can ship by mistake. The crate that needs
-      # it is dropped with a warning and the rest are packaged again, so they
-      # are still verified. Any other failure fails the step, including a
-      # dependency on a crate that is `publish = false` for good, such as
-      # stack-guest-abi. Remove a name from the list once it is on crates.io.
+      # One failure is a warning, not an error. It is a dependency named in
+      # `awaiting_publish` that crates.io does not have at the version the
+      # tree needs. Each entry is `name@version`: a crate of this workspace,
+      # and the version in the tree that is not published yet. No packaged
+      # build can resolve that crate until it is.
+      #
+      # The step reads two wordings of that failure in the output of cargo:
+      #
+      # - "no matching package named": crates.io has no crate of that name.
+      # - "failed to select a version for the requirement", followed by
+      #   "candidate versions found which didn't match": crates.io has the
+      #   name at other versions only. That happens once a name is reserved
+      #   with an early version. The requirement has to name the version in
+      #   the entry. A requirement for any other version fails the step, so an
+      #   entry cannot outlive the version it waits for.
+      #
+      # `cargo publish` refuses the crate that needs one at release time, so
+      # nothing can ship by mistake. The step drops the crate that needs it,
+      # with a warning. It then packages the rest again, so they are still
+      # verified.
+      #
+      # Any other failure fails the step. That includes a version that was
+      # published and then yanked, and a dependency on a crate that is
+      # `publish = false` for good, such as stack-guest-abi. Remove an entry
+      # once its version is on crates.io.
       - name: Verify the stack-* crates package cleanly for crates.io
         run: |
           set -euo pipefail
           crates=(stack-profile stack-auth stack-kms stack-encrypt-jsonpath stack-encrypt-derive stack-encrypt)
-          awaiting_first_publish=(recipher-frame)
+          awaiting_publish=(recipher-frame@0.10.0)
           target_dir="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.target_directory')"
           while [ "${#crates[@]}" -gt 0 ]; do
             args=()
@@ -211,10 +226,27 @@ jobs:
               exit 0
             fi
             missing="$(sed -n 's/^ *no matching package named `\([^`]*\)` found$/\1/p' <<<"$out" | head -n 1)"
+            # The requirement cargo could not meet, such as
+            # `recipher-frame = "^0.10.0"`, and the version it names. Both stay
+            # empty when crates.io has no crate of that name.
+            requirement=""
+            wanted=""
+            if [ -z "$missing" ] && grep -q "^ *candidate versions found which didn't match" <<<"$out"; then
+              requirement="$(sed -n 's/^ *failed to select a version for the requirement `\([^`]*\)`.*$/\1/p' <<<"$out" | head -n 1)"
+              missing="${requirement%% = *}"
+              wanted="${requirement#* = }"
+              wanted="${wanted//\"/}"
+              wanted="${wanted#^}"
+              wanted="${wanted#=}"
+            fi
             needs="$(sed -n 's/^ *required by package `\([^ `]*\) v.*$/\1/p' <<<"$out" | head -n 1)"
             awaiting=0
-            for crate in "${awaiting_first_publish[@]}"; do
-              if [ "$crate" = "$missing" ]; then awaiting=1; fi
+            awaited=""
+            for entry in "${awaiting_publish[@]}"; do
+              if [ "${entry%@*}" = "$missing" ] && { [ -z "$wanted" ] || [ "${entry#*@}" = "$wanted" ]; }; then
+                awaiting=1
+                awaited="$entry"
+              fi
             done
             if [ -z "$missing" ] || [ -z "$needs" ] || [ "$awaiting" -eq 0 ]; then
               exit "$status"
@@ -226,7 +258,7 @@ jobs:
             if [ "${#remaining[@]}" -eq "${#crates[@]}" ]; then
               exit "$status"
             fi
-            echo "::warning title=${needs} not verified against crates.io::${needs} depends on ${missing}, a crate of this workspace that is waiting for its first publish, so it cannot be packaged against crates.io. cargo publish refuses ${needs} until ${missing} is published. The other crates are verified without it."
+            echo "::warning title=${needs} not verified against crates.io::${needs} depends on ${awaited}, a crate of this workspace at a version that is not on crates.io yet, so it cannot be packaged against crates.io. cargo publish refuses ${needs} until ${awaited} is published. The other crates are verified without it."
             crates=("${remaining[@]}")
             # The attempt left its temporary registry of packaged crates
             # behind; the next one must start without it, or cargo finds a
