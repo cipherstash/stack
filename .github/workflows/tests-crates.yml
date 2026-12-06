@@ -171,23 +171,38 @@ jobs:
         run: cargo build --locked -p stack-encrypt --examples
 
       # The crates release-plz publishes. `--dry-run` packages and compiles
-      # each the way crates.io would (all six together, so each resolves the
+      # each the way crates.io would (all together, so each resolves the
       # others from cargo's temporary local registry rather than from
       # crates.io), catching a publish-blocker on the PR instead of in
       # release-crates on main: missing metadata, a runtime path dependency
       # with no `version`, or a crate that uses API its dependency's packaged
       # source does not have yet. stack-profile and stack-auth are in the list
-      # because stack-kms and stack-encrypt depend on them: without them, cargo
-      # resolves the published versions, which lag the tree. No token.
-      # `--allow-dirty` tolerates files earlier steps leave in the tree. Once a
-      # version is on crates.io, cargo warns rather than fails on a dry run of
-      # it.
+      # because stack-kms depends on them: without them, cargo resolves the
+      # published versions, which lag the tree. No token. `--allow-dirty`
+      # tolerates files earlier steps leave in the tree. Once a version is on
+      # crates.io, cargo warns rather than fails on a dry run of it.
+      #
+      # stack-encrypt is not in the list. A packaged crate has no
+      # `[patch.crates-io]` table. So its vitaminc-prf and vitaminc-ore come
+      # from crates.io, and depend on vitaminc-aead and vitaminc-normalize
+      # from crates.io too. Stack Encrypt passes those two crates the types of
+      # recipher-aead and recipher-normalize. The types differ, so the
+      # packaged build cannot compile.
+      #
+      # Publishing the recipher crates does not change that. Only releases of
+      # vitaminc-prf and vitaminc-ore against the recipher crates change it.
+      # So the step leaves stack-encrypt out and says so in a warning, on
+      # every run. Its result does not change on the day the recipher crates
+      # are published.
       #
       # One failure is a warning, not an error. It is a dependency named in
       # `awaiting_publish` that crates.io does not have at the version the
       # tree needs. Each entry is `name@version`: a crate of this workspace,
       # and the version in the tree that is not published yet. No packaged
       # build can resolve that crate until it is.
+      #
+      # The list is empty today: no crate in the list above depends on a
+      # version that is not on crates.io yet.
       #
       # The step reads two wordings of that failure in the output of cargo:
       #
@@ -211,8 +226,9 @@ jobs:
       - name: Verify the stack-* crates package cleanly for crates.io
         run: |
           set -euo pipefail
-          crates=(stack-profile stack-auth stack-kms stack-encrypt-jsonpath stack-encrypt-derive stack-encrypt)
-          awaiting_publish=(recipher-frame@0.10.0)
+          crates=(stack-profile stack-auth stack-kms stack-encrypt-jsonpath stack-encrypt-derive)
+          awaiting_publish=()
+          echo "::warning title=stack-encrypt not verified against crates.io::A packaged stack-encrypt builds vitaminc-prf and vitaminc-ore against crates.io's vitaminc-aead and vitaminc-normalize, whose types are not those of recipher-aead and recipher-normalize. It cannot compile until those crates are released against the recipher crates, so this step does not package it."
           target_dir="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.target_directory')"
           while [ "${#crates[@]}" -gt 0 ]; do
             args=()
@@ -265,6 +281,21 @@ jobs:
             # crate there with no checksum and stops.
             rm -rf -- "${target_dir}/package"
           done
+
+      # The four crates moved from cipherstash/vitaminc. Their owner publishes
+      # them by hand, and release-plz leaves them alone.
+      #
+      # The four are packaged together, in a run of their own, so each
+      # resolves the others from cargo's temporary local registry. On
+      # crates.io each name has only a 0.1.0 until the first 0.10.0 is
+      # published. After that, cargo warns rather than fails on a dry run of a
+      # published version. So the result does not change on that day. No
+      # failure is tolerated.
+      - name: Verify the recipher crates package cleanly for crates.io
+        run: |
+          set -euo pipefail
+          cargo publish --locked --dry-run --allow-dirty \
+            -p recipher-derive -p recipher-aead -p recipher-normalize -p recipher-frame
 
   # recipher-aead's tests on wasm32-wasip1, the target the Go guests build
   # for, with wasmtime as the test runner. On that target the `aes` feature
