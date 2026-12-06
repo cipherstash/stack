@@ -1136,19 +1136,20 @@ These pull requests do not change how a record is encrypted. Only G8
 changes a result that a caller gets.
 
 They can start now. Each is labelled G, for groundwork, and a number. G1
-to G3 have merged into `next`. The others are based on it.
+to G3 have merged into `next`. The others are based on it. Issue #2073
+tracks this plan, with an issue for each item.
 
-| | What | State |
+| | What | Issue and pull request |
 |---|---|---|
 | G1 | The readability refactor of the dynamic record path | #2042, merged |
 | G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, merged |
 | G3 | `vitaminc-normalize` moves into this repository | #2052, merged |
-| G4 | Long test blocks move to `tests.rs` files | #2055, draft |
-| G5 | The layout of `vitaminc-aead` | #2061, draft, stacked on #2055 |
-| G6 | The layout of the shared modules of `stack-encrypt` | #2062, draft, stacked on #2061 |
-| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2057, draft: `cargo vet` needs three crates covered |
-| G8 | `TextMatch` stores the empty filter for text that cuts no token | #2054, draft |
-| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2056, draft: the reader. The writer follows a release later |
+| G4 | Long test blocks move to `tests.rs` files | #2064, #2055 |
+| G5 | The layout of `vitaminc-aead` | #2065, #2061, stacked on #2055 |
+| G6 | The layout of the shared modules of `stack-encrypt` | #2066, #2062, stacked on #2061 |
+| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2067, #2057. `cargo vet` needs three crates covered |
+| G8 | `TextMatch` stores the empty filter for text that cuts no token | #2068, #2054 |
+| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2069, #2056: the reader. The writer follows a release later |
 
 **G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
 0.10 that this repository calls, behind an `aes` feature. The pull request
@@ -1237,8 +1238,8 @@ the value is stored.
 
 | Step | What | Depends on |
 |---:|---|---|
-| 1.1 | Go's plan carries match options | Nothing |
-| 1.2 | The tree codec takes any leaf | Nothing |
+| 1.1 | Go's plan carries match options (#2070, #2058) | Nothing |
+| 1.2 | The tree codec takes any leaf (#2071, #2060) | Nothing |
 | 1.3 | A term node, and a length on a passthrough node | #2003, 1.2 |
 | 1.4 | One walk: declarations | The groundwork. A plan's declaration writes term nodes once 1.3 is in |
 | 1.5 | A deserializer and a visitor in Go and TypeScript | #2003, 1.3 |
