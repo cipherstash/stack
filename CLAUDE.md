@@ -39,9 +39,8 @@ here because each fails silently — nothing in CI catches any of them:
 3. **Check the vitaminc skill.** Read `.claude/skills/vitaminc/SKILL.md` if
    you wrote or changed Rust that holds a key, a token, a plaintext or another
    secret. Check the change against it, and against the two rules that the
-   "vitaminc" section of `AGENTS.md` adds. For example, a type with a secret in
-   it derives `OpaqueDebug`. It never has `Debug` written by hand to hide a
-   value.
+   "vitaminc" section of `AGENTS.md` adds. One of those is about `Debug` output
+   and `OpaqueDebug`.
 
 ## Package-specific notes
 
