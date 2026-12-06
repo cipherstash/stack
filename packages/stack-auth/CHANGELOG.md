@@ -1,4 +1,12 @@
 
+## [Unreleased]
+
+### Changed
+
+- Hashes with `sha2` 0.11, with its `zeroize` feature, in place of `sha2`
+  0.10. The hasher now wipes its state when it drops. The JWT digest stamped
+  on saved tokens and the digests of certificate keys are the same as before.
+
 ## [0.44.0] - 2026-10-27
 
 ### ⚠ Breaking changes

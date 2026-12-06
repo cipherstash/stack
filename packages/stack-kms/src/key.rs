@@ -103,11 +103,19 @@ impl DataKey {
         key_material: &ViturKeyMaterial,
     ) -> Result<Self, InvalidKeyMaterialError> {
         let cipher = ProxyCipher::new(key.keyset.keyset());
-        // `rect` is reencrypted key material — the derived data key is a hash of
-        // it — so wipe the returned copy on drop; zerokms-keyset wipes its own
-        // intermediate block buffer. (The Sha256 block buffer keeps the final
-        // <=64-byte block; sha2 0.10 doesn't implement Zeroize and changing the
-        // hash would alter the derived key, so that residue is accepted.)
+        // The data key is the hash of `rect`, the re-encrypted key material.
+        // `Zeroizing` wipes this copy of `rect` when it drops.
+        // zerokms-keyset wipes its own block buffer.
+        //
+        // sha2's `zeroize` feature wipes the hasher when it drops, and
+        // `finalize` drops it. The wipe covers the hash state, the block
+        // count and the buffer with the last block of `rect`.
+        //
+        // The feature does not wipe the local variables of the compression
+        // function or of `finalize`. The first contain values computed from
+        // `rect`. The second contain a copy of the data key. The feature also
+        // does not wipe a copy the compiler leaves on the stack when the
+        // hasher moves.
         let rect = Zeroizing::new(cipher.reencrypt::<16>(&iv, key_material)?);
 
         let mut hasher = Sha256::new();
