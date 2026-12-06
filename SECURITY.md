@@ -65,6 +65,22 @@ release, because `cargo publish` drops the patch that selects the copy.
 `vitaminc-normalize` is licensed under MIT. It is in scope for security
 reports on the same terms as the npm packages above.
 
+The source of two more crates, **`vitaminc-prf`** (`packages/vitaminc-prf`)
+and **`vitaminc-ore`** (`packages/vitaminc-ore`), moved from
+`cipherstash/vitaminc` in the same way. `vitaminc-prf` derives equality
+terms. `vitaminc-ore` gives each kind of value its order encoding. Order
+terms are encrypted from that encoding.
+
+Their crates.io releases up to 0.10.0 were published from
+`cipherstash/vitaminc`. Every build made from this repository that uses
+either crate at 0.10 uses the copy here. A `stack-encrypt` from crates.io
+uses the crates.io releases, because `cargo publish` drops the patch that
+selects the copies.
+
+`vitaminc-prf` is licensed under MIT. `vitaminc-ore` is licensed under MIT
+and Unicode-3.0: the Unicode licence covers its case-folding table. Both are
+in scope for security reports on the same terms as the npm packages above.
+
 The `encrypttest` module ships test builds of the
 engine whose keys derive from a published seed. Those keys are not secret by
 design: the package is for tests only. A way for a production client to load

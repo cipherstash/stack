@@ -81,6 +81,12 @@ criteria = "safe-to-deploy"
 delta = "1.2.2 -> 1.2.3"
 notes = "Serializer::for_suffix clamps a start_position past the end of the target to its length instead of panicking; percent-encoding requirement raised from 2.3.0 to 2.3.2 (already in our lockfile). No new unsafe, no build script, no new dependencies or features. Released with url 2.5.9. Not a cryptographic crate."
 
+[[audits.hmac]]
+who = "Dan Draper <dan@cipherstash.com>"
+criteria = "safe-to-deploy"
+delta = "0.12.1 -> 0.13.0"
+notes = "Read all of src/ for 0.13.0 and the diff from 0.12.1. No unsafe (unsafe_code = forbid), no build script, no I/O. The HMAC construction is unchanged. The std and reset features are removed. The new zeroize feature only turns on digest/zeroize. Sources match RustCrypto/MACs at the hmac-v0.13.0 tag."
+
 [[audits.jiff]]
 who = "Dan Draper <dan@cipherstash.com>"
 criteria = "safe-to-deploy"
@@ -170,6 +176,12 @@ who = "Dan Draper <dan@cipherstash.com>"
 criteria = "safe-to-deploy"
 delta = "1.0.151 -> 1.0.154"
 notes = "Maps to 1.0.152 (#1346 -0 keeps its sign in the buffered-number path; #1347 Number::as_f32 returns None for non-finite), 1.0.153 (#1345 invalid-UTF-8 errors report the first bad byte; the new line/column arithmetic is error-path only, bounds-sound and saturating) and 1.0.154 (#1333 preserve_order implies alloc instead of std, explicit std RandomState hasher under std, new optional dependency foldhash only under no_std). build.rs is unchanged; remaining hunks are max_value() to MAX cleanup in lexical/math.rs, a dropped authors field, CI and tests. This workspace does not enable preserve_order, so foldhash is not in the graph."
+
+[[audits.sha2]]
+who = "Dan Draper <dan@cipherstash.com>"
+criteria = "safe-to-deploy"
+delta = "0.10.9 -> 0.11.1"
+notes = "Read the diff from 0.10.9 through 0.11.0 to 0.11.1. No build script or I/O. Every unsafe block runs only after its CPU-feature check, and stays in bounds. 0.11.1 fixes the aarch64 aliasing bug in 0.11.0. Constants and digest outputs are unchanged, and there is no data-dependent branch or table lookup. Open: cpufeatures may report a feature that the CPU lacks. block-buffer was not reviewed. Sources match RustCrypto/hashes at the sha2-v0.11.1 tag."
 
 [[audits.syn]]
 who = "Dan Draper <dan@cipherstash.com>"
@@ -293,3 +305,10 @@ trusted-publisher = "github:cipherstash/ore.rs"
 start = "2026-05-05"
 end = "2027-12-05"
 notes = "orderable-bytes is a CipherStash crate, published from the cipherstash/ore.rs repository by crates.io trusted publishing. vitaminc-normalize uses it only in tests, to check its decimal encoding against it byte for byte."
+
+[[trusted.vitaminc-hmac]]
+criteria = "safe-to-run"
+trusted-publisher = "github:cipherstash/vitaminc"
+start = "2026-09-07"
+end = "2027-12-06"
+notes = "CipherStash's own crate, published from cipherstash/vitaminc by trusted publishing. Only the tests of vitaminc-ore use it."

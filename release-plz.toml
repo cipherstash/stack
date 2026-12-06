@@ -112,3 +112,18 @@ publish = false
 name = "vitaminc-normalize"
 release = false
 publish = false
+
+# vitaminc-prf and vitaminc-ore moved here from cipherstash/vitaminc after
+# vitaminc-normalize. crates.io's 0.10.0 of each was published from
+# vitaminc. They are listed here so that release-plz neither bumps nor
+# publishes them. They stay listed until they are published from here under
+# the same names.
+[[package]]
+name = "vitaminc-prf"
+release = false
+publish = false
+
+[[package]]
+name = "vitaminc-ore"
+release = false
+publish = false
