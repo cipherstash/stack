@@ -12,7 +12,7 @@ use serde::Deserialize;
 use super::planned::compose;
 use super::{Absent, FieldShape};
 use crate::context::{CallerContext, DeclaredContext};
-use crate::dynamic::term::{IndexWire, JsonWire, MatchWire};
+use crate::dynamic::term::{match_option_reason, IndexWire, JsonWire, MatchWire};
 use crate::dynamic::{not_admitted, Error, Found, NoTargets, Reason, TargetError, TargetResolver};
 use crate::dynamic::{TargetOptions, ValueKind};
 use crate::target::IndexSpec;
@@ -1307,7 +1307,12 @@ impl TryFrom<FieldSpecWire> for FieldSpec {
 
     fn try_from(wire: FieldSpecWire) -> Result<Self, Reason> {
         let what = match (wire.outputs, wire.target) {
-            (Some(outputs), None) => What::Outputs(outputs.into_iter().map(Output::from).collect()),
+            (Some(outputs), None) => What::Outputs(
+                outputs
+                    .into_iter()
+                    .map(Output::try_from)
+                    .collect::<Result<_, _>>()?,
+            ),
             (None, Some(TargetWire::Name(target))) => What::Target(target, None),
             (None, Some(TargetWire::Configured(ConfiguredTarget { name, options }))) => {
                 What::Target(name, options.map(|options| TargetOptions::Json(options.0)))
@@ -1374,11 +1379,15 @@ enum OutputWire {
     Json(Option<JsonWire>),
 }
 
-impl From<OutputWire> for Output {
-    fn from(output: OutputWire) -> Self {
+/// A match index's options are checked here, so a refusal names the
+/// option ([`IndexSpec`]'s `TryFrom<IndexWire>`).
+impl TryFrom<OutputWire> for Output {
+    type Error = Reason;
+
+    fn try_from(output: OutputWire) -> Result<Self, Reason> {
         let index = match output {
-            OutputWire::Ciphertext => return Output::Ciphertext,
-            OutputWire::Passthrough => return Output::Passthrough,
+            OutputWire::Ciphertext => return Ok(Output::Ciphertext),
+            OutputWire::Passthrough => return Ok(Output::Passthrough),
             OutputWire::Eq => IndexWire::Eq,
             OutputWire::Match(options) => IndexWire::Match(options),
             OutputWire::Ore => IndexWire::Ore,
@@ -1386,7 +1395,7 @@ impl From<OutputWire> for Output {
             OutputWire::OreBlock => IndexWire::OreBlock,
             OutputWire::Json(options) => IndexWire::Json(options),
         };
-        Output::Term(index.into())
+        IndexSpec::try_from(index).map(Output::Term)
     }
 }
 
@@ -1458,7 +1467,11 @@ fn plan_refusal(error: &recipher_frame::serde::Error, frame: &[u8]) -> Error {
             return Error::bad_context(Reason::ContextKind).in_field(field)
         }
         Some(Key(key)) if key == "outputs" && path.len() == 2 => Reason::OutputsNotList,
-        Some(Key(key)) if key == "outputs" => Reason::UnknownOutput,
+        // Inside a match index's options, the key after "match" names the
+        // option whose value is mistyped or too wide.
+        Some(Key(key)) if key == "outputs" => {
+            match_option_reason(&path[2..]).unwrap_or(Reason::UnknownOutput)
+        }
         Some(Key(key)) if key == "target" => Reason::InvalidTarget,
         Some(Key(key)) if key == "null" => Reason::UnknownNull,
         // `"type"`: the one other key a spec reads, and so the only other

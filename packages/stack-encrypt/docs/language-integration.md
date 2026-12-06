@@ -783,7 +783,9 @@ and stored what came back in
 That is the `IntegerEq` value: the envelope (`v`, the version; `i`, the
 table and column), `c`, the ciphertext under the `stack-encrypt:1:` prefix
 (`packages/eql/crates/eql-bindings/src/encryption.rs`), and `hm`, the
-equality term. The `c` bytes depend on a random nonce and differ on every
+equality term. A writer writes that prefix. A reader takes `rc:1:` too: the
+same base64 after either prefix opens to the same value, and any other
+prefix is refused. The `c` bytes depend on a random nonce and differ on every
 run; the `hm` does not. The Rust test `rows_the_go_sdk_sealed_open_in_rust`
 in `packages/eql/tests/encryption/tests/v4_types.rs` opens this row with a
 cipher over the same seed, which is the proof that Go and Rust ran the same

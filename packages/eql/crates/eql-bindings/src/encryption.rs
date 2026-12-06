@@ -123,14 +123,29 @@ use zeroize::Zeroize;
 
 use crate::{
     v3::terms::{BloomFilter, Ciphertext, Hmac256},
-    v4::terms::{QueryBloomFilter, SearchBloomFilter},
+    v4::terms::QueryBloomFilter,
     Identifier,
 };
 
-// An explicit producer/version marker prevents a legacy EQL ciphertext from
-// being interpreted as a native Stack Encrypt leaf. The body is base64 of the
-// cipher's own SealedValue encoding, never a serialization of the plaintext.
+// A `c` starts with a prefix that names the producer and the version of the
+// format, so a legacy EQL ciphertext is never read as a native Stack Encrypt
+// leaf. The body after it is base64 of the cipher's own SealedValue encoding,
+// never a serialization of the plaintext.
+//
+// A reader takes both prefixes and gets the same leaf from each. A writer
+// writes `stack-encrypt:1:`: a reader that knows only that prefix cannot open
+// a value with `rc:1:`. The two differ in their first character, so at most
+// one matches a given `c`.
 const CIPHERTEXT_PREFIX: &str = "stack-encrypt:1:";
+const CIPHERTEXT_PREFIXES_READ: [&str; 2] = ["rc:1:", CIPHERTEXT_PREFIX];
+
+/// The base64 body of a stored `c`, or `None` when no prefix that a reader
+/// takes starts it.
+fn ciphertext_body(c: &str) -> Option<&str> {
+    CIPHERTEXT_PREFIXES_READ
+        .iter()
+        .find_map(|prefix| c.strip_prefix(prefix))
+}
 
 fn codec(error: impl std::error::Error + Send + Sync + 'static) -> Error {
     Error::Other(Box::new(error))
@@ -227,7 +242,8 @@ impl ContextFromField for Identifier {
     }
 }
 
-/// Builds the final EQL ciphertext string from a native sealed leaf.
+/// Builds the final EQL ciphertext string from a native sealed leaf: the
+/// `stack-encrypt:1:` prefix, then the leaf in base64.
 #[doc(hidden)]
 pub struct CiphertextVisitor;
 impl Visitor for CiphertextVisitor {
@@ -244,11 +260,13 @@ impl Transcode for Ciphertext {
         CiphertextVisitor
     }
 }
+/// Reads a `c` that starts with `rc:1:` or `stack-encrypt:1:`. Both give the
+/// same leaf for the same body. Any other start is refused with the error
+/// "unsupported EQL ciphertext producer or version", before the body is
+/// decoded.
 impl Reader for Ciphertext {
     fn read<V: Visitor>(self, visitor: V) -> Result<V::Value, Error> {
-        let body = self
-            .0
-            .strip_prefix(CIPHERTEXT_PREFIX)
+        let body = ciphertext_body(&self.0)
             .ok_or_else(|| Error::Other("unsupported EQL ciphertext producer or version".into()))?;
         let bytes = STANDARD.decode(body).map_err(codec)?;
         visitor.sealed(SealedValue::from_bytes(&bytes).map_err(codec)?)
@@ -407,31 +425,27 @@ impl MatchConfig for EqlMatch {
 }
 
 /// Builds EQL's bloom filter, the set bit positions as `smallint`s, from the
-/// native match terms built under [`EqlMatch`]: `TextMatch`'s stored
-/// filter. Every stored filter and every query filter is built under
+/// native match terms built under [`EqlMatch`]: the stored filter of
+/// `TextMatch`, `TextSearch` and `TextSearchOre`. Every stored filter and
+/// every query filter is built under
 /// [`EqlMatch`], so they agree on every token a query keeps. A query can
 /// keep fewer tokens than the same text stores. A query's filter is a
 /// [`QueryBloomFilter`] ([`QueryMatchVisitor`]). Matching
 /// cipherstash-client's parameters is not a goal, because cipherstash-client
 /// never writes an `eql_v4` column.
 ///
-/// Text that cuts no token (empty, separator-only, or shorter than a 3-gram
-/// with no two-letter word, such as one letter) is refused with
-/// [`TermError::EmptyTermText`]. Stack Encrypt stores such a value as the
-/// empty filter, but a `TextMatch` value with an empty filter is a row no
-/// operator can find. A query's filter is refused for such text too,
-/// because it must never be empty. A search domain's stored filter is a
-/// [`SearchBloomFilter`]. That filter can be empty
-/// ([`SearchMatchVisitor`]), since `=` and `<` find the value through its
-/// other terms.
+/// Some text cuts no token: empty text, text of separators only, or text
+/// shorter than a 3-gram with no two-letter word, such as one letter. Such
+/// text is stored as the empty filter, as Stack Encrypt stores it, in every
+/// type. No `@@` query finds an empty filter, because a query's filter is
+/// never empty. This crate refuses a query of such text
+/// ([`QueryMatchVisitor`]), and EQL v4's SQL raises on a query operand
+/// whose `bf` is empty.
 #[doc(hidden)]
 pub struct MatchVisitor;
 impl Visitor for MatchVisitor {
     type Value = BloomFilter;
     fn matching<O: MatchConfig>(self, terms: MatchTerms<O>) -> Result<Self::Value, Error> {
-        if terms.positions().is_empty() {
-            return Err(Error::Term(TermError::EmptyTermText));
-        }
         bloom_filter(terms.positions())
     }
 }
@@ -485,55 +499,19 @@ impl<P, Ctx> DecryptField<P, Ctx> for BloomFilter {
     }
 }
 
-/// Builds a stored search value's filter: [`MatchVisitor`]'s filter, except
-/// that text which cuts no token stores the empty filter instead of being
-/// refused (see [`SearchBloomFilter`]).
-#[doc(hidden)]
-pub struct SearchMatchVisitor;
-impl Visitor for SearchMatchVisitor {
-    type Value = SearchBloomFilter;
-    fn matching<O: MatchConfig>(self, terms: MatchTerms<O>) -> Result<Self::Value, Error> {
-        if terms.positions().is_empty() {
-            return Ok(SearchBloomFilter(BloomFilter(Vec::new())));
-        }
-        MatchVisitor.matching(terms).map(SearchBloomFilter)
-    }
-}
-impl Transcode for SearchBloomFilter {
-    type Visitor = SearchMatchVisitor;
-    fn visitor() -> Self::Visitor {
-        SearchMatchVisitor
-    }
-}
-impl<S: AsRef<str> + Zeroize> EncryptTarget<S> for SearchBloomFilter {
-    type ContextInput = RequiredContext<CallerContext>;
-    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
-    where
-        S: 's,
-    {
-        // The annotation names the match configuration, as for `BloomFilter`.
-        let terms: Encryption<'s, S, MatchTerms<EqlMatch>, K, CallerContext> = target::matching();
-        terms.accepting().transcode()
-    }
-}
-impl Decryptable for SearchBloomFilter {
-    const DECRYPTABLE: bool = false;
-}
-impl<P, Ctx> DecryptField<P, Ctx> for SearchBloomFilter {
-    fn decryption_field<K: 'static>(self, _: Ctx) -> Option<Decryption<P, K>> {
-        None
-    }
-}
-
 /// Builds a query's filter from the tokens the query keeps (see
-/// [`QueryBloomFilter`]). The filter is [`MatchVisitor`]'s, so text with no
-/// token is refused.
+/// [`QueryBloomFilter`]). Text with no token is refused with
+/// [`TermError::EmptyTermText`], so a query's filter is never empty: every
+/// stored filter contains the empty filter.
 #[doc(hidden)]
 pub struct QueryMatchVisitor;
 impl Visitor for QueryMatchVisitor {
     type Value = QueryBloomFilter;
     fn matching<O: MatchConfig>(self, terms: MatchTerms<O>) -> Result<Self::Value, Error> {
-        MatchVisitor.matching(terms).map(QueryBloomFilter)
+        if terms.positions().is_empty() {
+            return Err(Error::Term(TermError::EmptyTermText));
+        }
+        bloom_filter(terms.positions()).map(QueryBloomFilter)
     }
 }
 impl Transcode for QueryBloomFilter {
@@ -623,6 +601,82 @@ mod tests {
             email.into_context(),
             nonempty!("users").with("email").into_context()
         );
+    }
+
+    /// The body of a `c` that the Go SDK stored, from
+    /// `tests/encryption/fixtures/stored_v4_rows_v1.json`: base64 of a
+    /// sealed leaf.
+    const STORED_BODY: &str = "AQAAAAAAAAAAAAAAAAAAAACaqBouRs68ubIb5N1OQbmcIABm7QQMIr1TNGIweTMmGzZsXGuC+7f6J8hofUigXNGM5QIXIEdBIW5IurSiSx5HzqZvnrotMr1+3KjlzthAMHIvvIE=";
+
+    /// Reads a `c` into the bytes of the sealed leaf it holds.
+    struct LeafBytes;
+    impl Visitor for LeafBytes {
+        type Value = Vec<u8>;
+        fn sealed(self, leaf: SealedValue) -> Result<Self::Value, Error> {
+            Ok(leaf.to_bytes())
+        }
+    }
+
+    fn read_leaf(c: &str) -> Result<Vec<u8>, Error> {
+        Ciphertext(c.to_owned()).read(LeafBytes)
+    }
+
+    #[test]
+    fn a_body_under_the_old_prefix_reads_as_its_leaf() {
+        let leaf = read_leaf(&format!("stack-encrypt:1:{STORED_BODY}")).unwrap();
+        assert_eq!(leaf, STANDARD.decode(STORED_BODY).unwrap());
+    }
+
+    #[test]
+    fn a_body_under_the_rc_prefix_reads_as_the_same_leaf() {
+        let old = read_leaf(&format!("stack-encrypt:1:{STORED_BODY}")).unwrap();
+        let new = read_leaf(&format!("rc:1:{STORED_BODY}")).unwrap();
+        assert_eq!(new, old, "the prefix does not change the leaf");
+    }
+
+    #[test]
+    fn a_new_value_is_written_with_the_old_prefix() {
+        let leaf = SealedValue::from_bytes(&STANDARD.decode(STORED_BODY).unwrap()).unwrap();
+        let Ciphertext(written) = CiphertextVisitor.sealed(leaf).unwrap();
+        assert_eq!(
+            written,
+            format!("stack-encrypt:1:{STORED_BODY}"),
+            "a reader released before `rc:1:` cannot open a value written with it"
+        );
+    }
+
+    #[test]
+    fn a_valid_body_under_another_prefix_is_refused_by_name() {
+        for prefix in ["xx:1:", "rc:2:", "RC:1:", "rc:1", "stack-encrypt:2:", ""] {
+            let error = read_leaf(&format!("{prefix}{STORED_BODY}")).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "unsupported EQL ciphertext producer or version",
+                "prefix {prefix:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_body_under_the_rc_prefix_that_is_not_a_sealed_leaf_is_refused() {
+        for body in [
+            "",
+            "~",
+            "00000",
+            "AAAA",
+            "雪",
+            // Both prefixes: the second is not base64.
+            &format!("stack-encrypt:1:{STORED_BODY}"),
+            &format!("rc:1:{STORED_BODY}"),
+        ] {
+            let error = read_leaf(&format!("rc:1:{body}")).unwrap_err();
+            // The prefix is accepted, so the body is what is refused.
+            assert_ne!(
+                error.to_string(),
+                "unsupported EQL ciphertext producer or version",
+                "body {body:?}"
+            );
+        }
     }
 
     #[test]

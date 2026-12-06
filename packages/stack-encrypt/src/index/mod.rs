@@ -812,25 +812,47 @@ impl Default for MatchOptions {
     }
 }
 
+/// The option a refused set of [`MatchOptions`] breaks: what the record
+/// plan's refusal names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MatchOption {
+    /// [`MatchOptions::tokenizer`]: an n-gram length of 0.
+    Tokenizer,
+    /// [`MatchOptions::short_words`]: on, beside the standard tokenizer or
+    /// n-grams shorter than 3.
+    ShortWords,
+    /// [`MatchOptions::k`]: outside `3..=16`.
+    K,
+    /// [`MatchOptions::m`]: not a power of two in `[32, 65536]`.
+    M,
+}
+
 impl MatchOptions {
+    pub(crate) fn validate(&self) -> Result<u16, TermError> {
+        self.check()
+            .map_err(|(_, message)| TermError::InvalidOptions(message))
+    }
+
+    /// The rules [`validate`](Self::validate) applies, with the option each
+    /// refusal is about.
     // Bounds mirror the v1 match indexer (`cipherstash-core`'s
     // `bloom_filter`: K_MIN/K_MAX/M_MIN/M_MAX) so the same configuration
     // validates identically across the two stacks.
-    pub(crate) fn validate(&self) -> Result<u16, TermError> {
+    pub(crate) fn check(&self) -> Result<u16, (MatchOption, &'static str)> {
         if let Tokenizer::Ngram { length: 0 } = self.tokenizer {
-            return Err(TermError::InvalidOptions(
-                "n-gram length must be at least 1",
-            ));
+            return Err((MatchOption::Tokenizer, "n-gram length must be at least 1"));
         }
         if self.short_words {
             match self.tokenizer {
                 Tokenizer::Standard => {
-                    return Err(TermError::InvalidOptions(
+                    return Err((
+                        MatchOption::ShortWords,
                         "short_words takes an n-gram tokenizer: the standard tokenizer already indexes whole words",
                     ))
                 }
                 Tokenizer::Ngram { length } if length < 3 => {
-                    return Err(TermError::InvalidOptions(
+                    return Err((
+                        MatchOption::ShortWords,
                         "short_words takes an n-gram length of at least 3: no word of two characters or more is shorter than the n-grams",
                     ))
                 }
@@ -838,12 +860,10 @@ impl MatchOptions {
             }
         }
         if !(3..=16).contains(&self.k) {
-            return Err(TermError::InvalidOptions("k must be in 3..=16"));
+            return Err((MatchOption::K, "k must be in 3..=16"));
         }
         if !self.m.is_power_of_two() || !(32..=65536).contains(&self.m) {
-            return Err(TermError::InvalidOptions(
-                "m must be a power of two in [32, 65536]",
-            ));
+            return Err((MatchOption::M, "m must be a power of two in [32, 65536]"));
         }
         // For m = 65536 the mask is u16::MAX; positions always fit in u16.
         Ok((self.m - 1) as u16)

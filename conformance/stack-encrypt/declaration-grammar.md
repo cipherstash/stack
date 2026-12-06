@@ -198,6 +198,12 @@ Match defaults are 3-grams, `downcase: true`, `short_words: false`, `k: 3`, and
 - N-gram length is nonzero and representable by the implementation's integer reader.
 - `short_words: true` requires n-grams of length at least three.
 
+A refusal of an option's value names the option in its reason:
+`match_tokenizer`, `match_downcase`, `match_short_words`, `match_k` or
+`match_m`. The reason covers a value of the wrong type, a value out of
+bounds, and `short_words` refused beside the tokenizer. An options object
+with a key that is not an option is refused as `unknown_output`.
+
 Standard tokenization cannot enable short words. An invalid option fails when
 the declaration is checked, before values or keys are needed.
 
