@@ -90,8 +90,9 @@ publish = false
 # They are publishable, and their manifests say so, but release-plz neither
 # bumps nor publishes them. The owner publishes the first 0.10.0 of each by
 # hand, in this order: recipher-derive, then recipher-aead, then
-# recipher-normalize and recipher-frame. Each name is reserved on crates.io
-# by a 0.1.0 with no code.
+# recipher-normalize and recipher-frame. On crates.io, recipher-aead,
+# recipher-derive and recipher-frame each have a 0.1.0 with no code, which
+# reserves the name. recipher-normalize has no version there yet.
 [[package]]
 name = "recipher-aead"
 release = false
