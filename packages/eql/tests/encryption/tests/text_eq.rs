@@ -40,9 +40,12 @@ async fn text_round_trips_through_json_and_both_canonical_directions() {
         assert_eq!(json.as_object().unwrap().len(), 4);
         // The marker is what separates this producer profile from
         // cipherstash-client ciphertext inside the payload; the `eql_v4`
-        // domain separates them in the database. Encryption
-        // and decryption read one constant, so a round trip cannot notice it
-        // changing; rows written under the old text would then stop opening.
+        // domain separates them in the database. The literal is pinned here
+        // for two reasons. Rows already stored start with it. And a reader
+        // takes more than one prefix, so a round trip passes whichever of
+        // them the writer writes. A value is still written with
+        // `stack-encrypt:1:`: a reader that takes only that prefix cannot
+        // open `rc:1:`.
         let encoded = json["c"].as_str().unwrap();
         assert!(
             encoded.starts_with("stack-encrypt:1:"),
@@ -239,17 +242,33 @@ async fn context_and_encoding_failures_are_rejected_before_retrieving_keys() {
             .contains("unsupported EQL ciphertext producer or version"),
         "a legacy payload is refused by name, not by a decode error: {error}"
     );
-    for encoded in [
-        "stack-encrypt:2:00000",
-        "stack-encrypt:1:",
-        "stack-encrypt:1:~",
-        "stack-encrypt:1:00000",
-        "stack-encrypt:1:AAAA",
-        "stack-encrypt:1:雪",
+    // A prefix that no reader takes is refused by name. A prefix that a
+    // reader takes, with a body that is not a sealed leaf, is refused by the
+    // decoder: the error is not the one about the prefix. `is_err()` alone
+    // would pass both ways round.
+    const UNSUPPORTED: &str = "unsupported EQL ciphertext producer or version";
+    for (encoded, refused_by_name) in [
+        ("stack-encrypt:2:00000", true),
+        ("rc:2:00000", true),
+        ("stack-encrypt:1:", false),
+        ("stack-encrypt:1:~", false),
+        ("stack-encrypt:1:00000", false),
+        ("stack-encrypt:1:AAAA", false),
+        ("stack-encrypt:1:雪", false),
+        ("rc:1:", false),
+        ("rc:1:~", false),
+        ("rc:1:00000", false),
+        ("rc:1:AAAA", false),
+        ("rc:1:雪", false),
     ] {
         let mut invalid = stored.clone();
         invalid.c = Ciphertext(encoded.into());
-        assert!(String::decrypt_from(invalid, &cipher).await.is_err());
+        let error = String::decrypt_from(invalid, &cipher).await.unwrap_err();
+        assert_eq!(
+            error.to_string().contains(UNSUPPORTED),
+            refused_by_name,
+            "{encoded} is refused with: {error}"
+        );
     }
     assert!(calls.lock().unwrap().retrieve.is_empty());
     let mut moved = stored;
@@ -259,6 +278,62 @@ async fn context_and_encoding_failures_are_rejected_before_retrieving_keys() {
         "a different nonempty stored identifier fails authentication"
     );
     assert_eq!(calls.lock().unwrap().retrieve.len(), 1);
+}
+
+/// The stored `c` with its prefix replaced by `prefix`, and the same body.
+fn with_prefix(c: &Ciphertext, prefix: &str) -> Ciphertext {
+    let body =
+        c.0.strip_prefix("stack-encrypt:1:")
+            .expect("a new value is written with the old prefix");
+    Ciphertext(format!("{prefix}{body}"))
+}
+
+#[tokio::test]
+async fn a_value_under_the_rc_prefix_opens_to_the_same_plaintext() {
+    let (cipher, _) = common::cipher().await;
+    let keyset = cipher.default_keyset();
+    for text in ["alice@example.com", "", "雪☃"] {
+        let stored: TextEq = text
+            .to_owned()
+            .encrypt_into_with_context(&keyset, column())
+            .await
+            .unwrap();
+        let mut renamed = stored.clone();
+        renamed.c = with_prefix(&stored.c, "rc:1:");
+        // Through the JSON a database hands back.
+        let renamed: TextEq =
+            serde_json::from_value(serde_json::to_value(&renamed).unwrap()).unwrap();
+        assert!(renamed.c.0.starts_with("rc:1:"));
+        let old = String::decrypt_from(stored, &cipher).await.unwrap();
+        let new = String::decrypt_from(renamed, &cipher).await.unwrap();
+        assert_eq!(old, text, "the value under the old prefix still opens");
+        assert_eq!(new, text, "the value under `rc:1:` opens to the same text");
+    }
+}
+
+#[tokio::test]
+async fn a_valid_body_under_another_prefix_is_refused_by_name() {
+    let (cipher, calls) = common::cipher().await;
+    let stored: TextEq = "secret"
+        .to_owned()
+        .encrypt_into_with_context(&cipher.default_keyset(), column())
+        .await
+        .unwrap();
+    for prefix in ["xx:1:", "rc:2:", "RC:1:", "stack-encrypt:2:"] {
+        let mut other = stored.clone();
+        other.c = with_prefix(&stored.c, prefix);
+        let error = String::decrypt_from(other, &cipher).await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported EQL ciphertext producer or version"),
+            "prefix {prefix:?}: {error}"
+        );
+    }
+    assert!(
+        calls.lock().unwrap().retrieve.is_empty(),
+        "a refused prefix requests no data key"
+    );
 }
 
 #[tokio::test]
@@ -279,18 +354,20 @@ async fn one_changed_byte_in_a_valid_body_fails_authentication() {
     let mut bytes = STANDARD.decode(body).unwrap();
     let last = bytes.len() - 1;
     bytes[last] ^= 1;
-    let mut tampered = stored.clone();
-    tampered.c = Ciphertext(format!("stack-encrypt:1:{}", STANDARD.encode(&bytes)));
-    assert!(
-        String::decrypt_from_with_context(tampered, &cipher, column())
-            .await
-            .is_err()
-    );
-    assert_eq!(
-        calls.lock().unwrap().retrieve.len(),
-        1,
-        "the tampered body was decoded and parsed; the failure is authentication"
-    );
+    for (prefix, retrieved) in [("stack-encrypt:1:", 1), ("rc:1:", 2)] {
+        let mut tampered = stored.clone();
+        tampered.c = Ciphertext(format!("{prefix}{}", STANDARD.encode(&bytes)));
+        assert!(
+            String::decrypt_from_with_context(tampered, &cipher, column())
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            calls.lock().unwrap().retrieve.len(),
+            retrieved,
+            "under {prefix:?}, the tampered body was decoded and parsed; the failure is authentication"
+        );
+    }
     let opened = String::decrypt_from_with_context(stored, &cipher, column())
         .await
         .unwrap();
