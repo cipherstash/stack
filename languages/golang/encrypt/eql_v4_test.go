@@ -115,6 +115,45 @@ func TestV4FieldsSealToTheirEQLTypesAndOpenBack(t *testing.T) {
 	}
 }
 
+// A TextMatch field stores text that cuts no match token (one letter, an
+// empty string, or separators alone) with the empty filter, as a
+// TextSearch field does: a match filter is built the same way in every
+// type. The value opens to the text that went in. A Matches query of such
+// text is refused (TestV4QueriesMatchTheRustFixture).
+func TestV4TextMatchStoresTextThatCutsNoToken(t *testing.T) {
+	c := deterministicEQLClient(t)
+	ctx := context.Background()
+	cipher := c.DefaultKeyset()
+
+	short := []testusers.Profile{
+		{ID: 1, Name: "A", Email: "a@example.com"},
+		{ID: 2, Name: "", Email: "b@example.com"},
+		{ID: 3, Name: "  ", Email: "c@example.com"},
+	}
+	encrypted, err := testusers.EncryptProfile(ctx, cipher, short)
+	if err != nil {
+		t.Fatalf("storing text that cuts no token in a TextMatch: %v", err)
+	}
+	for i, e := range encrypted {
+		keys, terms := keysAndTerms(t, e.Name)
+		if keys != "bf,c,i,v" {
+			t.Errorf("stored keys for %q %s, want bf,c,i,v", short[i].Name, keys)
+		}
+		if string(terms["bf"]) != "[]" {
+			t.Errorf("stored filter for %q is %s, want []", short[i].Name, terms["bf"])
+		}
+	}
+	decrypted, err := testusers.DecryptProfile(ctx, cipher, encrypted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range short {
+		if decrypted[i] != short[i] {
+			t.Errorf("row %d: %+v, want %+v", i, decrypted[i], short[i])
+		}
+	}
+}
+
 // bloom is the set of filter positions in a TextMatch value or query.
 func bloom(t *testing.T, value []byte) map[int]bool {
 	t.Helper()
@@ -483,6 +522,122 @@ func TestFrozenV4RowsStillOpen(t *testing.T) {
 		t.Errorf("sealing the frozen rows' plaintexts today stores different envelopes or terms: a change broke stored rows. Do not regenerate stored_v4_rows_v1.json")
 	}
 	opensToItsPlaintexts(t, c, frozen.Rows)
+}
+
+// withPrefix is an EQL value with the prefix of its `c` replaced by
+// prefix. The base64 after the prefix does not change.
+func withPrefix(t *testing.T, value []byte, prefix string) []byte {
+	t.Helper()
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(value, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var c string
+	if err := json.Unmarshal(raw["c"], &c); err != nil {
+		t.Fatal(err)
+	}
+	body, ok := strings.CutPrefix(c, "stack-encrypt:1:")
+	if !ok {
+		t.Fatalf("c does not start with stack-encrypt:1: %q", c)
+	}
+	renamed, err := json.Marshal(prefix + body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw["c"] = renamed
+	out, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// withPrefixes is a profile with the prefix of every column's `c`
+// replaced by prefix.
+func withPrefixes(t *testing.T, e testusers.EncryptedProfile, prefix string) testusers.EncryptedProfile {
+	t.Helper()
+	return testusers.EncryptedProfile{
+		ID:      e.ID,
+		Visits:  withPrefix(t, e.Visits, prefix),
+		Balance: withPrefix(t, e.Balance, prefix),
+		Active:  withPrefix(t, e.Active, prefix),
+		Ratio:   withPrefix(t, e.Ratio, prefix),
+		Score:   withPrefix(t, e.Score, prefix),
+		Note:    withPrefix(t, e.Note, prefix),
+		Name:    withPrefix(t, e.Name, prefix),
+		Age:     withPrefix(t, e.Age, prefix),
+		Rank:    withPrefix(t, e.Rank, prefix),
+		Weight:  withPrefix(t, e.Weight, prefix),
+		Price:   withPrefix(t, e.Price, prefix),
+		Email:   withPrefix(t, e.Email, prefix),
+	}
+}
+
+// A stored value whose `c` starts with `rc:1:` opens to the same
+// plaintext as the value with `stack-encrypt:1:` and the same base64.
+// A new value is still written with `stack-encrypt:1:`, and any other
+// prefix is refused.
+func TestV4ValuesUnderTheRCPrefixOpen(t *testing.T) {
+	c := deterministicEQLClient(t)
+	ctx := context.Background()
+	cipher := c.DefaultKeyset()
+
+	encrypted, err := testusers.EncryptProfile(ctx, cipher, profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := make([]testusers.EncryptedProfile, len(encrypted))
+	for i, e := range encrypted {
+		for column, value := range stored(e) {
+			var env struct{ C string }
+			if err := json.Unmarshal(value, &env); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(env.C, "stack-encrypt:1:") {
+				t.Errorf("row %d %s: a new value is not written with stack-encrypt:1: %q", i, column, env.C)
+			}
+		}
+		renamed[i] = withPrefixes(t, e, "rc:1:")
+	}
+	decrypted, err := testusers.DecryptProfile(ctx, cipher, renamed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range profiles {
+		if decrypted[i] != profiles[i] {
+			t.Errorf("row %d under rc:1: opens to %+v, want %+v", i, decrypted[i], profiles[i])
+		}
+	}
+
+	// The frozen rows, renamed in memory: the committed file does not
+	// change.
+	raw, err := os.ReadFile(fixturePath("stored_v4_rows_v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frozen rowsFixture
+	if err := json.Unmarshal(raw, &frozen); err != nil {
+		t.Fatal(err)
+	}
+	if len(frozen.Rows) == 0 {
+		t.Fatal("the frozen fixture has no rows")
+	}
+	for _, row := range frozen.Rows {
+		for column, value := range row.Stored {
+			row.Stored[column] = json.RawMessage(withPrefix(t, value, "rc:1:"))
+		}
+	}
+	opensToItsPlaintexts(t, c, frozen.Rows)
+
+	for _, prefix := range []string{"xx:1:", "rc:2:", "stack-encrypt:2:", "RC:1:", ""} {
+		other := encrypted[0]
+		other.Email = withPrefix(t, other.Email, prefix)
+		if _, err := testusers.DecryptProfile(ctx, cipher, []testusers.EncryptedProfile{other}); err == nil {
+			t.Errorf("a value under %q opened", prefix)
+		} else if !strings.Contains(err.Error(), "unsupported EQL ciphertext producer or version") {
+			t.Errorf("a value under %q is refused with %v", prefix, err)
+		}
+	}
 }
 
 // TestV4RowsTheRustSuiteSealedOpenInGo is the other direction of the fresh

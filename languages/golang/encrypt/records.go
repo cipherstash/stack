@@ -133,7 +133,10 @@ func (cph *Cipher) Open(ctx context.Context, plan *record.Plan, records []record
 
 // derive derives one index term for one value of a field, under the plan's
 // context for that field and this cipher's extension: the term the record
-// call stores for it. It is how locateTermFailure names the field
+// call stores for it. It asks se_term. se_term takes an index's kind and no
+// options, so it derives a match term under the default options only. A
+// match index with options of its own is refused as [ErrEncoding], since
+// its stored term is another. It is how locateTermFailure names the field
 // behind a record's term failure; a query asks [Cipher.QueryTerm], which
 // names an operator. A plan that takes its context from a field has none of
 // its own, so the term derives under the context named with
@@ -158,6 +161,9 @@ func (cph *Cipher) derive(ctx context.Context, plan *record.Plan, field string, 
 	}
 	if !declared {
 		return nil, fmt.Errorf("%w: field %q declares no %q index", ErrEncoding, field, output)
+	}
+	if output == record.Match && f.Match != nil {
+		return nil, fmt.Errorf("%w: field %q: the match index has options, and se_term derives a match term under the default options only", ErrEncoding, field)
 	}
 	encodedValue, err := frame.Marshal(value)
 	if err != nil {
@@ -606,8 +612,10 @@ func (c *Client) openEncoded(ctx context.Context, call callOptions, p *record.Pl
 // as the empty filter), so a term failure on a record is the scheme refusing
 // the value's kind under that index. derive asks the query path, which does
 // refuse text with no token, so that one refusal is skipped here: it cannot
-// be why the record failed. p is the plan without this cipher's extension,
-// which derive adds.
+// be why the record failed. derive refuses a match index with options, so
+// no failure there is located. The record call's error comes back as it
+// is. p is the plan without this cipher's extension. derive adds the
+// extension.
 func (cph *Cipher) locateTermFailure(ctx context.Context, p *record.Plan, rows []record.Source, err error) error {
 	for i, row := range rows {
 		for _, f := range p.Fields {

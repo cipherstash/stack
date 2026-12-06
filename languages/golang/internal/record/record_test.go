@@ -1,6 +1,7 @@
 package record
 
 import (
+	"encoding/hex"
 	"reflect"
 	"strings"
 	"testing"
@@ -259,5 +260,107 @@ func TestElementArraysGroupOrderedPathsByTheirLastWildcard(t *testing.T) {
 	}
 	if got := (*TargetOptions)(nil).ElementArrays(); got != nil {
 		t.Fatalf("nil options: %+v", got)
+	}
+}
+
+// A match index with options is the one-entry object {"match": {...}} in
+// the field's outputs. The object contains only the options given, in the
+// order of stack-encrypt's form.
+func TestWireWritesMatchOptionsAsAnObject(t *testing.T) {
+	yes, no := true, false
+	k, m := 6, 2048
+	p := &Plan{Context: []string{"profiles"}, Fields: []Field{
+		{Name: "name", Kind: String, Outputs: []Output{Ciphertext, Match}, Match: &MatchOptions{
+			Tokenizer: &Tokenizer{Ngram: 3}, Downcase: &yes, ShortWords: &yes, K: &k, M: &m,
+		}},
+		{Name: "title", Kind: String, Outputs: []Output{Match}, Match: &MatchOptions{Tokenizer: &Tokenizer{Standard: true}, Downcase: &no}},
+		{Name: "notes", Kind: String, Outputs: []Output{Ciphertext, Match}, Match: &MatchOptions{}},
+	}}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	wire := p.Wire()
+	outputs := func(i int) any { return wire[i].Value.(value.Object)[1].Value }
+	want := []any{"c", value.Object{{Key: "match", Value: value.Object{
+		{Key: "tokenizer", Value: value.Object{{Key: "ngram", Value: int64(3)}}},
+		{Key: "downcase", Value: true},
+		{Key: "short_words", Value: true},
+		{Key: "k", Value: int64(6)},
+		{Key: "m", Value: int64(2048)},
+	}}}}
+	if !reflect.DeepEqual(outputs(0), want) {
+		t.Fatalf("EQL's options: outputs = %#v", outputs(0))
+	}
+	want = []any{value.Object{{Key: "match", Value: value.Object{
+		{Key: "tokenizer", Value: "standard"},
+		{Key: "downcase", Value: false},
+	}}}}
+	if !reflect.DeepEqual(outputs(1), want) {
+		t.Fatalf("the standard tokenizer: outputs = %#v", outputs(1))
+	}
+	if !reflect.DeepEqual(outputs(2), []any{"c", value.Object{{Key: "match", Value: value.Object{}}}}) {
+		t.Fatalf("no option set: outputs = %#v", outputs(2))
+	}
+	if _, err := frame.Marshal(wire); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A plan with no match options writes the bytes it wrote before a plan
+// could carry them.
+func TestAPlanWithNoMatchOptionsWritesTheSameBytes(t *testing.T) {
+	encoded, err := frame.Marshal(users().Wire())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "f10300000003000000616765f10300000007000000636f6e74657874f0020000000a0500000075736572730a03000000616765070000006f757470757473f0030000000a01000000630a0200000065710a030000006f726504000000747970650a0600000075696e74333205000000656d61696cf10300000007000000636f6e74657874f0020000000a0500000075736572730a05000000656d61696c070000006f757470757473f0030000000a01000000630a0200000065710a050000006d6174636804000000747970650a06000000737472696e67050000006e6f746573f10300000007000000636f6e74657874f0020000000a0500000075736572730a050000006e6f746573070000006f757470757473f0010000000a010000006304000000747970650a06000000737472696e67"
+	if got := hex.EncodeToString(encoded); got != want {
+		t.Fatalf("the plan's bytes changed:\n got  %s\n want %s", got, want)
+	}
+}
+
+// Validate refuses what only the host can see: a tokenizer that names both
+// forms, and match options on a field with no match index. It leaves each
+// option's value to stack-encrypt. stack-encrypt names the option it
+// refuses.
+func TestValidateChecksWhatOnlyTheHostCanSee(t *testing.T) {
+	both := &Plan{Context: []string{"profiles"}, Fields: []Field{{Name: "name", Kind: String, Outputs: []Output{Ciphertext, Match},
+		Match: &MatchOptions{Tokenizer: &Tokenizer{Standard: true, Ngram: 3}}}}}
+	if err := both.Validate(); err == nil || !strings.Contains(err.Error(), `field "name"`) || !strings.Contains(err.Error(), "match option tokenizer") {
+		t.Errorf("both tokenizers: %v", err)
+	}
+	noMatch := &Plan{Context: []string{"profiles"}, Fields: []Field{{Name: "name", Kind: String, Outputs: []Output{Ciphertext, Equality}, Match: &MatchOptions{}}}}
+	if err := noMatch.Validate(); err == nil || !strings.Contains(err.Error(), "no match index") {
+		t.Errorf("match options and no match index: %v", err)
+	}
+	target := &Plan{Context: []string{"profiles"}, Fields: []Field{{Name: "name", Kind: String, Target: "TextMatch", Match: &MatchOptions{}}}}
+	if err := target.Validate(); err == nil || !strings.Contains(err.Error(), "no match index") {
+		t.Errorf("match options on a target field: %v", err)
+	}
+	k, m := 2, 100
+	values := &Plan{Context: []string{"profiles"}, Fields: []Field{{Name: "name", Kind: String, Outputs: []Output{Ciphertext, Match},
+		Match: &MatchOptions{Tokenizer: &Tokenizer{Ngram: 0}, K: &k, M: &m}}}}
+	if err := values.Validate(); err != nil {
+		t.Errorf("Validate refused a value stack-encrypt checks: %v", err)
+	}
+}
+
+// Clone shares no pointer with the options it copies.
+func TestMatchOptionsCloneSharesNothing(t *testing.T) {
+	if (*MatchOptions)(nil).Clone() != nil {
+		t.Fatal("the clone of nil is not nil")
+	}
+	yes, k, m := true, 6, 2048
+	o := &MatchOptions{Tokenizer: &Tokenizer{Ngram: 3}, Downcase: &yes, ShortWords: &yes, K: &k, M: &m}
+	c := o.Clone()
+	if !reflect.DeepEqual(o, c) {
+		t.Fatalf("Clone = %+v, want %+v", c, o)
+	}
+	c.Tokenizer.Ngram, *c.Downcase, *c.ShortWords, *c.K, *c.M = 4, false, false, 3, 256
+	if o.Tokenizer.Ngram != 3 || !*o.Downcase || !*o.ShortWords || *o.K != 6 || *o.M != 2048 {
+		t.Fatalf("a change to the clone reached the original: %+v", o)
+	}
+	if empty := (&MatchOptions{}).Clone(); !reflect.DeepEqual(empty, &MatchOptions{}) {
+		t.Fatalf("Clone of no option set = %+v", empty)
 	}
 }
