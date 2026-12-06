@@ -24,8 +24,8 @@ Use a multi-context layout rooted at `CONTEXT-MAP.md`, with package-specific
 
 ## Before you finish
 
-Two rules from `AGENTS.md` are the ones most often missed. They are repeated here
-because both fail silently — nothing in CI catches either:
+Three rules from `AGENTS.md` are the ones most often missed. They are repeated
+here because each fails silently — nothing in CI catches any of them:
 
 1. **Check the skills.** If you changed a package's public API, the CLI command
    surface, or a user-facing workflow, update the affected `skills/*/SKILL.md` in
@@ -35,6 +35,13 @@ because both fail silently — nothing in CI catches either:
 
 2. **Add a changeset** when the change affects a published package's surface —
    including a skills-only change, since `skills/` ships in the `stash` tarball.
+
+3. **Check the vitaminc skill.** Read `.claude/skills/vitaminc/SKILL.md` if
+   you wrote or changed Rust that holds a key, a token, a plaintext or another
+   secret. Check the change against it, and against the two rules that the
+   "vitaminc" section of `AGENTS.md` adds. For example, a type with a secret in
+   it derives `OpaqueDebug`. It never has `Debug` written by hand to hide a
+   value.
 
 ## Package-specific notes
 
