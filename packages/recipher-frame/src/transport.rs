@@ -14,17 +14,24 @@
 //!
 //! A ciphertext node is one byte of kind, then its payload: a sealed leaf
 //! as `u32` length and bytes, a container as `u32` count and children, a
-//! map entry as `u32` key length, key bytes and child, and a passthrough as
-//! the frame of its subtree. The kinds use `0x01`–`0x07`; `0x02` was the
-//! retired `CT_NONE` absence marker. It is never written and is rejected
-//! when read; `None` is encoded as a null leaf.
+//! map entry as `u32` key length, key bytes and child, a passthrough as
+//! `u32` length and the frame of its subtree, and a term as `u32` length
+//! and bytes. The length before a passthrough's frame lets a reader skip
+//! the node without reading the frame. The kinds use `0x01`–`0x08`;
+//! `0x02` was the retired `CT_NONE` absence marker. It is never written and
+//! is rejected when read; `None` is encoded as a null leaf.
+//!
+//! The codec reads and writes a term node wherever the tree has one. Where
+//! a term may be is a rule of the tree, not of this encoding:
+//! [`walk`](recipher_aead::walk()) takes a term only as an entry of a map.
 //!
 //! All lengths and counts are `u32` little-endian. Map keys are UTF-8.
 //!
 //! Both directions are attacker-reachable input, and both enforce the same
 //! rules: the encoder refuses what the decoder would refuse (a tree deeper
 //! than [`MAX_DEPTH`], a duplicate map key, a passthrough payload that is
-//! not exactly one frame node, the retired marker), so anything it writes
+//! not exactly one frame node, a length that does not fit a `u32`, the
+//! retired marker), so anything it writes
 //! decodes, and it writes nothing for a refused tree.
 //!
 //! A leaf is any type with [`EncodeLeaf`]: a byte string, or a type that
@@ -38,7 +45,7 @@
 
 use std::collections::HashSet;
 
-use recipher_aead::{CipherText, Frame, Node, PassthroughFrame};
+use recipher_aead::{CipherText, Frame, Node, PassthroughFrame, Term};
 use vitaminc_protected::OpaqueDebug;
 
 // The framing tags and the depth bound live with the frame in
@@ -51,12 +58,14 @@ pub const CT_SINGLE: u8 = 0x01;
 pub const CT_SEQ: u8 = 0x03;
 /// A map of key → child node.
 pub const CT_MAP: u8 = 0x04;
-/// A passthrough node: the frame of an unencrypted subtree.
+/// A passthrough node: the length and frame of an unencrypted subtree.
 pub const CT_PASSTHROUGH: u8 = 0x05;
 /// An authenticated empty-sequence marker.
 pub const CT_EMPTY_SEQ: u8 = 0x06;
 /// An authenticated empty-map marker.
 pub const CT_EMPTY_MAP: u8 = 0x07;
+/// A search term: its length and its bytes.
+pub const CT_TERM: u8 = 0x08;
 
 /// The retired absence marker. Kept out of the public table so nothing can
 /// write it; the decoder refuses it like any unknown kind. Named here only
@@ -65,31 +74,39 @@ pub const CT_EMPTY_MAP: u8 = 0x07;
 const CT_NONE_RETIRED: u8 = 0x02;
 
 /// A passthrough payload is a [`PassthroughFrame`], already one value node,
-/// so it crosses the transport as its own bytes. The field is public, so a
-/// hand-built payload could hold no node, two, or a truncated one, and
-/// would misframe the siblings after it; the encoder validates it as one
-/// frame at the ciphertext's depth, with nothing left over, before writing.
+/// so it crosses the transport as its length and its own bytes. The field
+/// is public, so a hand-built payload could hold no node, two, or a
+/// truncated one; the encoder validates it as one frame at the
+/// ciphertext's depth, with nothing left over, before writing, as the
+/// decoder reads it.
 fn encode_passthrough(
     payload: &PassthroughFrame,
     out: &mut Vec<u8>,
     depth: usize,
 ) -> Result<(), CodecError> {
-    let (_, rest) = Frame::parse_nested(&payload.0, depth).map_err(|_| CodecError)?;
-    if !rest.is_empty() {
-        return Err(CodecError);
-    }
-    out.extend_from_slice(&payload.0);
-    Ok(())
+    one_frame(&payload.0, depth)?;
+    write_bytes(out, &payload.0)
 }
 
-/// Read one frame node at the ciphertext's depth and take exactly it.
+/// Read a passthrough's length, and then exactly one frame node of that
+/// length, at the ciphertext's depth.
 fn decode_passthrough(
     reader: &mut Reader<'_>,
     depth: usize,
 ) -> Result<PassthroughFrame, CodecError> {
-    let (frame, _) = Frame::parse_nested(reader.remaining(), depth).map_err(|_| CodecError)?;
-    let len = frame.as_bytes().len();
-    Ok(PassthroughFrame(reader.take(len)?.to_vec()))
+    let len = reader.count()?;
+    let bytes = reader.take(len)?;
+    one_frame(bytes, depth)?;
+    Ok(PassthroughFrame(bytes.to_vec()))
+}
+
+/// Refuse `bytes` unless they are exactly one frame node at `depth`.
+fn one_frame(bytes: &[u8], depth: usize) -> Result<(), CodecError> {
+    let (_, rest) = Frame::parse_nested(bytes, depth).map_err(|_| CodecError)?;
+    if !rest.is_empty() {
+        return Err(CodecError);
+    }
+    Ok(())
 }
 
 /// Opaque codec error. Like the trait-layer `Unspecified`, it carries no
@@ -473,12 +490,14 @@ where
                 add(total, encoded_len_inner(value, depth + 1)?)
             })
         }
-        CipherText::Passthrough(payload) => add(1, payload.0.len()),
+        CipherText::Passthrough(payload) => add(1, prefixed(payload.0.len())?),
+        CipherText::Term(term) => add(1, prefixed(term.as_bytes().len())?),
     }
 }
 
 /// Encode a ciphertext tree. A `Passthrough` node carries its payload as one
-/// embedded frame. The tree is held to the decoder's rules, so what is
+/// embedded frame, after its length, and a `Term` node its bytes, after
+/// their length. The tree is held to the decoder's rules, so what is
 /// written always decodes: a tree nested deeper than [`MAX_DEPTH`], a map
 /// with a duplicate key and a passthrough payload that is not one frame
 /// node are refused, and `out` is left as it was. The retired `None`
@@ -543,6 +562,10 @@ where
             out.push(CT_PASSTHROUGH);
             // One level deeper, as the decoder reads it.
             encode_passthrough(payload, out, depth + 1)?;
+        }
+        CipherText::Term(term) => {
+            out.push(CT_TERM);
+            write_bytes(out, term.as_bytes())?;
         }
     }
     Ok(())
@@ -702,6 +725,12 @@ fn decode_ciphertext_inner<Leaf, E>(
                 depth + 1,
             )?)))
         }
+        CT_TERM => {
+            let len = reader.count()?;
+            Ok(Some(CipherText::Term(Term::new(
+                reader.take(len)?.to_vec(),
+            ))))
+        }
         tag => decode_ciphertext_leaf(tag, reader, leaves),
     }
 }
@@ -752,6 +781,27 @@ mod tests {
         PassthroughFrame(bytes)
     }
 
+    /// A passthrough node of `frame` as the codec writes it: the kind, the
+    /// frame's length and the frame.
+    fn passthrough_node(frame: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![CT_PASSTHROUGH];
+        bytes.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(frame);
+        bytes
+    }
+
+    /// A term node of `bytes`: the kind, the length and the bytes.
+    fn term_node(bytes: &[u8]) -> Vec<u8> {
+        let mut out = vec![CT_TERM];
+        out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(bytes);
+        out
+    }
+
+    fn term(bytes: &[u8]) -> Ct {
+        CipherText::Term(Term::new(bytes.to_vec()))
+    }
+
     fn encode(ct: &Ct) -> Vec<u8> {
         let mut out = Vec::new();
         encode_ciphertext(ct, &mut out).expect("codec");
@@ -783,13 +833,15 @@ mod tests {
                     CipherText::EmptyMap(leaf(2, 3)),
                 ]),
             ),
+            ("eq".into(), term(&[5; 32])),
         ]);
         let back = round_trip(ct);
         let CipherText::Map(entries) = back else {
             panic!("a map decodes as a map");
         };
-        assert_eq!(entries.len(), 2);
+        assert_eq!(entries.len(), 3);
         assert!(matches!(&entries[1].1, CipherText::Sequence(items) if items.len() == 3));
+        assert!(matches!(&entries[2].1, CipherText::Term(t) if t.as_bytes() == [5; 32]));
     }
 
     #[test]
@@ -810,6 +862,23 @@ mod tests {
             CipherText::EmptyMap(l) => assert_eq!(l, bytes),
             other => panic!("expected EmptyMap, got {other:?}"),
         }
+        // A term is framed as a leaf is, under a kind of its own.
+        match round_trip(term(&bytes)) {
+            CipherText::Term(t) => assert_eq!(t.as_bytes(), bytes),
+            other => panic!("expected Term, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_term_in_a_sequence_or_at_the_root_round_trips() {
+        // Where a term may be is the walk's rule, not the codec's: the
+        // codec reads and writes a term node wherever the tree has one.
+        let ct: Ct = CipherText::Sequence(vec![CipherText::Single(leaf(1, 2)), term(&[3; 4])]);
+        let CipherText::Sequence(items) = round_trip(ct) else {
+            panic!("a sequence decodes as a sequence");
+        };
+        assert!(matches!(&items[1], CipherText::Term(t) if t.as_bytes() == [3; 4]));
+        assert!(matches!(round_trip(term(&[])), CipherText::Term(t) if t.as_bytes().is_empty()));
     }
 
     #[test]
@@ -869,11 +938,14 @@ mod tests {
             )])),
             [CT_MAP, 1, 0, 0, 0, 1, 0, 0, 0, b'k', CT_SINGLE, 1, 0, 0, 0, 0xAB]
         );
-        // A passthrough is the kind byte then the frame, as the frame is.
+        // A passthrough is the kind byte, the frame's length, then the
+        // frame, as the frame is.
         assert_eq!(
             encode(&CipherText::Passthrough(frame(0))),
-            [CT_PASSTHROUGH, tags::NULL]
+            [CT_PASSTHROUGH, 1, 0, 0, 0, tags::NULL]
         );
+        // A term is the kind byte, its length, then its bytes.
+        assert_eq!(encode(&term(&[0xAB])), [CT_TERM, 1, 0, 0, 0, 0xAB]);
         assert_eq!(
             [
                 CT_SINGLE,
@@ -881,9 +953,10 @@ mod tests {
                 CT_MAP,
                 CT_PASSTHROUGH,
                 CT_EMPTY_SEQ,
-                CT_EMPTY_MAP
+                CT_EMPTY_MAP,
+                CT_TERM
             ],
-            [0x01, 0x03, 0x04, 0x05, 0x06, 0x07]
+            [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]
         );
     }
 
@@ -936,6 +1009,10 @@ mod tests {
         assert!(decode(&ok).is_ok());
         // A leaf length past the end, and trailing bytes, are refused too.
         assert!(decode(&[CT_SINGLE, 2, 0, 0, 0, 0xAB]).is_err());
+        // So are a term's and a passthrough's.
+        assert!(decode(&[CT_TERM, 2, 0, 0, 0, 0xAB]).is_err());
+        assert!(decode(&[CT_TERM, 1, 0, 0, 0, 0xAB, 0xCD]).is_err());
+        assert!(decode(&[CT_PASSTHROUGH, 2, 0, 0, 0, tags::NULL]).is_err());
         assert!(decode(&[CT_SINGLE, 1, 0, 0, 0, 0xAB, 0xCD]).is_err());
         assert!(decode(&[]).is_err());
         assert_eq!(eager_capacity(MAX_EAGER_CAPACITY + 1), MAX_EAGER_CAPACITY);
@@ -1074,12 +1151,8 @@ mod tests {
         // The passthrough payload is parsed one level deeper, so the frame
         // nesting behind it shares the ciphertext tree's budget rather than
         // restarting it.
-        let mut ok = vec![CT_PASSTHROUGH];
-        ok.extend_from_slice(&frame(MAX_DEPTH - 1).0);
-        assert!(decode(&ok).is_ok());
-        let mut too_deep = vec![CT_PASSTHROUGH];
-        too_deep.extend_from_slice(&frame(MAX_DEPTH).0);
-        assert!(decode(&too_deep).is_err());
+        assert!(decode(&passthrough_node(&frame(MAX_DEPTH - 1).0)).is_ok());
+        assert!(decode(&passthrough_node(&frame(MAX_DEPTH).0)).is_err());
         // And below `n` sequences, the payload has `MAX_DEPTH - n - 1` left.
         let mut bytes = nested_seq(0);
         bytes.clear();
@@ -1088,11 +1161,9 @@ mod tests {
             bytes.extend_from_slice(&1u32.to_le_bytes());
         }
         let mut ok = bytes.clone();
-        ok.push(CT_PASSTHROUGH);
-        ok.extend_from_slice(&frame(MAX_DEPTH - 61).0);
+        ok.extend_from_slice(&passthrough_node(&frame(MAX_DEPTH - 61).0));
         assert!(decode(&ok).is_ok());
-        bytes.push(CT_PASSTHROUGH);
-        bytes.extend_from_slice(&frame(MAX_DEPTH - 60).0);
+        bytes.extend_from_slice(&passthrough_node(&frame(MAX_DEPTH - 60).0));
         assert!(decode(&bytes).is_err());
     }
 
@@ -1115,16 +1186,46 @@ mod tests {
     #[test]
     fn a_malformed_frame_payload_is_refused() {
         // A truncated array inside the passthrough.
-        assert!(decode(&[CT_PASSTHROUGH, ARRAY, 2, 0, 0, 0, tags::NULL]).is_err());
-        // Trailing bytes after the one node the passthrough carries.
-        assert!(decode(&[CT_PASSTHROUGH, tags::NULL, tags::NULL]).is_err());
-        // A passthrough with nothing behind it.
+        assert!(decode(&passthrough_node(&[ARRAY, 2, 0, 0, 0, tags::NULL])).is_err());
+        // Trailing bytes after the one node the passthrough carries, inside
+        // its length.
+        assert!(decode(&passthrough_node(&[tags::NULL, tags::NULL])).is_err());
+        // A length of nothing.
+        assert!(decode(&passthrough_node(&[])).is_err());
+        // A passthrough with nothing behind it, and one whose length is cut.
         assert!(decode(&[CT_PASSTHROUGH]).is_err());
+        assert!(decode(&[CT_PASSTHROUGH, 1, 0]).is_err());
+        // The frame with no length before it, as the codec once wrote it.
+        assert!(decode(&[CT_PASSTHROUGH, tags::NULL]).is_err());
+    }
+
+    #[test]
+    fn a_passthrough_length_shorter_than_its_frame_is_refused() {
+        // The length covers one byte of a five-byte frame: the rest would be
+        // read as the next node, so the frame is refused at its length.
+        let mut bytes = vec![CT_SEQ, 2, 0, 0, 0, CT_PASSTHROUGH, 1, 0, 0, 0];
+        bytes.extend_from_slice(&frame(1).0);
+        assert!(decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn a_malformed_term_is_refused() {
+        // A term with nothing behind it, a length cut short, and a length
+        // past the end.
+        assert!(decode(&[CT_TERM]).is_err());
+        assert!(decode(&[CT_TERM, 1, 0, 0]).is_err());
+        assert!(decode(&[CT_TERM, 5, 0, 0, 0, 1, 2]).is_err());
+        // In a map, and the bytes after it still have to be one tree.
+        let mut map = vec![CT_MAP, 1, 0, 0, 0, 2, 0, 0, 0, b'e', b'q'];
+        map.extend_from_slice(&term_node(&[9; 3]));
+        assert!(decode(&map).is_ok());
+        map.push(0x00);
+        assert!(decode(&map).is_err());
     }
 
     #[test]
     fn an_unknown_kind_is_refused() {
-        for kind in [0x00u8, 0x08, 0x7F, 0xF0, 0xFF] {
+        for kind in [0x00u8, 0x09, 0x7F, 0xF0, 0xFF] {
             assert!(decode(&[kind, 1, 0, 0, 0, 0xAB]).is_err(), "{kind:#04x}");
         }
     }
@@ -1192,6 +1293,7 @@ mod tests {
                     .collect(),
             ),
             CipherText::Passthrough(payload) => CipherText::Passthrough(payload.clone()),
+            CipherText::Term(term) => CipherText::Term(term.clone()),
         }
     }
 
@@ -1199,13 +1301,14 @@ mod tests {
     /// come from a small alphabet, so some maps repeat a key and the encoder
     /// refuses them.
     fn arbitrary_tree(g: &mut Gen, depth: usize) -> Node<Parts> {
-        let choices = if depth == 0 { 4 } else { 6 };
+        let choices = if depth == 0 { 5 } else { 7 };
         match u8::arbitrary(g) % choices {
             0 => CipherText::Single(arbitrary_parts(g)),
             1 => CipherText::EmptySequence(arbitrary_parts(g)),
             2 => CipherText::EmptyMap(arbitrary_parts(g)),
             3 => CipherText::Passthrough(frame(usize::arbitrary(g) % 3)),
-            4 => CipherText::Sequence(
+            4 => CipherText::Term(Term::new(arbitrary_parts(g).0.concat())),
+            5 => CipherText::Sequence(
                 (0..small(g))
                     .map(|_| arbitrary_tree(g, depth - 1))
                     .collect(),
@@ -1397,7 +1500,7 @@ mod tests {
     fn the_encoded_length_counts_each_node_as_the_encoder_writes_it() {
         // Pinned by hand, so a slip in one kind's arithmetic does not hide
         // behind the property test's generator.
-        let cases: [(Ct, usize); 6] = [
+        let cases: [(Ct, usize); 8] = [
             (CipherText::Single(leaf(1, 3)), 1 + 4 + 3),
             (CipherText::EmptySequence(leaf(1, 2)), 1 + 4 + 2),
             (CipherText::EmptyMap(Vec::new()), 1 + 4),
@@ -1406,7 +1509,9 @@ mod tests {
                 CipherText::Map(vec![("abc".into(), CipherText::Single(leaf(1, 1)))]),
                 1 + 4 + 4 + 3 + 1 + 4 + 1,
             ),
-            (CipherText::Passthrough(frame(1)), 1 + 1 + 4 + 1),
+            (CipherText::Passthrough(frame(1)), 1 + 4 + 1 + 4 + 1),
+            (term(&[1; 5]), 1 + 4 + 5),
+            (term(&[]), 1 + 4),
         ];
         for (ct, len) in cases {
             assert_eq!(encoded_ciphertext_len(&ct), Ok(len), "{ct:?}");
@@ -1472,7 +1577,7 @@ mod tests {
         retired.extend_from_slice(&[CT_NONE_RETIRED, 1, 0, 0, 0, 0xAB]);
         let mut unknown = vec![CT_SEQ, 2, 0, 0, 0];
         unknown.extend_from_slice(&leaf(1));
-        unknown.extend_from_slice(&[0x08, 1, 0, 0, 0, 0xAB]);
+        unknown.extend_from_slice(&[0x09, 1, 0, 0, 0, 0xAB]);
         let mut truncated_count = vec![CT_SEQ, 3, 0, 0, 0];
         truncated_count.extend_from_slice(&leaf(1));
         let mut truncated_leaf = vec![CT_SEQ, 2, 0, 0, 0];
@@ -1484,7 +1589,14 @@ mod tests {
         not_utf8.extend_from_slice(&leaf(2));
         let mut bad_passthrough = vec![CT_SEQ, 2, 0, 0, 0];
         bad_passthrough.extend_from_slice(&leaf(1));
-        bad_passthrough.extend_from_slice(&[CT_PASSTHROUGH, ARRAY, 2, 0, 0, 0, tags::NULL]);
+        bad_passthrough.extend_from_slice(&passthrough_node(&[ARRAY, 2, 0, 0, 0, tags::NULL]));
+        let mut short_passthrough = vec![CT_SEQ, 2, 0, 0, 0];
+        short_passthrough.extend_from_slice(&leaf(1));
+        short_passthrough.extend_from_slice(&[CT_PASSTHROUGH, 1, 0, 0, 0]);
+        short_passthrough.extend_from_slice(&frame(1).0);
+        let mut truncated_term = vec![CT_SEQ, 2, 0, 0, 0];
+        truncated_term.extend_from_slice(&leaf(1));
+        truncated_term.extend_from_slice(&[CT_TERM, 9, 0, 0, 0, 0xAB]);
         let mut too_deep = Vec::new();
         for _ in 0..=MAX_DEPTH {
             too_deep.extend_from_slice(&[CT_SEQ, 1, 0, 0, 0]);
@@ -1506,6 +1618,8 @@ mod tests {
             ("leaf past the end", truncated_leaf),
             ("key not UTF-8", not_utf8),
             ("malformed passthrough", bad_passthrough),
+            ("passthrough length short of its frame", short_passthrough),
+            ("term past the end", truncated_term),
             ("too deep", too_deep),
             ("too deep after a leaf", deep_after_leaf),
         ]
@@ -1591,6 +1705,7 @@ mod tests {
     fn a_corrupted_encoding_is_refused_or_canonical(at: usize, byte: u8) -> bool {
         let mut bytes = encode(&CipherText::Map(vec![
             ("id".into(), CipherText::Passthrough(frame(2))),
+            ("eq".into(), term(&[4; 3])),
             (
                 "b".into(),
                 CipherText::Sequence(vec![

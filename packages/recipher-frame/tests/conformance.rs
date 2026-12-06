@@ -5,7 +5,8 @@
 //! pass. Building each date and timestamp with jiff also shows that every
 //! value another binding seals opens as a jiff value in Rust. Every
 //! malformed vector is refused, every normalized vector reads
-//! and writes back as its canonical bytes, every malformed ciphertext is
+//! and writes back as its canonical bytes, every ciphertext vector
+//! decodes and writes back byte for byte, every malformed ciphertext is
 //! refused by the ciphertext codec, and every leaf-type AAD vector has the
 //! context bytes it pins.
 //!
@@ -23,7 +24,7 @@ use recipher_aead::{
     Encrypt, Float, Int, IntoAad, Kind, KnownLogical, LeafTypeAad, Logical, Physical, Raw,
     TimeUnit, UnknownLogicalId,
 };
-use recipher_frame::{decode_ciphertext, to_frame, Frame};
+use recipher_frame::{decode_ciphertext, encode_ciphertext, to_frame, Frame};
 use vitaminc_protected::Controlled;
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -236,6 +237,23 @@ fn every_malformed_ciphertext_is_refused() {
             "{}",
             row["name"]
         );
+    }
+}
+
+#[test]
+fn every_ciphertext_vector_decodes_and_encodes_back_to_its_bytes() {
+    let corpus = corpus();
+    let rows = corpus["ciphertext_vectors"]
+        .as_array()
+        .expect("ciphertext_vectors");
+    assert!(!rows.is_empty());
+    for row in rows {
+        let bytes = unhex(row["transport"].as_str().expect("transport"));
+        let tree = decode_ciphertext::<Vec<u8>>(&bytes)
+            .unwrap_or_else(|_| panic!("{} decodes", row["name"]));
+        let mut out = Vec::new();
+        encode_ciphertext(&tree, &mut out).expect("encodes");
+        assert_eq!(out, bytes, "{}", row["name"]);
     }
 }
 

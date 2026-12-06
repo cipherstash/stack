@@ -27,7 +27,14 @@
 
 ### Wire format
 
-- The ciphertext codec writes and reads the same bytes as before.
+- **Breaking:** the ciphertext codec has a term node, kind `0x08`.
+  A `u32` length and the term's bytes follow the kind.
+- **Breaking:** a passthrough node has a `u32` length before its frame.
+  The length lets a reader skip the node without reading the frame.
+  The decoder refuses a passthrough whose length does not hold exactly one frame.
+- The codec reads and writes a term anywhere in a tree.
+  `recipher_aead::walk` refuses a term at the root or in a sequence.
+- Sealed leaves and frames are the same bytes as before.
 
 
 ## [0.10.0] - 2026-11-19
