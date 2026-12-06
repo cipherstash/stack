@@ -125,7 +125,7 @@ func (e Static) check(ctx context.Context, d stashgen.Declaration) error {
 		}
 		for _, idx := range f.Indexes {
 			if len(idx.Options) > 0 {
-				return &stashgen.FieldError{Type: d.Type, Field: f.GoName, Reason: fmt.Sprintf("index %s: a query term uses only the default index options, so this build refuses options", idx)}
+				return &stashgen.FieldError{Type: d.Type, Field: f.GoName, Reason: fmt.Sprintf("index %s: stashgen does not write index options", idx)}
 			}
 			if err := indexApplies(idx.Name, f.GoType); err != nil {
 				return &stashgen.FieldError{Type: d.Type, Field: f.GoName, Reason: err.Error()}

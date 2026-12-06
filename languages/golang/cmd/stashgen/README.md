@@ -107,7 +107,8 @@ A `match` index stores text with no token (an empty string, separator-only text,
 A match query of such text is refused, because an empty filter as a query would match every row.
 An EQL `TextMatch` field follows the same rule: see below.
 An index takes its options in parentheses after its name, separated by commas: `index=equality;match(k=3)`.
-This build refuses an index with options: a query term is derived with the default options only, so a stored term with other options would never match one.
+`stashgen` reads the options and refuses them, because it does not write index options yet.
+The SDK's `encrypt.Match` takes a match index's options: see the `encrypt` package's README.
 These words are the same as the Rust API's words for the same behaviour, with two that only Go has.
 `opaque` seals the whole struct as one `bytes` field holding a storage blob (see "What crosses the binding").
 `json` names the JSON index, which a field reaches only through `encrypt_into=JsonSearch`.
