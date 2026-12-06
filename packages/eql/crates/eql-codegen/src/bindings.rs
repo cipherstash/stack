@@ -200,7 +200,7 @@ fn render_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> Tok
     fields.extend(quote! { pub c: Ciphertext, });
     for term in Term::payload_terms(domain.terms) {
         let fid = format_ident!("{}", term.json_key());
-        let ty = term_type(eql, family, term, stored_term_newtype(eql, domain, term));
+        let ty = term_type(eql, family, term, term.binding_newtype());
         let attrs = term_field_attrs(eql, term, false);
         fields.extend(quote! { #attrs pub #fid: #ty, });
     }
@@ -447,23 +447,6 @@ fn render_range_query_struct(family: &DomainFamily, term: Term) -> TokenStream {
     }
 }
 
-/// The newtype of a stored struct's `term` field. The term's own
-/// ([`Term::binding_newtype`]), except the match term of an EQL v4 search
-/// domain (one whose query terms are optional, [`v4_optional_query_terms`]):
-/// `SearchBloomFilter`, the same JSON as `BloomFilter`, into which Stack
-/// Encrypt derives the empty filter for text too short for a 3-gram instead
-/// of refusing it. Such a value is still found by `=` and `<` through its
-/// other terms. `TextMatch` has no other term, so it keeps `BloomFilter`
-/// and keeps refusing that text. A query's filter is `QueryBloomFilter`
-/// ([`query_term_newtype`]). `QueryBloomFilter` refuses that text too.
-pub fn stored_term_newtype(eql: EqlVersion, domain: &Domain, term: Term) -> &'static str {
-    if eql == EqlVersion::V4 && term == Term::Bloom && v4_optional_query_terms(domain) {
-        "SearchBloomFilter"
-    } else {
-        term.binding_newtype()
-    }
-}
-
 /// The newtype of a query struct's `term` field: the term's own
 /// ([`Term::binding_newtype`]). The exception is an EQL v4 match term, whose
 /// newtype is `QueryBloomFilter`, with the same JSON as `BloomFilter`. Stack
@@ -529,7 +512,7 @@ fn term_field_attrs(eql: EqlVersion, term: Term, optional: bool) -> TokenStream 
 
 /// What a family module imports for its terms, in first-use order: the
 /// names it takes from its version's `terms` module, `Ciphertext` first
-/// (each stored struct's newtype, [`stored_term_newtype`], each query
+/// (each stored struct's newtype, [`Term::binding_newtype`], each query
 /// struct's, [`query_term_newtype`], and a v4 order term's JSON shape),
 /// and the Stack Encrypt term types it names (`OreBlockTerm`, `OpeTerm`).
 struct FamilyTerms {
@@ -555,7 +538,7 @@ fn family_terms<'d>(eql: EqlVersion, domains: impl Iterator<Item = &'d Domain>) 
                     add(&mut used.sem, format.rust_type);
                 }
                 _ => {
-                    add(&mut used.terms, stored_term_newtype(eql, d, term));
+                    add(&mut used.terms, term.binding_newtype());
                     add(&mut used.terms, query_term_newtype(eql, term));
                 }
             }
@@ -1877,12 +1860,11 @@ mod tests {
         );
     }
 
-    /// A v4 search domain's stored filter is `SearchBloomFilter`. That type
-    /// takes the empty filter of text too short for a 3-gram. `TextMatch` keeps
-    /// `BloomFilter`, and so refuses that text. Every query's filter is
-    /// `QueryBloomFilter`, built by the query rule. v3 is untouched.
+    /// Every v4 stored filter is `BloomFilter`, whatever other terms the
+    /// type has. Every query's filter is `QueryBloomFilter`, built by the
+    /// query rule. v3 is untouched.
     #[test]
-    fn a_v4_search_domain_stores_a_filter_that_may_be_empty() {
+    fn every_v4_stored_filter_is_one_type() {
         let v4 = render_family_bindings(EqlVersion::V4, family("text"));
         let field = |out: &str, name: &str| {
             let start = out
@@ -1896,11 +1878,11 @@ mod tests {
         };
         assert_eq!(
             field(&v4, "TextSearch").as_deref(),
-            Some("pub bf: SearchBloomFilter,")
+            Some("pub bf: BloomFilter,")
         );
         assert_eq!(
             field(&v4, "TextSearchOre").as_deref(),
-            Some("pub bf: SearchBloomFilter,")
+            Some("pub bf: BloomFilter,")
         );
         assert_eq!(
             field(&v4, "TextMatch").as_deref(),
@@ -1923,7 +1905,6 @@ mod tests {
             Some("pub bf: Option<QueryBloomFilter>,")
         );
         let v3 = render_family_bindings(EqlVersion::V3, family("text"));
-        assert!(!v3.contains("SearchBloomFilter"));
         assert!(!v3.contains("QueryBloomFilter"));
     }
 

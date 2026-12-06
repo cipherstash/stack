@@ -30,7 +30,7 @@ fn json_ordered_paths_round_trip_typed() {
         wire,
         serde_json::json!({"json": {"sealed_root": true, "ordered": [r#"$["a.b"]"#, "$.orders[*].total"]}})
     );
-    let back = IndexSpec::from(serde_json::from_value::<IndexWire>(wire).unwrap());
+    let back = IndexSpec::try_from(serde_json::from_value::<IndexWire>(wire).unwrap()).unwrap();
     assert_eq!(back, spec);
     for refused in [
         serde_json::json!({"json": {"ordered": ["orders"]}}),
@@ -1033,41 +1033,70 @@ mod given_an_index_spec {
             )
         };
         let opts = |entries: Vec<(&str, Tree)>| obj(vec![("match", obj(entries))]);
+        let unknown = Reason::UnknownOutput;
         let refused = [
-            ("an unknown key", s("eqq")),
-            ("the ciphertext key", s("c")),
-            ("a number", Tree::UInt32(1)),
-            ("an object for eq", obj(vec![("eq", obj(vec![]))])),
+            ("an unknown key", s("eqq"), unknown),
+            ("the ciphertext key", s("c"), unknown),
+            ("a number", Tree::UInt32(1), unknown),
+            ("an object for eq", obj(vec![("eq", obj(vec![]))]), unknown),
             (
                 "match options that are not an object",
                 obj(vec![("match", s("x"))]),
+                unknown,
             ),
             (
                 "two entries",
                 obj(vec![("match", obj(vec![])), ("ore", obj(vec![]))]),
+                unknown,
             ),
-            ("an empty object", obj(vec![])),
-            ("an unknown option", opts(vec![("q", Tree::UInt32(1))])),
+            ("an empty object", obj(vec![]), unknown),
+            // An option that is not one names no option.
+            (
+                "an unknown option",
+                opts(vec![("q", Tree::UInt32(1))]),
+                unknown,
+            ),
+            // An option given twice is refused by the frame, and reads
+            // as any other malformed index.
             (
                 "an option twice",
                 opts(vec![("k", Tree::UInt32(4)), ("k", Tree::UInt32(5))]),
+                unknown,
             ),
             (
                 "an unknown tokenizer",
                 opts(vec![("tokenizer", s("words"))]),
+                Reason::MatchTokenizer,
             ),
             (
                 "a tokenizer object that is not ngram",
                 opts(vec![("tokenizer", obj(vec![("words", Tree::UInt32(3))]))]),
+                Reason::MatchTokenizer,
             ),
             (
                 "a zero n-gram",
                 opts(vec![("tokenizer", obj(vec![("ngram", Tree::UInt32(0))]))]),
+                Reason::MatchTokenizer,
             ),
-            ("a mistyped downcase", opts(vec![("downcase", s("yes"))])),
+            (
+                "a negative n-gram",
+                opts(vec![("tokenizer", obj(vec![("ngram", Tree::Int32(-1))]))]),
+                Reason::MatchTokenizer,
+            ),
+            (
+                "a mistyped downcase",
+                opts(vec![("downcase", s("yes"))]),
+                Reason::MatchDowncase,
+            ),
+            (
+                "a null downcase",
+                opts(vec![("downcase", Tree::Null)]),
+                Reason::MatchDowncase,
+            ),
             (
                 "a mistyped short_words",
                 opts(vec![("short_words", Tree::UInt32(1))]),
+                Reason::MatchShortWords,
             ),
             (
                 "short_words beside the standard tokenizer",
@@ -1075,6 +1104,7 @@ mod given_an_index_spec {
                     ("tokenizer", s("standard")),
                     ("short_words", Tree::Bool(true)),
                 ]),
+                Reason::MatchShortWords,
             ),
             (
                 "short_words beside 2-grams",
@@ -1082,26 +1112,62 @@ mod given_an_index_spec {
                     ("tokenizer", obj(vec![("ngram", Tree::UInt32(2))])),
                     ("short_words", Tree::Bool(true)),
                 ]),
+                Reason::MatchShortWords,
             ),
-            ("a negative k", opts(vec![("k", Tree::Int32(-3))])),
-            ("a float k", opts(vec![("k", Tree::Float64(3.0))])),
-            ("k out of bounds", opts(vec![("k", Tree::UInt32(17))])),
-            ("m not a power of two", opts(vec![("m", Tree::UInt32(300))])),
+            (
+                "a negative k",
+                opts(vec![("k", Tree::Int32(-3))]),
+                Reason::MatchK,
+            ),
+            (
+                "a float k",
+                opts(vec![("k", Tree::Float64(3.0))]),
+                Reason::MatchK,
+            ),
+            (
+                "k below 3",
+                opts(vec![("k", Tree::UInt32(2))]),
+                Reason::MatchK,
+            ),
+            (
+                "k above 16",
+                opts(vec![("k", Tree::UInt32(17))]),
+                Reason::MatchK,
+            ),
+            (
+                "k far out of bounds",
+                opts(vec![("k", Tree::UInt64(1 << 40))]),
+                Reason::MatchK,
+            ),
+            (
+                "m not a power of two",
+                opts(vec![("m", Tree::UInt32(300))]),
+                Reason::MatchM,
+            ),
+            (
+                "m below 32",
+                opts(vec![("m", Tree::UInt32(16))]),
+                Reason::MatchM,
+            ),
             (
                 "m too wide for u16",
                 opts(vec![("m", Tree::UInt64(1 << 17))]),
+                Reason::MatchM,
             ),
+            (
+                "m too wide for u32",
+                opts(vec![("m", Tree::UInt64(1 << 40))]),
+                Reason::MatchM,
+            ),
+            ("a mistyped m", opts(vec![("m", s("256"))]), Reason::MatchM),
         ];
-        for (label, wire) in refused {
+        for (label, wire, reason) in refused {
             let error = index_of(&wire).expect_err(label);
-            // An option given twice is refused by the frame, and reads
-            // as any other malformed index.
-            let reason = Reason::UnknownOutput;
             assert!(
                 matches!(error, Error::Plan { field: None, .. }),
                 "{label}: {error:?}"
             );
-            assert_eq!(error.reason(), Some(reason), "{label}");
+            assert_eq!(error.reason(), Some(reason), "{label}: {error}");
         }
     }
 

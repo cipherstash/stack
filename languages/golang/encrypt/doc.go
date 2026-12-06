@@ -158,6 +158,26 @@
 // refused with [ErrTerm], because an empty filter as a query would match every
 // row.
 //
+// [Match] takes the options of Stack Encrypt's match index, by its names:
+// tokenizer ([MatchNgram] or [MatchStandard]), downcase ([MatchDowncase]),
+// short_words ([MatchShortWords]), k ([MatchK]) and m ([MatchM]). An option
+// left out takes Stack Encrypt's default: 3-grams, lower case, no short-word
+// tokens, k = 3 and m = 256. EQL's match types use 3-grams, lower case,
+// short words, k = 6 and m = 2048:
+//
+//	encrypt.Match(encrypt.MatchNgram(3), encrypt.MatchDowncase(true),
+//		encrypt.MatchShortWords(true), encrypt.MatchK(6), encrypt.MatchM(2048))
+//
+// A stored filter and a query term agree only under the same options, and a
+// query of a field uses the field's options. stashgen does not write index
+// options yet.
+//
+// An option given twice, or a nil option, is an error from the
+// declaration's Err when it is built. Stack Encrypt checks each option's
+// value when it reads the plan. Its refusal names the option. A [Checker]
+// gives that refusal before any call sends the plan, and so does the first
+// call.
+//
 // # Queries
 //
 // A generated Fields entry has one method for each operator the engine
