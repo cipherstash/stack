@@ -681,6 +681,15 @@ func encodeReflect(enc Encoder, rv reflect.Value) {
 			}
 			return
 		}
+		// The value an interface holds is written into the same slot, at
+		// the same depth. An element of a []any is such an interface.
+		// Counting it too would halve the depth a []any can reach. An
+		// interface cannot hold itself except through a pointer, a slice or
+		// a map. Each of those counts.
+		if rv.Kind() == reflect.Interface {
+			encodeReflect(enc, rv.Elem())
+			return
+		}
 		// Count the dereference as one level of depth. A dereference writes
 		// no bytes, so nothing else would limit a pointer cycle such as x =
 		// &x. Without this check, a cycle would overflow the stack and

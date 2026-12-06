@@ -650,6 +650,30 @@ func TestMarshalRejectsDepthBomb(t *testing.T) {
 	}
 }
 
+// A []any nested to the limit encodes, as the decoders read it. Each
+// element of a []any is an interface, and the interface adds no level of
+// its own.
+func TestMarshalTakesAnyNestedToTheLimit(t *testing.T) {
+	var v any
+	for range maxDepth {
+		v = []any{v}
+	}
+	buf, err := Marshal(v)
+	if err != nil {
+		t.Fatalf("Marshal at the limit: %v", err)
+	}
+	back, err := Unmarshal(buf)
+	if err != nil {
+		t.Fatalf("Unmarshal at the limit: %v", err)
+	}
+	if !reflect.DeepEqual(back, v) {
+		t.Fatal("the value read back differs")
+	}
+	if _, err := Marshal([]any{v}); !errors.Is(err, ErrTooDeep) {
+		t.Fatalf("one level past the limit: got %v, want ErrTooDeep", err)
+	}
+}
+
 // A duplicate object key in the encoded bytes must be refused, as the
 // ciphertext decoder refuses a duplicate ctMap key. If an Object with a
 // duplicate key were encoded again through a Go map, one entry would be lost
