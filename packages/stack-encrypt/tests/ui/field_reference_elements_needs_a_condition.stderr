@@ -13,7 +13,7 @@ error[E0599]: no method named `encrypt` found for struct `EncryptedCustomerProfi
            candidate #2: `cipher::stream::AsyncStreamCipher`
            candidate #3: `rustls::crypto::cipher::MessageEncrypter`
            candidate #4: `rustls::server::server_conn::ProducesTickets`
-           candidate #5: `recipher_aead::encrypt::Encrypt`
+           candidate #5: `vitaminc_aead::encrypt::Encrypt`
            candidate #6: `vitaminc_ore::scheme::OrderEncrypt`
 
 error[E0599]: no method named `encrypt` found for struct `stack_encrypt::field_reference::json::Elements<W, T, C, P>` in the current scope

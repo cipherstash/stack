@@ -9,17 +9,6 @@ help: the trait `Encrypt` is not implemented for `SerdeOnly`
    |
  8 | struct SerdeOnly {
    | ^^^^^^^^^^^^^^^^
-note: there are multiple different versions of crate `recipher_aead` in the dependency graph
-  --> $WORKSPACE/packages/recipher-aead/src/plaintext/mod.rs
-   |
-   | pub trait Encrypt {
-   | ^^^^^^^^^^^^^^^^^ this is the expected trait
-   |
-  ::: $CARGO/recipher-aead-$VERSION/src/encrypt/mod.rs
-   |
-   | pub trait Encrypt {
-   | ----------------- this is the trait that was imported
-   = help: you can use `cargo tree` to explore your dependency tree
    = help: the following other types implement trait `Encrypt`:
              &&T
              &BTreeMap<K, V>
@@ -40,17 +29,6 @@ error[E0277]: the trait bound `for<'a> &'a SerdeOnly: Encrypt` is not satisfied
 20 |     let _ = plaintext.encrypt_into_with_context::<Target, _>(&keyset, nonempty!("column"));
    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `for<'a> Encrypt` is not implemented for `&'a SerdeOnly`
    |
-note: there are multiple different versions of crate `recipher_aead` in the dependency graph
-  --> $WORKSPACE/packages/recipher-aead/src/plaintext/mod.rs
-   |
-   | pub trait Encrypt {
-   | ^^^^^^^^^^^^^^^^^ this is the expected trait
-   |
-  ::: $CARGO/recipher-aead-$VERSION/src/encrypt/mod.rs
-   |
-   | pub trait Encrypt {
-   | ----------------- this is the found trait
-   = help: you can use `cargo tree` to explore your dependency tree
    = help: the following other types implement trait `Encrypt`:
              &&T
              &BTreeMap<K, V>
