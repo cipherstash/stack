@@ -419,7 +419,6 @@ No optional features are enabled by default.
 | `jiff` | Adds `jiff::civil::Date` and `jiff::Timestamp` as sources and decrypt targets, and `Date` and `Timestamp`, a date and a UTC instant that are wiped when dropped. The wire's range for dates and timestamps is jiff's, years -9999 to 9999, in every binding, so every value opens into a jiff type. |
 | `rust_decimal` | Adds `rust_decimal::Decimal` encoding and decoding, and the wipeable `Decimal`. |
 | `uuid` | Adds `uuid::Uuid` encoding and decoding, and the wipeable `Uuid`. |
-| `hlist` | Exposes the static heterogeneous-list API in `hlist`. |
 
 ## Compatibility
 

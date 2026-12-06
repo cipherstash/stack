@@ -33,9 +33,6 @@ mod ciphertext;
 pub mod decrypt;
 pub mod encrypt;
 pub mod frame;
-#[cfg(feature = "hlist")]
-#[cfg_attr(docsrs, doc(cfg(feature = "hlist")))]
-pub mod hlist;
 pub mod leaf;
 #[cfg(feature = "aes")]
 mod nonce;

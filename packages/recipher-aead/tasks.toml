@@ -54,7 +54,6 @@ run = [
   ''',
   "cargo test --locked -p recipher-aead --features rust_decimal",
   "cargo test --locked -p recipher-aead --features uuid",
-  "cargo test --locked -p recipher-aead --features hlist",
   "cargo test --locked -p recipher-frame",
   "cargo test --locked -p recipher-frame --features serde",
   "cargo test --locked -p recipher-frame --features serde --bench storage",
