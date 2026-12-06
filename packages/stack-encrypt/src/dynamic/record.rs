@@ -1021,12 +1021,12 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use vitaminc_protected::AsProtectedRef as _;
 
+    use recipher_aead::frame::MAX_DEPTH;
     use stack_kms::{
         DataKey, DataKeySource, DataKeyWithTag, FakeDataKeySource, GenerateKeyPayload,
         IdentifiedBy, IndexKey, IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
     };
     use uuid::Uuid;
-    use recipher_aead::frame::MAX_DEPTH;
     use vitaminc_protected::Controlled;
 
     use crate::dynamic::label::join;

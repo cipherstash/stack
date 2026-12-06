@@ -6,10 +6,10 @@ use eql_bindings::v3::terms::{Ciphertext, Hmac256};
 use eql_bindings::v4::text::{TextEq, TextEqQuery};
 use eql_bindings::v4::SchemaVersion;
 use eql_bindings::Identifier;
+use recipher_aead::plaintext::Sink;
 use stack_encrypt::sem::EqualityTerm;
 use stack_encrypt::target::transcode::{Reader, Transcode};
 use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, NonEmpty};
-use recipher_aead::plaintext::Sink;
 use zeroize::Zeroize;
 
 fn column() -> NonEmpty<Identifier> {

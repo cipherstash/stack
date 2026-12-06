@@ -6,7 +6,6 @@
 use napi::bindgen_prelude::{AsyncTask, Buffer, FnArgs, JsObjectValue, JsValue, Object, Unknown};
 use napi::{Env, Error, Result, Status, Task};
 use napi_derive::napi;
-use recipher_value_napi::{JsBuilder, JsCipherText, JsFault, JsRef, Refusal, Wrapper, Wrappers};
 use recipher_aead::aes::{Aes256Cipher, Key};
 use recipher_aead::seal::Cipher;
 use recipher_aead::LocalCipherText;
@@ -15,6 +14,7 @@ use recipher_aead::{
     EncryptError, Float, Frame, Int, Logical, MapSink, Node, PassthroughFrame, Physical, SeqSink,
     Sink, TimeUnit,
 };
+use recipher_value_napi::{JsBuilder, JsCipherText, JsFault, JsRef, Refusal, Wrapper, Wrappers};
 use vitaminc_protected::{Controlled, Protected};
 
 /// The wrapper classes, exported so JavaScript can make instances with

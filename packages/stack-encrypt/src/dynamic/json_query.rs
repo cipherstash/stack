@@ -208,11 +208,11 @@
 //! [`json_open`]: super::json_open
 //! [`JsonSelector::open`]: crate::json::JsonSelector::open
 
+use recipher_aead::plaintext::visit_map;
+use recipher_aead::Sink;
 use serde::de::{self, Deserializer, Visitor};
 use serde::Deserialize;
 use serde_json::Value;
-use recipher_aead::plaintext::visit_map;
-use recipher_aead::Sink;
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroizing;
 

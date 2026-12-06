@@ -7,9 +7,9 @@
 use std::fmt;
 
 use jiff::fmt::temporal::Pieces;
-use rust_decimal::Decimal;
 use recipher_aead::plaintext::kinds::{decimal as kinds_decimal, jiff as kinds_jiff};
 use recipher_aead::{Float, Int, Logical, Physical, TimeUnit};
+use rust_decimal::Decimal;
 
 use crate::error::NoJsonForm;
 

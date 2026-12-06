@@ -24,10 +24,10 @@
 //! the nulls show only as one more tied group. A boolean and an
 //! `undefined` have none.
 
-use unicode_general_category::{get_general_category, GeneralCategory};
-use unicode_normalization::UnicodeNormalization;
 use recipher_aead::plaintext::kinds::{timestamp_nanos, MAX_DATE_DAYS, MIN_DATE_DAYS};
 use recipher_aead::{Float, Int, Logical, Physical, TimeUnit};
+use unicode_general_category::{get_general_category, GeneralCategory};
+use unicode_normalization::UnicodeNormalization;
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
 
 /// Frozen domain labels for equality terms, one per kind that has one.

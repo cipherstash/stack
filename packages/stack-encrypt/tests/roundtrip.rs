@@ -6,10 +6,10 @@
 
 use std::collections::HashMap;
 
-use stack_encrypt::{CipherText, ContextTag, Encrypt, PassthroughFrame, SealedValue, StackCipher};
-use stack_kms::FakeDataKeySource;
 use recipher_aead::plaintext::{MapSink, Sink};
 use recipher_aead::Decrypt;
+use stack_encrypt::{CipherText, ContextTag, Encrypt, PassthroughFrame, SealedValue, StackCipher};
+use stack_kms::FakeDataKeySource;
 use vitaminc_protected::{Controlled, Protected};
 
 async fn cipher() -> StackCipher<FakeDataKeySource> {

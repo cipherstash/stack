@@ -22,6 +22,9 @@ use eql_bindings::v3::terms::Ciphertext;
 use eql_bindings::v4::json;
 use eql_bindings::v4::plaintext::JsonPlaintext;
 use eql_bindings::Identifier;
+use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
+use recipher_aead::seal::Cipher;
+use recipher_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
 use serde_json::{json, Value};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record};
 use stack_encrypt::target::transcode::{Reader, Visitor};
@@ -34,9 +37,6 @@ use stack_kms::{
     IndexKey, IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
 };
 use uuid::Uuid;
-use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
-use recipher_aead::seal::Cipher;
-use recipher_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
 use vitaminc_protected::{Buffer, Controlled as _, Protected};
 
 const SEED: [u8; 32] = *b"eql opaque json bytes v1        ";

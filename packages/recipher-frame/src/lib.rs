@@ -38,7 +38,6 @@ pub mod storage;
 #[cfg(feature = "serde")]
 mod write;
 
-pub use transport::{decode_ciphertext, encode_ciphertext, CodecError};
 /// The frame: a value as transport bytes, and back. These live in
 /// `recipher-aead` next to the leaf codec they share, and are re-exported
 /// here so a binding that depends on this crate has the whole transport.
@@ -49,3 +48,4 @@ pub use recipher_aead::frame::{
 /// The leaf tag table, which lives with the leaf codec in `recipher-aead`.
 pub use recipher_aead::tags;
 pub use recipher_aead::{to_frame, Frame, FrameWriter, OwnedFrame, PassthroughFrame};
+pub use transport::{decode_ciphertext, encode_ciphertext, CodecError};

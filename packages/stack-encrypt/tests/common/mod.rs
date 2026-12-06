@@ -330,9 +330,9 @@ pub fn passthrough_u32(payload: &stack_encrypt::PassthroughFrame) -> u32 {
 /// object of them in the order a test writes it.
 #[cfg(feature = "dynamic")]
 pub mod frames {
+    use recipher_aead::plaintext::{visit_map, Sink};
     use stack_encrypt::dynamic::frame::OwnedFrame;
     use stack_encrypt::Encrypt;
-    use recipher_aead::plaintext::{visit_map, Sink};
     use vitaminc_protected::Controlled;
 
     /// A Rust value as its frame.

@@ -194,8 +194,8 @@ use clww_ore::{ClwwOpe, ClwwOre};
 pub use clww_ore::{OpeClww8VariableV1, OreClww8VariableV1};
 use recipher_aead::Encrypt;
 use recipher_aead::EncryptRef;
-use vitaminc_hmac::HmacSha256Prf;
 use recipher_normalize::{terms, NormalizeError, Normalized};
+use vitaminc_hmac::HmacSha256Prf;
 use vitaminc_ore::{
     OrderEncrypt, OrderError, OrderKeyInit, OrderPlaintext, OrderScheme, OrderTarget, Orderable,
     SchemeVisitor, Target as _,

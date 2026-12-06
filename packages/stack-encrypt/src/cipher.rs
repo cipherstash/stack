@@ -96,6 +96,12 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
+use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
+use recipher_aead::seal::seal_all;
+use recipher_aead::{
+    Cipher, CipherText, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
+    LocalCipherText, Node, Pending, Unspecified,
+};
 use serde::{Deserialize, Serialize};
 use stack_kms::{DataKey, DataKeyWithTag, IdentifiedBy};
 #[cfg(feature = "http")]
@@ -103,12 +109,6 @@ use stack_kms::{EnvKeyProvider, KeyProvider, StackKms, StackKmsBuilder};
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 use stack_kms::{FallbackKeyProvider, ProfileKeyProvider};
 use uuid::Uuid;
-use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
-use recipher_aead::seal::seal_all;
-use recipher_aead::{
-    Cipher, CipherText, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
-    LocalCipherText, Node, Pending, Unspecified,
-};
 use vitaminc_protected::Protected;
 
 use crate::credential::KeySource;

@@ -1,8 +1,8 @@
 //! A JSON document as a plaintext: [`JsonPlaintext`].
 
-use serde_json::Value;
 use recipher_aead::plaintext::{depth, Error as _, Scalar, SourceError};
 use recipher_aead::{FixedType, FromScalar, Logical, Physical, Sink};
+use serde_json::Value;
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -446,9 +446,9 @@ impl FromScalar for JsonPlaintext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     use recipher_aead::plaintext::Raw;
     use recipher_aead::{Decrypt, Int};
+    use serde_json::json;
 
     /// The text scalar a document describes itself as: what a `String`
     /// reads from the same sink.

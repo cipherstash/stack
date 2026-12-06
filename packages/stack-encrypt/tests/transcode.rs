@@ -1,6 +1,7 @@
 //! A consumer outside the crate: typed EQL-shaped records, native readers, and
 //! cross-opening through the canonical cipher path. No plaintext Serde fallback.
 mod common;
+use recipher_aead::plaintext::Sink;
 use stack_encrypt::sem::EqualityTerm;
 use stack_encrypt::target::transcode::{MapReader, Reader, SequenceReader, Transcode, Visitor};
 use stack_encrypt::target::{
@@ -13,7 +14,6 @@ use stack_encrypt::{
     SealedValue, StackCipherText,
 };
 use std::sync::atomic::Ordering;
-use recipher_aead::plaintext::Sink;
 use zeroize::Zeroize;
 
 #[derive(Clone, Debug, PartialEq)]

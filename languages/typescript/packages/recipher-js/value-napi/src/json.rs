@@ -47,8 +47,8 @@ use std::io;
 
 use napi::bindgen_prelude::{JsValue, Null, ToNapiValue, Unknown};
 use napi::{Env, Status};
-use serde_json::Value;
 use recipher_aead::{EncryptRef, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink};
+use serde_json::Value;
 use vitaminc_protected::Buffer;
 
 use crate::error::{JsFault, NoJsonForm};

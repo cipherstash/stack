@@ -15,6 +15,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use recipher_aead::plaintext::Sink;
 use stack_encrypt::sem::{DefaultMatch, EqualityTerm, MatchTerms};
 use stack_encrypt::target::{
     ciphertext, equality, matching, AeadContext, Borrowed, CallerContext, Encrypted, Encryption,
@@ -25,7 +26,6 @@ use stack_encrypt::{
     nonempty, DecryptFrom, Encrypt, EncryptInto, KeysetCipher, Label, NonEmpty, StackCipherText,
 };
 use stack_kms::FakeDataKeySource;
-use recipher_aead::plaintext::Sink;
 use vitaminc_prf::{IntoPrfContext, Prf, PrfValue, PrfVisitor};
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroize;

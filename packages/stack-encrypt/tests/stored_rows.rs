@@ -32,6 +32,8 @@ mod common;
 use std::path::PathBuf;
 
 use common::{deterministic_cipher, DeterministicSource};
+use recipher_aead::plaintext::{Float, Int, Logical, MapSink, Physical, SeqSink, Sink};
+use recipher_aead::FrameWriter;
 use serde_json::{json, Map, Value as Json};
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};
 use stack_encrypt::dynamic::{admits, frame::OwnedFrame, ValueKind};
@@ -41,8 +43,6 @@ use stack_encrypt::{
     AsProtectedRef as _, CipherText, Label, PassthroughFrame, Protected, SealedValue, StackCipher,
     StackCipherText,
 };
-use recipher_aead::plaintext::{Float, Int, Logical, MapSink, Physical, SeqSink, Sink};
-use recipher_aead::FrameWriter;
 
 /// The seed of the deterministic key source the rows were sealed under. Part
 /// of the frozen contract, as is `stack_kms::DeterministicSource` itself.

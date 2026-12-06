@@ -15,6 +15,7 @@ mod decimal;
 mod scalar;
 mod terms;
 
+pub use recipher_aead::plaintext::{Path, Step};
 pub use scalar::{
     bytes, date, decimal, domain, domain_of, float, integer, normalize, null, text, timestamp,
     uuid, NormalizeError, Normalized,
@@ -23,4 +24,3 @@ pub use terms::{
     encrypt_with_terms, encrypt_with_terms_async, plan_with_terms, terms, terms_by, Equality,
     Normalize, Term, TermError, Terms, TermsError, TermsMap, TermsSeq, WithTerms,
 };
-pub use recipher_aead::plaintext::{Path, Step};

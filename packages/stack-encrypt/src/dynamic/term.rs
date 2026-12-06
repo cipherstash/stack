@@ -35,7 +35,6 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::marker::PhantomData;
 
-use stack_kms::{DataKeySource, IndexKeySource};
 use recipher_aead::frame::OwnedFrame;
 use recipher_aead::plaintext::{
     Error as SinkError, FixedType, Float, Int, Logical, MapSink, Physical, SeqSink, Sink,
@@ -43,6 +42,7 @@ use recipher_aead::plaintext::{
 };
 use recipher_aead::{EncryptRef, FromScalar};
 use recipher_normalize::{domain_of, normalize, NormalizeError};
+use stack_kms::{DataKeySource, IndexKeySource};
 
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -978,8 +978,8 @@ mod tests {
     use crate::dynamic::{context, Output};
     use crate::sem::{EqualityTerm, MatchTerms, OpeTerm, OreTerm, TermError};
     use crate::{nonempty, EncryptInto, StackCipher};
-    use stack_kms::FakeDataKeySource;
     use recipher_aead::plaintext::Raw;
+    use stack_kms::FakeDataKeySource;
     use vitaminc_protected::AsProtectedRef as _;
     use vitaminc_protected::Controlled;
 

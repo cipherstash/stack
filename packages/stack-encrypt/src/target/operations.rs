@@ -27,10 +27,10 @@ use super::{CipherRef, Pending};
 use crate::contexts::{self, Contexts, Placeholder, Shape, Shapes, SuppliedContext};
 use crate::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
 use crate::{Error, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty, StackCipher, StackCipherText};
+use recipher_aead::EncryptRef;
 use stack_kms::MaybeSend;
 use std::fmt;
 use std::marker::PhantomData;
-use recipher_aead::EncryptRef;
 
 // What a description is handed is a `Source`: a borrow in the default
 // `Borrowed` mode, the value itself in `Owned` mode (see `SourceMode`). The

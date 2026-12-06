@@ -12,11 +12,11 @@
 //! `recipher-frame`. [`decode`](HostValue::decode) reads a frame back
 //! through a [`Sink`]. The tests use `decode` to check what a host is given.
 
-use recipher_frame::{to_frame, Frame, FrameError, FrameWriteError};
 use recipher_aead::plaintext::{
     visit_map, visit_seq, Encrypt, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink,
     SourceError,
 };
+use recipher_frame::{to_frame, Frame, FrameError, FrameWriteError};
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroizing;
 

@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use recipher_aead::plaintext::{Int, Logical, MapSink, Physical, Raw, Sink};
+use recipher_aead::{Encrypt, FrameWriter};
 use recipher_frame::serde::{self as transport, from_slice, Error, PathSegment};
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Serialize};
-use recipher_aead::plaintext::{Int, Logical, MapSink, Physical, Raw, Sink};
-use recipher_aead::{Encrypt, FrameWriter};
 use vitaminc_protected::{Buffer, Controlled};
 
 /// Write `value`, and take the frame out of its `Buffer`.
