@@ -133,16 +133,14 @@ fn stored_term(record: &StackCipherText) -> Vec<u8> {
 /// The equality term a stored record holds for `field`, found by its
 /// output key, not by its position.
 fn stored_eq_term(record: &StackCipherText, field: &str) -> Vec<u8> {
-    let (_, CipherText::Passthrough(term)) = outputs(record, field)
+    let (_, CipherText::Term(term)) = outputs(record, field)
         .iter()
         .find(|(key, _)| key == "eq")
         .expect("the term")
     else {
-        panic!("a term is a passthrough")
+        panic!("a term is a term node")
     };
-    recipher_frame::serde::from_slice::<&[u8]>(&term.0)
-        .expect("a term is bytes")
-        .to_vec()
+    term.as_bytes().to_vec()
 }
 
 /// A stored record with its `tenant` replaced, or removed for `None`, as

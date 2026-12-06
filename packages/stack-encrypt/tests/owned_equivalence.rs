@@ -179,8 +179,8 @@ impl Stored {
                     }
                     ("name", "c", CipherText::Single(leaf)) => name = Some(leaf),
                     ("email", "c", CipherText::Single(leaf)) => email = Some(leaf),
-                    ("email", "eq", CipherText::Passthrough(payload)) => {
-                        email_eq = Some(from_slice::<&[u8]>(&payload.0).expect("bytes").to_vec());
+                    ("email", "eq", CipherText::Term(term)) => {
+                        email_eq = Some(term.as_bytes().to_vec());
                     }
                     (field, key, _) => panic!("unexpected output {field}/{key}"),
                 }
@@ -214,7 +214,7 @@ impl Stored {
                     ("c".into(), CipherText::Single(self.email.clone())),
                     (
                         "eq".into(),
-                        passthrough(&|| payload(self.email_eq.as_slice())),
+                        CipherText::Term(stack_encrypt::Term::new(self.email_eq.clone())),
                     ),
                 ]),
             ),

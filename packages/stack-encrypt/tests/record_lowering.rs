@@ -235,11 +235,7 @@ fn json_of_record(tree: StackCipherText) -> Json {
                     // The fixture's passthroughs are a u32 and text.
                     exact(&payload.0)
                 }
-                (_, CipherText::Passthrough(payload)) => {
-                    json!(hex(
-                        from_slice::<&[u8]>(&payload.0).expect("a term is bytes")
-                    ))
-                }
+                (_, CipherText::Term(term)) => json!(hex(term.as_bytes())),
                 (key, _) => panic!("unexpected output {key}"),
             };
             let _ = field.insert(key, value);
@@ -252,6 +248,11 @@ fn json_of_record(tree: StackCipherText) -> Json {
 /// A value as a passthrough node: its frame, in the clear.
 fn passthrough<T: stack_encrypt::Encrypt>(value: T) -> StackCipherText {
     CipherText::Passthrough(stack_encrypt::PassthroughFrame(payload(value)))
+}
+
+/// A term's bytes as a term node.
+fn term(bytes: Vec<u8>) -> StackCipherText {
+    CipherText::Term(stack_encrypt::Term::new(bytes))
 }
 
 fn record_of_json(record: &Json) -> StackCipherText {
@@ -276,7 +277,7 @@ fn record_of_json(record: &Json) -> StackCipherText {
                                         .expect("u32"),
                                 ),
                             }),
-                            _ => passthrough(unhex(value.as_str().expect("hex"))),
+                            _ => term(unhex(value.as_str().expect("hex"))),
                         };
                         (key.clone(), node)
                     })
@@ -290,7 +291,6 @@ fn record_of_json(record: &Json) -> StackCipherText {
 /// The combinators' record, shaped as the stored tree, by hand: what a Go
 /// program assembles from the engine's standard outputs.
 fn record_of_typed((((age, email), notes), id): TypedUser) -> StackCipherText {
-    let term = |bytes: Vec<u8>| -> StackCipherText { passthrough(bytes) };
     CipherText::Map(vec![
         (
             "age".into(),
@@ -698,7 +698,7 @@ fn record_of_note(((tenant, text), id): TypedNote) -> StackCipherText {
             "text".into(),
             CipherText::Map(vec![
                 ("c".into(), text.ciphertext),
-                ("eq".into(), passthrough(text.terms.into_bytes())),
+                ("eq".into(), term(text.terms.into_bytes())),
             ]),
         ),
         (

@@ -162,7 +162,7 @@ use super::{Error, Found, NoTargets, Reason, TargetError, TargetResolver, TermBy
 use crate::context::{CallerContext, DeclaredContext};
 use crate::target::{Encrypted, IndexSpec};
 use crate::{
-    CipherRef, CipherText, KeysetCipher, Label, PassthroughFrame, Pending, StackCipherText,
+    CipherRef, CipherText, KeysetCipher, Label, PassthroughFrame, Pending, StackCipherText, Term,
 };
 #[cfg(test)]
 use crate::{ContextPiece, NonEmpty};
@@ -556,6 +556,9 @@ trait RecordTree: Sized {
     /// Whether this node is a passthrough.
     fn is_passthrough(&self) -> bool;
 
+    /// Whether this node is a search term.
+    fn is_term(&self) -> bool;
+
     /// The node's children, for a container.
     fn children(&self) -> Children<'_, Self>;
 }
@@ -576,6 +579,10 @@ impl RecordTree for StackCipherText {
         matches!(self, CipherText::Passthrough(_))
     }
 
+    fn is_term(&self) -> bool {
+        matches!(self, CipherText::Term(_))
+    }
+
     // Exhaustive, so a variant added to `CipherText` has to say here whether
     // it can hide a passthrough.
     fn children(&self) -> Children<'_, Self> {
@@ -583,6 +590,7 @@ impl RecordTree for StackCipherText {
             CipherText::Sequence(items) => Children::Sequence(items),
             CipherText::Map(entries) => Children::Map(entries),
             CipherText::Passthrough(_)
+            | CipherText::Term(_)
             | CipherText::Single(_)
             | CipherText::EmptySequence(_)
             | CipherText::EmptyMap(_) => Children::None,
@@ -643,8 +651,8 @@ fn keys_are_unique<T>(entries: &[(String, T)]) -> bool {
     entries.iter().all(|(key, _)| seen.insert(key.as_str()))
 }
 
-/// Reject a tree that contains a passthrough anywhere, or a map with a key
-/// given twice anywhere.
+/// Reject a tree that contains a passthrough or a search term anywhere, or
+/// a map with a key given twice anywhere.
 ///
 /// The duplicate-key half keeps the preflight honest. The cipher refuses a
 /// repeated key itself — at seal, because a map it cannot open must never
@@ -660,9 +668,15 @@ fn keys_are_unique<T>(entries: &[(String, T)]) -> bool {
 /// on the encrypt side a passthrough inside a sealed field's value would
 /// produce a `"c"` subtree whose bytes verify nothing; on the decrypt side a
 /// passthrough under `"c"` would be handed back as if it had been opened.
+///
+/// Encryption never writes a term under `"c"`, and opening would leave one
+/// out of the value without a word, so a term there is refused too.
 fn check_tree<T: RecordTree>(tree: &T, field: &str) -> Result<(), Error> {
     if tree.is_passthrough() {
         return Err(T::misfit(field, Reason::Passthrough));
+    }
+    if tree.is_term() {
+        return Err(T::misfit(field, Reason::Term));
     }
     match tree.children() {
         Children::Sequence(items) => items.iter().try_for_each(|item| check_tree(item, field)),
@@ -701,14 +715,15 @@ fn slot<T: std::any::Any>(values: &mut FieldValues, name: &str) -> Result<T, cra
     values.take(name).map_err(|_| crate::Error::ResponseShape)
 }
 
-/// A term as the stored tree carries it: a passthrough byte node.
-fn term_node(term: TermBytes) -> Result<StackCipherText, crate::Error> {
-    bytes_node(term.into_bytes())
+/// A term as the encrypted tree carries it: a term node of its bytes. The
+/// map key above the node says which term it is.
+fn term_node(term: TermBytes) -> StackCipherText {
+    CipherText::Term(Term::new(term.into_bytes()))
 }
 
-/// Bytes as a passthrough node: their frame, in the clear. A term and an
-/// EQL value are bytes. Bytes always frame; a frame writer that refuses
-/// them anyway is refused as a value vitaminc refuses to encrypt is, with
+/// Bytes as a passthrough node: their frame, in the clear. An EQL value is
+/// bytes. Bytes always frame; a frame writer that refuses them anyway is
+/// refused as a value vitaminc refuses to encrypt is, with
 /// [`Aead`](crate::Error::Aead).
 fn bytes_node(bytes: Vec<u8>) -> Result<StackCipherText, crate::Error> {
     let bytes = Protected::new(bytes);
@@ -763,6 +778,10 @@ fn shape_record(
                 // order; running short is the engine answering with a
                 // different shape than it was asked.
                 let value = eql.next().ok_or(crate::Error::ResponseShape)?;
+                // The EQL value is the JSON the resolver finished, with the
+                // ciphertext and the terms inside it. It is not one search
+                // term, so it is a passthrough of its bytes, not a term
+                // node.
                 vec![(EQL_KEY.to_string(), bytes_node(value)?)]
             }
             Verb::Encrypt => {
@@ -797,10 +816,11 @@ fn keyed_terms(
     if terms.len() != keys.len() {
         return Err(crate::Error::ResponseShape);
     }
-    keys.iter()
+    Ok(keys
+        .iter()
         .zip(terms)
-        .map(|(key, term)| Ok(((*key).to_string(), term_node(term)?)))
-        .collect()
+        .map(|(key, term)| ((*key).to_string(), term_node(term)))
+        .collect())
 }
 
 /// The field `name` out of the record, as the value it holds.
@@ -932,6 +952,7 @@ fn stored_kind(tree: &StackCipherText) -> Found {
     match tree {
         CipherText::Sequence(_) => Found::Kind(ValueKind::Array),
         CipherText::Passthrough(_) => Found::Passthrough,
+        CipherText::Term(_) => Found::Term,
         CipherText::Map(_) => Found::Kind(ValueKind::Object),
         CipherText::Single(_) | CipherText::EmptySequence(_) | CipherText::EmptyMap(_) => {
             Found::Sealed

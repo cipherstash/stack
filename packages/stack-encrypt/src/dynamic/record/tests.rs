@@ -260,11 +260,8 @@ fn node(entries: &mut Vec<(String, StackCipherText)>, key: &str) -> StackCipherT
 
 fn term_bytes(node: &StackCipherText) -> Vec<u8> {
     match node {
-        CipherText::Passthrough(payload) => match passthrough_tree(payload) {
-            Some(Tree::Bytes(bytes)) => bytes,
-            _ => panic!("a term rides as a passthrough byte node"),
-        },
-        _ => panic!("a term rides as a passthrough"),
+        CipherText::Term(term) => term.as_bytes().to_vec(),
+        _ => panic!("a term is a term node"),
     }
 }
 
@@ -1937,6 +1934,35 @@ mod given_a_stored_record_that_does_not_fit_the_plan {
         ));
 
         let mut fields = sealed(&keyset).await;
+        let mut age = map(node(&mut fields, "age"));
+        let _ = node(&mut age, "c");
+        age.push((
+            "c".to_string(),
+            CipherText::Term(crate::Term::new(vec![1, 2])),
+        ));
+        fields.push(("age".to_string(), CipherText::Map(age)));
+        cases.push((
+            "a search term where the ciphertext should be",
+            CipherText::Map(fields),
+        ));
+
+        let mut fields = sealed(&keyset).await;
+        let mut age = map(node(&mut fields, "age"));
+        let _ = node(&mut age, "c");
+        age.push((
+            "c".to_string(),
+            CipherText::Map(vec![(
+                "v".to_string(),
+                CipherText::Term(crate::Term::new(vec![1, 2])),
+            )]),
+        ));
+        fields.push(("age".to_string(), CipherText::Map(age)));
+        cases.push((
+            "a search term inside the ciphertext subtree",
+            CipherText::Map(fields),
+        ));
+
+        let mut fields = sealed(&keyset).await;
         let mut id = map(node(&mut fields, "id"));
         let _ = node(&mut id, "passthrough");
         fields.push(("id".to_string(), CipherText::Map(id)));
@@ -2013,6 +2039,31 @@ mod given_a_stored_record_that_does_not_fit_the_plan {
             matches!(err, Some(Error::Record { .. })),
             "check_record refuses a forged ciphertext the same way: {err:?}"
         );
+        assert_eq!(
+            err.and_then(|error| error.reason()),
+            Some(Reason::Passthrough),
+            "a passthrough is named as one"
+        );
+        for term in [
+            CipherText::Term(crate::Term::new(vec![1, 2])),
+            CipherText::Map(vec![(
+                "v".to_string(),
+                CipherText::Term(crate::Term::new(vec![1, 2])),
+            )]),
+        ] {
+            let mut fields = sealed(&keyset).await;
+            let mut age = map(node(&mut fields, "age"));
+            let _ = node(&mut age, "c");
+            age.push(("c".to_string(), term));
+            fields.push(("age".to_string(), CipherText::Map(age)));
+            let error = check_record(CipherText::Map(fields), &plan, None)
+                .expect_err("a search term under the ciphertext");
+            assert!(
+                matches!(&error, Error::Record { field: Some(field), .. } if field == "age"),
+                "the error names the field: {error:?}"
+            );
+            assert_eq!(error.reason(), Some(Reason::Term), "a term is named as one");
+        }
         let mut fields = sealed(&keyset).await;
         let mut stale = sealed(&keyset).await;
         let mut age = map(node(&mut fields, "age"));
@@ -3078,9 +3129,7 @@ mod given_a_field_that_stores_a_null {
             panic!("{field} is stored");
         };
         match outputs.iter().find(|(k, _)| k == key) {
-            Some((_, CipherText::Passthrough(payload))) => {
-                passthrough_bytes(payload).expect("a term is bytes")
-            }
+            Some((_, CipherText::Term(term))) => term.as_bytes().to_vec(),
             other => panic!("{field}'s {key} is a term: {other:?}"),
         }
     }
@@ -3831,7 +3880,7 @@ mod given_a_value_of_another_type {
         for (key, output) in outputs {
             match output {
                 CipherText::Single(leaf) => length = leaf.to_bytes().len(),
-                CipherText::Passthrough(_) => terms.push((key.clone(), term_bytes(output))),
+                CipherText::Term(_) => terms.push((key.clone(), term_bytes(output))),
                 _ => panic!("{key}: not a leaf or a term"),
             }
         }
@@ -6554,6 +6603,7 @@ mod every_refusal_names_its_field_and_reason {
             (Found::Null, "null"),
             (Found::Undefined, "undefined"),
             (Found::Passthrough, "a passthrough value"),
+            (Found::Term, "a search term"),
             (Found::Sealed, "an encrypted value"),
             (Found::Kind(ValueKind::Array), "an array"),
             (Found::Kind(ValueKind::UInt32), "a uint32"),
@@ -6674,6 +6724,11 @@ mod every_refusal_names_its_field_and_reason {
         for (what, stored, found) in [
             ("a passthrough", forged(Tree::UInt32(1)), Found::Passthrough),
             (
+                "a search term",
+                CipherText::Term(crate::Term::new(vec![1])),
+                Found::Term,
+            ),
+            (
                 "a list",
                 CipherText::Sequence(vec![]),
                 Found::Kind(ValueKind::Array),
@@ -6693,6 +6748,9 @@ mod every_refusal_names_its_field_and_reason {
         let error =
             check_record(forged(Tree::Null), &plan, None).expect_err("a passthrough record");
         expect_shape(&error, "Record", None, None, Found::Passthrough);
+        let error = check_record(CipherText::Term(crate::Term::new(vec![1])), &plan, None)
+            .expect_err("a term record");
+        expect_shape(&error, "Record", None, None, Found::Term);
         let leaf = |tree: StackCipherText| match tree {
             CipherText::Single(leaf) => leaf,
             _ => panic!("a leaf"),

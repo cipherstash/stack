@@ -228,12 +228,10 @@ fn frame(raw: Raw<'_>) -> String {
 }
 
 fn term_bytes(node: StackCipherText) -> Vec<u8> {
-    let CipherText::Passthrough(payload) = node else {
-        panic!("a term rides as a passthrough");
+    let CipherText::Term(term) = node else {
+        panic!("a term is a term node");
     };
-    recipher_frame::serde::from_slice::<&[u8]>(&payload.0)
-        .expect("a term is bytes")
-        .to_vec()
+    term.into_bytes()
 }
 
 /// A stored record as JSON: `"c"` is the leaf's frozen bytes and a term its

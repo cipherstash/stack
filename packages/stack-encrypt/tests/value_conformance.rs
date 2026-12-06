@@ -119,9 +119,8 @@ fn stored(row: &StackCipherText) -> Option<(usize, BTreeMap<String, Vec<u8>>)> {
         match (key.as_str(), output) {
             ("c", CipherText::Single(leaf)) => length = Some(leaf.to_bytes().len()),
             ("c", _) => panic!("ciphertext is not one leaf"),
-            (index, CipherText::Passthrough(term)) => {
-                let bytes: &[u8] = recipher_frame::serde::from_slice(&term.0).unwrap();
-                terms.insert(index.to_owned(), bytes.to_vec());
+            (index, CipherText::Term(term)) => {
+                terms.insert(index.to_owned(), term.as_bytes().to_vec());
             }
             (key, _) => panic!("{key}: not a term"),
         }

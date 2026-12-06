@@ -94,7 +94,7 @@ fn stored(corpus: &Corpus, artifact: &Artifact) -> StackCipherText {
             ),
             (
                 "eq".into(),
-                CipherText::Passthrough(common::passthrough(unhex(&artifact.equality))),
+                CipherText::Term(stack_encrypt::Term::new(unhex(&artifact.equality))),
             ),
         ]),
     )])
