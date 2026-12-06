@@ -9,7 +9,6 @@
 //! [`FrameWriter`]: crate::FrameWriter
 //! [`Frame`]: crate::Frame
 //! [`IntoAad`]: crate::IntoAad
-//! [`LeafTypeAad`]: crate::LeafTypeAad
 //! [`PassthroughFrame`]: crate::PassthroughFrame
 //! [`Scalar`]: trait@crate::Scalar
 //! [`Sink::passthrough`]: crate::Sink::passthrough
@@ -102,7 +101,7 @@ pub use plaintext::sources::timestamp::{OutOfRange, Timestamp};
 #[cfg(feature = "uuid")]
 pub use plaintext::sources::uuid::Uuid;
 
-pub use aad::{Context, ContextPiece, IntoAad, IntoContext, LeafTypeAad};
+pub use aad::{Context, ContextPiece, IntoAad, IntoContext};
 #[cfg(feature = "aes")]
 pub(crate) use ciphertext::CipherTextBuilder;
 #[doc(inline)]

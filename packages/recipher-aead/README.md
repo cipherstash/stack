@@ -270,10 +270,6 @@ same rule the static types use, so a tree can be wrapped in `NonEmpty`.
 value that must always be sealed against its context (a user id, a column name) cannot be
 encrypted without it; `ContextTag::context(tag).decrypt(..)` mirrors it on the way out.
 
-[`LeafTypeAad`] binds the column type a schema expects, its physical kind and logical type, into
-the AAD at both ends, so a ciphertext written under one column type fails to open under another.
-The binding is a declaration, not a check of the value, and it only works when both ends supply it.
-
 ### Working with Protected Types
 
 The crate integrates with `vitaminc-protected` so sensitive plaintext stays wrapped. A `Protected<T>`
@@ -451,7 +447,6 @@ License: MIT
 [`FrameWriter`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.FrameWriter.html
 [`Frame`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.Frame.html
 [`IntoAad`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.IntoAad.html
-[`LeafTypeAad`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.LeafTypeAad.html
 [`PassthroughFrame`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.PassthroughFrame.html
 [`Scalar`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Scalar.html
 [`Sink::passthrough`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Sink.html#tymethod.passthrough
