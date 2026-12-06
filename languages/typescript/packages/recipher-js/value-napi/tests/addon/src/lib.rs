@@ -1,21 +1,22 @@
-//! The addon the Node suites load: the binding's walk and build, the
-//! ciphertext projection, and real AES-256-GCM through the sink-based
-//! `Cipher`, so every row of the ADR 0001 section 6 mapping encrypts and
-//! decrypts inside a live Node.
+//! The test language binding the Node suites load. It has the bridge's
+//! walk and build, and the ciphertext projection. It encrypts with Stack
+//! Encrypt's cipher over an in-memory key source. So every row of the ADR
+//! 0001 section 6 mapping encrypts and decrypts inside a live Node.
+
+use std::future::IntoFuture;
+use std::sync::OnceLock;
 
 use napi::bindgen_prelude::{AsyncTask, Buffer, FnArgs, JsObjectValue, JsValue, Object, Unknown};
 use napi::{Env, Error, Result, Status, Task};
 use napi_derive::napi;
-use recipher_aead::aes::{Aes256Cipher, Key};
-use recipher_aead::seal::Cipher;
-use recipher_aead::LocalCipherText;
 use recipher_aead::{
-    decrypt, decrypt_into, encrypt, to_frame, CipherText, Context, DecryptError, Encrypt,
-    EncryptError, Float, Frame, Int, Logical, MapSink, Node, PassthroughFrame, Physical, SeqSink,
-    Sink, TimeUnit,
+    to_frame, CipherText, Encrypt, Float, Frame, Int, Logical, MapSink, Node, OwnedFrame,
+    PassthroughFrame, Physical, SeqSink, Sink, TimeUnit,
 };
-use recipher_value_napi::{JsBuilder, JsCipherText, JsFault, JsRef, Refusal, Wrapper, Wrappers};
-use vitaminc_protected::{Controlled, Protected};
+use recipher_value_napi::{JsBuilder, JsCipherText, JsRef, Refusal, Wrapper, Wrappers};
+use stack_encrypt::kms::FakeDataKeySource;
+use stack_encrypt::{SealedValue, StackCipher, StackCipherText};
+use vitaminc_protected::Controlled;
 
 /// The wrapper classes, exported so JavaScript can make instances with
 /// their static `from(text)`. The factory `from` calls returns
@@ -80,34 +81,91 @@ pub fn claim_instance_data(env: Env) -> Result<()> {
     env.set_instance_data(Mine, (), |_| {})
 }
 
-fn fixed_cipher() -> Result<Aes256Cipher> {
-    // Test data, not a secret.
-    Aes256Cipher::new(&Key::from([42u8; 32]))
-        .map_err(|_| Error::new(Status::GenericFailure, "cipher"))
-}
-
-/// An encryption failure as the error JavaScript sees. A failure reading
-/// the value (a getter threw) is handed back as that error.
-fn encrypt_error<E>(error: EncryptError<E>) -> Error {
-    match error {
-        EncryptError::Source(source) => JsFault::from_source(&source),
-        EncryptError::Shape(shape) => Error::new(Status::InvalidArg, format!("encrypt: {shape}")),
-        EncryptError::Cipher(_) => Error::new(Status::GenericFailure, "encrypt: cipher failed"),
+/// The one cipher of this process. Its key source keeps every data key it
+/// generates in memory, so a value encrypted in one call decrypts in
+/// another.
+fn cipher() -> Result<&'static StackCipher<FakeDataKeySource>> {
+    static CIPHER: OnceLock<StackCipher<FakeDataKeySource>> = OnceLock::new();
+    if let Some(cipher) = CIPHER.get() {
+        return Ok(cipher);
     }
+    let built =
+        futures::executor::block_on(StackCipher::builder().kms(FakeDataKeySource::new()).init())
+            .map_err(|_| Error::new(Status::GenericFailure, "cipher"))?;
+    Ok(CIPHER.get_or_init(|| built))
 }
 
-fn decrypt_error<E: std::fmt::Display, C>(error: DecryptError<E, C>) -> Error {
-    match error {
-        DecryptError::Cipher(_) => Error::new(Status::GenericFailure, "decrypt: cipher failed"),
-        DecryptError::Auth => Error::new(Status::GenericFailure, "decrypt: authentication failed"),
-        DecryptError::Malformed => {
-            Error::new(Status::GenericFailure, "decrypt: malformed ciphertext")
+/// Encrypt a frame under `aad` with the default keyset.
+fn encrypt_frame(frame: Frame<'_>, aad: &str) -> Result<Node<Vec<u8>>> {
+    let keyset = cipher()?.default_keyset();
+    let sealed = futures::executor::block_on(keyset.encrypt_tree(frame, aad).into_future())
+        .map_err(|error| Error::new(Status::GenericFailure, format!("encrypt: {error}")))?;
+    Ok(leaf_bytes(sealed))
+}
+
+/// Decrypt a ciphertext under `aad` into a `T`. A leaf that does not
+/// authenticate is "cipher failed".
+fn decrypt<T: stack_encrypt::Decrypt>(ct: Ct, aad: &str) -> Result<T> {
+    let tree = sealed_values(ct.0)?;
+    futures::executor::block_on(cipher()?.decrypt(tree, aad).into_future()).map_err(|error| {
+        match error {
+            stack_encrypt::Error::Aead => {
+                Error::new(Status::GenericFailure, "decrypt: cipher failed")
+            }
+            other => Error::new(Status::InvalidArg, format!("decrypt: {other}")),
         }
-        DecryptError::Sink(sink) => Error::new(Status::InvalidArg, format!("decrypt: {sink}")),
+    })
+}
+
+/// Each sealed value of a tree as its bytes. The projection carries bytes.
+fn leaf_bytes(node: StackCipherText) -> Node<Vec<u8>> {
+    match node {
+        CipherText::Single(leaf) => CipherText::Single(leaf.to_bytes()),
+        CipherText::EmptySequence(leaf) => CipherText::EmptySequence(leaf.to_bytes()),
+        CipherText::EmptyMap(leaf) => CipherText::EmptyMap(leaf.to_bytes()),
+        CipherText::Sequence(items) => {
+            CipherText::Sequence(items.into_iter().map(leaf_bytes).collect())
+        }
+        CipherText::Map(entries) => CipherText::Map(
+            entries
+                .into_iter()
+                .map(|(key, node)| (key, leaf_bytes(node)))
+                .collect(),
+        ),
+        CipherText::Passthrough(payload) => CipherText::Passthrough(payload),
+        CipherText::Term(term) => CipherText::Term(term),
     }
 }
 
-type Ct = JsCipherText<LocalCipherText, PassthroughFrame>;
+/// The reverse of [`leaf_bytes`]. Bytes that are not a sealed value are
+/// refused.
+fn sealed_values(node: Node<Vec<u8>>) -> Result<StackCipherText> {
+    let leaf = |bytes: Vec<u8>| {
+        SealedValue::from_bytes(&bytes)
+            .map_err(|_| Error::new(Status::InvalidArg, "decrypt: not a sealed value"))
+    };
+    Ok(match node {
+        CipherText::Single(bytes) => CipherText::Single(leaf(bytes)?),
+        CipherText::EmptySequence(bytes) => CipherText::EmptySequence(leaf(bytes)?),
+        CipherText::EmptyMap(bytes) => CipherText::EmptyMap(leaf(bytes)?),
+        CipherText::Sequence(items) => CipherText::Sequence(
+            items
+                .into_iter()
+                .map(sealed_values)
+                .collect::<Result<_>>()?,
+        ),
+        CipherText::Map(entries) => CipherText::Map(
+            entries
+                .into_iter()
+                .map(|(key, node)| Ok((key, sealed_values(node)?)))
+                .collect::<Result<_>>()?,
+        ),
+        CipherText::Passthrough(payload) => CipherText::Passthrough(payload),
+        CipherText::Term(term) => CipherText::Term(term),
+    })
+}
+
+type Ct = JsCipherText<Vec<u8>, PassthroughFrame>;
 
 /// Walk a JavaScript value into a frame.
 #[napi]
@@ -223,31 +281,33 @@ pub fn codec_round_trip(bytes: Buffer) -> Result<Buffer> {
     Ok(Buffer::from(written.risky_ref().to_vec()))
 }
 
-/// Encrypt a JavaScript value, walked in place, under `aad`.
+/// Encrypt a JavaScript value under `aad`. The value is walked into a
+/// frame first, so a value the walk refuses throws the walk's own error.
 #[napi(ts_return_type = "unknown")]
 pub fn encrypt_value(value: Unknown<'_>, aad: String) -> Result<Ct> {
-    let cipher = fixed_cipher()?;
-    let node = encrypt(JsRef::new(value), &cipher, aad.as_str()).map_err(encrypt_error)?;
-    Ok(JsCipherText(node))
+    let frame = JsRef::new(value).to_frame()?;
+    let parsed = Frame::parse(frame.risky_ref())
+        .map_err(|_| Error::from_reason("the walk wrote no frame"))?;
+    Ok(JsCipherText(encrypt_frame(parsed, &aad)?))
 }
 
-/// Decrypt a ciphertext into a JavaScript value, built by the sink.
+/// Decrypt a ciphertext into a JavaScript value, built from the frame it
+/// decrypts to.
 #[napi]
 pub fn decrypt_value<'e>(
     env: &'e Env,
     #[napi(ts_arg_type = "unknown")] ct: Ct,
     aad: String,
 ) -> Result<Unknown<'e>> {
-    let cipher = fixed_cipher()?;
-    decrypt_into(&cipher, ct.0, aad.as_str(), JsBuilder::new(env)).map_err(decrypt_error)
+    let opened: OwnedFrame = decrypt(ct, &aad)?;
+    Ok(JsBuilder::build(env, opened.frame())?)
 }
 
 /// Decrypt a ciphertext as a Rust `Option<String>` and report whether it
 /// is `None`: a JavaScript `null` sealed by the binding reads as `None`.
 #[napi]
 pub fn decrypts_as_none(#[napi(ts_arg_type = "unknown")] ct: Ct, aad: String) -> Result<bool> {
-    let cipher = fixed_cipher()?;
-    let value: Option<String> = decrypt(&cipher, ct.0, aad.as_str()).map_err(decrypt_error)?;
+    let value: Option<String> = decrypt(ct, &aad)?;
     Ok(value.is_none())
 }
 
@@ -260,7 +320,7 @@ pub struct EncryptFrame {
 }
 
 impl Task for EncryptFrame {
-    type Output = Node<LocalCipherText>;
+    type Output = Node<Vec<u8>>;
     type JsValue = Ct;
 
     fn compute(&mut self) -> Result<Self::Output> {
@@ -268,10 +328,9 @@ impl Task for EncryptFrame {
             .frame
             .take()
             .ok_or_else(|| Error::from_reason("frame already sealed"))?;
-        let cipher = fixed_cipher()?;
         let parsed = Frame::parse(frame.risky_ref())
             .map_err(|_| Error::from_reason("snapshot is not a frame"))?;
-        encrypt(parsed, &cipher, self.aad.as_str()).map_err(encrypt_error)
+        encrypt_frame(parsed, &self.aad)
     }
 
     fn resolve(&mut self, _env: Env, output: Self::Output) -> Result<Self::JsValue> {
@@ -289,13 +348,12 @@ pub fn encrypt_value_async(value: Unknown<'_>, aad: String) -> Result<AsyncTask<
 }
 
 /// A leaf sealed under the given AAD, for ciphertext nodes built here.
-fn sealed_leaf(aad: &str) -> Result<LocalCipherText> {
-    fixed_cipher()?
-        .seal(
-            Protected::new(vec![0x03]),
-            &Context::from_encoded(aad.as_bytes()),
-        )
-        .map_err(|_| Error::from_reason("seal"))
+fn sealed_leaf(aad: &str) -> Result<Vec<u8>> {
+    let keyset = cipher()?.default_keyset();
+    match futures::executor::block_on(keyset.encrypt_tree(true, aad).into_future()) {
+        Ok(CipherText::Single(leaf)) => Ok(leaf.to_bytes()),
+        _ => Err(Error::from_reason("seal")),
+    }
 }
 
 /// Read a ciphertext node tree into Rust and project it back to JS.
