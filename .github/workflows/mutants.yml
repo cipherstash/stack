@@ -37,9 +37,11 @@ on:
       - packages/stack-auth/**
       - packages/stack-encrypt/**
       - packages/stack-encrypt-jsonpath/**
+      - packages/recipher-aead/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
       - packages/recipher-derive/**
+      - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
       - Cargo.toml
       - Cargo.lock

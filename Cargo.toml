@@ -3,11 +3,12 @@ resolver = "2"
 
 # The stack-* crates imported from cipherstash-suite, the three node bindings
 # that wrap them, and the crates moved from cipherstash/vitaminc: the three
-# AEAD crates and recipher-normalize.
+# AEAD crates and recipher-normalize, with the two thin crates that keep
+# their old names.
 # The root is one of three Cargo workspaces in this repository: EQL and
-# protect-ffi keep their own (see `exclude`). EQL patches recipher-aead and
-# recipher-normalize to the copies here, as this workspace does. protect-ffi
-# resolves no vitaminc-aead 0.10.
+# protect-ffi keep their own (see `exclude`). EQL patches crates.io's
+# vitaminc-aead and vitaminc-normalize to the thin crates here, as this
+# workspace does. protect-ffi resolves no vitaminc-aead 0.10.
 members = [
   "packages/stack-auth",
   "packages/stack-profile",
@@ -16,18 +17,17 @@ members = [
   "packages/stack-encrypt-derive",
   "packages/stack-encrypt-jsonpath",
   "packages/stack-guest-abi",
-  # The AEAD crates moved from cipherstash/vitaminc. recipher-aead and
-  # vitaminc-aead-derive keep their crates.io names, and are not published
-  # from here yet; see the patch table at the end. recipher-frame was
-  # vitaminc-aead-frame: only crates in this repository depend on it, so it
-  # could take a name of its own.
+  # The AEAD crates moved from cipherstash/vitaminc, under new names.
   "packages/recipher-aead",
   "packages/recipher-frame",
   "packages/recipher-derive",
-  # Moved from cipherstash/vitaminc after the AEAD crates. It keeps its
-  # crates.io name, and is not published from here yet; see the patch table
-  # at the end.
+  # Moved from cipherstash/vitaminc after the AEAD crates, under a new name.
   "packages/recipher-normalize",
+  # Thin crates under the old names on crates.io, for the patch table at the
+  # end. They re-export recipher-aead and recipher-normalize, and are never
+  # published.
+  "packages/vitaminc-aead",
+  "packages/vitaminc-normalize",
   "languages/typescript/packages/auth",
   "languages/typescript/packages/profile",
   "languages/typescript/packages/stack-auth-wasm",
@@ -178,19 +178,22 @@ vitaminc-ore = { version = "0.10.0", features = ["prf"] }
 vitaminc-prf = { version = "0.10.0", features = ["normalize"] }
 vitaminc-protected = "0.10.0"
 
-# recipher-aead, recipher-derive and recipher-normalize moved here from
-# cipherstash/vitaminc. They are not published from here yet. Crates from
-# crates.io depend on them at 0.10:
-# - recipher-aead: the `vitaminc` umbrella, vitaminc-prf and vitaminc-ore;
-# - recipher-normalize: vitaminc-prf (its `normalize` feature) and
-#   vitaminc-ore.
+# recipher-aead and recipher-normalize had other names on crates.io:
+# vitaminc-aead and vitaminc-normalize. Crates from crates.io still depend
+# on vitaminc-aead 0.10 and vitaminc-normalize 0.10:
+# - the `vitaminc` umbrella, vitaminc-prf and vitaminc-ore name the old
+#   AEAD crate;
+# - vitaminc-prf (its `normalize` feature) and vitaminc-ore name the old
+#   normalize crate.
 # The order schemes clww-ore and ore-rs depend on vitaminc-prf and
-# vitaminc-ore. This table makes all of them build against the copies here.
-# So the build has one vitaminc-aead 0.10 and one vitaminc-normalize 0.10.
-# Their types are the ones stack-encrypt passes into those crates. The table
-# applies only to the 0.10 line. The vitaminc-aead 0.5.1 that cts-common
-# reaches through vitaminc 0.5.1 still comes from crates.io. Every other
-# workspace that resolves these crates has the same table.
+# vitaminc-ore. Stack Encrypt passes the renamed crates' types into these
+# crates, so they must use the same types. This table points the old names
+# at thin crates in this repository (packages/vitaminc-aead and
+# packages/vitaminc-normalize). Each thin crate only re-exports the renamed
+# crate. The table applies only to the 0.10 line. The vitaminc-aead 0.5.1
+# that cts-common reaches through vitaminc 0.5.1 still comes from
+# crates.io. Every other workspace that resolves these crates has the same
+# table.
 [patch.crates-io]
 vitaminc-aead = { path = "./packages/vitaminc-aead" }
 vitaminc-normalize = { path = "./packages/vitaminc-normalize" }

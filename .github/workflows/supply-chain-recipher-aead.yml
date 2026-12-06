@@ -19,9 +19,11 @@ name: Supply chain (recipher-aead)
 on:
   pull_request:
     paths:
+      - packages/recipher-aead/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
       - packages/recipher-derive/**
+      - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
       - supply-chain/recipher-aead/**
       - Cargo.toml

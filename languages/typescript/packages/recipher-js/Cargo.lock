@@ -2486,11 +2486,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "recipher-aead"
+version = "0.10.0"
+dependencies = [
+ "aes-gcm",
+ "aws-lc-rs",
+ "bytes",
+ "futures-util",
+ "jiff",
+ "recipher-derive",
+ "rust_decimal",
+ "serde",
+ "thiserror 2.0.21",
+ "vitaminc-context 0.10.0",
+ "vitaminc-protected 0.10.0",
+ "vitaminc-random 0.10.0",
+ "zeroize",
+]
+
+[[package]]
+name = "recipher-derive"
+version = "0.10.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "recipher-frame"
 version = "0.10.0"
 dependencies = [
+ "recipher-aead",
  "serde",
- "vitaminc-aead 0.10.0",
  "vitaminc-protected 0.10.0",
 ]
 
@@ -2503,6 +2531,7 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+ "recipher-aead",
  "recipher-value-napi",
  "rust_decimal",
  "serde",
@@ -2512,7 +2541,17 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "uuid",
- "vitaminc-aead 0.10.0",
+ "vitaminc-protected 0.10.0",
+]
+
+[[package]]
+name = "recipher-normalize"
+version = "0.10.0"
+dependencies = [
+ "recipher-aead",
+ "thiserror 2.0.21",
+ "unicode-general-category",
+ "unicode-normalization",
  "vitaminc-protected 0.10.0",
 ]
 
@@ -2524,11 +2563,11 @@ dependencies = [
  "miette",
  "mutants",
  "napi",
+ "recipher-aead",
  "rust_decimal",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "vitaminc-aead 0.10.0",
  "vitaminc-protected 0.10.0",
  "zeroize",
 ]
@@ -3121,7 +3160,9 @@ dependencies = [
  "miette",
  "ore-rs",
  "rand 0.10.4",
+ "recipher-aead",
  "recipher-frame",
+ "recipher-normalize",
  "serde",
  "serde_derive",
  "serde_json",
@@ -3134,9 +3175,7 @@ dependencies = [
  "thiserror 1.0.69",
  "uuid",
  "vitaminc 0.10.0",
- "vitaminc-aead 0.10.0",
  "vitaminc-hmac",
- "vitaminc-normalize",
  "vitaminc-ore",
  "vitaminc-prf",
  "vitaminc-protected 0.10.0",
@@ -3770,7 +3809,7 @@ checksum = "62cacd4dae485e98cfe5407e919187a8468dd933ea4234be5115b7d13a30f3c6"
 dependencies = [
  "bytes",
  "serde",
- "vitaminc-aead-derive 0.5.1",
+ "vitaminc-aead-derive",
  "vitaminc-context 0.5.1",
  "vitaminc-protected 0.5.1",
  "vitaminc-random 0.5.1",
@@ -3781,19 +3820,7 @@ dependencies = [
 name = "vitaminc-aead"
 version = "0.10.0"
 dependencies = [
- "aes-gcm",
- "aws-lc-rs",
- "bytes",
- "futures-util",
- "jiff",
- "rust_decimal",
- "serde",
- "thiserror 2.0.21",
- "vitaminc-aead-derive 0.10.0",
- "vitaminc-context 0.10.0",
- "vitaminc-protected 0.10.0",
- "vitaminc-random 0.10.0",
- "zeroize",
+ "recipher-aead",
 ]
 
 [[package]]
@@ -3801,15 +3828,6 @@ name = "vitaminc-aead-derive"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ff34056b70a8417ad3bf9db73b2bd3be97f448794566c6de2080bd8a7cd9b6b"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "vitaminc-aead-derive"
-version = "0.10.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3867,11 +3885,7 @@ dependencies = [
 name = "vitaminc-normalize"
 version = "0.10.0"
 dependencies = [
- "thiserror 2.0.21",
- "unicode-general-category",
- "unicode-normalization",
- "vitaminc-aead 0.10.0",
- "vitaminc-protected 0.10.0",
+ "recipher-normalize",
 ]
 
 [[package]]

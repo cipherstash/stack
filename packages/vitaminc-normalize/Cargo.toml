@@ -1,0 +1,18 @@
+[package]
+name = "vitaminc-normalize"
+description = "The old name of recipher-normalize, for crates from crates.io that still depend on it. Re-exports recipher-normalize."
+version = "0.10.0"
+repository = "https://github.com/cipherstash/stack"
+authors = ["Dan Draper <dan@cipherstash.com>"]
+edition = "2021"
+homepage = "https://cipherstash.com"
+license = "MIT"
+rust-version = "1.89.0"
+# Never published. The crate exists only for the `[patch.crates-io]` table
+# of each workspace in this repository: see src/lib.rs.
+publish = false
+
+# No crate from crates.io turns on a feature of vitaminc-normalize 0.10, and
+# recipher-normalize has none.
+[dependencies]
+recipher-normalize = { path = "../recipher-normalize", version = "0.10.0" }

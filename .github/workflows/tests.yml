@@ -113,9 +113,11 @@ jobs:
               - '!packages/stack-encrypt-jsonpath/**'
               - '!packages/stack-kms/**'
               - '!packages/stack-guest-abi/**'
+              - '!packages/recipher-aead/**'
               - '!packages/vitaminc-aead/**'
               - '!packages/recipher-frame/**'
               - '!packages/recipher-derive/**'
+              - '!packages/recipher-normalize/**'
               - '!packages/vitaminc-normalize/**'
               - '!packages/stack-auth/fuzz/**'
               # The TypeScript SDK on Stack Encrypt. Nothing these jobs build

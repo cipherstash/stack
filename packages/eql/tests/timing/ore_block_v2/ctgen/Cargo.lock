@@ -530,6 +530,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "recipher-aead"
+version = "0.10.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "recipher-derive",
+ "serde",
+ "thiserror 2.0.21",
+ "vitaminc-context",
+ "vitaminc-protected",
+ "vitaminc-random",
+ "zeroize",
+]
+
+[[package]]
+name = "recipher-derive"
+version = "0.10.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
+name = "recipher-normalize"
+version = "0.10.0"
+dependencies = [
+ "recipher-aead",
+ "thiserror 2.0.21",
+ "unicode-general-category",
+ "unicode-normalization",
+ "vitaminc-protected",
+]
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -745,24 +780,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vitaminc-aead"
 version = "0.10.0"
 dependencies = [
- "bytes",
- "futures-util",
- "serde",
- "thiserror 2.0.21",
- "vitaminc-aead-derive",
- "vitaminc-context",
- "vitaminc-protected",
- "vitaminc-random",
- "zeroize",
-]
-
-[[package]]
-name = "vitaminc-aead-derive"
-version = "0.10.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.9",
+ "recipher-aead",
 ]
 
 [[package]]
@@ -792,11 +810,7 @@ dependencies = [
 name = "vitaminc-normalize"
 version = "0.10.0"
 dependencies = [
- "thiserror 2.0.21",
- "unicode-general-category",
- "unicode-normalization",
- "vitaminc-aead",
- "vitaminc-protected",
+ "recipher-normalize",
 ]
 
 [[package]]

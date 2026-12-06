@@ -1,0 +1,26 @@
+[package]
+name = "vitaminc-aead"
+description = "The old name of recipher-aead, for crates from crates.io that still depend on it. Re-exports recipher-aead."
+version = "0.10.0"
+repository = "https://github.com/cipherstash/stack"
+authors = ["Dan Draper <dan@cipherstash.com>"]
+edition = "2021"
+homepage = "https://cipherstash.com"
+license = "MIT"
+rust-version = "1.89.0"
+# Never published. The crate exists only for the `[patch.crates-io]` table
+# of each workspace in this repository: see src/lib.rs.
+publish = false
+
+[dependencies]
+recipher-aead = { path = "../recipher-aead", version = "0.10.0" }
+
+# The features that crates from crates.io turn on when they depend on
+# vitaminc-aead 0.10. Each one turns on the same feature of recipher-aead.
+# vitaminc-ore turns on `jiff`, `rust_decimal` and `uuid`, and
+# vitaminc-encrypt turns on `hlist`.
+[features]
+jiff = ["recipher-aead/jiff"]
+rust_decimal = ["recipher-aead/rust_decimal"]
+uuid = ["recipher-aead/uuid"]
+hlist = ["recipher-aead/hlist"]

@@ -863,6 +863,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "recipher-aead"
+version = "0.10.0"
+dependencies = [
+ "aes-gcm",
+ "aws-lc-rs",
+ "bytes",
+ "futures-util",
+ "jiff",
+ "recipher-derive",
+ "rust_decimal",
+ "serde",
+ "thiserror",
+ "vitaminc-context",
+ "vitaminc-protected",
+ "vitaminc-random",
+ "zeroize",
+]
+
+[[package]]
+name = "recipher-derive"
+version = "0.10.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "recipher-value-napi"
 version = "0.0.0"
 dependencies = [
@@ -870,11 +898,11 @@ dependencies = [
  "miette",
  "mutants",
  "napi",
+ "recipher-aead",
  "rust_decimal",
  "serde",
  "serde_json",
  "thiserror",
- "vitaminc-aead",
  "vitaminc-protected",
  "zeroize",
 ]
@@ -887,9 +915,9 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+ "recipher-aead",
  "recipher-value-napi",
  "serde_json",
- "vitaminc-aead",
  "vitaminc-protected",
 ]
 
@@ -1124,34 +1152,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "vitaminc-aead"
-version = "0.10.0"
-dependencies = [
- "aes-gcm",
- "aws-lc-rs",
- "bytes",
- "futures-util",
- "jiff",
- "rust_decimal",
- "serde",
- "thiserror",
- "vitaminc-aead-derive",
- "vitaminc-context",
- "vitaminc-protected",
- "vitaminc-random",
- "zeroize",
-]
-
-[[package]]
-name = "vitaminc-aead-derive"
-version = "0.10.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
 name = "vitaminc-context"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1351,3 +1351,7 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[patch.unused]]
+name = "vitaminc-aead"
+version = "0.10.0"

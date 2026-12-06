@@ -24,9 +24,10 @@ hex = "0.4"
 
 [workspace]
 
-# vitaminc-aead 0.10, its sibling crates and vitaminc-normalize 0.10 are in
-# this repository. They are not published from here yet. Build against the
-# copies, as the root workspace does (see its [patch.crates-io]).
+# Crates from crates.io depend on vitaminc-aead 0.10 and vitaminc-normalize
+# 0.10, the old names of recipher-aead and recipher-normalize. These lines
+# point them at thin crates in this repository that re-export the renamed
+# crates, as the root workspace does (see its [patch.crates-io]).
 [patch.crates-io]
 vitaminc-aead = { path = "../../../../../vitaminc-aead" }
 vitaminc-normalize = { path = "../../../../../vitaminc-normalize" }

@@ -1514,10 +1514,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "recipher-aead"
+version = "0.10.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "recipher-derive",
+ "serde",
+ "thiserror 2.0.20",
+ "vitaminc-context 0.10.0",
+ "vitaminc-protected 0.10.0",
+ "vitaminc-random 0.10.0",
+ "zeroize",
+]
+
+[[package]]
+name = "recipher-derive"
+version = "0.10.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.6",
+]
+
+[[package]]
 name = "recipher-frame"
 version = "0.10.0"
 dependencies = [
- "vitaminc-aead 0.10.0",
+ "recipher-aead",
 ]
 
 [[package]]
@@ -1846,10 +1870,10 @@ name = "stack-guest-abi"
 version = "0.0.0"
 dependencies = [
  "miette",
+ "recipher-aead",
  "recipher-frame",
  "serde_json",
  "thiserror 1.0.69",
- "vitaminc-aead 0.10.0",
  "vitaminc-protected 0.10.0",
  "zeroize",
 ]
@@ -2260,7 +2284,7 @@ version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35042fb7a81d72dc43c53fec835e61027f18b4d01cc0f7e12d6c6a6ffbf3bfb9"
 dependencies = [
- "vitaminc-aead 0.5.1",
+ "vitaminc-aead",
  "vitaminc-context 0.5.1",
  "vitaminc-encrypt",
  "vitaminc-protected 0.5.1",
@@ -2286,25 +2310,10 @@ checksum = "62cacd4dae485e98cfe5407e919187a8468dd933ea4234be5115b7d13a30f3c6"
 dependencies = [
  "bytes",
  "serde",
- "vitaminc-aead-derive 0.5.1",
+ "vitaminc-aead-derive",
  "vitaminc-context 0.5.1",
  "vitaminc-protected 0.5.1",
  "vitaminc-random 0.5.1",
- "zeroize",
-]
-
-[[package]]
-name = "vitaminc-aead"
-version = "0.10.0"
-dependencies = [
- "bytes",
- "futures-util",
- "serde",
- "thiserror 2.0.20",
- "vitaminc-aead-derive 0.10.0",
- "vitaminc-context 0.10.0",
- "vitaminc-protected 0.10.0",
- "vitaminc-random 0.10.0",
  "zeroize",
 ]
 
@@ -2313,15 +2322,6 @@ name = "vitaminc-aead-derive"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ff34056b70a8417ad3bf9db73b2bd3be97f448794566c6de2080bd8a7cd9b6b"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.6",
-]
-
-[[package]]
-name = "vitaminc-aead-derive"
-version = "0.10.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2356,7 +2356,7 @@ checksum = "9fbd0e1748055e381e02033e08af385de879c4dcf32e0f6739ac0c0cf0c6f13d"
 dependencies = [
  "aes-gcm",
  "aws-lc-rs",
- "vitaminc-aead 0.5.1",
+ "vitaminc-aead",
  "vitaminc-protected 0.5.1",
  "vitaminc-random 0.5.1",
  "zeroize",
@@ -2880,3 +2880,7 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[patch.unused]]
+name = "vitaminc-aead"
+version = "0.10.0"

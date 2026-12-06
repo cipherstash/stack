@@ -2943,6 +2943,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "recipher-aead"
+version = "0.10.0"
+dependencies = [
+ "aes-gcm",
+ "aws-lc-rs",
+ "bytes",
+ "futures-executor",
+ "futures-util",
+ "jiff",
+ "quickcheck",
+ "quickcheck_macros",
+ "recipher-derive",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "trybuild",
+ "uuid",
+ "vitaminc-context 0.10.0",
+ "vitaminc-prf",
+ "vitaminc-protected 0.10.0",
+ "vitaminc-random 0.10.0",
+ "zeroize",
+]
+
+[[package]]
+name = "recipher-derive"
+version = "0.10.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "recipher-aead",
+ "syn 3.0.9",
+ "vitaminc 0.10.0",
+ "zeroize",
+]
+
+[[package]]
 name = "recipher-frame"
 version = "0.10.0"
 dependencies = [
@@ -2951,12 +2989,30 @@ dependencies = [
  "jiff",
  "quickcheck",
  "quickcheck_macros",
+ "recipher-aead",
  "rmp-serde",
  "rust_decimal",
  "serde",
  "serde_bytes",
  "serde_json",
- "vitaminc-aead 0.10.0",
+ "vitaminc-protected 0.10.0",
+]
+
+[[package]]
+name = "recipher-normalize"
+version = "0.10.0"
+dependencies = [
+ "futures-executor",
+ "jiff",
+ "orderable-bytes",
+ "quickcheck",
+ "quickcheck_macros",
+ "recipher-aead",
+ "rust_decimal",
+ "thiserror 2.0.18",
+ "unicode-general-category",
+ "unicode-normalization",
+ "uuid",
  "vitaminc-protected 0.10.0",
 ]
 
@@ -3654,7 +3710,9 @@ dependencies = [
  "ore-rs",
  "proptest",
  "rand 0.10.1",
+ "recipher-aead",
  "recipher-frame",
+ "recipher-normalize",
  "rmp-serde",
  "rust_decimal",
  "serde",
@@ -3673,9 +3731,7 @@ dependencies = [
  "trybuild",
  "uuid",
  "vitaminc 0.10.0",
- "vitaminc-aead 0.10.0",
  "vitaminc-hmac",
- "vitaminc-normalize",
  "vitaminc-ore",
  "vitaminc-prf",
  "vitaminc-protected 0.10.0",
@@ -3716,10 +3772,10 @@ dependencies = [
  "futures",
  "miette",
  "proptest",
+ "recipher-aead",
  "recipher-frame",
  "serde_json",
  "thiserror 1.0.69",
- "vitaminc-aead 0.10.0",
  "vitaminc-protected 0.10.0",
  "zeroize",
 ]
@@ -4536,7 +4592,7 @@ checksum = "62cacd4dae485e98cfe5407e919187a8468dd933ea4234be5115b7d13a30f3c6"
 dependencies = [
  "bytes",
  "serde",
- "vitaminc-aead-derive 0.5.1",
+ "vitaminc-aead-derive",
  "vitaminc-context 0.5.1",
  "vitaminc-protected 0.5.1",
  "vitaminc-random 0.5.1",
@@ -4547,26 +4603,7 @@ dependencies = [
 name = "vitaminc-aead"
 version = "0.10.0"
 dependencies = [
- "aes-gcm",
- "aws-lc-rs",
- "bytes",
- "futures-executor",
- "futures-util",
- "jiff",
- "quickcheck",
- "quickcheck_macros",
- "rust_decimal",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "trybuild",
- "uuid",
- "vitaminc-aead-derive 0.10.0",
- "vitaminc-context 0.10.0",
- "vitaminc-prf",
- "vitaminc-protected 0.10.0",
- "vitaminc-random 0.10.0",
- "zeroize",
+ "recipher-aead",
 ]
 
 [[package]]
@@ -4578,18 +4615,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
-]
-
-[[package]]
-name = "vitaminc-aead-derive"
-version = "0.10.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.9",
- "vitaminc 0.10.0",
- "vitaminc-aead 0.10.0",
- "zeroize",
 ]
 
 [[package]]
@@ -4644,18 +4669,7 @@ dependencies = [
 name = "vitaminc-normalize"
 version = "0.10.0"
 dependencies = [
- "futures-executor",
- "jiff",
- "orderable-bytes",
- "quickcheck",
- "quickcheck_macros",
- "rust_decimal",
- "thiserror 2.0.18",
- "unicode-general-category",
- "unicode-normalization",
- "uuid",
- "vitaminc-aead 0.10.0",
- "vitaminc-protected 0.10.0",
+ "recipher-normalize",
 ]
 
 [[package]]

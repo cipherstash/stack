@@ -18,9 +18,11 @@ on:
       - packages/stack-encrypt-derive/**
       - packages/stack-encrypt-jsonpath/**
       - packages/stack-guest-abi/**
+      - packages/recipher-aead/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
       - packages/recipher-derive/**
+      - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
@@ -42,9 +44,11 @@ on:
       - packages/stack-encrypt-derive/**
       - packages/stack-encrypt-jsonpath/**
       - packages/stack-guest-abi/**
+      - packages/recipher-aead/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
       - packages/recipher-derive/**
+      - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
