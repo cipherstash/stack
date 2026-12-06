@@ -1,11 +1,12 @@
-# Vitamin C Normalize
+# recipher-normalize
 
 [![Crates.io](https://img.shields.io/crates/v/recipher-normalize.svg)](https://crates.io/crates/recipher-normalize)
-[![Workflow Status](https://github.com/cipherstash/vitaminc/actions/workflows/test.yml/badge.svg)](https://github.com/cipherstash/vitaminc/actions/workflows/test.yml)
 
 Normalized equality terms for the plaintext data model of
-[`recipher-aead`](https://docs.rs/recipher-aead). Part of the
-[Vitamin C](https://github.com/cipherstash/vitaminc) framework.
+[`recipher-aead`](https://docs.rs/recipher-aead).
+
+This crate lives in [cipherstash/stack](https://github.com/cipherstash/stack).
+Its old name was `vitaminc-normalize`, in the [Vitamin C](https://github.com/cipherstash/vitaminc) framework.
 
 An equality index derives a key from a value. Two values that are equal
 must derive the same key whichever width, scale or spelling wrote them,

@@ -1,11 +1,11 @@
-# Vitamin C AEAD
+# recipher-aead
 
 [![Crates.io](https://img.shields.io/crates/v/recipher-aead.svg)](https://crates.io/crates/recipher-aead)
-[![Workflow Status](https://github.com/cipherstash/vitaminc/actions/workflows/test.yml/badge.svg)](https://github.com/cipherstash/vitaminc/actions/workflows/test.yml)
 
 Authenticated Encryption with Associated Data (AEAD) primitives for building secure encryption systems.
 
-This crate is part of the [Vitamin C](https://github.com/cipherstash/vitaminc) framework to make cryptography code healthy.
+This crate lives in [cipherstash/stack](https://github.com/cipherstash/stack).
+Its old name was `vitaminc-aead`, in the [Vitamin C](https://github.com/cipherstash/vitaminc) framework.
 
 ## Installation
 
@@ -437,7 +437,7 @@ floor. See the [workspace compatibility policy](https://github.com/cipherstash/v
 
 ## CipherStash
 
-Vitamin C is brought to you by the team at [CipherStash](https://cipherstash.com).
+`recipher-aead` is brought to you by the team at [CipherStash](https://cipherstash.com).
 
 License: MIT
 

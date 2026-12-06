@@ -1,10 +1,19 @@
 # Changelog
 
-All notable changes to `vitaminc-aead` will be documented in this file.
+All notable changes to `recipher-aead` will be documented in this file.
+Up to 0.10.0 the crate was named `vitaminc-aead`.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Breaking
+
+- **Breaking:** the crate is renamed `recipher-aead`. Its old name was `vitaminc-aead`. crates.io's `vitaminc-aead` 0.10.0 is the last release under that name.
+  Change the dependency to `recipher-aead`. Then rename the paths from `vitaminc_aead::` to `recipher_aead::`.
+  The derive macros come from `recipher-derive`. Their generated code names `::recipher_aead`.
+  The cfg for the RustCrypto backend on a native build is renamed `recipher_aead_rust_crypto`.
+  Leaves, frames and ciphertexts are the same bytes as in 0.10.0. No domain label changes.
 
 ### Wire format
 

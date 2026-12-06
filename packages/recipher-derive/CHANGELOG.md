@@ -1,4 +1,13 @@
 
+## [Unreleased]
+
+### Breaking
+
+- **Breaking:** the crate is renamed `recipher-derive`. Its old name was `vitaminc-aead-derive`. crates.io's `vitaminc-aead-derive` 0.10.0 is the last release under that name.
+  The crate holds the same two derives, `Encrypt` and `Decrypt`, with the same `aead` attribute.
+  By default the generated code names `::recipher_aead`, the new name of the encryption crate.
+  `recipher-aead` re-exports the derives, so use them through that crate.
+
 ## [0.10.0] - 2026-11-19
 
 ### Breaking

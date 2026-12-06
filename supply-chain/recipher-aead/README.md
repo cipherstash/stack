@@ -20,9 +20,9 @@ versions already in the lockfile.
   `criteria = "safe-to-deploy"`: they are not roots of the workspace graph
   (stack-encrypt depends on them), and once the filter drops their
   dependents nothing else would require more than `safe-to-run` of their
-  runtime dependencies. The thin crates `vitaminc-aead` and
-  `vitaminc-normalize` are root workspace members too, so they have
-  policies. Each only re-exports a renamed crate, and the filter drops
+  runtime dependencies. The thin crates, `vitaminc-aead` and
+  `vitaminc-normalize` (the old names), are root workspace members too,
+  so they have policies. Each only re-exports a renamed crate, and the filter drops
   them.
 - `filter-graph`: the `--filter-graph` expression that drops every other
   root workspace member, so the graph vetted is the four crates and their

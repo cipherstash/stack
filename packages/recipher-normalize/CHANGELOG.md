@@ -1,4 +1,13 @@
 
+## [Unreleased]
+
+### Breaking
+
+- **Breaking:** the crate is renamed `recipher-normalize`. Its old name was `vitaminc-normalize`. crates.io's `vitaminc-normalize` 0.10.0 is the last release under that name.
+  Change the dependency to `recipher-normalize`. Then rename the paths from `vitaminc_normalize::` to `recipher_normalize::`.
+  The crate depends on `recipher-aead`, the renamed `vitaminc-aead`.
+  Every domain label and every term is the same as in 0.10.0.
+
 ## [0.10.0] - 2026-11-19
 
 ### Index terms

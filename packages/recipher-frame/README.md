@@ -1,6 +1,6 @@
 # recipher-frame
 
-The transport for carrying Vitamin-C AEAD values and ciphertexts across an
+The transport for carrying `recipher-aead` values and ciphertexts across an
 FFI boundary in one linear-memory copy: the frame for values, and the
 ciphertext codec for the trees `encrypt` produces.
 

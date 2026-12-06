@@ -46,24 +46,38 @@ It also carries the source of three Rust crates moved from
 **`recipher-derive`** (`packages/recipher-aead`,
 `packages/recipher-frame`, `packages/recipher-derive`). They define
 the value types Stack Encrypt seals, how each is encoded, and how a value is
-sealed. Their crates.io releases up to 0.10.0 were published from
-`cipherstash/vitaminc`, the frame crate's under its old name
-`vitaminc-aead-frame`, and they are not published from this repository yet.
-Every build that uses `vitaminc-aead` 0.10 uses the copies here; the 0.5.1
-and 0.2.0-pre that some builds still reach come from crates.io. The three
-crates are licensed under MIT, and are in scope for security reports on the
-same terms as the npm packages above.
+sealed.
+
+Their crates.io releases up to 0.10.0 were published from
+`cipherstash/vitaminc` under their old names. In the same order, those
+old names are `vitaminc-aead`, `vitaminc-aead-frame` and `vitaminc-aead-derive`.
+Under the new names they are published from this repository, by hand.
+
+Every build made from this repository that uses `vitaminc-aead` 0.10 uses
+the thin crate of that name here. That crate re-exports `recipher-aead`.
+The 0.5.1 and 0.2.0-pre that some builds still reach come from crates.io. The
+three crates are licensed under MIT, and are in scope for security reports
+on the same terms as the npm packages above.
 
 The source of a fourth crate, **`recipher-normalize`**
 (`packages/recipher-normalize`), moved from `cipherstash/vitaminc` in the
 same way. It derives the bytes an equality term is computed from. Its
-crates.io releases up to 0.10.0 were published from `cipherstash/vitaminc`.
-Every build made from this repository that uses `vitaminc-normalize` 0.10
-uses the copy here. A `stack-encrypt` from crates.io uses the crates.io
-release, because `cargo publish` drops the patch that selects the copy.
+crates.io releases up to 0.10.0 were published from `cipherstash/vitaminc`
+under its old name, `vitaminc-normalize`.
+
+Every build made from this
+repository that uses `vitaminc-normalize` 0.10 uses the thin crate of
+that name here. That crate re-exports `recipher-normalize`. A `stack-encrypt`
+from crates.io uses the crates.io releases of the old names, because
+`cargo publish` drops the patch that selects the thin crates.
 
 `recipher-normalize` is licensed under MIT. It is in scope for security
 reports on the same terms as the npm packages above.
+
+The thin crates **`vitaminc-aead`** and **`vitaminc-normalize`**
+are at `packages/vitaminc-aead` and `packages/vitaminc-normalize` (thin
+crate paths). They only re-export the renamed crates, and are never
+published.
 
 The `encrypttest` module ships test builds of the
 engine whose keys derive from a published seed. Those keys are not secret by

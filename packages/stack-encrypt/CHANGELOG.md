@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The crates of the value model are renamed.** `vitaminc-aead` is renamed `recipher-aead`. `vitaminc-normalize` is renamed `recipher-normalize`.
+  The types `stack-encrypt` re-exports from them keep their paths in
+  `stack_encrypt`, such as `value::Date` and `dynamic::plaintext`. Those
+  types now come from `recipher-aead` and `recipher-normalize`. Code that
+  names those crates directly must use the new names. No stored or wire
+  byte changes.
+
 ### Added
 
 - **Encrypt and decrypt one value whose type is known only at run time**
