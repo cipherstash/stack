@@ -9,6 +9,10 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 license-file = "LICENSE"
+# NIST's SHA-2 test vectors are about 2.2 MB, so they are left out of the
+# published crate, with the test that reads them. That test checks the `sha2`
+# crate, not this one, and runs in this repository's CI.
+exclude = ["tests/fixtures/shabytetestvectors/", "tests/sha2_known_answers.rs"]
 # Published to crates.io by release-plz.yml; release-plz.toml puts it in the
 # `stack-encrypt` version group.
 
