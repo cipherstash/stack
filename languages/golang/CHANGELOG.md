@@ -41,6 +41,21 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Added
 
+- **`frame.DecodeCipherText` reads a ciphertext tree with a visitor.**
+  A type that is built from a ciphertext tree implements `frame.Visitor`:
+  one method for each kind of node it stores. The type embeds
+  `frame.DefaultVisitor`. That default refuses every other kind with
+  `frame.ErrUnsupportedShape`. The reader builds no tree of its own.
+  - A visitor reads a sequence with `frame.NextElement`, and a map with
+    `MapReader.NextKey` and `frame.NextValue`, in the order they were
+    written. The reader skips
+    each child that the visitor does not read.
+  - The reader checks the whole tree before it calls a visitor, and holds
+    a child it skips to the same rules as one it reads. Bad bytes are
+    `frame.ErrMalformed`.
+  - `frame.UnmarshalCipherText` is now a visitor on this reader. The SDK
+    reads the answer of an encrypt call with visitors, with no tree in
+    between.
 - **A match index takes its options.** `encrypt.Match` takes the options
   of Stack Encrypt's match index, by its names: `encrypt.MatchNgram` or
   `encrypt.MatchStandard` (the tokenizer), `encrypt.MatchDowncase`,
@@ -113,6 +128,8 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Breaking
 
+- **`frame.MarshalCipherText` is now `frame.EncodeCipherText`.** The
+  function takes the same arguments and writes the same bytes.
 - **A `TextMatch` field stores text that cuts no token.** Such text is an
   empty string, one letter, or separators alone. Before, `Encrypt` refused
   it with `ErrTerm`. Now the value is stored with an empty match filter, as

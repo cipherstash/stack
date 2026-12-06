@@ -362,7 +362,7 @@ func FuzzUnmarshalCipherText(f *testing.F) {
 		if err != nil {
 			return
 		}
-		out, err := MarshalCipherText(testLeaves(), v)
+		out, err := EncodeCipherText(testLeaves(), v)
 		if err != nil {
 			t.Fatalf("accepted ciphertext decode failed to re-encode: %v (value %#v)", err, v)
 		}

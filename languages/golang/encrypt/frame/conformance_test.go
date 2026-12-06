@@ -288,7 +288,7 @@ func TestSharedValueConformance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			encoded, err := MarshalCipherText(testLeaves(), tree)
+			encoded, err := EncodeCipherText(testLeaves(), tree)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -88,7 +88,7 @@ var leaves = frame.LeafSet{
 }
 
 func marshalCipherText(v any) ([]byte, error) {
-	return frame.MarshalCipherText(leaves, v)
+	return frame.EncodeCipherText(leaves, v)
 }
 
 func unmarshalCipherText(buf []byte) (any, error) {
