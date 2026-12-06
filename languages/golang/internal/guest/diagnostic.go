@@ -159,6 +159,7 @@ func (d *Diagnostic) Row() (row int, ok bool) {
 //   - "null", "array", "string", or the schema name of another kind, such
 //     as "uint32" or "object"
 //   - "passthrough", for a value stored without encryption
+//   - "term", for a search term: bytes that an index derived from a value
 //   - "sealed", for an encrypted value in the place of a stored record or
 //     of a row
 //   - "undefined", for JavaScript's undefined

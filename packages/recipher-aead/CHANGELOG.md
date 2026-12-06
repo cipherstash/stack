@@ -28,8 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`CipherText::Term`**, a search term: bytes an index derived from a value.
   A term is not encrypted and not authenticated.
   It is an entry of a map. The new type `Term` contains its bytes. Its `Debug` output shows no bytes.
-  - Sealing keeps a term where it is. A term does not count as a sealed leaf.
-    So a container that contains only terms and passthroughs is refused.
+  - Sealing keeps a term where it is. `seal_all` and `seal_all_async` do not check the tree's shape.
+  - Opening does not count a term as a sealed leaf.
+    So `open_all` and `open_all_async` refuse a container that contains only terms and passthroughs as malformed.
   - `walk` leaves a term out: the sink is not given that entry, and a map's length counts only the other entries.
   - A term at the root or as an element of a sequence is refused as malformed.
   Code that matches every variant of `CipherText` needs an arm for `Term`.
