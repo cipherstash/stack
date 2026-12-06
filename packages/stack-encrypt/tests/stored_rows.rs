@@ -196,9 +196,9 @@ const LENGTH_HEX: usize = 8;
 ///
 /// v1 holds a term as `{"passthrough": hex}`, the frame of a bytes value:
 /// the tag `0x0b`, a `u32` length and the bytes. It maps to
-/// `{"term": <the bytes>}`. Only an output of a field other than `c` and
-/// `passthrough` is a term, and it panics on any other passthrough there,
-/// so the mapping cannot hide a changed term.
+/// `{"term": <the bytes>}`. Only an output under one of [`INDEX_KEYS`] is a
+/// term. It panics if a passthrough there is not a bytes value, so the
+/// mapping cannot hide a changed term.
 fn v1_terms_as_term_nodes(json: &Json) -> Json {
     let object = json.as_object().expect("a node");
     let (kind, value) = object.iter().next().expect("one entry");
@@ -218,7 +218,14 @@ fn v1_terms_as_term_nodes(json: &Json) -> Json {
     }
 }
 
-/// [`v1_terms_as_term_nodes`] for one field's map of outputs.
+/// The output keys of the index terms. A v1 row has each of these terms
+/// as a passthrough of a bytes value.
+const INDEX_KEYS: [&str; 4] = ["eq", "match", "ore", "ope"];
+
+/// [`v1_terms_as_term_nodes`] for one field's map of outputs. Only a
+/// passthrough under one of [`INDEX_KEYS`] becomes a term node. Any other
+/// output stays as it is, so a term written under another key fails the
+/// comparison.
 fn v1_field_as_term_nodes(field: &Json) -> Json {
     let Some(outputs) = field.get("map").and_then(Json::as_array) else {
         return field.clone();
@@ -228,7 +235,7 @@ fn v1_field_as_term_nodes(field: &Json) -> Json {
         .map(|pair| {
             let key = pair[0].as_str().expect("a key");
             match pair[1].get("passthrough").and_then(Json::as_str) {
-                Some(frame) if key != "passthrough" && key != "c" => {
+                Some(frame) if INDEX_KEYS.contains(&key) => {
                     json!([key, { "term": v1_term_bytes(key, frame) }])
                 }
                 _ => pair.clone(),
