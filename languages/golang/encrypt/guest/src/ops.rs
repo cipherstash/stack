@@ -45,15 +45,17 @@
 //! A record opens into one [`OwnedFrame`], which is the output. Control data (a plan, a context, an options object, query
 //! statistics) carries no secret and is read from its frame with serde.
 
-use stack_encrypt::dynamic::frame::{decode_ciphertext, encode_ciphertext, Frame};
+use stack_encrypt::dynamic::frame::{
+    decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len, DecodeError, Frame,
+};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame};
 use stack_encrypt::index::MatchOptions;
 use stack_encrypt::target::IndexSpec;
 use stack_encrypt::CipherRef;
 use stack_encrypt::ErrorPayload;
 use stack_encrypt::{
-    AsProtectedRef, AuditMetadata, CipherText, Controlled, KeysetCipher, Label, Node, Protected,
-    ProtectedRef, SealedValue, StackCipherText,
+    AsProtectedRef, AuditMetadata, Controlled, KeysetCipher, Label, Protected, ProtectedRef,
+    SealedValue, StackCipherText,
 };
 use stack_kms::{DataKeySource, IndexKeySource};
 
@@ -71,10 +73,6 @@ pub const TERM_MATCH: u32 = 2;
 pub const TERM_ORE: u32 = 3;
 /// See [`TERM_EQUALITY`].
 pub const TERM_OPE: u32 = 4;
-
-/// A ciphertext tree whose leaves are the frozen [`SealedValue`] byte
-/// encoding — the shape that crosses the FFI codec.
-type BytesTree = Node<Vec<u8>>;
 
 /// An input frame the host handed over: a plan, a context, statistics, or
 /// plaintext. The export takes it into a guest buffer, and this wipes it
@@ -673,54 +671,30 @@ fn encode_answer<T: serde::Serialize>(answer: &T) -> Result<Vec<u8>, u32> {
     crate::io::to_host(&frame).ok_or(STATUS_INTERNAL)
 }
 
+/// Read an encrypted record's ciphertext tree. Each leaf is read in the frozen
+/// [`SealedValue`] byte format as the tree is decoded. A malformed tree is
+/// reported as malformed, even when a leaf before the fault is not in that
+/// format. Otherwise, a refused leaf is reported with its own error.
 fn decode_tree(bytes: &[u8]) -> Result<StackCipherText, u32> {
-    let tree: BytesTree = decode_ciphertext(bytes).map_err(|_| {
-        last_error::malformed("the record is not a ciphertext tree in the transport codec")
-    })?;
     // Structural only — a decoded leaf proves nothing until its AEAD opens
     // (see the `SealedValue` docs).
-    map_leaves(tree, &mut |l: Vec<u8>| {
-        SealedValue::from_bytes(&l)
-            .map_err(|e| last_error::record(&e, e.payload(), STATUS_ENCODING))
+    decode_ciphertext_with(bytes, SealedValue::from_bytes).map_err(|error| match error {
+        DecodeError::Malformed => {
+            last_error::malformed("the record is not a ciphertext tree in the transport codec")
+        }
+        DecodeError::RefusedLeaf(e) => last_error::record(&e, e.payload(), STATUS_ENCODING),
     })
 }
 
 /// The encode twin of [`decode_tree`]. Passthrough nodes can carry caller
 /// plaintext, so this is sized up front: the registry wipes only the buffer
 /// it holds, and `register`'s `into_boxed_slice` reallocates a `Vec` whose
-/// capacity exceeds its length, leaving the old allocation unwiped.
+/// capacity exceeds its length, leaving the old allocation unwiped. The
+/// codec writes each [`SealedValue`] straight into that buffer.
 fn encode_tree(tree: StackCipherText) -> Result<Vec<u8>, u32> {
-    let tree = map_leaves(tree, &mut |l: SealedValue| Ok::<_, u32>(l.to_bytes()))?;
-    let mut out = exact_buffer(tree_encoded_len(&tree))?;
+    let mut out = exact_buffer(encoded_ciphertext_len(&tree).ok())?;
     encode_ciphertext(&tree, &mut out).map_err(|_| STATUS_ENCODING)?;
     Ok(out)
-}
-
-/// Rebuild a ciphertext tree with every leaf run through `leaf`, keeping the
-/// structure (and the passthrough frames) untouched. One definition for
-/// both directions of the frozen [`SealedValue`] leaf encoding.
-fn map_leaves<A, B, E>(
-    tree: Node<A>,
-    leaf: &mut impl FnMut(A) -> Result<B, E>,
-) -> Result<Node<B>, E> {
-    Ok(match tree {
-        CipherText::Single(l) => CipherText::Single(leaf(l)?),
-        CipherText::EmptySequence(l) => CipherText::EmptySequence(leaf(l)?),
-        CipherText::EmptyMap(l) => CipherText::EmptyMap(leaf(l)?),
-        CipherText::Sequence(items) => CipherText::Sequence(
-            items
-                .into_iter()
-                .map(|item| map_leaves(item, leaf))
-                .collect::<Result<_, E>>()?,
-        ),
-        CipherText::Map(entries) => CipherText::Map(
-            entries
-                .into_iter()
-                .map(|(k, v)| Ok((k, map_leaves(v, leaf)?)))
-                .collect::<Result<_, E>>()?,
-        ),
-        CipherText::Passthrough(p) => CipherText::Passthrough(p),
-    })
 }
 
 /// A buffer with exactly `len` bytes of capacity, or [`STATUS_ENCODING`] if
@@ -738,36 +712,11 @@ fn exact_buffer(len: Option<usize>) -> Result<Vec<u8>, u32> {
     Ok(out)
 }
 
-/// Exact byte length of the codec's encoding of a ciphertext tree. A
-/// passthrough is its node byte and its frame, written as it is.
-fn tree_encoded_len(tree: &BytesTree) -> Option<usize> {
-    let framed = |len: usize| u32::try_from(len).ok().and_then(|_| len.checked_add(5));
-    match tree {
-        CipherText::Single(l) | CipherText::EmptySequence(l) | CipherText::EmptyMap(l) => {
-            framed(l.len())
-        }
-        CipherText::Sequence(items) => items
-            .iter()
-            .try_fold(5usize, |acc, item| acc.checked_add(tree_encoded_len(item)?)),
-        CipherText::Map(entries) => entries.iter().try_fold(5usize, |acc, (key, value)| {
-            acc.checked_add(framed(key.len())?.checked_sub(1)?)?
-                .checked_add(tree_encoded_len(value)?)
-        }),
-        CipherText::Passthrough(p) => p.0.len().checked_add(1),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::support::{protect, Tree};
     use stack_encrypt::Controlled;
-
-    // `tree_encoded_len` re-derives the codec's arithmetic; the codec exports
-    // no `encoded_len` of its own, so this pin is the only thing that fails if
-    // the two drift. Drift is not a cosmetic bug: an undersized reservation
-    // makes `encode_tree` reallocate mid-encode, leaving unwiped partial
-    // plaintext in the abandoned allocation — silently.
 
     /// The registry wipes the buffer it is handed, and `into_boxed_slice`
     /// reallocates one whose capacity exceeds its length. So every answer's
@@ -786,37 +735,6 @@ mod tests {
         ] {
             let out = out.expect("encodes");
             assert_eq!(out.capacity(), out.len());
-        }
-    }
-
-    #[test]
-    fn tree_encoded_len_matches_the_codec_exactly() {
-        let leaf = |bytes: &[u8]| -> BytesTree { CipherText::Single(bytes.to_vec()) };
-        let trees: Vec<BytesTree> = vec![
-            leaf(b""),
-            leaf(&[7u8; 40]),
-            CipherText::EmptySequence(vec![3]),
-            CipherText::EmptyMap(Vec::new()),
-            CipherText::Sequence(vec![leaf(b"a"), CipherText::EmptyMap(vec![9])]),
-            CipherText::Map(vec![
-                ("name".to_string(), leaf(b"ct")),
-                (
-                    "inner".to_string(),
-                    CipherText::Map(vec![("x".to_string(), leaf(b"y"))]),
-                ),
-            ]),
-            CipherText::Passthrough(stack_encrypt::PassthroughFrame(
-                Tree::Bytes(vec![1, 2, 3])
-                    .to_frame()
-                    .expect("a frame")
-                    .risky_unwrap(),
-            )),
-        ];
-        for (i, tree) in trees.into_iter().enumerate() {
-            let expected = tree_encoded_len(&tree).expect("encodable shape");
-            let mut out = Vec::new();
-            encode_ciphertext(&tree, &mut out).expect("codec encode");
-            assert_eq!(out.len(), expected, "tree {i}");
         }
     }
 
@@ -944,7 +862,7 @@ mod tests {
     #[test]
     fn a_text_eq_field_round_trips_and_queries_through_the_record_exports() {
         use futures::executor::block_on;
-        use stack_encrypt::StackCipher;
+        use stack_encrypt::{CipherText, StackCipher};
         use stack_kms::FakeDataKeySource;
 
         let cipher = block_on(StackCipher::builder().kms(FakeDataKeySource::new()).init())

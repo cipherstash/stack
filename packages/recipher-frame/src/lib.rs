@@ -1,6 +1,10 @@
 // These definitions precede the README so rustdoc links to the version being built.
 // The README supplies published-API URLs for GitHub. See docs/documentation.md.
 //! [`CodecError`]: crate::CodecError
+//! [`DecodeError`]: crate::DecodeError
+//! [`EncodeLeaf`]: crate::EncodeLeaf
+//! [`decode_ciphertext_with`]: crate::decode_ciphertext_with
+//! [`encoded_ciphertext_len`]: crate::encoded_ciphertext_len
 //! [`FrameError`]: crate::FrameError
 //! [`FrameWriter`]: crate::FrameWriter
 //! [`Frame`]: crate::Frame
@@ -38,7 +42,10 @@ pub mod storage;
 #[cfg(feature = "serde")]
 mod write;
 
-pub use transport::{decode_ciphertext, encode_ciphertext, CodecError};
+pub use transport::{
+    decode_ciphertext, decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len,
+    CodecError, DecodeError, EncodeLeaf, LeafWriter,
+};
 /// The frame: a value as transport bytes, and back. These live in
 /// `vitaminc-aead` next to the leaf codec they share, and are re-exported
 /// here so a binding that depends on this crate has the whole transport.
