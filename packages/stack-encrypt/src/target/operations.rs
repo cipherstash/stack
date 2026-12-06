@@ -15,7 +15,7 @@
 // One context per target, threaded through the declaration tree:
 // packages/stack-encrypt/docs/adr/0004-one-context-per-target-threaded-through-the-declaration-tree.md.
 use super::conversion::{DecryptSource, EncryptTarget};
-use super::core::{encrypt_native, open_native, Term};
+use super::core::{encrypt_opaque, open_opaque, Term};
 use super::source::{
     Borrowed, ConsumeSource, Guarded, Held, Owned, Source, SourceMode, WipeSource,
 };
@@ -1076,8 +1076,8 @@ where
     Encryption {
         build: Box::new(move |source, cipher, cx: AeadContext| match cx.sealable() {
             Ok(ctx) => match source.into_held() {
-                Held::Lent(source) => encrypt_native(source.lend(), cipher, ctx),
-                Held::Given(source) => encrypt_native(source, cipher, ctx),
+                Held::Lent(source) => encrypt_opaque(source.lend(), cipher, ctx),
+                Held::Given(source) => encrypt_opaque(source, cipher, ctx),
             },
             Err(e) => {
                 M::wipe(source);
@@ -1595,7 +1595,7 @@ pub fn open<P: crate::Decrypt + zeroize::Zeroize + Send + 'static, K: 'static>(
 ) -> Decryption<P, K> {
     let context = context.into();
     Decryption::open(Box::new(move |cipher| match context.validated() {
-        Ok(ctx) => open_native(tree, cipher, ctx).wiping(),
+        Ok(ctx) => open_opaque(tree, cipher, ctx).wiping(),
         Err(e) => Pending::failed(cipher, e),
     }))
 }
