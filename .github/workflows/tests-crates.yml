@@ -262,6 +262,50 @@ jobs:
             rm -rf -- "${target_dir}/package"
           done
 
+  # `sha2` picks its SHA-256 and SHA-512 code at run time from the CPU, and
+  # the `rust` job above runs only on x86_64. This runs three stack-encrypt
+  # tests on an aarch64 runner, where `sha2` uses the SHA2 and SHA3
+  # instructions. `sha2_known_answers` checks `sha2` against NIST's test
+  # vectors. `term_bytes` and `frozen_bytes` pin derivations that go through
+  # HMAC-SHA256, so they check HMAC on the same CPU. `--no-capture` puts the
+  # CPU features the test prints in the log.
+  #
+  # It runs when this workflow does: on a change to stack-encrypt, Cargo.lock,
+  # this workflow or the other paths at the top of this file.
+  sha2-aarch64:
+    name: SHA-2 known answers on aarch64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-D warnings"
+      # nextest is pinned in mise.test.toml. mise loads that file only in the
+      # test environment. This job calls cargo itself, not through `mise run`
+      # or `mise x`. So mise-action installs only what install_args names.
+      # cargo-binstall fetches a prebuilt nextest.
+      MISE_ENV: test
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4
+        with:
+          version: 2026.4.0
+          install: true
+          working_directory: .
+          install_args: rust cargo-binstall cargo:cargo-nextest
+          cache: true
+          # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
+          cache_key_prefix: mise-v1-ubuntu-2404
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+
+      - name: sha2_known_answers, term_bytes and frozen_bytes
+        run: >-
+          cargo nextest run --locked -p stack-encrypt --all-features
+          --test sha2_known_answers --test term_bytes --test frozen_bytes
+          --no-capture
+
   # vitaminc-aead's tests on wasm32-wasip1, the target the Go guests build
   # for, with wasmtime as the test runner. On that target the `aes` feature
   # uses RustCrypto's aes-gcm. The task says which tests it skips and why.
