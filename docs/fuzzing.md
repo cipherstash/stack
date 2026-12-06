@@ -193,6 +193,7 @@ The targets need no guest. The seeds come from two files: the value corpus,
 |---|---|---|
 | `FuzzUnmarshal` | `encrypt/frame` | a value frame (`Unmarshal`) |
 | `FuzzUnmarshalCipherText` | `encrypt/frame` | a ciphertext tree (`UnmarshalCipherText`) |
+| `FuzzDecodeCipherText` | `encrypt/frame` | a ciphertext tree (`DecodeCipherText`), read by visitors that read every node, only the root, and part of the tree; all three must agree |
 | `FuzzUnmarshalStorage` | `encrypt/frame` | a storage blob (`UnmarshalStorage`) |
 
 ## Running the Go targets
