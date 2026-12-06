@@ -2,6 +2,7 @@
 //! sealed leaf they are made of, a [`SealedValue`].
 
 pub(crate) mod ciphertext;
+pub(crate) mod leaf_layout;
 mod leaves;
 pub mod transcode;
 mod tree;

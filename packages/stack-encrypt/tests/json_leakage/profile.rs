@@ -49,7 +49,7 @@ pub use super::chain::Rule;
 
 /// What every entry's ciphertext adds to its plaintext: the frame's version
 /// byte, the 96-bit random nonce and the 128-bit GCM tag
-/// (recipher-aead's `Aes256Cipher`). The page's "less the AEAD's fixed
+/// (stack-encrypt's AES-256-GCM leaf cipher). The page's "less the AEAD's fixed
 /// overhead".
 pub const AEAD_OVERHEAD: usize = 1 + 12 + 16;
 

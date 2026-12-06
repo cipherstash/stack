@@ -124,8 +124,9 @@ pub(crate) fn children_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use recipher_aead::aes::{Aes256Cipher, Key};
-    use recipher_aead::{Cipher, Context, LocalCipherText};
+    use crate::cipher::aes::{self, CipherKey, Nonces};
+    use crate::sealed::leaf_layout::LocalCipherText;
+    use recipher_aead::Context;
     use vitaminc_protected::Protected;
 
     #[test]
@@ -141,24 +142,29 @@ mod tests {
         assert_eq!(aead_tag(&[]), &[] as &[u8]);
     }
 
-    /// vitaminc lays a sealed leaf out as `version ‖ nonce ‖ ciphertext ‖
-    /// tag`, and GCM's ciphertext is as long as its plaintext: so the last
-    /// sixteen bytes are the tag, and flipping any of them, which changes
-    /// nothing but the tag, is refused.
+    /// A sealed leaf is laid out as `version ‖ nonce ‖ ciphertext ‖ tag`.
+    /// GCM's ciphertext is as long as its plaintext. So the last sixteen
+    /// bytes are the tag. Flipping a bit in any of them changes only the
+    /// tag, and the leaf is refused.
     #[test]
     fn a_sealed_leaf_ends_in_its_tag() {
-        let cipher = Aes256Cipher::new(&Key::from([9; 32])).unwrap();
+        let cipher = CipherKey::new(&[9; 32]).unwrap();
+        let mut nonces = Nonces::new().unwrap();
         let aad = Context::from_encoded(b"aad");
-        let empty = cipher.seal(Protected::new(Vec::new()), &aad).unwrap();
-        let five = cipher
-            .seal(Protected::new(vec![1, 2, 3, 4, 5]), &aad)
-            .unwrap();
+        let empty = aes::seal(&cipher, &mut nonces, Protected::new(Vec::new()), &aad).unwrap();
+        let five = aes::seal(
+            &cipher,
+            &mut nonces,
+            Protected::new(vec![1, 2, 3, 4, 5]),
+            &aad,
+        )
+        .unwrap();
         let header = empty.as_ref().len() - AEAD_TAG_LEN;
         assert_eq!(five.as_ref().len(), header + 5 + AEAD_TAG_LEN);
         for at in five.as_ref().len() - AEAD_TAG_LEN..five.as_ref().len() {
             let mut bytes = five.as_ref().to_vec();
             bytes[at] ^= 1;
-            assert!(cipher.open(LocalCipherText::from(bytes), &aad).is_err());
+            assert!(aes::open(&cipher, LocalCipherText::from(bytes), &aad).is_err());
         }
     }
 

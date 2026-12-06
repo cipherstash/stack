@@ -55,12 +55,12 @@
 //!
 //! ## Leaf crypto and wire format
 //!
-//! Each leaf ([`SealedValue`]) stores the ZeroKMS keyset id, `iv` and key
-//! `tag` — enough to retrieve the data key — plus a vitaminc
-//! [`LocalCipherText`](recipher_aead::LocalCipherText) sealed under that key by
-//! [`recipher_aead::aes::Aes256Cipher`] (AES-256-GCM via vitaminc's backend:
-//! `aws-lc-rs` on native, RustCrypto on wasm32; vitaminc's own random nonce
-//! and versioned leaf layout). The leaf AAD is the labelled derivation
+//! Each leaf ([`SealedValue`]) has the ZeroKMS keyset id, `iv` and key
+//! `tag`. They are enough to retrieve the data key. It also has the leaf's
+//! bytes, sealed under that key with AES-256-GCM by this crate's
+//! `cipher::aes` module. The backend is aws-lc-rs on native targets and
+//! RustCrypto on wasm32. Each leaf has a random nonce and a versioned
+//! layout. The leaf AAD is the labelled derivation
 //! `leaf_aad` (private):
 //! `PAE("stack-encrypt/leaf", version, keyset_id, derived_aad, tag)`, with
 //! [`SealedValue::FORMAT_VERSION`] — the version byte that prefixes the
@@ -84,6 +84,7 @@
 //! concatenation). A compatibility module can be added later to read existing
 //! records as customers of `cipherstash-client` migrate.
 
+pub(crate) mod aes;
 pub mod audit;
 mod builder;
 pub mod credential;
@@ -100,11 +101,10 @@ pub(crate) use pending::{Step, YIELD_EVERY};
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
 use recipher_aead::seal::{open_with, OpenError};
 use recipher_aead::{
-    Cipher, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext, Node,
-    Plaintext, Unspecified,
+    Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext, Node, Plaintext,
+    Unspecified,
 };
 use stack_kms::{DataKey, DataKeyWithTag, IdentifiedBy};
 #[cfg(feature = "http")]
@@ -114,6 +114,7 @@ use stack_kms::{FallbackKeyProvider, ProfileKeyProvider};
 use uuid::Uuid;
 use vitaminc_protected::Protected;
 
+use crate::cipher::aes::{CipherKey, Nonces};
 use crate::cipher::credential::KeySource;
 use crate::cipher::keyset::{KeysetCache, KeysetCipher, KeysetState, Lookup, Selected};
 use crate::sealed::{SealedValue, StackCipherText};
@@ -790,8 +791,7 @@ impl<K> StackCipher<K> {
     /// One batched `retrieve_keys` call per keyset the leaves were sealed
     /// under, every key under the [`Descriptor`] of `context`, then vitaminc
     /// opens every leaf under the AAD it derives from the *same* `context` and
-    /// walks the result into `T`'s [`Decrypt`] sink — exactly as
-    /// `recipher_aead::decrypt` does over an `Aes256Cipher`. One context in,
+    /// walks the result into `T`'s [`Decrypt`] sink. One context in,
     /// and every leaf's AAD derived from it; there is no form of this call
     /// that takes two.
     ///
@@ -880,9 +880,11 @@ pub(crate) fn seal_tree(
     keyset_id: Uuid,
     sealing_keys: &mut impl Iterator<Item = DataKeyWithTag>,
 ) -> Result<StackCipherText, Unspecified> {
+    // One generator for the call, seeded once, draws every leaf's nonce.
+    let mut nonces = Nonces::new()?;
     tree.seal(aad, |plaintext, aad| {
         let key = sealing_keys.next().ok_or(Unspecified)?;
-        seal_leaf(plaintext, aad, keyset_id, key)
+        seal_leaf(plaintext, aad, keyset_id, key, &mut nonces)
     })
 }
 
@@ -948,15 +950,14 @@ pub(crate) fn open_tree<T: Decrypt>(
 // Leaf crypto
 // =============================================================================
 
-/// Build the per-leaf vitaminc cipher from a ZeroKMS data key.
+/// The AES-256-GCM key of a ZeroKMS data key.
 ///
-/// Each leaf has its own data key, so each leaf gets its own
-/// [`Aes256Cipher`] (and with it a fresh random nonce — the ZeroKMS IV is a
-/// key identifier only, never reused as a nonce).
-fn leaf_cipher(key: &DataKey) -> Result<Aes256Cipher, Unspecified> {
-    // `Key::from` moves the 32 bytes straight into a `Protected`; the source
-    // `DataKey` is wiped on its own drop.
-    Aes256Cipher::new(&AesKey::from(*key.key()))
+/// Each leaf has its own data key, and so its own cipher key. The ZeroKMS
+/// IV identifies the data key. It is never used as a nonce.
+pub(crate) fn leaf_cipher(key: &DataKey) -> Result<CipherKey, Unspecified> {
+    // The key bytes are borrowed, not copied: the backend copies them into
+    // its own key schedule, and `DataKey` wipes its bytes when dropped.
+    CipherKey::new(key.key())
 }
 
 /// Derives the effective AAD every leaf is sealed against — and opened
@@ -971,7 +972,7 @@ fn leaf_cipher(key: &DataKey) -> Result<Aes256Cipher, Unspecified> {
 /// [`SealedValue::to_bytes`] more than parse hints: bytes relabelled with a
 /// different version fail verification instead of selecting different
 /// parsing and derivation rules — mirroring vitaminc's `Context::for_leaf`,
-/// which binds the *inner* [`LocalCipherText`](recipher_aead::LocalCipherText) wire version the same way —
+/// which binds the leaf layout's own version byte the same way —
 /// and a leaf re-pointed at another keyset fails verification instead of
 /// asking that keyset for a key it never minted.
 ///
@@ -1008,6 +1009,7 @@ fn seal_leaf(
     aad: &Context<'_>,
     keyset_id: Uuid,
     key: DataKeyWithTag,
+    nonces: &mut Nonces,
 ) -> Result<SealedValue, Unspecified> {
     // The `DataKeySource` is caller-supplied, so the key tag is not trusted
     // to fit the frozen byte format's `u16` length field: an oversized tag
@@ -1017,7 +1019,12 @@ fn seal_leaf(
     SealedValue::tag_fits_length_field(&key.tag).map_err(|_| Unspecified)?;
     let iv = key.key.iv;
     let cipher = leaf_cipher(&key.key)?;
-    let ciphertext = cipher.seal(plaintext, &leaf_aad(aad, keyset_id, &key.tag))?;
+    let ciphertext = aes::seal(
+        &cipher,
+        nonces,
+        plaintext,
+        &leaf_aad(aad, keyset_id, &key.tag),
+    )?;
     Ok(SealedValue {
         keyset_id,
         iv,
@@ -1034,7 +1041,11 @@ fn open_leaf(
     aad: &Context<'_>,
 ) -> Result<Protected<Vec<u8>>, Unspecified> {
     let cipher = leaf_cipher(key)?;
-    cipher.open(leaf.ciphertext, &leaf_aad(aad, leaf.keyset_id, &leaf.tag))
+    aes::open(
+        &cipher,
+        leaf.ciphertext,
+        &leaf_aad(aad, leaf.keyset_id, &leaf.tag),
+    )
 }
 
 /// What a failed open is to the caller. Only the sink's refusal is told

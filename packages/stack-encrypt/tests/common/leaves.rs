@@ -14,9 +14,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
+use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use recipher_aead::seal::Cipher;
-use recipher_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
+use recipher_aead::{Context, FrameWriter, IntoContext, Unspecified};
 use stack_encrypt::{CipherText, Ciphertext, SealedValue, StackCipher, StackCipherText};
 use stack_kms::{
     DataKey, DataKeySource, DataKeyWithTag, GenerateKeyPayload, IdentifiedBy, IndexKey,
@@ -133,11 +133,42 @@ impl Cipher for Reveal<'_> {
             aad.as_bytes(),
             &tag,
         ]);
-        let cipher = Aes256Cipher::new(&AesKey::from(*key))?;
-        let plaintext = cipher.open(LocalCipherText::from(ciphertext), &aad)?;
+        let plaintext = open_leaf_bytes(key, ciphertext, &aad)?;
         self.opened.borrow_mut().push(hex(plaintext.risky_ref()));
         Ok(plaintext)
     }
+}
+
+/// The version byte at the front of every sealed leaf.
+const LEAF_VERSION: u8 = 2;
+
+/// Open the bytes of one sealed leaf with aws-lc-rs directly, without
+/// stack-encrypt's own leaf cipher, so a change to the leaf's layout fails
+/// here.
+///
+/// A leaf is `version(1) ‖ nonce(12) ‖ ciphertext ‖ tag(16)`. The AAD the
+/// cipher authenticates is the leaf's AAD with the version bound into it,
+/// by `Context::for_leaf`.
+fn open_leaf_bytes(
+    key: &[u8; 32],
+    leaf: Vec<u8>,
+    aad: &Context<'_>,
+) -> Result<Protected<Vec<u8>>, Unspecified> {
+    let (&version, rest) = leaf.split_first().ok_or(Unspecified)?;
+    if version != LEAF_VERSION || rest.len() < 12 {
+        return Err(Unspecified);
+    }
+    let (nonce, sealed) = rest.split_at(12);
+    let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| Unspecified)?;
+    let key = UnboundKey::new(&AES_256_GCM, key).map_err(|_| Unspecified)?;
+    let aad = aad.for_leaf(LEAF_VERSION);
+    let mut in_out = sealed.to_vec();
+    let opened = LessSafeKey::new(key)
+        .open_in_place(nonce, Aad::from(aad.as_bytes()), &mut in_out)
+        .map_err(|_| Unspecified)?
+        .len();
+    in_out.truncate(opened);
+    Ok(Protected::new(in_out))
 }
 
 /// The plaintext of every leaf of `tree`, sealed under `context`, in walk

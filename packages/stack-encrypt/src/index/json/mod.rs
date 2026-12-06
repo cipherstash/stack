@@ -87,10 +87,9 @@
 //!
 //! # Nonces and tokens
 //!
-//! - **Nonces are random.** Every entry is sealed through the engine's one
-//!   AEAD path (recipher-aead's `Aes256Cipher`, a fresh random 96-bit
-//!   nonce per seal, carried in the ciphertext), so there is one leaf
-//!   cipher in the crate. Uniqueness under one document key is
+//! - **Nonces are random.** Every entry is sealed by the crate's one
+//!   AES-256-GCM leaf cipher, with a fresh random 96-bit nonce per seal,
+//!   carried in the ciphertext. Uniqueness under one document key is
 //!   probabilistic rather than structural: at `N` entries the collision
 //!   probability is `N² / 2^97`, negligible for any document. The AAD binds
 //!   the entry to its slot, and its parent's AAD to its tag, so a moved or

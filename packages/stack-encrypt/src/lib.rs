@@ -687,9 +687,9 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! # Relationship to vitaminc
 //!
 //! A `KeysetCipher` seals through a vitaminc `Cipher`; everything vitaminc
-//! can encrypt remains available through [`KeysetCipher::encrypt_tree`]. Its data model, AAD derivations and
-//! the leaf wire format are vitaminc's (`recipher_aead::aes::Aes256Cipher`, AES-256-GCM under a random
-//! per-leaf nonce vitaminc generates itself). The ZeroKMS `iv` a [`SealedValue`]
+//! can encrypt remains available through [`KeysetCipher::encrypt_tree`]. Its data model and AAD
+//! derivations are vitaminc's. This crate seals each leaf with AES-256-GCM under a random nonce.
+//! The leaf carries its nonce. The ZeroKMS `iv` a [`SealedValue`]
 //! carries is *not* that nonce: it identifies the data key, and is sent back to
 //! ZeroKMS with the key `tag` to re-derive it — under the same [`Descriptor`]
 //! (the leaf's context, rendered) the key was generated with, which ZeroKMS

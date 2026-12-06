@@ -108,3 +108,14 @@ run = "mise x --env test -- cargo test -p stack-encrypt --doc --all-features"
 ["mutants:stack-encrypt"]
 description = "Full mutation-testing sweep of stack-encrypt (cargo-mutants; ~60 min)"
 run = "mise x --env test -- cargo mutants -p stack-encrypt --jobs 4"
+
+# The workspace run tests the leaf cipher with aws-lc-rs, the native
+# backend. This runs the library's tests and the heap_hygiene test again
+# with the `stack_encrypt_rust_crypto` cfg. The cfg makes a native build use
+# the RustCrypto backend that wasm32 builds use. heap_hygiene checks that no
+# heap block freed while sealing or opening still holds plaintext. The cfg
+# is added to RUSTFLAGS, so the `-D warnings` that CI puts there still
+# applies. nextest is pinned in mise.test.toml.
+["test:stack-encrypt:rust-crypto"]
+description = "Test stack-encrypt's library and heap hygiene with the RustCrypto AES-256-GCM backend"
+run = 'RUSTFLAGS="$RUSTFLAGS --cfg stack_encrypt_rust_crypto" mise x --env test -- cargo nextest run --locked -p stack-encrypt --all-features --lib --test heap_hygiene'

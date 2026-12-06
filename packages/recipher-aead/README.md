@@ -35,7 +35,7 @@ This crate provides the data model and the traversals for encrypting structured 
 
 ## Usage
 
-The examples below use a cipher that keeps the plaintext in the clear and authenticates the AAD, so they run without a key. A real one is `aes::Aes256Cipher`, built with the `aes` feature.
+The examples below use a cipher that keeps the plaintext in the clear and authenticates the AAD, so they run without a key. A real cipher encrypts each leaf under a key, as Stack Encrypt's AES-256-GCM leaf cipher does.
 
 ```rust
 # use recipher_aead::{Cipher, Context, Unspecified};
@@ -78,7 +78,7 @@ use recipher_aead::{Cipher, Context, Unspecified};
 use vitaminc_protected::{Controlled, Protected};
 
 /// Not a cipher: it stores the plaintext as it is, to show the trait
-/// shape only. For real data, use `recipher_aead::aes::Aes256Cipher`.
+/// shape only. Real data needs a real cipher.
 struct ClearTextForExamplesOnly;
 
 impl Cipher for ClearTextForExamplesOnly {
@@ -394,10 +394,6 @@ Host bindings do not convert their values into a Rust value tree. [`Frame`] is a
 ### Index terms
 
 [`Tee`] runs two sinks over one walk. `recipher-normalize` uses it to produce equality terms beside encryption, so a document is walked once and every term exists before any cipher is called.
-
-### AES-256-GCM
-
-With the `aes` feature, the `aes` module has the crate's cipher, `Aes256Cipher`, and its 32-byte `Key`. It seals each leaf as `version ‖ nonce ‖ ciphertext ‖ tag`, under a fresh random 96-bit nonce, and binds the wire version into the leaf's AAD. It uses `aws-lc-rs` on native targets and RustCrypto's `aes-gcm` on `wasm32`. Both produce the same bytes.
 
 ## Security Considerations
 

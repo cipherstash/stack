@@ -2946,9 +2946,6 @@ dependencies = [
 name = "recipher-aead"
 version = "0.10.0"
 dependencies = [
- "aes-gcm",
- "aws-lc-rs",
- "bytes",
  "jiff",
  "quickcheck",
  "quickcheck_macros",
@@ -2962,7 +2959,6 @@ dependencies = [
  "vitaminc-context 0.10.0",
  "vitaminc-prf",
  "vitaminc-protected 0.10.0",
- "vitaminc-random 0.10.0",
  "zeroize",
 ]
 
@@ -3698,8 +3694,11 @@ dependencies = [
 name = "stack-encrypt"
 version = "0.3.0"
 dependencies = [
+ "aes-gcm",
+ "aws-lc-rs",
  "base64ct",
  "base85-simd",
+ "bytes",
  "clww-ore",
  "futures",
  "jiff",

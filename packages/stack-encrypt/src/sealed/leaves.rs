@@ -1,11 +1,11 @@
 //! The sealed leaf: [`SealedValue`], and its byte layout.
 
-use recipher_aead::LocalCipherText;
+use crate::sealed::leaf_layout::LocalCipherText;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// A single sealed leaf: the ZeroKMS metadata needed to retrieve its data key
-/// (`iv`, `tag`) plus the vitaminc `LocalCipherText` sealed under that key.
+/// (`iv`, `tag`) plus the leaf's bytes, sealed under that key.
 ///
 /// This is the only byte-format commitment the crate makes for *ciphertext* —
 /// the container tree ([`StackCipherText`](crate::StackCipherText)) has no canonical encoding, so
@@ -28,7 +28,7 @@ use uuid::Uuid;
 /// | 17              | ZeroKMS `iv`       | 16              | identifies the data key for retrieval |
 /// | 33              | `tag_len`          | 2               | length of `tag`, `u16` little-endian |
 /// | 35              | ZeroKMS key `tag`  | `tag_len`       | required to retrieve the key |
-/// | 35 + `tag_len`  | local ciphertext   | rest of buffer  | the vitaminc `LocalCipherText` |
+/// | 35 + `tag_len`  | local ciphertext   | rest of buffer  | the sealed leaf: `version ‖ nonce ‖ ciphertext ‖ gcm_tag` |
 ///
 /// The keyset id is what lets a leaf be opened without the caller saying
 /// which keyset it belongs to: retrieving the data key needs the keyset,
@@ -51,8 +51,8 @@ use uuid::Uuid;
 /// tag, each bound by the layer that owns its framing: the envelope version
 /// and the keyset id through this crate's leaf-AAD derivation,
 /// `PAE("stack-encrypt/leaf", version, keyset_id, derived_aad, tag)`, and
-/// the inner version through vitaminc's `Context::for_leaf`, applied inside
-/// `Aes256Cipher` to the AAD this crate hands it. Relabel either version
+/// the inner version through vitaminc's `Context::for_leaf`, applied by
+/// the leaf cipher to the AAD it is handed. Relabel either version
 /// byte, or re-point the leaf at another keyset, in storage and the leaf
 /// fails authentication rather than parsing under the wrong rules. Parsing
 /// is structural only — nothing about a decoded leaf is trusted until it
@@ -73,8 +73,8 @@ pub struct SealedValue {
     /// ZeroKMS key tag: required to retrieve the key, and bound into the
     /// leaf's AAD so the ciphertext is tied to its data key.
     pub(crate) tag: Vec<u8>,
-    /// The leaf sealed by [`recipher_aead::aes::Aes256Cipher`] under the data
-    /// key: `version ‖ nonce ‖ ciphertext ‖ gcm_tag`.
+    /// The leaf sealed with AES-256-GCM under the data key:
+    /// `version ‖ nonce ‖ ciphertext ‖ gcm_tag`.
     pub(crate) ciphertext: LocalCipherText,
 }
 
@@ -235,7 +235,7 @@ impl SealedValue {
             self.keyset_id,
             self.iv,
             self.tag,
-            self.ciphertext.into_inner().to_vec(),
+            self.ciphertext.as_ref().to_vec(),
         )
     }
 

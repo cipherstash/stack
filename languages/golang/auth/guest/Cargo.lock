@@ -1526,13 +1526,11 @@ dependencies = [
 name = "recipher-aead"
 version = "0.10.0"
 dependencies = [
- "bytes",
  "recipher-derive",
  "serde",
  "thiserror 2.0.20",
  "vitaminc-context 0.10.0",
  "vitaminc-protected 0.10.0",
- "vitaminc-random 0.10.0",
  "zeroize",
 ]
 

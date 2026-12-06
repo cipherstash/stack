@@ -23,16 +23,10 @@
 #![deny(clippy::unwrap_used, clippy::todo, unsafe_code, unused_imports)]
 #![doc = include_str!("../README.md")]
 mod aad;
-#[cfg(feature = "aes")]
-#[cfg_attr(docsrs, doc(cfg(feature = "aes")))]
-pub mod aes;
-mod ciphertext;
 pub mod decrypt;
 pub mod encrypt;
 pub mod frame;
 pub mod leaf;
-#[cfg(feature = "aes")]
-mod nonce;
 pub mod plaintext;
 pub mod seal;
 // Other crates are built against `shape`, the old path of `encrypt::shape`.
@@ -93,12 +87,6 @@ pub use plaintext::sources::timestamp::{OutOfRange, Timestamp};
 pub use plaintext::sources::uuid::Uuid;
 
 pub use aad::{Context, ContextPiece, IntoAad, IntoContext};
-#[cfg(feature = "aes")]
-pub(crate) use ciphertext::CipherTextBuilder;
-#[doc(inline)]
-pub use ciphertext::{LocalCipherText, WIRE_VERSION};
-#[cfg(feature = "aes")]
-pub(crate) use nonce::{NonceGenerator, RandomNonceGenerator};
 #[doc(inline)]
 pub use seal::node::{CipherText, Term};
 #[doc(inline)]

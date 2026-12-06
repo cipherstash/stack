@@ -53,8 +53,8 @@ use super::profile::{
     SentOrder, Step, StoredOrder, TokenName, TokenStep,
 };
 
-/// The version byte recipher-aead's `Aes256Cipher` writes at the front of every
-/// ciphertext: public framing, not leakage.
+/// The version byte the leaf cipher writes at the front of every
+/// ciphertext. It is public framing, not leakage.
 pub const CIPHERTEXT_FRAME: u8 = 2;
 
 /// A fixed-size random value per name, drawn on first use.

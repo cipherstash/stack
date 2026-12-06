@@ -59,9 +59,9 @@ pub trait Cipher {
     ///
     /// Preserve the exact plaintext bytes, including tags and padding. Empty
     /// plaintext is valid: it authenticates an empty-container marker. Include
-    /// the nonce and tag needed by [`open`](Self::open) in the returned leaf;
-    /// for [`LocalCipherText`](crate::LocalCipherText), bind its wire version
-    /// using [`Context::for_leaf`]. Follow the algorithm's per-key nonce policy
+    /// the nonce and tag needed by [`open`](Self::open) in the returned leaf.
+    /// A leaf with a version byte binds it into the AAD with
+    /// [`Context::for_leaf`]. Follow the algorithm's per-key nonce policy
     /// and usage limits even across repeated calls with the same input.
     ///
     /// # Errors
