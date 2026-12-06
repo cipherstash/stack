@@ -24,9 +24,9 @@
 //!
 //! The sink never calls a cipher. It plans a tree of [`Pending`] leaves,
 //! each with its plaintext and the AAD its position derives, and
-//! [`seal_all`] or [`seal_all_async`] seals them afterwards. So the walk
-//! is synchronous whatever the cipher is, and terms collected by a sink
-//! teed with this one are complete before the first await.
+//! [`seal_all`] seals them afterwards. So the walk is synchronous whatever
+//! the source of the keys is, and terms collected by a sink teed with this
+//! one are complete before any leaf is sealed.
 
 use core::marker::PhantomData;
 
@@ -44,7 +44,7 @@ use crate::{CipherText, Context, IntoAad};
 #[cfg(doc)]
 use super::shape::Refusal;
 #[cfg(doc)]
-use crate::seal::{seal_all, seal_all_async};
+use crate::seal::seal_all;
 
 /// Where a finished node goes: back to the caller, or into a parent. It
 /// also knows where the node sits, for a refusal.

@@ -2,9 +2,8 @@ use super::*;
 use crate::plaintext::Encrypt;
 use crate::plaintext::{EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink};
 use crate::plaintext::{Int, Raw, Width};
-use crate::seal::mock::{Mock, Remote};
-use crate::{encrypt, encrypt_async};
-use futures_executor::block_on;
+use crate::encrypt;
+use crate::seal::mock::Mock;
 use std::collections::{BTreeMap, HashMap};
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroize;
@@ -249,30 +248,6 @@ fn option_reads_null_and_undefined_as_none() {
         [Some(1), None]
     );
     assert_eq!(expected(round_trip::<Option<u32>>("x")), "u32");
-}
-
-#[test]
-fn a_typed_target_works_through_an_async_cipher() {
-    let remote = Remote::new(true);
-    let sealed = block_on(encrypt_async(vec![1u32, 2], &remote, ())).expect("encrypts");
-    let out: Vec<u32> = block_on(decrypt_async(&remote, sealed, ())).expect("decrypts");
-    assert_eq!(out, [1, 2]);
-    assert_eq!(remote.calls(), 2);
-}
-
-#[test]
-fn sync_and_async_decrypt_agree() {
-    let mut value = BTreeMap::new();
-    value.insert(String::from("a"), vec![Some(1u32), None]);
-    value.insert(String::from("b"), vec![]);
-    // The mock is deterministic, so both are the same ciphertext.
-    let sealed = || encrypt(value.clone(), &Mock, "ctx").expect("encrypts");
-    let sync: BTreeMap<String, Vec<Option<u32>>> = decrypt(&Mock, sealed(), "ctx").expect("sync");
-    let remote = Remote::new(true);
-    let async_: BTreeMap<String, Vec<Option<u32>>> =
-        block_on(decrypt_async(&remote, sealed(), "ctx")).expect("async");
-    assert_eq!(sync, async_);
-    assert_eq!(sync, value);
 }
 
 #[test]
@@ -611,17 +586,12 @@ fn a_wrong_aad_fails_before_the_target_is_checked() {
         decrypt::<Vec<u32>, _, _>(&Mock, sealed(), "other"),
         Err(DecryptError::Cipher(_))
     ));
-    let remote = Remote::new(true);
-    // With the right AAD the async path decrypts, so the next
-    // assertion is about the AAD and nothing else.
+    // With the right AAD it decrypts, so the assertions above are about
+    // the AAD and nothing else.
     assert_eq!(
-        block_on(decrypt_async::<u32, _, _>(&remote, sealed(), "ctx")).expect("decrypts"),
+        decrypt::<u32, _, _>(&Mock, sealed(), "ctx").expect("decrypts"),
         34
     );
-    assert!(matches!(
-        block_on(decrypt_async::<String, _, _>(&remote, sealed(), "other")),
-        Err(DecryptError::Cipher(_))
-    ));
 }
 
 #[test]

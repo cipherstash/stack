@@ -113,10 +113,8 @@ assert_eq!(terms[0].normalized.domain, domain::TEXT);
 # Ok::<(), recipher_aead::EncryptError<core::convert::Infallible>>(())
 ```
 
-`encrypt_with_terms_async` does the same through an async cipher and has
-every term before its first await. `plan_with_terms` walks without
-sealing at all, and `terms` collects the terms with no encryption in the
-walk.
+`plan_with_terms` walks without sealing at all, and `terms` collects the
+terms with no encryption in the walk.
 
 `terms` refuses every value encryption refuses, for the same reason and
 at the same path, so an index never holds terms for a value that cannot

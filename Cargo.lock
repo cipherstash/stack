@@ -2949,8 +2949,6 @@ dependencies = [
  "aes-gcm",
  "aws-lc-rs",
  "bytes",
- "futures-executor",
- "futures-util",
  "jiff",
  "quickcheck",
  "quickcheck_macros",
@@ -3002,7 +3000,6 @@ dependencies = [
 name = "recipher-normalize"
 version = "0.10.0"
 dependencies = [
- "futures-executor",
  "jiff",
  "orderable-bytes",
  "quickcheck",

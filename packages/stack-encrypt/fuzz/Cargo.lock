@@ -1846,7 +1846,6 @@ dependencies = [
  "aes-gcm",
  "aws-lc-rs",
  "bytes",
- "futures-util",
  "jiff",
  "recipher-derive",
  "rust_decimal",

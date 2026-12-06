@@ -7,21 +7,19 @@
 //! [`EncryptSink`](crate::EncryptSink) and [`walk`](crate::walk()), so a
 //! second cipher cannot diverge on it.
 //!
-//! [`Cipher`] is synchronous. [`AsyncCipher`] is for anything that has to
-//! be awaited: a remote key provider, a KMS, a cloud HSM. Its `seal_many`
-//! and `open_many` take every leaf of one document at once, so a provider
-//! with a batch API makes one round trip per document. The walk itself is
-//! never awaited: encryption plans a tree of [`Pending`] leaves first, and
-//! decryption opens every leaf before the sink sees anything.
+//! [`Cipher`] is synchronous, and it is the only cipher trait. A caller
+//! whose keys come from something that has to be awaited (a remote key
+//! provider, a KMS) fetches the keys first, then seals or opens here with
+//! the keys in hand. The walk is never awaited: encryption plans a tree of
+//! [`Pending`] leaves first, and decryption opens every leaf before the
+//! sink sees anything.
 //!
-//! Both traits are re-exported from the crate root.
+//! The trait is re-exported from the crate root.
 
 pub(crate) mod node;
 
-use core::future::Future;
 use std::collections::HashSet;
 
-use futures_util::stream::{self, StreamExt, TryStreamExt};
 use vitaminc_protected::Protected;
 
 use crate::frame::PassthroughFrame;
@@ -92,87 +90,6 @@ pub trait Cipher {
     fn open(&self, leaf: Self::Leaf, aad: &Context<'_>) -> Result<Protected<Vec<u8>>, Self::Error>;
 }
 
-/// Seal and open leaves through something that has to be awaited.
-///
-/// `seal_many` and `open_many` take every leaf of one document in walk
-/// order. The defaults seal each leaf concurrently, at most
-/// [`DEFAULT_CONCURRENCY`] at a time; a provider with a batch API
-/// overrides them to make one round trip per document. Either way the
-/// cipher must return exactly one leaf per leaf it was given, in the same
-/// order, or the document is refused.
-///
-/// `Sync`, because an async cipher is shared across tasks.
-/// The authentication and plaintext-handling obligations are those of [`Cipher`].
-///
-/// # Failure and cancellation
-///
-/// The default batch methods return the first error observed in input order
-/// and drop pending futures and collected outputs. They expose no partial
-/// result. Dropping the batch future also drops its owned state, including
-/// protected plaintext buffers. Work already submitted to a remote service
-/// may still complete; there is no rollback or exactly-once guarantee.
-/// Overrides must document any additional side effects or retry requirements.
-pub trait AsyncCipher: Sync {
-    /// Owned sealed leaf, transferable between tasks.
-    type Leaf: Send;
-    /// Authentication, format, randomness, or backend failure.
-    type Error: Send;
-
-    /// Seal one owned plaintext with owned AAD; see [`Cipher::seal`] for the
-    /// authentication, nonce, ownership, and error contract.
-    /// Dropping the future abandons the result, not necessarily remote work.
-    fn seal(
-        &self,
-        plaintext: Protected<Vec<u8>>,
-        aad: Context<'static>,
-    ) -> impl Future<Output = Result<Self::Leaf, Self::Error>> + Send;
-
-    /// Open one owned leaf with owned AAD; see [`Cipher::open`] for the
-    /// authentication and error contract. Only authenticated plaintext may
-    /// be returned. Dropping the future need not cancel remote work.
-    fn open(
-        &self,
-        leaf: Self::Leaf,
-        aad: Context<'static>,
-    ) -> impl Future<Output = Result<Protected<Vec<u8>>, Self::Error>> + Send;
-
-    /// Every pending leaf of one document, in walk order.
-    ///
-    /// Return exactly one sealed leaf per input in the same order. The default
-    /// handles an empty batch without calling [`seal`](Self::seal). On error,
-    /// return no partial vector; see the trait's cancellation contract.
-    fn seal_many(
-        &self,
-        leaves: Vec<Pending>,
-    ) -> impl Future<Output = Result<Vec<Self::Leaf>, Self::Error>> + Send {
-        stream::iter(leaves)
-            .map(|p| self.seal(p.plaintext, p.aad))
-            .buffered(DEFAULT_CONCURRENCY)
-            .try_collect()
-    }
-
-    /// Every sealed leaf of one document with the AAD its position derives,
-    /// in walk order.
-    ///
-    /// Return exactly one authenticated plaintext per input in the same order.
-    /// The default handles an empty batch without calling [`open`](Self::open).
-    /// On error, return no partial vector; see the trait's cancellation contract.
-    fn open_many(
-        &self,
-        leaves: Vec<(Self::Leaf, Context<'static>)>,
-    ) -> impl Future<Output = Result<Vec<Protected<Vec<u8>>>, Self::Error>> + Send {
-        stream::iter(leaves)
-            .map(|(leaf, aad)| self.open(leaf, aad))
-            .buffered(DEFAULT_CONCURRENCY)
-            .try_collect()
-    }
-}
-
-/// How many leaves the default `seal_many` and `open_many` have in flight
-/// at once, so a large document does not send every leaf to a remote
-/// provider at the same moment.
-pub const DEFAULT_CONCURRENCY: usize = 32;
-
 /// A cipher returned a different number of leaves than it was given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum LeafCount {
@@ -196,25 +113,6 @@ pub fn seal_all<C: Cipher>(
         .map(|p| cipher.seal(p.plaintext, &p.aad))
         .collect::<Result<Vec<_>, _>>()
         .map_err(SealError::Cipher)?;
-    fill(shape, leaves).map_err(SealError::Count)
-}
-
-/// Seal every pending leaf in one `seal_many` call.
-///
-/// A tree with no leaves (a top-level passthrough) makes no call at all,
-/// as the sync path and the per-leaf defaults would not, so a batching
-/// provider is never asked for an empty batch.
-pub async fn seal_all_async<C: AsyncCipher>(
-    cipher: &C,
-    node: Node<Pending>,
-) -> Result<Node<C::Leaf>, SealError<C::Error>> {
-    let mut pending = Vec::new();
-    let shape = split(node, &mut pending);
-    let leaves = if pending.is_empty() {
-        Vec::new()
-    } else {
-        cipher.seal_many(pending).await.map_err(SealError::Cipher)?
-    };
     fill(shape, leaves).map_err(SealError::Count)
 }
 
@@ -252,24 +150,6 @@ pub fn open_all<'a, C: Cipher>(
         .map(|(leaf, aad)| cipher.open(leaf, &aad))
         .collect::<Result<Vec<_>, _>>()
         .map_err(OpenError::Cipher)?;
-    fill(shape, opened).map_err(OpenError::Count)
-}
-
-/// Open every leaf in one `open_many` call, after the same structural
-/// check as [`open_all`]. A tree with no leaves makes no call.
-pub async fn open_all_async<'a, C: AsyncCipher>(
-    cipher: &C,
-    node: Node<C::Leaf>,
-    aad: &Context<'a>,
-) -> Result<Node<Opened>, OpenError<C::Error>> {
-    check_shape(&node)?;
-    let mut sealed = Vec::new();
-    let shape = split_with_aad(node, aad, &mut sealed);
-    let opened = if sealed.is_empty() {
-        Vec::new()
-    } else {
-        cipher.open_many(sealed).await.map_err(OpenError::Cipher)?
-    };
     fill(shape, opened).map_err(OpenError::Count)
 }
 
@@ -446,8 +326,6 @@ pub fn leaves_with_aad<L>(node: Node<L>, aad: &Context<'_>) -> Vec<(L, Context<'
 #[cfg(test)]
 pub(crate) mod mock {
     use super::*;
-    use core::sync::atomic::{AtomicUsize, Ordering};
-    use futures_util::future::try_join_all;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct Leaf {
@@ -477,75 +355,6 @@ pub(crate) mod mock {
                 return Err(Refused);
             }
             Ok(Protected::new(leaf.plaintext))
-        }
-    }
-
-    /// The mock behind an await, counting calls. `batch` decides whether
-    /// `seal_many`/`open_many` are one call or the per-leaf defaults.
-    pub struct Remote {
-        pub calls: AtomicUsize,
-        pub batch: bool,
-    }
-
-    impl Remote {
-        pub fn new(batch: bool) -> Self {
-            Self {
-                calls: AtomicUsize::new(0),
-                batch,
-            }
-        }
-
-        pub fn calls(&self) -> usize {
-            self.calls.load(Ordering::SeqCst)
-        }
-    }
-
-    impl AsyncCipher for Remote {
-        type Leaf = Leaf;
-        type Error = Refused;
-
-        async fn seal(
-            &self,
-            plaintext: Protected<Vec<u8>>,
-            aad: Context<'static>,
-        ) -> Result<Leaf, Refused> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            Cipher::seal(&Mock, plaintext, &aad)
-        }
-
-        async fn open(
-            &self,
-            leaf: Leaf,
-            aad: Context<'static>,
-        ) -> Result<Protected<Vec<u8>>, Refused> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            Cipher::open(&Mock, leaf, &aad)
-        }
-
-        async fn seal_many(&self, leaves: Vec<Pending>) -> Result<Vec<Leaf>, Refused> {
-            if !self.batch {
-                return try_join_all(leaves.into_iter().map(|p| self.seal(p.plaintext, p.aad)))
-                    .await;
-            }
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            leaves
-                .into_iter()
-                .map(|p| Cipher::seal(&Mock, p.plaintext, &p.aad))
-                .collect()
-        }
-
-        async fn open_many(
-            &self,
-            leaves: Vec<(Leaf, Context<'static>)>,
-        ) -> Result<Vec<Protected<Vec<u8>>>, Refused> {
-            if !self.batch {
-                return try_join_all(leaves.into_iter().map(|(l, aad)| self.open(l, aad))).await;
-            }
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            leaves
-                .into_iter()
-                .map(|(l, aad)| Cipher::open(&Mock, l, &aad))
-                .collect()
         }
     }
 }

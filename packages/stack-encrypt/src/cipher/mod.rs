@@ -34,14 +34,13 @@
 //!   every leaf through `BoundKeys`, the opening half, and walks the opened
 //!   tree into the value's [`Decrypt`] sink.
 //!
-//! Neither half is vitaminc's `AsyncCipher`. Its `seal_many` batches the
-//! leaves of one document, but a ZeroKMS request names the descriptor of
-//! the context the whole tree is sealed under, which a leaf's derived AAD
-//! does not carry, and the target layer merges the key requests of many
-//! documents (the fields of a record, the rows of a column) into one call
-//! (RFC 0002). So the fetch is the target layer's
-//! [`Pending`](crate::Pending), and the cipher vitaminc drives is
-//! the synchronous one.
+//! The keys are fetched outside the walk. A ZeroKMS request names the
+//! descriptor of the context the whole tree is sealed under, which a
+//! leaf's derived AAD does not carry. The target layer also merges the key
+//! requests of many documents (the fields of a record, the rows of a
+//! column) into one call. So the fetch is the target layer's
+//! [`Pending`](crate::Pending), and the walk seals and opens with the keys
+//! in hand.
 //!
 //! ## AAD derivation
 //!

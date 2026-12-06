@@ -9,17 +9,16 @@
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::collections::BTreeMap;
 
-use futures_executor::block_on;
 use recipher_aead::plaintext::kinds::jiff as conv;
 use recipher_aead::plaintext::render;
-use recipher_aead::seal::{AsyncCipher, Cipher};
+use recipher_aead::seal::Cipher;
 use recipher_aead::{
     Context, Encrypt, EncryptError, Float, Int, Logical, Physical, Refusal, SeqSink, Sink,
     SourceError, TimeUnit, Unencryptable,
 };
 use recipher_normalize::{
-    domain, encrypt_with_terms, encrypt_with_terms_async, normalize, plan_with_terms, terms,
-    NormalizeError, Path, Term, TermError,
+    domain, encrypt_with_terms, normalize, plan_with_terms, terms, NormalizeError, Path, Term,
+    TermError,
 };
 use vitaminc_protected::{Controlled, Protected};
 
@@ -1393,35 +1392,30 @@ fn terms_passes_a_source_failure_through() {
     assert_eq!(err.source_error().to_string(), "getter threw");
 }
 
-/// Seals through an await, and checks that the source's walk had finished
-/// before the first one.
-struct Remote {
+/// Checks that the source's walk had finished before the first seal.
+struct AfterWalk {
     walked: &'static AtomicBool,
 }
 
-impl AsyncCipher for Remote {
+impl Cipher for AfterWalk {
     type Leaf = Leaf;
     type Error = Refused;
 
-    async fn seal(
-        &self,
-        plaintext: Protected<Vec<u8>>,
-        aad: Context<'static>,
-    ) -> Result<Leaf, Refused> {
+    fn seal(&self, plaintext: Protected<Vec<u8>>, aad: &Context<'_>) -> Result<Leaf, Refused> {
         assert!(
             self.walked.load(Ordering::SeqCst),
             "sealed before the walk ended"
         );
-        Counting::default().seal(plaintext, &aad)
+        Counting::default().seal(plaintext, aad)
     }
 
-    async fn open(&self, leaf: Leaf, aad: Context<'static>) -> Result<Protected<Vec<u8>>, Refused> {
-        Counting::default().open(leaf, &aad)
+    fn open(&self, leaf: Leaf, aad: &Context<'_>) -> Result<Protected<Vec<u8>>, Refused> {
+        Counting::default().open(leaf, aad)
     }
 }
 
 #[test]
-fn encrypt_with_terms_async_has_every_term_before_its_first_await() {
+fn encrypt_with_terms_has_every_term_before_its_first_seal() {
     static WALKED: AtomicBool = AtomicBool::new(false);
     struct Source;
     impl Encrypt for Source {
@@ -1431,34 +1425,11 @@ fn encrypt_with_terms_async_has_every_term_before_its_first_await() {
             out
         }
     }
-    let remote = Remote { walked: &WALKED };
-    let future = encrypt_with_terms_async(Source, &remote, "ctx");
-    // The walk ran, and the terms exist, before the future is polled.
-    assert!(WALKED.load(Ordering::SeqCst));
-    fn assert_send<T: Send>(t: T) -> T {
-        t
-    }
-    let (sealed, terms) = block_on(assert_send(future)).expect("encrypts");
+    let cipher = AfterWalk { walked: &WALKED };
+    let (sealed, terms) = encrypt_with_terms(Source, &cipher, "ctx").expect("encrypts");
     assert_eq!(paths(&terms), ["[0]", "[1]"]);
-    let back: Vec<u32> =
-        block_on(recipher_aead::decrypt_async(&remote, sealed, "ctx")).expect("decrypts");
+    let back: Vec<u32> = recipher_aead::decrypt(&cipher, sealed, "ctx").expect("decrypts");
     assert_eq!(back, [1, 2]);
-}
-
-/// A cipher that must never be reached.
-struct Never;
-
-impl AsyncCipher for Never {
-    type Leaf = Leaf;
-    type Error = Refused;
-
-    async fn seal(&self, _: Protected<Vec<u8>>, _: Context<'static>) -> Result<Leaf, Refused> {
-        panic!("sealed after the walk was refused")
-    }
-
-    async fn open(&self, _: Leaf, _: Context<'static>) -> Result<Protected<Vec<u8>>, Refused> {
-        Err(Refused)
-    }
 }
 
 fn is_unassigned(err: &EncryptError<Refused>) -> bool {
@@ -1466,8 +1437,7 @@ fn is_unassigned(err: &EncryptError<Refused>) -> bool {
 }
 
 /// The walk ends before any leaf is sealed, so a value `Terms` refuses
-/// reaches no cipher, even when its first element was fine; the async
-/// future holds the refusal and returns it on its first poll.
+/// reaches no cipher, even when its first element was fine.
 #[test]
 fn a_refused_walk_never_reaches_the_cipher() {
     let doc = || vec!["ok", "\u{378}"];
@@ -1475,8 +1445,6 @@ fn a_refused_walk_never_reaches_the_cipher() {
     let err = encrypt_with_terms(doc(), &cipher, "ctx").expect_err("refused");
     assert!(is_unassigned(&err), "{err:?}");
     assert_eq!(cipher.calls.load(Ordering::SeqCst), 0);
-    let err = block_on(encrypt_with_terms_async(doc(), &Never, "ctx")).expect_err("refused");
-    assert!(is_unassigned(&err), "{err:?}");
 }
 
 /// `Terms` is public and works without `EncryptSink` in front of it, and

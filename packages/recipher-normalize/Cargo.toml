@@ -36,7 +36,6 @@ jiff = { version = "1.0.0", default-features = false }
 uuid = { version = "1", default-features = false }
 quickcheck = "1.1.0"
 quickcheck_macros = "1.2.0"
-futures-executor = "0.3.31"
 
 # The frozen release the decimal and float encodings were ported from, so
 # the tests can check them byte for byte. It is not a dependency of the

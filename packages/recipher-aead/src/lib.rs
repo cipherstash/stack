@@ -1,6 +1,5 @@
 // These definitions precede the README so rustdoc links to the version being built.
 // The README supplies published-API URLs for GitHub. See docs/documentation.md.
-//! [`AsyncCipher`]: crate::AsyncCipher
 //! [`CipherText`]: crate::CipherText
 //! [`Cipher`]: crate::Cipher
 //! [`Decrypt`]: trait@crate::Decrypt
@@ -14,10 +13,8 @@
 //! [`Sink`]: crate::Sink
 //! [`Tee`]: crate::Tee
 //! [`Unspecified`]: crate::Unspecified
-//! [`decrypt_async`]: crate::decrypt_async
 //! [`decrypt_into`]: crate::decrypt_into
 //! [`decrypt`]: fn@crate::decrypt
-//! [`encrypt_async`]: crate::encrypt_async
 //! [`encrypt`]: fn@crate::encrypt
 //! [`to_frame`]: crate::to_frame
 //!
@@ -69,15 +66,15 @@ pub use recipher_derive::Encrypt;
 #[doc(inline)]
 pub use encrypt::shape::{Refusal, Unencryptable};
 #[doc(inline)]
-pub use encrypt::{encrypt, encrypt_async, plan, EncryptError, EncryptSink};
+pub use encrypt::{encrypt, plan, EncryptError, EncryptSink};
 #[doc(inline)]
-pub use seal::{AsyncCipher, Cipher, Node, Opened, Pending};
+pub use seal::{Cipher, Node, Opened, Pending};
 // Decryption: typed targets, and sinks of any kind.
 #[doc(inline)]
-pub use decrypt::walk::{decrypt_into, decrypt_into_async, decrypt_to_frame, walk, DecryptError};
+pub use decrypt::walk::{decrypt_into, decrypt_to_frame, walk, DecryptError};
 #[doc(inline)]
 pub use decrypt::{
-    decrypt, decrypt_async, DecodeError, Decrypt, DecryptProtected, FromScalar, ScalarTarget,
+    decrypt, DecodeError, Decrypt, DecryptProtected, FromScalar, ScalarTarget,
     TakesScalar,
 };
 // The frame: a value as transport bytes, and back.

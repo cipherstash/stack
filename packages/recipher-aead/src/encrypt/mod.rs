@@ -1,19 +1,14 @@
 //! Encryption: a value walked into an [`EncryptSink`], then sealed.
 //!
-//! [`plan`] walks a value into a tree of pending leaves. [`encrypt`] and
-//! [`encrypt_async`] then seal that tree with a cipher. [`shape`] has the
-//! rules a value must keep to be encrypted. The three functions are
-//! re-exported from the crate root.
+//! [`plan`] walks a value into a tree of pending leaves. [`encrypt`] then
+//! seals that tree with a cipher. [`shape`] has the rules a value must keep
+//! to be encrypted. Both functions are re-exported from the crate root.
 
 pub mod shape;
 mod sink;
 
-use core::future::Future;
-
 use crate::plaintext::{Encrypt, Error, SourceError};
-use crate::seal::{
-    seal_all, seal_all_async, AsyncCipher, Cipher, LeafCount, Node, Pending, SealError,
-};
+use crate::seal::{seal_all, Cipher, LeafCount, Node, Pending, SealError};
 use crate::IntoAad;
 use shape::Refusal;
 
@@ -134,29 +129,3 @@ where
     Ok(seal_all(cipher, plan(value, aad)?)?)
 }
 
-/// Encrypt any source through an async cipher. A cipher with a batch API
-/// seals the document in one round trip.
-///
-/// The walk happens here, before this returns, and the future holds only
-/// the planned leaves. So the future is `Send` even when the source is not
-/// (a JavaScript object behind a host binding).
-///
-/// # Errors and cancellation
-///
-/// Planning failures are stored in the returned future and reported when it is
-/// polled. Sealing errors and incorrect batch result counts return no tree.
-/// Dropping the future drops its plan and protected buffers; any remote work
-/// already submitted by the cipher may still finish. See [`AsyncCipher`].
-pub fn encrypt_async<'a, 'c, P, C, A>(
-    value: P,
-    cipher: &'c C,
-    aad: A,
-) -> impl Future<Output = Result<Node<C::Leaf>, EncryptError<C::Error>>> + Send + 'c
-where
-    P: Encrypt,
-    C: AsyncCipher,
-    A: IntoAad<'a>,
-{
-    let planned = plan(value, aad);
-    async move { Ok(seal_all_async(cipher, planned?).await?) }
-}

@@ -1527,7 +1527,6 @@ name = "recipher-aead"
 version = "0.10.0"
 dependencies = [
  "bytes",
- "futures-util",
  "recipher-derive",
  "serde",
  "thiserror 2.0.20",

@@ -26,9 +26,6 @@ bytes = { version = "^1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2.0.18"
 zeroize = { version = "1", features = ["derive"] }
-# `stream::iter(..).buffered(..)` for the bounded per-leaf defaults of
-# `AsyncCipher`'s `seal_many` and `open_many`. No runtime.
-futures-util = { version = "0.3.31", default-features = false, features = ["alloc"] }
 
 # Optional `Encrypt` sources for logical types: a date and a timestamp,
 # a decimal, and a uuid. Each is a few lines over the core model.
@@ -96,7 +93,6 @@ quickcheck = "1.1.0"
 quickcheck_macros = "1.2.0"
 # Compile-fail tests for the derive macros' guards — see tests/derive_ui.rs.
 trybuild = "1.0.118"
-futures-executor = "0.3.31"
 serde_json = "1"
 jiff = { version = "1.0.1", default-features = false }
 
