@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use stack_profile::ProfileStore;
 
-use crate::transport::{self, ReqwestTransport, SharedTransport};
+use crate::transport::{self, HttpTransport, SharedTransport};
 use crate::{ensure_trailing_slash, AuthError, DeviceIdentity, Token};
 use protocol::{
     DeviceCode, DeviceCodeRequest, DeviceCodeResponse, ErrorResponse, TokenRequest, TokenResponse,
@@ -41,12 +41,6 @@ fn launch_browser(uri: &str) -> std::io::Result<()> {
     }
 }
 
-/// The device-code flow is interactive and native-only, so it always runs
-/// over the bundled transport.
-fn bundled_transport() -> SharedTransport {
-    transport::share(ReqwestTransport::default())
-}
-
 /// Authenticates with CipherStash using the
 /// [device code flow (RFC 8628)](https://datatracker.ietf.org/doc/html/rfc8628).
 ///
@@ -69,6 +63,7 @@ pub struct DeviceCodeStrategy {
     client_id: String,
     profile_dir: Option<PathBuf>,
     device_identity: Option<DeviceIdentity>,
+    transport: SharedTransport,
 }
 
 impl DeviceCodeStrategy {
@@ -99,6 +94,7 @@ impl DeviceCodeStrategy {
             base_url_override: None,
             profile_dir: None,
             device_identity: None,
+            transport: None,
         }
     }
 
@@ -114,8 +110,6 @@ impl DeviceCodeStrategy {
     /// Returns [`AuthError::InvalidClient`] if the client ID is not recognized,
     /// or [`AuthError::Request`] if the server is unreachable.
     pub async fn begin(&self) -> Result<PendingDeviceCode, AuthError> {
-        let transport = bundled_transport();
-
         let code_url = self.base_url.join("oauth/device/code")?;
 
         tracing::debug!(url = %code_url, client_id = %self.client_id, "requesting device code");
@@ -126,7 +120,7 @@ impl DeviceCodeStrategy {
             .map(|d| d.device_instance_id.to_string());
 
         let code_resp = transport::post_form(
-            &transport,
+            &self.transport,
             code_url,
             &DeviceCodeRequest {
                 client_id: &self.client_id,
@@ -162,6 +156,9 @@ impl DeviceCodeStrategy {
 
         Ok(PendingDeviceCode {
             token_url,
+            transport: self.transport.clone(),
+            #[cfg(test)]
+            poll_interval: tokio::time::Duration::from_secs(5),
             region: self.region,
             client_id: self.client_id.clone(),
             device_code: code.device_code,
@@ -188,9 +185,19 @@ pub struct DeviceCodeStrategyBuilder {
     base_url_override: Option<Url>,
     profile_dir: Option<PathBuf>,
     device_identity: Option<DeviceIdentity>,
+    transport: Option<SharedTransport>,
 }
 
 impl DeviceCodeStrategyBuilder {
+    /// Send both the device-code request and subsequent token polls through
+    /// `transport` instead of the bundled `reqwest` client.
+    ///
+    /// Use this with a host's HTTP stack or an in-process test transport.
+    pub fn transport(mut self, transport: impl HttpTransport) -> Self {
+        self.transport = Some(transport::share(transport));
+        self
+    }
+
     /// Override the auth-server base URL resolved for this flow.
     ///
     /// Takes precedence over both the `CS_CTS_HOST` environment variable and
@@ -241,6 +248,7 @@ impl DeviceCodeStrategyBuilder {
             client_id: self.client_id,
             profile_dir: self.profile_dir,
             device_identity: self.device_identity,
+            transport: transport::resolve(self.transport)?,
         })
     }
 }
@@ -269,27 +277,41 @@ impl DeviceCodeStrategyBuilder {
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Debug)]
+#[derive(vitaminc_protected::OpaqueDebug)]
 pub struct PendingDeviceCode {
+    #[non_sensitive]
     token_url: Url,
+    transport: SharedTransport,
+    #[cfg(test)]
+    #[non_sensitive]
+    poll_interval: tokio::time::Duration,
+    #[non_sensitive]
     region: Region,
+    #[non_sensitive]
     client_id: String,
     device_code: DeviceCode,
     /// The short code the user must enter to authorize this device.
+    #[non_sensitive]
     user_code: String,
     /// The base verification URI (without the user code embedded).
+    #[non_sensitive]
     verification_uri: String,
     /// The full verification URI with the user code pre-filled.
+    #[non_sensitive]
     verification_uri_complete: String,
     /// How many seconds the device code remains valid, clamped to
     /// [`MAX_DEVICE_CODE_LIFETIME_SECS`].
+    #[non_sensitive]
     expires_in: u64,
     /// When the device code expires: when it was received plus `expires_in`.
     /// Polling stops here, including mid-request and mid-sleep.
+    #[non_sensitive]
     deadline: tokio::time::Instant,
     /// Profile directory override. Falls back to `~/.cipherstash`.
+    #[non_sensitive]
     profile_dir: Option<PathBuf>,
     /// Device identity to associate with the token.
+    #[non_sensitive]
     device_identity: Option<DeviceIdentity>,
 }
 
@@ -339,8 +361,10 @@ impl PendingDeviceCode {
     ///   authorized.
     /// - [`AuthError::Request`] — a network error occurred while polling.
     pub async fn poll_for_token(self) -> Result<Token, AuthError> {
-        let transport = bundled_transport();
+        #[cfg(not(test))]
         let mut interval = tokio::time::Duration::from_secs(5);
+        #[cfg(test)]
+        let mut interval = self.poll_interval;
         let deadline = self.deadline;
 
         tracing::debug!(
@@ -360,7 +384,7 @@ impl PendingDeviceCode {
             let resp = tokio::time::timeout_at(
                 deadline,
                 transport::post_form(
-                    &transport,
+                    &self.transport,
                     self.token_url.clone(),
                     &TokenRequest {
                         client_id: &self.client_id,
