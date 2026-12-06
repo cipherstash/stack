@@ -3,7 +3,6 @@
 //! [`AsyncCipher`]: crate::AsyncCipher
 //! [`CipherText`]: crate::CipherText
 //! [`Cipher`]: crate::Cipher
-//! [`ContextTag`]: crate::ContextTag
 //! [`Decrypt`]: trait@crate::Decrypt
 //! [`Encrypt`]: trait@crate::Encrypt
 //! [`FrameWriter`]: crate::FrameWriter
@@ -31,7 +30,6 @@ mod aad;
 #[cfg_attr(docsrs, doc(cfg(feature = "aes")))]
 pub mod aes;
 mod ciphertext;
-mod context;
 pub mod decrypt;
 pub mod encrypt;
 pub mod frame;
@@ -106,8 +104,6 @@ pub use aad::{Context, ContextPiece, IntoAad, IntoContext};
 pub(crate) use ciphertext::CipherTextBuilder;
 #[doc(inline)]
 pub use ciphertext::{LocalCipherText, WIRE_VERSION};
-#[doc(inline)]
-pub use context::ContextTag;
 #[cfg(feature = "aes")]
 pub(crate) use nonce::{NonceGenerator, RandomNonceGenerator};
 #[doc(inline)]

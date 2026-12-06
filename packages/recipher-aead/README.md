@@ -29,7 +29,7 @@ This crate provides the data model and the traversals for encrypting structured 
 - **A cipher is `seal` and `open`**: the [`Cipher`] trait seals and opens one leaf; every rule about the *shape* of a value (how map entries are bound to their keys, how sequence elements are bound to their sequence but not to their index or count, how empty containers are authenticated, the refusal of a container with nothing sealed) lives once in the encrypting sink and the opening walk. [`AsyncCipher`] is the same for a cipher that has to be awaited, with batching hooks for a remote key service.
 - **Typed decryption names a sink**: a [`Decrypt`] target is any type that names the sink that builds it, so a ciphertext is decoded straight into a struct, a `Vec`, an `Option`, a `Protected<T>`, or a host value. Decoding is strict.
 - **Self-describing leaves**: every scalar seals as a tagged leaf (`[tag] ++ payload`), with an optional logical type (a date, a timestamp, a decimal, a UUID) over its physical kind, so a value encrypted from Rust, Go or JavaScript opens from any of them.
-- **Flexible AAD handling**: the [`IntoAad`] trait lets strings, byte slices, integers, tuples, and `()` all be used as additional authenticated data, and [`ContextTag`] moves the obligation to supply it into the type system.
+- **Flexible AAD handling**: the [`IntoAad`] trait lets strings, byte slices, integers, tuples, and `()` all be used as additional authenticated data.
 - **Protected types integration**: works with `vitaminc-protected` so sensitive plaintext stays wrapped through encrypt and decrypt.
 - **Side-channel-aware errors**: a cipher's [`Unspecified`] error reveals nothing about the cause of a failure.
 
@@ -266,10 +266,6 @@ the empty list is `None`, a list of two is `(a, b)`, `nonempty!(a).with(b).with(
 different contexts and so are `"ab"` and `b"ab"`. `ContextPiece` also implements `MaybeEmpty` by the
 same rule the static types use, so a tree can be wrapped in `NonEmpty`.
 
-[`ContextTag`] pairs a value with a tag that is folded into the AAD whenever it is encrypted, so a
-value that must always be sealed against its context (a user id, a column name) cannot be
-encrypted without it; `ContextTag::context(tag).decrypt(..)` mirrors it on the way out.
-
 ### Working with Protected Types
 
 The crate integrates with `vitaminc-protected` so sensitive plaintext stays wrapped. A `Protected<T>`
@@ -441,7 +437,6 @@ License: MIT
 [`AsyncCipher`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.AsyncCipher.html
 [`CipherText`]: https://docs.rs/recipher-aead/latest/recipher_aead/enum.CipherText.html
 [`Cipher`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Cipher.html
-[`ContextTag`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.ContextTag.html
 [`Decrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Decrypt.html
 [`Encrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Encrypt.html
 [`FrameWriter`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.FrameWriter.html

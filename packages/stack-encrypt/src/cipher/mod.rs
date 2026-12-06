@@ -76,8 +76,7 @@
 //! rules, and one re-pointed at another keyset fails instead of asking that
 //! keyset for a key it never minted. The `tag` is always bound, so the
 //! ciphertext is cryptographically tied to its ZeroKMS data key (key
-//! binding); a caller AAD (e.g. a [`ContextTag`](recipher_aead::ContextTag))
-//! adds a further binding layer.
+//! binding); the caller's context adds a further binding layer.
 //! Every data key is requested under a ZeroKMS **descriptor**: the context
 //! the tree is sealed under, rendered as a string by
 //! [`Descriptor`]. ZeroKMS HMACs the descriptor into the

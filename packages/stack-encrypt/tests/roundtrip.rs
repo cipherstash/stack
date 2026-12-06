@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use recipher_aead::plaintext::{MapSink, Sink};
 use recipher_aead::Decrypt;
-use stack_encrypt::{CipherText, ContextTag, Encrypt, PassthroughFrame, SealedValue, StackCipher};
+use stack_encrypt::{CipherText, Encrypt, PassthroughFrame, SealedValue, StackCipher};
 use stack_kms::FakeDataKeySource;
 use vitaminc_protected::{Controlled, Protected};
 
@@ -221,39 +221,6 @@ async fn nested_vec_roundtrips() {
         .expect("encrypt");
     let pt: Vec<Vec<String>> = cipher.decrypt(ct, ()).await.expect("decrypt");
     assert_eq!(pt, nested);
-}
-
-/// The context a `ContextTag` binds is an AAD like any other: a value
-/// sealed under `ContextTag::aad(tag)` opens under the same, and only the
-/// same, tag.
-#[tokio::test]
-async fn context_tag_binds_and_roundtrips() {
-    let cipher = cipher().await;
-    let keyset = cipher.default_keyset();
-    let ct = keyset
-        .encrypt_tree("token".to_string(), ContextTag::aad("user:42"))
-        .await
-        .expect("encrypt");
-
-    // Matching context recovers the value.
-    let pt: String = cipher
-        .decrypt(ct, ContextTag::aad("user:42"))
-        .await
-        .expect("decrypt");
-    assert_eq!(pt, "token");
-}
-
-#[tokio::test]
-async fn context_tag_wrong_context_fails() {
-    let cipher = cipher().await;
-    let keyset = cipher.default_keyset();
-    let ct = keyset
-        .encrypt_tree("token".to_string(), ContextTag::aad("user:42"))
-        .await
-        .expect("encrypt");
-
-    let result: Result<String, _> = cipher.decrypt(ct, ContextTag::aad("user:99")).await;
-    assert!(result.is_err(), "wrong context tag must not decrypt");
 }
 
 #[tokio::test]
