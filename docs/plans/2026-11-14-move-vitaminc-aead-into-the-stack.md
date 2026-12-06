@@ -282,9 +282,8 @@ first. They do not wait for `recipher`. The decisions of that day:
 
 What follows from the code, and is not a decision:
 
-- The versions stay 0.10.0. crates.io has a 0.1.0 of `recipher-aead`,
-  `recipher-derive` and `recipher-frame`. That version reserves the name. It
-  has no code. `recipher-normalize` has no version there yet.
+- The versions stay 0.10.0. crates.io has a 0.1.0 of each new name. That
+  version reserves the name. It has no code.
 - The crates are published in dependency order: `recipher-derive`, then
   `recipher-aead`, then `recipher-normalize` and `recipher-frame`.
 - `release-plz.toml` lists the four crates with `release = false`, so merging

@@ -28,8 +28,7 @@ exclude = [
   # pages fail without being broken.
   '^https://www\.npmjs\.com/',
   # Crates of this repository that are waiting for the first publish of
-  # their code. recipher-normalize has no docs.rs or crates.io page yet.
-  # The other three have a page for a 0.1.0 that reserves the name and has
+  # their code. Each has a page for a 0.1.0 that reserves the name and has
   # no code, so a link to one of their items leads to a page without it.
   # Remove a name once its crate is published at 0.10.0.
   '^https://(docs\.rs|crates\.io/crates)/recipher-(aead|derive|frame|normalize)(/|$)',
