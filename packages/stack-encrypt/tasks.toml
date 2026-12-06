@@ -8,15 +8,16 @@ run = [
   # compile-fail cases in a scratch cargo project, which contributes nothing to
   # this crate's coverage and only slows the instrumented run.
   "mise x --env test -- cargo llvm-cov nextest -p stack-encrypt --all-features -E 'not binary(ui)' --lcov --output-path {{config_root}}/target/stack-encrypt-lcov.info",
-  # Score every production function. Excludes test code, the examples, and the
-  # detached fuzz crate (which lives under this package's directory and would
-  # otherwise be walked as production source). `--fail-above` exits non-zero
-  # when any function's CRAP score exceeds the threshold from the workspace-root
-  # .cargo-crap.toml (30), so this gates both local runs and CI.
+  # Score every production function. Excludes test code (a `tests/` directory,
+  # and a unit test module in a file of its own: `tests.rs` or `*_tests.rs`),
+  # the examples, and the detached fuzz crate (which lives under this package's
+  # directory and would otherwise be walked as production source). `--fail-above`
+  # exits non-zero when any function's CRAP score exceeds the threshold from the
+  # workspace-root .cargo-crap.toml (30), so this gates both local runs and CI.
   # NOTE: this must stay the LAST command — the crap-crates.yml CI
   # workflow runs this task and relies on mise appending its trailing args
   # (e.g. --format github) to this `cargo crap` invocation.
-  "mise x --env test -- cargo crap --path packages/stack-encrypt --lcov {{config_root}}/target/stack-encrypt-lcov.info --exclude 'examples/**' --exclude 'fuzz/**' --exclude '**/tests/**' --fail-above",
+  "mise x --env test -- cargo crap --path packages/stack-encrypt --lcov {{config_root}}/target/stack-encrypt-lcov.info --exclude 'examples/**' --exclude 'fuzz/**' --exclude '**/tests.rs' --exclude '**/*_tests.rs' --exclude '**/tests/**' --fail-above",
 ]
 
 # Fuzz the frozen v1 leaf byte decoder (`SealedValue::from_bytes`, also
@@ -62,7 +63,7 @@ dir = "{{config_root}}/packages/stack-encrypt"
 run = "mise x --env test -- cargo +nightly fuzz run json_wire_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
 
 # Fuzz the boundary parser a language SDK's JSON document goes through
-# (`json::parse_text`), the engine's own: it must never panic, and it is held
+# (`index::json::parse_text`), the engine's own: it must never panic, and it is held
 # to serde_json, reading what serde_json reads to the same value and refusing
 # only repeated members and out-of-range integers beyond it.
 ["fuzz:json-text"]

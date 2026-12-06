@@ -5,7 +5,7 @@ use crate::v4::{DomainType, SchemaVersion};
 use crate::Identifier;
 use schemars::{schema_for, JsonSchema, Schema};
 use serde::{Deserialize, Serialize};
-use stack_encrypt::sem::{OpeTerm, OreBlockTerm};
+use stack_encrypt::index::{OpeTerm, OreBlockTerm};
 use ts_rs::TS;
 /// `public.eql_v4_numeric` — storage-only domain.
 ///

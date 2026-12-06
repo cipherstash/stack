@@ -46,7 +46,7 @@
 //! `CS_CLIENT_KEY` instead. The `zerokms_auth` example shows the order in
 //! which the cipher looks for credentials.
 
-use stack_encrypt::sem::{EqualityTerm, OreTerm};
+use stack_encrypt::index::{EqualityTerm, OreTerm};
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{
     nonempty, Ciphertext, Controlled, DecryptFrom, EncryptInto, Protected, StackCipher,

@@ -1,5 +1,6 @@
 use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto};
-use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption, RequiredContext};
+use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption};
+use stack_encrypt::context::RequiredContext;
 
 struct Required(Ciphertext);
 impl EncryptTarget<i32> for Required {

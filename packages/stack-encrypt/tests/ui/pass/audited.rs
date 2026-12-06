@@ -1,7 +1,7 @@
 //! The audited shapes that must compile: metadata on a pending, on a merged
 //! pending, on a batch, and on a derived record's encrypt and decrypt.
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::{
     nonempty, AuditMetadata, Ciphertext, DecryptFrom, DecryptSource, EncryptInto, EncryptTarget,
     Error, Pending, StackCipher, StackCipherText,

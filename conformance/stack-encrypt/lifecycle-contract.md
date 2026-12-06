@@ -75,7 +75,7 @@ These entries in the index are limitations, not successful requirements:
   elements before reading them, and a longer sequence regrows its buffer
   and frees each old one unwiped. The enrollment names each case and the
   issue that tracks them (#1754). The opened buffer the parts were copied
-  from is wiped. The `blob` module docs state this; a part that wipes
+  from is wiped. The `value::blob` module docs state this; a part that wipes
   itself on drop closes it for that part. It is enrolled as the observation
   of a limit, not as passing cleanup evidence.
 - **`native-heap-observer-exclusions` — limited observation.**

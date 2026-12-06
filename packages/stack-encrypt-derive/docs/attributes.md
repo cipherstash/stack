@@ -266,7 +266,7 @@ A hand-written target that will be a record field must implement
 ### Example
 
 ```rust
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{Ciphertext, Controlled, DecryptFrom, EncryptInto, Protected, StackCipher};
 
@@ -331,7 +331,7 @@ derived byte.
 
 ```rust
 use serde_json::json;
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{EncryptInto, StackCipher};
 use zeroize::Zeroize;
@@ -463,7 +463,8 @@ only `IntoAad`:
 
 ```rust,no_run
 use stack_encrypt::{EncryptInto, NonEmpty, StackCipherText};
-use stack_encrypt::target::{AeadContext, DecryptSource, EncryptTarget};
+use stack_encrypt::context::AeadContext;
+use stack_encrypt::target::{DecryptSource, EncryptTarget};
 
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(plaintext = String, context_type = AeadContext)]

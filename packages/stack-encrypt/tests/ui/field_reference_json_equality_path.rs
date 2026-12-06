@@ -1,6 +1,6 @@
 //! A path declared under `paths = {..}` has equality and no ordering: an
 //! ordering, a range, and a value of another type do not compile.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;
 

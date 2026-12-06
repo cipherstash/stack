@@ -69,6 +69,10 @@ $$ LANGUAGE plpgsql;
 --! missing term raises here rather than reading as NULL, which would compare
 --! as no row.
 --!
+--! The match extractor over {{prefix}}.query_text_match reads its `bf`
+--! through this helper too, so a match query's filter is never empty in any
+--! domain.
+--!
 --! A term whose value is JSON `null` is missing, and so is an empty array: a
 --! `bf` with no positions is the filter of text that cuts no match token (one
 --! letter, or none), which a stored filter of the same text would contain, so

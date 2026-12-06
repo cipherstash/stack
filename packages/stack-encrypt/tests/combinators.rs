@@ -22,14 +22,16 @@ use std::fmt::Debug;
 use std::sync::atomic::Ordering;
 
 use common::{counting_cipher, recording_cipher, stack_cipher};
-use stack_encrypt::kms::{FakeDataKeySource, IdentifiedBy};
-use stack_encrypt::sem::{
+use stack_encrypt::context::{
+    AeadContext, AllowsNoContext, CallerContext, DeclaredContext, RequiredContext, Scope,
+};
+use stack_encrypt::index::{
     EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OpeTerm, OreBlockTerm, OreTerm, Tokenizer,
 };
+use stack_encrypt::kms::{FakeDataKeySource, IdentifiedBy};
 use stack_encrypt::target::{
-    self, equality, indexed, matching, open, passthrough, AeadContext, AllowsNoContext, Borrowed,
-    CallerContext, DeclaredContext, DecryptField, DecryptSource, Decryptable, Decryption,
-    EncryptTarget, Encrypted, Encryption, IndexSpec, Indexes, RequiredContext, Scope, TermSet,
+    self, equality, indexed, matching, open, passthrough, Borrowed, DecryptField, DecryptSource,
+    Decryptable, Decryption, EncryptTarget, Encrypted, Encryption, IndexSpec, Indexes, TermSet,
 };
 use stack_encrypt::{
     nonempty, CipherText, Decrypt, DecryptFrom, Encrypt, EncryptInto, Equality, Error,
@@ -1163,7 +1165,7 @@ async fn a_declaration_is_an_encryption_and_a_decryption_held_by_value() {
     // The combinators describe a term alone the same way.
     let term = keyset
         .run(
-            matching::<String, _, Borrowed, stack_encrypt::sem::DefaultMatch>()
+            matching::<String, _, Borrowed, stack_encrypt::index::DefaultMatch>()
                 .under(nonempty!("users").with("email")),
             &user().email,
             DeclaredContext::default(),

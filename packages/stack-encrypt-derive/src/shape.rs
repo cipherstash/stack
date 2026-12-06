@@ -141,7 +141,7 @@ impl OwnContext {
     /// The `NonEmpty` the derive hands `under`.
     fn expr(&self, krate: &Path) -> TokenStream {
         let Self { prefix, field } = self;
-        quote!(#krate::nonempty!(#prefix).with(#field))
+        quote!(#krate::__private::nonempty!(#prefix).with(#field))
     }
 }
 
@@ -641,22 +641,22 @@ impl Record {
     pub(crate) fn parts_type(&self, decrypt: bool) -> Type {
         let krate = &self.krate;
         let scope: Type = match (&self.parts.caller_scope, &self.parts.stored_scope) {
-            (Some((_, ty)), _) => parse_quote!(#krate::target::Scope<#ty>),
+            (Some((_, ty)), _) => parse_quote!(#krate::__private::Scope<#ty>),
             (None, Some(stored)) if decrypt => {
                 let ty = &stored.ty;
-                parse_quote!(::core::option::Option<#krate::target::Scope<#ty>>)
+                parse_quote!(::core::option::Option<#krate::__private::Scope<#ty>>)
             }
-            (None, _) => parse_quote!(#krate::target::NoScope),
+            (None, _) => parse_quote!(#krate::__private::NoScope),
         };
         let bind: Type = match (&self.parts.caller_bind, &self.parts.stored_bind) {
-            (Some((_, ty)), _) => parse_quote!(#krate::target::Bind<#ty>),
+            (Some((_, ty)), _) => parse_quote!(#krate::__private::Bind<#ty>),
             (None, Some(stored)) if decrypt => {
                 let ty = &stored.ty;
-                parse_quote!(::core::option::Option<#krate::target::Bind<#ty>>)
+                parse_quote!(::core::option::Option<#krate::__private::Bind<#ty>>)
             }
-            (None, _) => parse_quote!(#krate::target::NoBind),
+            (None, _) => parse_quote!(#krate::__private::NoBind),
         };
-        parse_quote!(#krate::target::Parts<#scope, #bind>)
+        parse_quote!(#krate::__private::Parts<#scope, #bind>)
     }
 
     /// The context a field is opened under, from the record's `__context`,
@@ -728,13 +728,13 @@ pub(crate) fn decryptable_impl(
             let ty = &field.ty;
             // Spanned at the field type: a type that is not `Decryptable`
             // is reported there, not at the derive.
-            quote_spanned!(ty.span()=> || <#ty as #krate::target::Decryptable>::DECRYPTABLE)
+            quote_spanned!(ty.span()=> || <#ty as #krate::__private::Decryptable>::DECRYPTABLE)
         });
         quote!(false #(#terms)*)
     };
     quote! {
         #[automatically_derived]
-        impl #impl_generics #krate::target::Decryptable for #name #ty_generics #where_clause {
+        impl #impl_generics #krate::__private::Decryptable for #name #ty_generics #where_clause {
             const DECRYPTABLE: bool = #value;
         }
     }
@@ -778,7 +778,7 @@ pub(crate) fn check(
         let ty = &field.ty;
         // Spanned at the field type: a type that is not `Decryptable` is
         // reported there, not at the derive.
-        quote_spanned!(ty.span()=> + (<#ty as #krate::target::Decryptable>::DECRYPTABLE as usize))
+        quote_spanned!(ty.span()=> + (<#ty as #krate::__private::Decryptable>::DECRYPTABLE as usize))
     });
     // A plaintext field has one output in a `struct` derive, so only the
     // whole-value shape can hold several candidates.
@@ -1520,11 +1520,11 @@ mod tests {
         // that type as it is.
         assert_eq!(
             ty(&crate::owned_encrypt::encrypt_input(&record)),
-            "::stack_encrypt::target::RequiredContext<AeadContext>"
+            "::stack_encrypt::__private::RequiredContext<AeadContext>"
         );
         assert_eq!(
             ty(&crate::owned_encrypt::threaded_input(&record)),
-            "::stack_encrypt::target::RequiredContext<AeadContext>"
+            "::stack_encrypt::__private::RequiredContext<AeadContext>"
         );
 
         let record = parse(parse_quote! {
@@ -1536,7 +1536,7 @@ mod tests {
         assert!(record.context_type.is_none());
         assert_eq!(
             ty(&crate::owned_encrypt::encrypt_input(&record)),
-            "::stack_encrypt::target::RequiredContext<::stack_encrypt::target::CallerContext>"
+            "::stack_encrypt::__private::RequiredContext<::stack_encrypt::__private::CallerContext>"
         );
     }
 

@@ -2,7 +2,7 @@ package encrypttest
 
 import "testing"
 
-// Each kind of part renders as stack-encrypt's `contexts.rs` prints it, so
+// Each kind of part renders as stack-encrypt's `context/display.rs` prints it, so
 // a Go test and a Rust test state the same context in the same words. The
 // expected strings are the ones its unit tests pin.
 func TestPartsRenderAsTheEnginePrintsThem(t *testing.T) {

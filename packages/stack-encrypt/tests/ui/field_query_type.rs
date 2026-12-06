@@ -2,7 +2,7 @@
 //! `&str` it is copied from, and no other type: an integer would match
 //! nothing on a text field. A nullable field marked so refuses `None`,
 //! which no stored row holds a term for.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

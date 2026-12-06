@@ -1,6 +1,6 @@
 //! Every `$name` the text uses is given, every variable given is used, and
 //! none is given twice.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::predicate;
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;

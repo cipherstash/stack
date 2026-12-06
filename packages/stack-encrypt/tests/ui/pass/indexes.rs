@@ -1,7 +1,7 @@
 //! The index sets that must compile: one index, tuples of two to five, a
 //! default and a configured match index, over the plaintexts each is
 //! defined for, in either source mode.
-use stack_encrypt::sem::{MatchConfig, MatchOptions};
+use stack_encrypt::index::{MatchConfig, MatchOptions};
 use stack_encrypt::target::{indexed, Borrowed, Equality, Match, Ope, Ore, Owned};
 use stack_kms::FakeDataKeySource;
 

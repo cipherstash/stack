@@ -2,7 +2,7 @@
 //! answer, so `verify` on the term of an equality query does not compile.
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::op::Probabilistic;
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{Encrypted, StackCipher};
 use zeroize::Zeroize;

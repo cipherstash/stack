@@ -1,4 +1,4 @@
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::StackCipherText;
 

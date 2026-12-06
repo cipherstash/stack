@@ -93,7 +93,7 @@ does not mean the data was tampered with.
 
 ### The version belongs to the profile, not to the application
 
-`blob::VERSION` names the byte format and the serde mapping together.
+`value::blob::VERSION` names the byte format and the serde mapping together.
 Version 1 is frozen. A reader reports a later version with an error that is
 different from the error for a damaged blob.
 

@@ -283,7 +283,7 @@ fn postgres_a_compiled_predicate_answers_as_its_operators() {
         matches!(
             error,
             dynamic::Error::Cipher(stack_encrypt::Error::Term(
-                stack_encrypt::sem::TermError::JsonPathNotOrdered
+                stack_encrypt::index::TermError::JsonPathNotOrdered
             ))
         ),
         "a range at a path the column does not order: {error:?}"

@@ -23,7 +23,7 @@ use std::future::IntoFuture;
 mod support;
 
 use stack_encrypt::dynamic::frame::{decode_ciphertext, encode_ciphertext};
-use stack_encrypt::sem::{DefaultMatch, EqualityTerm, MatchTerms, OpeTerm, OreTerm};
+use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms, OpeTerm, OreTerm};
 use stack_encrypt::{
     nonempty, CipherText, EncryptInto, Label, Node, PassthroughFrame, PendingStackCipherText,
     SealedValue, StackCipher,

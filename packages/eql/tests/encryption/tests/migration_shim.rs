@@ -18,7 +18,8 @@ use std::cmp::Ordering;
 use eql_bindings::v4::integer::{IntegerOrdOre, IntegerOrdOreQuery};
 use eql_bindings::v4::text::{TextEq, TextEqQuery};
 use eql_bindings::Identifier;
-use stack_encrypt::target::{AcceptsContext, EncryptTarget, Encryption, NoCallerContext, Zeroize};
+use stack_encrypt::context::{AcceptsContext, NoCallerContext};
+use stack_encrypt::target::{EncryptTarget, Encryption, Zeroize};
 use stack_encrypt::{DecryptFrom, EncryptInto, Error, NonEmpty};
 
 /// A value decrypted from EQL v3, with the column it was stored in.

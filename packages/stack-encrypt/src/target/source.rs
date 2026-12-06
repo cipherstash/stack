@@ -18,7 +18,7 @@ pub enum Borrowed {}
 ///
 /// Uninhabited like [`Borrowed`]: a mode that never holds the plaintext. The
 /// value itself lives only inside the description's closure, which has no
-/// `Debug`, and in the [`Pending`](super::Pending) output.
+/// `Debug`, and in the [`Pending`](crate::Pending) output.
 #[derive(Debug)]
 pub enum Owned {}
 

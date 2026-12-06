@@ -21,15 +21,15 @@
 //!
 //! The core leaves implement both owned traits, with these context inputs:
 //!
-//! - [`Ciphertext`](crate::Ciphertext) takes an [`OptionalContext`]. The
+//! - [`Ciphertext`](crate::Ciphertext) takes an [`OptionalContext`](crate::context::OptionalContext). The
 //!   empty context is a valid context.
 //! - [`StackCipherText`](crate::StackCipherText) and [`Encrypted<Terms>`]
-//!   require an [`AeadContext`] to decrypt.
-//! - The terms require a [`CallerContext`] to derive. The terms are
-//!   [`EqualityTerm`](crate::sem::EqualityTerm),
-//!   [`MatchTerms`](crate::sem::MatchTerms), and the order terms.
+//!   require an [`AeadContext`](crate::context::AeadContext) to decrypt.
+//! - The terms require a [`CallerContext`](crate::context::CallerContext) to derive. The terms are
+//!   [`EqualityTerm`](crate::index::EqualityTerm),
+//!   [`MatchTerms`](crate::index::MatchTerms), and the order terms.
 //!
-//! Each required context is a [`RequiredContext`]. A term implements
+//! Each required context is a [`RequiredContext`](crate::context::RequiredContext). A term implements
 //! [`EncryptTarget`] alone, because a term cannot be decrypted.
 //!
 //! # Records
@@ -40,13 +40,13 @@
 //! A `struct = User, scope = "users"` record gives each field its context,
 //! `("users", "<field>")`, through [`Encryption::under`]. The record's name
 //! is the first scope, and the field's name is the next. The record's input
-//! is [`DeclaredScopes`]: the caller passes no context. When the record is
+//! is [`DeclaredScopes`](crate::context::DeclaredScopes): the caller passes no context. When the record is
 //! a field of another record, that field's context extends each of its own.
 //! So the field target's `ContextInput` must implement `From<CallerContext>`:
 //!
-//! - These inputs implement it: [`OptionalContext`], a [`RequiredContext`]
-//!   of a core context, and the [`DeclaredScopes`] of a nested record.
-//! - These inputs do not: [`NoCallerContext`] and `RequiredContext<u64>`. A
+//! - These inputs implement it: [`OptionalContext`](crate::context::OptionalContext), a [`RequiredContext`](crate::context::RequiredContext)
+//!   of a core context, and the [`DeclaredScopes`](crate::context::DeclaredScopes) of a nested record.
+//! - These inputs do not: [`NoCallerContext`](crate::context::NoCallerContext) and `RequiredContext<u64>`. A
 //!   field whose target takes one of them is a compile error at that field.
 //!
 //! The borrowed `encryption` of a `struct` record takes each field out of a
@@ -62,7 +62,7 @@
 //!
 //! A `plaintext = T` record runs every field over the whole value, under
 //! the one context the caller supplies. That context is a
-//! [`RequiredContext<CallerContext>`], or a `RequiredContext<AeadContext>`
+//! [`RequiredContext<CallerContext>`](crate::context::RequiredContext), or a `RequiredContext<AeadContext>`
 //! with `context_type = AeadContext`. A `#[stash(context_field)]` record
 //! requires the `NonEmpty<T>` it stores. On decrypt the caller may pass that
 //! `NonEmpty<T>` again, and the stored value must then equal it.
@@ -87,13 +87,13 @@
 //! stores its inner value. Opening takes the context the caller expects, or none: by default it checks only that the stored identifier is nonempty and opens under it as stored; a `NonEmpty<T>` also requires it to equal the destination the caller names, and a mismatch is refused before any key is retrieved.
 //! Record envelope names do not add cryptographic map keys.
 //!
-//! Generic targets use [`CallerContext`] (ciphertext and terms) or [`AeadContext`]
+//! Generic targets use [`CallerContext`](crate::context::CallerContext) (ciphertext and terms) or [`AeadContext`](crate::context::AeadContext)
 //! (ciphertext only; a derived record made only of ciphertexts declares it with
 //! `#[stash(context_type = AeadContext)]`). These own Vitamin C's context
 //! encodings, preserving their structured descriptor identity. They are
 //! constructed from a nonempty context, including a borrowed one — an
 //! `AeadContext` from one with the AEAD encoding alone. Records that supply
-//! their own field contexts use [`DeclaredContext`], whose default leaves those
+//! their own field contexts use [`DeclaredContext`](crate::context::DeclaredContext), whose default leaves those
 //! contexts unchanged and whose nonempty form extends them.
 //!
 //! Within one target, every operation runs under the one context the target is
@@ -108,14 +108,15 @@
 //! # Output adapters
 //!
 //! An adapter selects a core operation and converts only its completed output.
-//! A [`transcode::Reader`] moves native ciphertext, terms, metadata, and sealed
+//! A [`transcode::Reader`](crate::sealed::transcode::Reader) moves native ciphertext, terms, metadata, and sealed
 //! structural markers into a target visitor. It creates no additional generic
 //! tree or serialization buffer. The cipher's native tree, pending requests, and
 //! the final target's own storage remain normal allocations.
 //!
 //! ```
-//! use stack_encrypt::sem::EqualityTerm;
-//! use stack_encrypt::target::{self, CallerContext, EncryptTarget, RequiredContext};
+//! use stack_encrypt::index::EqualityTerm;
+//! use stack_encrypt::target::{self, EncryptTarget};
+//! use stack_encrypt::context::{CallerContext, RequiredContext};
 //! use stack_encrypt::{Encrypt, EncryptRef, Encryption};
 //! use zeroize::Zeroize;
 //!
@@ -159,31 +160,13 @@
 //! authenticated context when opening. Passthrough metadata and query terms are
 //! not presented as AEAD-authenticated values.
 mod collections;
-mod context;
 mod conversion;
 pub(crate) mod core;
 pub(crate) mod index;
-mod input;
 mod operations;
-mod pending;
-mod request;
 mod source;
-pub mod transcode;
 
 pub(crate) use self::core::{bind_pending, seal_pending};
-pub use context::{
-    AeadContext, Bind, BindPart, CallerContext, CheckedInput, ContextFromField, DeclaredContext,
-    Extends, NoBind, NoScope, Parts, Scope, ScopePart, Scopes, StoredParts,
-};
-/// The inputs of a `#[stash(context_field)]` record: the context it stores
-/// on encrypt, and the check it runs on decrypt.
-///
-/// `StoredContext` and `ExpectedContext` are not part of the API. Only the
-/// derives and the EQL types name them, and a caller passes a `NonEmpty<T>`
-/// or nothing. They are public only because the derives emit code in other
-/// crates that names them. The definitions are hidden too.
-#[doc(hidden)]
-pub use context::{ExpectedContext, StoredContext};
 pub use conversion::{DecryptFrom, DecryptSource, EncryptInto, EncryptTarget};
 #[doc(hidden)]
 pub use index::check_indexes;
@@ -191,21 +174,12 @@ pub use index::{
     indexed, At, Encrypted, Equality, Index, IndexSpec, Indexes, Json, Match, Ope, Ore, OreBlock,
     Select, TermSet, Whole,
 };
-pub use input::{
-    AcceptsContext, AllowsNoContext, ContextInput, DeclaredScopes, NoCallerContext,
-    OptionalContext, RequiredContext, ScalarContext,
-};
 #[cfg(feature = "dynamic")]
 pub(crate) use operations::{chosen, inspect};
 pub use operations::{
     ciphertext, equality, json_document, json_terms, matching, matching_query, ope, open, ore,
     ore_block, passthrough, scalar_ciphertext, DecryptField, Decryptable, Decryption, Encryption,
 };
-pub(crate) use pending::KeysetSelector;
-pub use pending::{CipherRef, Pending, PendingFuture};
-#[cfg(feature = "dynamic")]
-pub(crate) use pending::{Step, YIELD_EVERY};
-pub use request::{Request, Responses};
 pub(crate) use source::Held;
 pub use source::{Borrowed, ConsumeSource, Owned, Source, SourceMode, WipeSource};
 pub use stack_encrypt_derive::{DecryptSource, EncryptTarget};

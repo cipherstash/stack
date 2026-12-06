@@ -11,10 +11,11 @@ use serde::Deserialize;
 
 use super::planned::compose;
 use super::{Absent, FieldShape};
-use crate::dynamic::term::{IndexWire, JsonWire, MatchWire};
+use crate::context::{CallerContext, DeclaredContext};
+use crate::dynamic::term::{match_option_reason, IndexWire, JsonWire, MatchWire};
 use crate::dynamic::{not_admitted, Error, Found, NoTargets, Reason, TargetError, TargetResolver};
 use crate::dynamic::{TargetOptions, ValueKind};
-use crate::target::{CallerContext, DeclaredContext, IndexSpec};
+use crate::target::IndexSpec;
 use crate::{ContextPiece, Label, NonEmpty};
 use vitaminc_aead::frame::Frame;
 use vitaminc_aead::IntoContext as _;
@@ -824,9 +825,9 @@ impl Plan {
     /// [`Plan::with_context_field`]: a parsed plan always composes.
     pub fn contexts(&self) -> Result<crate::Contexts, crate::Error> {
         let shapes = self.placed(compose::<()>(self, &Absent::new())?.shapes());
-        Ok(crate::contexts::resolve(
-            crate::contexts::under_declared(shapes, &self.declared_context()),
-            crate::contexts::CallerShape::none(),
+        Ok(crate::context::display::resolve(
+            crate::context::display::under_declared(shapes, &self.declared_context()),
+            crate::context::display::CallerShape::none(),
         ))
     }
 
@@ -835,12 +836,12 @@ impl Plan {
     /// context it is handed. The resolver runs an EQL type under its label
     /// and the plan's parts, as the lowering runs a field with outputs, so
     /// the two kinds of field show the same parts.
-    fn placed(&self, lowered: crate::contexts::Shapes) -> crate::contexts::Shapes {
+    fn placed(&self, lowered: crate::context::display::Shapes) -> crate::context::display::Shapes {
         let mut lowered = lowered.into_iter().peekable();
-        let mut shapes = crate::contexts::Shapes::with_capacity(self.fields.len());
+        let mut shapes = crate::context::display::Shapes::with_capacity(self.fields.len());
         for field in &self.fields {
             if field.is_target() {
-                shapes.push(crate::contexts::leaf_under(
+                shapes.push(crate::context::display::leaf_under(
                     &field.name,
                     field.label.clone().into_context(),
                 ));
@@ -899,7 +900,7 @@ impl Plan {
     ///
     /// ```
     /// use stack_encrypt::dynamic::{record, Planned, frame::OwnedFrame};
-    /// use stack_encrypt::target::Scope;
+    /// use stack_encrypt::context::Scope;
     /// use stack_encrypt::{AsProtectedRef, EncryptInto, Pending, StackCipher, StackCipherText};
     /// use recipher_frame::serde::to_vec;
     ///
@@ -949,8 +950,8 @@ impl Plan {
     /// The shapes of every field's leaf, run under this plan's context and
     /// then the context the caller hands a [`Planned`](crate::dynamic::Planned)
     /// record.
-    pub(super) fn caller_shapes(&self) -> Result<crate::contexts::Shapes, crate::Error> {
-        Ok(crate::contexts::under_declared_then_caller(
+    pub(super) fn caller_shapes(&self) -> Result<crate::context::display::Shapes, crate::Error> {
+        Ok(crate::context::display::under_declared_then_caller(
             self.placed(compose::<()>(self, &Absent::new())?.shapes()),
             &self.declared_context(),
         ))
@@ -1071,7 +1072,7 @@ impl Plan {
     /// [`IndexSpec`] serializes to this form and [`IndexSpec::from_frame`]
     /// reads it. `"passthrough"` is a field's only output when it has it.
     ///
-    /// [`MatchOptions::default`]: crate::sem::MatchOptions::default
+    /// [`MatchOptions::default`]: crate::index::MatchOptions::default
     ///
     /// `"type"` names a [`ValueKind`] (`"int64"`, `"string"`, …; see
     /// [`ValueKind::name`]): vitaminc's vocabulary, not one of this crate's. It
@@ -1257,7 +1258,7 @@ impl<'de> Deserialize<'de> for PlanWire {
 /// when it is not an object of that many entries.
 fn entry_key(frame: &[u8], position: usize) -> Option<String> {
     let root = Frame::parse(frame).ok()?;
-    crate::dynamic::found::object_keys(root)?
+    crate::error::found::object_keys(root)?
         .into_iter()
         .nth(position)
 }
@@ -1306,7 +1307,12 @@ impl TryFrom<FieldSpecWire> for FieldSpec {
 
     fn try_from(wire: FieldSpecWire) -> Result<Self, Reason> {
         let what = match (wire.outputs, wire.target) {
-            (Some(outputs), None) => What::Outputs(outputs.into_iter().map(Output::from).collect()),
+            (Some(outputs), None) => What::Outputs(
+                outputs
+                    .into_iter()
+                    .map(Output::try_from)
+                    .collect::<Result<_, _>>()?,
+            ),
             (None, Some(TargetWire::Name(target))) => What::Target(target, None),
             (None, Some(TargetWire::Configured(ConfiguredTarget { name, options }))) => {
                 What::Target(name, options.map(|options| TargetOptions::Json(options.0)))
@@ -1373,11 +1379,15 @@ enum OutputWire {
     Json(Option<JsonWire>),
 }
 
-impl From<OutputWire> for Output {
-    fn from(output: OutputWire) -> Self {
+/// A match index's options are checked here, so a refusal names the
+/// option ([`IndexSpec`]'s `TryFrom<IndexWire>`).
+impl TryFrom<OutputWire> for Output {
+    type Error = Reason;
+
+    fn try_from(output: OutputWire) -> Result<Self, Reason> {
         let index = match output {
-            OutputWire::Ciphertext => return Output::Ciphertext,
-            OutputWire::Passthrough => return Output::Passthrough,
+            OutputWire::Ciphertext => return Ok(Output::Ciphertext),
+            OutputWire::Passthrough => return Ok(Output::Passthrough),
             OutputWire::Eq => IndexWire::Eq,
             OutputWire::Match(options) => IndexWire::Match(options),
             OutputWire::Ore => IndexWire::Ore,
@@ -1385,7 +1395,7 @@ impl From<OutputWire> for Output {
             OutputWire::OreBlock => IndexWire::OreBlock,
             OutputWire::Json(options) => IndexWire::Json(options),
         };
-        Output::Term(index.into())
+        IndexSpec::try_from(index).map(Output::Term)
     }
 }
 
@@ -1457,7 +1467,11 @@ fn plan_refusal(error: &recipher_frame::serde::Error, frame: &[u8]) -> Error {
             return Error::bad_context(Reason::ContextKind).in_field(field)
         }
         Some(Key(key)) if key == "outputs" && path.len() == 2 => Reason::OutputsNotList,
-        Some(Key(key)) if key == "outputs" => Reason::UnknownOutput,
+        // Inside a match index's options, the key after "match" names the
+        // option whose value is mistyped or too wide.
+        Some(Key(key)) if key == "outputs" => {
+            match_option_reason(&path[2..]).unwrap_or(Reason::UnknownOutput)
+        }
         Some(Key(key)) if key == "target" => Reason::InvalidTarget,
         Some(Key(key)) if key == "null" => Reason::UnknownNull,
         // `"type"`: the one other key a spec reads, and so the only other

@@ -100,7 +100,6 @@
 //! binding has to be taught, and an exhaustive match is how the compiler
 //! tells a binding author that.
 mod context;
-mod found;
 mod json;
 mod json_query;
 mod kind;
@@ -124,9 +123,9 @@ mod test_frame;
 pub mod value;
 
 /// The document a `json` field's value holds, as [`read_json`] returns it:
-/// [`crate::json::JsonPlaintext`], named here for a binding that reaches
+/// [`crate::index::json::JsonPlaintext`], named here for a binding that reaches
 /// the engine through this module.
-pub use crate::json::JsonPlaintext;
+pub use crate::index::json::JsonPlaintext;
 pub use context::{borrowed, context};
 pub use json::{json_frame, read_json, JsonValueError};
 pub use kind::{admits, not_admitted, read};
@@ -166,4 +165,4 @@ impl serde::Serialize for WireBytes<'_> {
     }
 }
 
-pub use crate::refusal::{Error, Found, Reason};
+pub use crate::error::refusal::{Error, Found, Reason};

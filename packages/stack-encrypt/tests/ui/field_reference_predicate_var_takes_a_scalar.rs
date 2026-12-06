@@ -1,7 +1,7 @@
 //! A predicate variable is a scalar ([`JsonScalar`]), as a path's `eq`
 //! takes: a document or an array does not compile, and neither does an
 //! `f32`.
-use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 use stack_encrypt::target::EncryptTarget;
 use zeroize::Zeroize;
 

@@ -5,8 +5,8 @@
 //! A stored value carries all three terms, each the one the single-index
 //! type stores (`TextEq`'s `hm`, `TextOrd`'s `op`, `TextMatch`'s `bf`).
 //! Text that cuts no match token (one letter, or none: a two-letter word is
-//! a token of its own) stores the empty filter, where `TextMatch` refuses
-//! it, so `=` and `<` find it and no `@@` query does. A query is built
+//! a token of its own) stores the empty filter, as it does in `TextMatch`,
+//! so `=` and `<` find it and no `@@` query does. A query is built
 //! through the projection of the index that answers its operator, so `=` and
 //! `<` on such text work and a match query on it is refused. Against an EQL
 //! v4 database: a query with any one term is a `query_text_search`, one with
@@ -22,7 +22,7 @@ use eql_bindings::v4::text::{
 };
 use eql_bindings::Identifier;
 use stack_encrypt::dynamic::frame::OwnedFrame;
-use stack_encrypt::sem::TermError;
+use stack_encrypt::index::TermError;
 use stack_encrypt::target::IndexSpec;
 use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, Label, NonEmpty};
 
@@ -116,10 +116,11 @@ async fn a_stored_value_carries_the_three_single_index_terms() {
 /// Text that cuts no match token (one letter, or none) has no filter.
 /// `TextSearch` stores
 /// it with the empty filter and the same `hm` and `op` as `TextEq` and
-/// `TextOrd`, so `=` and `<` find it and no match query does. `TextMatch`,
-/// which has no other term to find it by, still refuses it.
+/// `TextOrd`, so `=` and `<` find it and no match query does. `TextMatch`
+/// stores the same empty filter: a filter is built the same way in every
+/// type.
 #[tokio::test]
-async fn short_text_stores_the_empty_filter_where_text_match_refuses_it() {
+async fn short_text_stores_the_empty_filter_in_every_match_type() {
     let (cipher, _) = common::cipher().await;
     let keyset = cipher.default_keyset();
     for text in ["A", "", "  "] {
@@ -151,16 +152,25 @@ async fn short_text_stores_the_empty_filter_where_text_match_refuses_it() {
             "{text:?}"
         );
 
-        let refused = targets::encrypt("TextMatch", &keyset, &label(), frame(text).frame())
-            .unwrap()
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(
-                refused,
-                stack_encrypt::Error::Term(TermError::EmptyTermText)
-            ),
-            "TextMatch {text:?}: {refused:?}"
+        let matched = stored(&keyset, "TextMatch", text).await;
+        assert_eq!(keys(&matched), ["bf", "c", "i", "v"], "TextMatch {text:?}");
+        assert_eq!(
+            matched["bf"], search["bf"],
+            "TextMatch stores the filter TextSearch stores for {text:?}"
+        );
+        let opened = targets::decrypt(
+            "TextMatch",
+            &cipher,
+            &label(),
+            matched.to_string().as_bytes(),
+        )
+        .unwrap()
+        .await
+        .unwrap();
+        assert_eq!(
+            opened.frame().as_bytes(),
+            frame(text).frame().as_bytes(),
+            "TextMatch {text:?} opens to the text that was stored"
         );
     }
 }
@@ -293,7 +303,7 @@ async fn the_typed_projections_are_what_the_dispatch_writes() {
         .encrypt_into_with_context(&keyset, column())
         .await
         .unwrap();
-    assert!(short.bf.0 .0.is_empty());
+    assert!(short.bf.0.is_empty());
     assert_eq!(
         serde_json::to_value(&short.bf).unwrap(),
         serde_json::json!([])

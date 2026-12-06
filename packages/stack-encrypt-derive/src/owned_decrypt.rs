@@ -73,7 +73,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let predicates = &mut generics.make_where_clause().predicates;
         predicates.push(parse_quote!(Self: 'static));
         if generic {
-            predicates.push(parse_quote!(__P: #krate::target::Zeroize + 'static));
+            predicates.push(parse_quote!(__P: #krate::__private::Zeroize + 'static));
         }
         let body = if record.by_field {
             struct_body(&record, &plaintext, &groups, explicit)?
@@ -90,10 +90,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         impls.push(trait_impl(
             &input,
             &generics,
-            quote!(#krate::target::DecryptSource<#plaintext>),
+            quote!(#krate::__private::DecryptSource<#plaintext>),
             quote! {
                 type ContextInput = #input_type;
-                fn decryption<__K: 'static>(self, __context: Self::ContextInput) -> #krate::target::Decryption<#plaintext, __K> {
+                fn decryption<__K: 'static>(self, __context: Self::ContextInput) -> #krate::__private::Decryption<#plaintext, __K> {
                     #body_check #body
                 }
             },
@@ -109,20 +109,20 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut generics = input.generics.clone();
     generics
         .params
-        .push(parse_quote!(__P: #krate::target::Zeroize));
+        .push(parse_quote!(__P: #krate::__private::Zeroize));
     generics.params.push(parse_quote!(__Ctx));
     let predicates = &mut generics.make_where_clause().predicates;
-    predicates.push(parse_quote!(Self: #krate::target::DecryptSource<__P>));
+    predicates.push(parse_quote!(Self: #krate::__private::DecryptSource<__P>));
     predicates.push(
-        parse_quote!(__Ctx: Into<<Self as #krate::target::DecryptSource<__P>>::ContextInput>),
+        parse_quote!(__Ctx: Into<<Self as #krate::__private::DecryptSource<__P>>::ContextInput>),
     );
     let field = trait_impl(
         &input,
         &generics,
-        quote!(#krate::target::DecryptField<__P, __Ctx>),
+        quote!(#krate::__private::DecryptField<__P, __Ctx>),
         quote! {
-            fn decryption_field<__K: 'static>(self, context: __Ctx) -> Option<#krate::target::Decryption<__P, __K>> {
-                Some(<Self as #krate::target::DecryptSource<__P>>::decryption(self, context.into()))
+            fn decryption_field<__K: 'static>(self, context: __Ctx) -> Option<#krate::__private::Decryption<__P, __K>> {
+                Some(<Self as #krate::__private::DecryptSource<__P>>::decryption(self, context.into()))
             }
         },
     );
@@ -137,14 +137,14 @@ fn decrypt_input(record: &Record) -> Type {
     if record.parts.any() {
         let parts = record.parts_type(true);
         return if record.parts.caller_any() {
-            parse_quote!(#krate::target::RequiredContext<#parts>)
+            parse_quote!(#krate::__private::RequiredContext<#parts>)
         } else {
-            parse_quote!(#krate::target::OptionalContext<#parts>)
+            parse_quote!(#krate::__private::OptionalContext<#parts>)
         };
     }
     if let Some(field) = record.context_field() {
         let ty = &field.ty;
-        parse_quote!(#krate::target::ExpectedContext<#ty>)
+        parse_quote!(#krate::__private::ExpectedContext<#ty>)
     } else {
         encrypt_input(record)
     }
@@ -169,13 +169,13 @@ fn struct_body(
             let ty = &field.ty;
             let member = &field.member;
             let own = record.context_expr(field);
-            quote_spanned!(ty.span()=> <#ty as #krate::target::DecryptSource<_>>::decryption::<__K>(self.#member, ::core::convert::Into::into(#own)))
+            quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptSource<_>>::decryption::<__K>(self.#member, ::core::convert::Into::into(#own)))
         } else {
             let field = fields[0];
             let ty = &field.ty;
             let member = &field.member;
             let own = record.context_expr(field);
-            quote_spanned!(ty.span()=> <#ty as #krate::target::DecryptField<_, #krate::target::CallerContext>>::decryption_field::<__K>(self.#member, #own).unwrap_or_else(|| #krate::target::Decryption::failed(#krate::Error::NotOpened)))
+            quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptField<_, #krate::__private::CallerContext>>::decryption_field::<__K>(self.#member, #own).unwrap_or_else(|| #krate::__private::Decryption::failed(#krate::__private::Error::NotOpened)))
         };
         operations.push((
             operation,
@@ -204,7 +204,7 @@ fn struct_body(
         // are checked against them. A part the row stores and the caller
         // passes must agree. A part the caller alone supplies follows the
         // stored ones, as on encrypt.
-        let mut stored = quote!(#krate::target::StoredParts::none());
+        let mut stored = quote!(#krate::__private::StoredParts::none());
         if let Some(part) = &record.parts.stored_scope {
             let member = &part.member;
             stored = quote!(#stored.scope(::core::clone::Clone::clone(&self.#member)));
@@ -214,14 +214,14 @@ fn struct_body(
             stored = quote!(#stored.bind(::core::clone::Clone::clone(&self.#member)));
         }
         quote! {
-            let __context: #krate::target::DeclaredContext =
-                match #krate::target::CheckedInput::checked(__context, #stored) {
+            let __context: #krate::__private::DeclaredContext =
+                match #krate::__private::CheckedInput::checked(__context, #stored) {
                     ::core::result::Result::Ok(context) => context,
-                    ::core::result::Result::Err(error) => return #krate::target::Decryption::failed(error),
+                    ::core::result::Result::Err(error) => return #krate::__private::Decryption::failed(error),
                 };
         }
     } else {
-        quote!(let __context: #krate::target::DeclaredContext = ::core::convert::Into::into(__context);)
+        quote!(let __context: #krate::__private::DeclaredContext = ::core::convert::Into::into(__context);)
     };
     Ok(quote! {
         #context
@@ -248,8 +248,8 @@ fn value_body(
         let member = &field.member;
         quote! {
             let __context = match __context.decryption_context(self.#member) {
-                ::core::result::Result::Ok(context) => <#threaded as #krate::target::AcceptsContext>::supplied(::core::convert::Into::into(context)),
-                ::core::result::Result::Err(error) => return #krate::target::Decryption::failed(error),
+                ::core::result::Result::Ok(context) => <#threaded as #krate::__private::AcceptsContext>::supplied(::core::convert::Into::into(context)),
+                ::core::result::Result::Err(error) => return #krate::__private::Decryption::failed(error),
             };
         }
     });
@@ -261,16 +261,16 @@ fn value_body(
         if explicit {
             predicates.push(spanned_predicate(
                 ty.span(),
-                quote!(#ty: #krate::target::DecryptSource<#plaintext>),
+                quote!(#ty: #krate::__private::DecryptSource<#plaintext>),
             ));
             predicates.push(spanned_predicate(
                 ty.span(),
-                quote!(#threaded: ::core::convert::Into<<#ty as #krate::target::DecryptSource<#plaintext>>::ContextInput>),
+                quote!(#threaded: ::core::convert::Into<<#ty as #krate::__private::DecryptSource<#plaintext>>::ContextInput>),
             ));
         } else {
             predicates.push(spanned_predicate(
                 ty.span(),
-                quote!(#ty: #krate::target::DecryptField<#plaintext, #threaded>),
+                quote!(#ty: #krate::__private::DecryptField<#plaintext, #threaded>),
             ));
         }
     }
@@ -278,14 +278,14 @@ fn value_body(
         let field = fields[0];
         let ty = &field.ty;
         let member = &field.member;
-        quote_spanned!(ty.span()=> <#ty as #krate::target::DecryptSource<#plaintext>>::decryption::<__K>(self.#member, ::core::convert::Into::into(__context)))
+        quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptSource<#plaintext>>::decryption::<__K>(self.#member, ::core::convert::Into::into(__context)))
     } else {
         let calls: Vec<_> = fields
             .iter()
             .map(|field| {
                 let ty = &field.ty;
                 let member = &field.member;
-                quote_spanned!(ty.span()=> <#ty as #krate::target::DecryptField<#plaintext, #threaded>>::decryption_field::<__K>(self.#member, ::core::clone::Clone::clone(&__context)))
+                quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptField<#plaintext, #threaded>>::decryption_field::<__K>(self.#member, ::core::clone::Clone::clone(&__context)))
             })
             .collect();
         // Run every inspection before chaining them. A context error belongs
@@ -299,7 +299,7 @@ fn value_body(
             .map(|(call, local)| quote!(let #local = #call;));
         let first = &locals[0];
         let rest = &locals[1..];
-        quote!({ #(#bindings)* #first #(.or(#rest))* .unwrap_or_else(|| #krate::target::Decryption::failed(#krate::Error::NotOpened)) })
+        quote!({ #(#bindings)* #first #(.or(#rest))* .unwrap_or_else(|| #krate::__private::Decryption::failed(#krate::__private::Error::NotOpened)) })
     };
     quote!(#stored #operation)
 }
@@ -315,16 +315,16 @@ fn protected(input: &DeriveInput, record: &Record, plaintext: &Type) -> TokenStr
     generics
         .make_where_clause()
         .predicates
-        .push(parse_quote!(Self: #krate::target::DecryptSource<#plaintext>));
+        .push(parse_quote!(Self: #krate::__private::DecryptSource<#plaintext>));
     trait_impl(
         input,
         &generics,
-        quote!(#krate::target::DecryptSource<#krate::Protected<#plaintext>>),
+        quote!(#krate::__private::DecryptSource<#krate::__private::Protected<#plaintext>>),
         quote! {
-            type ContextInput = <Self as #krate::target::DecryptSource<#plaintext>>::ContextInput;
-            fn decryption<__K: 'static>(self, __context: Self::ContextInput) -> #krate::target::Decryption<#krate::Protected<#plaintext>, __K> {
-                <Self as #krate::target::DecryptSource<#plaintext>>::decryption::<__K>(self, __context)
-                    .map(#krate::Protected::new)
+            type ContextInput = <Self as #krate::__private::DecryptSource<#plaintext>>::ContextInput;
+            fn decryption<__K: 'static>(self, __context: Self::ContextInput) -> #krate::__private::Decryption<#krate::__private::Protected<#plaintext>, __K> {
+                <Self as #krate::__private::DecryptSource<#plaintext>>::decryption::<__K>(self, __context)
+                    .map(#krate::__private::Protected::new)
             }
         },
     )

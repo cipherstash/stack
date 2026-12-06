@@ -10,7 +10,7 @@ error[E0277]: `CipherText<SealedValue, PassthroughFrame>` does not store a JSON 
    = help: the trait `JsonQueries` is not implemented for `CipherText<SealedValue, PassthroughFrame>`
    = note: the JSON queries (`contains`, `at`, `elements`, `predicate`, `children`) belong to a field whose type stores a JSON document, such as `JsonDocument` or `eql_bindings::v4::json_tree::JsonTreeDocument`
 help: the following other types implement trait `JsonQueries`
-  --> src/json/target.rs
+  --> src/index/json/target.rs
    |
    | impl JsonQueries for JsonDocument {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `JsonDocument`
@@ -39,4 +39,4 @@ note: required by a bound in `declared`
    |
 19 |     let _ = predicate!(EncryptedCustomer::NAME, "$.age >= 30");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `declared`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -594,7 +594,7 @@ the ranked loop is worth packaging; it is deferred, not refused.
 ### 7. `Between` is one term and one operand
 
 `cipher.query(op::Between, &(lo, hi)).on(&plan)` produces one term,
-`sem::RangeQuery`, carrying the index's term for each bound (the ORE left
+`index::RangeQuery`, carrying the index's term for each bound (the ORE left
 ciphertexts, once block ORE lands), inclusive at both ends; `(v, v)` is one
 value. The client does not refuse `lo > hi`: as SQL's `BETWEEN`, such a
 range matches nothing. Judging it would mean reproducing, before
@@ -1245,7 +1245,7 @@ is resolved, then keeps the verifier until the term is derived. A match
 query cuts its tokens once. `check_label` and `QueryToken` are unchanged.
 
 **The scalar refusals are written once.** What a scalar query is refused
-for before any term exists lives in `sem::query`, one function per index:
+for before any term exists lives in `index::query`, one function per index:
 match options the index cannot use, text that cuts no token, text an
 equality or order index cannot normalize, and block ORE text over its
 limit. The typed `prepare` impls and the dynamic path (`check_query`,

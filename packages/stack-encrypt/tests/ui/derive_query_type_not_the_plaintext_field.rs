@@ -1,6 +1,6 @@
 //! `#[stash(query = T)]` names the plaintext field's type, or the type
 //! inside its `Option`. The derive checks it against the plaintext struct.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

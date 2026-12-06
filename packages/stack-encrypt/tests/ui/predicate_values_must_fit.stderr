@@ -11,7 +11,7 @@ note: required by a bound in `main::{closure#0}::fits`
    |
 26 |     let _ = predicate!(EncryptedCustomer::PROFILE, "$.age >= $min", min = "thirty");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `fits`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `$.visits[*].place` holds `std::string::String`, and `u8` is not one
   --> tests/ui/predicate_values_must_fit.rs:31:9
@@ -31,7 +31,7 @@ note: required by a bound in `main::{closure#1}::fits`
 31 | |         place
 32 | |     );
    | |_____^ required by this bound in `fits`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `$.age` holds `u32`, and the literal `"x"` is a string
   --> tests/ui/predicate_values_must_fit.rs:34:52
@@ -46,7 +46,7 @@ note: required by a bound in `main::{closure#2}::fits`
    |
 34 |     let _ = predicate!(EncryptedCustomer::PROFILE, r#"$.age > "x""#);
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `fits`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `$.visits[*].place` holds `std::string::String`, and the literal `3` is a number it does not hold
   --> tests/ui/predicate_values_must_fit.rs:35:52
@@ -61,7 +61,7 @@ note: required by a bound in `main::{closure#3}::fits`
    |
 35 |     let _ = predicate!(EncryptedCustomer::PROFILE, "$.visits[*].place == 3");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `fits`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `$.age` holds `u32`, and the literal `true` is a boolean
   --> tests/ui/predicate_values_must_fit.rs:36:52
@@ -76,7 +76,7 @@ note: required by a bound in `main::{closure#4}::fits`
    |
 36 |     let _ = predicate!(EncryptedCustomer::PROFILE, "$.age == true");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `fits`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `$.age` holds `u32`, and the literal `1.5` is a number it does not hold
   --> tests/ui/predicate_values_must_fit.rs:39:52
@@ -91,7 +91,7 @@ note: required by a bound in `main::{closure#5}::fits`
    |
 39 |     let _ = predicate!(EncryptedCustomer::PROFILE, "$.age > 1.5");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `fits`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `$.age` holds `u32`, and the literal `-1` is a number it does not hold
   --> tests/ui/predicate_values_must_fit.rs:40:52
@@ -106,7 +106,7 @@ note: required by a bound in `main::{closure#6}::fits`
    |
 40 |     let _ = predicate!(EncryptedCustomer::PROFILE, "$.age >= -1");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `fits`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `$.age` holds `u32`, and the literal `4294967296` is a number it does not hold
   --> tests/ui/predicate_values_must_fit.rs:41:52
@@ -121,7 +121,7 @@ note: required by a bound in `main::{closure#7}::fits`
    |
 41 |     let _ = predicate!(EncryptedCustomer::PROFILE, "$.age == 4294967296");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `fits`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `$.balance` holds `i16`, and the literal `-32769` is a number it does not hold
   --> tests/ui/predicate_values_must_fit.rs:42:52
@@ -136,4 +136,4 @@ note: required by a bound in `main::{closure#8}::fits`
    |
 42 |     let _ = predicate!(EncryptedCustomer::PROFILE, "$.balance < -32769");
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `fits`
-   = note: this error originates in the macro `$crate::field_reference::json::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `$crate::__private::predicate_checks::predicate_with_crate` which comes from the expansion of the macro `predicate` (in Nightly builds, run with -Z macro-backtrace for more info)

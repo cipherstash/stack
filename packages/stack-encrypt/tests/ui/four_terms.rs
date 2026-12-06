@@ -2,7 +2,7 @@
 //! one ordering. So no tuple of four or five terms is a valid set, and none
 //! is a target or answers a query. Each would compile and then always be
 //! refused with `PlanError::IndexOverlap`.
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OpeTerm, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OpeTerm, OreTerm};
 use stack_encrypt::target::TermSet;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

@@ -10,7 +10,7 @@ use common::{
     frames::{frame, object},
     unhex, CountingSource, DeterministicSource,
 };
-use recipher_frame::{decode_ciphertext, Frame};
+use recipher_frame::{decode_ciphertext, decode_ciphertext_with, DecodeError, Frame};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use stack_encrypt::dynamic::record;
@@ -96,11 +96,15 @@ fn refusal(error: &impl ErrorPayload, want: &Refusal) -> Result<(), String> {
     Ok(())
 }
 
-/// The transport codec, read as the guest reads a stored record: the tree,
-/// then every leaf in the frozen leaf byte format.
+/// The transport codec, read as the guest reads a stored record: each leaf
+/// in the frozen leaf byte format. A malformed tree is a transport refusal
+/// even when a leaf before the fault is not in that format.
 fn decode(bytes: &[u8]) -> Result<Result<StackCipherText, stack_encrypt::LeafBytesError>, ()> {
-    let tree: Node<Vec<u8>> = decode_ciphertext(bytes).map_err(drop)?;
-    Ok(leaves(tree))
+    match decode_ciphertext_with(bytes, SealedValue::from_bytes) {
+        Ok(tree) => Ok(Ok(tree)),
+        Err(DecodeError::RefusedLeaf(error)) => Ok(Err(error)),
+        Err(DecodeError::Malformed) => Err(()),
+    }
 }
 
 fn leaves(tree: Node<Vec<u8>>) -> Result<StackCipherText, stack_encrypt::LeafBytesError> {

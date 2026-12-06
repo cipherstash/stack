@@ -14,15 +14,15 @@ error[E0277]: `Vec<std::string::String>` cannot be decrypted from one `Ciphertex
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
-  --> src/scalar.rs
+note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
+  --> src/sealed/ciphertext.rs
    |
    |     pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
-   |                       ^^^^^^^^^^^^ required by this bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
+   |                       ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
 
 error[E0277]: `BTreeMap<std::string::String, i64>` cannot be decrypted from one `Ciphertext`
   --> tests/ui/scalar_decrypt_into_a_container.rs:20:30
@@ -40,15 +40,15 @@ error[E0277]: `BTreeMap<std::string::String, i64>` cannot be decrypted from one 
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
-  --> src/scalar.rs
+note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
+  --> src/sealed/ciphertext.rs
    |
    |     pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
-   |                       ^^^^^^^^^^^^ required by this bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
+   |                       ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
 
 error[E0277]: `Account` cannot be decrypted from one `Ciphertext`
   --> tests/ui/scalar_decrypt_into_a_container.rs:21:30
@@ -70,15 +70,15 @@ help: the trait `OpaqueDecode` is not implemented for `Account`
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
-  --> src/scalar.rs
+note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
+  --> src/sealed/ciphertext.rs
    |
    |     pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
-   |                       ^^^^^^^^^^^^ required by this bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
+   |                       ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
 
 error[E0277]: `Tags` cannot be decrypted from one `Ciphertext`
   --> tests/ui/scalar_decrypt_into_a_container.rs:22:30
@@ -100,15 +100,15 @@ help: the trait `OpaqueDecode` is not implemented for `Tags`
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
-  --> src/scalar.rs
+note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
+  --> src/sealed/ciphertext.rs
    |
    |     pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
-   |                       ^^^^^^^^^^^^ required by this bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
+   |                       ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
 
 error[E0277]: `Protected<Vec<i64>>` cannot be decrypted from one `Ciphertext`
   --> tests/ui/scalar_decrypt_into_a_container.rs:23:30
@@ -126,15 +126,15 @@ error[E0277]: `Protected<Vec<i64>>` cannot be decrypted from one `Ciphertext`
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
-  --> src/scalar.rs
+note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
+  --> src/sealed/ciphertext.rs
    |
    |     pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
-   |                       ^^^^^^^^^^^^ required by this bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt`
+   |                       ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
 
 error[E0277]: `HashMap<std::string::String, std::string::String>` cannot be decrypted from one `Ciphertext`
   --> tests/ui/scalar_decrypt_into_a_container.rs:24:43
@@ -152,15 +152,15 @@ error[E0277]: `HashMap<std::string::String, std::string::String>` cannot be decr
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt_with_context`
-  --> src/scalar.rs
+note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt_with_context`
+  --> src/sealed/ciphertext.rs
    |
    |     pub fn decrypt_with_context<'c, P: OpaqueDecode>(
-   |                                        ^^^^^^^^^^^^ required by this bound in `stack_encrypt::scalar::<impl KeysetCipher<'_, K>>::decrypt_with_context`
+   |                                        ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt_with_context`
 
 error[E0277]: `Vec<i64>` cannot be decrypted from one `Ciphertext`
   --> tests/ui/scalar_decrypt_into_a_container.rs:25:13
@@ -178,7 +178,7 @@ error[E0277]: `Vec<i64>` cannot be decrypted from one `Ciphertext`
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

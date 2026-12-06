@@ -30,7 +30,7 @@ use super::{
     Predicate,
 };
 use crate::field_reference::{FieldReference, Place, ScopeInput};
-use crate::json::JsonQueries;
+use crate::index::json::JsonQueries;
 
 /// `reference.predicate(text)`, with the paths the field declares and the
 /// field reference's type, for the checks. One call takes the field

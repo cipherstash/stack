@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time with the same grammar. It holds `JsonPath`, `Segment`,
   `JsonPathError`, and the JSON string decoder a quoted name is read with
   (`json_string`). `stack-encrypt` re-exports the three types at
-  `stack_encrypt::json`. Three items are new to the public surface, because
+  `stack_encrypt::index::json`. Three items are new to the public surface, because
   the engine now builds paths across the crate boundary: `JsonPath::push`,
   `From<Vec<Segment>> for JsonPath`, and `JsonPath::names_a_position`.
   The `diagnostics` feature gives `JsonPathError` its `miette::Diagnostic`

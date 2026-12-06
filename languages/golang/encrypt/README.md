@@ -413,7 +413,36 @@ filter: a valid value that no query matches, so an optional or short value can
 live under `match`. The empty filter tells anyone who can read the column that
 the value is one of those. A match *query* of such text is refused with
 `ErrTerm`, because an empty filter as a query would match every row. An EQL
-`TextMatch` field is stricter, as "EQL columns" below says.
+`TextMatch` field follows the same rule.
+
+`encrypt.Match` takes the options of Stack Encrypt's match index, by its
+names:
+
+| Option | Go | Default |
+|---|---|---|
+| `tokenizer` | `encrypt.MatchNgram(length)` or `encrypt.MatchStandard()` | 3-grams |
+| `downcase` | `encrypt.MatchDowncase(bool)` | `true` |
+| `short_words` | `encrypt.MatchShortWords(bool)` | `false` |
+| `k` | `encrypt.MatchK(k)`, 3 to 16 | 3 |
+| `m` | `encrypt.MatchM(m)`, a power of two from 32 to 65536 | 256 |
+
+EQL's match types use 3-grams, lower case, short words, `k` = 6 and `m` =
+2048:
+
+```go
+encrypt.Match(encrypt.MatchNgram(3), encrypt.MatchDowncase(true),
+	encrypt.MatchShortWords(true), encrypt.MatchK(6), encrypt.MatchM(2048))
+```
+
+A stored filter and a query term agree only under the same options, and a
+query of a field uses the field's options.
+
+An option given twice, or a nil option, is an error from the declaration's
+`Err` when it is built. Stack Encrypt checks each option's value when it
+reads the plan. Its refusal names the option, such as the reason `match_k`
+for a `k` outside 3 to 16. An `encrypt.Checker` gives that refusal before
+any call sends the plan, and so does the first call. `stashgen` does not
+write index options yet.
 
 Terms are byte-equal to the ones the Rust crate derives, so a term from
 `users.Fields.Email.Eq` compares against a stored term written from any
@@ -683,10 +712,11 @@ tell the rows that contain "Ng" from the rows that contain "Nguyen", and
 count them. Without the word token, they see only the 3-gram that both
 names share.
 
-Text that cuts no token, such as an empty string or one letter, is refused. A
-`TextSearch` value of such text is stored with an empty match filter: `Eq`,
-`Lt`, `Lte`, `Gt` and `Gte` find it through its other terms, and no
-`Matches` query does. A `TextSearch` query carries only the term its
+Some text cuts no token, such as an empty string or one letter. A
+`TextMatch` field stores such text with an empty match filter. No `Matches`
+query finds that value, and a `Matches` query of such text is refused. A
+`TextSearch` field stores such text the same way. Its `Eq`, `Lt`, `Lte`,
+`Gt` and `Gte` queries find the value through its other terms. A `TextSearch` query carries only the term its
 operator reads, so `Eq` and `Lt` on one-letter text work and `Matches` on it
 is refused; EQL v4 raises if a query lacks the term its operator compares. The number
 equality types compare as

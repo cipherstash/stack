@@ -61,7 +61,7 @@
 //!
 //! ```
 //! use serde_json::json;
-//! use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+//! use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 //! use stack_encrypt::target::EncryptTarget;
 //! use stack_encrypt::{EncryptInto, StackCipher};
 //! use zeroize::Zeroize;
@@ -160,7 +160,7 @@
 //!   a value an ordering cannot take, or a NaN or an infinity
 //!   ([`TermError::JsonNumberNotFinite`]).
 //! - [`crate::Error::Input`], the input's own shape, holding the dynamic
-//!   interface's error and its [`Reason`](crate::refusal::Reason): a
+//!   interface's error and its [`Reason`](crate::error::refusal::Reason): a
 //!   position where the operand is a selector (`at_text_path("$.tags[1]").eq(..)`,
 //!   `JsonPathPosition`), an `elements_text_path` path with no wildcard
 //!   (`JsonPathNoWildcard`), a `children` path with one
@@ -184,15 +184,15 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::{FieldQuery, FieldReference, GivenScopes, Needs, Place, Ready, ScopeInput};
-use crate::json::inputs::{
+use crate::index::json::inputs::{
     self, elements_base, member_predicate, node_path, selector_path, Bounds, Compare, Derived,
     Input, Parsed, Under,
 };
-use crate::json::{FieldOptions, JsonOptions, JsonPlaintext, JsonQueries, JsonSubtreeKey};
+use crate::index::json::{FieldOptions, JsonOptions, JsonPlaintext, JsonQueries, JsonSubtreeKey};
+use crate::index::TermError;
 use crate::op::{AtPath, Between, ContainedBy, Contains, Eq, Gt, Gte, Lt, Lte};
-use crate::sem::TermError;
-use crate::target::Pending;
 use crate::KeysetCipher;
+use crate::Pending;
 
 #[doc(hidden)]
 pub mod predicate_checks;
@@ -255,7 +255,7 @@ pub mod predicate_checks;
 ///
 /// ```
 /// use serde_json::json;
-/// use stack_encrypt::json::{JsonDocument, JsonPlaintext};
+/// use stack_encrypt::index::json::{JsonDocument, JsonPlaintext};
 /// use stack_encrypt::target::EncryptTarget;
 /// use stack_encrypt::{predicate, EncryptInto, StackCipher};
 /// use zeroize::Zeroize;
@@ -340,7 +340,7 @@ pub mod predicate_checks;
 #[macro_export]
 macro_rules! predicate {
     ($($input:tt)*) => {
-        $crate::field_reference::json::predicate_checks::predicate_with_crate!($crate; $($input)*)
+        $crate::__private::predicate_checks::predicate_with_crate!($crate; $($input)*)
     };
 }
 
@@ -474,7 +474,7 @@ impl Body {
     /// The checked input the operator derives from, under the field's
     /// options: every refusal the input can meet, met before any key is
     /// requested.
-    fn into_input(self, options: &JsonOptions) -> Result<Input, crate::refusal::Error> {
+    fn into_input(self, options: &JsonOptions) -> Result<Input, crate::error::refusal::Error> {
         match self {
             Body::Document(document) => Ok(Input::Document(document)),
             Body::EqAt(path, value) => Input::eq_at(&path, value.checked()?),
@@ -519,10 +519,10 @@ enum Held {
 impl Held {
     /// The value, or the refusal of a number JSON cannot hold
     /// ([`TermError::JsonNumberNotFinite`]).
-    fn checked(self) -> Result<Parsed, crate::refusal::Error> {
+    fn checked(self) -> Result<Parsed, crate::error::refusal::Error> {
         match self {
             Held::Value(value) => Ok(value),
-            Held::NotFinite => Err(crate::refusal::Error::Cipher(
+            Held::NotFinite => Err(crate::error::refusal::Error::Cipher(
                 TermError::JsonNumberNotFinite.into(),
             )),
         }
@@ -536,7 +536,7 @@ enum Condition {
 }
 
 impl Condition {
-    fn checked(self) -> Result<Bounds, crate::refusal::Error> {
+    fn checked(self) -> Result<Bounds, crate::error::refusal::Error> {
         Ok(match self {
             Condition::One(compare, value) => Bounds::One(compare, value.checked()?),
             Condition::Between(low, high) => Bounds::Between(low.checked()?, high.checked()?),
@@ -727,15 +727,15 @@ fn held(value: impl JsonScalar) -> Held {
 /// wiped when it drops. A name given twice is refused, as a repeated member
 /// of that object is, and so is a number JSON cannot hold: both before any
 /// key is requested.
-fn variables(vars: Vec<(Zeroizing<String>, Held)>) -> Result<Parsed, crate::refusal::Error> {
+fn variables(vars: Vec<(Zeroizing<String>, Held)>) -> Result<Parsed, crate::error::refusal::Error> {
     let mut object = Parsed::of(Value::Object(serde_json::Map::new()));
     for (mut name, value) in vars {
         let Value::Object(map) = &mut object.0 else {
             unreachable!("built as an object")
         };
         if map.contains_key(name.as_str()) {
-            return Err(crate::refusal::Error::bad_source(
-                crate::refusal::Reason::JsonDuplicateKey,
+            return Err(crate::error::refusal::Error::bad_source(
+                crate::error::refusal::Reason::JsonDuplicateKey,
             ));
         }
         let _ = map.insert(std::mem::take(&mut *name), value.checked()?.take());
@@ -861,8 +861,8 @@ impl<W: Place, T: JsonQueries, C: ScopeInput, P, D> FieldReference<W, T, C, P, D
     /// field of another type, [`encrypt_keyed`](JsonFieldQuery::encrypt_keyed)
     /// returns the token and the key together.
     ///
-    /// [`JsonDocument`]: crate::json::JsonDocument
-    /// [`JsonSubtreeKey::open_child`]: crate::json::JsonSubtreeKey::open_child
+    /// [`JsonDocument`]: crate::index::json::JsonDocument
+    /// [`JsonSubtreeKey::open_child`]: crate::index::json::JsonSubtreeKey::open_child
     pub fn children(self, path: &str) -> JsonFieldQuery<T, Children, C::Start> {
         self.json(Body::Children(path_text(path)))
     }
@@ -1318,7 +1318,7 @@ impl<T, S> JsonFieldQuery<T, Predicate, S> {
     /// as a path's `eq` takes. A NaN or an infinity is refused when the
     /// query is encrypted ([`TermError::JsonNumberNotFinite`]), and so is a
     /// name given twice (`Error::Input`, with
-    /// [`Reason::JsonDuplicateKey`](crate::refusal::Reason::JsonDuplicateKey)),
+    /// [`Reason::JsonDuplicateKey`](crate::error::refusal::Reason::JsonDuplicateKey)),
     /// each before any key is requested.
     pub fn var(self, name: &str, value: impl JsonScalar) -> Self {
         self.variable(name, held(value))
@@ -1479,7 +1479,7 @@ impl<T: JsonQueries> JsonFieldQuery<T, Children, Ready> {
     /// path is wiped when the query is derived, refused, or dropped. The
     /// derivation runs in your app and asks ZeroKMS for nothing.
     ///
-    /// [`JsonSubtreeKey::open_child`]: crate::json::JsonSubtreeKey::open_child
+    /// [`JsonSubtreeKey::open_child`]: crate::index::json::JsonSubtreeKey::open_child
     pub fn encrypt_keyed<'a, K: 'static>(
         mut self,
         keyset: &'a KeysetCipher<'_, K>,

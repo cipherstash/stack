@@ -5,7 +5,7 @@ error[E0277]: the trait bound `DeclaredScopes: AcceptsContext` is not satisfied
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `AcceptsContext` is not implemented for `DeclaredScopes`
    |
 help: the following other types implement trait `AcceptsContext`
-  --> src/target/input.rs
+  --> src/context/input.rs
    |
    | impl<C> AcceptsContext for RequiredContext<C> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `RequiredContext<C>`
@@ -22,7 +22,7 @@ error[E0277]: the trait bound `DeclaredScopes: AcceptsContext` is not satisfied
    |             required by a bound introduced by this call
    |
 help: the following other types implement trait `AcceptsContext`
-  --> src/target/input.rs
+  --> src/context/input.rs
    |
    | impl<C> AcceptsContext for RequiredContext<C> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `RequiredContext<C>`

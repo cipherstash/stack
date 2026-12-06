@@ -1,12 +1,11 @@
 //! A ciphertext and several terms over one owned value ask for no `Clone`.
 //! Each term reads the value in place, and then the ciphertext takes it. So a
 //! value that is moved and wiped can be sealed and indexed in one call.
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OreBlockTerm, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OreBlockTerm, OreTerm};
 use stack_encrypt::value::Date;
-use stack_encrypt::target::{
-    ciphertext, equality, indexed, matching, CallerContext, Encrypted, Equality, Match, Ore,
-    OreBlock, Owned, Pending,
-};
+use stack_encrypt::target::{ciphertext, equality, indexed, matching, Encrypted, Equality, Match, Ore, OreBlock, Owned};
+use stack_encrypt::Pending;
+use stack_encrypt::context::CallerContext;
 use stack_encrypt::{nonempty, Encrypt, EncryptRef, KeysetCipher, StackCipherText};
 use stack_kms::FakeDataKeySource;
 use zeroize::Zeroize;

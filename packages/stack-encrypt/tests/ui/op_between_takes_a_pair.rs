@@ -1,6 +1,6 @@
 //! `between` takes two bounds, and the other orderings one value: a query
 //! given the wrong shape does not compile.
-use stack_encrypt::sem::OreTerm;
+use stack_encrypt::index::OreTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

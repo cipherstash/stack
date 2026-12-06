@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use stack_encrypt::blob::{HEADER, VERSION};
+use stack_encrypt::value::blob::{HEADER, VERSION};
 use stack_encrypt::{
     BlobError, CipherText, Ciphertext, Controlled, DecryptFrom, EncryptInto, Error, KeysetCipher,
     OpaqueBlob, SealedValue,

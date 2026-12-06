@@ -21,16 +21,16 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
 use serde_json::json;
-use stack_encrypt::json::{JsonDocument, JsonOptions, JsonPlaintext};
+use stack_encrypt::context::{AeadContext, CallerContext};
+use stack_encrypt::index::json::{JsonDocument, JsonOptions, JsonPlaintext};
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::kms::{
     CredentialKeySource, DataKey, DataKeySource, DataKeyWithTag, FakeDataKeySource,
     GenerateKeyPayload, IdentifiedBy, IndexKey, IndexKeySource, RetrieveKeyError,
     RetrieveKeyPayload, SecretToken, UnverifiedContext,
 };
-use stack_encrypt::sem::EqualityTerm;
 use stack_encrypt::target::{
-    self, json_document, AeadContext, Borrowed, CallerContext, DecryptSource, Decryption,
-    EncryptTarget,
+    self, json_document, Borrowed, DecryptSource, Decryption, EncryptTarget,
 };
 use stack_encrypt::{
     nonempty, AuditMetadata, Ciphertext, DecryptFrom, EncryptInto, Encrypted, Error, Pending,
@@ -666,7 +666,7 @@ async fn init_still_checks_a_key_source_with_its_own_identity_at_startup() {
 /// the loaded keyset derives. The first one awaited loads the keyset.
 #[tokio::test]
 async fn terms_built_before_the_load_are_the_terms_built_after_it() {
-    use stack_encrypt::sem::{MatchTerms, OpeTerm, OreBlockTerm, OreTerm};
+    use stack_encrypt::index::{MatchTerms, OpeTerm, OreBlockTerm, OreTerm};
 
     let (shared, source) = unloaded().await;
     let early = shared.default_keyset();
@@ -906,8 +906,9 @@ async fn calls_built_before_the_load_merge_by_the_keysets_they_load() {
 /// keyset that is not loaded yet are those the loaded keyset builds.
 #[tokio::test]
 async fn json_terms_and_documents_built_before_the_load_match_those_built_after() {
-    use stack_encrypt::json::JsonPath;
-    use stack_encrypt::target::{json_document, json_terms, Borrowed, CallerContext};
+    use stack_encrypt::context::CallerContext;
+    use stack_encrypt::index::json::JsonPath;
+    use stack_encrypt::target::{json_document, json_terms, Borrowed};
 
     let (shared, source) = unloaded().await;
     let early = shared.default_keyset();

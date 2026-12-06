@@ -7,7 +7,7 @@ error[E0277]: the trait bound `Vec<i32>: vitaminc_aead::Scalar` is not satisfied
   |     required by a bound introduced by this call
   |
 help: the following other types implement trait `vitaminc_aead::Scalar`
- --> src/plaintext/sources.rs
+ --> src/plaintext/sources/std.rs
   |
   |               impl Scalar for $ty {}
   |               ^^^^^^^^^^^^^^^^^^^
