@@ -16,7 +16,7 @@ fn sample() -> BTreeMap<&'static str, Vec<Option<u32>>> {
 
 #[test]
 fn leaves_come_out_in_walk_order_with_their_own_aad() {
-    let planned = plan::<_, Refused, _>(sample(), "ctx").expect("plans");
+    let planned = plan::<_, Refused>(sample()).expect("plans");
     let leaves = leaves_with_aad(planned, &"ctx".into_aad());
     // a: three elements, b: one empty marker, c: one element.
     assert_eq!(leaves.len(), 5);
@@ -34,9 +34,9 @@ fn leaves_come_out_in_walk_order_with_their_own_aad() {
     );
     // The marker is empty; the absent `u32` is a typed null, as long
     // as the `u32` leaves beside it.
-    assert!(leaves[3].0.plaintext.risky_ref().is_empty());
-    assert_eq!(leaves[1].0.plaintext.risky_ref(), &[0x15, 0x06, 0, 0, 0]);
-    assert_eq!(leaves[0].0.plaintext.risky_ref().len(), 5);
+    assert!(leaves[3].0.risky_ref().is_empty());
+    assert_eq!(leaves[1].0.risky_ref(), &[0x15, 0x06, 0, 0, 0]);
+    assert_eq!(leaves[0].0.risky_ref().len(), 5);
     // And the plan's AAD is what the sealed leaf is bound under.
     let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
     let sealed = leaves_with_aad(sealed, &"ctx".into_aad());
@@ -46,7 +46,8 @@ fn leaves_come_out_in_walk_order_with_their_own_aad() {
 #[test]
 fn open_then_walk_is_the_original() {
     let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
-    let opened = open_all(&Mock, sealed, &"ctx".into_aad()).expect("opens");
+    let opened =
+        open_with(sealed, &"ctx".into_aad(), |leaf, aad| Mock.open(leaf, aad)).expect("opens");
     let mut log = Vec::new();
     walk(opened, crate::plaintext::record::Record(&mut log)).expect("walks");
     assert_eq!(log, record(sample()).expect("records"));
@@ -56,7 +57,9 @@ fn open_then_walk_is_the_original() {
 fn a_wrong_aad_fails_to_open() {
     let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
     assert_eq!(
-        open_all(&Mock, sealed, &"other".into_aad()).err(),
+        open_with(sealed, &"other".into_aad(), |leaf, aad| Mock
+            .open(leaf, aad))
+        .err(),
         Some(OpenError::Cipher(Refused))
     );
 }
@@ -82,15 +85,19 @@ fn term() -> Node<Leaf> {
 
 #[test]
 fn a_term_entry_is_kept_through_sealing_and_is_no_leaf() {
-    let CipherText::Single(pending) = plan::<_, Refused, _>(1u16, "ctx").expect("plans") else {
+    let CipherText::Single(pending) = plan::<_, Refused>(1u16).expect("plans") else {
         unreachable!()
     };
     // The term sits beside the leaf, as a record keeps an index term.
-    let tree: Node<Pending> = CipherText::Map(vec![
+    let tree: Node<Plaintext> = CipherText::Map(vec![
         ("eq".into(), CipherText::Term(crate::Term::new(vec![7; 3]))),
         ("c".into(), CipherText::Single(pending)),
     ]);
-    let sealed = seal_all(&Mock, tree).expect("seals");
+    let sealed = tree
+        .seal(&"ctx".into_aad(), |plaintext, aad| {
+            Mock.seal(plaintext, aad)
+        })
+        .expect("seals");
     let CipherText::Map(entries) = &sealed else {
         panic!("a map")
     };
@@ -111,7 +118,8 @@ fn a_term_beside_a_leaf_opens_and_the_sink_never_sees_it() {
         ("c".into(), CipherText::Single(leaf)),
         ("ore".into(), term()),
     ]);
-    let opened = open_all(&Mock, tree, &"ctx".into_aad()).expect("opens");
+    let opened =
+        open_with(tree, &"ctx".into_aad(), |leaf, aad| Mock.open(leaf, aad)).expect("opens");
     let mut log = Vec::new();
     walk(opened, crate::plaintext::record::Record(&mut log)).expect("walks");
     // The map's length counts the one entry that is not a term.
@@ -166,7 +174,7 @@ fn a_malformed_tree_is_refused_before_any_leaf_is_opened() {
     for node in malformed {
         let cipher = Counting(core::cell::Cell::new(0));
         assert_eq!(
-            open_all(&cipher, node, &"ctx".into_aad()).err(),
+            open_with(node, &"ctx".into_aad(), |leaf, aad| cipher.open(leaf, aad)).err(),
             Some(OpenError::Malformed)
         );
         assert_eq!(cipher.0.get(), 0);
@@ -200,17 +208,7 @@ fn a_provider_error_on_open_is_not_reported_as_tampering() {
 }
 
 #[test]
-fn seal_and_open_errors_say_what_failed() {
-    assert_eq!(LeafCount::TooFew.to_string(), "too few leaves");
-    assert_eq!(LeafCount::TooMany.to_string(), "too many leaves");
-    assert_eq!(
-        SealError::<&str>::Cipher("down").to_string(),
-        "cipher failed: down"
-    );
-    assert_eq!(
-        SealError::<&str>::Count(LeafCount::TooMany).to_string(),
-        "cipher returned too many leaves"
-    );
+fn open_errors_say_what_failed() {
     assert_eq!(
         OpenError::<&str>::Cipher("down").to_string(),
         "cipher failed: down"
@@ -219,12 +217,7 @@ fn seal_and_open_errors_say_what_failed() {
         OpenError::<&str>::Malformed.to_string(),
         "malformed ciphertext"
     );
-    assert_eq!(
-        OpenError::<&str>::Count(LeafCount::TooFew).to_string(),
-        "cipher returned too few leaves"
-    );
     fn is_error<E: core::error::Error>(_: &E) {}
-    is_error(&SealError::<&str>::Cipher("down"));
     is_error(&OpenError::<&str>::Malformed);
 }
 
@@ -292,4 +285,62 @@ fn a_terms_debug_output_shows_none_of_its_bytes() {
     for bytes in ["171", "205", "ab", "AB", "cd", "CD"] {
         assert!(!shown.contains(bytes), "{shown} shows a byte");
     }
+}
+
+#[test]
+fn leaves_and_leaf_count_skip_passthroughs_and_terms() {
+    // a: three elements, b: one empty marker, c: one element.
+    let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
+    assert_eq!(sealed.leaf_count(), 5);
+    let listed: Vec<Vec<u8>> = leaves(&sealed).into_iter().map(|l| l.aad.clone()).collect();
+    let walked: Vec<Vec<u8>> = leaves_with_aad(sealed, &"ctx".into_aad())
+        .into_iter()
+        .map(|(l, _)| l.aad)
+        .collect();
+    assert_eq!(listed, walked, "both list the leaves in walk order");
+
+    let leaf = match encrypt(1u16, &Mock, "ctx").expect("encrypts") {
+        CipherText::Single(leaf) => leaf,
+        _ => unreachable!(),
+    };
+    let tree: Node<Leaf> = CipherText::Map(vec![
+        ("eq".into(), term()),
+        ("c".into(), CipherText::Single(leaf)),
+        (
+            "p".into(),
+            CipherText::Passthrough(PassthroughFrame(vec![0x00])),
+        ),
+    ]);
+    assert_eq!(tree.leaf_count(), 1);
+    assert_eq!(leaves(&tree).len(), 1);
+}
+
+#[test]
+fn sealing_stops_at_the_first_error() {
+    let mut calls = 0;
+    let planned = plan::<_, Refused>(sample()).expect("plans");
+    let sealed = planned.seal(&"ctx".into_aad(), |plaintext, aad| {
+        calls += 1;
+        match calls {
+            2 => Err(Refused),
+            _ => Mock.seal(plaintext, aad),
+        }
+    });
+    assert_eq!(sealed.err(), Some(Refused));
+    assert_eq!(calls, 2, "no leaf is sealed after the error");
+}
+
+#[test]
+fn opening_stops_at_the_first_error() {
+    let sealed = encrypt(sample(), &Mock, "ctx").expect("encrypts");
+    let mut calls = 0;
+    let opened = open_with(sealed, &"ctx".into_aad(), |leaf, aad| {
+        calls += 1;
+        match calls {
+            2 => Err(Refused),
+            _ => Mock.open(leaf, aad),
+        }
+    });
+    assert_eq!(opened.err(), Some(OpenError::Cipher(Refused)));
+    assert_eq!(calls, 2, "no leaf is opened after the error");
 }

@@ -273,9 +273,8 @@ impl<'b, T: ?Sized + EncryptRef> Scalar for &&'b T where &'b T: Scalar {}
 ///
 /// /// The shape of the one leaf `value` plans.
 /// fn leaf<P: Encrypt>(value: P) -> Result<Shape, EncryptError<Infallible>> {
-///     match plan::<_, Infallible, _>(value, "aad")? {
+///     match plan::<_, Infallible>(value)? {
 ///         CipherText::Single(leaf) => Ok(leaf
-///             .plaintext
 ///             .map(|bytes| [bytes[0], u8::try_from(bytes.len()).expect("short")])
 ///             .into()),
 ///         _ => panic!("not one leaf"),
@@ -301,7 +300,7 @@ impl<'b, T: ?Sized + EncryptRef> Scalar for &&'b T where &'b T: Scalar {}
 ///
 /// // `Option<Vec<i32>>`: a `Some` is a sequence with one int leaf per
 /// // element, two here, and a `None` is still the one plain null leaf.
-/// let some = plan::<_, Infallible, _>(Some(vec![1i32, 2]), "aad")?;
+/// let some = plan::<_, Infallible>(Some(vec![1i32, 2]))?;
 /// let CipherText::Sequence(elements) = some else { panic!("not a sequence") };
 /// assert_eq!(elements.len(), 2);
 /// assert!(elements.iter().all(|element| matches!(element, CipherText::Single(_))));

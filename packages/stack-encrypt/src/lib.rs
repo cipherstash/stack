@@ -746,8 +746,8 @@ pub use cipher::pending::Pending;
 #[cfg(feature = "http")]
 pub use cipher::WithAuthStrategy;
 pub use cipher::{
-    CipherRef, NoKms, PendingFuture, PendingStackCipherText, Request, Responses, StackCipher,
-    StackCipherBuilder, WithKeySource,
+    CipherRef, NoKms, PendingFuture, Request, Responses, StackCipher, StackCipherBuilder,
+    WithKeySource,
 };
 pub use context::descriptor::{Describe, Description, Descriptor, Label, LabelError};
 pub use context::display::{

@@ -23,7 +23,7 @@ use vitaminc_protected::{AsProtectedRef, Protected, ProtectedRef};
 /// the type says it is a scalar, and the walk agrees.
 fn one_leaf<S: Scalar>(value: S) {
     assert_eq!(S::DEPTH, depth::SCALAR);
-    let tree = plan::<_, Infallible, _>(value, "aad").expect("a scalar always plans");
+    let tree = plan::<_, Infallible>(value).expect("a scalar always plans");
     assert!(matches!(tree, CipherText::Single(_)), "not one leaf");
 }
 

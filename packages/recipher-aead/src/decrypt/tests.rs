@@ -1,8 +1,8 @@
 use super::*;
+use crate::encrypt;
 use crate::plaintext::Encrypt;
 use crate::plaintext::{EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink};
 use crate::plaintext::{Int, Raw, Width};
-use crate::encrypt;
 use crate::seal::mock::Mock;
 use std::collections::{BTreeMap, HashMap};
 use vitaminc_protected::{Controlled, Protected};

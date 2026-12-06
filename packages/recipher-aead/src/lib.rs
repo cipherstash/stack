@@ -68,14 +68,13 @@ pub use encrypt::shape::{Refusal, Unencryptable};
 #[doc(inline)]
 pub use encrypt::{encrypt, plan, EncryptError, EncryptSink};
 #[doc(inline)]
-pub use seal::{Cipher, Node, Opened, Pending};
+pub use seal::{Cipher, Node, Plaintext};
 // Decryption: typed targets, and sinks of any kind.
 #[doc(inline)]
-pub use decrypt::walk::{decrypt_into, decrypt_to_frame, walk, DecryptError};
+pub use decrypt::walk::{decrypt_into, walk, DecryptError};
 #[doc(inline)]
 pub use decrypt::{
-    decrypt, DecodeError, Decrypt, DecryptProtected, FromScalar, ScalarTarget,
-    TakesScalar,
+    decrypt, DecodeError, Decrypt, DecryptProtected, FromScalar, ScalarTarget, TakesScalar,
 };
 // The frame: a value as transport bytes, and back.
 #[doc(inline)]

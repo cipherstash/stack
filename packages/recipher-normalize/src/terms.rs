@@ -16,11 +16,11 @@
 use core::marker::PhantomData;
 
 use recipher_aead::plaintext::{Error, Path, Step};
-use recipher_aead::seal::{seal_all, Cipher};
+use recipher_aead::seal::Cipher;
 use recipher_aead::shape::{self, Locate, MapRules, SeqRules, Settle};
 use recipher_aead::{
     Encrypt, EncryptError, EncryptRef, EncryptSink, FixedType, IntoAad, Logical, MapSink, Node,
-    Pending, Physical, Refusal, SeqSink, Sink, SourceError, Tee,
+    Physical, Plaintext, Refusal, SeqSink, Sink, SourceError, Tee,
 };
 
 use vitaminc_protected::OpaqueDebug;
@@ -748,20 +748,20 @@ where
 pub type WithTerms<L> = (Node<L>, Vec<Term>);
 
 /// Walk `value` into the encrypting sink and the terms sink at once,
-/// without sealing: the planned tree of pending leaves, and every term.
+/// without sealing: the staged tree of plaintext leaves, and every term.
+/// No context is involved: [`Node::seal`] seals the tree under one.
 ///
 /// # Errors
 ///
 /// Everything [`EncryptSink`] refuses, plus what [`Terms`] refuses, which
 /// arrives as [`EncryptError::Source`] carrying a [`TermError`].
-pub fn plan_with_terms<'a, P, E, A>(value: P, aad: A) -> Result<WithTerms<Pending>, EncryptError<E>>
+pub fn plan_with_terms<P, E>(value: P) -> Result<WithTerms<Plaintext>, EncryptError<E>>
 where
     P: Encrypt,
-    A: IntoAad<'a>,
 {
     let mut terms = Vec::new();
     let (planned, ()) = value.visit(Tee(
-        EncryptSink::root(aad),
+        EncryptSink::new(),
         Terms::beside_encryption(&mut terms),
     ))?;
     Ok((planned, terms))
@@ -783,7 +783,11 @@ where
     C: Cipher,
     A: IntoAad<'a>,
 {
-    let (planned, terms) = plan_with_terms(value, aad)?;
-    Ok((seal_all(cipher, planned)?, terms))
+    let (planned, terms) = plan_with_terms(value)?;
+    let sealed = planned
+        .seal(&aad.into_aad(), |plaintext, aad| {
+            cipher.seal(plaintext, aad)
+        })
+        .map_err(EncryptError::Cipher)?;
+    Ok((sealed, terms))
 }
-

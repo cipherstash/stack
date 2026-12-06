@@ -1,14 +1,14 @@
 //! Encryption: a value walked into an [`EncryptSink`], then sealed.
 //!
-//! [`plan`] walks a value into a tree of pending leaves. [`encrypt`] then
-//! seals that tree with a cipher. [`shape`] has the rules a value must keep
-//! to be encrypted. Both functions are re-exported from the crate root.
+//! [`plan`] walks a value into a staged tree of plaintext leaves.
+//! [`encrypt`] then seals that tree with a cipher. [`shape`] has the rules
+//! a value must keep to be encrypted. Both functions are re-exported from the crate root.
 
 pub mod shape;
 mod sink;
 
 use crate::plaintext::{Encrypt, Error, SourceError};
-use crate::seal::{seal_all, Cipher, LeafCount, Node, Pending, SealError};
+use crate::seal::{Cipher, Node, Plaintext};
 use crate::IntoAad;
 use shape::Refusal;
 
@@ -23,14 +23,11 @@ pub use sink::EncryptSink;
 /// A cipher's own error is printed in the message rather than chained as
 /// the `source()`, so a cipher error type need not implement `Error`.
 ///
-/// Detected data-model and batch-count violations are errors, including
-/// a value too long for the frame's `u32` length
-/// prefixes ([`Unencryptable::Unwritable`],
-/// [`Unencryptable::UnframablePassthrough`]) and a cipher that returns the
-/// wrong number of leaves ([`EncryptError::Count`]). The value often comes
-/// from a host (a JavaScript object, a Go frame) and the cipher may be a
-/// remote key provider, so neither is under the caller's control. A panic
-/// there would let hostile input or a bad response abort the process: in
+/// Detected data-model violations are errors, including a value too long
+/// for the frame's `u32` length prefixes ([`Unencryptable::Unwritable`],
+/// [`Unencryptable::UnframablePassthrough`]). The value often comes from a
+/// host (a JavaScript object, a Go frame), so it is not under the caller's
+/// control. A panic there would let hostile input abort the process: in
 /// the Node binding, a panic aborts Node.
 ///
 /// A type that derives `Encrypt` cannot hit most of these. The derive
@@ -55,10 +52,6 @@ pub enum EncryptError<E> {
     /// value. See [`Refusal`].
     #[error("cannot encrypt: {0}")]
     Shape(Refusal),
-    /// The cipher returned the wrong number of leaves: a cipher bug, not a
-    /// problem with the value.
-    #[error("cipher returned {0}")]
-    Count(LeafCount),
 }
 
 impl<E> Error for EncryptError<E> {
@@ -73,17 +66,9 @@ impl<E> From<Refusal> for EncryptError<E> {
     }
 }
 
-impl<E> From<SealError<E>> for EncryptError<E> {
-    fn from(error: SealError<E>) -> Self {
-        match error {
-            SealError::Cipher(e) => Self::Cipher(e),
-            SealError::Count(count) => Self::Count(count),
-        }
-    }
-}
-
-/// Walk a source into a tree of pending leaves. No cipher is involved:
-/// this is the whole of the data-model work, and it is synchronous.
+/// Walk a source into a staged tree of plaintext leaves. This uses no
+/// cipher and no context, and it is synchronous. [`Node::seal`] seals the
+/// result under a context.
 ///
 /// # Errors
 ///
@@ -95,16 +80,15 @@ impl<E> From<SealError<E>> for EncryptError<E> {
 ///
 /// ```
 /// use recipher_aead::{plan, CipherText};
-/// let tree = plan::<_, std::convert::Infallible, _>(42u32, "account")?;
+/// let tree = plan::<_, std::convert::Infallible>(42u32)?;
 /// assert!(matches!(tree, CipherText::Single(_)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn plan<'a, P, E, A>(value: P, aad: A) -> Result<Node<Pending>, EncryptError<E>>
+pub fn plan<P, E>(value: P) -> Result<Node<Plaintext>, EncryptError<E>>
 where
     P: Encrypt,
-    A: IntoAad<'a>,
 {
-    value.visit(EncryptSink::root(aad))
+    value.visit(EncryptSink::new())
 }
 
 /// Encrypt any source.
@@ -126,6 +110,9 @@ where
     C: Cipher,
     A: IntoAad<'a>,
 {
-    Ok(seal_all(cipher, plan(value, aad)?)?)
+    plan(value)?
+        .seal(&aad.into_aad(), |plaintext, aad| {
+            cipher.seal(plaintext, aad)
+        })
+        .map_err(EncryptError::Cipher)
 }
-

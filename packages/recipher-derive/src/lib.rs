@@ -13,7 +13,7 @@
 //!     age: u32,
 //! }
 //! # let user = User { name: "Ada".into(), age: 37 };
-//! # let plan = recipher_aead::plan::<_, std::convert::Infallible, _>(user, ()).unwrap();
+//! # let plan = recipher_aead::plan::<_, std::convert::Infallible>(user).unwrap();
 //! # assert!(matches!(plan, recipher_aead::CipherText::Map(entries) if entries.len() == 2));
 //! ```
 //!

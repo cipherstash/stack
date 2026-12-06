@@ -1,9 +1,11 @@
 //! Canonical execution shared by the cipher-directed and declaration APIs.
-use crate::cipher::{bind_keys, open_keyed, KeyedCipherText, PendingStackCipherText};
-use crate::cipher::{CipherRef, Request, Responses};
+use crate::cipher::{open_tree, seal_tree, CipherRef, Request};
 use crate::Pending;
 use crate::{Descriptor, Error, KeysetCipher, StackCipher, StackCipherText};
-use recipher_aead::{CipherText, Decrypt, Encrypt, IntoAad, IntoContext};
+use recipher_aead::seal::leaves;
+use recipher_aead::{
+    Context, Decrypt, Encrypt, IntoAad, IntoContext, Node, Plaintext, Unspecified,
+};
 use vitaminc_protected::NonEmpty;
 
 /// Internal term operation. It is deliberately inaccessible to target authors.
@@ -46,6 +48,10 @@ pub(crate) fn open_native<'a, 'c, P: Decrypt + Send + 'static, K, T: IntoContext
 /// be empty. Mapping its encrypted output preserves that policy. Structural
 /// target operations use `encrypt_native` and retain its nonempty requirement.
 ///
+/// The walk of `source` stages the value for encryption. It seals nothing
+/// and uses no context. The context is applied when the staged value is
+/// sealed.
+///
 /// A refused context drops `source` as it is. Every caller passes a borrow,
 /// or checks the context first ([`ciphertext`](super::ciphertext) does), so
 /// no plaintext copy reaches that path.
@@ -61,9 +67,12 @@ pub(crate) fn encrypt_opaque<'a, 'c, S: Encrypt, K, T: IntoContext<'c>>(
     }
     let piece = context.clone().into_owned();
     let aad = context.into_aad().into_owned();
-    match PendingStackCipherText::plan(source, aad) {
-        Ok(tree) => seal_pending(cipher, tree, descriptor).under_context(piece.clone(), piece),
-        Err(error) => Pending::ready(cipher, Err(error)),
+    // A value the walk refuses (a map with a repeated key, a container
+    // whose every child is a passthrough, a nesting deeper than the
+    // transport carries) is `Aead`, as it is when it is sealed in one step.
+    match recipher_aead::plan::<_, Unspecified>(source) {
+        Ok(tree) => seal_pending(cipher, tree, aad, descriptor).under_context(piece.clone(), piece),
+        Err(_) => Pending::ready(cipher, Err(Error::Aead)),
     }
 }
 /// The opening half of [`encrypt_opaque`].
@@ -74,22 +83,18 @@ pub(crate) fn open_opaque<'a, 'c, P: Decrypt + Send + 'static, K, T: IntoContext
 ) -> Pending<'a, P, K> {
     let context = context.into_context();
     let descriptor = Descriptor::from_piece(&context);
-    // Fast path, as in `seal_pending`; `dispatch` is the gate.
-    if let Err(e) = descriptor.check() {
-        return Pending::ready(cipher, Err(e));
-    }
-    let requests = retrieve_requests(&tree, &descriptor);
     let piece = context.clone().into_owned();
     let aad = context.into_aad().into_owned();
-    Pending::request(cipher, requests, move |responses| {
-        let keyed = keyed_from_responses(tree, responses)?;
-        open_keyed(keyed, aad)
-    })
-    .under_context(piece.clone(), piece)
+    open_pending(cipher, tree, aad, descriptor).under_context(piece.clone(), piece)
 }
-pub(crate) fn seal_pending<'a, K>(
+
+/// Seal a staged value. One request under `descriptor` generates a data
+/// key for each leaf. Then one pass seals every leaf under the AAD its
+/// place derives from `aad`.
+fn seal_pending<'a, K>(
     cipher: &'a KeysetCipher<'_, K>,
-    tree: PendingStackCipherText,
+    tree: Node<Plaintext>,
+    aad: Context<'static>,
     descriptor: Descriptor,
 ) -> Pending<'a, StackCipherText, K> {
     // Fast path: refuse an over-long descriptor before a single request
@@ -104,7 +109,7 @@ pub(crate) fn seal_pending<'a, K>(
     let known = cipher.loaded_state().map(|keyset| keyset.id);
     let mut requests: Vec<Request> =
         std::iter::repeat_with(|| Request::generate_under(descriptor.clone()))
-            .take(tree.key_count())
+            .take(tree.leaf_count())
             .collect();
     if known.is_none() {
         requests.push(Request::selected_keyset());
@@ -114,75 +119,42 @@ pub(crate) fn seal_pending<'a, K>(
             Some(keyset_id) => keyset_id,
             None => responses.next_keyset()?.id,
         };
-        tree.seal_with(keyset_id, responses.drain_generated())
-            .map_err(Error::from)
+        seal_tree(tree, &aad, keyset_id, &mut responses.drain_generated()).map_err(Error::from)
     })
 }
 
-/// Retrieve every leaf's data key and bind it onto its leaf, ready for
-/// [`open_keyed`].
-pub(crate) fn bind_pending<'a, K>(
+/// Open an encrypted value into `T`. One request under `descriptor`
+/// retrieves every leaf's data key. Then one pass opens every leaf under
+/// the AAD its place derives from `aad`.
+pub(crate) fn open_pending<'a, T: Decrypt + 'a, K>(
     cipher_ref: impl Into<CipherRef<'a, K>>,
-    ciphertext: StackCipherText,
+    tree: StackCipherText,
+    aad: Context<'static>,
     descriptor: Descriptor,
-) -> Pending<'a, KeyedCipherText, K> {
+) -> Pending<'a, T, K> {
     let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
     // Fast path, as in `seal_pending`; `dispatch` is the gate.
     if let Err(e) = descriptor.check() {
-        return Pending::ready(cipher_ref, Err(e));
+        return Pending::failed(cipher_ref, e);
     }
-    let requests = retrieve_requests(&ciphertext, &descriptor);
+    let requests = retrieve_requests(&tree, &descriptor);
     Pending::request(cipher_ref, requests, move |responses| {
-        keyed_from_responses(ciphertext, responses)
+        open_tree(tree, &aad, &mut responses.drain_retrieved())
     })
 }
 
-fn keyed_from_responses(
-    ciphertext: StackCipherText,
-    responses: &mut Responses,
-) -> Result<KeyedCipherText, Error> {
-    let mut keys = responses.drain_retrieved();
-    // Too few keys for the tree, or keys left over once it is bound, both
-    // mean `retrieve_requests` and `bind_keys` disagreed about the tree's
-    // shape: a composition bug in this module, not a data error — so
-    // `ResponseShape`, never `Aead`, which would read as tampering.
-    let keyed = bind_keys(ciphertext, &mut keys).map_err(|_| Error::ResponseShape)?;
-    if keys.next().is_some() {
-        return Err(Error::ResponseShape);
-    }
-    Ok(keyed)
-}
-
-fn retrieve_requests(ciphertext: &StackCipherText, descriptor: &Descriptor) -> Vec<Request> {
-    let mut out = Vec::new();
-    collect_retrieve_requests(ciphertext, descriptor, &mut out);
-    out
-}
-
-fn collect_retrieve_requests(
-    ciphertext: &StackCipherText,
-    descriptor: &Descriptor,
-    out: &mut Vec<Request>,
-) {
-    match ciphertext {
-        CipherText::Single(leaf) | CipherText::EmptySequence(leaf) | CipherText::EmptyMap(leaf) => {
-            out.push(Request::retrieve_under(
+/// One request for each leaf's data key, in the order the leaves are
+/// opened in.
+fn retrieve_requests(tree: &StackCipherText, descriptor: &Descriptor) -> Vec<Request> {
+    leaves(tree)
+        .into_iter()
+        .map(|leaf| {
+            Request::retrieve_under(
                 *leaf.iv(),
                 leaf.tag().to_vec(),
                 descriptor.clone(),
                 leaf.keyset_id(),
-            ));
-        }
-        CipherText::Sequence(items) => {
-            for item in items {
-                collect_retrieve_requests(item, descriptor, out);
-            }
-        }
-        CipherText::Map(entries) => {
-            for (_, value) in entries {
-                collect_retrieve_requests(value, descriptor, out);
-            }
-        }
-        CipherText::Passthrough(_) | CipherText::Term(_) => {}
-    }
+            )
+        })
+        .collect()
 }

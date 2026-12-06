@@ -93,9 +93,6 @@ fn encrypt_error<E>(error: EncryptError<E>) -> Error {
         EncryptError::Source(source) => JsFault::from_source(&source),
         EncryptError::Shape(shape) => Error::new(Status::InvalidArg, format!("encrypt: {shape}")),
         EncryptError::Cipher(_) => Error::new(Status::GenericFailure, "encrypt: cipher failed"),
-        EncryptError::Count(count) => {
-            Error::new(Status::GenericFailure, format!("encrypt: {count}"))
-        }
     }
 }
 

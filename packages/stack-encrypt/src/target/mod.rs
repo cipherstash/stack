@@ -166,7 +166,7 @@ pub(crate) mod index;
 mod operations;
 mod source;
 
-pub(crate) use self::core::{bind_pending, seal_pending};
+pub(crate) use self::core::open_pending;
 pub use conversion::{DecryptFrom, DecryptSource, EncryptInto, EncryptTarget};
 #[doc(hidden)]
 pub use index::check_indexes;

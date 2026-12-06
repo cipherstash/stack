@@ -13,7 +13,7 @@ use recipher_aead::plaintext::kinds::jiff as conv;
 use recipher_aead::plaintext::render;
 use recipher_aead::seal::Cipher;
 use recipher_aead::{
-    Context, Encrypt, EncryptError, Float, Int, Logical, Physical, Refusal, SeqSink, Sink,
+    Context, Encrypt, EncryptError, Float, Int, IntoAad, Logical, Physical, Refusal, SeqSink, Sink,
     SourceError, TimeUnit, Unencryptable,
 };
 use recipher_normalize::{
@@ -1036,7 +1036,7 @@ fn a_uuid_has_a_domain_of_its_own() {
     let mut terms = Vec::new();
     let (_, ()) = id
         .visit(recipher_aead::Tee(
-            recipher_aead::EncryptSink::<()>::root(()),
+            recipher_aead::EncryptSink::<()>::new(),
             recipher_normalize::Terms::new(&mut terms),
         ))
         .expect("walks");
@@ -1123,7 +1123,7 @@ fn refused(error: NormalizeError, at: &str) -> Option<(NormalizeError, String)> 
 
 #[test]
 fn plan_with_terms_has_every_term_without_a_cipher() {
-    let (planned, terms) = plan_with_terms::<_, Refused, _>(user(), "ctx").expect("plans");
+    let (planned, terms) = plan_with_terms::<_, Refused>(user()).expect("plans");
     assert_eq!(paths(&terms), [".ages[0]", ".ages[1]", ".ages[2]"]);
     assert_eq!(terms[0].normalized.domain, domain::INTEGER);
     assert_eq!(
@@ -1139,7 +1139,12 @@ fn plan_with_terms_has_every_term_without_a_cipher() {
             .risky_ref()
     );
     // The plan is the same one `encrypt` would seal.
-    let sealed = recipher_aead::seal::seal_all(&Counting::default(), planned).expect("seals");
+    let cipher = Counting::default();
+    let sealed = planned
+        .seal(&"ctx".into_aad(), |plaintext, aad| {
+            cipher.seal(plaintext, aad)
+        })
+        .expect("seals");
     assert!(matches!(sealed, recipher_aead::CipherText::Map(_)));
 }
 
@@ -1171,7 +1176,7 @@ fn scalars_without_a_domain_and_passthroughs_get_no_term_and_a_null_gets_one() {
             map.end()
         }
     }
-    let (_, terms) = plan_with_terms::<_, Refused, _>(Doc, "ctx").expect("plans");
+    let (_, terms) = plan_with_terms::<_, Refused>(Doc).expect("plans");
     assert_eq!(
         paths(&terms),
         [".missing", ".name"],
@@ -1189,9 +1194,7 @@ fn an_unknown_logical_type_stops_the_walk() {
         Some(Logical::from_wire(200, 0).expect("unknown")),
         Physical::Int(Int::I32(1)),
     );
-    let err = plan_with_terms::<_, Refused, _>(vec![newer], "ctx")
-        .err()
-        .expect("refused");
+    let err = plan_with_terms::<_, Refused>(vec![newer]).expect_err("refused");
     assert_eq!(term_error(&err), refused(NormalizeError::NoDomain, "[0]"));
 }
 
@@ -1202,7 +1205,7 @@ fn paths_follow_the_nesting() {
     inner.insert("k", vec![vec![1u8, 2]]);
     let mut outer = BTreeMap::new();
     outer.insert("m", vec![inner]);
-    let (_, terms) = plan_with_terms::<_, Refused, _>(outer, "ctx").expect("plans");
+    let (_, terms) = plan_with_terms::<_, Refused>(outer).expect("plans");
     assert_eq!(paths(&terms), [".m[0].k[0]"]);
     assert_eq!(terms[0].normalized.domain, domain::BYTES);
 }
@@ -1221,9 +1224,7 @@ fn sibling_paths_name_only_their_own_keys() {
     doc.insert("a", vec![first.clone(), second]);
     doc.insert("bb", vec![first]);
     for found in [
-        plan_with_terms::<_, Refused, _>(doc.clone(), "ctx")
-            .expect("plans")
-            .1,
+        plan_with_terms::<_, Refused>(doc.clone()).expect("plans").1,
         terms(doc).expect("walks"),
     ] {
         assert_eq!(
@@ -1243,9 +1244,7 @@ fn sibling_paths_name_only_their_own_keys() {
 
 #[test]
 fn an_unassigned_code_point_stops_the_walk_with_the_normalize_error() {
-    let err = plan_with_terms::<_, Refused, _>("\u{378}", "ctx")
-        .err()
-        .expect("refused");
+    let err = plan_with_terms::<_, Refused>("\u{378}").expect_err("refused");
     assert_eq!(
         term_error(&err),
         refused(NormalizeError::UnassignedCodePoint, "")
@@ -1260,9 +1259,7 @@ fn a_refusal_names_the_field_only_on_request() {
     inner.insert("ada@example.com", vec!["ok", "\u{378}"]);
     let mut outer = BTreeMap::new();
     outer.insert("emails", vec![inner]);
-    let err = plan_with_terms::<_, Refused, _>(outer, "ctx")
-        .err()
-        .expect("refused");
+    let err = plan_with_terms::<_, Refused>(outer).expect_err("refused");
     assert_eq!(
         term_error(&err),
         refused(
@@ -1308,9 +1305,7 @@ fn the_normalize_error_is_on_the_source_chain() {
             .into_iter()
             .find_map(|e| e.downcast_ref::<NormalizeError>().copied())
     };
-    let encrypting = plan_with_terms::<_, &str, _>(vec!["\u{378}"], "ctx")
-        .err()
-        .expect("refused");
+    let encrypting = plan_with_terms::<_, &str>(vec!["\u{378}"]).expect_err("refused");
     assert_eq!(
         reason(&encrypting),
         Some(NormalizeError::UnassignedCodePoint)
@@ -1484,8 +1479,6 @@ fn terms_alone_refuses_a_value_invalid_for_its_logical_type() {
 #[test]
 fn an_invalid_logical_value_is_refused_by_the_encrypt_sink_first() {
     let invalid = recipher_aead::Raw(Some(Logical::Date), Physical::Text("2024-01-01"));
-    let err = plan_with_terms::<_, Refused, _>(invalid, "ctx")
-        .err()
-        .expect("refused");
+    let err = plan_with_terms::<_, Refused>(invalid).expect_err("refused");
     assert!(matches!(err, EncryptError::Shape(_)), "{err:?}");
 }
