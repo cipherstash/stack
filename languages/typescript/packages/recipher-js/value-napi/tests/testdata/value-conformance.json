@@ -712,6 +712,63 @@
       "name": "ct-none-in-sequence",
       "transport": "03010000000204000000deadbeef",
       "rule": "ADR 0001 section 3: CT_NONE is refused wherever it appears"
+    },
+    {
+      "name": "ct-passthrough-without-length",
+      "transport": "0500",
+      "rule": "A passthrough node (0x05) is a u32 length and then the frame of its value; a frame with no length before it is refused"
+    },
+    {
+      "name": "ct-passthrough-length-short-of-frame",
+      "transport": "03020000000501000000f00100000000",
+      "rule": "A passthrough's length must cover exactly one frame node; a length that ends inside the frame is refused"
+    },
+    {
+      "name": "ct-passthrough-two-frames",
+      "transport": "0502000000000000",
+      "rule": "A passthrough's length must cover exactly one frame node; a second node inside the length is refused"
+    },
+    {
+      "name": "ct-passthrough-length-past-end",
+      "transport": "050500000000",
+      "rule": "A passthrough's length cannot be more than the bytes that are left"
+    },
+    {
+      "name": "ct-term-length-truncated",
+      "transport": "080100",
+      "rule": "A term node (0x08) is a u32 length and then its bytes; a length cut short is refused"
+    },
+    {
+      "name": "ct-term-past-end",
+      "transport": "0805000000aabb",
+      "rule": "A term's length cannot be more than the bytes that are left"
+    },
+    {
+      "name": "ct-term-trailing-byte",
+      "transport": "0801000000aabb",
+      "rule": "A tree must use every byte: a byte after a complete term is refused"
+    },
+    {
+      "name": "ct-kind-0x09",
+      "transport": "0901000000ab",
+      "rule": "0x09 is not a kind; the kinds are 0x01 and 0x03 to 0x08"
+    }
+  ],
+  "ciphertext_vectors": [
+    {
+      "name": "ct-map-of-leaf-and-term",
+      "transport": "040200000001000000630102000000abcd0200000065710803000000010203",
+      "rule": "A term node is 0x08, a u32 length and the term's bytes; the map key above it says which term it is"
+    },
+    {
+      "name": "ct-map-of-leaf-and-passthrough",
+      "transport": "040200000001000000610101000000ab020000006964050100000000",
+      "rule": "A passthrough node is 0x05, a u32 length and the frame of its value"
+    },
+    {
+      "name": "ct-term-in-sequence",
+      "transport": "03020000000101000000ab0800000000",
+      "rule": "The codec reads and writes a term wherever the tree has one, including an empty term; the walk, not the codec, takes a term only as an entry of a map"
     }
   ]
 }

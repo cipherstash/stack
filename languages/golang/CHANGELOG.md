@@ -113,6 +113,23 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Breaking
 
+- **A search term is a node of its own in a ciphertext tree.** The bytes
+  of a ciphertext tree between Go and Stack Encrypt change. Stack Encrypt
+  is built into this module, so only code that reads or writes those bytes
+  itself has to change. The sealed values and the terms are the same bytes
+  as before.
+  - Stack Encrypt now writes each index output (`eq`, `match`, `ore`,
+    `ope`) as a term node. `frame.UnmarshalCipherText` returns a term node
+    as the new type `frame.Term`. A `frame.Term` has the term's bytes.
+    Before, an index output came back as a `value.Plain` of bytes.
+  - `frame.MarshalCipherText` writes a `frame.Term` as kind `0x08`, then a
+    `u32` length and the bytes.
+  - A passthrough node now gives the length of its frame before the frame.
+    The decoder refuses a passthrough whose frame ends early or leaves
+    bytes over.
+  - Code that walks a decoded tree needs a case for `frame.Term`.
+  - A diagnostic's `Found` can be `"term"`, for a search term where a
+    sealed value must be.
 - **A `TextMatch` field stores text that cuts no token.** Such text is an
   empty string, one letter, or separators alone. Before, `Encrypt` refused
   it with `ErrTerm`. Now the value is stored with an empty match filter, as

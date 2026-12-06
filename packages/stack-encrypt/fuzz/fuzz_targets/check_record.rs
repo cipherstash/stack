@@ -17,10 +17,10 @@
 //! exactly when the model does — the rules from the record docs, written
 //! independently of the walk: one map, or a sequence of maps; every
 //! ciphertext-bearing plan field present exactly once in every row; that
-//! field a map with exactly one `"c"`; and under that `"c"` no passthrough
-//! and no repeated map key at any depth. A target field (one naming an EQL
-//! type) is present exactly once with exactly one `"eql"` node, which is a
-//! passthrough carrying bytes.
+//! field a map with exactly one `"c"`; and under that `"c"` no passthrough,
+//! no term and no repeated map key at any depth. A target field (one naming
+//! an EQL type) is present exactly once with exactly one `"eql"` node, which
+//! is a passthrough carrying bytes.
 //!
 //! Plans parse under a fixed resolver holding one producible type, `TextEq`
 //! over strings, so the target checks in `Plan::new_with` and the `"eql"`
@@ -39,7 +39,7 @@ use stack_encrypt::dynamic::{
 };
 use stack_encrypt::{
     Encrypt, KeysetCipher, Label, PassthroughFrame, Pending, SealedValue, StackCipher,
-    StackCipherText,
+    StackCipherText, Term,
 };
 use uuid::Uuid;
 use vitaminc_protected::{AsProtectedRef as _, Controlled};
@@ -288,7 +288,9 @@ impl PlanSpec {
 
 /// A stored ciphertext tree, with every `CipherText` variant reachable. A
 /// passthrough carries a null or bytes: a target field's `"eql"` node is a
-/// passthrough of bytes, and one of anything else is refused.
+/// passthrough of bytes, and one of anything else is refused. A term node
+/// has fixed bytes. An index output is a term. A term under `"c"` is
+/// refused.
 #[derive(Arbitrary, Debug)]
 enum Tree {
     Single,
@@ -296,6 +298,7 @@ enum Tree {
     EmptyMap,
     Passthrough,
     PassthroughBytes,
+    Term,
     Sequence(Vec<Tree>),
     Map(Vec<(Name, Tree)>),
 }
@@ -325,6 +328,7 @@ impl Tree {
             Tree::EmptyMap => StackCipherText::EmptyMap(leaf()),
             Tree::Passthrough => passthrough(Raw(None, Physical::Null)),
             Tree::PassthroughBytes => passthrough(b"{}"),
+            Tree::Term => StackCipherText::Term(Term::new(vec![0xAB; 32])),
             Tree::Sequence(items) => {
                 StackCipherText::Sequence(items.into_iter().map(Tree::into_ciphertext).collect())
             }
@@ -337,11 +341,11 @@ impl Tree {
         }
     }
 
-    /// A subtree fit to sit under `"c"`: no passthrough, and no map with a
-    /// key given twice, at any depth.
+    /// A subtree fit to sit under `"c"`: no passthrough, no term, and no map
+    /// with a key given twice, at any depth.
     fn is_clean(&self) -> bool {
         match self {
-            Tree::Passthrough | Tree::PassthroughBytes => false,
+            Tree::Passthrough | Tree::PassthroughBytes | Tree::Term => false,
             Tree::Sequence(items) => items.iter().all(Tree::is_clean),
             Tree::Map(entries) => {
                 let unique = entries
