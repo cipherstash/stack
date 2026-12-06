@@ -73,7 +73,7 @@ base64ct = { version = "1.7", features = ["alloc"] }
 futures = "0.3.25"
 serde_cbor = "0.11.2"
 serdect = { version = "0.3.0", features = ["zeroize"] }
-sha2 = "0.10.6"
+sha2 = { version = "0.11", features = ["zeroize"] }
 
 # Native-only and behind the `profile` feature: `stack-profile` is the
 # filesystem-backed profile/config layer used by `SecretKey` (the on-disk

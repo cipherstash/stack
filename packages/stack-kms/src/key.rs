@@ -103,11 +103,19 @@ impl DataKey {
         key_material: &ViturKeyMaterial,
     ) -> Result<Self, InvalidKeyMaterialError> {
         let cipher = ProxyCipher::new(key.keyset.keyset());
-        // `rect` is reencrypted key material — the derived data key is a hash of
-        // it — so wipe the returned copy on drop; zerokms-keyset wipes its own
-        // intermediate block buffer. (The Sha256 block buffer keeps the final
-        // <=64-byte block; sha2 0.10 doesn't implement Zeroize and changing the
-        // hash would alter the derived key, so that residue is accepted.)
+        // The data key is the hash of `rect`, the re-encrypted key material.
+        // `Zeroizing` wipes this copy of `rect` when it drops.
+        // zerokms-keyset wipes its own block buffer.
+        //
+        // sha2's `zeroize` feature wipes the hasher when it drops, and
+        // `finalize` drops it. The wipe covers the hash state, the block
+        // count and the buffer with the last block of `rect`.
+        //
+        // The feature does not wipe the local variables of the compression
+        // function or of `finalize`. The first contain values computed from
+        // `rect`. The second contain a copy of the data key. The feature also
+        // does not wipe a copy the compiler leaves on the stack when the
+        // hasher moves.
         let rect = Zeroizing::new(cipher.reencrypt::<16>(&iv, key_material)?);
 
         let mut hasher = Sha256::new();
@@ -514,6 +522,54 @@ mod tests {
                         "length {len} must be rejected as InvalidKeyMaterial, got: {other:?}"
                     ),
                 }
+            }
+        }
+    }
+
+    mod data_key {
+        use super::*;
+        use zerokms_protocol::testing::index_key_kat;
+
+        fn kat_client_key() -> ClientKey {
+            ClientKey::from_hex_v1(uuid::Uuid::nil(), index_key_kat::KEYSET_HEX).unwrap()
+        }
+
+        fn kat_material() -> zerokms_protocol::ViturKeyMaterial {
+            index_key_kat::key_material().into()
+        }
+
+        /// Known-answer test for the data key: SHA-256 of the key material
+        /// after the client key re-encrypts it under the IV. A data key that
+        /// changed would leave every stored value unreadable. The Go encrypt
+        /// guest pins the same three answers, in
+        /// `languages/golang/encrypt/guest/tests/key_derivation.rs`.
+        #[test]
+        fn from_key_material_matches_the_known_answers() {
+            let ascending: [u8; 16] = core::array::from_fn(|i| i as u8);
+            let cases: [([u8; 16], &str); 3] = [
+                (
+                    [0x00; 16],
+                    "04c0fdcd556654826b741f161cd05c978ab1fb31ace426c2b664c40ce2065150",
+                ),
+                (
+                    [0xff; 16],
+                    "c23564f65cf8bd26aa310fed2a09085d86403c3f0a2c6611ad6ce9c20ec1e941",
+                ),
+                (
+                    ascending,
+                    "3d43f70ecc4262db882410396e270cec0f47fb807841ba457c1f22e34e114999",
+                ),
+            ];
+
+            let client_key = kat_client_key();
+            let material = kat_material();
+            for (iv, expected) in cases {
+                let data_key = DataKey::from_key_material(&client_key, iv, &material).unwrap();
+                assert_eq!(
+                    base16ct::lower::encode_string(data_key.key()),
+                    expected,
+                    "data key for IV {iv:02x?}",
+                );
             }
         }
     }
