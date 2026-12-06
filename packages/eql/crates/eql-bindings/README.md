@@ -212,16 +212,24 @@ The configuration is part of the stored
 format, so changing it means a new domain or payload version. A filter can
 match a row that does not contain the query, so re-check after decrypting
 where that matters. Write the stored column on the left, `col @@ query`: the
-other order finds nothing until #1171 is fixed. Text that cuts no token
-(empty strings, one letter) cannot be stored in a `TextMatch` column, and a
-`TextMatchQuery` for it is refused too: one filter type builds both, and an
-empty filter as a query would match every row.
+other order finds nothing until #1171 is fixed.
+
+Some text cuts no token, such as an empty string or one letter. Every match
+type stores such text with the empty filter, `"bf": []`: `TextMatch`,
+`TextSearch` and `TextSearchOre`. No `@@` query finds an empty filter,
+because a query's filter is never empty:
+
+- This crate refuses a query of such text.
+- EQL v4's SQL raises on a query operand whose `bf` is empty, in every
+  match query domain. So an operand built by hand is refused too.
+
+The empty filter tells anyone who can read the column that the value cuts
+no token. A `@@` between two stored values is not a query, and no producer
+builds one. Two stored empty filters match each other there, as in v3.
+
 `TextSearch` stores all three terms (`TextEq`'s `hm`, `TextOrd`'s `op` and
-`TextMatch`'s `bf`). Text that cuts no token is stored with the empty
-filter (`"bf": []`, the `SearchBloomFilter` field type): `=` and `<` find it
-through `hm` and `op`, and no `@@` query does, because a query's filter is
-never empty. (A `@@` between two stored values, which no producer builds, is
-not a query: two stored empty filters match each other there, as in v3.) Its query carries only the term its operator reads: build it
+`TextMatch`'s `bf`). `=` and `<` find text that cuts no token through `hm`
+and `op`. Its query carries only the term its operator reads: build it
 through `TextSearchEqualityQuery` (`=`, `<>`), `TextSearchOrderQuery` (`<`,
 `<=`, `>`, `>=`) or `TextSearchMatchQuery` (`@@`) and convert into
 `TextSearchQuery`, and the by-name dispatch picks the one for the index that

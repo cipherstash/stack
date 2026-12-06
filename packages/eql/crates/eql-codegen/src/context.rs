@@ -98,10 +98,28 @@ pub fn v4_optional_query_terms(domain: &Domain) -> bool {
     domain.terms.contains(&Term::Bloom) && Term::payload_terms(domain.terms).len() > 1
 }
 
-/// The term an extractor over a query operand reads, for an operand whose
-/// terms are optional in EQL v4 ([`v4_optional_query_terms`]): the extractor
-/// raises, naming the term and the operators that read it, when the operand
-/// carries none, rather than answer `NULL` and match no row.
+/// Whether the EQL v4 extractor of `term` over `domain`'s query operand
+/// raises when the operand has no such term, or has it as `null` or as an
+/// empty array. Two kinds of extractor do:
+///
+/// - Every extractor over an operand whose terms are optional
+///   ([`v4_optional_query_terms`]). A missing term would otherwise read as
+///   `NULL` and match no row.
+/// - The match extractor over every operand, `query_text_match` included. A
+///   match query's filter is never empty, in any type. An empty filter is
+///   the filter of text that cuts no match token. A stored filter of such
+///   text is empty too, so a query with an empty filter would find the
+///   stored values that no match query should find.
+///
+/// EQL v4 only: an `eql_v3` extractor reads its term as before.
+pub fn v4_query_term_raises(domain: &Domain, term: Term) -> bool {
+    v4_optional_query_terms(domain) || term == Term::Bloom
+}
+
+/// The term an extractor over a query operand reads, for an extractor that
+/// raises in EQL v4 ([`v4_query_term_raises`]): the extractor raises, naming
+/// the term and the operators that read it, when the operand carries none,
+/// rather than answer `NULL` and match no row.
 #[derive(serde::Serialize)]
 pub struct RequiredTerm {
     /// sql_str-escaped JSON key, e.g. `hm`.
@@ -114,9 +132,10 @@ pub struct RequiredTerm {
 }
 
 /// The [`RequiredTerm`] for `term`'s extractor over `domain`'s query operand
-/// `query_dom`, or `None` when the operand's terms are not optional.
+/// `query_dom`, or `None` when the extractor does not raise in EQL v4
+/// ([`v4_query_term_raises`]).
 pub fn required_term(domain: &Domain, term: Term, query_dom: &str) -> Option<RequiredTerm> {
-    if !v4_optional_query_terms(domain) {
+    if !v4_query_term_raises(domain, term) {
         return None;
     }
     // The operators this extractor answers on this domain: an operator two
@@ -343,8 +362,9 @@ pub enum FnEntry {
         ret: String,       // e.g. eql_v3_internal.hmac_256 (selection STAYS in Rust)
         extractor: String, // e.g. eq_term
         ctor: String,      // e.g. hmac_256 (called as {{ internal_schema }}.{{ ctor }})
-        // Set on an extractor over a query operand whose terms are optional
-        // in EQL v4: the v4 body raises when the term is absent.
+        // Set on an extractor over a query operand that raises in EQL v4
+        // (`v4_query_term_raises`): the v4 body raises when the term is
+        // absent or empty.
         required: Option<RequiredTerm>,
     },
     Wrapper {
@@ -393,7 +413,7 @@ pub fn extractor_entry(term: Term) -> FnEntry {
 }
 
 /// [`extractor_entry`] over a query operand: in EQL v4 it raises when the
-/// operand lacks the term, if the operand's terms are optional there
+/// operand lacks the term, if the extractor is one that raises there
 /// ([`required_term`]).
 pub fn query_extractor_entry(domain: &Domain, term: Term, query_dom: &str) -> FnEntry {
     extractor_entry_requiring(term, required_term(domain, term, query_dom))

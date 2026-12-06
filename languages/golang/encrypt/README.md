@@ -413,7 +413,7 @@ filter: a valid value that no query matches, so an optional or short value can
 live under `match`. The empty filter tells anyone who can read the column that
 the value is one of those. A match *query* of such text is refused with
 `ErrTerm`, because an empty filter as a query would match every row. An EQL
-`TextMatch` field is stricter, as "EQL columns" below says.
+`TextMatch` field follows the same rule.
 
 Terms are byte-equal to the ones the Rust crate derives, so a term from
 `users.Fields.Email.Eq` compares against a stored term written from any
@@ -683,10 +683,11 @@ tell the rows that contain "Ng" from the rows that contain "Nguyen", and
 count them. Without the word token, they see only the 3-gram that both
 names share.
 
-Text that cuts no token, such as an empty string or one letter, is refused. A
-`TextSearch` value of such text is stored with an empty match filter: `Eq`,
-`Lt`, `Lte`, `Gt` and `Gte` find it through its other terms, and no
-`Matches` query does. A `TextSearch` query carries only the term its
+Some text cuts no token, such as an empty string or one letter. A
+`TextMatch` field stores such text with an empty match filter. No `Matches`
+query finds that value, and a `Matches` query of such text is refused. A
+`TextSearch` field stores such text the same way. Its `Eq`, `Lt`, `Lte`,
+`Gt` and `Gte` queries find the value through its other terms. A `TextSearch` query carries only the term its
 operator reads, so `Eq` and `Lt` on one-letter text work and `Matches` on it
 is refused; EQL v4 raises if a query lacks the term its operator compares. The number
 equality types compare as
