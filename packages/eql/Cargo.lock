@@ -1212,6 +1212,7 @@ dependencies = [
 name = "eql-encryption-tests"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.22.1",
  "cipherstash-client",
  "eql-bindings",
