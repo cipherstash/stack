@@ -557,6 +557,35 @@ describe('the depth limit', () => {
   })
 })
 
+describe('the depth limit of a passthrough', () => {
+  /** A passthrough `depth` levels below the root, inside sequences. */
+  const at = (depth: number) => {
+    let node: CipherTextNode = { kind: 'passthrough', frame: Uint8Array.of(0) }
+    for (let i = 0; i < depth; i += 1) {
+      node = { kind: 'sequence', elements: [node] }
+    }
+    return node
+  }
+
+  it('writes a passthrough whose value is at MAX_DEPTH, and reads it back', () => {
+    const bytes = encodeCipherText(at(MAX_DEPTH - 1)).unwrap()
+    expect(decodeCipherText(bytes, tree).isOk()).toBe(true)
+  })
+
+  it('refuses a passthrough at MAX_DEPTH, whose value would be deeper', () => {
+    expect(codeOf(encodeCipherText(at(MAX_DEPTH)))).toBe(UNENCODABLE_TREE)
+    const deeper = Uint8Array.of(
+      0x03,
+      1,
+      0,
+      0,
+      0,
+      ...encodeCipherText(at(MAX_DEPTH - 1)).unwrap(),
+    )
+    expect(codeOf(decodeCipherText(deeper, tree))).toBe(MALFORMED_TREE)
+  })
+})
+
 describe('the encoder', () => {
   it('refuses a repeated key, a lone surrogate and an empty frame', () => {
     const leaf: CipherTextNode = { kind: 'sealed', leaf: Uint8Array.of(1) }
