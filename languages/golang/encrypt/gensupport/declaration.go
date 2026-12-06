@@ -304,6 +304,19 @@ func (d Declaration) add(f field) Declaration {
 		d.err = fmt.Errorf("gensupport: field %q: an indexed field names at least one index", f.name)
 		return d
 	}
+	for _, idx := range f.indexes {
+		if idx == nil {
+			d.err = fmt.Errorf("gensupport: field %q: an index is nil", f.name)
+			return d
+		}
+		// A match index's option given twice, or a nil option. Each
+		// option's value is Stack Encrypt's to check, when it reads the
+		// plan.
+		if _, err := idx.MatchOptions(); err != nil {
+			d.err = fmt.Errorf("gensupport: field %q: %w", f.name, err)
+			return d
+		}
+	}
 	if f.verb == verbEncryptInto && f.eqlType == "" {
 		d.err = fmt.Errorf("gensupport: field %q: EncryptInto names an EQL type", f.name)
 		return d
@@ -377,6 +390,13 @@ func (d Declaration) plan() (*record.Plan, error) {
 			out := idx.Output()
 			if _, ok := termOutputs[out]; !ok {
 				return nil, fmt.Errorf("gensupport: field %q: the engine does not derive the %s index yet", f.name, idx)
+			}
+			if out == record.Match {
+				options, err := idx.MatchOptions()
+				if err != nil {
+					return nil, fmt.Errorf("gensupport: field %q: %w", f.name, err)
+				}
+				rf.Match = options
 			}
 			rf.Outputs = append(rf.Outputs, out)
 		}

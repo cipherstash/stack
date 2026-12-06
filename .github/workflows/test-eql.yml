@@ -105,8 +105,8 @@ on:
       # (`eql-bindings`' `stack-encrypt` feature): stack-encrypt, its derive
       # and stack-kms through `path =`, and stack-auth and stack-profile
       # through `workspace = true` entries the root `Cargo.toml` resolves to
-      # paths, and the recipher-aead crates and recipher-normalize through the
-      # patch table in packages/eql/Cargo.toml. The mise-task derivation in eql-workflow-filters.test.mjs
+      # paths, and the recipher-aead crates, recipher-normalize, vitaminc-prf
+      # and vitaminc-ore through the patch table in packages/eql/Cargo.toml. The mise-task derivation in eql-workflow-filters.test.mjs
       # cannot see them (a task body names a cargo package, not a path); the
       # manifest walk in eql-suite-ci.test.mjs does, and fails when one of them
       # is missing from this list.
@@ -120,6 +120,8 @@ on:
       - "packages/recipher-derive/**"
       - "packages/recipher-normalize/**"
       - "packages/vitaminc-normalize/**"
+      - "packages/vitaminc-prf/**"
+      - "packages/vitaminc-ore/**"
       - "packages/stack-kms/**"
       - "packages/stack-auth/**"
       - "packages/stack-profile/**"
@@ -228,6 +230,8 @@ jobs:
               - "packages/recipher-derive/**"
               - "packages/recipher-normalize/**"
               - "packages/vitaminc-normalize/**"
+              - "packages/vitaminc-prf/**"
+              - "packages/vitaminc-ore/**"
               - "packages/stack-kms/**"
               - "packages/stack-auth/**"
               - "packages/stack-profile/**"

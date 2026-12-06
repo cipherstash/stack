@@ -208,7 +208,7 @@ impl IndexKey {
 enum TermImport {
     /// An EQL newtype, from `crate::v4::terms`.
     Newtype(&'static str),
-    /// Stack Encrypt's order term, from `stack_encrypt::sem`.
+    /// Stack Encrypt's order term, from `stack_encrypt::index`.
     OrderTerm(&'static str),
 }
 
@@ -812,7 +812,8 @@ fn render_targets_from(rows: &[Row]) -> String {
 
         use stack_encrypt::dynamic::frame::{Frame, OwnedFrame};
         use stack_encrypt::dynamic::ValueKind;
-        use stack_encrypt::target::{CallerContext, IndexSpec};
+        use stack_encrypt::context::CallerContext;
+        use stack_encrypt::target::IndexSpec;
 
         #imports
         use crate::encryption::targets::{#helpers refuse, refuse_query, Opener, Target, TargetError};
@@ -939,7 +940,7 @@ fn render_answers_from(rows: &[Row]) -> String {
             use stack_encrypt::{#(#indexes),*};
         });
         if !order_terms.is_empty() {
-            answer_imports.extend(quote!(use stack_encrypt::sem::{#(#order_terms),*};));
+            answer_imports.extend(quote!(use stack_encrypt::index::{#(#order_terms),*};));
         }
         if carries(IndexKey::Match) {
             answer_imports.extend(quote!(

@@ -2924,7 +2924,7 @@ dependencies = [
  "md-5 0.11.0",
  "memchr",
  "rand 0.10.1",
- "sha2 0.11.0",
+ "sha2 0.11.1",
  "stringprep",
 ]
 
@@ -3874,9 +3874,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "446ba717509524cb3f22f17ecc096f10f4822d76ab5c0b9822c5f9c284e825f4"
+checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
@@ -4235,7 +4235,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_urlencoded",
- "sha2 0.10.9",
+ "sha2 0.11.1",
  "stack-profile 0.44.0",
  "thiserror 1.0.69",
  "tokio",
@@ -4267,7 +4267,7 @@ dependencies = [
  "serde_derive",
  "serde_json",
  "serdect",
- "sha2 0.11.0",
+ "sha2 0.11.1",
  "stack-encrypt-derive",
  "stack-encrypt-jsonpath",
  "stack-kms",
@@ -4316,7 +4316,7 @@ dependencies = [
  "serde_cbor",
  "serde_json",
  "serdect",
- "sha2 0.10.9",
+ "sha2 0.11.1",
  "stack-auth 0.44.0",
  "stack-profile 0.44.0",
  "thiserror 1.0.69",
@@ -5190,7 +5190,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b031c7e62ab28f716df69c5e2137267c93e8d2aa36e4f31a12ac5b193baaa3d1"
 dependencies = [
  "hmac 0.13.0",
- "sha2 0.11.0",
+ "sha2 0.11.1",
  "vitaminc-prf",
  "vitaminc-protected 0.10.0",
  "zeroize",
@@ -5206,8 +5206,6 @@ dependencies = [
 [[package]]
 name = "vitaminc-ore"
 version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a1d92d394e577ee424b4f35479a101896aecbce98f00c37bca5af1aa0d3b2c0"
 dependencies = [
  "jiff",
  "rust_decimal",
@@ -5225,8 +5223,6 @@ dependencies = [
 [[package]]
 name = "vitaminc-prf"
 version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "078c13f43f5a9fefdd6f4cb337327a432b3b136c168f558fd525d1dd14685541"
 dependencies = [
  "mutants",
  "thiserror 2.0.20",

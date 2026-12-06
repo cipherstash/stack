@@ -31,7 +31,7 @@ use eql_bindings::v4::{
 use eql_bindings::Identifier;
 use jiff::civil::Date as CivilDate;
 use serde::Serialize;
-use stack_encrypt::sem::OreBlockTerm;
+use stack_encrypt::index::OreBlockTerm;
 use stack_encrypt::{DecryptFrom, EncryptInto, NonEmpty};
 
 fn column() -> NonEmpty<Identifier> {
@@ -625,7 +625,8 @@ async fn a_value_is_refused_under_another_column_before_any_key_is_requested() {
 #[test]
 fn the_traits_the_compile_fail_examples_refuse_exist_for_the_right_shapes() {
     use eql_bindings::Identifier;
-    use stack_encrypt::target::{AcceptsContext, DecryptSource, EncryptTarget};
+    use stack_encrypt::context::AcceptsContext;
+    use stack_encrypt::target::{DecryptSource, EncryptTarget};
     fn decrypts<T: DecryptSource<String>>() {}
     // The context a caller passes is the column identifier.
     fn encrypts<T>()
@@ -651,7 +652,8 @@ mod the_ciphertext {
 
     use eql_bindings::v4::terms::Ciphertext;
     use recipher_aead::plaintext::Sink;
-    use stack_encrypt::target::{AeadContext, EncryptTarget, RequiredContext};
+    use stack_encrypt::context::{AeadContext, RequiredContext};
+    use stack_encrypt::target::EncryptTarget;
     use stack_encrypt::{nonempty, Encrypt};
     use zeroize::Zeroize;
 
@@ -742,7 +744,7 @@ mod the_ciphertext {
     /// A refused context requests no key.
     #[tokio::test]
     async fn the_owned_form_refuses_an_empty_part_before_any_key_is_requested() {
-        use stack_encrypt::target::Scope;
+        use stack_encrypt::context::Scope;
         let (cipher, calls) = common::cipher().await;
         let keyset = cipher.default_keyset();
         let (value, clones) = counted();

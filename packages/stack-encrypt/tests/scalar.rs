@@ -1,8 +1,8 @@
 //! The first owned public API slice; no service credentials are needed.
-use stack_encrypt::target::{
-    AcceptsContext, AllowsNoContext, DecryptSource, Decryption, EncryptTarget, Encryption,
-    OptionalContext, RequiredContext, ScalarContext,
+use stack_encrypt::context::{
+    AcceptsContext, AllowsNoContext, OptionalContext, RequiredContext, ScalarContext,
 };
+use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption};
 use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto, Error};
 mod common;
 
@@ -394,7 +394,7 @@ async fn owned_source_is_guarded_during_context_conversion() {
 
 struct FixedInteger(Ciphertext);
 impl EncryptTarget<i32> for FixedInteger {
-    type ContextInput = stack_encrypt::target::NoCallerContext;
+    type ContextInput = stack_encrypt::context::NoCallerContext;
     fn encryption<'s, K: 'static>() -> Encryption<'s, i32, Self, K, Self::ContextInput> {
         stack_encrypt::target::scalar_ciphertext()
             .map(Self)
@@ -403,7 +403,7 @@ impl EncryptTarget<i32> for FixedInteger {
     }
 }
 impl DecryptSource<i32> for FixedInteger {
-    type ContextInput = stack_encrypt::target::NoCallerContext;
+    type ContextInput = stack_encrypt::context::NoCallerContext;
     fn decryption<K: 'static>(self, _: Self::ContextInput) -> Decryption<i32, K> {
         self.0
             .decryption(OptionalContext::<ScalarContext>::supplied(

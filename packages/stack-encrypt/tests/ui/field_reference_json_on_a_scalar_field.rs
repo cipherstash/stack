@@ -1,7 +1,7 @@
 //! The JSON queries belong to a field whose type stores a JSON document.
 //! A field of `Encrypted<EqualityTerm>` has `eq` and no `contains`, `at`,
 //! `elements`, `predicate` or `children`.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

@@ -1371,7 +1371,7 @@ Found by steps 1 to 3, in #1774 at `872ff2ea2`, #1775 at `30f1d26fd` and
   encrypts one field of a plan. Stack Encrypt converts each value to its field's kind
   (`check_field`, in the same file).
 - The encrypted tree has no serde. `CipherText` in
-  `packages/vitaminc-aead/src/container.rs` derives none, and
+  `packages/vitaminc-aead/src/seal/node.rs` derives none, and
   `SealedValue`, the leaf, does.
 - A sealed scalar's bytes name its type, so it decrypts as what it was
   encrypted as with no type named. A JSON document's bytes do not say it

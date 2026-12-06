@@ -2,7 +2,7 @@
 //!
 //! A field of kind [`json`](ValueKind::Json) carries its document as UTF-8
 //! JSON text, in a text leaf or a bytes leaf of the transport frame. The
-//! engine parses it once, by [`parse_text`](crate::json::parse_text)'s
+//! engine parses it once, by [`parse_text`](crate::index::json::parse_text)'s
 //! rules, where it is sealed, queried or compared, so every language seals
 //! the same document for the same text. An opened document comes back as
 //! its text in a bytes leaf.
@@ -19,7 +19,7 @@ use zeroize::Zeroizing;
 
 use super::term::OneScalar;
 use super::ValueKind;
-use crate::json::{to_text, JsonPlaintext, JsonTextError};
+use crate::index::json::{to_text, JsonPlaintext, JsonTextError};
 use recipher_aead::frame::{Frame, OwnedFrame};
 
 /// Why a `json` field's value is not a document.
@@ -53,7 +53,7 @@ impl JsonValueError {
 ///
 /// [`JsonValueError::NotText`] for a value that is not a text or bytes
 /// leaf, and [`JsonValueError::Text`] for text that is not a document by
-/// [`parse_text`](crate::json::parse_text)'s rules.
+/// [`parse_text`](crate::index::json::parse_text)'s rules.
 pub fn read_json(value: Frame<'_>) -> Result<JsonPlaintext, JsonValueError> {
     if !ValueKind::Json.holds(value.kind()) {
         return Err(JsonValueError::NotText);

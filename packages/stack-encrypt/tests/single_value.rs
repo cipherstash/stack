@@ -35,7 +35,7 @@ use recipher_aead::frame::PASSTHROUGH;
 use recipher_aead::plaintext::{FixedType, Int, Logical, Physical, Raw, Width};
 use serde_json::json;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, value, Found, Reason, ValueKind};
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::kms::IdentifiedBy;
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid as UuidValue};
 use stack_encrypt::{CipherText, Ciphertext, ContextPiece, Error, IntoContext, OpaqueEncode};

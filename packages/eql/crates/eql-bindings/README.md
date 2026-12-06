@@ -39,7 +39,7 @@ Shared wire fields are reusable newtypes in
 | `BloomFilter` | `bf` | `Vec<i16>` (signed!) | `_match` domains |
 
 EQL v4 shares these except its order terms. A v4 `ob` field is Stack
-Encrypt's `stack_encrypt::sem::OreBlockTerm<T>` and an `op` field its
+Encrypt's `stack_encrypt::index::OreBlockTerm<T>` and an `op` field its
 `OpeTerm<T>`, over the type's plaintext (`v4::date::DateOrdOre::ob` is an
 `OreBlockTerm<Date>`). Each is one lowercase hex string on the wire, and
 reading a payload checks the term's structure, so an EQL v3 term or a term
@@ -212,16 +212,24 @@ The configuration is part of the stored
 format, so changing it means a new domain or payload version. A filter can
 match a row that does not contain the query, so re-check after decrypting
 where that matters. Write the stored column on the left, `col @@ query`: the
-other order finds nothing until #1171 is fixed. Text that cuts no token
-(empty strings, one letter) cannot be stored in a `TextMatch` column, and a
-`TextMatchQuery` for it is refused too: one filter type builds both, and an
-empty filter as a query would match every row.
+other order finds nothing until #1171 is fixed.
+
+Some text cuts no token, such as an empty string or one letter. Every match
+type stores such text with the empty filter, `"bf": []`: `TextMatch`,
+`TextSearch` and `TextSearchOre`. No `@@` query finds an empty filter,
+because a query's filter is never empty:
+
+- This crate refuses a query of such text.
+- EQL v4's SQL raises on a query operand whose `bf` is empty, in every
+  match query domain. So an operand built by hand is refused too.
+
+The empty filter tells anyone who can read the column that the value cuts
+no token. A `@@` between two stored values is not a query, and no producer
+builds one. Two stored empty filters match each other there, as in v3.
+
 `TextSearch` stores all three terms (`TextEq`'s `hm`, `TextOrd`'s `op` and
-`TextMatch`'s `bf`). Text that cuts no token is stored with the empty
-filter (`"bf": []`, the `SearchBloomFilter` field type): `=` and `<` find it
-through `hm` and `op`, and no `@@` query does, because a query's filter is
-never empty. (A `@@` between two stored values, which no producer builds, is
-not a query: two stored empty filters match each other there, as in v3.) Its query carries only the term its operator reads: build it
+`TextMatch`'s `bf`). `=` and `<` find text that cuts no token through `hm`
+and `op`. Its query carries only the term its operator reads: build it
 through `TextSearchEqualityQuery` (`=`, `<>`), `TextSearchOrderQuery` (`<`,
 `<=`, `>`, `>=`) or `TextSearchMatchQuery` (`@@`) and convert into
 `TextSearchQuery`, and the by-name dispatch picks the one for the index that
@@ -359,8 +367,10 @@ only `v`, `i`, and `hm` and requests no data keys. Neither EQL type implements
 the plaintext-side `Encrypt` or `Decrypt` traits.
 
 This is a **new producer profile**, independent of existing cipherstash-client
-ciphertext and terms. `c` is `stack-encrypt:1:` followed by padded standard base64 of Stack
-Encrypt's native `SealedValue` bytes; `hm` is the native 32-byte equality term
+ciphertext and terms. `c` is a prefix followed by padded standard base64 of Stack
+Encrypt's native `SealedValue` bytes. A writer writes the prefix `stack-encrypt:1:`.
+A reader takes `stack-encrypt:1:` or `rc:1:` and gets the same value from each, and
+refuses any other prefix. `hm` is the native 32-byte equality term
 encoded as hex. Serde handles the final EQL JSON envelope only. SQL consumes
 these payloads through the `public.eql_v4_text_eq` and
 `eql_v4.query_text_eq` domains and their equality extractor index. Writers and
@@ -500,7 +510,7 @@ assumed. Outcomes against today's sources:
 | Writer | Reader and query producer | Outcome |
 | --- | --- | --- |
 | Rust (`stack-encrypt` profile) | Rust (`stack-encrypt` profile) | **Proven.** `tests/encryption/tests/text_eq.rs`: JSON round trip, both canonical directions, PostgreSQL insert and equality query. `tests/encryption/tests/v4_types.rs`: the same for the other producible v4 types, in both directions between the typed plaintexts and the by-name dispatch's value frames. |
-| JS / FFI (`cipherstash-client` profile) | Rust | **Not supported.** `c` lacks the `stack-encrypt:1:` prefix and is refused loudly on decryption. A Rust probe against such a column is accepted by SQL and matches nothing. |
+| JS / FFI (`cipherstash-client` profile) | Rust | **Not supported.** `c` has neither the `stack-encrypt:1:` nor the `rc:1:` prefix and is refused loudly on decryption. A Rust probe against such a column is accepted by SQL and matches nothing. |
 | Rust (`stack-encrypt` profile) | JS / FFI | **Not supported.** The JS reader does not know the `stack-encrypt:1:` prefix and the two profiles' equality terms never match. |
 
 Rows 2 and 3 need compatible encryption, decryption and index derivation on
@@ -521,7 +531,7 @@ that pair as its column in `i`:
 ```rust
 use eql_bindings::v4::{integer::IntegerOrd, json_tree::JsonTreeDocument, text::TextEq};
 use serde_json::json;
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::{DecryptFrom, DecryptSource, EncryptInto, EncryptTarget, StackCipher};
 use stack_kms::FakeDataKeySource;
 
@@ -595,7 +605,7 @@ one EQL field, to keep the example short:
 
 ```rust
 use eql_bindings::v4::text::TextEq;
-use stack_encrypt::target::Scope;
+use stack_encrypt::context::Scope;
 use stack_encrypt::{DecryptFrom, DecryptSource, EncryptInto, EncryptTarget, StackCipher};
 use stack_kms::FakeDataKeySource;
 

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
 use serde_json::json;
 use stack_encrypt::eql_simulator;
-use stack_encrypt::json::{JsonOptions, JsonPath};
+use stack_encrypt::index::json::{JsonOptions, JsonPath};
 use stack_encrypt::StackCipher;
 use stack_kms::FakeDataKeySource;
 
@@ -451,7 +451,7 @@ mod the_harness {
                 std::slice::from_ref(&doc),
                 &[],
             ));
-            let sealed: stack_encrypt::json::JsonDocument =
+            let sealed: stack_encrypt::index::json::JsonDocument =
                 serde_json::from_value(rows[0].clone()).expect("a document");
             let observed = ObservedWorld::from_wire(&rows, &[]);
             for (path, bound) in [

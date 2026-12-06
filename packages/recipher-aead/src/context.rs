@@ -2,8 +2,8 @@
 //!
 //! This module provides [`ContextTag`], a wrapper that binds additional
 //! authenticated data (AAD) to a plaintext value **at the type level**. The
-//! AAD is an argument of [`encrypt`](crate::encrypt) and
-//! [`decrypt`](crate::decrypt), and a tuple AAD such as `(extra, tag)` is
+//! AAD is an argument of [`encrypt`](fn@crate::encrypt) and
+//! [`decrypt`](fn@crate::decrypt), and a tuple AAD such as `(extra, tag)` is
 //! nothing more than [`IntoAad`] composition, but it is opt-in at every call
 //! site and easy to forget. `ContextTag` moves the obligation into the type
 //! system: a value wrapped in it is encrypted through
@@ -53,9 +53,9 @@ use core::future::Future;
 
 use vitaminc_protected::OpaqueDebug;
 
+use crate::decrypt::walk::DecryptError;
+use crate::decrypt::{DecodeError, Decrypt};
 use crate::seal::{AsyncCipher, Cipher, Node};
-use crate::typed::{DecodeError, Decrypt};
-use crate::walk::DecryptError;
 use crate::{Context, ContextPiece, Encrypt, EncryptError, IntoAad, IntoContext};
 
 /// Folds a context `tag` and `extra_aad` into the context layout bound by
@@ -428,7 +428,7 @@ where
         C: AsyncCipher,
         A: IntoAad<'a>,
     {
-        crate::typed::decrypt_async(cipher, node, fold_tag_aad(self.tag, extra_aad)).await
+        crate::decrypt::decrypt_async(cipher, node, fold_tag_aad(self.tag, extra_aad)).await
     }
 }
 

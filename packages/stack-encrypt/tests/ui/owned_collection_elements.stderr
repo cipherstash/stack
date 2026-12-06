@@ -66,7 +66,7 @@ error[E0277]: the trait bound `for<'a> &'a Vec<i32>: Scalar` is not satisfied
    |                           ^^^^^^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a Vec<i32>`
    |
 help: the following other types implement trait `Scalar`
-  --> $WORKSPACE/packages/recipher-aead/src/plaintext/sources.rs
+  --> $WORKSPACE/packages/recipher-aead/src/plaintext/sources/std.rs
    |
    |               impl Scalar for $ty {}
    |               ^^^^^^^^^^^^^^^^^^^
@@ -102,7 +102,7 @@ error[E0277]: `u8` cannot be decrypted from one `Ciphertext`
    = note: to decrypt a sequence, a map, or a struct that derives `Decrypt`, use `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it reads.
    = note: to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`.
 help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
-  --> src/blob.rs
+  --> src/value/blob.rs
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

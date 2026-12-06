@@ -1,15 +1,15 @@
 error[E0277]: the trait bound `RequiredContext<CallerContext>: From<RequiredContext<AeadContext>>` is not satisfied
-  --> tests/ui/owned_aead_record_with_term.rs:8:10
+  --> tests/ui/owned_aead_record_with_term.rs:9:10
    |
- 8 | #[derive(EncryptTarget)]
+ 9 | #[derive(EncryptTarget)]
    |          ^^^^^^^^^^^^^ the trait `From<RequiredContext<AeadContext>>` is not implemented for `RequiredContext<CallerContext>`
 ...
-12 |     hm: EqualityTerm,
+13 |     hm: EqualityTerm,
    |         ------------ required by a bound introduced by this call
    |
 help: the trait `From<RequiredContext<AeadContext>>` is not implemented for `RequiredContext<CallerContext>`
       but trait `From<RequiredContext<NonEmpty<_>>>` is implemented for it
-  --> src/target/input.rs
+  --> src/context/input.rs
    |
    | impl<'c, T: IntoContext<'c>> From<RequiredContext<NonEmpty<T>>> for RequiredContext<CallerContext> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

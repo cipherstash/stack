@@ -24,7 +24,7 @@ use stack_encrypt::dynamic::{
     TargetResolver, ValueKind,
 };
 use stack_encrypt::eql_simulator;
-use stack_encrypt::json::{JsonDocument, Tag};
+use stack_encrypt::index::json::{JsonDocument, Tag};
 use stack_encrypt::target::{Borrowed, IndexSpec};
 use stack_encrypt::{CipherText, Encrypt, KeysetCipher, Label, NonEmpty, Pending, StackCipher};
 use stack_kms::{DataKeySource, IndexKeySource};
@@ -65,7 +65,7 @@ impl TargetResolver for Documents {
         options: Option<&TargetOptions>,
         keyset: &'a KeysetCipher<'_, K>,
         label: &Label,
-        parts: &stack_encrypt::target::DeclaredContext,
+        parts: &stack_encrypt::context::DeclaredContext,
         plaintext: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         let options = options
@@ -90,7 +90,7 @@ impl TargetResolver for Documents {
         _: &str,
         _: &'a StackCipher<K>,
         _: &Label,
-        _: &stack_encrypt::target::DeclaredContext,
+        _: &stack_encrypt::context::DeclaredContext,
         _: &[u8],
     ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         unreachable!("these tests open documents through reads")
@@ -102,7 +102,7 @@ impl TargetResolver for Documents {
         _: &IndexSpec,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: &stack_encrypt::target::DeclaredContext,
+        _: &stack_encrypt::context::DeclaredContext,
         _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("the JSON operators are the engine's")
@@ -2105,7 +2105,7 @@ mod element_match {
                 let error =
                     check(&one(json!({"member": member, "op": "gt", "json": "1"}))).unwrap_err();
                 let dynamic::Error::Cipher(stack_encrypt::Error::Term(
-                    stack_encrypt::sem::TermError::JsonPath(error),
+                    stack_encrypt::index::TermError::JsonPath(error),
                 )) = error
                 else {
                     panic!("{member}: not a path error: {error:?}")
@@ -2147,7 +2147,7 @@ mod element_match {
                 options: Option<&TargetOptions>,
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
-                parts: &stack_encrypt::target::DeclaredContext,
+                parts: &stack_encrypt::context::DeclaredContext,
                 plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.encrypt(name, options, keyset, label, parts, plaintext)
@@ -2157,7 +2157,7 @@ mod element_match {
                 name: &str,
                 cipher: &'a StackCipher<K>,
                 label: &Label,
-                parts: &stack_encrypt::target::DeclaredContext,
+                parts: &stack_encrypt::context::DeclaredContext,
                 bytes: &[u8],
             ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
                 Documents.decrypt(name, cipher, label, parts, bytes)
@@ -2168,7 +2168,7 @@ mod element_match {
                 index: &IndexSpec,
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
-                scopes: &stack_encrypt::target::DeclaredContext,
+                scopes: &stack_encrypt::context::DeclaredContext,
                 plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.query(name, index, keyset, label, scopes, plaintext)
@@ -2274,7 +2274,7 @@ mod compiled_match {
 
     use proptest::prelude::*;
     use proptest::test_runner::{Config, TestCaseError, TestRunner};
-    use stack_encrypt::json::{JsonPath, JsonQuery};
+    use stack_encrypt::index::json::{JsonPath, JsonQuery};
 
     /// `profile`, ordering `$.age`, `$.name` and every contact's `calls`
     /// and `relationship`.
@@ -3118,7 +3118,7 @@ mod compiled_match {
                 matches!(
                     error,
                     dynamic::Error::Cipher(stack_encrypt::Error::Term(
-                        stack_encrypt::sem::TermError::JsonPathNotOrdered
+                        stack_encrypt::index::TermError::JsonPathNotOrdered
                     ))
                 ),
                 "an ordering at a path the field does not order: {error:?}"
@@ -3254,7 +3254,7 @@ mod compiled_match {
                 options: Option<&TargetOptions>,
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
-                parts: &stack_encrypt::target::DeclaredContext,
+                parts: &stack_encrypt::context::DeclaredContext,
                 plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.encrypt(name, options, keyset, label, parts, plaintext)
@@ -3264,7 +3264,7 @@ mod compiled_match {
                 name: &str,
                 cipher: &'a StackCipher<K>,
                 label: &Label,
-                parts: &stack_encrypt::target::DeclaredContext,
+                parts: &stack_encrypt::context::DeclaredContext,
                 bytes: &[u8],
             ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
                 Documents.decrypt(name, cipher, label, parts, bytes)
@@ -3275,7 +3275,7 @@ mod compiled_match {
                 index: &IndexSpec,
                 keyset: &'a KeysetCipher<'_, K>,
                 label: &Label,
-                scopes: &stack_encrypt::target::DeclaredContext,
+                scopes: &stack_encrypt::context::DeclaredContext,
                 plaintext: Frame<'_>,
             ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
                 Documents.query(name, index, keyset, label, scopes, plaintext)

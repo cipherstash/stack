@@ -164,7 +164,7 @@ pub fn reveal<'c>(
     .unwrap_or_else(|_| {
         panic!(
             "the leaves open under their kept keys: if every case fails here, \
-             the AAD `Reveal` builds no longer mirrors `leaf_aad` in src/cipher.rs"
+             the AAD `Reveal` builds no longer mirrors `leaf_aad` in src/cipher/mod.rs"
         )
     });
     reveal.opened.into_inner()

@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The next request still goes out as soon as the keys of a response are
   derived, so requests overlap derivation as before. A batch holds the
   wrapped material of at most `max_concurrent_reqs` responses at a time.
+- Hashes key material with `sha2` 0.11, with its `zeroize` feature, in place
+  of `sha2` 0.10. The hasher that derives each data key now wipes its state
+  and its buffered block when it drops. Every data key is the same as before.
 
 ## [0.2.0] - 2026-10-27
 

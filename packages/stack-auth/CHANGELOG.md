@@ -59,6 +59,9 @@
 
 ### Fixes
 
+- Hashes with `sha2` 0.11, with its `zeroize` feature, in place of `sha2`
+  0.10. The hasher now wipes its state when it drops. The JWT digest stamped
+  on saved tokens and the digests of certificate keys are the same as before.
 - TLS chains carrying the compromised eMudhra intermediate CA keys are
   refused as revoked, including their Sectigo cross-signs. The bundled client
   fails closed when that configuration cannot be built.

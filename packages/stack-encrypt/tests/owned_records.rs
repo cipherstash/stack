@@ -12,11 +12,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OreTerm};
-use stack_encrypt::target::{
-    AcceptsContext, AeadContext, Bind, DecryptField, DecryptSource, Decryptable, Decryption,
-    EncryptTarget, Encryption, NoCallerContext, OptionalContext, Owned, RequiredContext,
+use stack_encrypt::context::{
+    AcceptsContext, AeadContext, Bind, NoCallerContext, OptionalContext, RequiredContext,
     ScalarContext, Scope,
+};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OreTerm};
+use stack_encrypt::target::{
+    DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption, Owned,
 };
 use stack_encrypt::{
     nonempty, Ciphertext, Controlled, DecryptFrom, EncryptInto, Encrypted, Error, NonEmpty,
@@ -400,7 +402,7 @@ where
     F: for<'a> FnOnce(
         &Arc<AtomicBool>,
         &'a stack_encrypt::KeysetCipher<'a, common::CountingSource>,
-    ) -> stack_encrypt::target::Pending<'a, T, common::CountingSource>,
+    ) -> stack_encrypt::Pending<'a, T, common::CountingSource>,
 {
     let (cipher, generates, _) = common::counting_cipher().await;
     let keyset = cipher.default_keyset();
@@ -858,7 +860,7 @@ async fn a_searchable_column_is_one_batch_and_its_terms_match_a_query_term() {
 
 #[test]
 fn each_owned_term_target_names_its_index() {
-    use stack_encrypt::sem::{DefaultMatch, MatchConfig, OpeTerm, OreBlockTerm};
+    use stack_encrypt::index::{DefaultMatch, MatchConfig, OpeTerm, OreBlockTerm};
     use stack_encrypt::IndexSpec;
     assert_eq!(
         <EqualityTerm as EncryptTarget<String>>::indexes(),

@@ -12,7 +12,7 @@ use napi_derive::napi;
 use serde::{Deserialize, Deserializer};
 use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::dynamic::{read, ValueKind};
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 use vitaminc_protected::OpaqueDebug;
 
 use crate::error::{Error, RecipherErrorFields};

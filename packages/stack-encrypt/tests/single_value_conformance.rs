@@ -22,7 +22,7 @@ use recipher_aead::frame::{Frame, PASSTHROUGH};
 use recipher_aead::plaintext::{FixedType, Width};
 use serde::{Deserialize, Serialize};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, value as single, ValueKind};
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::kms::{DataKeySource, IndexKeySource};
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid};
 use stack_encrypt::{

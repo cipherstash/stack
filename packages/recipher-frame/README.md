@@ -42,6 +42,36 @@ encode_ciphertext(&back, &mut again).expect("encodes");
 assert_eq!(again, bytes);
 ```
 
+A leaf does not have to be a byte string. The codec writes any leaf that
+implements [`EncodeLeaf`]. The leaf gives its length and writes its own
+bytes. So a leaf made of several fields, such as a sealed value, is written
+straight into the output. Every `AsRef<[u8]>` type implements it.
+
+[`encoded_ciphertext_len`] gives the number of bytes the encoder writes. A
+caller can reserve exactly that much, so the output never grows.
+
+To read leaves into such a type, give [`decode_ciphertext_with`] a function
+that reads one leaf from its bytes. A refusal is a [`DecodeError`] with two
+cases:
+
+- `Malformed`: the bytes are not one ciphertext tree. A malformed tree is
+  `Malformed` even when a leaf before the fault was refused.
+- `RefusedLeaf`: the tree is well formed, and the function refused a leaf.
+  The case contains the function's own error.
+
+```rust
+use recipher_aead::{CipherText, Node};
+use recipher_frame::{decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len};
+
+let tree: Node<Vec<u8>> = CipherText::Single(vec![0xAB; 16]);
+let mut bytes = Vec::with_capacity(encoded_ciphertext_len(&tree).expect("fits"));
+encode_ciphertext(&tree, &mut bytes).expect("encodes");
+
+// Each leaf read as 16 bytes, or refused.
+let back: Node<[u8; 16]> =
+    decode_ciphertext_with(&bytes, |leaf| <[u8; 16]>::try_from(leaf)).expect("decodes");
+```
+
 ## Installation
 
 ```sh
@@ -234,6 +264,8 @@ License: MIT.
 <!-- GitHub API links target the latest release; src/lib.rs resolves these for rustdoc. -->
 [`CipherText`]: https://docs.rs/recipher-aead/latest/recipher_aead/enum.CipherText.html
 [`CodecError`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/struct.CodecError.html
+[`DecodeError`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/enum.DecodeError.html
+[`EncodeLeaf`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/trait.EncodeLeaf.html
 [`Encrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Encrypt.html
 [`FrameError`]: https://docs.rs/recipher-frame/latest/recipher_frame/struct.FrameError.html
 [`FrameWriter`]: https://docs.rs/recipher-frame/latest/recipher_frame/struct.FrameWriter.html
@@ -243,6 +275,8 @@ License: MIT.
 [`PassthroughFrame`]: https://docs.rs/recipher-frame/latest/recipher_frame/struct.PassthroughFrame.html
 [`Sink`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Sink.html
 [`decode_ciphertext`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/fn.decode_ciphertext.html
+[`decode_ciphertext_with`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/fn.decode_ciphertext_with.html
 [`encode_ciphertext`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/fn.encode_ciphertext.html
+[`encoded_ciphertext_len`]: https://docs.rs/recipher-frame/latest/recipher_frame/transport/fn.encoded_ciphertext_len.html
 [`tags`]: https://docs.rs/recipher-frame/latest/recipher_frame/tags/index.html
 [`to_frame`]: https://docs.rs/recipher-frame/latest/recipher_frame/fn.to_frame.html

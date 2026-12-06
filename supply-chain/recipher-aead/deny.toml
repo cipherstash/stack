@@ -1,6 +1,7 @@
-# cargo-deny configuration for recipher-aead, recipher-frame and
-# recipher-derive, and their dependency graph ONLY. It does not cover
-# the rest of the root workspace; that is #1842.
+# cargo-deny configuration for recipher-aead, recipher-frame,
+# recipher-derive, recipher-normalize, vitaminc-prf and vitaminc-ore,
+# and their dependency graph ONLY, test dependencies included. It does not
+# cover the rest of the root workspace; that is #1842.
 #
 # CI (.github/workflows/supply-chain-recipher-aead.yml) runs it once per crate:
 #
@@ -30,7 +31,7 @@ feature-depth = 1
 [advisories]
 db-path = "$CARGO_HOME/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
-# Unmaintained advisories fail too, for crates the three depend on directly.
+# Unmaintained advisories fail too, for crates these crates depend on directly.
 unmaintained = "workspace"
 yanked = "deny"
 # Each entry needs the advisory id and a reason. Prefer a bump to an ignore.
@@ -79,7 +80,7 @@ deny = []
 [bans.build]
 # A build script runs arbitrary code on every developer machine and in CI,
 # and a new one is the most common shape of a malicious release. This is
-# every crate in the three crates' graph with a build script today
+# every crate in these crates' graph with a build script today
 # (platform-specific ones included, because the graph is checked for every
 # target). A dependency change that adds one fails here, and the review
 # decides whether to add it.

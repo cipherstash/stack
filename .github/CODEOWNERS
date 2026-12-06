@@ -24,11 +24,14 @@
 /languages/typescript/packages/stack-auth-wasm/ @cipherstash/developers
 
 # The crates moved from cipherstash/vitaminc, the thin crates that keep
-# their old names, and the value conformance corpus their tests read.
+# their old names, and the value conformance corpus their tests read. Not
+# published from here yet.
 /packages/recipher-aead/                @cipherstash/developers
 /packages/recipher-frame/               @cipherstash/developers
 /packages/recipher-derive/              @cipherstash/developers
 /packages/recipher-normalize/           @cipherstash/developers
 /packages/vitaminc-aead/                @cipherstash/developers
 /packages/vitaminc-normalize/           @cipherstash/developers
+/packages/vitaminc-prf/                 @cipherstash/developers
+/packages/vitaminc-ore/                 @cipherstash/developers
 /conformance/recipher-aead/             @cipherstash/developers

@@ -2,7 +2,7 @@
 //! that answers it. An operator none of them answers has no method, and
 //! neither does one that two of them answer: which index a query used
 //! would decide what it reveals.
-use stack_encrypt::sem::{EqualityTerm, MatchTerms, OpeTerm, OreTerm};
+use stack_encrypt::index::{EqualityTerm, MatchTerms, OpeTerm, OreTerm};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::Encrypted;
 use zeroize::Zeroize;

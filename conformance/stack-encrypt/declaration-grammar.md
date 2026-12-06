@@ -120,7 +120,7 @@ Bare `"users/value"` is not a field label.
 
 A plain segment is nonempty and cannot contain `/`, parentheses, control
 characters, or the invisible format characters listed by `Label::check_segment`
-in `packages/stack-encrypt/src/descriptor.rs`. It cannot start with `b64:`, `-`,
+in `packages/stack-encrypt/src/context/descriptor.rs`. It cannot start with `b64:`, `-`,
 or an ASCII digit. That shared label rule is referenced rather than reimplemented
 by a binding. It applies to label segments, not SDK variable names.
 
@@ -197,6 +197,12 @@ Match defaults are 3-grams, `downcase: true`, `short_words: false`, `k: 3`, and
 - `m` is a power of two from 32 through 65536.
 - N-gram length is nonzero and representable by the implementation's integer reader.
 - `short_words: true` requires n-grams of length at least three.
+
+A refusal of an option's value names the option in its reason:
+`match_tokenizer`, `match_downcase`, `match_short_words`, `match_k` or
+`match_m`. The reason covers a value of the wrong type, a value out of
+bounds, and `short_words` refused beside the tokenizer. An options object
+with a key that is not an option is refused as `unknown_output`.
 
 Standard tokenization cannot enable short words. An invalid option fails when
 the declaration is checked, before values or keys are needed.

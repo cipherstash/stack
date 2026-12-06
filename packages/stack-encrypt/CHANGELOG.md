@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`SealedValue` implements `recipher_frame::EncodeLeaf`.** The transport
+  codec writes a sealed value as the bytes `SealedValue::to_bytes` returns,
+  straight into its output. So a binding encodes a `StackCipherText` as it
+  is, with no second tree of byte strings. To read the tree back, pass
+  `SealedValue::from_bytes` to `recipher_frame::decode_ciphertext_with` as
+  the leaf reader. The bytes are the same as before.
+
 - **Encrypt and decrypt one value whose type is known only at run time**
   (#2009). `dynamic::value` has two functions for a value in a frame. The
   two functions are the run-time counterparts of the typed `keyset.encrypt`
@@ -382,10 +389,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Refusals.** A refusal of the input's own shape (an
     `elements_text_path` path with no wildcard, a predicate the grammar
     does not read) is the new `Error::Input`, below.
-  - **New public items.** `json::JsonTarget`, which seals a document under
-    options; `json::JsonQueries`, which converts each operand into the
-    field type's query type; `json::JsonElementsQuery` and
-    `json::JsonPredicateQuery`, the typed element and predicate operands;
+  - **New public items.** `index::json::JsonTarget`, which seals a document under
+    options; `index::json::JsonQueries`, which converts each operand into the
+    field type's query type; `index::json::JsonElementsQuery` and
+    `index::json::JsonPredicateQuery`, the typed element and predicate operands;
     and `field_reference::json`, the query types: `DeclaredPath`,
     `ArrayElements`, `ElementMember`, `DocumentPaths`, `ElementArray`,
     `TextPaths`, `JsonPathType` and `PathValue` among them.
@@ -422,7 +429,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on both paths. They used to be `Error::Other`, whose code
   (`stack_encrypt::other`) a caller could not tell from an engine fault.
   The error type is now public without the `dynamic` feature too, as
-  `stack_encrypt::refusal::Error` and `refusal::Reason` (the same types as
+  `stack_encrypt::error::refusal::Error` and `error::refusal::Reason` (the same types as
   `dynamic::Error` and `dynamic::Reason`). This module's own bug
   (`Internal`) and a target resolver's own failure stay `Error::Other`.
 - **Two more records derive** (#1661). The owned derives did not accept
@@ -432,7 +439,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A record with `context_type = NonEmpty<T>` can have a ciphertext or a
     term as a field.
 - **The JSON targets implement the owned traits** (#1660). The plaintext
-  is `json::JsonPlaintext`, which holds a `serde_json::Value` and wipes it
+  is `index::json::JsonPlaintext`, which holds a `serde_json::Value` and wipes it
   when it is dropped.
   - `JsonDocument` implements `EncryptTarget<JsonPlaintext>` and
     `DecryptSource<JsonPlaintext>`. So
@@ -452,7 +459,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the record's scope, then the field's name. A type that stores its
   context in the row (`#[stash(context_field)]`), such as an EQL type that
   stores a table and a column, stores that own context. The stored type
-  implements the new trait `target::ContextFromField`.
+  implements the new trait `context::ContextFromField`.
   - `ContextFromField::from_field` builds the stored context from the
     field's own context, or returns `None` when the type cannot store it.
   - The scopes and the bindings that the record lists, and the names of a
@@ -469,16 +476,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`stack_encrypt::plan_context_not_storable`), which names that
     context (`members/email`).
   - The encrypt input of a `context_field` record is the hidden type
-    `target::StoredContext<T>`, in place of
+    `context::StoredContext<T>`, in place of
     `RequiredContext<NonEmpty<T>>`. A caller passes a `NonEmpty<T>`.
     Generic code names the input as
     `ContextInput: AcceptsContext<Value = NonEmpty<T>>`.
 
-- **`json::JsonPlaintext`, a JSON document as one ciphertext** (#1636).
+- **`index::json::JsonPlaintext`, a JSON document as one ciphertext** (#1636).
   `JsonPlaintext` holds a `serde_json::Value` and wipes it when it is
   dropped. Build one with `JsonPlaintext::from(value)` or
   `JsonPlaintext::parse(text)`, which applies the strict checks of
-  `json::parse_text`, and read it with `value()`. It is a single value to
+  `index::json::parse_text`, and read it with `value()`. It is a single value to
   the cipher, so `keyset.encrypt(document)` returns one `Ciphertext`, and
   `keyset.decrypt::<JsonPlaintext>(ct)` opens it. A target with a
   ciphertext field takes it as a plaintext too.
@@ -508,7 +515,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the field sits: `field_reference::Root<R>` for a field of the record `R`, or
   `field_reference::Nested<W>` for one reached through a record field. `T` is the
   field's target type. `C` is the type of the scopes a query takes:
-  `NoScope`, one `Scope<U>`, or `target::Scopes` for a field of a nested
+  `NoScope`, one `Scope<U>`, or `context::Scopes` for a field of a nested
   record.
   `P` is the type a query takes: `field_reference::TakesAny`, or `field_reference::Takes<V>`
   for a field marked `#[stash(query = V)]`.
@@ -529,7 +536,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `scope(field = "tenant")`. The query then takes one scope for each
     record that lists one, outermost first. The new `Scope::scope`
     chains them: `.scope(Scope::new(outer).scope(inner))`
-    (`field_reference::JoinScope`). The chain returns the new `target::Scopes`,
+    (`field_reference::JoinScope`). The chain returns the new `context::Scopes`,
     and any number of records can list a scope. Where one record lists a
     scope, `scope` takes that scope alone.
   - `#[stash(query = String)]` states the type a field's queries take. The
@@ -579,6 +586,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   apply when the pending is awaited, not when the term is described.
 
 ### Breaking
+
+- **Modules are grouped by what they contain.** The code is the same. Only
+  the paths have changed. The names at the crate root are the same, so code
+  that uses them needs no change. These paths have moved:
+  - `cipher::Error` is now `error::Error`. `refusal` is now
+    `error::refusal`.
+  - `descriptor` is now `context::descriptor`. `contexts` is now
+    `context::display`. `testing` is now `context::testing`.
+  - The context types and inputs in `target` are now in `context`. They
+    are these:
+    - `AcceptsContext`, `AeadContext`, `AllowsNoContext`, `Bind`,
+      `BindPart`, `CallerContext`, `CheckedInput`, `ContextFromField`
+    - `ContextInput`, `DeclaredContext`, `DeclaredScopes`,
+      `ExpectedContext`, `Extends`, `NoBind`, `NoCallerContext`, `NoScope`
+    - `OptionalContext`, `Parts`, `RequiredContext`, `ScalarContext`,
+      `Scope`, `ScopePart`, `Scopes`, `StoredContext`, `StoredParts`
+  - `blob` is now `value::blob`.
+  - `cipher::SealedValue`, `cipher::LeafBytesError` and
+    `cipher::StackCipherText` are now in `sealed`. `target::transcode` is
+    now `sealed::transcode`.
+  - `keyset`, `audit` and `credential` are now `cipher::keyset`,
+    `cipher::audit` and `cipher::credential`.
+  - `target::CipherRef`, `target::PendingFuture`, `target::Request` and
+    `target::Responses` are now in `cipher`. `target::Pending` is at the
+    crate root only, as `Pending`.
+  - `sem` is now `index`. `json` is now `index::json`.
+  - `#[derive(EncryptTarget)]`, `#[derive(DecryptSource)]` and
+    `predicate!` now name only the hidden module `__private`.
 
 - **The re-exports `Aad` and `AadPiece` are removed.** They were deprecated
   names for `Context` and `ContextPiece`, which are still re-exported. Use
@@ -1049,7 +1084,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     argument, and runs it first. The outputs keep their written order.
   - `target::ShareSource` is removed. `target::ConsumeSource` stays for
     `passthrough` only.
-  - `dynamic::ValueFrame` and `json::JsonPlaintext` are no longer `Clone`.
+  - `dynamic::ValueFrame` and `index::json::JsonPlaintext` are no longer `Clone`.
   - A call on a keyset that is not loaded yet keeps no borrow of the
     plaintext. The call keeps what it derived without the keyset: a
     term's normalized form or order encoding, wiped on drop. A borrowed
@@ -1200,7 +1235,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     names the index that answers an operator (`op::Answers`), and a plan
     that is data reads `dynamic::Op::answered_by`.
   - The JSON targets no longer open to a `serde_json::Value`. They open to
-    a `json::JsonPlaintext`, which is wiped when it is dropped.
+    an `index::json::JsonPlaintext`, which is wiped when it is dropped.
 
   To upgrade:
 
@@ -1304,7 +1339,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the owned traits, which take the plaintext by value. The entry "The
   structural API is removed", above, has the upgrade table.
 
-- **`target::ExpectedContext` is no longer part of the API** (#1488). It
+- **`context::ExpectedContext` is no longer part of the API** (#1488). It
   is the check that a `#[stash(context_field)]` record runs on decrypt:
   the stored context must equal the one the caller expects, if the caller
   names one. It is now hidden from the documentation and from the lists
@@ -1451,7 +1486,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     line otherwise. `assert_context!` states both as
     `field = { query = [..], stored = [..] }`. The placeholders say `scope`
     and `bind`: a plan's optional extension is `{scope?: CallerContext}`,
-    which `testing::caller_scope()` states. `testing::extension()` is
+    which `context::testing::caller_scope()` states. `testing::extension()` is
     renamed to `caller_scope()`.
 
 - **`OpaqueDecode` no longer requires vitaminc's `Decrypt` trait.** If you
@@ -1532,7 +1567,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The `testing` feature adds `assert_context!`**, which pins the context
   of a declaration or a call in a test. It names the first part that
   differs. `assert_contexts!` pins each context a call uses, in order.
-  `stack_encrypt::testing` also has `required`, `optional`, `extension`,
+  `stack_encrypt::context::testing` also has `required`, `optional`, `extension`,
   `from_plaintext`, and `list`, which state the caller's parts and a
   one-part list.
 - **A context can be passed by reference.** `CallerContext`, `AeadContext`,
@@ -1742,7 +1777,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     without the wrapper does not compile. An `OpaqueBlob` of a type that
     does not implement `Zeroize` does not compile either.
   - `OpaqueBlob::encode` and `OpaqueBlob::decode` give access to the
-    encoding. `blob::HEADER` and `blob::VERSION` are the header bytes.
+    encoding. `value::blob::HEADER` and `value::blob::VERSION` are the header bytes.
   - The `blob` module docs cover the supported types and schema changes.
     The docs also say what the ciphertext's length reveals: the encoded
     length plus a constant, because nothing is padded. Architecture
@@ -1833,10 +1868,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A refused match option is named in the plan's refusal.** A record
+  plan whose match index has a wrong option value was refused with the
+  reason `unknown_output`. That reason names no option. The reason now
+  names the option and says what it takes:
+  - `match_tokenizer`: the tokenizer is not `"standard"` or
+    `{"ngram": <length>}`, or the length is 0 or too large for the build to
+    read. On wasm32 that includes a length of 2^32 or more.
+  - `match_downcase`: `downcase` is not a boolean.
+  - `match_short_words`: `short_words` is not a boolean, or is true beside
+    the standard tokenizer or n-grams shorter than 3.
+  - `match_k`: `k` is not an integer from 3 to 16.
+  - `match_m`: `m` is not a power of two from 32 to 65536.
+
+  `IndexSpec::from_frame` gives the same reasons. An options object with a
+  key that is not an option is still `unknown_output`, as is an output that
+  is not one. The error is still `Error::Plan`, with the code
+  `stack_encrypt::dynamic_plan` and the field named. A binding that reads
+  the reason sees the new names. `Reason` is `#[non_exhaustive]`, so the
+  new values add no match arm a binding must write.
+
 - **The `Debug` text of `OpaqueBlob<T>` and `JsonPlaintext` has changed.**
   Both types now derive vitaminc's `OpaqueDebug`, as the crate's other
   secret types do. The text starts with the type's full path and masks the
-  value with `"***"`: `stack_encrypt::json::plaintext::JsonPlaintext("***")`,
+  value with `"***"`: `stack_encrypt::index::json::plaintext::JsonPlaintext("***")`,
   for example. The text was `OpaqueBlob(***)` and
   `JsonPlaintext(<redacted>)`. Neither text shows the value.
 
@@ -1946,7 +2001,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The JSON path grammar is its own crate, `stack-encrypt-jsonpath`**
   (#1687). `JsonPath`, `Segment` and `JsonPathError` moved there unchanged,
   so that the derive can parse a field's declared paths at compile time
-  with the engine's own grammar. `stack_encrypt::json` re-exports all
+  with the engine's own grammar. `stack_encrypt::index::json` re-exports all
   three at the same paths, and `JsonPathError` keeps its code, help and
   payload. The JSON text parser decodes strings with the same decoder as a
   path's quoted names, which also moved. No stored byte changes: the
@@ -2072,9 +2127,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `String`s.
   - A JSON index document with a sealed root was parsed by `serde_json`
     when it was opened, so a string with an escape left a copy behind. It
-    is now parsed by `json::parse_text`.
+    is now parsed by `index::json::parse_text`.
 - **A JSON index document with a sealed root is sealed only if it will
-  open** (#1468). `json::parse_text`, which now opens a sealed root,
+  open** (#1468). `index::json::parse_text`, which now opens a sealed root,
   refuses a number that is neither a 64-bit integer nor a double. A
   `serde_json::Value` holds one only with `serde_json`'s
   `arbitrary_precision` feature. Such a document is now refused as

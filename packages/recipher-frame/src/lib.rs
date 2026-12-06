@@ -1,6 +1,10 @@
 // These definitions precede the README so rustdoc links to the version being built.
 // The README supplies published-API URLs for GitHub. See docs/documentation.md.
 //! [`CodecError`]: crate::CodecError
+//! [`DecodeError`]: crate::DecodeError
+//! [`EncodeLeaf`]: crate::EncodeLeaf
+//! [`decode_ciphertext_with`]: crate::decode_ciphertext_with
+//! [`encoded_ciphertext_len`]: crate::encoded_ciphertext_len
 //! [`FrameError`]: crate::FrameError
 //! [`FrameWriter`]: crate::FrameWriter
 //! [`Frame`]: crate::Frame
@@ -48,4 +52,7 @@ pub use recipher_aead::frame::{
 /// The leaf tag table, which lives with the leaf codec in `recipher-aead`.
 pub use recipher_aead::tags;
 pub use recipher_aead::{to_frame, Frame, FrameWriter, OwnedFrame, PassthroughFrame};
-pub use transport::{decode_ciphertext, encode_ciphertext, CodecError};
+pub use transport::{
+    decode_ciphertext, decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len,
+    CodecError, DecodeError, EncodeLeaf, LeafWriter,
+};

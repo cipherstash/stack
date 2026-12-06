@@ -74,6 +74,8 @@ on:
       - "packages/recipher-derive/**"
       - "packages/recipher-normalize/**"
       - "packages/vitaminc-normalize/**"
+      - "packages/vitaminc-prf/**"
+      - "packages/vitaminc-ore/**"
       - "packages/stack-kms/**"
       - "packages/stack-auth/**"
       - "packages/stack-profile/**"

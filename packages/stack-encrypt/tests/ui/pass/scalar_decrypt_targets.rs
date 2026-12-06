@@ -10,7 +10,7 @@
 //! `tests/ui/scalar_decrypt_into_a_container.rs` pins the targets that must
 //! not compile.
 use stack_encrypt::dynamic::frame::OwnedFrame;
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid};
 use stack_encrypt::{
     Ciphertext, Decrypt, DecryptFrom, KeysetCipher, OpaqueBlob, OpaqueDecode, Protected,

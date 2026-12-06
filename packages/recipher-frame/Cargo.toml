@@ -27,7 +27,7 @@ all-features = true
 
 [dependencies]
 recipher-aead = { version = "0.10.0", path = "../recipher-aead" }
-vitaminc-protected = { version = "0.10.0", optional = true }
+vitaminc-protected = "0.10.0"
 serde = { version = "1", features = ["derive"], optional = true }
 
 [features]
@@ -38,7 +38,7 @@ default = []
 # Also the storage profile (`recipher_frame::storage`): the same
 # mapping as a versioned blob whose format is frozen, for bytes that are
 # kept (STORAGE.md).
-serde = ["dep:serde", "dep:vitaminc-protected"]
+serde = ["dep:serde"]
 
 [dev-dependencies]
 serde_bytes = "0.11"

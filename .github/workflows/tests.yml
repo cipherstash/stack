@@ -105,8 +105,8 @@ jobs:
               # crates, through crates.io's `vitaminc` 0.10, but nothing these
               # jobs run reaches them: tests-crates.yml builds and tests the
               # bindings and those crates when either changes. These jobs
-              # build nothing that uses recipher-normalize: only stack-encrypt
-              # reaches it.
+              # build nothing that uses recipher-normalize, vitaminc-prf or
+              # vitaminc-ore: only stack-encrypt reaches them.
               - '!languages/golang/**'
               - '!packages/stack-encrypt/**'
               - '!packages/stack-encrypt-derive/**'
@@ -119,6 +119,8 @@ jobs:
               - '!packages/recipher-derive/**'
               - '!packages/recipher-normalize/**'
               - '!packages/vitaminc-normalize/**'
+              - '!packages/vitaminc-prf/**'
+              - '!packages/vitaminc-ore/**'
               - '!packages/stack-auth/fuzz/**'
               # The TypeScript SDK on Stack Encrypt. Nothing these jobs build
               # depends on it, and tests-recipher-js.yml runs its tests.

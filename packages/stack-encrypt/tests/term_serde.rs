@@ -3,8 +3,8 @@
 //! byte of the term.
 
 use serde_json::{json, Value};
+use stack_encrypt::index::{OpeTerm, OreBlockTerm, OreTerm, TermBytesError};
 use stack_encrypt::nonempty;
-use stack_encrypt::sem::{OpeTerm, OreBlockTerm, OreTerm, TermBytesError};
 use stack_encrypt::Orderable;
 
 use stack_encrypt::{EncryptInto, EncryptRef, KeysetCipher, StackCipher};

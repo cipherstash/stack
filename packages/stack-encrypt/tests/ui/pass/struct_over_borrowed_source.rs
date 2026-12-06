@@ -2,7 +2,7 @@
 //! is `'static`, so the record states that its lifetime is, and the
 //! plaintext borrows for `'static`. The borrowed field is passed through in
 //! the clear, and the fields the record seals are owned.
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{DecryptFrom, EncryptInto, Encrypted, StackCipher, StackCipherText};
 use stack_kms::FakeDataKeySource;

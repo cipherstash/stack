@@ -24,6 +24,8 @@ on:
       - packages/recipher-derive/**
       - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
       - languages/typescript/packages/stack-auth-wasm/**
@@ -50,6 +52,8 @@ on:
       - packages/recipher-derive/**
       - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
       - languages/typescript/packages/stack-auth-wasm/**

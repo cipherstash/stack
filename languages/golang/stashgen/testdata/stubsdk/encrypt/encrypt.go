@@ -55,6 +55,8 @@ type EQLMatchQuery[Q ~[]byte, T ~string] struct {
 }
 
 // Index is one index on a field, as generated code names it in a declaration.
+// The SDK's Index also has a MatchOptions method. Generated code does not
+// call it, so the stub leaves it out.
 type Index interface {
 	Output() string
 	String() string
@@ -72,7 +74,9 @@ var (
 	Ope      Index = namedIndex("ope")
 )
 
-// MatchOption is an option of the match index.
+// MatchOption is an option of the match index. The SDK defines the options
+// (MatchNgram, MatchK and the rest). stashgen writes no index options, so
+// generated code names none of them. The stub declares only the type.
 type MatchOption interface{ matchOption() }
 
 // Match is the match index with its options.

@@ -51,6 +51,8 @@ on:
       - packages/recipher-derive/**
       - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       # The eql guest build links eql-bindings.
       - packages/eql/crates/eql-bindings/**
       - packages/eql/crates/eql-domains/**
@@ -104,6 +106,8 @@ on:
       - packages/recipher-derive/**
       - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       # The eql guest build links eql-bindings.
       - packages/eql/crates/eql-bindings/**
       - packages/eql/crates/eql-domains/**

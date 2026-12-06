@@ -33,7 +33,7 @@ serde_urlencoded = "0.7"
 form_urlencoded = "1.2"
 # `OidcFederationStrategy` keys its per-user token cache on the SHA-256 of
 # the provider JWT, and stamps that digest on the tokens it persists.
-sha2 = "0.10"
+sha2 = { version = "0.11", features = ["zeroize"] }
 stack-profile = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

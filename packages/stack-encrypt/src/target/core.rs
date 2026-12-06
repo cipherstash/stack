@@ -1,6 +1,7 @@
 //! Canonical execution shared by the cipher-directed and declaration APIs.
-use super::{CipherRef, Pending, Request, Responses};
 use crate::cipher::{bind_keys, open_keyed, KeyedCipherText, PendingStackCipherText};
+use crate::cipher::{CipherRef, Request, Responses};
+use crate::Pending;
 use crate::{Descriptor, Error, KeysetCipher, StackCipher, StackCipherText};
 use recipher_aead::{CipherText, Decrypt, Encrypt, IntoAad, IntoContext};
 use vitaminc_protected::NonEmpty;

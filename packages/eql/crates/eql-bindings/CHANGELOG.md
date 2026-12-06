@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A stored `c` may start with `rc:1:`.** A reader takes `rc:1:` or
+  `stack-encrypt:1:` before the base64 of the sealed leaf. With the same
+  base64, both open to the same value. Any other prefix is still refused
+  with the error "unsupported EQL ciphertext producer or version".
+  - A new value is still written with `stack-encrypt:1:`.
+  - A later release writes `rc:1:`. A reader from an earlier release
+    refuses that prefix, so upgrade every reader to this release first.
 - **Read one child of a JSON tree node** (#1677). Your app can now decrypt
   one entry that `eql_v4.json_tree_children` returned, without fetching
   the parent's whole subtree.
@@ -139,7 +146,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{"t": "members", "c": "email"}` in `i`. The field writes the terms the
   type writes on its own under `Identifier::for_column("members",
   "email")`, and the terms a data plan that names the type writes.
-  - `Identifier` implements `stack_encrypt::target::ContextFromField`.
+  - `Identifier` implements `stack_encrypt::context::ContextFromField`.
   - A record can list a scope or a binding, such as `scope(tenant: u64)`
     or `bind(row: u128)`, supplied by the caller or stored in the row. The
     terms of an EQL field then derive under the column and the scope. The
@@ -162,7 +169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     derived record write the same terms, and each opens the other's
     values. This is the path the Go module takes.
   - The encrypt input of an EQL type is the hidden
-    `stack_encrypt::target::StoredContext<Identifier>`. A caller passes a
+    `stack_encrypt::context::StoredContext<Identifier>`. A caller passes a
     `NonEmpty<Identifier>`. Generic code names the input as
     `ContextInput: AcceptsContext<Value = NonEmpty<Identifier>>`.
 
@@ -278,8 +285,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     sends the term its index stores.
 - **A v4 order term is Stack Encrypt's own, typed by its plaintext**
   (`stack-encrypt` feature). An `ob` field is
-  `stack_encrypt::sem::OreBlockTerm<T>` and an `op` field
-  `stack_encrypt::sem::OpeTerm<T>`, over the type's plaintext:
+  `stack_encrypt::index::OreBlockTerm<T>` and an `op` field
+  `stack_encrypt::index::OpeTerm<T>`, over the type's plaintext:
   `DateOrdOre::ob` is an `OreBlockTerm<Date>`, `IntegerOrd::op` an
   `OpeTerm<i32>`. Each is one lowercase hex string on the wire (`ob` was a
   one-element array) and is decoded through `from_bytes` when a payload is
@@ -388,16 +395,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BETWEEN`.
 - **`TextSearch` is producible** (`stack-encrypt` feature), from `String`.
   The stored value carries `TextEq`'s `hm`, `TextOrd`'s `op` and
-  `TextMatch`'s `bf`. Text too short for a 3-gram (an empty string, a
-  two-letter code) is stored with the empty filter, `"bf": []`, where
-  `TextMatch` refuses it: `=` and `<` find the row through `hm` and `op`,
-  and no `@@` query does (a `@@` between two stored values is not a query,
-  and two stored empty filters match each other there, as in v3). Its `bf`
-  field is the new
-  `v4::terms::SearchBloomFilter` (as is `TextSearchOre`'s), whose JSON and
-  JSON Schema are `BloomFilter`'s and which takes the empty filter;
-  `TextMatch` and every query keep `BloomFilter`, which refuses it. Its
-  query is built per index, through
+  `TextMatch`'s `bf`. Some text cuts no match token, such as an empty
+  string or one letter. Such text is stored with the empty filter,
+  `"bf": []`, as `TextMatch` stores it. `=` and `<` find the row through
+  `hm` and `op`, and no `@@` query does. (A `@@` between two stored values
+  is not a query, and two stored empty filters match each other there, as
+  in v3.) The `bf` field of `TextSearch`, `TextSearchOre` and `TextMatch` is
+  one type, `BloomFilter`. The query of `TextSearch` is built per index,
+  through
   `TextSearchEqualityQuery`, `TextSearchOrderQuery` or
   `TextSearchMatchQuery` (each `EncryptTarget<String>` and
   `Into<TextSearchQuery>`), so it carries only the term its operator reads:
@@ -504,8 +509,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pub hm: Option<Hmac256>`, and likewise `op`/`ob` and `bf`: code that
   builds one of these structs wraps each term in `Some`, code that reads
   one handles `None`, and a JSON operand missing a term now deserializes
-  where it was refused. `TextSearch` and `TextSearchOre`'s `bf` is
-  `SearchBloomFilter`, not `BloomFilter` (`.0` reaches the `BloomFilter`).
+  where it was refused.
   No published release of this crate has the `v4` module (3.0.6 does not),
   so this breaks only code built against unreleased sources; the v3 twins
   are unchanged, as cipherstash-client's query carries every term.

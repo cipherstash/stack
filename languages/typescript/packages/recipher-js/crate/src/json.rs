@@ -24,7 +24,7 @@ use napi::Env;
 use napi_derive::napi;
 use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::dynamic::read_json;
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 use vitaminc_protected::{Buffer, Controlled, OpaqueDebug};
 
 use crate::error::{Error, RecipherErrorFields};

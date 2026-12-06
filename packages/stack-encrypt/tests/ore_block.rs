@@ -14,8 +14,9 @@
 
 use std::cmp::Ordering;
 
-use stack_encrypt::sem::{OreBlockTerm, TermBytesError, TermError};
-use stack_encrypt::target::{self, Borrowed, CallerContext};
+use stack_encrypt::context::CallerContext;
+use stack_encrypt::index::{OreBlockTerm, TermBytesError, TermError};
+use stack_encrypt::target::{self, Borrowed};
 #[cfg(all(feature = "jiff", feature = "rust_decimal"))]
 use stack_encrypt::value::{Date, Decimal, Timestamp};
 use stack_encrypt::Orderable;

@@ -32,6 +32,8 @@ on:
       - packages/recipher-derive/**
       - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - Cargo.toml
       - mise.toml
       - pnpm-lock.yaml
@@ -54,6 +56,8 @@ on:
       - packages/recipher-derive/**
       - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - Cargo.toml
       - mise.toml
       - pnpm-lock.yaml

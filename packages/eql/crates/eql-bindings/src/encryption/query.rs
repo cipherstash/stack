@@ -249,10 +249,11 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use serde::{Serialize, Serializer};
+use stack_encrypt::context::CallerContext;
+use stack_encrypt::index::{EqualityTerm, MatchQuery, MatchTerms, QueryTokens};
 use stack_encrypt::kms::MaybeSend;
 use stack_encrypt::op::{self, Limit, Probabilistic, QueryTerm, QueryToken, Stats, Supports};
-use stack_encrypt::sem::{EqualityTerm, MatchQuery, MatchTerms, QueryTokens};
-use stack_encrypt::target::{CallerContext, Encryption, Index, IndexSpec, Indexes, WipeSource};
+use stack_encrypt::target::{Encryption, Index, IndexSpec, Indexes, WipeSource};
 use stack_encrypt::{Encrypt, EncryptRef, Equality, Error, Label, Match, NonEmpty, Orderable};
 use zeroize::Zeroize;
 
@@ -267,7 +268,7 @@ use crate::Identifier;
 /// answers an operator, with the version every v4 value carries:
 /// [`TextEqQuery`] from an [`Hmac256`], [`TextMatchQuery`] from a
 /// [`QueryBloomFilter`], `IntegerOrdQuery` from an
-/// [`OpeTerm<i32>`](stack_encrypt::sem::OpeTerm), and
+/// [`OpeTerm<i32>`](stack_encrypt::index::OpeTerm), and
 /// [`TextOrdQuery`] from the pair `(Hmac256, OpeTerm<String>)`, its terms in
 /// catalog order. A twin whose terms are optional, such as
 /// `TextSearchQuery`, implements it once per term, each assembling that

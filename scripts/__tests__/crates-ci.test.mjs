@@ -238,7 +238,7 @@ const CI_EXEMPT_TASKS = new Map([
 ])
 
 describe('the scan sees every task mise sees', () => {
-  it('reads the ten crate task files from the root mise.toml', () => {
+  it('reads the twelve crate task files from the root mise.toml', () => {
     expect(INCLUDES.sort()).toEqual(
       [
         'packages/stack-auth/tasks.toml',
@@ -251,6 +251,8 @@ describe('the scan sees every task mise sees', () => {
         'packages/recipher-frame/tasks.toml',
         'packages/recipher-derive/tasks.toml',
         'packages/recipher-normalize/tasks.toml',
+        'packages/vitaminc-prf/tasks.toml',
+        'packages/vitaminc-ore/tasks.toml',
       ].sort(),
     )
   })
@@ -305,6 +307,8 @@ describe('the scan sees every task mise sees', () => {
         'doc:recipher-derive',
         'doc:recipher-frame',
         'doc:recipher-normalize',
+        'doc:vitaminc-prf',
+        'doc:vitaminc-ore',
       ].sort(),
     )
   })

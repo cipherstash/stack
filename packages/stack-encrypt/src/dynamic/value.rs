@@ -137,10 +137,12 @@ use recipher_aead::{Encrypt, IntoContext};
 use super::kind::convert;
 use super::term::OneScalar;
 use super::{read_json, Error, Found, JsonValueError, Reason, ValueKind};
-use crate::json::inputs::json_reason;
-use crate::json::JsonPlaintext;
+use crate::cipher::CipherRef;
+use crate::context::ScalarContext;
+use crate::index::json::inputs::json_reason;
+use crate::index::json::JsonPlaintext;
 use crate::target::core::encrypt_opaque;
-use crate::target::{CipherRef, Pending, ScalarContext};
+use crate::Pending;
 use crate::{Ciphertext, ContextPiece, DecryptFrom, KeysetCipher};
 
 /// Encrypt the one scalar in `value` as one [`Ciphertext`], with the empty
