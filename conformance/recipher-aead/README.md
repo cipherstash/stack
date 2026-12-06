@@ -20,19 +20,22 @@ After editing it, run `pnpm run code:fix` before committing.
 
 ## Sections
 
-| Section                | Rust | Node | Go  | What it pins                                                        |
-| ---------------------- | ---- | ---- | --- | ------------------------------------------------------------------- |
-| `vectors`              | yes  | yes  | yes | A valid value: decodes to the host value, encodes back to the bytes |
-| `normalized`           | yes  | yes  | yes | A valid value that reads back as a different canonical value        |
-| `malformed`            | yes  | yes  | yes | Bytes every decoder must refuse                                     |
-| `ciphertext_vectors`   | yes  | no   | yes | Ciphertext transport bytes the codec reads and writes back as they are |
-| `ciphertext_malformed` | yes  | no   | yes | Ciphertext transport bytes the codec must refuse                    |
-| `leaf_type_aad`        | yes  | no   | no  | The `LeafTypeAad` context bytes for a (base, kind, logical) triple  |
+| Section                | Rust | Node | Go  | What it pins                                                           |
+| ---------------------- | ---- | ---- | --- | ---------------------------------------------------------------------- |
+| `vectors`              | yes  | yes  | yes | A valid value: decodes to the host value, encodes back to the bytes    |
+| `normalized`           | yes  | yes  | yes | A valid value that reads back as a different canonical value           |
+| `malformed`            | yes  | yes  | yes | Bytes every decoder must refuse                                        |
+| `ciphertext_vectors`   | yes  | yes  | yes | Ciphertext transport bytes the codec reads and writes back as they are |
+| `ciphertext_malformed` | yes  | yes  | yes | Ciphertext transport bytes the codec must refuse                       |
+| `leaf_type_aad`        | yes  | no   | no  | The `LeafTypeAad` context bytes for a (base, kind, logical) triple     |
 
-Node has no ciphertext transport codec, and neither binding exposes
-`LeafTypeAad`, so those two sections are asserted where the code is. A new
-section is consumed by every language that has the code it describes; the
-table above is the record of who asserts what, so keep it current.
+Node's reader of ciphertext transport bytes is the TypeScript in
+`languages/typescript/packages/recipher-js/src/tree.ts`. It does not decode
+a passthrough node's frame, so it skips the `ciphertext_malformed` rows
+marked `inside_passthrough`. Neither binding exposes `LeafTypeAad`, so that
+section is asserted where the code is. A new section is consumed by every
+language that has the code it describes; the table above is the record of
+who asserts what, so keep it current.
 
 ## Fields
 

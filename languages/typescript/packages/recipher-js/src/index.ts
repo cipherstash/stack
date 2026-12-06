@@ -60,6 +60,16 @@ export {
 } from './kinds'
 export { Err, err, Ok, ok, type Result } from './result'
 export {
+  type CipherTextNode,
+  DefaultVisitor,
+  decodeCipherText,
+  encodeCipherText,
+  MAX_DEPTH,
+  type MapReader,
+  type SequenceReader,
+  type Visitor,
+} from './tree'
+export {
   type Json,
   type JsonFunction,
   type JsonValue,
