@@ -120,8 +120,8 @@ fn a_sealed_leaf_is_its_length_then_its_four_fields() {
 
 #[test]
 fn a_leaf_that_is_not_a_sealed_value_is_the_leaf_case_with_its_own_error() {
-    // The second leaf has version 9, and the third is truncated: the first
-    // refusal is the one reported.
+    // The second leaf has version 9. The third is truncated. Only the first
+    // refusal is reported.
     let tree: Node<Vec<u8>> = CipherText::Sequence(vec![
         CipherText::Single(one_leaf().to_bytes()),
         CipherText::Single(vec![9; 40]),

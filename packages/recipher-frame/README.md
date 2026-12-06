@@ -46,8 +46,9 @@ A leaf does not have to be a byte string. The codec writes any leaf that
 implements [`EncodeLeaf`]. The leaf gives its length and writes its own
 bytes. So a leaf made of several fields, such as a sealed value, is written
 straight into the output. Every `AsRef<[u8]>` type implements it.
-[`encoded_ciphertext_len`] gives the number of bytes the encoder writes, so
-a caller can reserve exactly that much and the output never grows.
+
+[`encoded_ciphertext_len`] gives the number of bytes the encoder writes. A
+caller can reserve exactly that much, so the output never grows.
 
 To read leaves into such a type, give [`decode_ciphertext_with`] a function
 that reads one leaf from its bytes. A refusal is a [`DecodeError`] with two
