@@ -352,7 +352,7 @@ func NextElement[T any](s *SequenceReader, v Visitor[T]) (T, bool, error) {
 		return zero, false, nil
 	}
 	s.remaining--
-	out, err := visitNode(s.c, s.depth+1, v)
+	out, err := visitChild(s.c, s.depth+1, v)
 	if err != nil {
 		return zero, false, err
 	}
@@ -412,7 +412,29 @@ func NextValue[T any](m *MapReader, v Visitor[T]) (T, error) {
 		return zero, errNoPendingValue
 	}
 	m.pending = false
-	return visitNode(m.c, m.depth+1, v)
+	return visitChild(m.c, m.depth+1, v)
+}
+
+// visitChild reads one child of the container whose reader is active.
+// No reader is active while the child is read, so a visitor of the child
+// cannot move its parent's reader. When the child's visitor fails, the
+// reader moves to the end of the child. A parent visitor that goes on
+// reading then reads its next child from where that child starts.
+func visitChild[T any](c *cursor, depth int, v Visitor[T]) (T, error) {
+	outer := c.active
+	c.active = nil
+	start := c.pos
+	out, err := visitNode(c, depth, v)
+	c.active = outer
+	if err != nil {
+		// The tree was checked before any visitor ran, so the child can be
+		// skipped from its start.
+		c.pos = start
+		if skipErr := skipNode(&c.reader, depth); skipErr != nil {
+			return out, skipErr
+		}
+	}
+	return out, err
 }
 
 // SkipValue passes over the value of the key that [MapReader.NextKey]

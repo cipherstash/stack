@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -325,6 +326,91 @@ func (k *keeper) Sequence(s *SequenceReader) (struct{}, error) {
 	k.outer = s
 	_, _, err := NextElement(s, intruder{k: k})
 	return struct{}{}, err
+}
+
+// A leaf's visitor with a copy of its parent's reader cannot move it.
+func TestAReaderIsRefusedWhileALeafChildIsRead(t *testing.T) {
+	buf, err := EncodeCipherText(testLeaves(), map[string]any{"a": sealed{1}, "b": sealed{2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v leafIntruder
+	if _, err := DecodeCipherText(buf, &v); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(v.inner, errReaderDone) {
+		t.Fatalf("the parent's reader inside a leaf: got %v, want errReaderDone", v.inner)
+	}
+}
+
+type leafIntruder struct {
+	DefaultVisitor[struct{}]
+	outer *MapReader
+	inner error
+}
+
+func (l *leafIntruder) Map(m *MapReader) (struct{}, error) {
+	l.outer = m
+	if _, _, err := m.NextKey(); err != nil {
+		return struct{}{}, err
+	}
+	return NextValue(m, leafSnooper{l: l})
+}
+
+type leafSnooper struct {
+	DefaultVisitor[struct{}]
+	l *leafIntruder
+}
+
+func (s leafSnooper) Sealed([]byte) (struct{}, error) {
+	_, _, s.l.inner = s.l.outer.NextKey()
+	return struct{}{}, nil
+}
+
+// A visitor may carry on after a child's visitor fails. The reader then
+// reads the next child from where it starts, not from where the failed
+// visitor stopped.
+func TestAParentReadsTheNextChildAfterAChildFails(t *testing.T) {
+	buf, err := EncodeCipherText(testLeaves(), map[string]any{
+		"a": []any{sealed{1}, sealed{2}, sealed{3}},
+		"b": Term{9},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeCipherText(buf, carryOn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string([]byte{9}) {
+		t.Fatalf("the term after the failed child: got %v", got)
+	}
+}
+
+type carryOn struct{ DefaultVisitor[Term] }
+
+func (carryOn) Map(m *MapReader) (Term, error) {
+	if _, _, err := m.NextKey(); err != nil {
+		return nil, err
+	}
+	// The child's visitor reads one element, then fails.
+	if _, err := NextValue(m, failAfterOne{}); err == nil {
+		return nil, errors.New("the child's visitor did not fail")
+	}
+	key, ok, err := m.NextKey()
+	if err != nil || !ok || key != "b" {
+		return nil, fmt.Errorf("the next key: %q, %v, %v", key, ok, err)
+	}
+	return NextValue(m, termVisitor{})
+}
+
+type failAfterOne struct{ DefaultVisitor[struct{}] }
+
+func (failAfterOne) Sequence(s *SequenceReader) (struct{}, error) {
+	if _, _, err := NextElement(s, leafVisitor{}); err != nil {
+		return struct{}{}, err
+	}
+	return struct{}{}, errors.New("the visitor stopped")
 }
 
 func TestNextValueNeedsAKey(t *testing.T) {
