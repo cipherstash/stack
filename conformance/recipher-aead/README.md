@@ -54,7 +54,7 @@ carries `{id, param, kind, value}` for the envelope's physical scalar.
 language writes back) and `reencode_value` (the host value it reads as).
 
 `ciphertext_vectors`: `transport` bytes of a ciphertext tree, each with
-its leaves, passthroughs and terms. Map keys are in sorted order, so every
+its leaves, passthroughs, terms and labels. Map keys are in sorted order, so every
 language writes the same bytes back.
 
 `ciphertext_malformed`: `transport` bytes of a ciphertext tree. A row
