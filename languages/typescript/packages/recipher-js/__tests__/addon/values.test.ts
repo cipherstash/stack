@@ -4,7 +4,6 @@ import {
   Cipher,
   Ciphertext,
   json,
-  Keyset,
   kinds,
   nullable,
   RcDate,
@@ -187,11 +186,10 @@ describe('a wrapper class', () => {
     }
   })
 
-  it('is like the native classes, which throw for new too', () => {
-    for (const cls of [Cipher, Keyset, Ciphertext]) {
-      const native = cls as unknown as new () => object
-      expect(() => new native()).toThrow()
-    }
+  it('is like the classes the package exports, which throw for new too', () => {
+    const native = Ciphertext as unknown as new () => object
+    expect(() => new native()).toThrow()
+    expect(typeof Cipher).toBe('object')
   })
 
   it('has a stand-in whose from is the load error, and whose new throws the same', () => {

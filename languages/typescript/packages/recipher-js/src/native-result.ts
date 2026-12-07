@@ -3,7 +3,7 @@
  *
  * A call of the adapter that can fail returns a `Native.Result`: a
  * plain object, `{ ok: true, value }` for a success, or `{ ok: false, error }`
- * for a failure. `error` has the fields of a `RecipherError`. The language
+ * for a failure. `error` has the fields of a `RecipherError`. The
  * adapter makes none of the package's classes, so the package's `Result` and
  * `RecipherError` classes are made here, in TypeScript.
  */

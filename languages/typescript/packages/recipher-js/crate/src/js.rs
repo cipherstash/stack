@@ -178,7 +178,7 @@ fn not_built(env: &Env, fault: &JsFault) -> RecipherErrorFields {
 }
 
 /// Gives the wrapper classes the factory that their static `from(text)` calls.
-/// The package's TypeScript calls this once, when it loads the language
+/// The package's TypeScript calls this once, when it loads the
 /// adapter. Its factory calls [`wrapper_from`] and turns the result into a
 /// `Result`, so `RcDate.from(text)` returns a `Result` and never throws.
 ///

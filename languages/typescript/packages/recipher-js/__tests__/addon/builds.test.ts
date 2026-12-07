@@ -7,8 +7,7 @@
  *   and each recognises the other's. A ciphertext from either build
  *   decrypts in the other.
  * - The package with no native build at all.
- * - The built declarations. They must name nothing of the language
- *   adapter's.
+ * - The built declarations. They must name nothing of the adapter's.
  *
  * The first two cases run the built `dist/` in a Node process of its own.
  * `test:addon` builds `dist/` first.
@@ -48,10 +47,6 @@ const fromCjs_ = cjs.Ciphertext.fromBytes(new Uint8Array(1))
 const fromEsm_ = esm.Ciphertext.fromBytes(new Uint8Array(1))
 const okCjs = cjs.Ciphertext.fromBytes(sealed.toBytes())
 const out = {
-  keysetIsKeyset:
-    fromCjs.defaultKeyset() instanceof esm.Keyset &&
-    fromEsm.defaultKeyset() instanceof cjs.Keyset,
-  cipherIsCipher: fromCjs instanceof esm.Cipher && fromEsm instanceof cjs.Cipher,
   ciphertextIsCiphertext: sealed instanceof cjs.Ciphertext,
   esmOpensCjs: (await fromEsm.decrypt(read)).unwrap(),
   cjsOpensEsm: (await fromCjs.decrypt(sealed)).unwrap(),
@@ -78,7 +73,6 @@ out.json = String(recipher.json({ a: 1 }))
 out.create = (await recipher.Cipher.create()).err().code
 out.testing = (await testing.testCipher()).err().code
 out.fromBytes = recipher.Ciphertext.fromBytes(new Uint8Array(4)).err().code
-out.notACipher = {} instanceof recipher.Cipher
 console.log(JSON.stringify(out))
 `
 
@@ -113,7 +107,6 @@ describe('the package without its native build', () => {
         create: 'recipher_js::load',
         testing: 'recipher_js::load',
         fromBytes: 'recipher_js::load',
-        notACipher: false,
       })
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -135,8 +128,6 @@ describe('the ESM and CommonJS builds in one process', () => {
       { encoding: 'utf8' },
     )
     expect(JSON.parse(output)).toEqual({
-      keysetIsKeyset: true,
-      cipherIsCipher: true,
       ciphertextIsCiphertext: true,
       esmOpensCjs: 'shared',
       cjsOpensEsm: 'shared',

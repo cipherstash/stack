@@ -1,5 +1,5 @@
 /**
- * The `Cipher`, `Keyset`, and `Ciphertext` classes, over a fake language
+ * The `Cipher`, `Keyset`, and `Ciphertext` classes, over a fake
  * adapter: none of these tests needs the native build.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -66,12 +66,10 @@ afterEach(() => {
 describe('the classes over an adapter', () => {
   it('make a cipher, and a keyset from it, from the native results', async () => {
     const { adapter } = fakeAdapter()
-    const { Cipher, Keyset } = await classesOver(ok(adapter))
+    const { Cipher } = await classesOver(ok(adapter))
     const made = await Cipher.create()
     expect(made).toBeInstanceOf(Ok)
     const cipher = made.unwrap()
-    expect(cipher).toBeInstanceOf(Cipher)
-    expect(cipher.defaultKeyset()).toBeInstanceOf(Keyset)
     expect(String(cipher)).toBe('Cipher')
     expect(String(cipher.defaultKeyset())).toBe('Keyset')
   })
@@ -111,22 +109,21 @@ describe('the classes over an adapter', () => {
     expect({} instanceof Ciphertext).toBe(false)
   })
 
-  it('have no public constructor', async () => {
+  it('leave no constructor to call', async () => {
     const { adapter } = fakeAdapter()
-    const { Cipher, Keyset, Ciphertext } = await classesOver(ok(adapter))
-    const construct = (cls: unknown) => () =>
-      Reflect.construct(cls as new () => object, [])
-    expect(construct(Cipher)).toThrow(/Cipher.create\(\)/)
-    expect(construct(Keyset)).toThrow(/cipher.defaultKeyset\(\)/)
-    expect(construct(Ciphertext)).toThrow(/Ciphertext.fromBytes/)
+    const module = await classesOver(ok(adapter))
+    const { Cipher, Ciphertext } = module
+    expect(typeof Cipher).toBe('object')
+    expect('Keyset' in module).toBe(false)
+    const cipher = (await Cipher.create()).unwrap()
+    // The class's prototype has no `constructor`, so the one an instance
+    // finds is `Object`'s.
+    expect(cipher.constructor).toBe(Object)
+    expect(cipher.defaultKeyset().constructor).toBe(Object)
+    const construct = () =>
+      Reflect.construct(Ciphertext as unknown as new () => object, [])
+    expect(construct).toThrow(/Ciphertext.fromBytes/)
     expect(typeof Ciphertext).toBe('function')
-  })
-
-  it('recognise an instance by its own brand, not its prototype', async () => {
-    const { adapter } = fakeAdapter()
-    const { Cipher, Keyset } = await classesOver(ok(adapter))
-    expect(Object.create(Cipher.prototype) instanceof Cipher).toBe(false)
-    expect(Object.create(Keyset.prototype) instanceof Keyset).toBe(false)
   })
 
   it('throw a TypeError for a method taken off its object', async () => {
@@ -143,16 +140,16 @@ describe('the classes over an adapter', () => {
 
   it('are frozen, as are their instances', async () => {
     const { adapter } = fakeAdapter()
-    const { Cipher, Keyset, Ciphertext } = await classesOver(ok(adapter))
+    const { Cipher, Ciphertext } = await classesOver(ok(adapter))
     const cipher = (await Cipher.create()).unwrap()
+    const keyset = cipher.defaultKeyset()
     for (const value of [
       Cipher,
-      Cipher.prototype,
-      Keyset,
-      Keyset.prototype,
+      Object.getPrototypeOf(cipher),
+      Object.getPrototypeOf(keyset),
       Ciphertext,
       cipher,
-      cipher.defaultKeyset(),
+      keyset,
     ]) {
       expect(Object.isFrozen(value)).toBe(true)
     }
@@ -173,9 +170,7 @@ describe('the classes when the adapter did not load', () => {
   })
 
   it('recognise no value as one of theirs', async () => {
-    const { Cipher, Keyset, Ciphertext } = await classesOver(err(error))
-    expect({} instanceof Cipher).toBe(false)
+    const { Ciphertext } = await classesOver(err(error))
     expect({} instanceof Ciphertext).toBe(false)
-    expect({} instanceof Keyset).toBe(false)
   })
 })

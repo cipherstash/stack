@@ -12,7 +12,7 @@ import {
   type Json,
   type JsonValue,
   type json,
-  Keyset,
+  type Keyset,
   type kinds,
   type OpenedScalar,
   type RecipherError,
@@ -90,7 +90,7 @@ void decrypts
 // from the calls that make them.
 // @ts-expect-error: `Cipher` has no constructor.
 void new Cipher()
-// @ts-expect-error: `Keyset` has no constructor.
+// @ts-expect-error: `Keyset` is a type, with no class to construct.
 void new Keyset()
 // @ts-expect-error: `Ciphertext` has no constructor.
 void new Ciphertext()

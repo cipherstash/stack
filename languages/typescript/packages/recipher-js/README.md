@@ -288,7 +288,8 @@ const opened = await Promise.all(
 A static method, such as `Ciphertext.fromBytes` or `RcDate.from`, works on its own.
 
 The second is `new` on a class whose type has no constructor.
-Those classes are `Cipher`, `Keyset`, `Ciphertext`, and the wrapper classes, such as `RcDate`.
+Those classes are `Ciphertext` and the wrapper classes, such as `RcDate`.
+`Cipher` and `Keyset` are not classes the package exports, so there is nothing to call `new` on.
 TypeScript refuses `new RcDate('2026-11-23')` before the code runs.
 Called from JavaScript, or past a cast, `new` throws.
 For a wrapper class, it throws a `TypeError` that names the way in, such as `RcDate.from(text)`.
@@ -354,7 +355,9 @@ A call that can fail returns a `Native.Result`, a plain object: `{ ok: true, val
 The adapter makes none of the package's classes.
 
 `Cipher` and `Keyset` are TypeScript classes in `src/cipher.ts`.
-Each keeps its native handle in a private field.
+The package exports their types, and not the classes.
+`Cipher` is also an object with one call, `create`.
+Each class keeps its native handle in a private field.
 Each method calls the adapter and turns its `Native.Result` into the package's `Result`.
 The method signatures, with their overloads, are written in TypeScript there.
 
@@ -389,8 +392,7 @@ The package's `build` and `test` scripts never run cargo.
 
 The adapter is loaded when the package is imported.
 The ECMAScript module (ESM) build and the CommonJS build load the same adapter, so they share its handles.
-Each build has its own `Cipher` and `Keyset` classes.
-The `instanceof` check is true for an instance from either build.
+A cipher from either build decrypts what the other encrypted.
 
 ## Records
 
