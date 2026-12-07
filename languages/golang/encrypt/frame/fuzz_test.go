@@ -322,6 +322,16 @@ func FuzzUnmarshal(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		v, err := Unmarshal(data)
+		// checkValue, which skips a passthrough no visitor reads, refuses
+		// exactly what the decoder refuses.
+		check := &reader{buf: data}
+		errCheck := checkValue(check, 0)
+		if errCheck == nil && !check.finished() {
+			errCheck = ErrMalformed
+		}
+		if (err == nil) != (errCheck == nil) {
+			t.Fatalf("checkValue and Unmarshal disagree on %x: %v, %v", data, errCheck, err)
+		}
 		if err != nil {
 			return
 		}

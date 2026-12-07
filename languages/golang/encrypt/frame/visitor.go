@@ -24,6 +24,10 @@ var errReaderDone = errors.New("frame: a SequenceReader or MapReader was used ou
 // called with no key before it: the call is a mistake in the caller's code.
 var errNoPendingValue = errors.New("frame: NextValue or SkipValue called before NextKey returned a key")
 
+// errNoChildVisitor is a nil Visitor given to [NextElement] or [NextValue].
+// The child is skipped, so the parent can go on reading.
+var errNoChildVisitor = errors.New("frame: NextElement and NextValue need a Visitor")
+
 // Visitor builds a T from one node of a ciphertext tree. [DecodeCipherText]
 // reads the transport bytes of a tree and calls exactly one method of the
 // visitor: the method for the kind of the root node. A visitor reads the
@@ -280,8 +284,7 @@ func skipNode(r *reader, depth int) error {
 		}
 		return nil
 	case ctPassthrough:
-		_, err := passthroughValue(r, depth)
-		return err
+		return checkPassthrough(r, depth)
 	default:
 		// An unknown kind. 0x02 is not a kind either.
 		return ErrMalformed
@@ -309,6 +312,28 @@ func passthroughValue(r *reader, depth int) (value.Plain, error) {
 		return value.Plain{}, ErrMalformed
 	}
 	return value.Plain{V: v}, nil
+}
+
+// checkPassthrough reads a passthrough node at depth and refuses what
+// passthroughValue refuses. It builds no value, so a passthrough that no
+// visitor reads is not copied.
+func checkPassthrough(r *reader, depth int) error {
+	n, err := r.count()
+	if err != nil {
+		return err
+	}
+	s, err := r.take(n)
+	if err != nil {
+		return err
+	}
+	inner := &reader{buf: s}
+	if err := checkValue(inner, depth+1); err != nil {
+		return err
+	}
+	if !inner.finished() {
+		return ErrMalformed
+	}
+	return nil
 }
 
 // chunkCopy reads a length and that many bytes, and returns a copy. The
@@ -421,6 +446,13 @@ func NextValue[T any](m *MapReader, v Visitor[T]) (T, error) {
 // reader moves to the end of the child. A parent visitor that goes on
 // reading then reads its next child from where that child starts.
 func visitChild[T any](c *cursor, depth int, v Visitor[T]) (T, error) {
+	if v == nil {
+		var zero T
+		if err := skipNode(&c.reader, depth); err != nil {
+			return zero, err
+		}
+		return zero, errNoChildVisitor
+	}
 	outer := c.active
 	c.active = nil
 	start := c.pos
