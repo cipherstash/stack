@@ -153,7 +153,8 @@ where
 /// buffer when dropped, including unvisited leaves on failure.
 ///
 /// A [`Term`](CipherText::Term) entry of a map is left out: the sink is
-/// not given it, and the map's length counts only the other entries.
+/// not given it, and the map's length counts only the other entries. A
+/// [`Label`](CipherText::Label) entry is left out in the same way.
 ///
 /// # Errors
 ///
@@ -191,8 +192,9 @@ pub fn walk<S: Sink>(node: Node<Opened>, sink: S) -> Result<S::Ok, DecryptError<
             let frame = frame.parse().map_err(|_| DecryptError::Malformed)?;
             Ok(sink.passthrough(&frame)?)
         }
-        // A term is read only as an entry of a map, by `walk_map`.
-        CipherText::Term(_) => Err(DecryptError::Malformed),
+        // A term and a label are read only as an entry of a map, by
+        // `walk_map`.
+        CipherText::Term(_) | CipherText::Label(_) => Err(DecryptError::Malformed),
     }
 }
 
@@ -217,16 +219,17 @@ fn walk_map<S: Sink>(
     {
         return Err(DecryptError::Malformed);
     }
-    let values = entries.len() - entries.iter().filter(|(_, v)| is_term(v)).count();
+    let values = entries.len() - entries.iter().filter(|(_, v)| left_out(v)).count();
     let mut map = sink.map(Some(values))?;
-    for (key, value) in entries.into_iter().filter(|(_, v)| !is_term(v)) {
+    for (key, value) in entries.into_iter().filter(|(_, v)| !left_out(v)) {
         walk(value, map.entry(&key)?)?;
     }
     Ok(map.end()?)
 }
 
-fn is_term(node: &Node<Opened>) -> bool {
-    matches!(node, CipherText::Term(_))
+/// Whether the sink is not given this entry of a map: a term or a label.
+fn left_out(node: &Node<Opened>) -> bool {
+    matches!(node, CipherText::Term(_) | CipherText::Label(_))
 }
 
 /// Decrypt into a frame: the Go guest's whole `decrypt`.
@@ -396,10 +399,15 @@ mod tests {
         // A term anywhere but as an entry of a map, and a map that holds
         // nothing sealed beside its terms.
         let term = || CipherText::Term(crate::Term::new(vec![1, 2]));
-        let refused: [Node<Opened>; 3] = [
+        // A label is refused in the same places.
+        let label = || CipherText::Label(crate::frame::PassthroughFrame(vec![0x00]));
+        let refused: [Node<Opened>; 6] = [
             term(),
             CipherText::Sequence(vec![leaf(&[0x00]), term()]),
             CipherText::Map(vec![("eq".into(), term())]),
+            label(),
+            CipherText::Sequence(vec![leaf(&[0x00]), label()]),
+            CipherText::Map(vec![("path".into(), label())]),
         ];
         for node in refused {
             assert!(matches!(
