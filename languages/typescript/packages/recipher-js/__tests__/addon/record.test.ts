@@ -94,6 +94,9 @@ class Whole implements Visitor<CipherTextNode> {
   term(term: Uint8Array) {
     return ok<CipherTextNode, RecipherError>({ kind: 'term', term })
   }
+  label(frame: Uint8Array) {
+    return ok<CipherTextNode, RecipherError>({ kind: 'label', frame })
+  }
   sequence(elements: SequenceReader): Result<CipherTextNode, RecipherError> {
     const out: CipherTextNode[] = []
     for (;;) {

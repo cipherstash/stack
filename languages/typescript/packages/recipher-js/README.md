@@ -402,7 +402,7 @@ The tree crosses to TypeScript as transport bytes.
 No public call returns a tree yet: see [What is not here yet](#what-is-not-here-yet).
 
 Read a tree with `decodeCipherText(tree, visitor)`.
-A visitor has one method for each kind of node: `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` and `term`.
+A visitor has one method for each kind of node: `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough`, `term` and `label`.
 Extend `DefaultVisitor`, and write only the methods for the nodes you read.
 `DefaultVisitor` refuses every other kind with the code `recipher_js::unsupported_shape`.
 A visitor reads a sequence or a map through the reader it is given.

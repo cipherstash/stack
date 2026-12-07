@@ -31,6 +31,7 @@ const PASSTHROUGH = 0x05
 const EMPTY_SEQUENCE = 0x06
 const EMPTY_MAP = 0x07
 const TERM = 0x08
+const LABEL = 0x09
 
 /** The largest length or count the transport bytes can write. */
 const MAX_U32 = 0xffff_ffff
@@ -77,7 +78,7 @@ function misuse(message: string): RecipherError {
  * visitor reads the children of a sequence or a map through the reader it
  * is given, with another visitor for each child.
  *
- * The seven methods are for the seven kinds of node:
+ * The eight methods are for the eight kinds of node:
  *
  * - `sealed` is one sealed leaf: one encrypted value, or a sealed null.
  * - `sequence` is a sequence of nodes.
@@ -88,9 +89,13 @@ function misuse(message: string): RecipherError {
  *   as the frame bytes of its value. Rust reads a frame.
  * - `term` is a search term: bytes that an index derived from a value. The
  *   map key above the term says which index.
+ * - `label` is a part of a context that is safe to show, as the frame
+ *   bytes of its value. The map key above the label says which label.
  *
  * No method authenticates what it is given. A sealed leaf or marker is
  * checked when it is decrypted. A passthrough or a term is never checked.
+ * A label is not checked either. A value whose label was changed does not
+ * decrypt.
  *
  * Extend `DefaultVisitor`, and write only the methods for the shapes the
  * type stores. `DefaultVisitor` refuses every other kind.
@@ -105,6 +110,7 @@ export interface Visitor<T> {
   emptyMap(marker: Uint8Array): Result<T, RecipherError>
   passthrough(frame: Uint8Array): Result<T, RecipherError>
   term(term: Uint8Array): Result<T, RecipherError>
+  label(frame: Uint8Array): Result<T, RecipherError>
 }
 
 /**
@@ -139,6 +145,9 @@ export class DefaultVisitor<T> implements Visitor<T> {
     return err(unsupportedShape())
   }
   term(_term: Uint8Array): Result<T, RecipherError> {
+    return err(unsupportedShape())
+  }
+  label(_frame: Uint8Array): Result<T, RecipherError> {
     return err(unsupportedShape())
   }
 }
@@ -243,6 +252,8 @@ function skip(c: Cursor, depth: number): void {
       c.chunk()
       return
     case PASSTHROUGH:
+    case LABEL:
+      // A label's value is a frame, checked as a passthrough's is.
       passthroughFrame(c, depth)
       return
     case SEQUENCE: {
@@ -295,14 +306,14 @@ function passthroughFrame(c: Cursor, depth: number): Uint8Array {
  * - a repeated map key, or a map key that is not UTF-8;
  * - a tree nested deeper than `MAX_DEPTH`;
  * - an unknown kind of node;
- * - a passthrough with an empty frame, or with its value deeper than
- *   `MAX_DEPTH`;
+ * - a passthrough or a label with an empty frame, or with its value
+ *   deeper than `MAX_DEPTH`;
  * - bytes left after the tree;
  * - `bytes` that is not a `Uint8Array`.
  *
  * So the visitor never sees part of a malformed tree. The reader does not
- * decode a passthrough's frame. Rust decodes it, and refuses a frame that
- * is not one value.
+ * decode the frame of a passthrough or of a label. Rust decodes it, and
+ * refuses a frame that is not one value.
  *
  * The reader never throws. A visitor that throws is not caught.
  */
@@ -355,6 +366,8 @@ function visit<T>(
         return visitor.term(c.copy())
       case PASSTHROUGH:
         return visitor.passthrough(new Uint8Array(passthroughFrame(c, depth)))
+      case LABEL:
+        return visitor.label(new Uint8Array(passthroughFrame(c, depth)))
       case SEQUENCE:
         return visitSequence(c, depth, visitor, c.count())
       case MAP:
@@ -612,6 +625,7 @@ export type CipherTextNode =
   | { readonly kind: 'emptyMap'; readonly marker: Uint8Array }
   | { readonly kind: 'passthrough'; readonly frame: Uint8Array }
   | { readonly kind: 'term'; readonly term: Uint8Array }
+  | { readonly kind: 'label'; readonly frame: Uint8Array }
 
 /** A failure inside the encoder. It never leaves this module. */
 class Unencodable {
@@ -721,15 +735,17 @@ function encodeNode(w: Writer, node: CipherTextNode, depth: number): void {
       w.byte(TERM)
       w.chunk(bytesOf(node.term))
       return
-    case 'passthrough': {
+    case 'passthrough':
+    case 'label': {
+      // A label's value is a frame, written as a passthrough's is.
       if (depth + 1 > MAX_DEPTH) {
         throw new Unencodable('the tree is nested deeper than MAX_DEPTH')
       }
       const frame = bytesOf(node.frame)
       if (frame.length === 0) {
-        throw new Unencodable('a passthrough has an empty frame')
+        throw new Unencodable(`a ${node.kind} has an empty frame`)
       }
-      w.byte(PASSTHROUGH)
+      w.byte(node.kind === 'label' ? LABEL : PASSTHROUGH)
       w.chunk(frame)
       return
     }
@@ -817,11 +833,11 @@ function listOf(value: unknown): readonly unknown[] {
  * writes always read back. It returns an `Err` with the code
  * `recipher_js::unencodable_tree` for a tree nested deeper than
  * `MAX_DEPTH`, a repeated map key, a map key with an unpaired surrogate, a
- * passthrough with an empty frame, or a length that does not fit in 32
- * bits. It returns the same code for a value that is not a
+ * passthrough or a label with an empty frame, or a length that does not
+ * fit in 32 bits. It returns the same code for a value that is not a
  * `CipherTextNode`, such as `null`, bytes that are not a `Uint8Array`, or
- * an array with a hole. The encoder does not check a passthrough's frame.
- * Rust checks it. The encoder never throws.
+ * an array with a hole. The encoder does not check the frame of a
+ * passthrough or of a label. Rust checks it. The encoder never throws.
  *
  * The encoder wipes each working buffer it grows out of, and the working
  * buffer when it returns. The bytes it returns are the caller's to wipe.

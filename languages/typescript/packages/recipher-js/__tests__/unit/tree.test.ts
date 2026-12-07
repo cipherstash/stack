@@ -66,6 +66,9 @@ class TreeVisitor implements Visitor<CipherTextNode> {
   term(term: Uint8Array): R<CipherTextNode> {
     return ok({ kind: 'term', term })
   }
+  label(frame: Uint8Array): R<CipherTextNode> {
+    return ok({ kind: 'label', frame })
+  }
   sequence(elements: SequenceReader): R<CipherTextNode> {
     const out: CipherTextNode[] = []
     for (;;) {
@@ -113,6 +116,9 @@ class SkimVisitor implements Visitor<null> {
     return ok(null)
   }
   term(): R<null> {
+    return ok(null)
+  }
+  label(): R<null> {
     return ok(null)
   }
   sequence(_elements: SequenceReader): R<null> {
@@ -305,6 +311,7 @@ describe('a visitor', () => {
         { kind: 'passthrough', frame: Uint8Array.of(5, 6) },
         { kind: 'emptySequence', marker: Uint8Array.of(7) },
         { kind: 'emptyMap', marker: Uint8Array.of(8) },
+        { kind: 'label', frame: Uint8Array.of(9, 10) },
       ],
     }).unwrap()
     const input = Buffer.from(written)
@@ -320,6 +327,7 @@ describe('a visitor', () => {
         case 'term':
           return element.term
         case 'passthrough':
+        case 'label':
           return element.frame
         case 'emptySequence':
         case 'emptyMap':
@@ -334,6 +342,7 @@ describe('a visitor', () => {
       [5, 6],
       [7],
       [8],
+      [9, 10],
     ])
     for (const bytes of kept) {
       expect(Buffer.isBuffer(bytes)).toBe(false)
@@ -369,6 +378,47 @@ describe('a visitor', () => {
   })
 })
 
+describe('a label node', () => {
+  it('is the kind 0x09, a length, and the frame of its value', () => {
+    const bytes = encodeCipherText({
+      kind: 'label',
+      frame: Uint8Array.of(0),
+    }).unwrap()
+    expect([...bytes]).toEqual([0x09, 1, 0, 0, 0, 0])
+  })
+
+  it('reaches a visitor that has a label method, as an entry of a map', () => {
+    class Path extends DefaultVisitor<Uint8Array | undefined> {
+      override map(entries: MapReader): R<Uint8Array | undefined> {
+        let frame: Uint8Array | undefined
+        for (;;) {
+          const key = entries.nextKey()
+          if (key === undefined) return ok(frame)
+          if (key.isErr()) return err(key.error)
+          if (key.value !== 'path') continue
+          const value = entries.nextValue(new Label())
+          if (value.isErr()) return err(value.error)
+          frame = value.value
+        }
+      }
+    }
+    class Label extends DefaultVisitor<Uint8Array> {
+      override label(frame: Uint8Array): R<Uint8Array> {
+        return ok(frame)
+      }
+    }
+    const bytes = encodeCipherText({
+      kind: 'map',
+      entries: [
+        ['c', { kind: 'sealed', leaf: Uint8Array.of(1, 2) }],
+        ['path', { kind: 'label', frame: Uint8Array.of(0) }],
+      ],
+    }).unwrap()
+    const frame = decodeCipherText(bytes, new Path()).unwrap()
+    expect([...(frame ?? [])]).toEqual([0])
+  })
+})
+
 describe('DefaultVisitor', () => {
   const nodes: CipherTextNode[] = [
     { kind: 'sealed', leaf: Uint8Array.of(1) },
@@ -378,6 +428,7 @@ describe('DefaultVisitor', () => {
     { kind: 'emptyMap', marker: Uint8Array.of(1) },
     { kind: 'passthrough', frame: Uint8Array.of(0) },
     { kind: 'term', term: Uint8Array.of(1) },
+    { kind: 'label', frame: Uint8Array.of(0) },
   ]
   for (const node of nodes) {
     it(`refuses a ${node.kind} with a message that names no value`, () => {
@@ -629,6 +680,7 @@ describe('the encoder', () => {
       },
       { kind: 'map', entries: [['\ud800', leaf]] },
       { kind: 'passthrough', frame: new Uint8Array() },
+      { kind: 'label', frame: new Uint8Array() },
     ]
     for (const node of refused) {
       expect(codeOf(encodeCipherText(node))).toBe(UNENCODABLE_TREE)
@@ -692,7 +744,7 @@ function generator(seed: number) {
   const bytes = (most: number) =>
     Uint8Array.from({ length: int(most + 1) }, () => int(256))
   const node = (depth: number): CipherTextNode => {
-    const pick = depth >= 6 ? int(5) : int(7)
+    const pick = depth >= 6 ? int(6) : int(8)
     switch (pick) {
       case 0:
         return { kind: 'sealed', leaf: bytes(8) }
@@ -708,6 +760,11 @@ function generator(seed: number) {
           frame: Uint8Array.of(int(256), ...bytes(3)),
         }
       case 5:
+        return {
+          kind: 'label',
+          frame: Uint8Array.of(int(256), ...bytes(3)),
+        }
+      case 6:
         return {
           kind: 'sequence',
           elements: Array.from({ length: int(4) }, () => node(depth + 1)),
