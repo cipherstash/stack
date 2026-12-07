@@ -418,6 +418,11 @@ func (v sealedRow) Map(fields *frame.MapReader) (record.Sealed, error) {
 		} else {
 			o, err = frame.NextValue(fields, fieldOutputs{name: name})
 		}
+		if err == frame.ErrUnsupportedShape {
+			// The outputs are not a map. The visitors' own errors name
+			// the field already; this one comes from the default.
+			return nil, fmt.Errorf("field %q: the outputs are not a map: %w", name, err)
+		}
 		if err != nil {
 			return nil, err
 		}

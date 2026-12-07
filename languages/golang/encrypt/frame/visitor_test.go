@@ -424,6 +424,59 @@ func TestNextValueNeedsAKey(t *testing.T) {
 	}
 }
 
+// A nil Visitor for a child is the caller's mistake. The reader returns an
+// error, skips the child, and the parent goes on reading.
+func TestANilChildVisitorIsAnErrorAndTheChildIsSkipped(t *testing.T) {
+	buf, err := EncodeCipherText(testLeaves(), []any{sealed{1}, sealed{2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeCipherText(buf, nilThenLeaf{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, []byte{2}) {
+		t.Fatalf("the parent read %v after the skipped child, want [2]", got)
+	}
+
+	buf, err = EncodeCipherText(testLeaves(), map[string]any{"a": sealed{1}, "b": sealed{2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = DecodeCipherText(buf, nilValueThenLeaf{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, []byte{2}) {
+		t.Fatalf("the parent read %v after the skipped value, want [2]", got)
+	}
+}
+
+type nilThenLeaf struct{ DefaultVisitor[[]byte] }
+
+func (nilThenLeaf) Sequence(s *SequenceReader) ([]byte, error) {
+	if _, _, err := NextElement[[]byte](s, nil); !errors.Is(err, errNoChildVisitor) {
+		return nil, fmt.Errorf("NextElement with no visitor: %v", err)
+	}
+	leaf, _, err := NextElement(s, leafVisitor{})
+	return leaf, err
+}
+
+type nilValueThenLeaf struct{ DefaultVisitor[[]byte] }
+
+func (nilValueThenLeaf) Map(m *MapReader) ([]byte, error) {
+	if _, _, err := m.NextKey(); err != nil {
+		return nil, err
+	}
+	if _, err := NextValue[[]byte](m, nil); !errors.Is(err, errNoChildVisitor) {
+		return nil, fmt.Errorf("NextValue with no visitor: %v", err)
+	}
+	if _, _, err := m.NextKey(); err != nil {
+		return nil, err
+	}
+	return NextValue(m, leafVisitor{})
+}
+
 type valueFirst struct{ DefaultVisitor[[]byte] }
 
 func (valueFirst) Map(m *MapReader) ([]byte, error) {
