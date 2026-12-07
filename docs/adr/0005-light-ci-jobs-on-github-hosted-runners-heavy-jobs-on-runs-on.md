@@ -7,6 +7,12 @@ status: superseded by ADR-0004
 > This architecture decision record (ADR) is no longer in force.
 > [ADR 0004](0004-same-size-swap-from-blacksmith-to-runs-on.md) supersedes it.
 
+This record was ADR-0002 until 2026-11-29.
+It was renumbered to ADR-0005 to avoid a collision when `main` is merged into `next`.
+The one-value-model record on `next`,
+`docs/adr/0002-one-value-model-three-encodings-and-eql-v4-by-producer.md`,
+keeps number 0002; it is not yet present on `main`.
+
 We decided in October 2026 to stop running CI on Blacksmith.
 Light jobs run on GitHub-hosted standard runners.
 Those runners cost nothing for this public repository.
