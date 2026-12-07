@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import type * as Native from '../../native'
 import { binding } from '../../src/binding'
 import type { RecipherError } from '../../src/error'
-import { settled } from '../../src/outcome'
+import { settled } from '../../src/native-result'
 import { err, ok, type Result } from '../../src/result'
 import {
   type CipherTextNode,
@@ -26,7 +26,7 @@ async function testHandle(): Promise<Native.Cipher> {
   return settled(await binding.unwrap().createTesting(seed)).unwrap()
 }
 
-/** The binding's two record calls, with their outcomes as `Result`s. */
+/** The binding's two record calls, with their native results as `Result`s. */
 const calls = (cipher: Native.Cipher) => ({
   encryptRecord: async (
     record: unknown,

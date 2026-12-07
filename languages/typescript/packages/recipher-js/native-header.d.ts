@@ -5,10 +5,18 @@
    generated signatures take from the package's TypeScript. */
 
 // biome-ignore-start lint/correctness/noUnusedImports: the generated signatures after this header use these imports.
-import type { Outcome } from './src/outcome'
 import type { JsonMarker, JsonValue, OpenedScalar } from './src/value-types'
 
 // biome-ignore-end lint/correctness/noUnusedImports: the generated signatures after this header use these imports.
+
+/**
+ * What a call of the language binding that can fail returns: its value, or
+ * the fields of a `RecipherError`. The package turns each one into its own
+ * `Result` with `settled`. This type is internal to the package.
+ */
+export type Result<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: RecipherErrorFields }
 
 declare const opens: unique symbol
 

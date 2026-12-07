@@ -5,10 +5,18 @@
    generated signatures take from the package's TypeScript. */
 
 // biome-ignore-start lint/correctness/noUnusedImports: the generated signatures after this header use these imports.
-import type { Outcome } from './src/outcome'
 import type { JsonMarker, JsonValue, OpenedScalar } from './src/value-types'
 
 // biome-ignore-end lint/correctness/noUnusedImports: the generated signatures after this header use these imports.
+
+/**
+ * What a call of the language binding that can fail returns: its value, or
+ * the fields of a `RecipherError`. The package turns each one into its own
+ * `Result` with `settled`. This type is internal to the package.
+ */
+export type Result<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: RecipherErrorFields }
 
 declare const opens: unique symbol
 
@@ -40,7 +48,7 @@ export declare class Cipher {
    * stack-encrypt detects. Resolves to stack-encrypt's error when it
    * cannot. The promise does not reject.
    */
-  static create(): Promise<Outcome<Cipher>>
+  static create(): Promise<Result<Cipher>>
   /** Returns the handle of the client's default keyset. */
   defaultKeyset(): Keyset
   /**
@@ -49,7 +57,7 @@ export declare class Cipher {
    * argument, or an element, that is not a ciphertext. The promise does
    * not reject.
    */
-  decrypt(ciphertexts: unknown): Promise<Outcome<unknown>>
+  decrypt(ciphertexts: unknown): Promise<Result<unknown>>
   /**
    * Decrypts a record from its ciphertext tree, with the plan it was
    * encrypted with. `tree` is the transport bytes that
@@ -65,7 +73,7 @@ export declare class Cipher {
    * that does not fit the tree is Stack Encrypt's error. The promise
    * does not reject.
    */
-  decryptRecord(tree: unknown, plan: unknown): Promise<Outcome<unknown>>
+  decryptRecord(tree: unknown, plan: unknown): Promise<Result<unknown>>
   /** Returns the type's name. */
   toString(): string
 }
@@ -94,7 +102,7 @@ export declare class Ciphertext {
    * `Uint8Array`, and with `recipher_js::not_a_kind` for any other kind.
    * A failure does not quote the bytes. This method does not throw.
    */
-  static fromBytes(bytes: unknown, kind?: unknown): Outcome<Ciphertext>
+  static fromBytes(bytes: unknown, kind?: unknown): Result<Ciphertext>
   /**
    * Returns the bytes to store. They are a copy, so changing them does
    * not change any ciphertext.
@@ -130,14 +138,14 @@ export declare class Keyset {
    * Every refusal is a failure with its code, before any key is
    * requested. The promise does not reject.
    */
-  encrypt(values: unknown, options?: unknown): Promise<Outcome<unknown>>
+  encrypt(values: unknown, options?: unknown): Promise<Result<unknown>>
   /**
    * Decrypts a ciphertext made under this keyset, or an array of them. A
    * ciphertext of another keyset fails with the code
    * `stack_encrypt::foreign_keyset`, before any key is requested. The
    * promise does not reject.
    */
-  decrypt(ciphertexts: unknown): Promise<Outcome<unknown>>
+  decrypt(ciphertexts: unknown): Promise<Result<unknown>>
   /**
    * Encrypts a record with a plan, and returns the record's ciphertext
    * tree as transport bytes. Read the tree with `decodeCipherText`.
@@ -160,7 +168,7 @@ export declare class Keyset {
    * field of an integer type: pass that integer as a `bigint`. The
    * promise does not reject.
    */
-  encryptRecord(record: unknown, plan: unknown): Promise<Outcome<Uint8Array>>
+  encryptRecord(record: unknown, plan: unknown): Promise<Result<Uint8Array>>
   /** Returns the type's name. */
   toString(): string
 }
@@ -189,7 +197,7 @@ export declare function bindingInterface(): number
  * Call `testCipher()` from `@cipherstash/recipher/testing` rather than
  * this function.
  */
-export declare function createTesting(seed: unknown): Promise<Outcome<Cipher>>
+export declare function createTesting(seed: unknown): Promise<Result<Cipher>>
 
 /** One error in a failure's cause chain. */
 export interface ErrorCause {
@@ -279,4 +287,4 @@ export type Severity = 'error' | 'warning' | 'advice'
  * Only the factory calls this, with the name of the class whose `from`
  * was called.
  */
-export declare function wrapperFrom(name: string, text: unknown): Outcome<unknown>
+export declare function wrapperFrom(name: string, text: unknown): Result<unknown>

@@ -17,10 +17,10 @@ const FAILED = {
 function fakeBinding() {
   const calls: { name: string; args: unknown[] }[] = []
   const record =
-    (name: string, outcome: (args: unknown[]) => unknown) =>
+    (name: string, result: (args: unknown[]) => unknown) =>
     (...args: unknown[]) => {
       calls.push({ name, args })
-      return outcome(args)
+      return result(args)
     }
   class NativeKeyset {
     encrypt = record('encrypt', ([value]) =>
@@ -64,7 +64,7 @@ afterEach(() => {
 })
 
 describe('the classes over a binding', () => {
-  it('make a cipher, and a keyset from it, from the outcomes', async () => {
+  it('make a cipher, and a keyset from it, from the native results', async () => {
     const { binding } = fakeBinding()
     const { Cipher, Keyset } = await classesOver(ok(binding))
     const made = await Cipher.create()
@@ -76,7 +76,7 @@ describe('the classes over a binding', () => {
     expect(String(cipher.defaultKeyset())).toBe('Keyset')
   })
 
-  it('turn a failed outcome into an Err of a RecipherError', async () => {
+  it('turn a failed native result into an Err of a RecipherError', async () => {
     const { binding } = fakeBinding()
     const { Cipher } = await classesOver(ok(binding))
     const cipher = (await Cipher.create()).unwrap()

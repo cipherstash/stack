@@ -89,7 +89,7 @@ describe('load', () => {
 })
 
 describe('installWrapperFrom', () => {
-  it('gives the build a factory that turns its outcome into a Result', () => {
+  it('gives the build a factory that turns its native result into a Result', () => {
     const given: unknown[] = []
     const failed = {
       ok: false,
