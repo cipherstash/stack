@@ -333,10 +333,16 @@ const validateInput = (
     try {
       JSON.stringify(payload)
     } catch (cause) {
+      // Said in this package's words. The thrown text can name a property of
+      // the payload, or be whatever a `toJSON` chose to throw.
+      const text = cause instanceof Error ? cause.message : ''
+      const why = /bigint/i.test(text)
+        ? 'it has a BigInt in it'
+        : /circular/i.test(text)
+          ? 'it refers to itself'
+          : 'JSON.stringify threw'
       return Effect.fail(
-        notSent(ref, [
-          `The payload cannot be written as JSON: ${errorMessage(cause)}`,
-        ]),
+        notSent(ref, [`The payload cannot be written as JSON: ${why}`]),
       )
     }
     return Effect.void
@@ -389,8 +395,6 @@ const normalize =
           ...ref,
           status: undefined,
           issues,
-          // Not the SchemaError: it holds the body it could not decode.
-          cause: undefined,
           message: `${ref.operation} got a response that does not match the API schema this SDK was generated from. The call may have taken effect. ${issues.join('; ')}`,
         }),
       )
@@ -413,25 +417,28 @@ const normalize =
           ...ref,
           status,
           issues: [],
-          cause: error,
           message: `${ref.operation} got a response body that could not be read as JSON. The call may have taken effect.`,
         }),
       )
     }
 
-    const cause = reason?.cause ?? error
+    // What `fetch` failed with. Never `error` itself: an HttpClientError
+    // holds the request, and the request holds the token.
+    const cause = reason?.cause
     const description =
       typeof reason?.description === 'string' ? reason.description : undefined
     // The request could not be built, so it was not sent.
     if (tag === 'InvalidUrlError' || tag === 'EncodeError') {
-      return Effect.fail(notSent(ref, [description ?? errorMessage(cause)]))
+      return Effect.fail(
+        notSent(ref, [description ?? 'The request could not be built']),
+      )
     }
     return Effect.fail(
       new NetworkError({
         ...ref,
         cause,
         retryable: meta.readOnly,
-        message: `${ref.operation} could not reach ${ref.service === 'cts' ? 'CTS' : 'ZeroKMS'}: ${description ?? errorMessage(cause)}`,
+        message: `${ref.operation} could not reach ${ref.service === 'cts' ? 'CTS' : 'ZeroKMS'}: ${description ?? (cause === undefined ? 'the request failed' : errorMessage(cause))}`,
       }),
     )
   }

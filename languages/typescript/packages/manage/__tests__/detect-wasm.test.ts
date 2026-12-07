@@ -15,7 +15,7 @@ describe('with no strategy given, where @cipherstash/auth is the wasm build', ()
     const { failure } = await createManageClient({ fetch }).keysets.list()
     expect(failure?._tag).toBe('AuthenticationError')
     expect(failure?.message).toBe(
-      'keysets.list was not sent: no credentials could be looked for: this runtime loads the wasm build of @cipherstash/auth, which cannot find credentials by itself. Pass an `authStrategy` from `@cipherstash/auth/wasm`',
+      'keysets.list was not sent: no credentials could be looked for: this runtime loads the wasm build of @cipherstash/auth, which cannot find credentials by itself. Pass an `authStrategy` from `@cipherstash/auth/wasm-inline`',
     )
     expect(requests).toHaveLength(0)
   })

@@ -52,7 +52,7 @@
   },
   "scripts": {
     "build": "tsup",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.default-condition.json",
     "dev": "tsup --watch",
     "test": "vitest run",
     "lint": "biome check .",

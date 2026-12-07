@@ -98,7 +98,7 @@ const manage = createManageClient({ authStrategy: strategy.data })
 `authStrategy` is the same option `Encryption()` in `@cipherstash/stack`
 takes, and takes the same strategies: `AutoStrategy`, `AccessKeyStrategy`,
 `DeviceSessionStrategy`, `OidcFederationStrategy`, and those of
-`@cipherstash/auth/wasm` for runtimes without native modules.
+`@cipherstash/auth/wasm-inline` for runtimes without native modules.
 
 The token names its workspace, the CTS host that issued it and the ZeroKMS
 host for its region. The client reads all three from it, so there is no region
@@ -107,7 +107,7 @@ client sends the token's, and a `workspaceId` in a payload is replaced by it.
 
 With no `authStrategy`, credentials are looked for on Node.js only. On a
 runtime that loads the wasm build of `@cipherstash/auth` (Deno, Cloudflare
-Workers), pass a strategy from `@cipherstash/auth/wasm`. `ctsUrl` and `zerokmsUrl` override the hosts.
+Workers), pass a strategy from `@cipherstash/auth/wasm-inline`. `ctsUrl` and `zerokmsUrl` override the hosts.
 
 What a call may do depends on the role of the credential. Most write
 operations need the admin role.
@@ -156,7 +156,7 @@ these:
 | `UnexpectedStatusError` | `UNEXPECTED_STATUS` | Any other status |
 | `NetworkError` | `NETWORK` | No response arrived |
 | `TimeoutError` | `TIMEOUT` | The call took longer than `timeoutMs` |
-| `ResponseDecodeError` | `RESPONSE_DECODE` | A success whose body does not match the schema. The call may have taken effect. |
+| `ResponseDecodeError` | `RESPONSE_DECODE` | A success whose body is not JSON or does not match the schema. The call may have taken effect. |
 | `UnexpectedError` | `UNEXPECTED` | A bug in this package or in the `fetch` it was given. Whether the request was sent is not known. |
 
 A method never throws and its Promise never rejects: every failure is one of

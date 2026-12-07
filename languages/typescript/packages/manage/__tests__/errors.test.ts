@@ -465,8 +465,8 @@ describe('review findings', () => {
     expect(failure).toMatchObject({
       _tag: 'ResponseDecodeError',
       issues: ['accessKey: Expected RawAccessKey'],
-      cause: undefined,
     })
+    expect(failure).not.toHaveProperty('cause')
     expect(
       JSON.stringify(failure) +
         failure?.message +
@@ -477,7 +477,7 @@ describe('review findings', () => {
   it('reports a payload that cannot be written as JSON, with validation off', async () => {
     const { fetch, requests } = fakeFetch(json(200, {}))
     const circular: Record<string, unknown> = { name: 'a', description: 'b' }
-    circular.self = circular
+    circular['CSAK.SECRET'] = circular
     const manage = createManageClient(options(fetch, { validate: false }))
     for (const payload of [
       circular,
@@ -486,6 +486,8 @@ describe('review findings', () => {
       const { failure } = await manage.keysets.create(payload as never)
       expect(failure?._tag).toBe('ValidationError')
       expect(failure?.message).toContain('cannot be written as JSON')
+      // Node names the property that closes a circle. The error does not.
+      expect(failure?.message).not.toContain('CSAK.SECRET')
     }
     expect(requests).toHaveLength(0)
   })
@@ -508,5 +510,33 @@ describe('review findings', () => {
       'keysets.list failed unexpectedly: boom',
     )
     expect(isManageError(result.failure)).toBe(true)
+  })
+})
+
+describe('the token stays out of errors', () => {
+  // Walks every own property, enumerable or not, which is further than a
+  // logger goes.
+  const holds = (value: unknown, needle: string, seen = new Set()): boolean => {
+    if (typeof value === 'string') return value.includes(needle)
+    if (typeof value !== 'object' || value === null || seen.has(value)) {
+      return false
+    }
+    seen.add(value)
+    return Reflect.ownKeys(value).some((key) =>
+      holds(Reflect.get(value, key), needle, seen),
+    )
+  }
+
+  it.each([
+    ['a body that is not JSON', () => text(200, '{not json')],
+    ['an empty body', () => new Response(null, { status: 200 })],
+    ['a body of the wrong shape', () => json(200, [{ id: 42 }])],
+    ['a lost connection', () => new TypeError('fetch failed')],
+    ['an error status', () => text(500, 'broken')],
+  ])('after %s', async (_name, reply) => {
+    const { fetch } = fakeFetch(reply())
+    const { failure } = await createManageClient(options(fetch)).keysets.list()
+    expect(failure).toBeDefined()
+    expect(holds(failure, token.token)).toBe(false)
   })
 })

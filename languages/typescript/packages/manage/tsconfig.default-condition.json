@@ -1,0 +1,10 @@
+{
+  // The source again, as a project that resolves `@cipherstash/auth` without
+  // the `node` condition sees it: with that package's wasm types. This
+  // package's declarations must compile there, so nothing public may name a
+  // type only the Node.js types of `@cipherstash/auth` export.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "customConditions": [] },
+  "include": ["src"],
+  "exclude": ["dist", "node_modules"]
+}

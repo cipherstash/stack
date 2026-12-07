@@ -157,6 +157,7 @@ export class UnexpectedStatusError extends Data.TaggedError(
 export class NetworkError extends Data.TaggedError('NetworkError')<
   OperationRef & {
     readonly message: string
+    /** What `fetch` failed with, when it said. Never the request. */
     readonly cause: unknown
     /**
      * Whether sending the same call again is safe: true only when the
@@ -188,6 +189,10 @@ export class TimeoutError extends Data.TaggedError('TimeoutError')<
  * The service answered with success, but the body does not match the schema
  * this SDK was generated from. The call may have taken effect. Upgrading
  * `@cipherstash/manage` is the usual fix.
+ *
+ * There is no `cause`. The underlying error holds the response body, which
+ * can contain a secret the service returns once, and the request, which
+ * carries the token.
  */
 export class ResponseDecodeError extends Data.TaggedError(
   'ResponseDecodeError',
@@ -197,12 +202,6 @@ export class ResponseDecodeError extends Data.TaggedError(
     readonly status: number | undefined
     /** One line per problem: the path of the field and what was expected. */
     readonly issues: ReadonlyArray<string>
-    /**
-     * The underlying error when the body was not JSON. Not set for a body
-     * that was JSON of the wrong shape: that error holds the body, which can
-     * contain a secret the service returns once.
-     */
-    readonly cause: unknown
   }
 > {
   readonly type = 'RESPONSE_DECODE' as const

@@ -1,7 +1,11 @@
+import type * as Auth from '@cipherstash/auth'
+import type * as AuthWasm from '@cipherstash/auth/wasm-inline'
 import { Effect } from 'effect'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { Manage, makeManage } from '../src/effect.js'
 import {
+  type AuthFailure,
+  type AuthStrategy,
   type Cts,
   createManageClient,
   type ManageError,
@@ -62,6 +66,14 @@ describe('successful calls', () => {
       keyName: 'ci',
       workspaceId: token.workspaceId,
     })
+  })
+
+  it('takes the strategies and failures of @cipherstash/auth as they are', () => {
+    expectTypeOf<Auth.AuthFailure>().toExtend<AuthFailure>()
+    expectTypeOf<Auth.AccessKeyStrategy>().toExtend<AuthStrategy>()
+    expectTypeOf<Auth.AutoStrategy>().toExtend<AuthStrategy>()
+    expectTypeOf<AuthWasm.AccessKeyStrategy>().toExtend<AuthStrategy>()
+    expectTypeOf<AuthWasm.OidcFederationStrategy>().toExtend<AuthStrategy>()
   })
 
   it('exports a manifest that cannot be changed', () => {
