@@ -22,6 +22,8 @@ scopes and bindings of ADR-0004's amendment of 2026-11-10.
 - At encryption, the field path, the partitions and the labels go into key
   derivation, in a fixed order. A policy goes to the key provider with the
   key request.
+- The field path and the labels of a value are kept with the value, in its
+  ciphertext tree, as **label nodes**. Decryption reads them from there.
 - A **refinement** adds a label or a policy to a value that is already
   stored. It changes the key tag and encrypts nothing again.
 - Every entry point takes named parts. The untyped `Scope` and `Bind` are
@@ -343,6 +345,46 @@ A key vendor backend has no service to check a policy. Partitions and
 labels work there, because key derivation enforces them. A `Checked` type
 does not compile, and a policy refinement does not exist.
 
+### 12. The stored context is kept in the ciphertext tree
+
+A value needs its stored context again to decrypt. Each part of that
+context is safe to show. So each part is kept beside the value it is
+bound to, in the ciphertext tree, as a label node. Decided on 7 December
+2026.
+
+- **What is kept.** The field path, each label, and each partition that
+  is also a label, such as `TenantId`. A policy that is not a label is not
+  kept. The key provider has it.
+- **The node.** A label node contains the frame of the part's value. It is
+  an entry of a map. The map key says which part it is.
+- **At encryption,** Stack Encrypt writes a label node for each part of
+  the stored context. A part of one value is in that value's map. A part
+  of a whole record is in the record's map.
+- **At decryption,** Stack Encrypt reads the label nodes, and uses them as
+  the stored context. A part that the caller gives is added to them. It
+  never replaces one.
+- **A declared part has to match.** Where a declaration also states a
+  part, the part in the tree has to equal it. A value that differs is
+  refused with the code `stack_encrypt::context_mismatch`, before any key
+  is requested.
+- **A value with no declaration decrypts.** The tree has everything that
+  key derivation needs. An EQL value is the first use: its `i` is its
+  field path.
+- **A label node is not sealed.** It is authenticated in effect. A value
+  whose label was changed does not decrypt, because the key and the AAD
+  derive from the label.
+- **A label refinement adds a label node.**
+
+A record can keep a label in a field. The `id` of the example in section
+7 is one. That label is a label node of the record. It is not a
+passthrough node.
+
+A declaration cannot state a part that differs for each record, such as a
+row ID or a time limit. That is the reason the tree has them.
+
+Not decided here: the map key of the field path, and how a declaration
+says that it takes a part from the tree alone.
+
 ## Considered options
 
 - **Keep scopes and bindings, and document them better.** Rejected. The
@@ -378,6 +420,9 @@ does not compile, and a policy refinement does not exist.
   rewritten or closed: `ForSub`, `ForTenant` and `Checked<P>` replace
   `bind(claim = ..)`, a custom claim and `ResolvesClaims`. #1572 is
   rewritten or closed, because its use case is a keyset for each tenant.
+- **The ciphertext tree has a new kind of node.** The transport codec of
+  every language reads and writes it. The stored format of a sealed leaf
+  does not change.
 - **Not decided here.** The name of a policy whose value the caller
   supplies, for a later version. A label that holds data which is not
   safe to show. Whether keysets are removed.
