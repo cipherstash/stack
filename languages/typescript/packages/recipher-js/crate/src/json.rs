@@ -152,7 +152,7 @@ impl Json {
 /// Each one is refused.
 ///
 /// `json(..)` reads the document when you call it. `json(..)` never throws.
-/// For a document that cannot be encrypted, `encrypt` returns an `Err`.
+/// For a document that cannot be encrypted, `encrypt` returns a failure.
 #[napi(js_name = "json", ts_args_type = "document: JsonValue")]
 pub fn json_document(env: &Env, document: Unknown<'_>) -> Json {
     Json {

@@ -98,7 +98,7 @@ impl Cipher {
     /// - ZeroKMS refuses to load the default keyset.
     ///
     /// The promise does not reject.
-    #[napi(ts_return_type = "Promise<Result<Cipher, RecipherError>>")]
+    #[napi(ts_return_type = "Promise<Outcome<Cipher>>")]
     pub fn create(env: &Env) -> napi::Result<PromiseRaw<'_, Object<'_>>> {
         spawn(
             env,
@@ -128,12 +128,12 @@ impl Cipher {
     /// order. The cipher makes one key request for each keyset the
     /// ciphertexts were made under.
     ///
-    /// Resolves to an `Err` with the code `recipher_js::not_a_ciphertext`
+    /// Resolves to a failure with the code `recipher_js::not_a_ciphertext`
     /// when the argument, or an element of the array, is not a
     /// `Ciphertext`. The promise does not reject.
     #[napi(
-        ts_type = "<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
-decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherError>>"
+        ts_args_type = "ciphertexts: unknown",
+        ts_return_type = "Promise<Outcome<unknown>>"
     )]
     pub fn decrypt<'e>(
         &self,
@@ -143,8 +143,6 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
         open(env, &self.engine, ciphertext, Confined::No)
     }
 
-    /// Internal to the package: the package's declarations do not have it.
-    ///
     /// Decrypts a record from its ciphertext tree, with the plan it was
     /// encrypted with. `tree` is the transport bytes that
     /// `keyset.encryptRecord` returned. The record can be from any of this
@@ -154,11 +152,14 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
     /// Only the sealed fields and the passthrough fields come back. A search
     /// term is one-way.
     ///
-    /// Resolves to an `Err` with the code `recipher_js::not_a_tree` when
+    /// Resolves to a failure with the code `recipher_js::not_a_tree` when
     /// `tree` is not a `Uint8Array` of one ciphertext tree. A plan
     /// that does not fit the tree is Stack Encrypt's error. The promise
     /// does not reject.
-    #[napi(skip_typescript)]
+    #[napi(
+        ts_args_type = "tree: unknown, plan: unknown",
+        ts_return_type = "Promise<Outcome<unknown>>"
+    )]
     pub fn decrypt_record<'e>(
         &self,
         env: &'e Env,
@@ -199,27 +200,25 @@ impl Keyset {
     /// safe range is refused with the code `recipher_js::unsafe_integer`.
     /// The safe range is 2^53 - 1 either side of zero. Pass a `bigint`
     /// instead. For an array of values, the kind applies to each value.
-    /// Options that are not `{ kind }`, `null` included, are an `Err` with
+    /// Options that are not `{ kind }`, `null` included, are a failure with
     /// the code `recipher_js::options`.
     ///
     /// `{ kind: nullable(..) }` declares a kind that also takes `null`, such
     /// as `{ kind: nullable(kinds.int64) }`. A value that is not `null`
     /// encrypts as the plain kind would. A `null` of a fixed-width kind is
     /// given to the engine as a typed null of that kind. The engine does
-    /// not encrypt a typed null as one value yet, so today that `null` is an
-    /// `Err` with the code `recipher_js::null_value`.
+    /// not encrypt a typed null as one value yet, so today that `null` is a
+    /// failure with the code `recipher_js::null_value`.
     ///
-    /// A value that cannot be encrypted resolves to an `Err`. For example, a
-    /// plain object is an `Err` with the code `recipher_js::plain_object`.
+    /// A value that cannot be encrypted resolves to a failure. For example, a
+    /// plain object is a failure with the code `recipher_js::plain_object`.
     /// `null` with no kind, with a kind that is not `nullable(..)`, or with
-    /// `nullable(..)` of a variable-width kind such as `kinds.string`, is an
-    /// `Err` with the code `recipher_js::null_value`. Store a value that is
+    /// `nullable(..)` of a variable-width kind such as `kinds.string`, is a
+    /// failure with the code `recipher_js::null_value`. Store a value that is
     /// not there as a database `NULL`. The promise does not reject.
     #[napi(
-        ts_type = "<V extends Value>(value: V): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
-encrypt<V extends Value>(values: readonly V[]): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>
-encrypt<K extends Kind, V extends Declared<K>>(value: V, options: EncryptOptions<K>): Promise<Result<Ciphertext<OpenedAs<K, V>>, RecipherError>>
-encrypt<K extends Kind, V extends Declared<K>>(values: readonly V[], options: EncryptOptions<K>): Promise<Result<Ciphertext<OpenedAs<K, V>>[], RecipherError>>"
+        ts_args_type = "values: unknown, options?: unknown",
+        ts_return_type = "Promise<Outcome<unknown>>"
     )]
     pub fn encrypt<'e>(
         &self,
@@ -279,8 +278,8 @@ encrypt<K extends Kind, V extends Declared<K>>(values: readonly V[], options: En
     /// `stack_encrypt::foreign_keyset`, before any key is requested. The
     /// promise does not reject.
     #[napi(
-        ts_type = "<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
-decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherError>>"
+        ts_args_type = "ciphertexts: unknown",
+        ts_return_type = "Promise<Outcome<unknown>>"
     )]
     pub fn decrypt<'e>(
         &self,
@@ -290,8 +289,6 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
         open(env, &self.engine, ciphertext, Confined::ToDefault)
     }
 
-    /// Internal to the package: the package's declarations do not have it.
-    ///
     /// Encrypts a record with a plan, and returns the record's ciphertext
     /// tree as transport bytes. Read the tree with `decodeCipherText`.
     ///
@@ -312,7 +309,10 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
     /// `number` outside the safe range, 2^53 - 1 either side of zero, in a
     /// field of an integer type: pass that integer as a `bigint`. The
     /// promise does not reject.
-    #[napi(skip_typescript)]
+    #[napi(
+        ts_args_type = "record: unknown, plan: unknown",
+        ts_return_type = "Promise<Outcome<Uint8Array>>"
+    )]
     pub fn encrypt_record<'e>(
         &self,
         env: &'e Env,
@@ -338,15 +338,15 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
 /// knows the seed can derive its keys.
 ///
 /// Only the debug build of the addon has the test cipher. In any other
-/// build, the promise resolves to an `Err` with the code
-/// `recipher_js::no_testing`. A seed that is not 32 bytes is an `Err` with
+/// build, the promise resolves to a failure with the code
+/// `recipher_js::no_testing`. A seed that is not 32 bytes is a failure with
 /// the code `recipher_js::testing_seed`. The promise does not reject.
 ///
 /// Call `testCipher()` from `@cipherstash/recipher/testing` rather than
 /// this function.
 #[napi(
     ts_args_type = "seed: unknown",
-    ts_return_type = "Promise<Result<Cipher, RecipherError>>"
+    ts_return_type = "Promise<Outcome<Cipher>>"
 )]
 pub fn create_testing<'e>(
     env: &'e Env,

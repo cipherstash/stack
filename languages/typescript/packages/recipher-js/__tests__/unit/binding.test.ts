@@ -1,12 +1,11 @@
 /**
  * The loader, against fake native builds: none of these tests needs the
- * addon.
+ * language binding.
  */
 import { describe, expect, it } from 'vitest'
-import { BINDING_INTERFACE, type Binding, load } from '../../src/binding'
-import { classesOf } from '../../src/cipher'
+import { BINDING_INTERFACE, load } from '../../src/binding'
 import { RecipherError } from '../../src/error'
-import { Err, err, Ok } from '../../src/result'
+import { Err, Ok } from '../../src/result'
 
 /** A fake native build that exports every name the loader checks. */
 function fakeBuild(overrides: Record<string, unknown> = {}) {
@@ -17,7 +16,8 @@ function fakeBuild(overrides: Record<string, unknown> = {}) {
     Json: class {},
     bindingInterface: () => BINDING_INTERFACE,
     createTesting: () => Promise.resolve('cipher'),
-    installResult: () => true,
+    installWrapperFrom: () => true,
+    wrapperFrom: () => ({ ok: true, value: 'made' }),
     json: () => ({}),
     RcDate: class {},
     RcTimestamp: class {},
@@ -51,7 +51,8 @@ describe('load', () => {
       'Json',
       'bindingInterface',
       'createTesting',
-      'installResult',
+      'installWrapperFrom',
+      'wrapperFrom',
       'json',
       'RcDate',
       'RcTimestamp',
@@ -87,24 +88,40 @@ describe('load', () => {
   })
 })
 
-describe('installResult', () => {
-  it('gives the build the classes of a Result when it loads', () => {
+describe('installWrapperFrom', () => {
+  it('gives the build a factory that turns its outcome into a Result', () => {
     const given: unknown[] = []
+    const failed = {
+      ok: false,
+      error: { code: 'ERR_INVALID_DATE', message: 'not a date' },
+    }
     const loaded = load(
       requiring(
-        fakeBuild({ installResult: (classes: unknown) => given.push(classes) }),
+        fakeBuild({
+          installWrapperFrom: (factory: unknown) => given.push(factory),
+          wrapperFrom: (name: string, text: unknown) =>
+            text === 'bad' ? failed : { ok: true, value: `${name}(${text})` },
+        }),
       ),
       '/x/recipher.node',
     )
     expect(loaded.isOk()).toBe(true)
-    expect(given).toEqual([{ Ok, Err, RecipherError }])
+    expect(given).toHaveLength(1)
+    const factory = given[0] as (name: string, text: unknown) => unknown
+    const made = factory('RcDate', '2026-12-07') as Ok<unknown, unknown>
+    expect(made).toBeInstanceOf(Ok)
+    expect(made.value).toBe('RcDate(2026-12-07)')
+    const refused = factory('RcDate', 'bad') as Err<unknown, RecipherError>
+    expect(refused).toBeInstanceOf(Err)
+    expect(refused.error).toBeInstanceOf(RecipherError)
+    expect(refused.error.code).toBe('ERR_INVALID_DATE')
   })
 
-  it('is an Err, not a throw, when the build refuses them', () => {
+  it('is an Err, not a throw, when the build refuses it', () => {
     const loaded = load(
       requiring(
         fakeBuild({
-          installResult: () => {
+          installWrapperFrom: () => {
             throw new TypeError('no')
           },
         }),
@@ -126,25 +143,5 @@ describe('installResult', () => {
       expect(Object.isFrozen(cls)).toBe(true)
       expect(Object.isFrozen(cls.prototype)).toBe(true)
     }
-  })
-})
-
-describe('the classes of a build that did not load', () => {
-  const error = new RecipherError({
-    code: 'recipher_js::load',
-    message: 'did not load',
-  })
-  const classes = classesOf(err<RecipherError, Binding>(error))
-
-  it('resolve every call to the load error', async () => {
-    expect((await classes.Cipher.create()).err()).toBe(error)
-    expect(classes.Ciphertext.fromBytes(new Uint8Array(4)).err()).toBe(error)
-    expect((await classes.createTesting(new Uint8Array(32))).err()).toBe(error)
-  })
-
-  it('recognise no value as one of theirs', () => {
-    expect({} instanceof classes.Cipher).toBe(false)
-    expect({} instanceof classes.Ciphertext).toBe(false)
-    expect({} instanceof classes.Keyset).toBe(false)
   })
 })

@@ -1,42 +1,40 @@
-//! The Node addon of `@cipherstash/recipher`.
+//! The Node language binding of `@cipherstash/recipher`.
 //!
-//! The addon defines the classes the package exports: [`Cipher`],
-//! [`Keyset`], [`Ciphertext`], and [`Json`]. Every operation runs through the
-//! Stack Encrypt engine, the `stack-encrypt` crate. The engine encrypts and
-//! decrypts values with keys from ZeroKMS, CipherStash's key service.
+//! The binding is a thin layer over stack-encrypt. It has the native
+//! handles [`Cipher`], [`Keyset`], [`Ciphertext`], and [`Json`], and a few
+//! plain calls on them. The package's TypeScript defines the classes an
+//! application uses, with their types, over these handles. stack-encrypt
+//! encrypts and decrypts values with keys from ZeroKMS, CipherStash's key
+//! service.
 //!
-//! napi-rs generates the classes' TypeScript declarations (`native.d.ts`)
-//! from this crate. The crate reads and builds JavaScript values only
-//! through the `recipher-value-napi` crate. The `js` module does that.
+//! napi-rs generates the handles' declarations (`native.d.ts`) from this
+//! crate. Those declarations are internal to the package. The crate reads
+//! and builds JavaScript values only through the `recipher-value-napi`
+//! crate. The `js` module does that.
 //!
-//! # Results
+//! # Outcomes
 //!
-//! A call that can fail returns the package's `Result` instead of throwing:
-//! an `Ok` of the value, or an `Err` of a `RecipherError`. An asynchronous
-//! call resolves to a `Result`, and does not reject. The addon builds each
-//! `Result` itself, from the classes the package's TypeScript installs when
-//! it loads the addon ([`install_result`]).
+//! A call that can fail returns an outcome instead of throwing:
+//! `{ ok: true, value }` or `{ ok: false, error }`, where `error` holds the
+//! fields of a `RecipherError`. An asynchronous call resolves to an
+//! outcome, and does not reject. The package's TypeScript turns each
+//! outcome into its `Result` class. The `outcome` module builds them.
 //!
-//! Every argument arrives as an untyped JavaScript value, and the addon
-//! checks it. So a value of the wrong type gives an `Err`, not an
+//! Every argument arrives as an untyped JavaScript value, and the binding
+//! checks it. So a value of the wrong type gives a failed outcome, not an
 //! exception.
 //!
-//! One call of the addon's throws: a method called without its object, as
-//! in `stored.map(cipher.decrypt)`. The JavaScript engine checks the object
-//! and throws a `TypeError` before any of the addon's code runs.
+//! One call of the binding's throws: a method called without its object.
+//! The JavaScript engine checks the object and throws a `TypeError` before
+//! any of the binding's code runs. The package's classes never call a
+//! method that way.
 //!
 //! The wrapper classes are `RcDate`, `RcTimestamp`, `RcDecimal`, and
 //! `RcUuid`. The value bridge defines them in JavaScript. An application
-//! makes an instance with the class's static `from(text)`, which returns a
-//! `Result` that the addon builds. A class that has no constructor in its
-//! type throws when `new` is called on it anyway: `Cipher`, `Keyset`,
-//! `Ciphertext`, and the wrapper classes. A wrapper class throws a
-//! `TypeError` that names `from`.
-//!
-//! The `ts_type`, `ts_args_type`, and `ts_return_type` attributes give each
-//! method the signature that the package exports. The build writes the
-//! signatures to `native.d.ts`, after the header in `native-header.d.ts`.
-//! `native.d.ts` is the package's public type.
+//! makes an instance with the class's static `from(text)`, which calls the
+//! factory the package installs with [`install_wrapper_from`]. A handle
+//! class has no constructor, and calling `new` on one throws. A wrapper
+//! class throws a `TypeError` that names `from`.
 //!
 //! # The interface number
 //!
@@ -77,8 +75,8 @@ mod engine_tests;
 pub use cipher::{create_testing, Cipher, Keyset};
 pub use ciphertext::Ciphertext;
 pub use error::RecipherErrorFields;
+pub use js::{install_wrapper_from, wrapper_from};
 pub use json::{json_document, Json};
-pub use outcome::install_result;
 
 use napi::bindgen_prelude::{JsObjectValue, Object, Unknown};
 use napi::Env;

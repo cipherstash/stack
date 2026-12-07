@@ -129,15 +129,15 @@ impl Ciphertext {
     /// JSON document then decrypts as its JSON text. `JSON.parse` of that
     /// text loses the digits of an integer outside a `number`'s safe range.
     ///
-    /// This method does not throw. The method returns an `Err` with one of
+    /// This method does not throw. The method returns a failure with one of
     /// two codes:
     ///
     /// - `recipher_js::not_bytes`, when the bytes are not a `Uint8Array`;
     /// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
     ///   `nullable(..)` of one.
     #[napi(
-        ts_type = "<K extends Kind>(bytes: Uint8Array, kind: K): Result<Ciphertext<ReadAs<K>>, RecipherError>
-static fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>"
+        ts_args_type = "bytes: unknown, kind?: unknown",
+        ts_return_type = "Outcome<Ciphertext>"
     )]
     pub fn from_bytes<'e>(
         env: &'e Env,

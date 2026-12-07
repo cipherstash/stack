@@ -1,8 +1,9 @@
 // Compile-time tests: `pnpm run typecheck` compiles this file and nothing
-// runs it. The package's types are the ones napi-rs generates from the Rust
-// in `native.d.ts`. These check that the exported types are those, and
-// that the signatures written in Rust's `ts_type` attributes say what the
-// API promises. Each `@ts-expect-error` is a line that must not compile.
+// runs it. `Cipher` and `Keyset` are TypeScript classes over the language
+// binding, whose own declarations napi-rs generates in `native.d.ts`. These
+// check that the exported signatures say what the API promises, and that
+// none of the binding's outcomes reaches them. Each `@ts-expect-error` is a
+// line that must not compile.
 import type * as Native from '../native'
 import {
   Cipher,
@@ -11,6 +12,7 @@ import {
   type Json,
   type json,
   Keyset,
+  type kinds,
   type OpenedScalar,
   type RecipherError,
   type Result,
@@ -23,18 +25,31 @@ type Equal<A, B> =
     ? true
     : false
 
-// The exported instance types are the generated ones.
-check<Equal<Cipher, Native.Cipher>>()
-check<Equal<Keyset, Native.Keyset>>()
+// A ciphertext is the binding's own object. A cipher and a keyset are not.
 check<Equal<Ciphertext<number>, Native.Ciphertext<number>>>()
+check<Equal<Cipher, Native.Cipher> extends true ? false : true>()
+check<Equal<Keyset, Native.Keyset> extends true ? false : true>()
 check<Equal<Json, Native.Json>>()
 check<Equal<typeof json, typeof Native.json>>()
 // A ciphertext with no type named, as one read from stored bytes with no
 // kind, decrypts to any scalar.
 check<Equal<Ciphertext, Ciphertext<OpenedScalar>>>()
 
-// The static methods are the generated ones.
-check<Equal<CiphertextClass['fromBytes'], typeof Native.Ciphertext.fromBytes>>()
+// Reading stored bytes returns a `Result`, typed by the kind.
+declare const stored: Uint8Array
+check<
+  Equal<
+    ReturnType<CiphertextClass['fromBytes']>,
+    Result<Ciphertext, RecipherError>
+  >
+>()
+check<
+  Equal<
+    ReturnType<typeof Ciphertext.fromBytes<typeof kinds.string>>,
+    Result<Ciphertext<string>, RecipherError>
+  >
+>()
+void Ciphertext.fromBytes(stored)
 check<
   Equal<
     ReturnType<typeof Cipher.create>,

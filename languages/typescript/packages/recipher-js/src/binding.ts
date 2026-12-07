@@ -1,49 +1,49 @@
 /**
- * Loads the native addon, and gives it the classes that its calls return.
+ * Loads the language binding: the compiled Rust code that Node loads from
+ * `recipher.node`. napi-rs is the Rust framework the binding is written
+ * with, and it writes the binding's declarations to `native.d.ts`. Those
+ * declarations are internal to the package.
  *
- * The native addon is the compiled Rust code that Node loads from
- * `recipher.node`. The addon defines the classes this package exports:
- * `Cipher`, `Keyset`, and `Ciphertext`. napi-rs is the Rust framework the
- * addon is written with. napi-rs writes the classes' declarations to
- * `native.d.ts`. Those declarations are the package's public types.
+ * The binding has native handles and plain calls on them. Each call that
+ * can fail returns an outcome, a plain object that `settled` in
+ * `./outcome` turns into a `Result`. The classes an application uses are
+ * the TypeScript classes in `./cipher`, over those handles.
  *
- * A native method returns a `Result` itself. Rust cannot define `Ok`,
- * `Err`, or `RecipherError`, because they are TypeScript classes. So this
- * module gives the three classes to the addon when it loads it
- * (`installResult`).
+ * The binding needs one thing from this module: the factory that the
+ * wrapper classes' static `from(text)` calls (`installWrapperFrom`). Node
+ * loads the binding once per process, and the ECMAScript module (ESM)
+ * build and the CommonJS build of this package share it. The first build
+ * to load installs its factory, and the binding keeps it.
  *
- * Node loads the addon once per process. The ECMAScript module (ESM) build
- * and the CommonJS build of this package share it. The first build to load
- * installs its classes, and the addon keeps them.
- *
- * The addon is loaded when this module is imported. If the addon does not
+ * The binding is loaded when this module is imported. If it does not
  * load, every call returns an `Err` and none throws. The same happens when
- * the addon reports a binding interface version other than this
- * TypeScript's. The binding interface version is a number that the addon
+ * the binding reports a binding interface version other than this
+ * TypeScript's. The binding interface version is a number that the binding
  * and this TypeScript both state. The two numbers must match.
  */
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type * as Native from '../native'
-import { RecipherError, sdkError } from './error'
-import { Err, err, Ok, ok, type Result } from './result'
+import { type RecipherError, sdkError } from './error'
+import { settled } from './outcome'
+import { err, ok, type Result } from './result'
 
 /**
- * The binding interface version of this TypeScript. The addon must report
+ * The binding interface version of this TypeScript. The binding must report
  * the same number, `BINDING_INTERFACE` in `crate/src/lib.rs`. So `load`
- * refuses an addon built from older or newer code, instead of calling a
+ * refuses a binding built from older or newer code, instead of calling a
  * method whose arguments or result changed shape. Add 1 to the number here
- * and in the crate when a class, a method, or a returned value of the addon
+ * and in the crate when a class, a method, or a returned value of the binding
  * changes shape after a release. A change between releases needs no new
- * number, because no addon was released with the old shape.
+ * number, because no binding was released with the old shape.
  */
 export const BINDING_INTERFACE = 1
 
-/** The native addon's exports, as `native.d.ts` declares them. */
+/** The language binding's exports, as `native.d.ts` declares them. */
 export type Binding = typeof Native
 
-/** The exports that `load` checks the addon has. */
+/** The exports that `load` checks the binding has. */
 const EXPORTS = [
   'Cipher',
   'Keyset',
@@ -51,7 +51,8 @@ const EXPORTS = [
   'Json',
   'bindingInterface',
   'createTesting',
-  'installResult',
+  'installWrapperFrom',
+  'wrapperFrom',
   'json',
   'RcDate',
   'RcTimestamp',
@@ -60,10 +61,11 @@ const EXPORTS = [
 ] as const
 
 /**
- * Load the native addon at `path` with `require`. Then check that this
- * TypeScript can call it: the addon must export every name in `EXPORTS`, and
- * report the binding interface version `BINDING_INTERFACE`. Then give the
- * addon the classes of a `Result`, and freeze its classes.
+ * Load the language binding at `path` with `require`. Then check that this
+ * TypeScript can call it: the binding must export every name in
+ * `EXPORTS`, and report the binding interface version `BINDING_INTERFACE`.
+ * Then give the binding the factory for the wrapper classes, and freeze its
+ * classes.
  */
 export function load(
   require: (path: string) => unknown,
@@ -114,12 +116,14 @@ export function load(
     )
   }
   try {
-    binding.installResult({ Ok, Err, RecipherError })
+    binding.installWrapperFrom((name, text) =>
+      settled(binding.wrapperFrom(name, text)),
+    )
   } catch {
     return err(
       sdkError(
         'recipher_js::load',
-        'the native build of @cipherstash/recipher refused the Result classes',
+        'the native build of @cipherstash/recipher refused the factory for the wrapper classes',
       ),
     )
   }
@@ -135,7 +139,7 @@ export function load(
   return ok(binding)
 }
 
-/** This package's native addon, loaded once, when this module is imported. */
+/** This package's language binding, loaded once, when this module is imported. */
 export const binding: Result<Binding, RecipherError> = load(
   createRequire(import.meta.url),
   join(dirname(fileURLToPath(import.meta.url)), '..', 'recipher.node'),

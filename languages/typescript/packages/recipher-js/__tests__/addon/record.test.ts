@@ -1,11 +1,15 @@
 /**
- * Records through the language binding: `keyset.encryptRecord` returns a
- * ciphertext tree, the TypeScript reader reads it, and
- * `cipher.decryptRecord` takes it back.
+ * Records through the language binding: the binding's `encryptRecord`
+ * returns a ciphertext tree, the TypeScript reader reads it, and its
+ * `decryptRecord` takes it back. The package's classes do not have the two
+ * calls yet, so these tests call the binding's handles.
  */
 import { describe, expect, it } from 'vitest'
-import { err, ok, type RecipherError, type Result } from '../../src/index'
-import { testCipher } from '../../src/testing'
+import type * as Native from '../../native'
+import { binding } from '../../src/binding'
+import type { RecipherError } from '../../src/error'
+import { settled } from '../../src/outcome'
+import { err, ok, type Result } from '../../src/result'
 import {
   type CipherTextNode,
   DefaultVisitor,
@@ -16,25 +20,25 @@ import {
   type Visitor,
 } from '../../src/tree'
 
-/**
- * The binding's two record calls. The package's declarations do not have
- * them, so the tests declare them here.
- */
-interface RecordCalls {
-  encryptRecord(
-    record: unknown,
-    plan: object,
-  ): Promise<Result<Uint8Array, RecipherError>>
-  decryptRecord(
-    tree: Uint8Array,
-    plan: object,
-  ): Promise<Result<unknown, RecipherError>>
+/** The test cipher's handle, made with the default test seed. */
+async function testHandle(): Promise<Native.Cipher> {
+  const seed = new Uint8Array(32).fill(0x2a)
+  return settled(await binding.unwrap().createTesting(seed)).unwrap()
 }
 
-/** A cipher or a keyset, with the binding's record calls. */
-function calls(target: object): RecordCalls {
-  return target as RecordCalls
-}
+/** The binding's two record calls, with their outcomes as `Result`s. */
+const calls = (cipher: Native.Cipher) => ({
+  encryptRecord: async (
+    record: unknown,
+    plan: object,
+  ): Promise<Result<Uint8Array, RecipherError>> =>
+    settled(await cipher.defaultKeyset().encryptRecord(record, plan)),
+  decryptRecord: async (
+    tree: Uint8Array,
+    plan: object,
+  ): Promise<Result<unknown, RecipherError>> =>
+    settled(await cipher.decryptRecord(tree, plan)),
+})
 
 const plan = {
   age: { context: ['users', 'age'], outputs: ['c', 'eq'], type: 'uint32' },
@@ -123,11 +127,9 @@ class Rows extends DefaultVisitor<number> {
 
 describe('a record', () => {
   it('encrypts to a tree that TypeScript reads, and decrypts from it', async () => {
-    const cipher = (await testCipher()).unwrap()
+    const cipher = await testHandle()
     const record = { age: 34, name: 'Ada' }
-    const tree = (
-      await calls(cipher.defaultKeyset()).encryptRecord(record, plan)
-    ).unwrap()
+    const tree = (await calls(cipher).encryptRecord(record, plan)).unwrap()
     expect(tree).toBeInstanceOf(Uint8Array)
 
     const fields = decodeCipherText(tree, new Fields()).unwrap()
@@ -140,14 +142,12 @@ describe('a record', () => {
   })
 
   it('decrypts a batch that TypeScript read and wrote back', async () => {
-    const cipher = (await testCipher()).unwrap()
+    const cipher = await testHandle()
     const rows = [
       { age: 1, name: 'a' },
       { age: 2, name: 'b' },
     ]
-    const tree = (
-      await calls(cipher.defaultKeyset()).encryptRecord(rows, plan)
-    ).unwrap()
+    const tree = (await calls(cipher).encryptRecord(rows, plan)).unwrap()
     expect(decodeCipherText(tree, new Rows()).unwrap()).toBe(2)
 
     const written = encodeCipherText(
@@ -162,11 +162,11 @@ describe('a record', () => {
   })
 
   it('refuses a number outside the safe range in an integer field', async () => {
-    const cipher = (await testCipher()).unwrap()
+    const cipher = await testHandle()
     const wide = {
       id: { context: ['users', 'id'], outputs: ['c'], type: 'uint64' },
     }
-    const keyset = calls(cipher.defaultKeyset())
+    const keyset = calls(cipher)
     // The literal 9007199254740993 is already the number 2^53.
     for (const id of [2 ** 53, -(2 ** 53), 1e17]) {
       const out = await keyset.encryptRecord({ id }, wide)
@@ -185,12 +185,9 @@ describe('a record', () => {
   })
 
   it('refuses bytes that are not one tree, and names no value', async () => {
-    const cipher = (await testCipher()).unwrap()
+    const cipher = await testHandle()
     const tree = (
-      await calls(cipher.defaultKeyset()).encryptRecord(
-        { age: 34, name: 'Ada' },
-        plan,
-      )
+      await calls(cipher).encryptRecord({ age: 34, name: 'Ada' }, plan)
     ).unwrap()
     for (const bad of [
       tree.subarray(0, tree.length - 1),

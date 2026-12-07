@@ -16,7 +16,7 @@
  * Anyone who knows the seed can derive the keys. Never use a test cipher for
  * data you keep.
  */
-import { type Cipher, classes } from './cipher'
+import { type Cipher, createTesting } from './cipher'
 import type { RecipherError } from './error'
 import type { Result } from './result'
 
@@ -58,5 +58,5 @@ export async function testCipher(
     // `recipher_js::testing_seed`.
     seed = undefined
   }
-  return classes.createTesting(seed)
+  return createTesting(seed)
 }

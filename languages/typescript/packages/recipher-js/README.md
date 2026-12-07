@@ -338,34 +338,43 @@ The `build:debug` script makes that build.
 
 ## How it is built
 
-The native addon is compiled Rust code that Node loads.
-The classes are written in Rust, in the `recipher-js` crate in `crate/`.
-The crate is a napi-rs 3 addon that calls the engine.
-napi-rs is a Rust framework for writing Node addons.
+The package has two layers:
 
-The addon reads and builds JavaScript values only through the value bridge beside it.
+- the language binding, compiled Rust code that Node loads;
+- the package's TypeScript, with the classes an application uses.
+
+The language binding is the `recipher-js` crate in `crate/`.
+It is a napi-rs 3 module that calls stack-encrypt.
+napi-rs is a Rust framework for writing Node modules in Rust.
+The binding reads and builds JavaScript values only through the value bridge beside it.
 The value bridge is the `recipher-value-napi` crate in `value-napi/`.
 
-napi-rs's command-line tool builds the addon.
-The tool also writes the addon's TypeScript declarations to `native.d.ts`.
-Those declarations are the package's public types.
-`native.d.ts` is committed.
+The binding has native handles for a cipher, a keyset, a ciphertext, and a JSON document, and a few plain calls on them.
+A call that can fail returns an outcome, a plain object: `{ ok: true, value }` or `{ ok: false, error }`.
+The binding makes none of the package's classes.
 
-Each method's signature is written in Rust, in the method's `ts_type`, `ts_args_type`, or `ts_return_type` attribute.
-The tool copies the Rust documentation comments into the declarations.
+`Cipher` and `Keyset` are TypeScript classes in `src/cipher.ts`.
+Each keeps its native handle in a private field.
+Each method calls the binding and turns the outcome into a `Result`.
+The method signatures, with their overloads, are written in TypeScript there.
+
+A ciphertext is the binding's own object, because it is an opaque handle.
+`Ciphertext` in `src/cipher.ts` gives it `fromBytes` and `instanceof`.
+The unit tests run these classes over a fake binding, so they need no Rust.
+
+napi-rs's command-line tool builds the binding.
+The tool also writes the binding's TypeScript declarations to `native.d.ts`, from the Rust.
+Those declarations are internal: the package's own types are the TypeScript classes.
+`native.d.ts` is committed.
 
 `native-header.d.ts` is the start of `native.d.ts`.
 The header does three things:
 
-- it imports the TypeScript types that the signatures name;
-- it gives `Ciphertext` its type parameter;
+- it imports the TypeScript types that the declarations name;
+- it gives a ciphertext its type parameter;
 - it marks `Json` so that no other object type-checks as one.
 
-The modules that the header imports types from never load the addon, so the declarations never import themselves.
-
-Each native method returns a `Result` itself.
-The package's TypeScript gives the addon the `Ok`, `Err`, and `RecipherError` classes when it loads the addon.
-The package's TypeScript contains what Rust cannot provide: `Result`, `RecipherError`, the loader, and stand-in classes for when the addon did not load.
+The modules that the header imports types from never load the binding, so the declarations never import themselves.
 
 The package's `build` and `test` scripts never run cargo.
 
@@ -378,8 +387,10 @@ The package's `build` and `test` scripts never run cargo.
 | `test:addon` | Runs `build`, then the suites that load the addon. Run `build:debug` first. |
 | `test:cargo` | Runs `cargo test`, `cargo fmt --check`, and clippy over the crate. |
 
-The addon is loaded when the package is imported.
-The ECMAScript module (ESM) build and the CommonJS build load the same addon, so the two builds share its classes.
+The binding is loaded when the package is imported.
+The ECMAScript module (ESM) build and the CommonJS build load the same binding, so they share its handles.
+Each build has its own `Cipher` and `Keyset` classes.
+The `instanceof` check is true for an instance from either build.
 
 ## Ciphertext trees
 

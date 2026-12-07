@@ -1,22 +1,23 @@
 /**
  * The `Cipher`, `Keyset`, and `Ciphertext` classes.
  *
- * The classes are the native addon's, written in Rust in `crate/`. The
- * classes' types are the ones napi-rs generates in `native.d.ts`. Each native
- * method returns a `Result` itself.
+ * `Cipher` and `Keyset` are TypeScript classes over the language binding's
+ * native handles. Each holds its handle in a private field, calls the
+ * binding, and turns the binding's outcome into a `Result`. A ciphertext is
+ * the binding's own object, because it is an opaque handle with nothing to
+ * shape. `Ciphertext` here gives it its static `fromBytes` and its
+ * `instanceof`.
  *
- * This module adds two things that Rust cannot:
- *
- * - Stand-in classes for when the addon did not load. Every call on them
- *   resolves to the `Err` that says why.
- * - Class types without a constructor. napi-rs declares a class that has
- *   no constructor as one that `new` can call, and calling it throws.
+ * When the binding did not load, every call resolves to the `Err` that says
+ * why, and `instanceof Ciphertext` is false for every value.
  */
 import type * as Native from '../native'
-import { type Binding, binding } from './binding'
+import { binding } from './binding'
 import type { RecipherError } from './error'
-import { err, type Result } from './result'
-import type { OpenedScalar } from './value-types'
+import type { Declared, EncryptOptions, Kind, OpenedAs, ReadAs } from './kinds'
+import { type Outcome, settled } from './outcome'
+import { err, hasBrand, type Result } from './result'
+import type { Opened, OpenedScalar, Value } from './value-types'
 
 /**
  * One encrypted value: opaque bytes, encrypted with a data key of its own.
@@ -30,104 +31,321 @@ import type { OpenedScalar } from './value-types'
  * a single value, not a JSON document.
  */
 export type Ciphertext<T = OpenedScalar> = Native.Ciphertext<T>
-/** A cipher: the Stack Encrypt engine, and the keysets it can use. */
-export type Cipher = Native.Cipher
-/** One keyset of a cipher. A keyset is a group of keys in ZeroKMS. */
-export type Keyset = Native.Keyset
+
+/** The token that only this module holds. The constructors require it. */
+const MAKE: unique symbol = Symbol('make')
+
+/** The brands that `instanceof` checks, the same in both builds. */
+const CIPHER_BRAND = Symbol.for('@cipherstash/recipher.Cipher')
+const KEYSET_BRAND = Symbol.for('@cipherstash/recipher.Keyset')
+
+/** Throws the `TypeError` for `new` called on a class with no constructor. */
+function noConstructor(name: string, make: string): never {
+  throw new TypeError(
+    `${name} has no public constructor. Make one with ${make}, which returns a Result.`,
+  )
+}
+
+/** The `Result` of a promised outcome, with its value made into `T`. */
+function settle<N, T>(
+  pending: Promise<Outcome<N>>,
+  make: (value: N) => T,
+): Promise<Result<T, RecipherError>> {
+  return pending.then((outcome) => settled(outcome).map(make))
+}
+
+let makeCipher: (native: Native.Cipher) => Cipher
+let makeKeyset: (native: Native.Keyset) => Keyset
 
 /**
- * A native class's static side, without the constructor: its static
- * methods, its prototype, and `instanceof`.
+ * A cipher: Stack Encrypt, and the keysets it can use. A keyset is a group
+ * of keys in ZeroKMS, CipherStash's key service.
+ *
+ * Make a cipher with `Cipher.create()`. In a test, make one with
+ * `testCipher()` from `@cipherstash/recipher/testing`. The class has no
+ * constructor.
+ *
+ * Call each method on its cipher. A method taken off its cipher, as in
+ * `stored.map(cipher.decrypt)`, throws a `TypeError` when it is called.
+ * Write `stored.map((ciphertext) => cipher.decrypt(ciphertext))` instead.
  */
-type Static<C extends abstract new () => object> = Omit<C, never> & {
-  /** Whether `value` is an instance of the class, for `instanceof`. */
-  [Symbol.hasInstance](value: unknown): value is InstanceType<C>
-}
+export class Cipher {
+  readonly #native: Native.Cipher
 
-/** A class type's static methods, without its prototype and `instanceof`. */
-type Statics<C> = Omit<C, 'prototype' | typeof Symbol.hasInstance>
+  private constructor(token: typeof MAKE, native: Native.Cipher) {
+    if (token !== MAKE) {
+      noConstructor('Cipher', 'Cipher.create()')
+    }
+    this.#native = native
+    Object.freeze(this)
+  }
 
-/** The `Cipher` class. Get a cipher from `Cipher.create()`. */
-export type CipherClass = Static<typeof Native.Cipher>
-/** The `Keyset` class. Get a keyset from `cipher.defaultKeyset()`. */
-export type KeysetClass = Static<typeof Native.Keyset>
-/** The `Ciphertext` class. */
-export type CiphertextClass = Static<typeof Native.Ciphertext>
+  static {
+    makeCipher = (native) => new Cipher(MAKE, native)
+  }
 
-/** The classes, as this package exports them. */
-export interface Classes {
-  Cipher: CipherClass
-  Keyset: KeysetClass
-  Ciphertext: CiphertextClass
-  createTesting: Binding['createTesting']
-}
+  /** Whether `value` is a `Cipher`, from either build of this package. */
+  static [Symbol.hasInstance](value: unknown): value is Cipher {
+    return hasBrand(value, CIPHER_BRAND)
+  }
 
-/**
- * Give a class its type without a constructor. The class is the native
- * class, or a stand-in. TypeScript types a function's `Symbol.hasInstance`
- * as returning a `boolean`. So TypeScript does not know that `instanceof`
- * narrows a value to the class's instances, and this cast tells it.
- */
-function typed<T>(cls: object): T {
-  // biome-ignore lint/plugin: the class's `instanceof` narrows to its instances. A function's `boolean` `Symbol.hasInstance` cannot say so.
-  return cls as unknown as T
-}
+  /**
+   * Makes a cipher that gets its keys from ZeroKMS. Stack Encrypt looks
+   * for credentials in the `CS_*` environment variables first, then in
+   * the profile that `stash auth login` writes.
+   *
+   * The promise resolves to an `Err` in these cases:
+   *
+   * - there are no credentials;
+   * - the credentials are refused;
+   * - ZeroKMS refuses to load the default keyset.
+   *
+   * The promise does not reject.
+   */
+  static create(): Promise<Result<Cipher, RecipherError>> {
+    if (binding.isErr()) {
+      return Promise.resolve(err(binding.error))
+    }
+    return settle(binding.value.Cipher.create(), makeCipher)
+  }
 
-/** The native classes. */
-function native(loaded: Binding): Classes {
-  return {
-    Cipher: typed<CipherClass>(loaded.Cipher),
-    Keyset: typed<KeysetClass>(loaded.Keyset),
-    Ciphertext: typed<CiphertextClass>(loaded.Ciphertext),
-    createTesting: loaded.createTesting,
+  /**
+   * Returns the client's default keyset: the keyset that a ZeroKMS
+   * administrator set for this client. Encrypting needs a keyset.
+   */
+  defaultKeyset(): Keyset {
+    return makeKeyset(this.#native.defaultKeyset())
+  }
+
+  /**
+   * Decrypts a ciphertext made under any of this cipher's keysets. The
+   * value decrypts as the type it was encrypted as.
+   *
+   * An array of ciphertexts returns an array of values, in the same
+   * order. The cipher makes one key request for each keyset the
+   * ciphertexts were made under.
+   *
+   * Resolves to an `Err` with the code `recipher_js::not_a_ciphertext`
+   * when the argument, or an element of the array, is not a
+   * `Ciphertext`. The promise does not reject.
+   */
+  decrypt<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
+  decrypt<T>(
+    ciphertexts: readonly Ciphertext<T>[],
+  ): Promise<Result<T[], RecipherError>>
+  decrypt(ciphertexts: unknown): Promise<Result<unknown, RecipherError>> {
+    return settle(this.#native.decrypt(ciphertexts), (value) => value)
+  }
+
+  /** Returns the type's name. */
+  toString(): string {
+    return 'Cipher'
   }
 }
 
 /**
- * Stand-in classes for when the native addon did not load. Every call
- * resolves to the `Err` that says why the addon did not load. `instanceof`
- * is false for every value.
+ * One keyset of a cipher. A data key is the key that encrypts one value.
+ * Each data key is made under one keyset. A ciphertext names the keyset
+ * it was made under.
+ *
+ * Get a keyset from `cipher.defaultKeyset()`. The class has no
+ * constructor.
+ *
+ * Call each method on its keyset. A method taken off its keyset, as in
+ * `values.map(keyset.encrypt)`, throws a `TypeError` when it is called.
  */
-function missing(error: RecipherError): Classes {
-  // A stand-in must have every static method of the class it stands in
-  // for, so a static method added in Rust does not compile without one.
-  const stand = <T>(cls: Statics<T>): T => typed<T>(Object.freeze(cls))
-  return {
-    Cipher: stand<CipherClass>(
-      // biome-ignore lint/complexity/noStaticOnlyClass: a stand-in for a class, so `instanceof` still works.
-      class Cipher {
-        static create() {
-          return Promise.resolve(err(error))
-        }
-      },
-    ),
-    Keyset: stand<KeysetClass>(class Keyset {}),
-    Ciphertext: stand<CiphertextClass>(
-      // biome-ignore lint/complexity/noStaticOnlyClass: a stand-in for a class, so `instanceof` still works.
-      class Ciphertext {
-        static fromBytes() {
-          return err(error)
-        }
-      },
-    ),
-    createTesting: () => Promise.resolve(err(error)),
+export class Keyset {
+  readonly #native: Native.Keyset
+
+  private constructor(token: typeof MAKE, native: Native.Keyset) {
+    if (token !== MAKE) {
+      noConstructor('Keyset', 'cipher.defaultKeyset()')
+    }
+    this.#native = native
+    Object.freeze(this)
+  }
+
+  static {
+    makeKeyset = (native) => new Keyset(MAKE, native)
+  }
+
+  /** Whether `value` is a `Keyset`, from either build of this package. */
+  static [Symbol.hasInstance](value: unknown): value is Keyset {
+    return hasBrand(value, KEYSET_BRAND)
+  }
+
+  /**
+   * Encrypts a value as one ciphertext with its own data key, with no
+   * context. A context is a value that a ciphertext is bound to, and
+   * decrypting needs the same context.
+   *
+   * An array of values returns an array of ciphertexts, in the same
+   * order. The keyset makes one key request for the whole array, however
+   * long it is. A key request is one request to ZeroKMS for data keys. If
+   * any value is refused, the whole array fails, before any request.
+   *
+   * With no options, a value's type sets how it is encrypted. The
+   * package's README lists the mapping of JavaScript types. A `Json` from
+   * `json(..)` is encrypted as a JSON document.
+   *
+   * `{ kind }` declares the kind of the value, such as
+   * `{ kind: kinds.uint64 }`. The value is stored as that kind, and its
+   * ciphertext decrypts as that kind. A number converts to the kind when
+   * the conversion is exact, as it does for a record's field: `34`
+   * declared as `uint64` decrypts as `34n`. A value that does not convert
+   * exactly is refused. For an integer kind, a whole `number` outside the
+   * safe range is refused with the code `recipher_js::unsafe_integer`.
+   * The safe range is 2^53 - 1 either side of zero. Pass a `bigint`
+   * instead. For an array of values, the kind applies to each value.
+   * Options that are not `{ kind }`, `null` included, are an `Err` with
+   * the code `recipher_js::options`.
+   *
+   * `{ kind: nullable(..) }` declares a kind that also takes `null`, such
+   * as `{ kind: nullable(kinds.int64) }`. A value that is not `null`
+   * encrypts as the plain kind would. A `null` of a fixed-width kind is
+   * given to Stack Encrypt as a typed null of that kind. Stack Encrypt
+   * does not encrypt a typed null as one value yet, so today that `null`
+   * is an `Err` with the code `recipher_js::null_value`.
+   *
+   * A value that cannot be encrypted resolves to an `Err`. For example, a
+   * plain object is an `Err` with the code `recipher_js::plain_object`.
+   * `null` with no kind, with a kind that is not `nullable(..)`, or with
+   * `nullable(..)` of a variable-width kind such as `kinds.string`, is an
+   * `Err` with the code `recipher_js::null_value`. Store a value that is
+   * not there as a database `NULL`. The promise does not reject.
+   */
+  encrypt<V extends Value>(
+    value: V,
+  ): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
+  encrypt<V extends Value>(
+    values: readonly V[],
+  ): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>
+  encrypt<K extends Kind, V extends Declared<K>>(
+    value: V,
+    options: EncryptOptions<K>,
+  ): Promise<Result<Ciphertext<OpenedAs<K, V>>, RecipherError>>
+  encrypt<K extends Kind, V extends Declared<K>>(
+    values: readonly V[],
+    options: EncryptOptions<K>,
+  ): Promise<Result<Ciphertext<OpenedAs<K, V>>[], RecipherError>>
+  encrypt(
+    values: unknown,
+    ...options: [unknown?]
+  ): Promise<Result<unknown, RecipherError>> {
+    // The binding tells no options from options given as `undefined`, so
+    // only the arguments the caller gave are passed on.
+    return settle(this.#native.encrypt(values, ...options), (value) => value)
+  }
+
+  /**
+   * Decrypts a ciphertext made under this keyset, or an array of them. A
+   * ciphertext of another keyset fails with the code
+   * `stack_encrypt::foreign_keyset`, before any key is requested. The
+   * promise does not reject.
+   */
+  decrypt<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
+  decrypt<T>(
+    ciphertexts: readonly Ciphertext<T>[],
+  ): Promise<Result<T[], RecipherError>>
+  decrypt(ciphertexts: unknown): Promise<Result<unknown, RecipherError>> {
+    return settle(this.#native.decrypt(ciphertexts), (value) => value)
+  }
+
+  /** Returns the type's name. */
+  toString(): string {
+    return 'Keyset'
   }
 }
 
-/**
- * The native classes when the addon loaded, or the stand-ins when it did
- * not.
- */
-export function classesOf(loaded: Result<Binding, RecipherError>): Classes {
-  return loaded.isOk() ? native(loaded.value) : missing(loaded.error)
+for (const [cls, brand] of [
+  [Cipher, CIPHER_BRAND],
+  [Keyset, KEYSET_BRAND],
+] as const) {
+  Object.defineProperty(cls.prototype, brand, { value: true })
+  Object.freeze(cls.prototype)
+  Object.freeze(cls)
 }
 
-/** The classes this package exports. */
-export const classes: Classes = classesOf(binding)
+/** The `Cipher` class's type. */
+export type CipherClass = typeof Cipher
+/** The `Keyset` class's type. */
+export type KeysetClass = typeof Keyset
 
-/** The `Cipher` class: the native addon's class. */
-export const Cipher: CipherClass = classes.Cipher
-/** The `Keyset` class: the native addon's class. */
-export const Keyset: KeysetClass = classes.Keyset
-/** The `Ciphertext` class: the native addon's class. */
-export const Ciphertext: CiphertextClass = classes.Ciphertext
+/**
+ * The `Ciphertext` class's type. A ciphertext is the binding's own object,
+ * so the class has only its static side: `fromBytes` and `instanceof`.
+ */
+export interface CiphertextClass {
+  /** The class's name. */
+  readonly name: 'Ciphertext'
+  /**
+   * Reads a ciphertext from stored bytes. The bytes are a `Uint8Array`
+   * or a `Buffer`. This method checks only the format of the bytes.
+   * Decrypting checks that the bytes are authentic. A failure does not
+   * quote the bytes.
+   *
+   * A kind names the type that a ciphertext decrypts to. To decrypt the
+   * value as one kind, pass that kind, such as `kinds.string`. `decrypt`
+   * then refuses a value that was encrypted as another type.
+   * `kinds.json` decrypts a JSON document. A kind from `kinds` refuses a
+   * stored null, with the code `recipher_js::opened_null`. To read a
+   * value that may be absent, pass `nullable(..)` of the kind, such as
+   * `nullable(kinds.int64)`. A stored null then decrypts as `null`.
+   *
+   * With no kind, the value decrypts as the type it was encrypted as. A
+   * JSON document then decrypts as its JSON text. `JSON.parse` of that
+   * text loses the digits of an integer outside a `number`'s safe range.
+   *
+   * This method does not throw. The method returns an `Err` with one of
+   * two codes:
+   *
+   * - `recipher_js::not_bytes`, when the bytes are not a `Uint8Array`;
+   * - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
+   *   `nullable(..)` of one.
+   */
+  fromBytes<K extends Kind>(
+    bytes: Uint8Array,
+    kind: K,
+  ): Result<Ciphertext<ReadAs<K>>, RecipherError>
+  fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>
+  /** Whether `value` is a ciphertext, from either build of this package. */
+  [Symbol.hasInstance](value: unknown): value is Ciphertext
+}
+
+function fromBytes<K extends Kind>(
+  bytes: Uint8Array,
+  kind: K,
+): Result<Ciphertext<ReadAs<K>>, RecipherError>
+function fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>
+function fromBytes(
+  bytes: unknown,
+  ...kind: [unknown?]
+): Result<Ciphertext, RecipherError> {
+  if (binding.isErr()) {
+    return err(binding.error)
+  }
+  return settled(binding.value.Ciphertext.fromBytes(bytes, ...kind))
+}
+
+/** The `Ciphertext` class: `Ciphertext.fromBytes` and `instanceof`. */
+export const Ciphertext: CiphertextClass = Object.freeze({
+  name: 'Ciphertext',
+  fromBytes,
+  [Symbol.hasInstance](value: unknown): value is Ciphertext {
+    return binding.isOk() && value instanceof binding.value.Ciphertext
+  },
+} as const)
+
+/**
+ * Makes a test cipher from a 32-byte seed. `testCipher()` from
+ * `@cipherstash/recipher/testing` calls this. The package does not export
+ * it.
+ */
+export function createTesting(
+  seed: unknown,
+): Promise<Result<Cipher, RecipherError>> {
+  if (binding.isErr()) {
+    return Promise.resolve(err(binding.error))
+  }
+  return settle(binding.value.createTesting(seed), makeCipher)
+}

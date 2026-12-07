@@ -31,13 +31,15 @@ const fromEsm = (await (await import(pathToFileURL(esmTesting).href)).testCipher
 const fromCjs = (await require(cjsTesting).testCipher()).unwrap()
 const sealed = (await fromEsm.defaultKeyset().encrypt('shared')).unwrap()
 const read = cjs.Ciphertext.fromBytes(sealed.toBytes()).unwrap()
-// The addon builds every Result from the classes of the build that loaded
-// first. instanceof must still hold for the other build's classes.
+// Each build has its own classes and makes its own Results. instanceof must
+// still hold for the other build's classes.
 const fromCjs_ = cjs.Ciphertext.fromBytes(new Uint8Array(1))
 const fromEsm_ = esm.Ciphertext.fromBytes(new Uint8Array(1))
 const okCjs = cjs.Ciphertext.fromBytes(sealed.toBytes())
 const out = {
-  sameClasses: esm.Cipher === cjs.Cipher && esm.Ciphertext === cjs.Ciphertext,
+  keysetIsKeyset:
+    fromCjs.defaultKeyset() instanceof esm.Keyset &&
+    fromEsm.defaultKeyset() instanceof cjs.Keyset,
   cipherIsCipher: fromCjs instanceof esm.Cipher && fromEsm instanceof cjs.Cipher,
   ciphertextIsCiphertext: sealed instanceof cjs.Ciphertext,
   esmOpensCjs: (await fromEsm.decrypt(read)).unwrap(),
@@ -109,7 +111,7 @@ describe('the package without its native build', () => {
 })
 
 describe('the ESM and CommonJS builds in one process', () => {
-  it('share the native classes, so each opens what the other sealed', () => {
+  it("recognise the other build's classes, and each opens what the other sealed", () => {
     const files = ['index.js', 'testing.js', 'index.cjs', 'testing.cjs'].map(
       dist,
     )
@@ -122,7 +124,7 @@ describe('the ESM and CommonJS builds in one process', () => {
       { encoding: 'utf8' },
     )
     expect(JSON.parse(output)).toEqual({
-      sameClasses: true,
+      keysetIsKeyset: true,
       cipherIsCipher: true,
       ciphertextIsCiphertext: true,
       esmOpensCjs: 'shared',
