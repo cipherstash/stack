@@ -394,12 +394,77 @@ The adapter is loaded when the package is imported.
 The ECMAScript module (ESM) build and the CommonJS build load the same adapter, so they share its handles.
 A cipher from either build decrypts what the other encrypted.
 
+## Records
+
+A record is an object of named fields, such as a user.
+A record declaration says how each field is encrypted: encrypted, encrypted with search indexes, or passed through as it is.
+`record(..)` makes a declaration, once.
+
+```ts
+import { ciphertext, kinds, passthrough, record } from '@cipherstash/recipher'
+
+export const UserRecord = record('users', {
+  id: passthrough<bigint>(),
+  email: ciphertext(kinds.string, { index: ['equality'] }),
+  age: ciphertext(kinds.int32, { index: ['equality'], null: 'sealed' }),
+})
+
+const user = { id: 1n, email: 'ada@example.com', age: 36n }
+const encrypted = await keyset.encrypt(user, { record: UserRecord })
+if (encrypted.isOk()) {
+  const opened = await cipher.decrypt(encrypted.value, { record: UserRecord })
+}
+
+// One field, for an update of that field.
+const email = await keyset.encrypt('ada@example.com', {
+  record: UserRecord,
+  field: 'email',
+})
+```
+
+- **The encrypted record has one object for each encrypted field.**
+  The object has the field's `ciphertext`, and a term for each index the field declares: `equality`, `match`, `ore` or `ope`.
+  Each is a `Uint8Array`. A database stores each in its own column.
+- **A passthrough field keeps its value.**
+  It is not encrypted and not authenticated.
+  Use it only for values that are not secret.
+  The value is plain data: a string, a number, a date, bytes, or an array or plain object of them.
+  An instance of a class is refused.
+- **The compiler checks each record.**
+  `Plaintext<typeof UserRecord>` is the record's type.
+  `Encrypted<typeof UserRecord>` is the encrypted record's type.
+  A record of another shape does not compile.
+- **Nulls.** A field takes `null` only when it declares a null mode.
+  `null: 'sealed'` encrypts the null like a value, so the encrypted record does not show it.
+  It is for a field of fixed width whose only index is `equality`.
+  `null: 'sql'` gives `null` in place of the field's object.
+- **An array of records is one call**, with one key request.
+  An array of values of one field is one call too.
+- **A field encrypted alone has the same context as in its record.**
+  `{ record, field }` decrypts the field's encrypted object, whichever call made it.
+- **The declaration is checked once.**
+  Stack Encrypt checks a declaration the first time a call uses it.
+  `Cipher.create({ records })` checks each declaration before it looks for credentials.
+  `checkDeclarations([..])` checks them with no credentials, for a test or a CI step.
+  A refusal is an `Err` whose `record` names the declaration.
+- **A decrypted record hides its values from `console.log`.**
+  Node's `inspect` prints its field names only.
+  `JSON.stringify` and a spread copy still show the values.
+
+Stack Encrypt checks each record against its declaration.
+A record that does not fit is an `Err` with the code `stack_encrypt::dynamic_source`.
+An encrypted record that does not fit is an `Err` with the code `stack_encrypt::dynamic_record`.
+The error's `record` names the declaration, and its `field` names the field.
+Examples are a field that the declaration does not declare, and a declared field with no value.
+An encrypted field that is not an object with its `ciphertext` is an `Err` with the code `recipher_js::encrypted_record`.
+
 ## Ciphertext trees
 
 Stack Encrypt encrypts a record to a ciphertext tree.
 A tree has the record's sealed values, its passthrough values and its search terms.
 The tree crosses to TypeScript as transport bytes.
-No public call returns a tree yet: see [What is not here yet](#what-is-not-here-yet).
+The record calls read and write trees with the calls below.
+You need them only to build an encrypted format of your own.
 
 Read a tree with `decodeCipherText(tree, visitor)`.
 A visitor has one method for each kind of node: `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` and `term`.
@@ -420,9 +485,8 @@ A passthrough value is plaintext in the bytes.
 These features are not built yet:
 
 - `opaque(..)`, for a whole object;
-- records: `encrypt` and `decrypt` take one value, not a row;
-- stored types built from a record's tree;
-- search terms;
+- search terms for a query;
+- a JSON document as a record's field;
 - credentials passed in code;
 - named keysets;
 - audit metadata;

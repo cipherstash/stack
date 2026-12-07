@@ -57,6 +57,17 @@ pub fn read(env: &Env, value: Unknown<'_>) -> Result<OwnedFrame, RecipherErrorFi
     if is_uuid(env, &value) {
         return Err(Error::Uuid.into());
     }
+    read_plain(env, value)
+}
+
+/// Reads a JavaScript value into a frame, as the value bridge reads a
+/// field of a record. Unlike [`read`], this takes `undefined` and an
+/// `RcUuid`, because a passthrough value is kept and not encrypted.
+///
+/// # Errors
+///
+/// Returns the errors of [`read`], except its first two.
+pub fn read_plain(env: &Env, value: Unknown<'_>) -> Result<OwnedFrame, RecipherErrorFields> {
     let frame = JsRef::new(value)
         .to_frame()
         .map_err(|error| refused(env, &error))?;

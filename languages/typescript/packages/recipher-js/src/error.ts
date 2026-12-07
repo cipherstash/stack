@@ -36,8 +36,8 @@ export type { ErrorCause, RecipherErrorFields, Severity }
  *   An example is a ZeroKMS failure's `request_kind`. `fields` is empty when
  *   the error has no structured fields.
  * - `field` names the field at fault, where one is known.
- * - `record` names the record that the failed declaration, row, or stored
- *   row belongs to.
+ * - `record` names the record declaration at fault. The fault is in the
+ *   declaration, in a record of it, or in an encrypted record of it.
  * - `causes` lists the errors behind this one, outermost first. A cause from
  *   another library has no code, and a fixed message.
  *

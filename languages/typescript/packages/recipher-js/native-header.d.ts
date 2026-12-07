@@ -13,6 +13,7 @@ import type {
   OpenedRecord,
   OpenedScalar,
   OpenedValue,
+  Plain,
   RcDate,
   RcDecimal,
   RcTimestamp,

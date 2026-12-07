@@ -50,8 +50,11 @@ const EXPORTS = [
   'Cipher',
   'Keyset',
   'Ciphertext',
+  'RecordPlan',
   'Json',
   'adapterInterface',
+  'passthroughFrame',
+  'passthroughValue',
   'createTesting',
   'installWrapperFrom',
   'wrapperFrom',
@@ -133,6 +136,7 @@ export function load(
     adapter.Cipher,
     adapter.Keyset,
     adapter.Ciphertext,
+    adapter.RecordPlan,
     adapter.Json,
   ]) {
     Object.freeze(cls.prototype)

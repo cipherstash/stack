@@ -1,7 +1,8 @@
 //! The Node language adapter of `@cipherstash/recipher`.
 //!
 //! The adapter is a thin layer over stack-encrypt. It has the native
-//! handles [`Cipher`], [`Keyset`], [`Ciphertext`], and [`Json`], and a few
+//! handles [`Cipher`], [`Keyset`], [`Ciphertext`], [`RecordPlan`] and
+//! [`Json`], and a few
 //! plain calls on them. The package's TypeScript defines the classes an
 //! application uses, with their types, over these handles. stack-encrypt
 //! encrypts and decrypts values with keys from ZeroKMS, CipherStash's key
@@ -78,6 +79,7 @@ pub use ciphertext::Ciphertext;
 pub use error::RecipherErrorFields;
 pub use js::{install_wrapper_from, wrapper_from};
 pub use json::{json_document, Json};
+pub use record::{passthrough_frame, passthrough_value, RecordPlan};
 
 use napi::bindgen_prelude::{JsObjectValue, Object, Unknown};
 use napi::Env;

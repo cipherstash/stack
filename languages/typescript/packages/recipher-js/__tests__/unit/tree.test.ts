@@ -189,27 +189,27 @@ describe('the shared corpus', () => {
     })
   }
 
-  // Rust and Go decode a passthrough's frame and refuse these rows for a
+  // Rust and Go decode a passthrough's frame and refuse these cases for a
   // fault inside the frame. This reader leaves the frame to Rust.
   const insideFrame = corpus.ciphertext_malformed.filter(
-    (row) => row.inside_passthrough === true,
+    (entry) => entry.inside_passthrough === true,
   )
-  for (const row of corpus.ciphertext_malformed) {
-    if (row.inside_passthrough === true) {
+  for (const entry of corpus.ciphertext_malformed) {
+    if (entry.inside_passthrough === true) {
       continue
     }
-    it(`refuses ${row.name}`, () => {
+    it(`refuses ${entry.name}`, () => {
       for (const [name, visitor] of visitors) {
         expect(
-          codeOf(decodeCipherText(hex(row.transport), visitor)),
+          codeOf(decodeCipherText(hex(entry.transport), visitor)),
           `${name} visitor`,
         ).toBe(MALFORMED_TREE)
       }
     })
   }
 
-  it('marks the rows whose fault is inside a passthrough frame', () => {
-    expect(insideFrame.map((row) => row.name).sort()).toEqual([
+  it('marks the cases whose fault is inside a passthrough frame', () => {
+    expect(insideFrame.map((entry) => entry.name).sort()).toEqual([
       'ct-passthrough-frame-too-deep',
       'ct-passthrough-length-short-of-frame',
       'ct-passthrough-two-frames',

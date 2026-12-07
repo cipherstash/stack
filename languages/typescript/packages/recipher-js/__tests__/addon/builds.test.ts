@@ -227,6 +227,8 @@ describe('the built declarations', () => {
         'wrapperFrom',
         'createTesting',
         'adapterInterface',
+        'passthroughFrame',
+        'passthroughValue',
       ]) {
         expect(text.includes(name), `${file} names ${name}`).toBe(false)
       }

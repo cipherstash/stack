@@ -13,6 +13,7 @@ import type {
   OpenedRecord,
   OpenedScalar,
   OpenedValue,
+  Plain,
   RcDate,
   RcDecimal,
   RcTimestamp,
@@ -87,7 +88,7 @@ export declare class Cipher {
    * that does not fit the tree is Stack Encrypt's error. The promise
    * does not reject.
    */
-  decryptRecord(tree: Uint8Array, plan: object): Promise<Result<OpenedRecord | OpenedRecord[]>>
+  decryptRecord(tree: Uint8Array, plan: RecordPlan): Promise<Result<OpenedRecord | OpenedRecord[]>>
   /** Returns the type's name. */
   toString(): string
 }
@@ -182,7 +183,44 @@ export declare class Keyset {
    * field of an integer type: pass that integer as a `bigint`. The
    * promise does not reject.
    */
-  encryptRecord(record: RecordFields | readonly RecordFields[], plan: object): Promise<Result<Uint8Array>>
+  encryptRecord(record: RecordFields | readonly RecordFields[], plan: RecordPlan): Promise<Result<Uint8Array>>
+  /**
+   * Decrypts a record from its ciphertext tree, as `cipher.decryptRecord`
+   * does, but only a record made under this keyset. A ciphertext of
+   * another keyset fails with the code `stack_encrypt::foreign_keyset`,
+   * before any key is requested. The promise does not reject.
+   */
+  decryptRecord(tree: Uint8Array, plan: RecordPlan): Promise<Result<OpenedRecord | OpenedRecord[]>>
+  /** Returns the type's name. */
+  toString(): string
+}
+
+/**
+ * The native handle of a record plan that stack-encrypt has read and
+ * checked. The package makes one for each record declaration, and reuses
+ * it for every call with that declaration. napi-rs gives the handle no
+ * constructor.
+ */
+export declare class RecordPlan {
+  /**
+   * Reads a plan from a JavaScript object, through the value bridge, and
+   * checks it. The check needs no cipher and makes no request.
+   *
+   * Fails with the value bridge's error for a value it cannot read, and
+   * with stack-encrypt's error for a plan it refuses. This method does
+   * not throw.
+   */
+  static read(plan: object): Result<RecordPlan>
+  /**
+   * Returns the plan of one field of this plan, alone. A value of that
+   * field then encrypts and decrypts without the rest of its record,
+   * under the same context as in the record.
+   *
+   * Fails with `recipher_js::no_field` for a name that is not a field of
+   * this plan. Fails with stack-encrypt's error for a field that makes
+   * no plan alone. This method does not throw.
+   */
+  field(name: string): Result<RecordPlan>
   /** Returns the type's name. */
   toString(): string
 }
@@ -248,6 +286,25 @@ export declare function installWrapperFrom(factory: (name: WrapperName, text: st
  */
 export declare function json(document: JsonValue): Json
 
+/**
+ * Returns the frame of a passthrough value, for a passthrough node of a
+ * ciphertext tree. The value bridge reads the value, as it reads a field
+ * of a record. A passthrough value is not encrypted.
+ *
+ * Fails with the value bridge's error for a value it cannot read. This
+ * function does not throw.
+ */
+export declare function passthroughFrame(value: Plain): Result<Uint8Array>
+
+/**
+ * Returns the value of a passthrough node's frame, as the value bridge
+ * builds it.
+ *
+ * Fails with `recipher_js::not_a_frame` when `frame` is not a
+ * `Uint8Array` of one frame. This function does not throw.
+ */
+export declare function passthroughValue(frame: Uint8Array): Result<Plain>
+
 /** A failure, as JavaScript receives it. */
 export interface RecipherErrorFields {
   /**
@@ -282,8 +339,9 @@ export interface RecipherErrorFields {
   /** The field at fault, when it is known. */
   field?: string
   /**
-   * The record at fault, when it is known. The fault is in the record's
-   * declaration, in a row of it, or in a stored row of it.
+   * The name of the record declaration at fault, when it is known. The
+   * fault is in the declaration, in a record of it, or in an encrypted
+   * record of it.
    */
   record?: string
 }

@@ -170,14 +170,40 @@ export type OpenedValue = OpenedScalar | OpenedJson
  */
 export type Encryptable = Value | RcUuid | null
 
-/** A record to encrypt: each field's value, by the field's name. */
+/**
+ * Plain data: a value that the adapter reads and builds, and
+ * stack-encrypt keeps as it is. The value of a passthrough field is plain
+ * data. An instance of a class is not plain data. Nor is a `Map` or a
+ * `Set`.
+ */
+export type Plain =
+  | undefined
+  | null
+  | boolean
+  | number
+  | bigint
+  | string
+  | Uint8Array
+  | Date
+  | RcTimestamp
+  | RcDate
+  | RcDecimal
+  | RcUuid
+  | readonly Plain[]
+  | { readonly [key: string]: Plain }
+
+/**
+ * A record to encrypt: each field's value, by the field's name. An
+ * encrypted field has a value to encrypt. A passthrough field has plain
+ * data.
+ */
 export interface RecordFields {
-  readonly [field: string]: Encryptable
+  readonly [field: string]: Encryptable | Plain
 }
 
 /** A decrypted record: each field's value, by the field's name. */
 export interface OpenedRecord {
-  [field: string]: OpenedValue
+  [field: string]: OpenedValue | Plain
 }
 
 /** The name of a wrapper class that the adapter defines. */

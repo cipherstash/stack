@@ -58,6 +58,26 @@ export {
   type ReadAs,
   type ValueOf,
 } from './kinds'
+export {
+  type CipherOptions,
+  type CiphertextDeclaration,
+  type CiphertextFieldName,
+  type CiphertextOptions,
+  checkDeclarations,
+  ciphertext,
+  type Encrypted,
+  type EncryptedField,
+  type FieldDeclaration,
+  type FieldOptions,
+  type Index,
+  type NullMode,
+  type PassthroughDeclaration,
+  type Plaintext,
+  passthrough,
+  type RecordDeclaration,
+  type RecordOptions,
+  record,
+} from './record'
 export { Err, err, Ok, ok, type Result } from './result'
 export {
   type CipherTextNode,

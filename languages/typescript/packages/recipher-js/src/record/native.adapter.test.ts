@@ -1,15 +1,16 @@
 /**
  * Records through the adapter: the adapter's `encryptRecord`
  * returns a ciphertext tree, the TypeScript reader reads it, and its
- * `decryptRecord` takes it back. The package's classes do not have the two
- * calls yet, so these tests call the adapter's handles.
+ * `decryptRecord` takes it back. These tests call the adapter's
+ * handles with plan objects written by hand. `record.adapter.test.ts` tests
+ * the package's record calls.
  */
 import { describe, expect, it } from 'vitest'
 import type * as Native from '../../native'
-import { adapter } from '../../src/adapter'
-import type { RecipherError } from '../../src/error'
-import { settled } from '../../src/native-result'
-import { err, ok, type Result } from '../../src/result'
+import { adapter } from '../adapter'
+import type { RecipherError } from '../error'
+import { settled } from '../native-result'
+import { err, ok, type Result } from '../result'
 import {
   type CipherTextNode,
   DefaultVisitor,
@@ -18,14 +19,18 @@ import {
   type MapReader,
   type SequenceReader,
   type Visitor,
-} from '../../src/tree'
-import type { OpenedRecord, RecordFields } from '../../src/value-types'
+} from '../tree'
+import type { OpenedRecord, RecordFields } from '../value-types'
 
 /** The test cipher's handle, made with the default test seed. */
 async function testHandle(): Promise<Native.Cipher> {
   const seed = new Uint8Array(32).fill(0x2a)
   return settled(await adapter.unwrap().createTesting(seed)).unwrap()
 }
+
+/** The adapter's plan handle of a plan object. */
+const planOf = (plan: object): Native.RecordPlan =>
+  settled(adapter.unwrap().RecordPlan.read(plan)).unwrap()
 
 /**
  * The adapter's two record calls, with their native results as
@@ -36,12 +41,12 @@ const calls = (cipher: Native.Cipher) => ({
     record: RecordFields | readonly RecordFields[],
     plan: object,
   ): Promise<Result<Uint8Array, RecipherError>> =>
-    settled(await cipher.defaultKeyset().encryptRecord(record, plan)),
+    settled(await cipher.defaultKeyset().encryptRecord(record, planOf(plan))),
   decryptRecord: async (
     tree: Uint8Array,
     plan: object,
   ): Promise<Result<OpenedRecord | OpenedRecord[], RecipherError>> =>
-    settled(await cipher.decryptRecord(tree, plan)),
+    settled(await cipher.decryptRecord(tree, planOf(plan))),
 })
 
 const plan = {
@@ -123,7 +128,7 @@ class Whole implements Visitor<CipherTextNode> {
   }
 }
 
-class Rows extends DefaultVisitor<number> {
+class Records extends DefaultVisitor<number> {
   override sequence(elements: SequenceReader) {
     return ok(elements.remaining())
   }
@@ -147,12 +152,12 @@ describe('a record', () => {
 
   it('decrypts a batch that TypeScript read and wrote back', async () => {
     const cipher = await testHandle()
-    const rows = [
+    const records = [
       { age: 1, name: 'a' },
       { age: 2, name: 'b' },
     ]
-    const tree = (await calls(cipher).encryptRecord(rows, plan)).unwrap()
-    expect(decodeCipherText(tree, new Rows()).unwrap()).toBe(2)
+    const tree = (await calls(cipher).encryptRecord(records, plan)).unwrap()
+    expect(decodeCipherText(tree, new Records()).unwrap()).toBe(2)
 
     const written = encodeCipherText(
       decodeCipherText(tree, new Whole()).unwrap(),
