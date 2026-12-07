@@ -1,17 +1,27 @@
 /**
- * Two cases:
+ * Three cases:
  *
  * - The ECMAScript module (ESM) build and the CommonJS build in one process.
  *   An application imports the package, and a dependency requires it. Both
- *   builds load the same addon, so they share its classes. A ciphertext from
- *   either build decrypts in the other.
+ *   builds load the same language binding. Each build has its own classes,
+ *   and each recognises the other's. A ciphertext from either build
+ *   decrypts in the other.
  * - The package with no native build at all.
+ * - The built declarations, which must name nothing of the binding's.
  *
- * Each case runs the built `dist/` in a Node process of its own.
+ * The first two cases run the built `dist/` in a Node process of its own.
  * `test:addon` builds `dist/` first.
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -138,7 +148,7 @@ describe('the ESM and CommonJS builds in one process', () => {
   })
 })
 
-// A worker thread loads the addon in a JavaScript environment of its own,
+// A worker thread loads the binding in a JavaScript environment of its own,
 // which needs its own Result classes. The main thread loads the package
 // first, so a worker that used the main thread's classes, or none, would
 // fail here.
@@ -203,5 +213,29 @@ describe('a worker thread', () => {
       fromMain: 'from the main thread',
       refusedIsRecipherError: true,
     })
+  })
+})
+
+describe('the built declarations', () => {
+  it("name none of the language binding's calls or outcomes", () => {
+    const dir = fileURLToPath(new URL('../../dist', import.meta.url))
+    const declarations = readdirSync(dir).filter((file) =>
+      /\.d\.c?ts$/.test(file),
+    )
+    expect(declarations.length).toBeGreaterThan(0)
+    for (const file of declarations) {
+      const text = readFileSync(join(dir, file), 'utf8')
+      for (const name of [
+        'Outcome',
+        'encryptRecord',
+        'decryptRecord',
+        'installWrapperFrom',
+        'wrapperFrom',
+        'createTesting',
+        'bindingInterface',
+      ]) {
+        expect(text.includes(name), `${file} names ${name}`).toBe(false)
+      }
+    }
   })
 })

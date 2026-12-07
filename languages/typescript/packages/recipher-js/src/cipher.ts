@@ -30,7 +30,19 @@ import type { Opened, OpenedScalar, Value } from './value-types'
  * to whatever type was encrypted. So its type allows any scalar. A scalar is
  * a single value, not a JSON document.
  */
-export type Ciphertext<T = OpenedScalar> = Native.Ciphertext<T>
+export interface Ciphertext<T = OpenedScalar> {
+  /** Stores `T` for the type checker. The property never exists at run time. */
+  readonly [opens]?: T
+  /**
+   * Returns the bytes to store. They are a copy, so changing them does not
+   * change any ciphertext.
+   */
+  toBytes(): Uint8Array
+  /** Returns the type's name, and hides the bytes. */
+  toString(): string
+}
+
+declare const opens: unique symbol
 
 /** The token that only this module holds. The constructors require it. */
 const MAKE: unique symbol = Symbol('make')

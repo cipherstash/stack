@@ -23,7 +23,7 @@
 //! [`RecipherErrorFields`]. So a call that reads a value returns a failure
 //! instead of throwing.
 //!
-//! When an application's getter throws, the addon catches the exception
+//! When an application's getter throws, the binding catches the exception
 //! and drops it without copying it. The exception's message may contain
 //! the value.
 
@@ -179,13 +179,13 @@ fn not_built(env: &Env, fault: &JsFault) -> RecipherErrorFields {
 
 /// Gives the wrapper classes the factory that their static `from(text)`
 /// calls. The package's TypeScript calls this once, when it loads the
-/// addon. Its factory calls [`wrapper_from`] and turns the outcome into a
+/// binding. Its factory calls [`wrapper_from`] and turns the outcome into a
 /// `Result`, so `RcDate.from(text)` returns a `Result` and never throws.
 ///
 /// Returns `true` when the factory was installed. Returns `false` when this
 /// JavaScript environment already has one, and keeps the one it has. That
 /// happens when both the ESM and the CommonJS builds of the package load,
-/// because the two builds share one addon. A `factory` that is not a
+/// because the two builds share one binding. A `factory` that is not a
 /// function is not installed.
 #[napi(ts_args_type = "factory: (name: string, text: unknown) => unknown")]
 pub fn install_wrapper_from(env: Env, factory: Unknown<'_>) -> napi::Result<bool> {

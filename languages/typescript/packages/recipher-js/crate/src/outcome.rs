@@ -3,7 +3,7 @@
 //! An outcome is a plain object: `{ ok: true, value }` for a success, or
 //! `{ ok: false, error }` for a failure, where `error` holds the fields of
 //! a `RecipherError`. The package's TypeScript turns each outcome into its
-//! `Result` class, `Ok` or `Err`. The addon builds no class of the
+//! `Result` class, `Ok` or `Err`. The binding builds no class of the
 //! package's, so it needs nothing from the package when it loads.
 //!
 //! A call never throws for a failure it can describe. It throws only when
@@ -17,7 +17,7 @@ use napi::Env;
 
 use crate::error::{Error, RecipherErrorFields};
 
-/// The result of a call's work, before the addon builds it into a
+/// The result of a call's work, before the binding builds it into a
 /// JavaScript outcome.
 pub(crate) type Outcome<T> = Result<T, RecipherErrorFields>;
 

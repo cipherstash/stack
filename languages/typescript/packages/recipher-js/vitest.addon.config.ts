@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 
 // The suites that load the native build. `test:addon` runs them after
 // `build:debug`; root `pnpm test` does not, because it runs no cargo. The
-// setup file fails the run when the addon is missing, so a missing build is
+// setup file fails the run when the binding is missing, so a missing build is
 // a failure here, never a skip.
 export default defineConfig({
   test: {

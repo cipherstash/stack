@@ -1,12 +1,12 @@
 /**
  * `RecipherError`: the error that a failed call returns, as a value.
  *
- * The native addon is the compiled Rust code that this package loads. The
- * addon defines the error's fields (`RecipherErrorFields`, in the generated
- * `native.d.ts`), and every error the addon reports. The addon makes each
- * error by calling this class's constructor with those fields. This class
- * is written in TypeScript because an error must still exist when the addon
- * did not load.
+ * The language binding is the compiled Rust code that this package loads. The
+ * binding defines the error's fields (`RecipherErrorFields`, in the generated
+ * `native.d.ts`), and every error the binding reports. A failed outcome of
+ * the binding holds those fields, and `settled` in `./outcome` makes the
+ * error from them. This class is written in TypeScript because an error must
+ * still exist when the binding did not load.
  */
 import type { ErrorCause, RecipherErrorFields, Severity } from '../native'
 import { hasBrand } from './result'
@@ -22,7 +22,7 @@ export type { ErrorCause, RecipherErrorFields, Severity }
  *   - the engine's error code, such as `stack_encrypt::aead`. The engine is
  *     Stack Encrypt, CipherStash's encryption engine;
  *   - the value bridge's code for a scalar it refused, such as
- *     `ERR_INTEGER_RANGE`. The value bridge is the part of the addon that
+ *     `ERR_INTEGER_RANGE`. The value bridge is the part of the binding that
  *     converts JavaScript values;
  *   - the SDK's own code, such as `recipher_js::not_a_ciphertext`.
  * - `message` says what went wrong, in one line.
@@ -47,8 +47,8 @@ export class RecipherError {
   /**
    * Whether `value` is a `RecipherError`, from either build of this
    * package. The ESM and the CommonJS builds each have their own class, and
-   * the addon makes every error with the class of the build that loaded
-   * first. Both classes check the same brand.
+   * an error from one build can reach code that imported the other. Both
+   * classes check the same brand.
    */
   static [Symbol.hasInstance](value: unknown): value is RecipherError {
     return hasBrand(value, ERROR_BRAND)
@@ -95,8 +95,8 @@ Object.defineProperty(RecipherError.prototype, ERROR_BRAND, { value: true })
 
 /**
  * An error that the TypeScript makes itself. The TypeScript makes one when
- * the addon did not load, or is not one this TypeScript can call.
- * The addon makes every other error.
+ * the binding did not load, or is not one this TypeScript can call. Every
+ * other error holds the fields the binding reported.
  */
 export function sdkError(code: string, message: string): RecipherError {
   return new RecipherError({ code, message })

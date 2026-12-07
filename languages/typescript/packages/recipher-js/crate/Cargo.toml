@@ -1,6 +1,6 @@
 [package]
 name = "recipher-js"
-description = "The Node addon of @cipherstash/recipher: the classes its TypeScript exports, over the Stack Encrypt engine"
+description = "The Node language binding of @cipherstash/recipher: native handles over stack-encrypt, for the classes its TypeScript exports"
 version = "0.0.0"
 edition.workspace = true
 # Literal, not inherited: scripts/__tests__/cargo-publish-opt-out.test.mjs
@@ -47,7 +47,7 @@ miette = "7.5.0"
 thiserror = "1.0.56"
 # For the structured fields of an engine error (`ErrorPayload::payload`).
 serde_json = "1"
-# Deserialises the kind passed to `Ciphertext.fromBytes`. The addon reads
+# Deserialises the kind passed to `Ciphertext.fromBytes`. The binding reads
 # the kind from its frame, through the frame's serde support.
 serde = { version = "1", features = ["derive"] }
 

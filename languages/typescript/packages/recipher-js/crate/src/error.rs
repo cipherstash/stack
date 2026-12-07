@@ -1,4 +1,4 @@
-//! Every failure the addon reports, in the form of the object JavaScript
+//! Every failure the binding reports, in the form of the object JavaScript
 //! receives.
 //!
 //! Each error is a miette diagnostic: an error with a code, a message and
@@ -19,7 +19,7 @@
 //! message. A diagnostic is CipherStash's own when its code is in one of
 //! [`OWN_CODES`]. Any other cause, a diagnostic of another library
 //! included, is reported as [`UNDESCRIBED_CAUSE`] and nothing else. Its
-//! message is text that CipherStash does not control, so the addon never
+//! message is text that CipherStash does not control, so the binding never
 //! copies it.
 
 use std::error::Error as StdError;
@@ -31,7 +31,7 @@ use stack_encrypt::ErrorPayload;
 
 use crate::ciphertext::Declared;
 
-/// The SDK's own errors. They cover what the addon refuses before the
+/// The SDK's own errors. They cover what the binding refuses before the
 /// engine reads it, and what goes wrong between the engine and JavaScript.
 #[derive(Debug, thiserror::Error, Diagnostic)]
 pub(crate) enum Error {
@@ -52,7 +52,7 @@ pub(crate) enum Error {
     #[error("the value cannot be encrypted: it is not one the engine reads")]
     #[diagnostic(code(recipher_js::value))]
     Value,
-    /// A getter in the application threw while the addon read the value.
+    /// A getter in the application threw while the binding read the value.
     #[error(
         "reading the value threw. The thrown error is not kept, because its message may hold the value"
     )]
@@ -279,7 +279,7 @@ pub struct ErrorCause {
 /// The message reported for a cause from another library.
 pub const UNDESCRIBED_CAUSE: &str = "an error from another library";
 
-/// The most causes the addon reads from a cause chain. A chain this long
+/// The most causes the binding reads from a cause chain. A chain this long
 /// is a loop or a bug. The limit means a looping chain cannot make the walk
 /// run forever.
 const MAX_CAUSES: usize = 16;
@@ -370,7 +370,7 @@ impl RecipherErrorFields {
     ) -> Self {
         let fields = payload.unwrap_or_default();
         Self {
-            // Every error the addon reports has a code, so JavaScript never
+            // Every error the binding reports has a code, so JavaScript never
             // receives this fallback.
             code: error.code().map_or_else(
                 || "recipher_js::unknown".to_owned(),

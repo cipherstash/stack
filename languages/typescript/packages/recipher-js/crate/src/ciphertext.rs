@@ -62,7 +62,7 @@ impl Declared {
     }
 }
 
-/// A decrypted value, before the addon builds it in JavaScript. Both forms
+/// A decrypted value, before the binding builds it in JavaScript. Both forms
 /// are plaintext. Both are wiped when they drop.
 #[derive(OpaqueDebug)]
 pub(crate) enum Opened {
@@ -112,29 +112,14 @@ impl Ciphertext {
 
 #[napi]
 impl Ciphertext {
-    /// Reads a ciphertext from stored bytes. The bytes are a `Uint8Array`
-    /// or a `Buffer`. This method checks only the format of the bytes.
-    /// Decrypting checks that the bytes are authentic. A failure does not
-    /// quote the bytes.
+    /// Reads a ciphertext from stored bytes, checking only their format.
+    /// The kind is absent, or one of `kinds` or `nullable(..)` of one, and
+    /// sets the type the ciphertext decrypts as. The package's
+    /// `Ciphertext.fromBytes` documents the API.
     ///
-    /// A kind names the type that a ciphertext decrypts to. To decrypt the
-    /// value as one kind, pass that kind, such as `kinds.string`. `decrypt`
-    /// then refuses a value that was encrypted as another type.
-    /// `kinds.json` decrypts a JSON document. A kind from `kinds` refuses a
-    /// stored null, with the code `recipher_js::opened_null`. To read a
-    /// value that may be absent, pass `nullable(..)` of the kind, such as
-    /// `nullable(kinds.int64)`. A stored null then decrypts as `null`.
-    ///
-    /// With no kind, the value decrypts as the type it was encrypted as. A
-    /// JSON document then decrypts as its JSON text. `JSON.parse` of that
-    /// text loses the digits of an integer outside a `number`'s safe range.
-    ///
-    /// This method does not throw. The method returns a failure with one of
-    /// two codes:
-    ///
-    /// - `recipher_js::not_bytes`, when the bytes are not a `Uint8Array`;
-    /// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
-    ///   `nullable(..)` of one.
+    /// Fails with `recipher_js::not_bytes` when the bytes are not a
+    /// `Uint8Array`, and with `recipher_js::not_a_kind` for any other kind.
+    /// A failure does not quote the bytes. This method does not throw.
     #[napi(
         ts_args_type = "bytes: unknown, kind?: unknown",
         ts_return_type = "Outcome<Ciphertext>"
@@ -248,7 +233,7 @@ fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<Declared>> {
 /// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
 ///   `nullable(..)` of one.
 pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> Outcome<Option<Declared>> {
-    // A missing argument reaches the addon as `undefined`. `null` is read,
+    // A missing argument reaches the binding as `undefined`. `null` is read,
     // and refused like any other value that is not `{ kind }`.
     let Some(value) = given(Some(value)) else {
         return Ok(None);
@@ -282,7 +267,7 @@ fn named(argument: &KindArgument) -> Outcome<Declared> {
 ///
 /// The engine has names for more kinds than the package exports. The list
 /// here is the kinds a ciphertext decrypts as, so a kind the engine adds is
-/// refused until the package has it. A suite that loads the addon checks
+/// refused until the package has it. A suite that loads the binding checks
 /// the list against `kinds`.
 fn readable(kind: ValueKind) -> bool {
     integer(kind)

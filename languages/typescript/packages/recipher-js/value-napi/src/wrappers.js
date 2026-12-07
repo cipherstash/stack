@@ -47,7 +47,7 @@
   // The token the constructor takes. Only this script holds it.
   const token = freeze({ __proto__: null })
   // The function `from` calls, installed once from Rust. Until then, `from`
-  // throws, as every call of an addon loaded without its package does.
+  // throws, as every call of a binding loaded without its package does.
   let factory = null
   const isSlotted = (value) => {
     for (let i = 0; i < brandCount; i++) {
@@ -79,7 +79,7 @@
         static from(text) {
           if (factory === null) {
             throw new TypeError(
-              `${name}.from needs the factory that @cipherstash/recipher installs when it loads the addon`,
+              `${name}.from needs the factory that @cipherstash/recipher installs when it loads its language binding`,
             )
           }
           return factory(name, text)

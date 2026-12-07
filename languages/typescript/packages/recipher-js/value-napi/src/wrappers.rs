@@ -18,11 +18,11 @@
 //!
 //! This crate keeps the object in a registry keyed by the environment. An
 //! environment cleanup hook releases the object. So this crate never reads
-//! or changes the addon's own instance data (`napi_set_instance_data`).
+//! or changes the binding's own instance data (`napi_set_instance_data`).
 //!
-//! An addon exports the classes with [`Wrappers::exports`]. An application
+//! A binding exports the classes with [`Wrappers::exports`]. An application
 //! makes an instance with the class's static `from(text)`. `from` calls the
-//! factory that the addon installs with [`Wrappers::install_from`], and
+//! factory that the binding installs with [`Wrappers::install_from`], and
 //! returns what the factory returns. A factory that calls
 //! [`Wrappers::from_text`] checks the text with the rule that the walk
 //! applies when the value is encrypted. So an instance that `from` made is
@@ -170,7 +170,7 @@ impl<'e> Wrappers<'e> {
         Ok(Self { classes })
     }
 
-    /// An object with every class under its name, for an addon to re-export:
+    /// An object with every class under its name, for a binding to re-export:
     /// `RcDate`, `RcTimestamp`, `RcDecimal`, and `RcUuid`.
     pub fn exports(env: &'e Env) -> Result<Object<'e>> {
         let wrappers = Self::get(env)?;

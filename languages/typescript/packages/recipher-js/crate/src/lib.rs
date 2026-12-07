@@ -41,8 +41,8 @@
 //! [`binding_interface`] returns [`BINDING_INTERFACE`]. That number is the
 //! version of the interface that the package's TypeScript calls. The
 //! TypeScript states the same number, as `BINDING_INTERFACE` in
-//! `src/binding.ts`, and refuses an addon build that returns another one.
-//! So an addon built from older or newer code fails when it loads, with the
+//! `src/binding.ts`, and refuses a binding build that returns another one.
+//! So a binding built from older or newer code fails when it loads, with the
 //! code `recipher_js::binding_interface`. The build does not fail later, on
 //! a call whose arguments or result changed shape.
 //!
@@ -83,11 +83,11 @@ use napi::Env;
 use napi_derive::napi;
 
 /// The version of the interface between the package's TypeScript and this
-/// addon build.
+/// binding build.
 pub const BINDING_INTERFACE: u32 = 1;
 
 /// Returns the version of the interface between the package's TypeScript
-/// and this addon build. The TypeScript refuses a build that returns
+/// and this binding build. The TypeScript refuses a build that returns
 /// another version.
 #[napi]
 pub fn binding_interface() -> u32 {
@@ -96,7 +96,7 @@ pub fn binding_interface() -> u32 {
 
 /// Exports the value bridge's wrapper classes: `RcDate`, `RcTimestamp`,
 /// `RcDecimal`, and `RcUuid`. Each class represents a type that JavaScript
-/// does not have. The addon exports the classes so that JavaScript can make
+/// does not have. The binding exports the classes so that JavaScript can make
 /// instances with their static `from(text)`. A decrypted value is then an
 /// instance of the same classes.
 // napi's module registration calls this function. `clippy --all-targets`

@@ -2,7 +2,7 @@
  * The values the SDK encrypts, and the types they decrypt to.
  *
  * A value's type decides how it is encrypted. The value bridge defines the
- * mapping. The value bridge is the part of the native addon that converts
+ * mapping. The value bridge is the part of the language binding that converts
  * JavaScript values.
  *
  * | Value | Encrypted as | Decrypts as |
@@ -36,7 +36,7 @@
  * object in the engine's own format, is not built yet. The engine is Stack
  * Encrypt, CipherStash's encryption engine.
  *
- * The native addon defines `json` and the wrapper classes: `RcDate`,
+ * The language binding defines `json` and the wrapper classes: `RcDate`,
  * `RcTimestamp`, `RcDecimal`, and `RcUuid`. A wrapper class represents a
  * type that JavaScript does not have. Make an instance with the class's
  * static `from(text)`, which returns a `Result`: `RcDate.from('2026-11-23')`.
@@ -49,12 +49,11 @@
  * one anyway, from JavaScript or past a cast, it throws a `TypeError` that
  * names `from`. A decrypted value is an instance of the same classes.
  *
- * When the addon did not load, this module exports stand-ins instead. A
- * stand-in's `from` returns the `Err` that says why the addon did not load,
+ * When the binding did not load, this module exports stand-ins instead. A
+ * stand-in's `from` returns the `Err` that says why the binding did not load,
  * and its `new` throws as the class's does.
  */
-import type * as Native from '../native'
-import { type Binding, binding } from './binding'
+import { binding } from './binding'
 import type { RecipherError } from './error'
 import { err, type Result } from './result'
 import type * as Types from './value-types'
@@ -91,8 +90,8 @@ export interface WrapperClass<W> {
 type WrapperName = 'RcDate' | 'RcTimestamp' | 'RcDecimal' | 'RcUuid'
 
 /**
- * A stand-in for the wrapper class `name`, for when the native addon did not
- * load. `from` returns an `Err` of `error`, the reason the addon did not
+ * A stand-in for the wrapper class `name`, for when the language binding did not
+ * load. `from` returns an `Err` of `error`, the reason the binding did not
  * load. `new` throws the `TypeError` that the class's `new` throws. The
  * class and its prototype are frozen, and no value is an instance of it.
  */
@@ -117,19 +116,19 @@ export function standInWrapper<W>(
 }
 
 /**
- * The class that the native addon defines. When the addon did not load, a
+ * The class that the language binding defines. When the binding did not load, a
  * stand-in class instead.
  */
 function wrapperClass<W>(name: WrapperName): WrapperClass<W> {
   if (binding.isOk()) {
-    // The addon exports each class under its name (`crate/src/lib.rs`).
+    // The binding exports each class under its name (`crate/src/lib.rs`).
     // napi-rs does not declare these classes, so this code gives them types.
     return Reflect.get(binding.value, name) as WrapperClass<W>
   }
   return standInWrapper(name, binding.error)
 }
 
-// A class is a constant and a type of one name. The addon's declarations
+// A class is a constant and a type of one name. The binding's declarations
 // name the types, so `./value-types` declares them. A module cannot export a
 // type from another module and a constant under the same name. So each
 // constant here has its type beside it.
@@ -161,16 +160,14 @@ export type RcUuid = Types.RcUuid
 /**
  * A JSON document to encrypt as one ciphertext, as its JSON text. Make one
  * with `json(..)`. `toString()` and Node's `inspect` hide the document.
- *
- * The type is the native addon's `Json` class.
  */
-export type Json = Native.Json
+export type Json = Types.Json
 
 /**
  * The type of `json`. `json` makes a JSON document to encrypt as one
  * ciphertext.
  */
-export type JsonFunction = Binding['json']
+export type JsonFunction = (document: Types.JsonValue) => Json
 
 /**
  * Makes a JSON document, to encrypt as one ciphertext. `json` reads the
@@ -186,22 +183,23 @@ export type JsonFunction = Binding['json']
  * -2^53 down to -2^63, is refused. Pass a `bigint` instead. A whole `number`
  * below -2^63 and above -2^64 is refused too. An integer in that range has
  * no exact form in a document, because a `bigint` that size is refused as
- * well. A `bigint` is stored as its exact digits, from `-(2n ** 63n)` to
- * `2n ** 64n - 1n`. A `bigint` outside that range is refused.
+ * well. `NaN` and the infinities are refused. A `bigint` is stored as its
+ * exact digits, from `-(2n ** 63n)` to `2n ** 64n - 1n`. A `bigint` outside
+ * that range is refused.
  *
  * A decrypted integer is a `number` when it is within 2^53 - 1 of zero, and
  * a `bigint` otherwise. So `json({ a: 5n })` decrypts as `{ a: 5 }`. A
  * decrypted object lists its members sorted by key.
  *
  * `json` never throws. A document that cannot be encrypted is an `Err` from
- * `encrypt`. Examples are a document that contains `undefined`, bytes, or a
- * `Date`, and a document nested deeper than 127 levels.
+ * `encrypt`. Examples are a document that contains `undefined`, bytes, a
+ * `Date` or a wrapper class, and a document nested deeper than 127 levels.
  */
 export const json: JsonFunction = binding.isOk()
   ? binding.value.json
   : standInJson
 
-/** The stand-in for `json` when the native addon did not load. */
+/** The stand-in for `json` when the language binding did not load. */
 function standInJson(): Json {
   // biome-ignore lint/plugin: a stand-in `Json`. `encrypt` refuses it with the load error.
   return Object.freeze({ toString: () => 'Json(***)' }) as unknown as Json

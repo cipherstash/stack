@@ -1,4 +1,4 @@
-//! The addon the Node suites load: the binding's walk and build, the
+//! The binding the Node suites load: the binding's walk and build, the
 //! ciphertext projection, and real AES-256-GCM through the sink-based
 //! `Cipher`, so every row of the ADR 0001 section 6 mapping encrypts and
 //! decrypts inside a live Node.
@@ -20,7 +20,7 @@ use vitaminc_protected::{Controlled, Protected};
 /// The wrapper classes, exported so JavaScript can make instances with
 /// their static `from(text)`. The factory `from` calls returns
 /// `{ value: instance }`, or `{ code, message }` for a refusal, since this
-/// addon has no `Result` class.
+/// binding has no `Result` class.
 #[napi(module_exports)]
 fn init(mut exports: Object<'_>, env: Env) -> Result<()> {
     let wrappers = Wrappers::exports(&env)?;
@@ -72,7 +72,7 @@ pub fn make_wrapper<'e>(env: &'e Env, name: String, text: String) -> Result<Unkn
     Wrappers::get(env)?.construct(wrapper, &text)
 }
 
-/// Take the environment's instance data for the addon itself, as an addon
+/// Take the environment's instance data for the binding itself, as a binding
 /// author may: the binding must not depend on that slot.
 #[napi]
 pub fn claim_instance_data(env: Env) -> Result<()> {

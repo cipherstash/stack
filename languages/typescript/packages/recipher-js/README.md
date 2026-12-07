@@ -269,8 +269,8 @@ Only `unwrap` and `expect` throw.
 The other calls return an `Err` in these cases too:
 
 - an argument of the wrong type, or a missing argument;
-- a native addon that did not load.
-  The native addon is the compiled Rust code that Node loads.
+- a language binding that did not load.
+  The language binding is the compiled Rust code that Node loads.
 
 Two kinds of call throw.
 
@@ -333,7 +333,7 @@ const cipher = (await testCipher()).unwrap()
 A test cipher needs no credentials and makes no network requests.
 The test cipher derives its keys from a public seed.
 Never use a test cipher for data you keep.
-Only the debug build of the addon has the test cipher.
+Only the debug build of the binding has the test cipher.
 The `build:debug` script makes that build.
 
 ## How it is built
@@ -381,10 +381,10 @@ The package's `build` and `test` scripts never run cargo.
 | Script | What it does |
 |---|---|
 | `build` | Builds the TypeScript, with tsup. |
-| `test` | Runs the suites that need no addon, and the typecheck with the type tests. |
-| `build:debug` | Builds the addon, with the test cipher, as `recipher.node`, and writes `native.d.ts`. Needs Rust. |
-| `build:native` | Builds the release addon, without the test cipher. Needs Rust. |
-| `test:addon` | Runs `build`, then the suites that load the addon. Run `build:debug` first. |
+| `test` | Runs the suites that need no binding, and the typecheck with the type tests. |
+| `build:debug` | Builds the binding, with the test cipher, as `recipher.node`, and writes `native.d.ts`. Needs Rust. |
+| `build:native` | Builds the release binding, without the test cipher. Needs Rust. |
+| `test:addon` | Runs `build`, then the suites that load the binding. Run `build:debug` first. |
 | `test:cargo` | Runs `cargo test`, `cargo fmt --check`, and clippy over the crate. |
 
 The binding is loaded when the package is imported.

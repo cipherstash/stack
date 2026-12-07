@@ -1,6 +1,5 @@
-//! The [`Cipher`] and [`Keyset`] classes, and the calls that run on the
-//! engine. The engine is the Stack Encrypt engine, the `stack-encrypt`
-//! crate.
+//! The [`Cipher`] and [`Keyset`] handles, and the calls that run on
+//! stack-encrypt.
 //!
 //! Each call reads its arguments on the JavaScript thread. The call then
 //! runs the engine's future on napi's runtime. The future owns everything
@@ -54,31 +53,18 @@ macro_rules! with_engine {
 }
 pub(crate) use with_engine;
 
-/// A cipher: the engine, and the keysets it can use. A keyset is a group
-/// of keys in ZeroKMS, CipherStash's key service.
-///
-/// Make a cipher with `Cipher.create()`. In a test, make one with
-/// `testCipher()` from `@cipherstash/recipher/testing`. The class has no
-/// constructor.
-///
-/// Call each method on its cipher. A method taken off its cipher, as in
-/// `stored.map(cipher.decrypt)`, throws a `TypeError` when it is called.
-/// Write `stored.map((ciphertext) => cipher.decrypt(ciphertext))` instead.
+/// The native handle of a cipher: stack-encrypt's cipher, and the keysets
+/// it can use. The package's `Cipher` class, in `src/cipher.ts`, holds one
+/// and documents the API. napi-rs gives the handle no constructor.
 #[napi]
 #[derive(OpaqueDebug)]
 pub struct Cipher {
     engine: Arc<Engine>,
 }
 
-/// One keyset of a cipher. A data key is the key that encrypts one value.
-/// Each data key is made under one keyset. A ciphertext names the keyset it
-/// was made under.
-///
-/// Get a keyset from `cipher.defaultKeyset()`. The class has no
-/// constructor.
-///
-/// Call each method on its keyset. A method taken off its keyset, as in
-/// `values.map(keyset.encrypt)`, throws a `TypeError` when it is called.
+/// The native handle of a keyset. The package's `Keyset` class, in
+/// `src/cipher.ts`, holds one and documents the API. napi-rs gives the
+/// handle no constructor.
 #[napi]
 #[derive(OpaqueDebug)]
 pub struct Keyset {
@@ -87,17 +73,9 @@ pub struct Keyset {
 
 #[napi]
 impl Cipher {
-    /// Makes a cipher that gets its keys from ZeroKMS. The engine looks for
-    /// credentials in the `CS_*` environment variables first, then in the
-    /// profile that `stash auth login` writes.
-    ///
-    /// The promise resolves to the engine's error in these cases:
-    ///
-    /// - there are no credentials;
-    /// - the credentials are refused;
-    /// - ZeroKMS refuses to load the default keyset.
-    ///
-    /// The promise does not reject.
+    /// Makes a cipher that gets its keys from ZeroKMS, with the credentials
+    /// stack-encrypt detects. Resolves to stack-encrypt's error when it
+    /// cannot. The promise does not reject.
     #[napi(ts_return_type = "Promise<Outcome<Cipher>>")]
     pub fn create(env: &Env) -> napi::Result<PromiseRaw<'_, Object<'_>>> {
         spawn(
@@ -112,8 +90,7 @@ impl Cipher {
         )
     }
 
-    /// Returns the client's default keyset: the keyset that a ZeroKMS
-    /// administrator set for this client. Encrypting needs a keyset.
+    /// Returns the handle of the client's default keyset.
     #[napi]
     pub fn default_keyset(&self) -> Keyset {
         Keyset {
@@ -121,16 +98,10 @@ impl Cipher {
         }
     }
 
-    /// Decrypts a ciphertext made under any of this cipher's keysets. The
-    /// value decrypts as the type it was encrypted as.
-    ///
-    /// An array of ciphertexts returns an array of values, in the same
-    /// order. The cipher makes one key request for each keyset the
-    /// ciphertexts were made under.
-    ///
-    /// Resolves to a failure with the code `recipher_js::not_a_ciphertext`
-    /// when the argument, or an element of the array, is not a
-    /// `Ciphertext`. The promise does not reject.
+    /// Decrypts a ciphertext, or an array of them, made under any of this
+    /// cipher's keysets. Fails with `recipher_js::not_a_ciphertext` for an
+    /// argument, or an element, that is not a ciphertext. The promise does
+    /// not reject.
     #[napi(
         ts_args_type = "ciphertexts: unknown",
         ts_return_type = "Promise<Outcome<unknown>>"
@@ -178,44 +149,12 @@ impl Cipher {
 
 #[napi]
 impl Keyset {
-    /// Encrypts a value as one ciphertext with its own data key, with no
-    /// context. A context is a value that a ciphertext is bound to, and
-    /// decrypting needs the same context.
+    /// Encrypts a value, or an array of values, under this keyset. The
+    /// options are absent or `{ kind }`. The package's `Keyset.encrypt`
+    /// documents which values are accepted and how each is encrypted.
     ///
-    /// An array of values returns an array of ciphertexts, in the same
-    /// order. The keyset makes one key request for the whole array, however
-    /// long it is. A key request is one request to ZeroKMS for data keys. If
-    /// any value is refused, the whole array fails, before any request.
-    ///
-    /// With no options, a value's type sets how it is encrypted. The
-    /// package's README lists the mapping of JavaScript types. A `Json` from
-    /// `json(..)` is encrypted as a JSON document.
-    ///
-    /// `{ kind }` declares the kind of the value, such as
-    /// `{ kind: kinds.uint64 }`. The value is stored as that kind, and its
-    /// ciphertext decrypts as that kind. A number converts to the kind when
-    /// the conversion is exact, as it does for a record's field: `34`
-    /// declared as `uint64` decrypts as `34n`. A value that does not convert
-    /// exactly is refused. For an integer kind, a whole `number` outside the
-    /// safe range is refused with the code `recipher_js::unsafe_integer`.
-    /// The safe range is 2^53 - 1 either side of zero. Pass a `bigint`
-    /// instead. For an array of values, the kind applies to each value.
-    /// Options that are not `{ kind }`, `null` included, are a failure with
-    /// the code `recipher_js::options`.
-    ///
-    /// `{ kind: nullable(..) }` declares a kind that also takes `null`, such
-    /// as `{ kind: nullable(kinds.int64) }`. A value that is not `null`
-    /// encrypts as the plain kind would. A `null` of a fixed-width kind is
-    /// given to the engine as a typed null of that kind. The engine does
-    /// not encrypt a typed null as one value yet, so today that `null` is a
-    /// failure with the code `recipher_js::null_value`.
-    ///
-    /// A value that cannot be encrypted resolves to a failure. For example, a
-    /// plain object is a failure with the code `recipher_js::plain_object`.
-    /// `null` with no kind, with a kind that is not `nullable(..)`, or with
-    /// `nullable(..)` of a variable-width kind such as `kinds.string`, is a
-    /// failure with the code `recipher_js::null_value`. Store a value that is
-    /// not there as a database `NULL`. The promise does not reject.
+    /// Every refusal is a failure with its code, before any key is
+    /// requested. The promise does not reject.
     #[napi(
         ts_args_type = "values: unknown, options?: unknown",
         ts_return_type = "Promise<Outcome<unknown>>"
@@ -337,7 +276,7 @@ impl Keyset {
 /// The test cipher needs no credentials and makes no request. Anyone who
 /// knows the seed can derive its keys.
 ///
-/// Only the debug build of the addon has the test cipher. In any other
+/// Only the debug build of the binding has the test cipher. In any other
 /// build, the promise resolves to a failure with the code
 /// `recipher_js::no_testing`. A seed that is not 32 bytes is a failure with
 /// the code `recipher_js::testing_seed`. The promise does not reject.

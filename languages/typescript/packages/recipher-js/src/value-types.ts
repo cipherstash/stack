@@ -1,9 +1,9 @@
 /**
  * The types of the values the SDK encrypts, and of what they decrypt to.
  *
- * This module contains types only, and imports nothing. The addon's
+ * This module contains types only, and imports nothing. The binding's
  * generated declarations (`native.d.ts`) name these types in their
- * signatures. If a module here loaded the addon, the declarations would
+ * signatures. If a module here loaded the binding, the declarations would
  * import themselves.
  */
 
@@ -106,12 +106,20 @@ export type OpenedJson =
 declare const document: unique symbol
 
 /**
- * The marker of a `Json`. `Json` is the native addon's class for a JSON
- * document. The marker stops any other object type-checking as a `Json`. The
- * marker never exists at run time.
+ * The marker of a `Json`. The marker stops any other object type-checking
+ * as a `Json`. The marker never exists at run time.
  */
 export interface JsonMarker {
   readonly [document]: true
+}
+
+/**
+ * A JSON document to encrypt as one ciphertext, as its JSON text. Make one
+ * with `json(..)`. `toString()` and Node's `inspect` hide the document.
+ */
+export interface Json extends JsonMarker {
+  /** Returns the type's name, and hides the document. */
+  toString(): string
 }
 
 /**

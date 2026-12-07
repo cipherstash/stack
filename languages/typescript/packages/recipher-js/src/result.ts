@@ -65,10 +65,11 @@ interface Methods<T, E> {
 
 /**
  * The brands that `instanceof` checks. The ESM and the CommonJS builds of
- * this package each have their own `Ok` and `Err` classes, and the addon
- * makes every `Result` from the classes of the build that loaded first. A
- * brand from `Symbol.for` is the same in both builds, so `instanceof`
- * agrees whichever build made the value.
+ * this package each have their own `Ok` and `Err` classes. A `Result` from
+ * one build can reach code that imported the other. For example,
+ * `RcDate.from(text)` returns a `Result` of the build that loaded the
+ * binding first. A brand from `Symbol.for` is the same in both builds, so
+ * `instanceof` agrees whichever build made the value.
  */
 const OK_BRAND = Symbol.for('@cipherstash/recipher.Ok')
 const ERR_BRAND = Symbol.for('@cipherstash/recipher.Err')

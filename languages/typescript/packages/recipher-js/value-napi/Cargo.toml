@@ -37,8 +37,8 @@ zeroize = { version = "1", features = ["derive"] }
 mutants = "0.0.4"
 
 [dev-dependencies]
-# `noop` disables automatic addon registration in unit tests. The live
-# Node suites, including the cipher round trips, run against the test addon
+# `noop` disables automatic binding registration in unit tests. The live
+# Node suites, including the cipher round trips, run against the test binding
 # in `tests/addon`, which is its own workspace so this feature cannot stub
 # the real Node-API symbols there.
 napi = { version = "3", default-features = false, features = ["noop"] }

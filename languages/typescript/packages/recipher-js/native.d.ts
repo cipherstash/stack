@@ -30,48 +30,24 @@ export interface Ciphertext<T = OpenedScalar> {
 export interface Json extends JsonMarker {}
 
 /**
- * A cipher: the engine, and the keysets it can use. A keyset is a group
- * of keys in ZeroKMS, CipherStash's key service.
- *
- * Make a cipher with `Cipher.create()`. In a test, make one with
- * `testCipher()` from `@cipherstash/recipher/testing`. The class has no
- * constructor.
- *
- * Call each method on its cipher. A method taken off its cipher, as in
- * `stored.map(cipher.decrypt)`, throws a `TypeError` when it is called.
- * Write `stored.map((ciphertext) => cipher.decrypt(ciphertext))` instead.
+ * The native handle of a cipher: stack-encrypt's cipher, and the keysets
+ * it can use. The package's `Cipher` class, in `src/cipher.ts`, holds one
+ * and documents the API. napi-rs gives the handle no constructor.
  */
 export declare class Cipher {
   /**
-   * Makes a cipher that gets its keys from ZeroKMS. The engine looks for
-   * credentials in the `CS_*` environment variables first, then in the
-   * profile that `stash auth login` writes.
-   *
-   * The promise resolves to the engine's error in these cases:
-   *
-   * - there are no credentials;
-   * - the credentials are refused;
-   * - ZeroKMS refuses to load the default keyset.
-   *
-   * The promise does not reject.
+   * Makes a cipher that gets its keys from ZeroKMS, with the credentials
+   * stack-encrypt detects. Resolves to stack-encrypt's error when it
+   * cannot. The promise does not reject.
    */
   static create(): Promise<Outcome<Cipher>>
-  /**
-   * Returns the client's default keyset: the keyset that a ZeroKMS
-   * administrator set for this client. Encrypting needs a keyset.
-   */
+  /** Returns the handle of the client's default keyset. */
   defaultKeyset(): Keyset
   /**
-   * Decrypts a ciphertext made under any of this cipher's keysets. The
-   * value decrypts as the type it was encrypted as.
-   *
-   * An array of ciphertexts returns an array of values, in the same
-   * order. The cipher makes one key request for each keyset the
-   * ciphertexts were made under.
-   *
-   * Resolves to a failure with the code `recipher_js::not_a_ciphertext`
-   * when the argument, or an element of the array, is not a
-   * `Ciphertext`. The promise does not reject.
+   * Decrypts a ciphertext, or an array of them, made under any of this
+   * cipher's keysets. Fails with `recipher_js::not_a_ciphertext` for an
+   * argument, or an element, that is not a ciphertext. The promise does
+   * not reject.
    */
   decrypt(ciphertexts: unknown): Promise<Outcome<unknown>>
   /**
@@ -109,29 +85,14 @@ export declare class Cipher {
  */
 export declare class Ciphertext {
   /**
-   * Reads a ciphertext from stored bytes. The bytes are a `Uint8Array`
-   * or a `Buffer`. This method checks only the format of the bytes.
-   * Decrypting checks that the bytes are authentic. A failure does not
-   * quote the bytes.
+   * Reads a ciphertext from stored bytes, checking only their format.
+   * The kind is absent, or one of `kinds` or `nullable(..)` of one, and
+   * sets the type the ciphertext decrypts as. The package's
+   * `Ciphertext.fromBytes` documents the API.
    *
-   * A kind names the type that a ciphertext decrypts to. To decrypt the
-   * value as one kind, pass that kind, such as `kinds.string`. `decrypt`
-   * then refuses a value that was encrypted as another type.
-   * `kinds.json` decrypts a JSON document. A kind from `kinds` refuses a
-   * stored null, with the code `recipher_js::opened_null`. To read a
-   * value that may be absent, pass `nullable(..)` of the kind, such as
-   * `nullable(kinds.int64)`. A stored null then decrypts as `null`.
-   *
-   * With no kind, the value decrypts as the type it was encrypted as. A
-   * JSON document then decrypts as its JSON text. `JSON.parse` of that
-   * text loses the digits of an integer outside a `number`'s safe range.
-   *
-   * This method does not throw. The method returns a failure with one of
-   * two codes:
-   *
-   * - `recipher_js::not_bytes`, when the bytes are not a `Uint8Array`;
-   * - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
-   *   `nullable(..)` of one.
+   * Fails with `recipher_js::not_bytes` when the bytes are not a
+   * `Uint8Array`, and with `recipher_js::not_a_kind` for any other kind.
+   * A failure does not quote the bytes. This method does not throw.
    */
   static fromBytes(bytes: unknown, kind?: unknown): Outcome<Ciphertext>
   /**
@@ -144,15 +105,11 @@ export declare class Ciphertext {
 }
 
 /**
- * A JSON document to encrypt as one ciphertext, as its JSON text. Nothing
- * inside the document can be searched. Make one with `json(..)`.
- *
- * `json(..)` reads the document when it makes the `Json`. So a later
- * change to the object does not change what is encrypted. If the document
- * cannot be encrypted, the `Json` keeps the failure, and `encrypt` returns
- * that failure. `toString()` and Node's `inspect` hide the document.
- *
- * The class has no constructor.
+ * The native handle of a JSON document, made by `json(..)`. It holds the
+ * document's JSON text, or the failure `encrypt` returns for it.
+ * `toString()` and Node's `inspect` hide the document. The package's `Json`
+ * type, in `src/value-types.ts`, is what an application sees. napi-rs gives
+ * the handle no constructor.
  */
 export declare class Json {
   /** Returns the type's name, and hides the document. */
@@ -160,56 +117,18 @@ export declare class Json {
 }
 
 /**
- * One keyset of a cipher. A data key is the key that encrypts one value.
- * Each data key is made under one keyset. A ciphertext names the keyset it
- * was made under.
- *
- * Get a keyset from `cipher.defaultKeyset()`. The class has no
- * constructor.
- *
- * Call each method on its keyset. A method taken off its keyset, as in
- * `values.map(keyset.encrypt)`, throws a `TypeError` when it is called.
+ * The native handle of a keyset. The package's `Keyset` class, in
+ * `src/cipher.ts`, holds one and documents the API. napi-rs gives the
+ * handle no constructor.
  */
 export declare class Keyset {
   /**
-   * Encrypts a value as one ciphertext with its own data key, with no
-   * context. A context is a value that a ciphertext is bound to, and
-   * decrypting needs the same context.
+   * Encrypts a value, or an array of values, under this keyset. The
+   * options are absent or `{ kind }`. The package's `Keyset.encrypt`
+   * documents which values are accepted and how each is encrypted.
    *
-   * An array of values returns an array of ciphertexts, in the same
-   * order. The keyset makes one key request for the whole array, however
-   * long it is. A key request is one request to ZeroKMS for data keys. If
-   * any value is refused, the whole array fails, before any request.
-   *
-   * With no options, a value's type sets how it is encrypted. The
-   * package's README lists the mapping of JavaScript types. A `Json` from
-   * `json(..)` is encrypted as a JSON document.
-   *
-   * `{ kind }` declares the kind of the value, such as
-   * `{ kind: kinds.uint64 }`. The value is stored as that kind, and its
-   * ciphertext decrypts as that kind. A number converts to the kind when
-   * the conversion is exact, as it does for a record's field: `34`
-   * declared as `uint64` decrypts as `34n`. A value that does not convert
-   * exactly is refused. For an integer kind, a whole `number` outside the
-   * safe range is refused with the code `recipher_js::unsafe_integer`.
-   * The safe range is 2^53 - 1 either side of zero. Pass a `bigint`
-   * instead. For an array of values, the kind applies to each value.
-   * Options that are not `{ kind }`, `null` included, are a failure with
-   * the code `recipher_js::options`.
-   *
-   * `{ kind: nullable(..) }` declares a kind that also takes `null`, such
-   * as `{ kind: nullable(kinds.int64) }`. A value that is not `null`
-   * encrypts as the plain kind would. A `null` of a fixed-width kind is
-   * given to the engine as a typed null of that kind. The engine does
-   * not encrypt a typed null as one value yet, so today that `null` is a
-   * failure with the code `recipher_js::null_value`.
-   *
-   * A value that cannot be encrypted resolves to a failure. For example, a
-   * plain object is a failure with the code `recipher_js::plain_object`.
-   * `null` with no kind, with a kind that is not `nullable(..)`, or with
-   * `nullable(..)` of a variable-width kind such as `kinds.string`, is a
-   * failure with the code `recipher_js::null_value`. Store a value that is
-   * not there as a database `NULL`. The promise does not reject.
+   * Every refusal is a failure with its code, before any key is
+   * requested. The promise does not reject.
    */
   encrypt(values: unknown, options?: unknown): Promise<Outcome<unknown>>
   /**
@@ -248,7 +167,7 @@ export declare class Keyset {
 
 /**
  * Returns the version of the interface between the package's TypeScript
- * and this addon build. The TypeScript refuses a build that returns
+ * and this binding build. The TypeScript refuses a build that returns
  * another version.
  */
 export declare function bindingInterface(): number
@@ -262,7 +181,7 @@ export declare function bindingInterface(): number
  * The test cipher needs no credentials and makes no request. Anyone who
  * knows the seed can derive its keys.
  *
- * Only the debug build of the addon has the test cipher. In any other
+ * Only the debug build of the binding has the test cipher. In any other
  * build, the promise resolves to a failure with the code
  * `recipher_js::no_testing`. A seed that is not 32 bytes is a failure with
  * the code `recipher_js::testing_seed`. The promise does not reject.
@@ -287,57 +206,23 @@ export interface ErrorCause {
 /**
  * Gives the wrapper classes the factory that their static `from(text)`
  * calls. The package's TypeScript calls this once, when it loads the
- * addon. Its factory calls [`wrapper_from`] and turns the outcome into a
+ * binding. Its factory calls [`wrapper_from`] and turns the outcome into a
  * `Result`, so `RcDate.from(text)` returns a `Result` and never throws.
  *
  * Returns `true` when the factory was installed. Returns `false` when this
  * JavaScript environment already has one, and keeps the one it has. That
  * happens when both the ESM and the CommonJS builds of the package load,
- * because the two builds share one addon. A `factory` that is not a
+ * because the two builds share one binding. A `factory` that is not a
  * function is not installed.
  */
 export declare function installWrapperFrom(factory: (name: string, text: unknown) => unknown): boolean
 
 /**
- * Makes a JSON document to encrypt as one ciphertext.
- *
- * ```ts
- * const profile = json({ name: 'Ada', visits: 3, id: 2n ** 64n - 1n })
- * const sealed = (await keyset.encrypt(profile)).unwrap()
- * const opened = (await cipher.decrypt(sealed)).unwrap()
- * // { id: 18446744073709551615n, name: 'Ada', visits: 3 }
- * ```
- *
- * The document is a plain object, an array, text, a number, a `bigint`, a
- * boolean, or `null`. A document nests at most 127 levels of arrays and
- * objects.
- *
- * These rules decide how a number is stored:
- *
- * - A whole `number` within 2^53 - 1 of zero is an integer, as
- *   `JSON.stringify` writes it. `5000000000` is stored as `5000000000`.
- * - A whole `number` from 2^53 up to 2^64, or from -2^53 down to -2^63,
- *   is refused. A `number` that large may not keep the digits you wrote.
- *   Pass a `bigint` instead.
- * - A whole `number` below -2^63 and above -2^64 is refused too. An
- *   integer in that range has no exact form in a document, because a
- *   `bigint` that size is refused as well.
- * - Any other `number` is a float. `NaN` and the infinities are refused.
- * - A `bigint` is its exact digits, from `-(2n ** 63n)` to
- *   `2n ** 64n - 1n`. A `bigint` outside that range is refused.
- *
- * Decrypting gives an integer back as a `number` when it is within
- * 2^53 - 1 of zero, and as a `bigint` otherwise. So `json({ a: 5n })`
- * decrypts as `{ a: 5 }`.
- *
- * The engine stores an object's members sorted by key. A decrypted object
- * lists its members in that order, not in the order you wrote them.
- *
- * `undefined`, bytes, a `Date`, and the wrapper classes have no JSON form.
- * Each one is refused.
- *
- * `json(..)` reads the document when you call it. `json(..)` never throws.
- * For a document that cannot be encrypted, `encrypt` returns a failure.
+ * Makes a JSON document to encrypt as one ciphertext. The document is read
+ * now, and a document that cannot be encrypted is kept as its failure,
+ * which `encrypt` returns. This function never throws. The package's
+ * `json`, in `src/values.ts`, documents which documents are accepted and
+ * how a number is stored.
  */
 export declare function json(document: JsonValue): Json
 

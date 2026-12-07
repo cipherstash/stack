@@ -38,15 +38,11 @@ use crate::js;
 /// the same text without a reason.
 const MAX_DEPTH: usize = 127;
 
-/// A JSON document to encrypt as one ciphertext, as its JSON text. Nothing
-/// inside the document can be searched. Make one with `json(..)`.
-///
-/// `json(..)` reads the document when it makes the `Json`. So a later
-/// change to the object does not change what is encrypted. If the document
-/// cannot be encrypted, the `Json` keeps the failure, and `encrypt` returns
-/// that failure. `toString()` and Node's `inspect` hide the document.
-///
-/// The class has no constructor.
+/// The native handle of a JSON document, made by `json(..)`. It holds the
+/// document's JSON text, or the failure `encrypt` returns for it.
+/// `toString()` and Node's `inspect` hide the document. The package's `Json`
+/// type, in `src/value-types.ts`, is what an application sees. napi-rs gives
+/// the handle no constructor.
 #[napi]
 #[derive(OpaqueDebug)]
 pub struct Json {
@@ -114,45 +110,11 @@ impl Json {
     }
 }
 
-/// Makes a JSON document to encrypt as one ciphertext.
-///
-/// ```ts
-/// const profile = json({ name: 'Ada', visits: 3, id: 2n ** 64n - 1n })
-/// const sealed = (await keyset.encrypt(profile)).unwrap()
-/// const opened = (await cipher.decrypt(sealed)).unwrap()
-/// // { id: 18446744073709551615n, name: 'Ada', visits: 3 }
-/// ```
-///
-/// The document is a plain object, an array, text, a number, a `bigint`, a
-/// boolean, or `null`. A document nests at most 127 levels of arrays and
-/// objects.
-///
-/// These rules decide how a number is stored:
-///
-/// - A whole `number` within 2^53 - 1 of zero is an integer, as
-///   `JSON.stringify` writes it. `5000000000` is stored as `5000000000`.
-/// - A whole `number` from 2^53 up to 2^64, or from -2^53 down to -2^63,
-///   is refused. A `number` that large may not keep the digits you wrote.
-///   Pass a `bigint` instead.
-/// - A whole `number` below -2^63 and above -2^64 is refused too. An
-///   integer in that range has no exact form in a document, because a
-///   `bigint` that size is refused as well.
-/// - Any other `number` is a float. `NaN` and the infinities are refused.
-/// - A `bigint` is its exact digits, from `-(2n ** 63n)` to
-///   `2n ** 64n - 1n`. A `bigint` outside that range is refused.
-///
-/// Decrypting gives an integer back as a `number` when it is within
-/// 2^53 - 1 of zero, and as a `bigint` otherwise. So `json({ a: 5n })`
-/// decrypts as `{ a: 5 }`.
-///
-/// The engine stores an object's members sorted by key. A decrypted object
-/// lists its members in that order, not in the order you wrote them.
-///
-/// `undefined`, bytes, a `Date`, and the wrapper classes have no JSON form.
-/// Each one is refused.
-///
-/// `json(..)` reads the document when you call it. `json(..)` never throws.
-/// For a document that cannot be encrypted, `encrypt` returns a failure.
+/// Makes a JSON document to encrypt as one ciphertext. The document is read
+/// now, and a document that cannot be encrypted is kept as its failure,
+/// which `encrypt` returns. This function never throws. The package's
+/// `json`, in `src/values.ts`, documents which documents are accepted and
+/// how a number is stored.
 #[napi(js_name = "json", ts_args_type = "document: JsonValue")]
 pub fn json_document(env: &Env, document: Unknown<'_>) -> Json {
     Json {

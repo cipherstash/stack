@@ -1,13 +1,13 @@
 /**
- * The stand-in wrapper classes. The stand-ins replace the addon's classes
- * when the addon did not load. None of these tests needs the addon.
+ * The stand-in wrapper classes. The stand-ins replace the binding's classes
+ * when the binding did not load. None of these tests needs the binding.
  */
 import { describe, expect, it } from 'vitest'
 import { sdkError } from '../../src/error'
 import { standInWrapper } from '../../src/values'
 
 const NAMES = ['RcDate', 'RcTimestamp', 'RcDecimal', 'RcUuid'] as const
-const LOAD_ERROR = sdkError('recipher_js::load', 'the addon did not load')
+const LOAD_ERROR = sdkError('recipher_js::load', 'the binding did not load')
 
 describe('a stand-in wrapper class', () => {
   it('has the name of the class it stands in for', () => {

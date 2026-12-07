@@ -10,6 +10,7 @@ import {
   Ciphertext,
   type CiphertextClass,
   type Json,
+  type JsonValue,
   type json,
   Keyset,
   type kinds,
@@ -25,12 +26,14 @@ type Equal<A, B> =
     ? true
     : false
 
-// A ciphertext is the binding's own object. A cipher and a keyset are not.
-check<Equal<Ciphertext<number>, Native.Ciphertext<number>>>()
+// The public types are the package's own, not the binding's.
 check<Equal<Cipher, Native.Cipher> extends true ? false : true>()
 check<Equal<Keyset, Native.Keyset> extends true ? false : true>()
-check<Equal<Json, Native.Json>>()
-check<Equal<typeof json, typeof Native.json>>()
+// The binding's ciphertext is a public `Ciphertext`, of any type.
+declare const native: Native.Ciphertext
+const asPublic: Ciphertext<number> = native
+void asPublic
+check<Equal<typeof json, (document: JsonValue) => Json>>()
 // A ciphertext with no type named, as one read from stored bytes with no
 // kind, decrypts to any scalar.
 check<Equal<Ciphertext, Ciphertext<OpenedScalar>>>()

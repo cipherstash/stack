@@ -35,10 +35,10 @@ fn node_value_conformance() {
         .arg("--target-dir")
         .arg(&target)
         .output()
-        .expect("run Cargo for the test addon");
+        .expect("run Cargo for the test binding");
     assert!(
         build.status.success(),
-        "addon build: {}",
+        "test binding build: {}",
         String::from_utf8_lossy(&build.stderr)
     );
     let library = target.join("debug").join(format!(
