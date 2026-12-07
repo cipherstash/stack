@@ -126,12 +126,15 @@ describe('prepareSpec', () => {
       { name: 'limit', in: 'query', schema: { type: 'integer' } },
     ])
     expect(spec.components.schemas.NewThing.required).toEqual(['name'])
+    // The body's workspace id is the runtime's to set, so it is not in the schema.
+    expect(Object.keys(spec.components.schemas.NewThing.properties)).toEqual([
+      'name',
+    ])
     // `Part` is reached through `Thing`; `Unused` is reached by nothing.
     expect(Object.keys(spec.components.schemas).sort()).toEqual([
       'NewThing',
       'Part',
       'Thing',
-      'WorkspaceId',
     ])
   })
 

@@ -103,7 +103,11 @@ takes, and takes the same strategies: `AutoStrategy`, `AccessKeyStrategy`,
 The token names its workspace, the CTS host that issued it and the ZeroKMS
 host for its region. The client reads all three from it, so there is no region
 or URL to configure and no workspace id to pass: where the API wants one, the
-client fills it in. `ctsUrl` and `zerokmsUrl` override the hosts.
+client sends the token's, and a `workspaceId` in a payload is replaced by it.
+
+With no `authStrategy`, credentials are looked for on Node.js only. On a
+runtime that loads the wasm build of `@cipherstash/auth` (Deno, Cloudflare
+Workers), pass a strategy from `@cipherstash/auth/wasm`. `ctsUrl` and `zerokmsUrl` override the hosts.
 
 What a call may do depends on the role of the credential. Most write
 operations need the admin role.
@@ -153,9 +157,16 @@ these:
 | `NetworkError` | `NETWORK` | No response arrived |
 | `TimeoutError` | `TIMEOUT` | The call took longer than `timeoutMs` |
 | `ResponseDecodeError` | `RESPONSE_DECODE` | A success whose body does not match the schema. The call may have taken effect. |
+| `UnexpectedError` | `UNEXPECTED` | A bug in this package or in the `fetch` it was given. Whether the request was sent is not known. |
+
+A method never throws and its Promise never rejects: every failure is one of
+these.
 
 Every error has `service`, `operation` (for example `keysets.create`),
-`method`, `path`, `retryable` and a `message` you can show as it is:
+`method`, `path`, `retryable` and a `message` you can show as it is.
+`retryable` says whether sending the same call again is safe, and it is the
+rule the client's own retries follow: a lost connection or a timeout is
+retryable on `keysets.list` and not on `keysets.create`.
 
 ```text
 clients.createDevice failed with 409 Conflict from ZeroKMS. Conflict - the device already has a client in this workspace.
@@ -180,6 +191,15 @@ reference lists that status for that operation).
 A 429 or a 503 is retried for any operation. A lost connection, a timeout, a
 502 or a 504 is retried only for an operation that reads, because a write may
 already have happened.
+
+The wait before a retry starts at about 200 ms and doubles. After a 429 it is
+at least the `Retry-After` the service sent. When that is longer than
+`timeoutMs`, the call fails with the `RateLimitedError` and you decide whether
+to wait `retryAfterSeconds`.
+
+The input is checked before a token is fetched, so a `ValidationError` costs
+no request. Its `issues` and `message` name the field and what was expected,
+never the value that was given.
 
 ## Effect as a dependency
 

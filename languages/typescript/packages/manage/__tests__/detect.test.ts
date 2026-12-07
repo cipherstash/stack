@@ -52,7 +52,7 @@ describe('with no strategy given', () => {
       help: 'Run `stash auth login`.',
     })
     expect(failure?.message).toBe(
-      'keysets.list was not sent: no credentials were found (NOT_AUTHENTICATED): no access key and no saved login Run `stash auth login`.',
+      'keysets.list was not sent: no credentials were found (NOT_AUTHENTICATED): no access key and no saved login. Run `stash auth login`.',
     )
     expect(requests).toHaveLength(0)
 
@@ -61,6 +61,23 @@ describe('with no strategy given', () => {
     })
     expect(await manage.keysets.list()).toEqual({ data: [] })
     expect(detect).toHaveBeenCalledTimes(2)
+  })
+
+  it('detects once for calls made together', async () => {
+    detect.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      return { data: { getToken: async () => ({ data: token }) } }
+    })
+    const { fetch } = fakeFetch(json(200, []))
+    const manage = createManageClient({ fetch })
+
+    const results = await Promise.all([
+      manage.keysets.list(),
+      manage.keysets.list(),
+      manage.clients.list(),
+    ])
+    expect(results).toEqual([{ data: [] }, { data: [] }, { data: [] }])
+    expect(detect).toHaveBeenCalledTimes(1)
   })
 
   it('does not detect when a strategy is given', async () => {

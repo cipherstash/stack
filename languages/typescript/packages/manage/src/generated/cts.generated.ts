@@ -10,13 +10,9 @@ import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 
-export type WorkspaceId = string
+export type DeleteAccessKeyRequest = { readonly "keyName": string } & { readonly [x: string]: Schema.Json }
 
-export const WorkspaceId = Schema.String.annotate({ "description": "A workspace identifier: 16 base32 characters, for example `JBSWY3DPEHPK3PXP`.", "examples": ["JBSWY3DPEHPK3PXP"], "identifier": "WorkspaceId" })
-
-export type DeleteAccessKeyRequest = { readonly "keyName": string, readonly "workspaceId"?: WorkspaceId } & { readonly [x: string]: Schema.Json }
-
-export const DeleteAccessKeyRequest = Schema.StructWithRest(Schema.Struct({ "keyName": Schema.String.annotate({ "description": "The name of the access key to delete" }), "workspaceId": Schema.optionalKey(Schema.suspend((): Schema.Codec<WorkspaceId> => WorkspaceId).annotate({ "description": "The workspace ID containing the access key" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Request to delete an access key", "identifier": "DeleteAccessKeyRequest" })
+export const DeleteAccessKeyRequest = Schema.StructWithRest(Schema.Struct({ "keyName": Schema.String.annotate({ "description": "The name of the access key to delete" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Request to delete an access key", "identifier": "DeleteAccessKeyRequest" })
 
 export type DeleteResponse = { readonly "message": string } & { readonly [x: string]: Schema.Json }
 
@@ -34,13 +30,17 @@ export type Role = "admin" | "control" | "member"
 
 export const Role = Schema.Literals(["admin", "control", "member"]).annotate({ "description": "Defines a role in the system.", "identifier": "Role" })
 
+export type WorkspaceId = string
+
+export const WorkspaceId = Schema.String.annotate({ "description": "A workspace identifier: 16 base32 characters, for example `JBSWY3DPEHPK3PXP`.", "examples": ["JBSWY3DPEHPK3PXP"], "identifier": "WorkspaceId" })
+
 export type AccessKey = { readonly "createdAt": string, readonly "keyId": string, readonly "keyName": string, readonly "lastUsedAt"?: string | null, readonly "role": Role, readonly "workspaceId": WorkspaceId } & { readonly [x: string]: Schema.Json }
 
 export const AccessKey = Schema.StructWithRest(Schema.Struct({ "createdAt": Schema.String.annotate({ "description": "ISO 8601 timestamp when the key was created" }), "keyId": Schema.String.annotate({ "description": "The unique identifier for this access key" }), "keyName": Schema.String.annotate({ "description": "The name of the access key" }), "lastUsedAt": Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]).annotate({ "description": "ISO 8601 timestamp of the last time this key was used" })), "role": Schema.suspend((): Schema.Codec<Role> => Role).annotate({ "description": "The role assigned to this access key" }), "workspaceId": Schema.suspend((): Schema.Codec<WorkspaceId> => WorkspaceId).annotate({ "description": "The workspace ID this key belongs to" }) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "identifier": "AccessKey" })
 
-export type CreateAccessKeyRequest = { readonly "keyName": string, readonly "role"?: null | Role, readonly "tokenExpiry"?: number | null, readonly "workspaceId"?: WorkspaceId } & { readonly [x: string]: Schema.Json }
+export type CreateAccessKeyRequest = { readonly "keyName": string, readonly "role"?: null | Role, readonly "tokenExpiry"?: number | null } & { readonly [x: string]: Schema.Json }
 
-export const CreateAccessKeyRequest = Schema.StructWithRest(Schema.Struct({ "keyName": Schema.String.annotate({ "description": "Name for the new access key" }), "role": Schema.optionalKey(Schema.Union([Schema.Null, Schema.suspend((): Schema.Codec<Role> => Role).annotate({ "description": "Optional role for the access key. Defaults to Member if not provided" })], { mode: "oneOf" })), "tokenExpiry": Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), Schema.Null]).annotate({ "description": "Optional token expiry time in seconds (defaults to 15 minutes when `None`)", "format": "int32" })), "workspaceId": Schema.optionalKey(Schema.suspend((): Schema.Codec<WorkspaceId> => WorkspaceId).annotate({ "description": "The workspace ID where this key should be created" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Request to create a new access key", "identifier": "CreateAccessKeyRequest" })
+export const CreateAccessKeyRequest = Schema.StructWithRest(Schema.Struct({ "keyName": Schema.String.annotate({ "description": "Name for the new access key" }), "role": Schema.optionalKey(Schema.Union([Schema.Null, Schema.suspend((): Schema.Codec<Role> => Role).annotate({ "description": "Optional role for the access key. Defaults to Member if not provided" })], { mode: "oneOf" })), "tokenExpiry": Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(0).annotate({ "expected": "a value greater than or equal to 0" })), Schema.Null]).annotate({ "description": "Optional token expiry time in seconds (defaults to 15 minutes when `None`)", "format": "int32" })) }), [Schema.Record(Schema.String, Schema.Json.annotate({ "expected": "JSON value" }))]).annotate({ "description": "Request to create a new access key", "identifier": "CreateAccessKeyRequest" })
 
 export type RawAccessKey = string
 

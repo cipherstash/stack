@@ -161,7 +161,15 @@ const main = () => {
   outputs.set(
     'src/generated/operations.generated.ts',
     header('openapi/*.json and openapi/surface.mjs', 'scripts/codegen.mjs') +
-      `export const operations = ${JSON.stringify(manifest, null, 2)} as const\n`,
+      'const deepFreeze = <T>(value: T): T => {\n' +
+      "  if (typeof value === 'object' && value !== null) {\n" +
+      '    for (const inner of Object.values(value)) deepFreeze(inner)\n' +
+      '    Object.freeze(value)\n' +
+      '  }\n' +
+      '  return value\n' +
+      '}\n\n' +
+      '/** Every operation of the SDK. Frozen: the client reads it on each call. */\n' +
+      `export const operations = deepFreeze(${JSON.stringify(manifest, null, 2)} as const)\n`,
   )
 
   outputs.set(

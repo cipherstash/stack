@@ -13,8 +13,8 @@
  * 3. Takes the workspace id out of the caller's hands. CTS wants it as an
  *    `x-cs-workspace-id` header on most operations and as a `workspaceId` body
  *    field on two. The token already says which workspace it is for, so the
- *    runtime fills both in; the header parameter is removed and the body field
- *    made optional, and the manifest records which one the runtime owes.
+ *    runtime fills both in; the header parameter and the body field are
+ *    removed, and the manifest records which one the runtime owes.
  *    The manifest also records each operation's call shape (how many path
  *    parameters, and whether it takes a payload, query parameters or both), so
  *    the runtime can turn `keysets.create(payload)` into the generated call.
@@ -155,9 +155,12 @@ export const prepareSpec = (service, document, surface) => {
               `${service}: ${key} takes the workspace id as both a header and a body field`,
             )
           }
+          // Taken out of the schema altogether, so the caller cannot name a
+          // workspace other than the token's. The client sets the field.
           schema.required = schema.required.filter(
             (name) => name !== WORKSPACE_BODY_FIELD,
           )
+          delete schema.properties?.[WORKSPACE_BODY_FIELD]
           workspace = 'body'
         }
       }

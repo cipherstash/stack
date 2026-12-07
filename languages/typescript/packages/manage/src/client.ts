@@ -1,8 +1,8 @@
 /**
  * The runtime between the SDK's methods and the generated clients.
  *
- * For each call it gets a token, fills in the workspace id, checks the payload
- * against the API's schema, sends the request through the generated client,
+ * For each call it checks the input against the API's schema, gets a token,
+ * fills in the workspace id, sends the request through the generated client,
  * and turns whatever went wrong into one of the errors in `errors.ts`.
  */
 import * as Duration from 'effect/Duration'
@@ -11,8 +11,8 @@ import * as FetchHttpClient from 'effect/http/FetchHttpClient'
 import * as HttpClient from 'effect/http/HttpClient'
 import * as HttpClientRequest from 'effect/http/HttpClientRequest'
 import type * as HttpClientResponse from 'effect/http/HttpClientResponse'
-import * as Schedule from 'effect/Schedule'
 import * as Schema from 'effect/Schema'
+import * as SchemaIssue from 'effect/SchemaIssue'
 import {
   type AuthErrorCode,
   type AuthStrategy,
@@ -29,6 +29,7 @@ import {
   ResponseDecodeError,
   type Service,
   TimeoutError,
+  UnexpectedError,
   ValidationError,
 } from './errors.js'
 import type { ManageApi } from './generated/api.generated.js'
@@ -58,7 +59,12 @@ export interface ManageOptions {
    *
    * A 429 or 503 is retried for any operation: the service did not act on the
    * request. A lost connection, a timeout, a 502 or a 504 is retried only for
-   * an operation that reads, because a write may already have happened.
+   * an operation that reads, because a write may already have happened. This
+   * is what `retryable` on the error says.
+   *
+   * The wait before a retry doubles from about 200 ms. After a 429 it is at
+   * least the `Retry-After` the service sent; when that is longer than
+   * `timeoutMs` the call fails with the 429 and does not wait.
    */
   readonly retries?: number | undefined
   /**
@@ -98,6 +104,9 @@ const errorMessage = (u: unknown): string => {
     : `${u.message} (${inner})`
 }
 
+const sentence = (value: string): string =>
+  /[.!?]$/.test(value) ? value : `${value}.`
+
 const isToken = (u: unknown): u is TokenResult =>
   isRecord(u) &&
   typeof u.token === 'string' &&
@@ -131,7 +140,26 @@ const authFailure = (
  * between.
  */
 const tokenSource = (options: ManageOptions) => {
-  let detected: AuthStrategy | undefined
+  // The detection in flight or finished, shared by every call that needs it,
+  // so two first calls made together detect once.
+  let detecting: ReturnType<typeof detectStrategy> | undefined
+  const detectOnce = (): ReturnType<typeof detectStrategy> => {
+    if (detecting !== undefined) return detecting
+    const current: ReturnType<typeof detectStrategy> = detectStrategy().then(
+      (result) => {
+        if (result.failure !== undefined && detecting === current) {
+          detecting = undefined
+        }
+        return result
+      },
+      (cause: unknown) => {
+        if (detecting === current) detecting = undefined
+        throw cause
+      },
+    )
+    detecting = current
+    return current
+  }
 
   return (
     ref: OperationRef,
@@ -142,8 +170,11 @@ const tokenSource = (options: ManageOptions) => {
         ...ref,
         message:
           `${ref.operation} was not sent: ${what}` +
-          `${reason === undefined ? '' : ` (${reason})`}: ${errorMessage(cause)}` +
-          `${help === undefined ? '' : ` ${help}`}`,
+          `${reason === undefined ? '' : ` (${reason})`}: ${
+            help === undefined
+              ? errorMessage(cause)
+              : `${sentence(errorMessage(cause))} ${help}`
+          }`,
         reason,
         help,
         cause,
@@ -153,23 +184,19 @@ const tokenSource = (options: ManageOptions) => {
     const strategy: Effect.Effect<AuthStrategy, AuthenticationError> =
       options.authStrategy !== undefined
         ? Effect.succeed(options.authStrategy)
-        : detected !== undefined
-          ? Effect.succeed(detected)
-          : Effect.tryPromise({
-              try: detectStrategy,
-              catch: (cause) =>
-                failed('@cipherstash/auth could not be loaded', cause),
-            }).pipe(
-              Effect.flatMap((result) => {
-                if (result.failure !== undefined) {
-                  return Effect.fail(
+        : Effect.tryPromise({
+            try: detectOnce,
+            catch: (cause) =>
+              failed('no credentials could be looked for', cause),
+          }).pipe(
+            Effect.flatMap((result) =>
+              result.failure !== undefined
+                ? Effect.fail(
                     failed('no credentials were found', result.failure),
                   )
-                }
-                detected = result.data
-                return Effect.succeed(result.data)
-              }),
-            )
+                : Effect.succeed(result.data),
+            ),
+          )
 
     return strategy.pipe(
       Effect.flatMap((s) =>
@@ -227,40 +254,92 @@ const baseUrl = (
   return Effect.succeed(url.replace(/\/+$/, ''))
 }
 
-const issuesOf = (error: Schema.SchemaError): ReadonlyArray<string> =>
-  error.message
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
+const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1()
 
-const validatePayload = (
+/**
+ * One line per problem: the path of the field and what was expected of it.
+ * Built from the issue's path and expectation only. The value that failed is
+ * never included: it can be a secret, in a payload or in a response.
+ */
+const issuesOf = (error: Schema.SchemaError): ReadonlyArray<string> =>
+  formatIssues(error.issue).issues.map(({ path, message }) => {
+    const at = (path ?? [])
+      .map((part) =>
+        String(typeof part === 'object' && part !== null ? part.key : part),
+      )
+      .join('.')
+    return at === '' ? message : `${at}: ${message}`
+  })
+
+const notSent = (
+  ref: OperationRef,
+  issues: ReadonlyArray<string>,
+): ValidationError =>
+  new ValidationError({
+    ...ref,
+    issues,
+    message: `${ref.operation} was not sent: the input is not valid. ${issues.join('; ')}`,
+  })
+
+/**
+ * Checks what can be checked without a token: that each path parameter can go
+ * in a URL, that the payload can be written as JSON, and, unless `validate`
+ * is off, that it matches the API's schema.
+ */
+const validateInput = (
   service: Service,
   meta: OperationMeta,
   ref: OperationRef,
+  options: ManageOptions,
+  pathArgs: ReadonlyArray<unknown>,
   payload: unknown,
-): Effect.Effect<void, ValidationError> => {
-  const schemas: Readonly<Record<string, Schema.Top | undefined>> =
-    payloadSchemas[service]
-  const schema = schemas[meta.id]
-  if (schema === undefined) return Effect.void
-  return Effect.try({
-    try: () => {
-      Schema.decodeUnknownSync(schema as Schema.Codec<unknown, unknown>)(
-        payload,
+): Effect.Effect<void, ValidationError> =>
+  Effect.suspend(() => {
+    const names = [...meta.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
+    const issues: Array<string> = []
+    for (let index = 0; index < meta.pathParams; index++) {
+      const value = pathArgs[index]
+      const name = names[index] ?? `path parameter ${index + 1}`
+      if (typeof value !== 'string' && typeof value !== 'number') {
+        issues.push(`${name}: Expected a string`)
+      } else if (['', '.', '..'].includes(String(value).trim())) {
+        issues.push(
+          `${name}: Expected a non-empty value that is not "." or ".."`,
+        )
+      }
+    }
+    if (issues.length > 0) return Effect.fail(notSent(ref, issues))
+
+    const schemas: Readonly<Record<string, Schema.Top | undefined>> =
+      payloadSchemas[service]
+    const schema = schemas[meta.id]
+    if (schema !== undefined && options.validate !== false) {
+      try {
+        Schema.decodeUnknownSync(schema as Schema.Codec<unknown, unknown>, {
+          errors: 'all',
+        })(payload)
+      } catch (cause) {
+        return Effect.fail(
+          notSent(
+            ref,
+            Schema.isSchemaError(cause)
+              ? issuesOf(cause)
+              : [errorMessage(cause)],
+          ),
+        )
+      }
+    }
+    try {
+      JSON.stringify(payload)
+    } catch (cause) {
+      return Effect.fail(
+        notSent(ref, [
+          `The payload cannot be written as JSON: ${errorMessage(cause)}`,
+        ]),
       )
-    },
-    catch: (cause) => {
-      const issues = Schema.isSchemaError(cause)
-        ? issuesOf(cause)
-        : [errorMessage(cause)]
-      return new ValidationError({
-        ...ref,
-        issues,
-        message: `${ref.operation} was not sent: the input is not valid. ${issues.join('; ')}`,
-      })
-    },
+    }
+    return Effect.void
   })
-}
 
 const readResponse = (
   ref: OperationRef,
@@ -282,6 +361,7 @@ const readResponse = (
             retryAfter: response.headers['retry-after'],
           },
           meta.errors,
+          meta.readOnly,
         ),
       ),
     ),
@@ -308,7 +388,8 @@ const normalize =
           ...ref,
           status: undefined,
           issues,
-          cause: error,
+          // Not the SchemaError: it holds the body it could not decode.
+          cause: undefined,
           message: `${ref.operation} got a response that does not match the API schema this SDK was generated from. The call may have taken effect. ${issues.join('; ')}`,
         }),
       )
@@ -340,28 +421,23 @@ const normalize =
     const cause = reason?.cause ?? error
     const description =
       typeof reason?.description === 'string' ? reason.description : undefined
+    // The request could not be built, so it was not sent.
+    if (tag === 'InvalidUrlError' || tag === 'EncodeError') {
+      return Effect.fail(notSent(ref, [description ?? errorMessage(cause)]))
+    }
     return Effect.fail(
       new NetworkError({
         ...ref,
         cause,
+        retryable: meta.readOnly,
         message: `${ref.operation} could not reach ${ref.service === 'cts' ? 'CTS' : 'ZeroKMS'}: ${description ?? errorMessage(cause)}`,
       }),
     )
   }
 
-const shouldRetry = (meta: OperationMeta) => (error: ManageError) => {
-  switch (error._tag) {
-    case 'RateLimitedError':
-      return true
-    case 'ServerError':
-      return error.status === 503 || (meta.readOnly && error.retryable)
-    case 'NetworkError':
-    case 'TimeoutError':
-      return meta.readOnly
-    default:
-      return false
-  }
-}
+/** How long to wait before retry number `attempt` (from 0): about 200 ms, doubling. */
+const backoffMs = (attempt: number): number =>
+  200 * 2 ** attempt * (0.75 + Math.random() / 2)
 
 type AnyClient = Record<
   string,
@@ -399,12 +475,12 @@ const invoke = (
     const token = yield* getToken(ref)
     const url = yield* baseUrl(service, token, options, ref)
 
-    if (meta.workspace === 'body' && isRecord(payload)) {
-      payload = { workspaceId: token.workspaceId, ...payload }
-    }
-    if (options.validate !== false) {
-      yield* validatePayload(service, meta, ref, payload)
-    }
+    // The workspace is always the token's: a credential is for one workspace,
+    // and the request schema has no `workspaceId` for the caller to set.
+    const body =
+      meta.workspace === 'body' && isRecord(payload)
+        ? { ...payload, workspaceId: token.workspaceId }
+        : payload
 
     const http = (yield* HttpClient.HttpClient).pipe(
       HttpClient.mapRequest((request) => {
@@ -434,7 +510,7 @@ const invoke = (
         new Error(`@cipherstash/manage: no generated operation ${meta.id}`),
       )
     }
-    return yield* operation(...pathArgs, { payload, params })
+    return yield* operation(...pathArgs, { payload: body, params })
   }).pipe(Effect.catch(normalize(ref, meta)))
 
   const timeoutMs = options.timeoutMs ?? 30_000
@@ -446,6 +522,7 @@ const invoke = (
           new TimeoutError({
             ...ref,
             timeoutMs,
+            retryable: meta.readOnly,
             message: `${ref.operation} did not finish within ${timeoutMs} ms.`,
           }),
         ),
@@ -453,16 +530,35 @@ const invoke = (
   )
 
   const retries = options.retries ?? 2
-  const retried =
-    retries > 0
-      ? timed.pipe(
-          Effect.retry({
-            times: retries,
-            while: shouldRetry(meta),
-            schedule: Schedule.jittered(Schedule.exponential('200 millis')),
-          }),
-        )
-      : timed
+  const run = (
+    attemptNumber: number,
+  ): Effect.Effect<unknown, ManageError, HttpClient.HttpClient> =>
+    timed.pipe(
+      Effect.catch((error: ManageError) => {
+        if (attemptNumber >= retries || !error.retryable) {
+          return Effect.fail(error)
+        }
+        const asked =
+          error._tag === 'RateLimitedError' &&
+          error.retryAfterSeconds !== undefined
+            ? error.retryAfterSeconds * 1000
+            : 0
+        // Waiting longer than a whole attempt may take is the caller's
+        // decision. The error says how long the service asked for.
+        if (asked > timeoutMs) return Effect.fail(error)
+        return Effect.sleep(
+          Duration.millis(Math.max(asked, backoffMs(attemptNumber))),
+        ).pipe(Effect.flatMap(() => run(attemptNumber + 1)))
+      }),
+    )
+  const retried = validateInput(
+    service,
+    meta,
+    ref,
+    options,
+    pathArgs,
+    payload,
+  ).pipe(Effect.flatMap(() => run(0)))
 
   const withFetch =
     options.fetch === undefined
@@ -472,6 +568,26 @@ const invoke = (
         )
   return withFetch.pipe(Effect.provide(FetchHttpClient.layer))
 }
+
+/**
+ * {@link invoke}, with anything thrown turned into a failure. A defect is a
+ * bug here or in something the caller supplied; it becomes an
+ * `UnexpectedError`, so a call never throws, rejects or dies.
+ */
+const call = (
+  ...args: Parameters<typeof invoke>
+): Effect.Effect<unknown, ManageError> =>
+  Effect.suspend(() => invoke(...args)).pipe(
+    Effect.catchDefect((cause) =>
+      Effect.fail(
+        new UnexpectedError({
+          ...args[1],
+          cause,
+          message: `${args[1].operation} failed unexpectedly: ${errorMessage(cause)}`,
+        }),
+      ),
+    ),
+  )
 
 /**
  * Builds the API object: one method per operation in the manifest. `wrap`
@@ -498,7 +614,7 @@ export const buildApi = <K extends 'effect' | 'promise'>(
           path: meta.path,
         }
         target[name] = (...args: ReadonlyArray<unknown>) =>
-          wrap(invoke(service, ref, meta, options, getToken, args))
+          wrap(call(service, ref, meta, options, getToken, args))
       }
     }
   }

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { inspect } from 'node:util'
+import { describe, expect, it, vi } from 'vitest'
+import { parseRetryAfter } from '../src/errors.js'
 import { createManageClient, isManageError } from '../src/index.js'
 import { fakeFetch, json, options, text, token } from './helpers.js'
 
@@ -89,7 +91,8 @@ describe('error responses', () => {
       status: 502,
       detail: undefined,
       documented: false,
-      retryable: true,
+      // A write: the gateway may have passed it on before failing.
+      retryable: false,
     })
     expect(failure?.message).not.toContain('<html>')
   })
@@ -183,7 +186,7 @@ describe('failures before a response', () => {
       help: 'Run `stash auth login`.',
     })
     expect(failure?.message).toBe(
-      'keysets.list was not sent: getting a token failed (NOT_AUTHENTICATED): no credentials found Run `stash auth login`.',
+      'keysets.list was not sent: getting a token failed (NOT_AUTHENTICATED): no credentials found. Run `stash auth login`.',
     )
     expect(requests).toHaveLength(0)
   })
@@ -253,6 +256,15 @@ describe('failures before a response', () => {
     )
     expect(failure).toMatchObject({ _tag: 'NetworkError', retryable: true })
     expect(failure?.message).toContain('could not reach ZeroKMS')
+
+    // The same failure on a write is not safe to send again.
+    const write = await createManageClient(options(fetch)).keysets.create(
+      newKeyset,
+    )
+    expect(write.failure).toMatchObject({
+      _tag: 'NetworkError',
+      retryable: false,
+    })
   })
 
   it('times out', async () => {
@@ -265,7 +277,18 @@ describe('failures before a response', () => {
     const { failure } = await createManageClient(
       options(fetch, { timeoutMs: 20 }),
     ).keysets.list({})
-    expect(failure).toMatchObject({ _tag: 'TimeoutError', timeoutMs: 20 })
+    expect(failure).toMatchObject({
+      _tag: 'TimeoutError',
+      timeoutMs: 20,
+      retryable: true,
+    })
+    const write = await createManageClient(
+      options(fetch, { timeoutMs: 20 }),
+    ).keysets.create(newKeyset)
+    expect(write.failure).toMatchObject({
+      _tag: 'TimeoutError',
+      retryable: false,
+    })
   })
 })
 
@@ -328,5 +351,162 @@ describe('retries', () => {
     const { fetch, requests } = fakeFetch(text(403, ''))
     await createManageClient(options(fetch, { retries: 2 })).regions.list()
     expect(requests).toHaveLength(1)
+  })
+})
+
+describe('review findings', () => {
+  it('reads a JSON error body with none of the known fields', async () => {
+    for (const body of [['name is taken'], { reason: 'name is taken' }]) {
+      const { fetch } = fakeFetch(json(400, body))
+      const { failure } = await createManageClient(
+        options(fetch),
+      ).keysets.create(newKeyset)
+      expect(failure).toMatchObject({
+        _tag: 'InvalidRequestError',
+        detail: JSON.stringify(body),
+      })
+      expect(failure?.message).toContain('name is taken')
+    }
+  })
+
+  it('reads Retry-After as seconds or a date, and an empty one as absent', () => {
+    expect(parseRetryAfter('7')).toBe(7)
+    expect(parseRetryAfter('')).toBeUndefined()
+    expect(parseRetryAfter('  ')).toBeUndefined()
+    expect(parseRetryAfter(undefined)).toBeUndefined()
+    expect(parseRetryAfter('soon')).toBeUndefined()
+    const now = Date.parse('2026-01-01T00:00:00Z')
+    expect(parseRetryAfter('Thu, 01 Jan 2026 00:00:30 GMT', now)).toBe(30)
+    expect(parseRetryAfter('Wed, 31 Dec 2025 23:00:00 GMT', now)).toBe(0)
+  })
+
+  it('waits for Retry-After before retrying a 429', async () => {
+    const { fetch, requests } = fakeFetch(
+      text(429, '', { 'retry-after': '1' }),
+      json(200, []),
+    )
+    const started = Date.now()
+    const result = await createManageClient(
+      options(fetch, { retries: 2 }),
+    ).keysets.list()
+    expect(result).toEqual({ data: [] })
+    expect(requests).toHaveLength(2)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(990)
+  })
+
+  it('does not wait for a Retry-After longer than the timeout', async () => {
+    const { fetch, requests } = fakeFetch(
+      text(429, '', { 'retry-after': '120' }),
+    )
+    const { failure } = await createManageClient(
+      options(fetch, { retries: 2, timeoutMs: 5_000 }),
+    ).keysets.list()
+    expect(failure).toMatchObject({
+      _tag: 'RateLimitedError',
+      retryAfterSeconds: 120,
+    })
+    expect(requests).toHaveLength(1)
+  })
+
+  it('rejects a path parameter that cannot go in a URL, before getting a token', async () => {
+    const getToken = vi.fn(async () => ({ data: token }))
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    const manage = createManageClient({ fetch, authStrategy: { getToken } })
+    for (const id of ['', '..', ' ']) {
+      const { failure } = await manage.actors.delete(id)
+      expect(failure).toMatchObject({
+        _tag: 'ValidationError',
+        retryable: false,
+      })
+      expect(failure?.message).toContain('actors.delete was not sent')
+    }
+    expect(getToken).not.toHaveBeenCalled()
+    expect(requests).toHaveLength(0)
+  })
+
+  it('validates a payload before getting a token', async () => {
+    const getToken = vi.fn(async () => ({ data: token }))
+    const manage = createManageClient({
+      fetch: fakeFetch().fetch,
+      authStrategy: { getToken },
+    })
+    // @ts-expect-error `description` is required
+    const { failure } = await manage.keysets.create({ name: 'orders' })
+    expect(failure?._tag).toBe('ValidationError')
+    expect(getToken).not.toHaveBeenCalled()
+  })
+
+  it('names every invalid field, and never the value given', async () => {
+    const manage = createManageClient(options(fakeFetch().fetch))
+    const { failure } = await manage.accessKeys.create({
+      // @ts-expect-error not a string
+      keyName: { leaked: 'CSAK.SECRET' },
+      tokenExpiry: -5,
+    })
+    expect(failure).toMatchObject({
+      _tag: 'ValidationError',
+      issues: [
+        'keyName: Expected string',
+        'tokenExpiry: Expected a value greater than or equal to 0',
+      ],
+    })
+    expect(JSON.stringify(failure) + failure?.message).not.toContain(
+      'CSAK.SECRET',
+    )
+  })
+
+  it('keeps a secret in a mismatched response out of the error', async () => {
+    const { fetch } = fakeFetch(
+      json(201, { accessKey: { leaked: 'CSAK.SECRET' }, role: 'member' }),
+    )
+    const { failure } = await createManageClient(
+      options(fetch),
+    ).accessKeys.create({ keyName: 'ci' })
+    expect(failure).toMatchObject({
+      _tag: 'ResponseDecodeError',
+      issues: ['accessKey: Expected RawAccessKey'],
+      cause: undefined,
+    })
+    expect(
+      JSON.stringify(failure) +
+        failure?.message +
+        inspect(failure, { depth: 8 }),
+    ).not.toContain('CSAK.SECRET')
+  })
+
+  it('reports a payload that cannot be written as JSON, with validation off', async () => {
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    const circular: Record<string, unknown> = { name: 'a', description: 'b' }
+    circular.self = circular
+    const manage = createManageClient(options(fetch, { validate: false }))
+    for (const payload of [
+      circular,
+      { name: 'a', description: 'b', big: 1n },
+    ]) {
+      const { failure } = await manage.keysets.create(payload as never)
+      expect(failure?._tag).toBe('ValidationError')
+      expect(failure?.message).toContain('cannot be written as JSON')
+    }
+    expect(requests).toHaveLength(0)
+  })
+
+  it('never throws or rejects, even for a bug', async () => {
+    const broken = options(fakeFetch(json(200, [])).fetch)
+    Object.defineProperty(broken, 'timeoutMs', {
+      get() {
+        throw new Error('boom')
+      },
+    })
+    const result = await createManageClient(broken).keysets.list()
+    expect(result.failure).toMatchObject({
+      _tag: 'UnexpectedError',
+      type: 'UNEXPECTED',
+      retryable: false,
+      operation: 'keysets.list',
+    })
+    expect(result.failure?.message).toBe(
+      'keysets.list failed unexpectedly: boom',
+    )
+    expect(isManageError(result.failure)).toBe(true)
   })
 })

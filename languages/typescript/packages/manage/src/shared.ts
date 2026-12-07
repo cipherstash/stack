@@ -24,6 +24,7 @@ export {
   type Service,
   TimeoutError,
   UnauthorizedError,
+  UnexpectedError,
   UnexpectedStatusError,
   UsageLimitError,
   ValidationError,

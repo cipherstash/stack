@@ -132,12 +132,17 @@ export class RateLimitedError extends Data.TaggedError('RateLimitedError')<
 }
 
 /** 5xx: the service failed. */
-export class ServerError extends Data.TaggedError('ServerError')<HttpFailure> {
-  readonly type = 'SERVER_ERROR' as const
-  /** True for 502, 503 and 504, where the request did not reach a handler. */
-  get retryable(): boolean {
-    return this.status === 502 || this.status === 503 || this.status === 504
+export class ServerError extends Data.TaggedError('ServerError')<
+  HttpFailure & {
+    /**
+     * Whether sending the same call again is safe. True for a 503, where the
+     * service did not act on the request. True for a 502 or a 504 only when
+     * the operation reads: a write may have happened behind the gateway.
+     */
+    readonly retryable: boolean
   }
+> {
+  readonly type = 'SERVER_ERROR' as const
 }
 
 /** Any other status the API reference does not account for. */
@@ -150,18 +155,33 @@ export class UnexpectedStatusError extends Data.TaggedError(
 
 /** The request did not get an answer: DNS, connection, TLS, or an aborted body. */
 export class NetworkError extends Data.TaggedError('NetworkError')<
-  OperationRef & { readonly message: string; readonly cause: unknown }
+  OperationRef & {
+    readonly message: string
+    readonly cause: unknown
+    /**
+     * Whether sending the same call again is safe: true only when the
+     * operation reads. A write may have reached the service before the
+     * connection was lost.
+     */
+    readonly retryable: boolean
+  }
 > {
   readonly type = 'NETWORK' as const
-  readonly retryable = true
 }
 
 /** The call took longer than the configured timeout. */
 export class TimeoutError extends Data.TaggedError('TimeoutError')<
-  OperationRef & { readonly message: string; readonly timeoutMs: number }
+  OperationRef & {
+    readonly message: string
+    readonly timeoutMs: number
+    /**
+     * Whether sending the same call again is safe: true only when the
+     * operation reads. A write may have happened before the time ran out.
+     */
+    readonly retryable: boolean
+  }
 > {
   readonly type = 'TIMEOUT' as const
-  readonly retryable = true
 }
 
 /**
@@ -175,11 +195,28 @@ export class ResponseDecodeError extends Data.TaggedError(
   OperationRef & {
     readonly message: string
     readonly status: number | undefined
+    /** One line per problem: the path of the field and what was expected. */
     readonly issues: ReadonlyArray<string>
+    /**
+     * The underlying error when the body was not JSON. Not set for a body
+     * that was JSON of the wrong shape: that error holds the body, which can
+     * contain a secret the service returns once.
+     */
     readonly cause: unknown
   }
 > {
   readonly type = 'RESPONSE_DECODE' as const
+  readonly retryable = false
+}
+
+/**
+ * Something failed that this package did not expect, such as a bug in it or
+ * in the `fetch` it was given. Whether the request was sent is not known.
+ */
+export class UnexpectedError extends Data.TaggedError('UnexpectedError')<
+  OperationRef & { readonly message: string; readonly cause: unknown }
+> {
+  readonly type = 'UNEXPECTED' as const
   readonly retryable = false
 }
 
@@ -199,6 +236,7 @@ export type ManageError =
   | NetworkError
   | TimeoutError
   | ResponseDecodeError
+  | UnexpectedError
 
 /** The `type` of every {@link ManageError}. */
 export type ManageErrorType = ManageError['type']
@@ -218,6 +256,7 @@ const TAGS: ReadonlySet<string> = new Set<ManageError['_tag']>([
   'NetworkError',
   'TimeoutError',
   'ResponseDecodeError',
+  'UnexpectedError',
 ])
 
 /** Whether `u` is one of this package's errors. */
@@ -263,6 +302,7 @@ export const parseErrorBody = (
   const looksJson =
     contentType?.includes('json') === true ||
     body.startsWith('{') ||
+    body.startsWith('[') ||
     body.startsWith('"')
   if (looksJson) {
     try {
@@ -272,13 +312,17 @@ export const parseErrorBody = (
       }
       if (typeof parsed === 'object' && parsed !== null) {
         const fields = parsed as Record<string, unknown>
+        // An array, or an object with none of the fields above, is shown as
+        // it arrived: the service said something, and dropping it leaves the
+        // caller with a bare status.
         const detail =
           text(fields.error_description) ??
           text(fields.message) ??
-          text(fields.detail)
+          text(fields.detail) ??
+          body
         return {
           code: text(fields.cs_code) ?? text(fields.error) ?? text(fields.code),
-          detail: detail === undefined ? undefined : clip(detail),
+          detail: clip(detail),
         }
       }
     } catch {
@@ -346,6 +390,21 @@ export const describeHttpFailure = (
   return parts.join(' ')
 }
 
+/**
+ * Reads a `Retry-After` header: a number of seconds, or an HTTP date. An
+ * empty or unreadable header is `undefined`, not zero.
+ */
+export const parseRetryAfter = (
+  header: string | undefined,
+  now: number = Date.now(),
+): number | undefined => {
+  const value = header?.trim() ?? ''
+  if (value === '') return undefined
+  if (/^\d+(\.\d+)?$/.test(value)) return Number(value)
+  const date = Date.parse(value)
+  return Number.isNaN(date) ? undefined : Math.max(0, (date - now) / 1000)
+}
+
 /** Builds the error for a response with a 4xx or 5xx status. */
 export const fromResponse = (
   ref: OperationRef,
@@ -357,6 +416,8 @@ export const fromResponse = (
   },
   /** The error statuses the API reference lists for this operation. */
   documentedErrors: Readonly<Record<string, string>>,
+  /** Whether the operation only reads, so sending it twice is harmless. */
+  readOnly: boolean,
 ): ManageError => {
   const { status } = response
   const body = parseErrorBody(response.body, response.contentType)
@@ -387,21 +448,19 @@ export const fromResponse = (
     case 409:
     case 412:
       return new ConflictError(fields)
-    case 429: {
-      const seconds = Number(response.retryAfter)
+    case 429:
       return new RateLimitedError({
         ...fields,
-        retryAfterSeconds:
-          response.retryAfter !== undefined &&
-          Number.isFinite(seconds) &&
-          seconds >= 0
-            ? seconds
-            : undefined,
+        retryAfterSeconds: parseRetryAfter(response.retryAfter),
       })
-    }
     default:
       return status >= 500
-        ? new ServerError(fields)
+        ? new ServerError({
+            ...fields,
+            retryable:
+              status === 503 ||
+              (readOnly && (status === 502 || status === 504)),
+          })
         : new UnexpectedStatusError(fields)
   }
 }

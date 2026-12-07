@@ -34,6 +34,21 @@ export const detectStrategy = async (): Promise<
   // Loaded on first use, so a client that is given a strategy never loads the
   // native module of the package root.
   // The package root is CommonJS, so its exports are the default export.
-  const { default: auth } = await import('@cipherstash/auth')
-  return auth.AutoStrategy.detect()
+  const loaded: { default?: { AutoStrategy?: unknown } } = await import(
+    '@cipherstash/auth'
+  )
+  // Outside Node.js the package root resolves to its wasm build, which has no
+  // `AutoStrategy`: there is no environment or saved login to look in.
+  const auto = loaded.default?.AutoStrategy
+  if (
+    (typeof auto !== 'object' && typeof auto !== 'function') ||
+    auto === null ||
+    !('detect' in auto) ||
+    typeof auto.detect !== 'function'
+  ) {
+    throw new Error(
+      'this runtime loads the wasm build of @cipherstash/auth, which cannot find credentials by itself. Pass an `authStrategy` from `@cipherstash/auth/wasm`',
+    )
+  }
+  return auto.detect()
 }

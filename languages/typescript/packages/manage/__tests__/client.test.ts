@@ -5,6 +5,7 @@ import {
   type Cts,
   createManageClient,
   type ManageError,
+  operations,
   type Result,
   type ZeroKms,
 } from '../src/index.js'
@@ -46,16 +47,31 @@ describe('successful calls', () => {
     })
   })
 
-  it('keeps a workspace id the caller gave', async () => {
+  it('sends the workspace of the token, whatever the caller passes', async () => {
     const { fetch, requests } = fakeFetch(
       json(201, { accessKey: 'CSAK.secret', role: 'member' }),
     )
     const manage = createManageClient(options(fetch))
+    // `workspaceId` is not part of the payload type. It is an extra field
+    // here, as an untyped caller could pass it.
     await manage.accessKeys.create({
       keyName: 'ci',
       workspaceId: 'E4UMRN47WJNSMAKR',
     })
-    expect(requests[0]?.body).toMatchObject({ workspaceId: 'E4UMRN47WJNSMAKR' })
+    expect(requests[0]?.body).toEqual({
+      keyName: 'ci',
+      workspaceId: token.workspaceId,
+    })
+  })
+
+  it('exports a manifest that cannot be changed', () => {
+    expect(Object.isFrozen(operations)).toBe(true)
+    expect(Object.isFrozen(operations.cts.accessKeys.create)).toBe(true)
+    expect(Object.isFrozen(operations.cts.accessKeys.create.errors)).toBe(true)
+    expect(() => {
+      ;(operations.zerokms.keysets.list as unknown as { path: string }).path =
+        '/elsewhere'
+    }).toThrow(TypeError)
   })
 
   it('sends query parameters and takes none as well', async () => {
