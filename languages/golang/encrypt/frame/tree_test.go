@@ -23,6 +23,8 @@ func (treeVisitor) Passthrough(plain value.Plain) (any, error) { return plain, n
 
 func (treeVisitor) Term(term Term) (any, error) { return term, nil }
 
+func (treeVisitor) Label(label Label) (any, error) { return label, nil }
+
 func (t treeVisitor) Sequence(elements *SequenceReader) (any, error) {
 	items := make([]any, 0, eagerCap(elements.Remaining()))
 	for {
