@@ -45,7 +45,7 @@ func TestDecodeCipherTextConformance(t *testing.T) {
 	if len(corpus.CiphertextVectors) == 0 || len(corpus.CiphertextMalformed) == 0 {
 		t.Fatal("the corpus has no ciphertext rows")
 	}
-	tree := treeVisitor{leaves: testLeaves()}
+	tree := treeVisitor{}
 	for _, row := range corpus.CiphertextVectors {
 		t.Run(row.Name, func(t *testing.T) {
 			raw, err := hex.DecodeString(row.Transport)
@@ -497,7 +497,7 @@ func TestTheDepthLimitIsTheSameForEveryVisitor(t *testing.T) {
 		}
 		return append(b, ctTerm, 1, 0, 0, 0, 0xAB)
 	}
-	tree := treeVisitor{leaves: testLeaves()}
+	tree := treeVisitor{}
 	if _, err := DecodeCipherText[any](nested(maxDepth), tree); err != nil {
 		t.Fatalf("at the limit: %v", err)
 	}

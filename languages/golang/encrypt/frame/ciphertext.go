@@ -79,34 +79,30 @@ const (
 	LeafEmptyMap
 )
 
-// LeafSet converts between the caller's sealed-leaf types and the leaves of
-// the ciphertext encoding, in both directions. The caller defines its own
-// leaf types, so a leaf that one cipher sealed is never used as the leaf of
-// another. The caller gives the codec two functions:
+// LeafSet names the caller's sealed-leaf types to [EncodeCipherText]. The
+// caller defines its own leaf types, so a leaf that one cipher sealed is
+// never used as the leaf of another.
 //
-//   - Classify reports whether v is one of the caller's leaf values. If v is
-//     one, Classify returns its kind and its bytes. The codec never passes
-//     one of its own node types to Classify: []any, map[string]any, Plain,
-//     or Term. A LeafSet therefore cannot treat a subtree as one leaf. The
-//     encoder refuses a value that Classify does not accept, as plaintext
-//     that is not marked.
-//   - Make builds the caller's leaf value for a kind that the decoder read.
-//     The byte slice is newly allocated, and Make owns it. Make returns nil
-//     to refuse the kind. The decoder then returns an error. A LeafSet that
-//     builds only some kinds therefore fails with an error, and never puts a
-//     nil node into the decoded tree.
+// Classify reports whether v is one of the caller's leaf values. If v is
+// one, Classify returns its kind and its bytes. The codec never passes one
+// of its own node types to Classify: []any, map[string]any, Plain, or
+// Term. A LeafSet therefore cannot treat a subtree as one leaf. The encoder
+// refuses a value that Classify does not accept, as plaintext that is not
+// marked.
+//
+// To read a tree back, give [DecodeCipherText] a [Visitor]. Its Sealed,
+// EmptySequence and EmptyMap methods build the caller's leaf values.
 type LeafSet struct {
 	Classify func(v any) (LeafKind, []byte, bool)
-	Make     func(kind LeafKind, bytes []byte) any
 }
 
-// check refuses a LeafSet that has a nil function. The check runs before the
-// codec encodes or decodes anything. The error then names the mistake.
-// Without check, the mistake would be a nil-function panic part of the way
-// through a tree.
+// check refuses a LeafSet with no Classify function. The check runs before
+// the encoder writes anything. The error then names the mistake. Without
+// check, the mistake would be a nil-function panic part of the way through
+// a tree.
 func (l LeafSet) check() error {
-	if l.Classify == nil || l.Make == nil {
-		return errors.New("frame: LeafSet must define both Classify and Make")
+	if l.Classify == nil {
+		return errors.New("frame: LeafSet must define Classify")
 	}
 	return nil
 }
@@ -154,88 +150,11 @@ func leafKind(tag byte) (LeafKind, bool) {
 // wrapped in Plain, so no value is left unencrypted by accident.
 //
 // [DecodeCipherText] reads the bytes back with a [Visitor].
-// [UnmarshalCipherText] reads them back as a tree of Go values.
 func EncodeCipherText(leaves LeafSet, v any) ([]byte, error) {
 	if err := leaves.check(); err != nil {
 		return nil, err
 	}
 	return encodeNode(leaves, nil, v, 0)
-}
-
-// UnmarshalCipherText decodes the transport bytes of a ciphertext into the
-// tree of Go values described above. The Make function of leaves builds each
-// leaf node.
-//
-// UnmarshalCipherText runs [DecodeCipherText] with a [Visitor] that builds
-// the whole tree. It refuses what DecodeCipherText refuses, with
-// [ErrMalformed]. A type that reads only part of a tree can use a visitor
-// of its own, and build no tree.
-func UnmarshalCipherText(leaves LeafSet, buf []byte) (any, error) {
-	if err := leaves.check(); err != nil {
-		return nil, err
-	}
-	return DecodeCipherText[any](buf, treeVisitor{leaves: leaves})
-}
-
-// treeVisitor builds the tree of Go values that [UnmarshalCipherText]
-// returns.
-type treeVisitor struct {
-	DefaultVisitor[any]
-	leaves LeafSet
-}
-
-func (t treeVisitor) leaf(kind LeafKind, bytes []byte) (any, error) {
-	node := t.leaves.Make(kind, bytes)
-	if node == nil {
-		// A LeafSet that builds no value for this kind is a mistake in the
-		// caller. The input is not malformed, so the error names the
-		// mistake. A nil node in the tree would fail only later, somewhere
-		// in the caller's code.
-		return nil, fmt.Errorf("frame: LeafSet.Make returned no value for LeafKind %d", kind)
-	}
-	return node, nil
-}
-
-func (t treeVisitor) Sealed(leaf []byte) (any, error) { return t.leaf(LeafSingle, leaf) }
-
-func (t treeVisitor) EmptySequence(marker []byte) (any, error) {
-	return t.leaf(LeafEmptySeq, marker)
-}
-
-func (t treeVisitor) EmptyMap(marker []byte) (any, error) { return t.leaf(LeafEmptyMap, marker) }
-
-func (treeVisitor) Passthrough(plain value.Plain) (any, error) { return plain, nil }
-
-func (treeVisitor) Term(term Term) (any, error) { return term, nil }
-
-func (t treeVisitor) Sequence(elements *SequenceReader) (any, error) {
-	items := make([]any, 0, eagerCap(elements.Remaining()))
-	for {
-		item, ok, err := NextElement[any](elements, t)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return items, nil
-		}
-		items = append(items, item)
-	}
-}
-
-func (t treeVisitor) Map(entries *MapReader) (any, error) {
-	fields := make(map[string]any, eagerCap(entries.Remaining()))
-	for {
-		key, ok, err := entries.NextKey()
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return fields, nil
-		}
-		if fields[key], err = NextValue[any](entries, t); err != nil {
-			return nil, err
-		}
-	}
 }
 
 func encodeNode(leaves LeafSet, out []byte, v any, depth int) ([]byte, error) {

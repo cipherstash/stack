@@ -268,7 +268,7 @@ func TestSharedValueConformance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := UnmarshalCipherText(testLeaves(), raw); err != ErrMalformed {
+			if _, err := unmarshalTree(raw); err != ErrMalformed {
 				t.Fatalf("got %v, want ErrMalformed", err)
 			}
 		})
@@ -284,7 +284,7 @@ func TestSharedValueConformance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tree, err := UnmarshalCipherText(testLeaves(), raw)
+			tree, err := unmarshalTree(raw)
 			if err != nil {
 				t.Fatal(err)
 			}

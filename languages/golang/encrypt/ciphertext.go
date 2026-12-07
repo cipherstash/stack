@@ -58,39 +58,18 @@ func scanBytes(kind string, src any) ([]byte, error) {
 	}
 }
 
-// otherLeaf is a leaf of a kind the SDK does not store: the authenticated
-// markers for an empty sequence and an empty map, which a record field never
-// produces. Decoding one is an error at the use site. An absent value is a
-// sealed null, a Ciphertext like any other value.
-type otherLeaf struct {
-	kind  frame.LeafKind
-	bytes []byte
-}
-
 // leaves is the frame.LeafSet for the leaf types of this package.
 var leaves = frame.LeafSet{
 	Classify: func(v any) (frame.LeafKind, []byte, bool) {
 		switch n := v.(type) {
 		case Ciphertext:
 			return frame.LeafSingle, n, true
-		case otherLeaf:
-			return n.kind, n.bytes, true
 		default:
 			return 0, nil, false
 		}
-	},
-	Make: func(kind frame.LeafKind, bytes []byte) any {
-		if kind == frame.LeafSingle {
-			return Ciphertext(bytes)
-		}
-		return otherLeaf{kind: kind, bytes: bytes}
 	},
 }
 
 func marshalCipherText(v any) ([]byte, error) {
 	return frame.EncodeCipherText(leaves, v)
-}
-
-func unmarshalCipherText(buf []byte) (any, error) {
-	return frame.UnmarshalCipherText(leaves, buf)
 }

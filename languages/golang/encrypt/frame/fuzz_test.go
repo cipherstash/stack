@@ -13,9 +13,9 @@ import (
 	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
-// Unmarshal, UnmarshalCipherText and DecodeCipherText decode input that can
-// be hostile: any bytes from the guest or from a database column. The fuzz
-// targets check three things:
+// Unmarshal and DecodeCipherText decode input that can be hostile: any
+// bytes from the guest or from a database column. The fuzz targets check
+// three things:
 //
 //   - A decoder never panics.
 //   - Any input that a decoder accepts encodes again as the same bytes. See
@@ -397,7 +397,7 @@ func FuzzDecodeCipherText(f *testing.F) {
 	})
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		_, errTree := DecodeCipherText[any](data, treeVisitor{leaves: testLeaves()})
+		_, errTree := DecodeCipherText[any](data, treeVisitor{})
 		_, errSkim := DecodeCipherText(data, skimVisitor{})
 		_, errHalf := DecodeCipherText(data, halfVisitor{})
 		for _, err := range []error{errTree, errSkim, errHalf} {
@@ -411,7 +411,9 @@ func FuzzDecodeCipherText(f *testing.F) {
 	})
 }
 
-func FuzzUnmarshalCipherText(f *testing.F) {
+// FuzzCipherTextRoundTrip reads a tree with a visitor that builds every
+// node, and writes it back. The bytes must come back in canonical form.
+func FuzzCipherTextRoundTrip(f *testing.F) {
 	f.Add([]byte{0x01, 1, 0, 0, 0, 0xAB})                                    // ctSingle leaf
 	f.Add([]byte{0x02, 1, 0, 0, 0, 0xAB})                                    // 0x02 is not a tag: malformed
 	f.Add([]byte{0x03, 1, 0, 0, 0, 0x01, 1, 0, 0, 0, 0xAB})                  // ctSeq[leaf]
@@ -431,7 +433,7 @@ func FuzzUnmarshalCipherText(f *testing.F) {
 	})
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		v, err := UnmarshalCipherText(testLeaves(), data)
+		v, err := unmarshalTree(data)
 		if err != nil {
 			return
 		}
