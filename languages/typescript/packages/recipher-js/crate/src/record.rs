@@ -23,7 +23,7 @@ use stack_encrypt::dynamic::frame::{
 };
 use stack_encrypt::dynamic::record::{self, Plan};
 use stack_encrypt::{AsProtectedRef, ErrorPayload, SealedValue, StackCipherText};
-use vitaminc_protected::Protected;
+use vitaminc_protected::{OpaqueDebug, Protected};
 
 use crate::cipher::{Confined, Engine};
 use crate::error::{Error, RecipherErrorFields};
@@ -35,7 +35,7 @@ use crate::outcome::{not_made, refused, settle, spawn, Outcome};
 /// it for every call with that declaration. napi-rs gives the handle no
 /// constructor.
 #[napi]
-#[derive(Debug)]
+#[derive(OpaqueDebug)]
 pub struct RecordPlan {
     plan: Arc<Plan>,
 }

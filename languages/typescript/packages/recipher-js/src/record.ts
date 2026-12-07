@@ -239,18 +239,40 @@ function refusal(
   })
 }
 
-/** Whether the declaration and every object in it are frozen. */
+/**
+ * True when `value` is a frozen object with no getters or setters. Every
+ * read of such an object gives the same value.
+ */
+function fixed(value: unknown): value is object {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.isFrozen(value) &&
+    Object.values(Object.getOwnPropertyDescriptors(value)).every(
+      (property) => 'value' in property,
+    )
+  )
+}
+
+/**
+ * True when the declaration, and every object the package reads in it, is
+ * fixed. Only then can the plan read from it be cached.
+ */
 function deeplyFrozen(declaration: object, fields: object): boolean {
-  if (!Object.isFrozen(declaration) || !Object.isFrozen(fields)) {
+  if (!fixed(declaration) || !fixed(fields)) {
     return false
   }
-  return Object.values(fields).every(
-    (field) =>
-      typeof field === 'object' &&
-      field !== null &&
-      Object.isFrozen(field) &&
-      Object.isFrozen(Reflect.get(field, 'index') ?? Object.freeze([])),
-  )
+  return Object.values(fields).every((field: unknown) => {
+    if (!fixed(field)) {
+      return false
+    }
+    const index: unknown = Reflect.get(field, 'index')
+    const kind: unknown = Reflect.get(field, 'kind')
+    return (
+      (index === undefined || fixed(index)) &&
+      (kind === undefined || fixed(kind))
+    )
+  })
 }
 
 /** Reads `declaration` and its plan, from the cache when it is frozen. */
@@ -331,6 +353,16 @@ interface Declaration {
 }
 
 /**
+ * Field names that a plain object reads from its prototype, or that set
+ * it. The value bridge refuses them too.
+ */
+const PROTOTYPE_NAMES: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+])
+
+/**
  * Reads a declaration: its name, and each field's declaration. Checks only
  * what this module needs to read the declaration. stack-encrypt checks the
  * rest when the binding reads the plan.
@@ -369,6 +401,16 @@ function readDeclaration(
   const passthrough = new Set<string>()
   const entries = new Map<string, object>()
   for (const field of order) {
+    if (PROTOTYPE_NAMES.has(field)) {
+      return err(
+        refusal(
+          DECLARATION,
+          'a field is not named `__proto__`, `constructor` or `prototype`',
+          name,
+          field,
+        ),
+      )
+    }
     const declared: unknown = Reflect.get(fields, field)
     const type =
       typeof declared === 'object' && declared !== null
@@ -742,7 +784,10 @@ export async function encryptRecord(
   }
   const fromTree = treeRows(tree.value, many)
   if (fromTree.isErr()) {
-    return err(fromTree.error)
+    return err(inRecord(fromTree.error, compiled.name))
+  }
+  if (fromTree.value.length !== items.length) {
+    return err(inRecord(unsupportedShape(), compiled.name))
   }
   const stored: unknown[] = []
   for (const [i, treeRow] of fromTree.value.entries()) {
@@ -957,21 +1002,33 @@ export async function decryptRecord(
     return err(opened.error)
   }
   const openedRows: readonly unknown[] = many
-    ? (opened.value as unknown[])
+    ? Array.isArray(opened.value)
+      ? opened.value
+      : []
     : [opened.value]
-  const out = openedRows.map((value, i) => {
-    const openedRow = value as Record<string, unknown>
+  if (openedRows.length !== items.length) {
+    return err(inRecord(unsupportedShape(), compiled.name))
+  }
+  const out: unknown[] = []
+  for (const [i, openedRow] of openedRows.entries()) {
+    if (typeof openedRow !== 'object' || openedRow === null) {
+      return err(inRecord(unsupportedShape(), compiled.name))
+    }
+    /** A field's opened value, or `null` when the tree had no ciphertext. */
+    const openedField = (name: string): unknown =>
+      Object.hasOwn(openedRow, name) ? Reflect.get(openedRow, name) : null
     if (field !== undefined) {
-      return openedRow[field] ?? null
+      out.push(openedField(field))
+      continue
     }
     const row: Record<string, unknown> = {}
     for (const name of compiled.order) {
       row[name] = compiled.passthrough.has(name)
         ? rows[i]?.passthrough[name]
-        : (openedRow[name] ?? null)
+        : openedField(name)
     }
-    return hidden(row, compiled)
-  })
+    out.push(hidden(row, compiled))
+  }
   return ok(many ? out : out[0])
 }
 

@@ -98,6 +98,21 @@ describe('a row', () => {
     expect(opened).toEqual(row)
   })
 
+  it('decrypts a row whose encrypted fields are all SQL null', async () => {
+    const { cipher } = await keyset()
+    const Notes = record('notes', {
+      id: passthrough<bigint>(),
+      body: encrypt(kinds.string, { null: 'sql' }),
+    })
+    const opened = await cipher.decrypt(
+      { id: 1n, body: null },
+      { record: Notes },
+    )
+    expect(opened.unwrap()).toEqual({ id: 1n, body: null })
+    const alone = await cipher.decrypt(null, { record: Notes, field: 'body' })
+    expect(alone.unwrap()).toBeNull()
+  })
+
   it('refuses a null in a field that takes none', async () => {
     const { keyset: k } = await keyset()
     const refused = await k.encrypt({ ...user, email: null } as never, {
