@@ -4,7 +4,6 @@
 pub(crate) mod leaf_layout;
 mod leaves;
 pub mod transcode;
-mod tree;
 
 pub use leaves::{Ciphertext, LeafBytesError, SealedValue};
-pub use tree::StackCipherText;
+pub use transcode::StackCipherText;

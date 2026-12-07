@@ -10,7 +10,17 @@
 //! leaf or marker is authenticated ciphertext, but passthrough metadata and
 //! terms are not, and a visitor must not present them as such.
 use crate::index::{EqualityTerm, MatchConfig, MatchTerms, OpeTerm, OreBlockTerm, OreTerm};
-use crate::{CipherText, Error, PassthroughFrame, SealedValue, StackCipherText, Term};
+use crate::{CipherText, Error, PassthroughFrame, SealedValue, Term};
+use recipher_aead::Node;
+
+/// The recursive ciphertext container produced by [`StackCipher`](crate::StackCipher): vitaminc's
+/// ciphertext tree ([`Node`]) over [`SealedValue`] leaves. Its shape
+/// mirrors the encrypted plaintext: a scalar, `None` included, yields
+/// `Single`, a `Vec` yields `Sequence` (or `EmptySequence`), a `HashMap` or
+/// struct yields `Map` (or `EmptyMap`). Map keys are stored in the clear but
+/// bound into their value's AAD. A passthrough subtree travels in the clear
+/// as a [`PassthroughFrame`]: the subtree's frame bytes.
+pub type StackCipherText = Node<SealedValue>;
 
 /// An encrypted output that can drive a destination visitor.
 ///
