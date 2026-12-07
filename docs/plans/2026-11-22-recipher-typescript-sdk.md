@@ -400,7 +400,7 @@ This is plain encryption, with no context. It is Stack Encrypt's
   as text, a `boolean` as a boolean, a `number` as a float, a `bigint` as
   an integer, a `Uint8Array` as bytes and a `Date` as a timestamp. This is
   the value bridge's mapping, and [Values](#values) has the table.
-  No call names a kind.
+  This call names no kind.
 - **A plain object is refused.** It has no one encoding, so the caller
   chooses `opaque(..)` or `json(..)`. Stack Encrypt has the same rule: it has
   no fallback that picks the stored bytes of a struct.
@@ -409,21 +409,20 @@ This is plain encryption, with no context. It is Stack Encrypt's
   under. `cipher.decrypt` opens a value from any of the cipher's keysets.
   `keyset.decrypt` refuses a value from another keyset. This is Stack
   Encrypt's rule.
-- **A `Ciphertext` is opaque bytes.** `ciphertext.toBytes()` gives a
-  `Uint8Array` to store, and `Ciphertext.fromBytes(..)` reads one back.
-  Each ciphertext has its own data key.
-- **A ciphertext knows its type.** `encrypt("..")` returns a
-  `Ciphertext<string>`, and decrypting it gives a `string`. A ciphertext
-  read from storage is typed by naming the type:
-  `Ciphertext.fromBytes(bytes, kinds.string)`. Decrypting it refuses a value
-  that was encrypted as another type. With no type named, the value comes
-  back as what it was encrypted as, typed as the union of them.
+- **The result is `{ c }`.** `c` is the ciphertext: opaque bytes, with a
+  data key of its own. The call is short for an encrypted field with no
+  kind and no index. See [One field, and one value](#one-field-and-one-value).
+- **A call can name the kind.** `keyset.encrypt(encrypted(kinds.int32), 36)`
+  encrypts the value as that kind. `cipher.decrypt(encrypted(kinds.string), sealed)`
+  gives a `string`, and refuses a value that was encrypted as another
+  kind. With one argument, `cipher.decrypt(sealed)` gives the value as
+  what it was encrypted as, typed as the union of them.
 
 ### An array of values
 
 ```ts
 const sealed = await keyset.encrypt(["first secret", "second secret"]).unwrap();
-// sealed is an array of two ciphertexts, in the same order.
+// sealed is an array of two results, in the same order.
 
 const opened = await cipher.decrypt(sealed).unwrap();
 ```
@@ -439,7 +438,7 @@ A file or a stored object is a `Uint8Array`, so it needs no kind:
 
 ```ts
 const sealed = await keyset.encrypt(await readFile("invoice.pdf")).unwrap();
-await writeFile("invoice.pdf.enc", sealed.toBytes());
+await writeFile("invoice.pdf.enc", sealed.c);
 ```
 
 A whole object is one ciphertext with `opaque`:
@@ -519,7 +518,7 @@ A field type has five parts:
    tree visitor, for the one part that decrypts.
 4. **A decrypt visitor.** It is given the field's decrypted value, or is
    told that the field is missing. It builds what decrypt returns for the
-   field. See [A field that is missing](#a-field-that-is-missing).
+   field. See [The decrypt visitor](#the-decrypt-visitor).
 5. **The queries it answers.** See [Search terms](#search-terms).
 
 ```ts
@@ -533,7 +532,7 @@ interface Target<Encrypted, In, Out, Queries> {
   /** The sealed leaf of an encrypted value, for decrypt. */
   leaf(encrypted: Encrypted): Result<Uint8Array, RecipherError>;
   /** Builds what decrypt returns for the field. */
-  readonly opened: OpenedVisitor<Out>;
+  readonly decryptVisitor: DecryptVisitor<Out>;
   readonly queries: Queries;
 }
 ```
@@ -653,6 +652,12 @@ is the part of it that converts values:
   walks the frame and makes each JavaScript value through Node-API: a
   string, a `bigint`, an object. TypeScript is handed the finished value.
 
+- **A plan crosses as a value does.** `record` writes the plan as a plain
+  object. The value bridge reads the object into a frame. Stack Encrypt's
+  `Plan::from_frame` reads the frame and checks the plan. The language
+  adapter keeps the checked plan, and gives TypeScript a handle to it.
+  Each later call passes the handle, so a plan crosses once.
+
 So the frame format has one reader and one writer, both in Rust. The
 ciphertext tree is different: it crosses as bytes, and TypeScript reads
 them with its own reader.
@@ -673,7 +678,7 @@ Stack Encrypt's code:
 - **An encrypted record to decrypt.** Stack Encrypt refuses a tree that
   does not fit the plan.
 
-#### A field that is missing
+#### The decrypt visitor
 
 An encrypted record can reach decrypt with some of its fields missing. An
 example is a database query that selects some columns of a row.
@@ -682,21 +687,80 @@ The plan for one walk decided the rule. Decrypt decrypts the fields that
 are there. The output has an entry for each of them, and none for a
 missing field. The output type then decides what a missing field means.
 
-In TypeScript, the decrypt visitor is that output type:
+In TypeScript, a field type's decrypt visitor is that output type. It has
+one method for each case:
 
-- **The default refuses.** A missing field is an `Err`. A field with a
-  null mode gives `null`. A derived Rust struct does the same.
-- **The developer decides for each use.** The first argument of
-  `cipher.decrypt` has the decrypt visitors. A caller with another need
-  passes a record type that was changed for it, such as one for a partial
-  select.
-- **It reads the value, not bytes.** The decrypt visitor is not the tree's
-  `Visitor`. It is given a JavaScript value, as
-  [How a value crosses](#how-a-value-crosses) says.
+```ts
+interface DecryptVisitor<Out> {
+  /** The field was decrypted. `value` is `null` for a null that was sealed. */
+  value(value: Decrypted): Result<Out, RecipherError>;
+  /** The encrypted record has no entry for the field. */
+  missing(): Result<Out, RecipherError>;
+}
+```
 
-Today Stack Encrypt refuses an encrypted record that lacks a field,
-before TypeScript reads anything. So a decrypt visitor is told of a
-missing field only after the step "One walk: declarations" of that plan.
+It reads a JavaScript value, not bytes, as
+[How a value crosses](#how-a-value-crosses) says. So it is not the tree's
+`Visitor`.
+
+**What a record does with it.** After Stack Encrypt returns the decrypted
+record, the package goes through the record type's fields in order. For
+each field it calls `value` with the field's entry, or `missing` when the
+record has no entry. The results make the record that the caller reads.
+The first `Err` is the call's `Err`, and it names the record and the
+field.
+
+**The default.** The decrypt visitor of `encrypted(kind)`:
+
+- `value` returns the value as it is.
+- `missing` returns an `Err` with the code `stack_encrypt::opened_type`.
+  That is the code of a shape mismatch. A Rust type gives it when it
+  refuses a missing field.
+- For a field with the null mode `omitted`, `missing` returns `null`. A
+  null of that field is encrypted as a missing entry.
+
+**The developer decides for each use.** The first argument of
+`cipher.decrypt` has the decrypt visitors. These functions return a type
+with other decrypt visitors, and leave the type they are given unchanged:
+
+| Function | What decrypt returns |
+|---|---|
+| `optional(fieldType)` | The field's value, or `undefined` when the field is missing. The record then has no entry for the field |
+| `partial(recordType)` | The record, with `optional` on every field |
+| `pick(recordType, "email", "name")` | A record of the named fields only. A named field that is missing is still an `Err` |
+| `withDecryptVisitor(fieldType, visitor)` | Whatever the visitor returns. The other three are made from this one |
+
+```ts
+// A query selected two columns.
+const Summary = recipher.pick(User, "email", "name");
+const summary = await cipher.decrypt(Summary, row).unwrap();
+// summary: { email: string; name: string }
+
+// Any column may be missing.
+const some = await cipher.decrypt(recipher.partial(User), row).unwrap();
+// some: { id?: bigint; email?: string; name?: string; age?: bigint; notes?: string }
+```
+
+- **The compiler knows the result.** `Opened<typeof Summary>` has the two
+  fields. `Opened<..>` of a partial record has every field as optional.
+- **They are functions, not methods.** A record type's properties with
+  text names are its fields.
+- **`optional` and `partial` change decrypt only.** Encrypt still needs
+  every field. `pick` makes a record type of fewer fields, for encrypt
+  too: it is a plan of those fields, as `User.email` is a plan of one.
+
+**What each needs from Stack Encrypt.** `pick` needs a plan of some of a
+plan's fields (#2028). `optional` and `partial` need decrypt to accept a
+record that lacks a field. Today Stack Encrypt refuses that record before
+TypeScript reads anything. The step "One walk: declarations" of the plan
+for one walk changes it.
+
+**The leaf function and the decrypt visitor are not the same part.** They
+are at the two ends of a decrypt. The leaf function takes an encrypted
+value apart before the call, and gives Stack Encrypt the part that
+decrypts. The decrypt visitor builds the result after the call. Rust has
+both: `convert_from` takes a stored value apart, and the output type
+builds the result.
 
 #### A passthrough field
 
@@ -745,6 +809,7 @@ const note = await keyset.encrypt(Note, "buy milk").unwrap();
 
 // A value with no type.
 const sealed = await keyset.encrypt("a secret message").unwrap();
+// sealed: { c: Uint8Array }
 ```
 
 - **One field of a record is that field's type.** `User.email` has the
@@ -759,6 +824,10 @@ const sealed = await keyset.encrypt("a secret message").unwrap();
   not compile with no context either. The language adapter takes no
   context yet: see
   [Context](#context-policies-labels-and-partitions).
+- **Every call returns the same form.** A value with no type is short
+  for `keyset.encrypt(recipher.encrypted(), value)`: an encrypted field
+  with no kind and no index. So it returns the field's map, `{ c }`, as
+  every `encrypted(..)` field does. No call has a result type of its own.
 - **A field type with a context is a plan of one field.** Stack Encrypt
   has no call that gives one field of a plan (#2028). #2096 makes that
   plan in the language adapter. The code belongs in Stack Encrypt.
@@ -774,17 +843,12 @@ const sealed = await keyset.encrypt("a secret message").unwrap();
 A name in one set does not have to match a name in another. `.equality()`
 adds the output `eq`.
 
-#### Not designed yet
+#### Not in this plan
 
-1. **What a call with no record returns.** `keyset.encrypt(value)` returns
-   a `Ciphertext` object today, and takes `{ kind }` in its options. A
-   field type gives the map `{ c }`. One of the two forms should serve
-   both calls.
-2. **The decrypt visitor's interface**, and the functions that change a
-   record type for a partial select.
-3. **A batch of queries** that spans fields.
-4. **The call that returns partial results.** See
-   [The shape of a call](#the-shape-of-a-call).
+- **A batch of queries** that spans fields. A program makes one call for
+  each query.
+- **The call that returns partial results.** It follows #2101. See
+  [The shape of a call](#the-shape-of-a-call).
 
 ### Search terms
 
@@ -962,7 +1026,7 @@ So no JSON text of a row crosses the boundary.
 | `RcDate.from("2026-11-23")` | a calendar date | `RcDate` |
 | `RcDecimal.from("1.50")` | a decimal, with its scale | `RcDecimal` |
 | `RcUuid.from("..")` | a universally unique identifier (UUID), from #1996, as a value or a record field | `RcUuid` |
-| `null` | a typed null, with `nullable(kind)` of a fixed-width kind | `null`, with `nullable(kind)`. In a record, only where the field declares `null` |
+| `null` | a typed null, where the field type has `.null("sealed")` and a fixed-width kind | `null`, where the field type declares a null mode |
 
 - **Integers are a `bigint`.** A `number` is a float, and `5` does not
   match the integer `5n` in a query. Integer data uses `bigint`.
@@ -976,13 +1040,12 @@ So no JSON text of a row crosses the boundary.
   `RcUuid` contains lowercase hyphenated hex. A string that contains a
   UUID is encrypted as text. Until #1996 merges, the SDK refuses an
   `RcUuid` with `recipher_js::uuid`.
-- **A null is asked for, as with Rust's `Option<T>`.** A plain kind, such as
-  `kinds.int64`, reads as `bigint`, and a stored null is an `Err` with
-  `recipher_js::opened_null`. `nullable(kinds.int64)` reads as
-  `bigint | null`. To encrypt a null, a caller gives `nullable(..)` of a
-  fixed-width kind: `keyset.encrypt(null, { kind: nullable(kinds.int64) })`.
-  Stack Encrypt refuses that until it seals typed nulls (#2023). A lone `null`
-  with no kind is refused with `recipher_js::null_value`.
+- **A null is asked for, as with Rust's `Option<T>`.**
+  `encrypted(kinds.int64)` reads as `bigint`, and a null in its place is
+  an `Err`. A field type with a null mode reads as `bigint | null`. To
+  encrypt a null alone, a caller names that type:
+  `keyset.encrypt(encrypted(kinds.int64).null("sealed"), null)`. A lone
+  `null` with no type is refused.
 - **No precision is lost.** A timestamp finer than a millisecond opens as
   an `RcTimestamp`, never as a rounded `Date`.
 - **The wrapper classes are the bridge's.** Each is made with `from`, such
@@ -1179,18 +1242,18 @@ const sealed = await keyset.encrypt("a secret message");
 
 // Narrow it.
 if (sealed.isOk()) {
-  store(sealed.value.toBytes());
+  store(sealed.value.c);
 } else {
   log(sealed.error.code);
 }
 
 // Or combine it.
-const bytes = sealed.map((ciphertext) => ciphertext.toBytes()).unwrapOr(null);
+const bytes = sealed.map((value) => value.c).unwrapOr(null);
 
 // Or combine it before the await, on the pending result.
 const stored = await keyset
   .encrypt("a secret message")
-  .map((ciphertext) => ciphertext.toBytes())
+  .map((value) => value.c)
   .unwrapOr(null);
 ```
 
@@ -1215,8 +1278,8 @@ const stored = await keyset
 - **The package's TypeScript makes the pending result**, as it makes
   each `Result`. The language adapter returns a promise of a plain result
   object.
-- **A call that does not wait returns a plain `Result`:**
-  `Ciphertext.fromBytes`, `RcDate.from`, and the other factories.
+- **A call that does not wait returns a plain `Result`:** `RcDate.from`,
+  and the other factories.
 - **`Result` is the core's own type**, with no dependency, so it can stay
   as close to Rust's as TypeScript allows. `Ok` and `Err` are its two
   cases, and `isOk()` narrows the type as a Rust `match` does.
@@ -1593,7 +1656,10 @@ Decided on 2026-12-07:
   `unknown`.
 - The language adapter's error codes are Stack Encrypt's. A code of the
   SDK's own is a stated exception.
-- `keyset.encrypt(value)`, with no record, stays in the SDK.
+- `keyset.encrypt(value)`, with no record, stays in the SDK. It is short
+  for an encrypted field with no kind, and returns that field's map,
+  `{ c }`. The `Ciphertext` object, the `{ kind }` option, and
+  `nullable(..)` go: a field type says each of those.
 
 - A record follows the plan for one walk and for stored types built in the
   host language. A record is an object of field types. A field type has
@@ -1625,6 +1691,10 @@ Decided on 2026-12-07:
   `recordId<string>()`. A passthrough field takes no label.
 - A batch is all or nothing by default. Partial results are a second
   path. That path waits for Stack Encrypt (#2101).
+- A decrypt visitor has two methods, `value` and `missing`. `optional`,
+  `partial`, `pick`, and `withDecryptVisitor` return a type with other
+  decrypt visitors.
+- A batch of queries that spans fields is not in this plan.
 - An EQL type is a field type written in TypeScript. The cipher has no
   EQL extension. The language adapter has no EQL build.
 - A passthrough value goes to Stack Encrypt with its record. The
