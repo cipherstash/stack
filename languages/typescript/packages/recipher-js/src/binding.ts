@@ -34,8 +34,9 @@ import { Err, err, Ok, ok, type Result } from './result'
  * the same number, `BINDING_INTERFACE` in `crate/src/lib.rs`. So `load`
  * refuses an addon built from older or newer code, instead of calling a
  * method whose arguments or result changed shape. Add 1 to the number here
- * and in the crate whenever a class, a method, or a returned value of the
- * addon changes shape.
+ * and in the crate when a class, a method, or a returned value of the addon
+ * changes shape after a release. A change between releases needs no new
+ * number, because no addon was released with the old shape.
  */
 export const BINDING_INTERFACE = 1
 

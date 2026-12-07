@@ -24,6 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     default of every other method does.
   - `stack_encrypt::Term` is re-exported from `recipher-aead`.
 
+- **Breaking: a float past 2^53 - 1 is refused for an integer field.**
+  `dynamic::read` and a record's write read a whole float as an integer
+  kind only when it is no further from zero than 2^53 - 1. Before, any
+  whole float inside the kind's range was read. A float holds every
+  integer exactly only up to 2^53 - 1. Past it, an integer written as a
+  float is rounded without an error: JavaScript's `9007199254740993` is
+  the `number` `9007199254740992`. So such a float is now refused with
+  the reason `field_type`, for every integer kind and in a query's input
+  too. Pass the integer as an integer: a `bigint` in JavaScript.
+
 - **The crates of the value model are renamed.** `vitaminc-aead` is renamed `recipher-aead`. `vitaminc-normalize` is renamed `recipher-normalize`.
   The types `stack-encrypt` re-exports from them keep their paths in
   `stack_encrypt`, such as `value::Date` and `dynamic::plaintext`. Those

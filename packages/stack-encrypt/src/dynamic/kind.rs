@@ -175,11 +175,23 @@ pub fn not_admitted(kind: ValueKind, index: &IndexSpec) -> Option<Reason> {
 /// assert_eq!(value.frame().kind(), Some(ValueKind::UInt64));
 /// assert_eq!(value.frame(), OwnedFrame::of(34u64)?.frame());
 /// assert!(read(ValueKind::UInt64, 34.5f64).is_err());
+/// // A float past 2^53 - 1 may not be the integer that was written.
+/// assert!(read(ValueKind::UInt64, 9_007_199_254_740_992.0f64).is_err());
 /// // Against an `int8` field, 34 is the 8-bit integer; 300 does not fit.
 /// assert_eq!(read(ValueKind::Int8, 34i64)?.frame().kind(), Some(ValueKind::Int8));
 /// assert!(read(ValueKind::Int8, 300i64).is_err());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+///
+/// # A float as an integer
+///
+/// A float is read as an integer kind only when it is whole and no further
+/// from zero than 2^53 - 1. A float holds every integer in that range
+/// exactly. Past it, a float holds only some integers, and an integer
+/// written as a float is rounded to one of them without an error. In
+/// JavaScript, `9007199254740993` is the `number` `9007199254740992`. So a
+/// float past the range is refused, whatever the integer kind. Pass such an
+/// integer as an integer: a `bigint` in JavaScript.
 ///
 /// # Errors
 ///
@@ -263,6 +275,9 @@ pub(super) fn convert(kind: ValueKind, value: Frame<'_>) -> Result<Option<OwnedF
         .map_err(|_| refused())
 }
 
+/// 2^53 - 1: the largest magnitude at which a float holds every integer
+/// exactly. JavaScript calls it `Number.MAX_SAFE_INTEGER`.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 /// 2^127 as an `f64`, exactly: the first float past `i128::MAX`.
 const TWO_127: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
 /// 2^128 as an `f64`, exactly: the first float past `u128::MAX`.
@@ -294,27 +309,25 @@ impl Number {
     }
 
     /// The integer this number is exactly, if it is one that fits an
-    /// `i128`. A float outside `i128` is not one: casting it would
-    /// saturate to a different number.
+    /// `i128`. A float is one only when it is whole and no further from
+    /// zero than [`MAX_SAFE_INTEGER`]: past that, the float may be another
+    /// integer, rounded.
     fn integer(self) -> Option<i128> {
         match self {
             Number::Integer(i) => Some(i),
             Number::Unsigned(_) => None,
-            Number::Float(f) => {
-                (f.fract() == 0.0 && (-TWO_127..TWO_127).contains(&f)).then_some(f as i128)
-            }
+            Number::Float(f) => safe_integer(f).then_some(f as i128),
         }
     }
 
     /// The integer this number is exactly, if it is a non-negative one
-    /// that fits a `u128`.
+    /// that fits a `u128`. A float is held to the rule of
+    /// [`integer`](Self::integer).
     fn unsigned(self) -> Option<u128> {
         match self {
             Number::Integer(i) => u128::try_from(i).ok(),
             Number::Unsigned(u) => Some(u),
-            Number::Float(f) => {
-                (f.fract() == 0.0 && (0.0..TWO_128).contains(&f)).then_some(f as u128)
-            }
+            Number::Float(f) => (safe_integer(f) && f >= 0.0).then_some(f as u128),
         }
     }
 
@@ -353,6 +366,12 @@ impl Number {
         let narrowed = f as f32;
         (f64::from(narrowed) == f).then_some(narrowed)
     }
+}
+
+/// Whether `f` is whole and no further from zero than
+/// [`MAX_SAFE_INTEGER`]. A NaN and an infinity are not.
+fn safe_integer(f: f64) -> bool {
+    f.fract() == 0.0 && f.abs() <= MAX_SAFE_INTEGER
 }
 
 #[cfg(test)]

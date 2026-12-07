@@ -255,8 +255,10 @@ export declare class Keyset {
    * the bytes. A passthrough field is plaintext in the bytes.
    *
    * A plan that Stack Encrypt refuses, or a record that does not fit the
-   * plan, resolves to Stack Encrypt's error. The promise does not
-   * reject.
+   * plan, resolves to Stack Encrypt's error. That includes a whole
+   * `number` outside the safe range, 2^53 - 1 either side of zero, in a
+   * field of an integer type: pass that integer as a `bigint`. The
+   * promise does not reject.
    */
   encryptRecord(record: unknown, plan: Readonly<Record<string, unknown>>): Promise<Result<Uint8Array, RecipherError>>
   /** Returns the type's name. */

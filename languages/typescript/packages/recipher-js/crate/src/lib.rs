@@ -48,8 +48,9 @@
 //! code `recipher_js::binding_interface`. The build does not fail later, on
 //! a call whose arguments or result changed shape.
 //!
-//! Add 1 to the number in both places whenever a class, a method, or a
-//! returned value changes shape.
+//! Add 1 to the number in both places when a class, a method, or a
+//! returned value changes shape after a release. A change between releases
+//! needs no new number.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![warn(clippy::mem_forget)]
 #![warn(clippy::print_stdout)]

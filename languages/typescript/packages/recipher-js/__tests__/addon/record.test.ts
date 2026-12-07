@@ -141,6 +141,29 @@ describe('a record', () => {
     ])
   })
 
+  it('refuses a number outside the safe range in an integer field', async () => {
+    const cipher = (await testCipher()).unwrap()
+    const wide = {
+      id: { context: ['users', 'id'], outputs: ['c'], type: 'uint64' },
+    }
+    const keyset = cipher.defaultKeyset()
+    // The literal 9007199254740993 is already the number 2^53.
+    for (const id of [2 ** 53, -(2 ** 53), 1e17]) {
+      const out = await keyset.encryptRecord({ id }, wide)
+      expect(out.err()?.code).toBe('stack_encrypt::dynamic_source')
+    }
+    const safe = await keyset.encryptRecord(
+      { id: Number.MAX_SAFE_INTEGER },
+      wide,
+    )
+    expect(safe.isOk()).toBe(true)
+    const big = (
+      await keyset.encryptRecord({ id: 2n ** 53n + 1n }, wide)
+    ).unwrap()
+    const opened = (await cipher.decryptRecord(big, wide)).unwrap()
+    expect(opened).toEqual({ id: 2n ** 53n + 1n })
+  })
+
   it('refuses bytes that are not one tree, and names no value', async () => {
     const cipher = (await testCipher()).unwrap()
     const tree = (

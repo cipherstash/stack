@@ -307,8 +307,10 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
     /// the bytes. A passthrough field is plaintext in the bytes.
     ///
     /// A plan that Stack Encrypt refuses, or a record that does not fit the
-    /// plan, resolves to Stack Encrypt's error. The promise does not
-    /// reject.
+    /// plan, resolves to Stack Encrypt's error. That includes a whole
+    /// `number` outside the safe range, 2^53 - 1 either side of zero, in a
+    /// field of an integer type: pass that integer as a `bigint`. The
+    /// promise does not reject.
     #[napi(
         ts_args_type = "record: unknown, plan: Readonly<Record<string, unknown>>",
         ts_return_type = "Promise<Result<Uint8Array, RecipherError>>"
