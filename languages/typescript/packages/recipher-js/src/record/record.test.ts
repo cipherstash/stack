@@ -1,14 +1,15 @@
 /**
  * The record calls over a fake language binding: each declaration's plan,
- * the rows sent to the binding, and the stored rows made from its trees.
+ * the records sent to the binding, and the encrypted records made from
+ * its trees.
  * None of these tests needs the native build.
- * `__tests__/addon/records.test.ts` runs the same calls on stack-encrypt.
+ * `record.binding.test.ts` runs the same calls on stack-encrypt.
  */
 import { inspect } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RecipherError } from '../../src/error'
-import { kinds, nullable } from '../../src/kinds'
-import { err, ok } from '../../src/result'
+import { RecipherError } from '../error'
+import { kinds, nullable } from '../kinds'
+import { err, ok } from '../result'
 import {
   type CipherTextNode,
   DefaultVisitor,
@@ -16,10 +17,10 @@ import {
   encodeCipherText,
   type MapReader,
   type SequenceReader,
-} from '../../src/tree'
+} from '../tree'
 
-type Cipher = typeof import('../../src/cipher')
-type Records = typeof import('../../src/record')
+type Cipher = typeof import('../cipher')
+type RecordModule = typeof import('./index')
 
 /** A plan entry, as the package writes it for the binding. */
 interface Entry {
@@ -35,8 +36,8 @@ const leafOf = (field: string) => new TextEncoder().encode(`c:${field}`)
 const termOf = (field: string, output: string) =>
   new TextEncoder().encode(`${output}:${field}`)
 
-/** The tree the fake binding returns for one source row. */
-function rowTree(
+/** The tree the fake binding returns for one source record. */
+function recordTree(
   plan: Record<string, Entry>,
   source: Record<string, unknown>,
 ): CipherTextNode {
@@ -61,7 +62,7 @@ function rowTree(
   return { kind: 'map', entries }
 }
 
-/** The fields of one row of a tree that the package wrote for decrypt. */
+/** The fields of one record of a tree that the package wrote for decrypt. */
 class Fields extends DefaultVisitor<Record<string, string>> {
   override map(entries: MapReader) {
     const fields: Record<string, string> = {}
@@ -97,14 +98,14 @@ class Leaf extends DefaultVisitor<string> {
   }
 }
 
-class Rows extends DefaultVisitor<Record<string, string>[]> {
+class FieldsOfRecords extends DefaultVisitor<Record<string, string>[]> {
   override sequence(elements: SequenceReader) {
-    const rows: Record<string, string>[] = []
+    const records: Record<string, string>[] = []
     for (;;) {
-      const row = elements.next(new Fields())
-      if (row === undefined) return ok(rows)
-      if (row.isErr()) return err(row.error)
-      rows.push(row.value)
+      const record = elements.next(new Fields())
+      if (record === undefined) return ok(records)
+      if (record.isErr()) return err(record.error)
+      records.push(record.value)
     }
   }
 }
@@ -116,7 +117,7 @@ const FAILED = {
 
 /**
  * A fake binding. Its plan handle keeps the plan object. Its keyset makes
- * a tree from the source rows, and its decrypt opens each ciphertext to
+ * a tree from the source records, and its decrypt opens each ciphertext to
  * the text `opened:<field>`.
  */
 function fakeBinding(options: { dropRow?: boolean } = {}) {
@@ -139,19 +140,19 @@ function fakeBinding(options: { dropRow?: boolean } = {}) {
           kind: 'sequence' as const,
           elements: source
             .slice(options.dropRow ? 1 : 0)
-            .map((row) => rowTree(plan, row)),
+            .map((record) => recordTree(plan, record)),
         }
-      : rowTree(plan, source as Record<string, unknown>)
+      : recordTree(plan, source as Record<string, unknown>)
     return Promise.resolve({ ok: true, value: encodeCipherText(tree).unwrap() })
   })
   const decryptRecord = (name: string) =>
     record(name, ([tree]) => {
       const bytes = tree as Uint8Array
-      const opened = (row: Record<string, string>) =>
+      const opened = (record: Record<string, string>) =>
         Object.fromEntries(
-          Object.keys(row).map((field) => [field, `opened:${field}`]),
+          Object.keys(record).map((field) => [field, `opened:${field}`]),
         )
-      const many = decodeCipherText(bytes, new Rows())
+      const many = decodeCipherText(bytes, new FieldsOfRecords())
       return Promise.resolve({
         ok: true,
         value: many.isOk()
@@ -181,17 +182,17 @@ function fakeBinding(options: { dropRow?: boolean } = {}) {
 }
 
 /** The package's classes and record module over `loaded`, imported fresh. */
-async function over(loaded: unknown): Promise<Cipher & Records> {
+async function over(loaded: unknown): Promise<Cipher & RecordModule> {
   vi.resetModules()
-  vi.doMock('../../src/binding', () => ({ binding: loaded }))
+  vi.doMock('../binding', () => ({ binding: loaded }))
   return {
-    ...(await import('../../src/cipher')),
-    ...(await import('../../src/record')),
+    ...(await import('../cipher')),
+    ...(await import('./index')),
   }
 }
 
 afterEach(() => {
-  vi.doUnmock('../../src/binding')
+  vi.doUnmock('../binding')
 })
 
 /** A cipher and the user record, over a fresh fake binding. */
@@ -252,7 +253,7 @@ describe('a declaration', () => {
     expect(named('RecordPlan.read')).toHaveLength(2)
   })
 
-  it('names the record when stack-encrypt refuses its plan', async () => {
+  it('names the declaration when stack-encrypt refuses its plan', async () => {
     const { module, keyset } = await setUp()
     const bad = module.record('bad', {
       x: module.encrypt({ name: 'bad' } as never),
@@ -321,7 +322,7 @@ describe('a declaration', () => {
   })
 })
 
-describe('a row', () => {
+describe('a record', () => {
   it('reaches the binding without its passthrough fields', async () => {
     const { UserRecord, keyset, named } = await setUp()
     await keyset.encrypt(user, { record: UserRecord })
@@ -329,13 +330,13 @@ describe('a row', () => {
     expect(source).toEqual({ email: 'ada@example.com', age: 36n, notes: 'n' })
   })
 
-  it('becomes a stored row of each output, with its passthrough value', async () => {
+  it('becomes a encrypted record of each output, with its passthrough value', async () => {
     const { UserRecord, keyset } = await setUp()
-    const stored = (
+    const encrypted = (
       await keyset.encrypt({ ...user, notes: null }, { record: UserRecord })
     ).unwrap()
-    expect(Object.keys(stored)).toEqual(['id', 'email', 'age', 'notes'])
-    expect(stored).toEqual({
+    expect(Object.keys(encrypted)).toEqual(['id', 'email', 'age', 'notes'])
+    expect(encrypted).toEqual({
       id: 1n,
       email: { ciphertext: leafOf('email'), equality: termOf('email', 'eq') },
       age: {
@@ -349,10 +350,10 @@ describe('a row', () => {
 
   it('in an array is one call, and an empty array is none', async () => {
     const { UserRecord, keyset, named } = await setUp()
-    const stored = (
+    const encrypted = (
       await keyset.encrypt([user, { ...user, id: 2n }], { record: UserRecord })
     ).unwrap()
-    expect(stored.map((row) => row.id)).toEqual([1n, 2n])
+    expect(encrypted.map((record) => record.id)).toEqual([1n, 2n])
     expect(named('encryptRecord')).toHaveLength(1)
     expect((await keyset.encrypt([], { record: UserRecord })).unwrap()).toEqual(
       [],
@@ -360,7 +361,7 @@ describe('a row', () => {
     expect(named('encryptRecord')).toHaveLength(1)
   })
 
-  it('that does not fit the record is refused before the binding', async () => {
+  it('that does not fit its declaration is refused before the binding', async () => {
     const { UserRecord, keyset, named } = await setUp()
     const { id: _, ...noId } = user
     const getter = Object.defineProperty({ ...user }, 'email', {
@@ -376,9 +377,11 @@ describe('a row', () => {
       [[[user]], undefined],
       [getter, undefined],
     ]
-    for (const [row, field] of cases) {
-      const refused = await keyset.encrypt(row as never, { record: UserRecord })
-      expect(refused.err()?.code).toBe('recipher_js::row')
+    for (const [record, field] of cases) {
+      const refused = await keyset.encrypt(record as never, {
+        record: UserRecord,
+      })
+      expect(refused.err()?.code).toBe('recipher_js::record')
       expect(refused.err()?.record).toBe('users')
       expect(refused.err()?.field).toBe(field)
       expect(refused.err()?.message).not.toContain('ada')
@@ -386,12 +389,12 @@ describe('a row', () => {
     expect(named('encryptRecord')).toHaveLength(0)
   })
 
-  it('is refused when the tree has another number of rows', async () => {
+  it('is refused when the tree has another number of records', async () => {
     const { UserRecord, keyset, cipher } = await setUp({ dropRow: true })
     const refused = await keyset.encrypt([user, user], { record: UserRecord })
     expect(refused.err()?.code).toBe('recipher_js::unsupported_shape')
     expect(refused.err()?.record).toBe('users')
-    const stored = {
+    const encrypted = {
       id: 1n,
       email: { ciphertext: leafOf('email'), equality: termOf('email', 'eq') },
       age: {
@@ -401,7 +404,7 @@ describe('a row', () => {
       },
       notes: null,
     }
-    const opened = await cipher.decrypt([stored, stored], {
+    const opened = await cipher.decrypt([encrypted, encrypted], {
       record: UserRecord,
     })
     expect(opened.err()?.code).toBe('recipher_js::unsupported_shape')
@@ -433,12 +436,15 @@ describe('a field name', () => {
       toString: module.encrypt(kinds.string, { null: 'sql' }),
       valueOf: module.encrypt(kinds.string, { null: 'sql' }),
     })
-    const row = await cipher.decrypt(
+    const record = await cipher.decrypt(
       { toString: null, valueOf: { ciphertext: leafOf('valueOf') } },
       { record: Odd },
     )
-    expect(row.unwrap()).toEqual({ toString: null, valueOf: 'opened:valueOf' })
-    expect(Object.hasOwn(row.unwrap(), 'toString')).toBe(true)
+    expect(record.unwrap()).toEqual({
+      toString: null,
+      valueOf: 'opened:valueOf',
+    })
+    expect(Object.hasOwn(record.unwrap(), 'toString')).toBe(true)
     const field = await cipher.decrypt(null, { record: Odd, field: 'toString' })
     expect(field.unwrap()).toBeNull()
   })
@@ -489,10 +495,10 @@ describe('the options of a record call', () => {
 describe('one field', () => {
   it('encrypts with the plan of that field alone', async () => {
     const { UserRecord, keyset, named } = await setUp()
-    const stored = (
+    const encrypted = (
       await keyset.encrypt(['a', 'b'], { record: UserRecord, field: 'email' })
     ).unwrap()
-    expect(stored).toEqual([
+    expect(encrypted).toEqual([
       { ciphertext: leafOf('email'), equality: termOf('email', 'eq') },
       { ciphertext: leafOf('email'), equality: termOf('email', 'eq') },
     ])
@@ -504,7 +510,7 @@ describe('one field', () => {
     ])
   })
 
-  it('decrypts from its stored value, and a SQL null is null', async () => {
+  it('decrypts from its encrypted value, and a SQL null is null', async () => {
     const { UserRecord, cipher, named } = await setUp()
     const email = await cipher.decrypt(
       { ciphertext: leafOf('email'), equality: termOf('email', 'eq') },
@@ -520,8 +526,8 @@ describe('one field', () => {
   })
 })
 
-describe('a stored row', () => {
-  const stored = {
+describe('a encrypted record', () => {
+  const encrypted = {
     id: 1n,
     email: { ciphertext: leafOf('email'), equality: termOf('email', 'eq') },
     age: {
@@ -535,7 +541,7 @@ describe('a stored row', () => {
   it('reaches the binding as each field ciphertext, without terms', async () => {
     const { UserRecord, cipher, named } = await setUp()
     const opened = (
-      await cipher.decrypt({ ...stored, extra: 'ignored' } as never, {
+      await cipher.decrypt({ ...encrypted, extra: 'ignored' } as never, {
         record: UserRecord,
       })
     ).unwrap()
@@ -556,7 +562,7 @@ describe('a stored row', () => {
 
   it('decrypts through the keyset, confined to it', async () => {
     const { UserRecord, keyset, named } = await setUp()
-    const opened = await keyset.decrypt([stored, stored], {
+    const opened = await keyset.decrypt([encrypted, encrypted], {
       record: UserRecord,
     })
     expect(opened.unwrap()).toHaveLength(2)
@@ -566,7 +572,7 @@ describe('a stored row', () => {
   it('hides its decrypted values from inspect, but not from JSON', async () => {
     const { UserRecord, cipher } = await setUp()
     const opened = (
-      await cipher.decrypt(stored, { record: UserRecord })
+      await cipher.decrypt(encrypted, { record: UserRecord })
     ).unwrap()
     expect(inspect(opened)).toBe(
       'users { id: [hidden], email: [hidden], age: [hidden], notes: [hidden] }',
@@ -576,19 +582,21 @@ describe('a stored row', () => {
     )
   })
 
-  it('that does not fit the record is refused before the binding', async () => {
+  it('that does not fit its declaration is refused before the binding', async () => {
     const { UserRecord, cipher, named } = await setUp()
-    const { id: _, ...noId } = stored
+    const { id: _, ...noId } = encrypted
     const cases: [unknown, string | undefined][] = [
       [noId, 'id'],
-      [{ ...stored, email: null }, 'email'],
-      [{ ...stored, email: { ciphertext: 'c:email' } }, 'email'],
-      [{ ...stored, age: {} }, 'age'],
-      ['row', undefined],
+      [{ ...encrypted, email: null }, 'email'],
+      [{ ...encrypted, email: { ciphertext: 'c:email' } }, 'email'],
+      [{ ...encrypted, age: {} }, 'age'],
+      ['record', undefined],
     ]
-    for (const [row, field] of cases) {
-      const refused = await cipher.decrypt(row as never, { record: UserRecord })
-      expect(refused.err()?.code).toBe('recipher_js::stored_row')
+    for (const [record, field] of cases) {
+      const refused = await cipher.decrypt(record as never, {
+        record: UserRecord,
+      })
+      expect(refused.err()?.code).toBe('recipher_js::encrypted_record')
       expect(refused.err()?.field).toBe(field)
     }
     expect(named('cipher.decryptRecord')).toHaveLength(0)

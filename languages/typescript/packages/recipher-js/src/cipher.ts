@@ -17,20 +17,18 @@ import type { RecipherError } from './error'
 import type { Declared, EncryptOptions, Kind, OpenedAs, ReadAs } from './kinds'
 import { settled } from './native-result'
 import {
+  type CipherOptions,
   checkCipherOptions,
   decryptRecord,
+  type Encrypted,
   encryptRecord,
+  type FieldOptions,
   isRecordCall,
+  type Plaintext,
+  type RecordDeclaration,
+  type RecordOptions,
+  type SealedFieldName,
 } from './record'
-import type {
-  CipherOptions,
-  FieldOptions,
-  Plaintext,
-  RecordDeclaration,
-  RecordOptions,
-  SealedFieldName,
-  Stored,
-} from './record-types'
 import { err, hasBrand, type Result } from './result'
 import type { Opened, OpenedScalar, Value } from './value-types'
 
@@ -177,30 +175,30 @@ export class Cipher {
    * when the argument, or an element of the array, is not a
    * `Ciphertext`. The promise does not reject.
    *
-   * `{ record }` decrypts a stored row of the record, or an array of them,
-   * as `keyset.encrypt` returned them. `{ record, field }` decrypts the
-   * stored value of one encrypted field, or an array of them. The call
-   * reads only the fields the record declares. Node's `console.log` of a
-   * decrypted row names its fields and hides their values.
+   * `{ record }` decrypts an encrypted record, or an array of them, as
+   * `keyset.encrypt` returned them. `{ record, field }` decrypts the
+   * encrypted value of one field, or an array of them. The call reads only
+   * the fields that the declaration declares. Node's `console.log` of a
+   * decrypted record names its fields and hides their values.
    */
   decrypt<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
   decrypt<T>(
     ciphertexts: readonly Ciphertext<T>[],
   ): Promise<Result<T[], RecipherError>>
   decrypt<R extends RecordDeclaration>(
-    stored: NoInfer<Stored<R>>,
+    encrypted: NoInfer<Encrypted<R>>,
     options: RecordOptions<R>,
   ): Promise<Result<Plaintext<R>, RecipherError>>
   decrypt<R extends RecordDeclaration>(
-    stored: readonly NoInfer<Stored<R>>[],
+    encrypted: readonly NoInfer<Encrypted<R>>[],
     options: RecordOptions<R>,
   ): Promise<Result<Plaintext<R>[], RecipherError>>
   decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
-    stored: NoInfer<Stored<R>[F]>,
+    encrypted: NoInfer<Encrypted<R>[F]>,
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F], RecipherError>>
   decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
-    stored: readonly NoInfer<Stored<R>[F]>[],
+    encrypted: readonly NoInfer<Encrypted<R>[F]>[],
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F][], RecipherError>>
   decrypt(
@@ -292,35 +290,36 @@ export class Keyset {
    * `Err` with the code `recipher_js::null_value`. Store a value that is
    * not there as a database `NULL`. The promise does not reject.
    *
-   * `{ record }` encrypts a row of a record, or an array of rows, and
-   * returns its stored row. The stored row has one object for each
+   * `{ record }` encrypts a record, or an array of records, and returns
+   * the encrypted record. The encrypted record has one object for each
    * encrypted field: its `ciphertext`, and a term for each index the field
    * declares, all as `Uint8Array`s. A passthrough field keeps its value.
    * That value never reaches stack-encrypt.
    *
-   * A row is an `Err` with the code `recipher_js::row` when it has a field
-   * the record does not declare. So is a row with no passthrough value.
+   * A record is an `Err` with the code `recipher_js::record` when it has a
+   * field that its declaration does not declare. So is a record with no
+   * passthrough value.
    *
    * `{ record, field }` encrypts a value of one encrypted field, or an
-   * array of them, and returns its stored value. A field encrypted alone
-   * has the same context as in a whole row, so either call decrypts it.
+   * array of them, and returns its encrypted value. A field encrypted alone
+   * has the same context as in a whole record, so either call decrypts it.
    */
   encrypt<R extends RecordDeclaration>(
-    row: NoInfer<Plaintext<R>>,
+    record: NoInfer<Plaintext<R>>,
     options: RecordOptions<R>,
-  ): Promise<Result<Stored<R>, RecipherError>>
+  ): Promise<Result<Encrypted<R>, RecipherError>>
   encrypt<R extends RecordDeclaration>(
-    rows: readonly NoInfer<Plaintext<R>>[],
+    records: readonly NoInfer<Plaintext<R>>[],
     options: RecordOptions<R>,
-  ): Promise<Result<Stored<R>[], RecipherError>>
+  ): Promise<Result<Encrypted<R>[], RecipherError>>
   encrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
     value: NoInfer<Plaintext<R>[F]>,
     options: FieldOptions<R, F>,
-  ): Promise<Result<Stored<R>[F], RecipherError>>
+  ): Promise<Result<Encrypted<R>[F], RecipherError>>
   encrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
     values: readonly NoInfer<Plaintext<R>[F]>[],
     options: FieldOptions<R, F>,
-  ): Promise<Result<Stored<R>[F][], RecipherError>>
+  ): Promise<Result<Encrypted<R>[F][], RecipherError>>
   encrypt<V extends Value>(
     value: V,
   ): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
@@ -355,27 +354,27 @@ export class Keyset {
    * `stack_encrypt::foreign_keyset`, before any key is requested. The
    * promise does not reject.
    *
-   * `{ record }` and `{ record, field }` decrypt stored rows and stored
-   * values, as `cipher.decrypt` does, made under this keyset.
+   * `{ record }` and `{ record, field }` decrypt encrypted records and
+   * encrypted fields made under this keyset, as `cipher.decrypt` does.
    */
   decrypt<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
   decrypt<T>(
     ciphertexts: readonly Ciphertext<T>[],
   ): Promise<Result<T[], RecipherError>>
   decrypt<R extends RecordDeclaration>(
-    stored: NoInfer<Stored<R>>,
+    encrypted: NoInfer<Encrypted<R>>,
     options: RecordOptions<R>,
   ): Promise<Result<Plaintext<R>, RecipherError>>
   decrypt<R extends RecordDeclaration>(
-    stored: readonly NoInfer<Stored<R>>[],
+    encrypted: readonly NoInfer<Encrypted<R>>[],
     options: RecordOptions<R>,
   ): Promise<Result<Plaintext<R>[], RecipherError>>
   decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
-    stored: NoInfer<Stored<R>[F]>,
+    encrypted: NoInfer<Encrypted<R>[F]>,
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F], RecipherError>>
   decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
-    stored: readonly NoInfer<Stored<R>[F]>[],
+    encrypted: readonly NoInfer<Encrypted<R>[F]>[],
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F][], RecipherError>>
   decrypt(

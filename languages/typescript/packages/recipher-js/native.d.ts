@@ -295,8 +295,9 @@ export interface RecipherErrorFields {
   /** The field at fault, when it is known. */
   field?: string
   /**
-   * The record at fault, when it is known. The fault is in the record's
-   * declaration, in a row of it, or in a stored row of it.
+   * The name of the record declaration at fault, when it is known. The
+   * fault is in the declaration, in a record of it, or in an encrypted
+   * record of it.
    */
   record?: string
 }

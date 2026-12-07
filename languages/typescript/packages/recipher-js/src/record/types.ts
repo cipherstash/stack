@@ -1,27 +1,32 @@
 /**
- * The types of record declarations, rows, stored rows, and the options of
- * `Cipher.create`.
+ * The types of record declarations, records, encrypted records, and the
+ * options of `Cipher.create`.
+ *
+ * A record is an object of named fields. Its declaration says how each
+ * field is encrypted. An encrypted record is what `encrypt` returns for a
+ * record.
  *
  * This module contains types only, and imports types only.
  */
-import type { Kind, ValueOf } from './kinds'
+import type { Kind, ValueOf } from '../kinds'
 
 /**
- * An index that an encrypted field stores beside its ciphertext. An index
- * stores index terms: bytes that a search can compare without decrypting the
- * field.
+ * An index of an encrypted field. An index gives the field index terms
+ * beside its ciphertext: bytes that a search can compare without
+ * decrypting the field.
  */
 export type Index = 'equality' | 'match' | 'ore' | 'ope'
 
 /**
- * How a field stores a missing value.
+ * How a field encrypts a missing value.
  *
  * - `sealed`: stack-encrypt encrypts the null like a value, to the same
- *   length as a value. The stored row does not show which rows have no
- *   value. This mode is only for a field of fixed width whose only index is
- *   `equality`. The fixed-width fields are a boolean, a number, a date, a
- *   timestamp, and a decimal.
- * - `sql`: the stored row has `null` for the field, as SQL `NULL` does.
+ *   length as a value. The encrypted record does not show which records
+ *   have no value. This mode is only for a field of fixed width whose only
+ *   index is `equality`. The fixed-width fields are a boolean, a number, a
+ *   date, a timestamp, and a decimal.
+ * - `sql`: the encrypted record has `null` for the field. A database
+ *   stores it as SQL `NULL`.
  */
 export type NullMode = 'sealed' | 'sql'
 
@@ -41,13 +46,14 @@ export interface SealedField<
 }
 
 /**
- * A field stored as it is: **not encrypted and not authenticated.** Anyone
- * with the stored row can read the field, change it, or remove it. The
- * encrypted fields still decrypt after that. Use a passthrough field only
- * for values that are not secret. Treat the value read back as untrusted.
+ * A field kept as it is: **not encrypted and not authenticated.** Anyone
+ * with the encrypted record can read the field, change it, or remove it.
+ * The encrypted fields still decrypt after that. Use a passthrough field
+ * only for values that are not secret. Treat the value read back as
+ * untrusted.
  *
  * A passthrough value never reaches stack-encrypt. The package copies it
- * from the row to the stored row, and back.
+ * from the record to the encrypted record, and back.
  */
 export interface PassthroughField<T = unknown> {
   readonly type: 'passthrough'
@@ -55,7 +61,7 @@ export interface PassthroughField<T = unknown> {
   readonly __value?: T
 }
 
-/** A field of a record. */
+/** The declaration of a field of a record. */
 export type Field = SealedField | PassthroughField
 
 /** Options for an encrypted field. */
@@ -66,13 +72,13 @@ export interface SealedOptions<
   /** The indexes the field stores. */
   index?: I
   /**
-   * How the field stores a null. Without this option, every row needs a
-   * value for the field.
+   * How the field encrypts a null. Without this option, every record needs
+   * a value for the field.
    */
   null?: N
 }
 
-/** A record's declaration: a plain, frozen object. */
+/** A record declaration: a plain, frozen object, made by `record(..)`. */
 export interface RecordDeclaration<
   Name extends string = string,
   F extends { readonly [field: string]: Field } = {
@@ -85,14 +91,15 @@ export interface RecordDeclaration<
    * build.
    */
   readonly type: 'record'
-  /** The record's name: the first part of each field's context. */
+  /** The declaration's name: the first part of each field's context. */
   readonly name: Name
   /** The fields, each with its declaration. */
   readonly fields: F
 }
 
 /**
- * The plaintext row of a record. A field that accepts a null can be `null`.
+ * A record of the declaration `R`, in plaintext. A field that accepts a
+ * null can be `null`.
  */
 export type Plaintext<R> =
   R extends RecordDeclaration<string, infer F>
@@ -109,18 +116,18 @@ export type Plaintext<R> =
       }
     : never
 
-/** An encrypted field as it is stored: its ciphertext and its index terms. */
-export type StoredField<I extends readonly Index[] = readonly Index[]> = {
+/** An encrypted field: its ciphertext and its index terms. */
+export type EncryptedField<I extends readonly Index[] = readonly Index[]> = {
   readonly ciphertext: Uint8Array
 } & { readonly [X in I[number]]: Uint8Array }
 
 /**
- * The stored row of a record. Each encrypted field has its ciphertext and
- * its index terms, each as opaque bytes. Each passthrough field has its
- * value. A field that stores a null as SQL `NULL` is `null` when its value
- * is missing.
+ * An encrypted record of the declaration `R`. Each encrypted field has its
+ * ciphertext and its index terms, each as opaque bytes. Each passthrough
+ * field has its value. A field with the null mode `sql` is `null` when its
+ * value is missing.
  */
-export type Stored<R> =
+export type Encrypted<R> =
   R extends RecordDeclaration<string, infer F>
     ? {
         readonly [P in keyof F]: F[P] extends SealedField<
@@ -128,14 +135,14 @@ export type Stored<R> =
           infer I,
           infer N
         >
-          ? StoredField<I> | (N extends 'sql' ? null : never)
+          ? EncryptedField<I> | (N extends 'sql' ? null : never)
           : F[P] extends PassthroughField<infer T>
             ? T
             : never
       }
     : never
 
-/** The names of a record's encrypted fields. */
+/** The names of the encrypted fields of the declaration `R`. */
 export type SealedFieldName<R> =
   R extends RecordDeclaration<string, infer F>
     ? {
@@ -145,35 +152,35 @@ export type SealedFieldName<R> =
     : never
 
 /**
- * The options of `encrypt` and `decrypt` for a row of a record, or an array
- * of rows: `{ record: UserRecord }`.
+ * The options of `encrypt` and `decrypt` for a record, or an array of
+ * records: `{ record: UserRecord }`.
  *
- * `kind` and `field` do not compile here. A record's fields declare their
- * own kinds. One field of a row takes `FieldOptions`.
+ * `kind` and `field` do not compile here. The declaration's fields declare
+ * their own kinds. One field of a record takes `FieldOptions`.
  */
 export interface RecordOptions<R extends RecordDeclaration> {
-  /** The row's record declaration, from `record(..)`. */
+  /** The record's declaration, from `record(..)`. */
   readonly record: R
-  /** A row has no kind of its own: each field declares one. */
+  /** A record has no kind of its own: each field declares one. */
   readonly kind?: never
-  /** A whole row names no field. */
+  /** A whole record names no field. */
   readonly field?: never
 }
 
 /**
- * The options of `encrypt` and `decrypt` for one field of a row, or an
+ * The options of `encrypt` and `decrypt` for one field of a record, or an
  * array of values of that field: `{ record: UserRecord, field: 'email' }`.
  *
- * The field is one of the record's encrypted fields. A passthrough field
- * has no ciphertext, so its name does not compile here.
+ * The field is one of the declaration's encrypted fields. A passthrough
+ * field has no ciphertext, so its name does not compile here.
  */
 export interface FieldOptions<
   R extends RecordDeclaration,
   F extends SealedFieldName<R>,
 > {
-  /** The record declaration that declares the field, from `record(..)`. */
+  /** The declaration of the field's record, from `record(..)`. */
   readonly record: R
-  /** The name of one of the record's encrypted fields. */
+  /** The name of one of the declaration's encrypted fields. */
   readonly field: F
   /** The field declares its own kind. */
   readonly kind?: never
@@ -182,8 +189,8 @@ export interface FieldOptions<
 /** Options for `Cipher.create`. */
 export interface CipherOptions {
   /**
-   * Records to check when the cipher is created, before `Cipher.create`
-   * looks for any credentials. If stack-encrypt refuses a declaration,
+   * Record declarations to check when the cipher is created, before
+   * `Cipher.create` looks for any credentials. If stack-encrypt refuses a declaration,
    * `Cipher.create` resolves to the `Err`. Without this option, the `Err`
    * comes from the first use of the declaration.
    */

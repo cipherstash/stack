@@ -2,15 +2,15 @@
  * Records through the language binding: the binding's `encryptRecord`
  * returns a ciphertext tree, the TypeScript reader reads it, and its
  * `decryptRecord` takes it back. These tests call the binding's handles
- * with plan objects written by hand. `records.test.ts` tests the package's
- * record calls.
+ * with plan objects written by hand. `record.binding.test.ts` tests the
+ * package's record calls.
  */
 import { describe, expect, it } from 'vitest'
 import type * as Native from '../../native'
-import { binding } from '../../src/binding'
-import type { RecipherError } from '../../src/error'
-import { settled } from '../../src/native-result'
-import { err, ok, type Result } from '../../src/result'
+import { binding } from '../binding'
+import type { RecipherError } from '../error'
+import { settled } from '../native-result'
+import { err, ok, type Result } from '../result'
 import {
   type CipherTextNode,
   DefaultVisitor,
@@ -19,7 +19,7 @@ import {
   type MapReader,
   type SequenceReader,
   type Visitor,
-} from '../../src/tree'
+} from '../tree'
 
 /** The test cipher's handle, made with the default test seed. */
 async function testHandle(): Promise<Native.Cipher> {
@@ -124,7 +124,7 @@ class Whole implements Visitor<CipherTextNode> {
   }
 }
 
-class Rows extends DefaultVisitor<number> {
+class Records extends DefaultVisitor<number> {
   override sequence(elements: SequenceReader) {
     return ok(elements.remaining())
   }
@@ -148,12 +148,12 @@ describe('a record', () => {
 
   it('decrypts a batch that TypeScript read and wrote back', async () => {
     const cipher = await testHandle()
-    const rows = [
+    const records = [
       { age: 1, name: 'a' },
       { age: 2, name: 'b' },
     ]
-    const tree = (await calls(cipher).encryptRecord(rows, plan)).unwrap()
-    expect(decodeCipherText(tree, new Rows()).unwrap()).toBe(2)
+    const tree = (await calls(cipher).encryptRecord(records, plan)).unwrap()
+    expect(decodeCipherText(tree, new Records()).unwrap()).toBe(2)
 
     const written = encodeCipherText(
       decodeCipherText(tree, new Whole()).unwrap(),

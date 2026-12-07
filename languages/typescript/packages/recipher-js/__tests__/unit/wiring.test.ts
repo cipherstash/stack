@@ -41,9 +41,12 @@ describe('the scripts root `pnpm test` and `pnpm build` reach', () => {
     })
   }
 
-  it('test does not run the suites that load the native build', () => {
-    const config = read('vitest.config.ts')
-    expect(config).toContain("include: ['__tests__/unit/**/*.test.ts']")
+  it('test does not run the suites that load the native build', async () => {
+    const { default: config } = await import('../../vitest.config')
+    const include = config.test?.include ?? []
+    const exclude = config.test?.exclude ?? []
+    expect(include.some((glob) => glob.includes('__tests__/addon'))).toBe(false)
+    expect(exclude).toContain('src/**/*.binding.test.ts')
     for (const script of reachable('test')) {
       expect(scripts[script]).not.toContain('vitest.addon.config.ts')
     }

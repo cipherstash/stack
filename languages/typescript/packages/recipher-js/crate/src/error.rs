@@ -259,8 +259,9 @@ pub struct RecipherErrorFields {
     pub causes: Vec<ErrorCause>,
     /// The field at fault, when it is known.
     pub field: Option<String>,
-    /// The record at fault, when it is known. The fault is in the record's
-    /// declaration, in a row of it, or in a stored row of it.
+    /// The name of the record declaration at fault, when it is known. The
+    /// fault is in the declaration, in a record of it, or in an encrypted
+    /// record of it.
     pub record: Option<String>,
 }
 

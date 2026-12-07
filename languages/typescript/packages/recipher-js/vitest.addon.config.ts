@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config'
 // a failure here, never a skip.
 export default defineConfig({
   test: {
-    include: ['__tests__/addon/**/*.test.ts'],
+    include: ['__tests__/addon/**/*.test.ts', 'src/**/*.binding.test.ts'],
     setupFiles: ['__tests__/addon/require-addon.ts'],
     testTimeout: 30_000,
   },

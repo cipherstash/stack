@@ -1,19 +1,19 @@
 /**
  * The package's record calls on stack-encrypt, through the test cipher:
- * whole rows, batches, single fields and nulls, and what stack-encrypt
+ * whole records, batches, single fields and nulls, and what stack-encrypt
  * refuses.
  */
 import { inspect } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import {
   checkDeclarations,
+  type Encrypted,
   encrypt,
   kinds,
   passthrough,
   record,
-  type Stored,
-} from '../../src/index'
-import { testCipher } from '../../src/testing'
+} from '../index'
+import { testCipher } from '../testing'
 
 const UserRecord = record('users', {
   id: passthrough<bigint>(),
@@ -38,39 +38,43 @@ async function keyset() {
   return { cipher, keyset: cipher.defaultKeyset() }
 }
 
-describe('a row', () => {
-  it('encrypts to its stored row and decrypts back', async () => {
+describe('a record', () => {
+  it('encrypts to its encrypted record and decrypts back', async () => {
     const { cipher, keyset: k } = await keyset()
-    const stored = (await k.encrypt(user, { record: UserRecord })).unwrap()
-    expect(stored.id).toBe(1n)
-    expect(Object.keys(stored.email)).toEqual(['ciphertext', 'equality'])
-    expect(Object.keys(stored.name)).toEqual(['ciphertext', 'match'])
-    expect(Object.keys(stored.age)).toEqual(['ciphertext', 'equality', 'ore'])
-    expect(Object.keys(stored.rank)).toEqual(['ciphertext', 'equality'])
-    expect(Object.keys(stored.notes ?? {})).toEqual(['ciphertext'])
-    for (const field of [stored.email, stored.name, stored.age]) {
+    const encrypted = (await k.encrypt(user, { record: UserRecord })).unwrap()
+    expect(encrypted.id).toBe(1n)
+    expect(Object.keys(encrypted.email)).toEqual(['ciphertext', 'equality'])
+    expect(Object.keys(encrypted.name)).toEqual(['ciphertext', 'match'])
+    expect(Object.keys(encrypted.age)).toEqual([
+      'ciphertext',
+      'equality',
+      'ore',
+    ])
+    expect(Object.keys(encrypted.rank)).toEqual(['ciphertext', 'equality'])
+    expect(Object.keys(encrypted.notes ?? {})).toEqual(['ciphertext'])
+    for (const field of [encrypted.email, encrypted.name, encrypted.age]) {
       for (const bytes of Object.values(field)) {
         expect(bytes).toBeInstanceOf(Uint8Array)
       }
     }
     const opened = (
-      await cipher.decrypt(stored, { record: UserRecord })
+      await cipher.decrypt(encrypted, { record: UserRecord })
     ).unwrap()
     expect(opened).toEqual(user)
     expect(inspect(opened)).not.toContain('ada')
-    const confined = await k.decrypt(stored, { record: UserRecord })
+    const confined = await k.decrypt(encrypted, { record: UserRecord })
     expect(confined.unwrap()).toEqual(user)
   })
 
   it('in a batch encrypts and decrypts in order', async () => {
     const { cipher, keyset: k } = await keyset()
-    const rows = [user, { ...user, id: 2n, email: 'grace@example.com' }]
-    const stored = (await k.encrypt(rows, { record: UserRecord })).unwrap()
-    expect(stored).toHaveLength(2)
+    const users = [user, { ...user, id: 2n, email: 'grace@example.com' }]
+    const encrypted = (await k.encrypt(users, { record: UserRecord })).unwrap()
+    expect(encrypted).toHaveLength(2)
     const opened = (
-      await cipher.decrypt(stored, { record: UserRecord })
+      await cipher.decrypt(encrypted, { record: UserRecord })
     ).unwrap()
-    expect(opened).toEqual(rows)
+    expect(opened).toEqual(users)
   })
 
   it('gives equal emails equal equality terms', async () => {
@@ -88,17 +92,19 @@ describe('a row', () => {
 
   it('stores a sealed null as a ciphertext and a SQL null as null', async () => {
     const { cipher, keyset: k } = await keyset()
-    const row = { ...user, rank: null, notes: null }
-    const stored = (await k.encrypt(row, { record: UserRecord })).unwrap()
-    expect(stored.rank.ciphertext).toBeInstanceOf(Uint8Array)
-    expect(stored.notes).toBeNull()
-    const opened = (
-      await cipher.decrypt(stored, { record: UserRecord })
+    const withNulls = { ...user, rank: null, notes: null }
+    const encrypted = (
+      await k.encrypt(withNulls, { record: UserRecord })
     ).unwrap()
-    expect(opened).toEqual(row)
+    expect(encrypted.rank.ciphertext).toBeInstanceOf(Uint8Array)
+    expect(encrypted.notes).toBeNull()
+    const opened = (
+      await cipher.decrypt(encrypted, { record: UserRecord })
+    ).unwrap()
+    expect(opened).toEqual(withNulls)
   })
 
-  it('decrypts a row whose encrypted fields are all SQL null', async () => {
+  it('decrypts a record whose encrypted fields are all SQL null', async () => {
     const { cipher } = await keyset()
     const Notes = record('notes', {
       id: passthrough<bigint>(),
@@ -124,7 +130,7 @@ describe('a row', () => {
 })
 
 describe('one field', () => {
-  it('encrypts alone, and decrypts alone or in its row', async () => {
+  it('encrypts alone, and decrypts alone or in its record', async () => {
     const { cipher, keyset: k } = await keyset()
     const email = (
       await k.encrypt('grace@example.com', {
@@ -132,31 +138,33 @@ describe('one field', () => {
         field: 'email',
       })
     ).unwrap()
-    const row = (await k.encrypt(user, { record: UserRecord })).unwrap()
-    expect(email.equality).not.toEqual(row.email.equality)
+    const encryptedUser = (
+      await k.encrypt(user, { record: UserRecord })
+    ).unwrap()
+    expect(email.equality).not.toEqual(encryptedUser.email.equality)
     const alone = await cipher.decrypt(email, {
       record: UserRecord,
       field: 'email',
     })
     expect(alone.unwrap()).toBe('grace@example.com')
-    const inRow = await cipher.decrypt(
-      { ...row, email },
+    const inRecord = await cipher.decrypt(
+      { ...encryptedUser, email },
       { record: UserRecord },
     )
-    expect(inRow.unwrap().email).toBe('grace@example.com')
-    const fromRow = await cipher.decrypt(row.age, {
+    expect(inRecord.unwrap().email).toBe('grace@example.com')
+    const fromRecord = await cipher.decrypt(encryptedUser.age, {
       record: UserRecord,
       field: 'age',
     })
-    expect(fromRow.unwrap()).toBe(36n)
+    expect(fromRecord.unwrap()).toBe(36n)
   })
 
   it('in an array encrypts and decrypts in order', async () => {
     const { cipher, keyset: k } = await keyset()
-    const stored = (
+    const encrypted = (
       await k.encrypt([1n, 2n, 3n], { record: UserRecord, field: 'age' })
     ).unwrap()
-    const opened = await cipher.decrypt(stored, {
+    const opened = await cipher.decrypt(encrypted, {
       record: UserRecord,
       field: 'age',
     })
@@ -164,13 +172,13 @@ describe('one field', () => {
   })
 })
 
-describe('a stored row', () => {
+describe('an encrypted record', () => {
   it('whose ciphertexts were moved between fields does not decrypt', async () => {
     const { cipher, keyset: k } = await keyset()
-    const stored = (await k.encrypt(user, { record: UserRecord })).unwrap()
-    const moved: Stored<typeof UserRecord> = {
-      ...stored,
-      email: { ...stored.email, ciphertext: stored.name.ciphertext },
+    const encrypted = (await k.encrypt(user, { record: UserRecord })).unwrap()
+    const moved: Encrypted<typeof UserRecord> = {
+      ...encrypted,
+      email: { ...encrypted.email, ciphertext: encrypted.name.ciphertext },
     }
     const opened = await cipher.decrypt(moved, { record: UserRecord })
     expect(opened.isErr()).toBe(true)
@@ -188,14 +196,14 @@ describe('a stored row', () => {
       rank: encrypt(kinds.int16, { index: ['equality'], null: 'sealed' }),
       notes: encrypt(kinds.string, { null: 'sql' }),
     })
-    const stored = (await k.encrypt(user, { record: UserRecord })).unwrap()
-    const opened = await cipher.decrypt(stored, { record: Other })
+    const encrypted = (await k.encrypt(user, { record: UserRecord })).unwrap()
+    const opened = await cipher.decrypt(encrypted, { record: Other })
     expect(opened.isErr()).toBe(true)
   })
 })
 
 describe('a declaration', () => {
-  it('that stack-encrypt refuses is an Err that names the record', () => {
+  it('that stack-encrypt refuses is an Err that names the declaration', () => {
     const Bad = record('flags', {
       on: encrypt(kinds.boolean, { index: ['ore'] }),
     })
@@ -206,7 +214,7 @@ describe('a declaration', () => {
   })
 
   it('that stack-encrypt refuses stops Cipher.create first', async () => {
-    const { Cipher } = await import('../../src/index')
+    const { Cipher } = await import('../index')
     const Bad = record('flags', {
       on: encrypt(kinds.boolean, { index: ['ore'] }),
     })

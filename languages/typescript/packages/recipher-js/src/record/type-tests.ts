@@ -2,6 +2,7 @@
 // runs it. Each `@ts-expect-error` is a line that must not compile.
 import type {
   Cipher,
+  Encrypted,
   Keyset,
   Plaintext,
   RcDate,
@@ -9,9 +10,8 @@ import type {
   RcTimestamp,
   RecipherError,
   Result,
-  Stored,
-} from '../src/index'
-import { encrypt, kinds, nullable, passthrough, record } from '../src/index'
+} from '../index'
+import { encrypt, kinds, nullable, passthrough, record } from '../index'
 
 type Exact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 function check<_ extends true>(): void {}
@@ -24,7 +24,7 @@ const UserRecord = record('users', {
   notes: encrypt(kinds.string),
 })
 
-// The plaintext row: an integer field is a bigint at every width.
+// The plaintext record: an integer field is a bigint at every width.
 check<
   Exact<
     Plaintext<typeof UserRecord>,
@@ -32,8 +32,8 @@ check<
   >
 >()
 
-// A field that accepts a null may be null. A sealed null is stored like a
-// value. A SQL null is a null in the stored row.
+// A field that accepts a null may be null. A sealed null is encrypted like a
+// value. A SQL null is a null in the encrypted record.
 const withNulls = record('n', {
   sealed: encrypt(kinds.int64, { index: ['equality'], null: 'sealed' }),
   sql: encrypt(kinds.string, { null: 'sql' }),
@@ -50,21 +50,21 @@ check<
 void encrypt(nullable(kinds.int64))
 // @ts-expect-error: a field's kind is not nullable(..).
 void encrypt(nullable(kinds.string), { null: 'sql' })
-declare const storedNullable: Stored<typeof withNulls>
-check<Exact<typeof storedNullable.sealed.equality, Uint8Array>>()
-// @ts-expect-error: a SQL null field may be null in the stored row.
-void storedNullable.sql.ciphertext
+declare const encryptedNullable: Encrypted<typeof withNulls>
+check<Exact<typeof encryptedNullable.sealed.equality, Uint8Array>>()
+// @ts-expect-error: a SQL null field may be null in the encrypted record.
+void encryptedNullable.sql.ciphertext
 
-// The stored row: a ciphertext and the declared terms, and nothing else.
-declare const stored: Stored<typeof UserRecord>
-check<Exact<typeof stored.id, bigint>>()
-check<Exact<typeof stored.email.ciphertext, Uint8Array>>()
-check<Exact<typeof stored.email.equality, Uint8Array>>()
-check<Exact<typeof stored.age.ore, Uint8Array>>()
+// The encrypted record: a ciphertext and the declared terms, and nothing else.
+declare const encrypted: Encrypted<typeof UserRecord>
+check<Exact<typeof encrypted.id, bigint>>()
+check<Exact<typeof encrypted.email.ciphertext, Uint8Array>>()
+check<Exact<typeof encrypted.email.equality, Uint8Array>>()
+check<Exact<typeof encrypted.age.ore, Uint8Array>>()
 // @ts-expect-error: notes declares no index, so it stores no equality term.
-void stored.notes.equality
+void encrypted.notes.equality
 // @ts-expect-error: name stores a match term, not an equality term.
-void stored.name.equality
+void encrypted.name.equality
 
 // Each kind's type.
 const all = record('all', {
@@ -101,17 +101,19 @@ const user: Plaintext<typeof UserRecord> = {
   notes: 'c',
 }
 
-// encrypt and decrypt take the row first and the record in the options.
-// They keep the record's types, for one row or for an array.
+// encrypt and decrypt take the record first and its declaration in the options.
+// They keep the declaration's types, for one record or for an array.
 const one = await keyset.encrypt(user, { record: UserRecord })
-check<Exact<typeof one, Result<Stored<typeof UserRecord>, RecipherError>>>()
+check<Exact<typeof one, Result<Encrypted<typeof UserRecord>, RecipherError>>>()
 const many = await keyset.encrypt([user, user], { record: UserRecord })
-check<Exact<typeof many, Result<Stored<typeof UserRecord>[], RecipherError>>>()
-const opened = await cipher.decrypt(stored, { record: UserRecord })
+check<
+  Exact<typeof many, Result<Encrypted<typeof UserRecord>[], RecipherError>>
+>()
+const opened = await cipher.decrypt(encrypted, { record: UserRecord })
 check<
   Exact<typeof opened, Result<Plaintext<typeof UserRecord>, RecipherError>>
 >()
-const openedMany = await keyset.decrypt([stored, stored], {
+const openedMany = await keyset.decrypt([encrypted, encrypted], {
   record: UserRecord,
 })
 check<
@@ -121,18 +123,18 @@ check<
   >
 >()
 
-// A row of another shape does not compile.
+// A record of another shape does not compile.
 // @ts-expect-error: age is a bigint, not a number.
 void keyset.encrypt({ ...user, age: 3 }, { record: UserRecord })
 const noEmail = { id: 1n, name: 'b', age: 3n, notes: 'c' }
 // @ts-expect-error: email is missing.
 void keyset.encrypt(noEmail, { record: UserRecord })
-// @ts-expect-error: a field the record does not declare.
+// @ts-expect-error: a field the declaration does not declare.
 void keyset.encrypt({ ...user, extra: 1 }, { record: UserRecord })
 // @ts-expect-error: email takes no null.
 void keyset.encrypt({ ...user, email: null }, { record: UserRecord })
-// @ts-expect-error: a stored row of another record.
-void cipher.decrypt(storedNullable, { record: UserRecord })
+// @ts-expect-error: an encrypted record of another declaration.
+void cipher.decrypt(encryptedNullable, { record: UserRecord })
 
 // The options decide what the first argument is, and only these
 // combinations compile.
@@ -157,35 +159,38 @@ void keyset.encrypt('x', { field: 'email' })
 // @ts-expect-error: `field` without `record`, with a kind.
 void keyset.encrypt('x', { kind: kinds.string, field: 'email' })
 // @ts-expect-error: `field` without `record`, to decrypt.
-void cipher.decrypt(stored.email, { field: 'email' })
+void cipher.decrypt(encrypted.email, { field: 'email' })
 // @ts-expect-error: `decrypt` takes no kind.
-void cipher.decrypt(stored.email, { kind: kinds.string })
-// @ts-expect-error: the record goes in the options, not first.
+void cipher.decrypt(encrypted.email, { kind: kinds.string })
+// @ts-expect-error: the declaration goes in the options, not first.
 void keyset.encrypt(UserRecord, user)
-// @ts-expect-error: the record goes in the options, not first.
-void cipher.decrypt(UserRecord, stored)
+// @ts-expect-error: the declaration goes in the options, not first.
+void cipher.decrypt(UserRecord, encrypted)
 // @ts-expect-error: the options take no `context` yet.
 void keyset.encrypt(user, { record: UserRecord, context: 'tenant' })
 
-// One field: its stored form and its value.
+// One field: its encrypted form and its value.
 const email = await keyset.encrypt('x', { record: UserRecord, field: 'email' })
 check<
-  Exact<typeof email, Result<Stored<typeof UserRecord>['email'], RecipherError>>
+  Exact<
+    typeof email,
+    Result<Encrypted<typeof UserRecord>['email'], RecipherError>
+  >
 >()
-const age = await cipher.decrypt(stored.age, {
+const age = await cipher.decrypt(encrypted.age, {
   record: UserRecord,
   field: 'age',
 })
 check<Exact<typeof age, Result<bigint, RecipherError>>>()
-// @ts-expect-error: a field the record does not declare.
+// @ts-expect-error: a field the declaration does not declare.
 void keyset.encrypt('x', { record: UserRecord, field: 'missing' })
 // @ts-expect-error: id is passed through, not encrypted.
 void keyset.encrypt(1n, { record: UserRecord, field: 'id' })
 // @ts-expect-error: the value is the field's type.
 void keyset.encrypt('x', { record: UserRecord, field: 'age' })
-// @ts-expect-error: the stored form is the field's own.
-void cipher.decrypt(stored.name, { record: UserRecord, field: 'email' })
-// @ts-expect-error: a whole row is not one field.
+// @ts-expect-error: the encrypted form is the field's own.
+void cipher.decrypt(encrypted.name, { record: UserRecord, field: 'email' })
+// @ts-expect-error: a whole record is not one field.
 void keyset.encrypt(user, { record: UserRecord, field: 'email' })
 
 // One field, many values: an array in is an array out.
@@ -196,10 +201,10 @@ const emails = await keyset.encrypt(['x', 'y'], {
 check<
   Exact<
     typeof emails,
-    Result<Stored<typeof UserRecord>['email'][], RecipherError>
+    Result<Encrypted<typeof UserRecord>['email'][], RecipherError>
   >
 >()
-const ages = await cipher.decrypt([stored.age, stored.age], {
+const ages = await cipher.decrypt([encrypted.age, encrypted.age], {
   record: UserRecord,
   field: 'age',
 })
@@ -213,9 +218,9 @@ check<Exact<typeof ages, Result<bigint[], RecipherError>>>()
     age: encrypt(kinds.int32, { index: ['equality'], null: 'sealed' }),
   })
   const user = { id: 1n, email: 'ada@example.com', age: 36n }
-  const stored = await keyset.encrypt(user, { record: UserRecord })
-  if (stored.isOk()) {
-    const opened = await cipher.decrypt(stored.value, { record: UserRecord })
+  const encrypted = await keyset.encrypt(user, { record: UserRecord })
+  if (encrypted.isOk()) {
+    const opened = await cipher.decrypt(encrypted.value, { record: UserRecord })
     check<
       Exact<typeof opened, Result<Plaintext<typeof UserRecord>, RecipherError>>
     >()
@@ -227,7 +232,7 @@ check<Exact<typeof ages, Result<bigint[], RecipherError>>>()
   check<
     Exact<
       typeof email,
-      Result<Stored<typeof UserRecord>['email'], RecipherError>
+      Result<Encrypted<typeof UserRecord>['email'], RecipherError>
     >
   >()
 }

@@ -62,6 +62,8 @@ export {
 export {
   type CipherOptions,
   checkDeclarations,
+  type Encrypted,
+  type EncryptedField,
   encrypt,
   type Field,
   type FieldOptions,
@@ -76,8 +78,6 @@ export {
   type SealedField,
   type SealedFieldName,
   type SealedOptions,
-  type Stored,
-  type StoredField,
 } from './record'
 export { Err, err, Ok, ok, type Result } from './result'
 export {
