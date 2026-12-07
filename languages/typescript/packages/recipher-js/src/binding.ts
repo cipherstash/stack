@@ -37,7 +37,7 @@ import { Err, err, Ok, ok, type Result } from './result'
  * and in the crate whenever a class, a method, or a returned value of the
  * addon changes shape.
  */
-export const BINDING_INTERFACE = 3
+export const BINDING_INTERFACE = 1
 
 /** The native addon's exports, as `native.d.ts` declares them. */
 export type Binding = typeof Native

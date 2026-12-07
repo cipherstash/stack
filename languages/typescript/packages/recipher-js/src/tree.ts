@@ -297,7 +297,8 @@ function passthroughFrame(c: Cursor, depth: number): Uint8Array {
  * - an unknown kind of node;
  * - a passthrough with an empty frame, or with its value deeper than
  *   `MAX_DEPTH`;
- * - bytes left after the tree.
+ * - bytes left after the tree;
+ * - `bytes` that is not a `Uint8Array`.
  *
  * So the visitor never sees part of a malformed tree. The reader does not
  * decode a passthrough's frame. Rust decodes it, and refuses a frame that
@@ -309,17 +310,19 @@ export function decodeCipherText<T>(
   bytes: Uint8Array,
   visitor: Visitor<T>,
 ): Result<T, RecipherError> {
+  if (!(bytes instanceof Uint8Array)) {
+    return err(malformed())
+  }
   try {
     const check = new Cursor(bytes)
     skip(check, 0)
     if (check.pos !== bytes.length) {
       return err(malformed())
     }
-  } catch (e) {
-    if (e instanceof Malformed) {
-      return err(malformed())
-    }
-    throw e
+  } catch {
+    // No visitor runs in the check, so anything it throws is a fault in
+    // the bytes.
+    return err(malformed())
   }
   return visit(new Cursor(bytes), 0, visitor)
 }
@@ -698,45 +701,62 @@ function encodeNode(w: Writer, node: CipherTextNode, depth: number): void {
   if (depth > MAX_DEPTH) {
     throw new Unencodable('the tree is nested deeper than MAX_DEPTH')
   }
+  if (typeof node !== 'object' || node === null) {
+    throw new Unencodable('a node is not an object')
+  }
   switch (node.kind) {
     case 'sealed':
       w.byte(SEALED)
-      w.chunk(node.leaf)
+      w.chunk(bytesOf(node.leaf))
       return
     case 'emptySequence':
       w.byte(EMPTY_SEQUENCE)
-      w.chunk(node.marker)
+      w.chunk(bytesOf(node.marker))
       return
     case 'emptyMap':
       w.byte(EMPTY_MAP)
-      w.chunk(node.marker)
+      w.chunk(bytesOf(node.marker))
       return
     case 'term':
       w.byte(TERM)
-      w.chunk(node.term)
+      w.chunk(bytesOf(node.term))
       return
-    case 'passthrough':
+    case 'passthrough': {
       if (depth + 1 > MAX_DEPTH) {
         throw new Unencodable('the tree is nested deeper than MAX_DEPTH')
       }
-      if (node.frame.length === 0) {
+      const frame = bytesOf(node.frame)
+      if (frame.length === 0) {
         throw new Unencodable('a passthrough has an empty frame')
       }
       w.byte(PASSTHROUGH)
-      w.chunk(node.frame)
+      w.chunk(frame)
       return
-    case 'sequence':
+    }
+    case 'sequence': {
+      const elements = listOf(node.elements)
       w.byte(SEQUENCE)
-      w.u32(node.elements.length)
-      for (const element of node.elements) {
-        encodeNode(w, element, depth + 1)
+      w.u32(elements.length)
+      for (let i = 0; i < elements.length; i++) {
+        encodeNode(w, elements[i] as CipherTextNode, depth + 1)
       }
       return
+    }
     case 'map': {
+      const entries = listOf(node.entries)
       w.byte(MAP)
-      w.u32(node.entries.length)
+      w.u32(entries.length)
       const seen = new Set<string>()
-      for (const [key, value] of node.entries) {
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i]
+        if (!Array.isArray(entry) || entry.length !== 2) {
+          throw new Unencodable('a map entry is not a key and a node')
+        }
+        const key: unknown = entry[0]
+        const value = entry[1] as CipherTextNode
+        if (typeof key !== 'string') {
+          throw new Unencodable('a map key is not a string')
+        }
         if (seen.has(key)) {
           throw new Unencodable('a map has a repeated key')
         }
@@ -754,6 +774,30 @@ function encodeNode(w: Writer, node: CipherTextNode, depth: number): void {
   }
 }
 
+/** Returns `value` when it is a `Uint8Array`. */
+function bytesOf(value: unknown): Uint8Array {
+  if (!(value instanceof Uint8Array)) {
+    throw new Unencodable('a node holds bytes that are not a Uint8Array')
+  }
+  return value
+}
+
+/**
+ * Returns `value` when it is an array with no hole. A hole would read
+ * through the prototype chain.
+ */
+function listOf(value: unknown): readonly unknown[] {
+  if (!Array.isArray(value)) {
+    throw new Unencodable('a node holds a list that is not an array')
+  }
+  for (let i = 0; i < value.length; i++) {
+    if (!Object.hasOwn(value, i)) {
+      throw new Unencodable('a list has a hole')
+    }
+  }
+  return value
+}
+
 /**
  * Writes `tree` as transport bytes, for a decrypt call.
  *
@@ -762,7 +806,10 @@ function encodeNode(w: Writer, node: CipherTextNode, depth: number): void {
  * `recipher_js::unencodable_tree` for a tree nested deeper than
  * `MAX_DEPTH`, a repeated map key, a map key with an unpaired surrogate, a
  * passthrough with an empty frame, or a length that does not fit in 32
- * bits. The encoder does not check a passthrough's frame. Rust checks it.
+ * bits. It returns the same code for a value that is not a
+ * `CipherTextNode`, such as `null`, bytes that are not a `Uint8Array`, or
+ * an array with a hole. The encoder does not check a passthrough's frame.
+ * Rust checks it. The encoder never throws.
  *
  * The encoder wipes each working buffer it grows out of, and the working
  * buffer when it returns. The bytes it returns are the caller's to wipe.
@@ -775,12 +822,11 @@ export function encodeCipherText(
     encodeNode(w, tree, 0)
   } catch (e) {
     w.discard()
-    if (e instanceof Unencodable) {
-      return err(
-        new RecipherError({ code: UNENCODABLE_TREE, message: e.reason }),
-      )
-    }
-    throw e
+    // Anything else thrown is from a value that is not a tree, such as a
+    // getter. Its message could hold a value, so it is not kept.
+    const message =
+      e instanceof Unencodable ? e.reason : 'the value is not a ciphertext tree'
+    return err(new RecipherError({ code: UNENCODABLE_TREE, message }))
   }
   return ok(w.finish())
 }

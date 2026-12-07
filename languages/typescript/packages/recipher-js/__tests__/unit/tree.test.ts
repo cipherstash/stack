@@ -586,6 +586,16 @@ describe('the depth limit of a passthrough', () => {
   })
 })
 
+describe('the reader on a value that is not bytes', () => {
+  it('returns an Err, and does not throw', () => {
+    for (const bytes of [null, undefined, 7, 'ab', [0, 1], {}]) {
+      expect(
+        codeOf(decodeCipherText(bytes as unknown as Uint8Array, tree)),
+      ).toBe(MALFORMED_TREE)
+    }
+  })
+})
+
 describe('the encoder', () => {
   it('refuses a repeated key, a lone surrogate and an empty frame', () => {
     const leaf: CipherTextNode = { kind: 'sealed', leaf: Uint8Array.of(1) }
@@ -602,6 +612,36 @@ describe('the encoder', () => {
     ]
     for (const node of refused) {
       expect(codeOf(encodeCipherText(node))).toBe(UNENCODABLE_TREE)
+    }
+  })
+
+  it('returns an Err, and does not throw, for a value that is not a tree', () => {
+    const leaf: CipherTextNode = { kind: 'sealed', leaf: Uint8Array.of(1) }
+    const sparse: CipherTextNode[] = [leaf]
+    sparse.length = 2
+    const throwing = {
+      kind: 'sealed',
+      get leaf(): Uint8Array {
+        throw new Error('secret 42')
+      },
+    }
+    const refused: unknown[] = [
+      null,
+      7,
+      { kind: 'sealed' },
+      { kind: 'sealed', leaf: [1, 2] },
+      { kind: 'passthrough', frame: 'x' },
+      { kind: 'sequence', elements: sparse },
+      { kind: 'sequence', elements: 'ab' },
+      { kind: 'map', entries: [['a']] },
+      { kind: 'map', entries: [[1, leaf]] },
+      { kind: 'map', entries: null },
+      throwing,
+    ]
+    for (const node of refused) {
+      const result = encodeCipherText(node as CipherTextNode)
+      expect(codeOf(result)).toBe(UNENCODABLE_TREE)
+      expect(result.isErr() && result.error.message).not.toContain('secret')
     }
   })
 
