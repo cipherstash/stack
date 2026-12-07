@@ -426,8 +426,10 @@ const email = await keyset.encrypt('ada@example.com', {
   The object has the field's `ciphertext`, and a term for each index the field declares: `equality`, `match`, `ore` or `ope`.
   Each is a `Uint8Array`. A database stores each in its own column.
 - **A passthrough field keeps its value.**
-  It is not encrypted and not authenticated, and it never reaches Stack Encrypt.
+  It is not encrypted and not authenticated.
   Use it only for values that are not secret.
+  The value is plain data: a string, a number, a date, bytes, or an array or plain object of them.
+  An instance of a class is refused.
 - **The compiler checks each record.**
   `Plaintext<typeof UserRecord>` is the record's type.
   `Encrypted<typeof UserRecord>` is the encrypted record's type.
@@ -449,9 +451,12 @@ const email = await keyset.encrypt('ada@example.com', {
   Node's `inspect` prints its field names only.
   `JSON.stringify` and a spread copy still show the values.
 
-A record with a field that its declaration does not declare is an `Err` with the code `recipher_js::record`.
-So is a record with no value for a passthrough field.
-An encrypted record with no ciphertext for a field is an `Err` with the code `recipher_js::encrypted_record`.
+Stack Encrypt checks each record against its declaration.
+A record that does not fit is an `Err` with the code `stack_encrypt::dynamic_source`.
+An encrypted record that does not fit is an `Err` with the code `stack_encrypt::dynamic_record`.
+The error's `record` names the declaration, and its `field` names the field.
+Examples are a field that the declaration does not declare, and a declared field with no value.
+An encrypted field that is not an object with its `ciphertext` is an `Err` with the code `recipher_js::encrypted_record`.
 
 ## Ciphertext trees
 

@@ -9,6 +9,7 @@
  * This module contains types only, and imports types only.
  */
 import type { Kind, ValueOf } from '../kinds'
+import type { Plain } from '../value-types'
 
 /**
  * An index of an encrypted field. An index gives the field index terms
@@ -55,10 +56,10 @@ export interface CiphertextDeclaration<
  * passthrough field only for values that are not secret. Treat the value
  * read back as untrusted.
  *
- * A passthrough value never reaches stack-encrypt. The package copies it
- * from the record to the encrypted record, and back.
+ * A passthrough value is plain data: a string, a number, a date, bytes, or
+ * an array or plain object of them. An instance of a class is refused.
  */
-export interface PassthroughDeclaration<T = unknown> {
+export interface PassthroughDeclaration<T extends Plain = Plain> {
   readonly type: 'passthrough'
   /** Stores `T` for the type checker. The property never exists at run time. */
   readonly __value?: T
@@ -123,6 +124,41 @@ export type Plaintext<R> =
 export type EncryptedField<I extends readonly Index[] = readonly Index[]> = {
   readonly ciphertext: Uint8Array
 } & { readonly [X in I[number]]: Uint8Array }
+
+/**
+ * An encrypted field of any declaration: its ciphertext and its index
+ * terms, by name.
+ */
+export interface EncryptedOutputs {
+  readonly ciphertext: Uint8Array
+  readonly [name: string]: Uint8Array
+}
+
+/**
+ * An encrypted value of one field of any declaration, or `null` for a
+ * missing value of a field with the null mode `sql`.
+ */
+export type EncryptedValue = EncryptedOutputs | null
+
+/**
+ * An encrypted record of any declaration: each encrypted field's
+ * `EncryptedValue`, and each passthrough field's value.
+ */
+export interface EncryptedRecord {
+  readonly [field: string]: EncryptedValue | Plain
+}
+
+/** The options of a call for a whole record, as the call reads them. */
+export interface RecordCall {
+  readonly record: RecordDeclaration
+  readonly field?: undefined
+}
+
+/** The options of a call for one field of a record, as the call reads them. */
+export interface FieldCall {
+  readonly record: RecordDeclaration
+  readonly field: string
+}
 
 /**
  * An encrypted record of the declaration `R`. Each encrypted field has its

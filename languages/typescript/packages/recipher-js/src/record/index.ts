@@ -20,17 +20,22 @@
  * `cipher.decrypt(encrypted, { record: UserRecord })`. One field of a
  * record adds its name: `{ record: UserRecord, field: 'email' }`.
  *
- * The module's files, from the bottom up: `types` and `errors`, then
- * `declaration`, `plan`, and the two calls, `encrypt` and `decrypt`. A file
- * uses only the files before it.
+ * The module's files, from the bottom up: `types`, `errors`, `outputs` and
+ * `batch`, then `declaration`, `plan`, and the two calls, `encrypt` and
+ * `decrypt`. A file uses only the files before it.
  */
 
 export { ciphertext, passthrough, record } from './declaration'
-export { decryptRecord, type RecordOpener } from './decrypt'
-export { encryptRecord } from './encrypt'
+export {
+  decryptRecords,
+  decryptValues,
+  type RecordOpener,
+} from './decrypt'
+export { encryptRecords, encryptValues } from './encrypt'
 export {
   checkCipherOptions,
   checkDeclarations,
+  isFieldCall,
   isRecordCall,
 } from './plan'
 export type {
@@ -40,12 +45,16 @@ export type {
   CiphertextOptions,
   Encrypted,
   EncryptedField,
+  EncryptedRecord,
+  EncryptedValue,
+  FieldCall,
   FieldDeclaration,
   FieldOptions,
   Index,
   NullMode,
   PassthroughDeclaration,
   Plaintext,
+  RecordCall,
   RecordDeclaration,
   RecordOptions,
 } from './types'

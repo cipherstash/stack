@@ -13,6 +13,7 @@ import type {
   OpenedRecord,
   OpenedScalar,
   OpenedValue,
+  Plain,
   RcDate,
   RcDecimal,
   RcTimestamp,
@@ -210,6 +211,16 @@ export declare class RecordPlan {
    * not throw.
    */
   static read(plan: object): Result<RecordPlan>
+  /**
+   * Returns the plan of one field of this plan, alone. A value of that
+   * field then encrypts and decrypts without the rest of its record,
+   * under the same context as in the record.
+   *
+   * Fails with `recipher_js::no_field` for a name that is not a field of
+   * this plan. Fails with stack-encrypt's error for a field that makes
+   * no plan alone. This method does not throw.
+   */
+  field(name: string): Result<RecordPlan>
   /** Returns the type's name. */
   toString(): string
 }
@@ -274,6 +285,25 @@ export declare function installWrapperFrom(factory: (name: WrapperName, text: st
  * how a number is stored.
  */
 export declare function json(document: JsonValue): Json
+
+/**
+ * Returns the frame of a passthrough value, for a passthrough node of a
+ * ciphertext tree. The value bridge reads the value, as it reads a field
+ * of a record. A passthrough value is not encrypted.
+ *
+ * Fails with the value bridge's error for a value it cannot read. This
+ * function does not throw.
+ */
+export declare function passthroughFrame(value: Plain): Result<Uint8Array>
+
+/**
+ * Returns the value of a passthrough node's frame, as the value bridge
+ * builds it.
+ *
+ * Fails with `recipher_js::not_a_frame` when `frame` is not a
+ * `Uint8Array` of one frame. This function does not throw.
+ */
+export declare function passthroughValue(frame: Uint8Array): Result<Plain>
 
 /** A failure, as JavaScript receives it. */
 export interface RecipherErrorFields {

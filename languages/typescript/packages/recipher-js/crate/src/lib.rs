@@ -79,7 +79,7 @@ pub use ciphertext::Ciphertext;
 pub use error::RecipherErrorFields;
 pub use js::{install_wrapper_from, wrapper_from};
 pub use json::{json_document, Json};
-pub use record::RecordPlan;
+pub use record::{passthrough_frame, passthrough_value, RecordPlan};
 
 use napi::bindgen_prelude::{JsObjectValue, Object, Unknown};
 use napi::Env;

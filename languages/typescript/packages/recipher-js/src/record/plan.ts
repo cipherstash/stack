@@ -1,8 +1,8 @@
 /**
  * Plans: stack-encrypt's description of how to encrypt each field of a
  * record. This module turns a declaration into a plan object, and the
- * adapter reads it with `RecordPlan.read`. stack-encrypt checks
- * the plan then.
+ * adapter reads it with `RecordPlan.read`. stack-encrypt checks the plan
+ * then.
  *
  * The package reads each frozen declaration once, at the first of these
  * events:
@@ -18,34 +18,38 @@ import { adapter } from '../adapter'
 import { RecipherError } from '../error'
 import { settled } from '../native-result'
 import { err, ok, type Result } from '../result'
-import { readDeclaration } from './declaration'
+import { type DeclaredField, readDeclaration } from './declaration'
 import { DECLARATION, inRecord, OPTIONS, refusal } from './errors'
-import type { NullMode, RecordDeclaration } from './types'
-
-/** A declaration as this module reads it once, with its plans. */
-export interface Compiled {
-  readonly name: string
-  /** Every field's name, in the declaration's order. */
-  readonly order: readonly string[]
-  /** Each encrypted field's null mode, by name. */
-  readonly ciphertextFields: ReadonlyMap<string, NullMode | undefined>
-  /** The passthrough fields' names. */
-  readonly passthrough: ReadonlySet<string>
-  /** Each encrypted field's entry in a plan, by name. */
-  readonly entries: ReadonlyMap<string, object>
-  /** The plan of a whole record. */
-  readonly plan: Native.RecordPlan
-  /** The plan of each encrypted field alone, made at its first use. */
-  readonly fieldPlans: Map<string, Result<Native.RecordPlan, RecipherError>>
-}
+import type { FieldCall, RecordCall, RecordDeclaration } from './types'
 
 /**
- * The compiled form of each frozen declaration. A declaration that is not
+ * A declaration that stack-encrypt has checked, with its plan. Only this
+ * module makes one. So a function that takes a `Checked` has a plan that
+ * stack-encrypt accepted.
+ */
+class Checked {
+  /** Stops any other object type-checking as a `Checked`. Never exists at run time. */
+  declare private readonly checked: true
+
+  constructor(
+    /** The declaration's name. */
+    readonly name: string,
+    /** Each field, in the declaration's order. */
+    readonly fields: readonly DeclaredField[],
+    /** stack-encrypt's plan of the fields. */
+    readonly plan: Native.RecordPlan,
+  ) {}
+}
+
+export type { Checked }
+
+/**
+ * The checked form of each frozen declaration. A declaration that is not
  * frozen could change after it is read, so it is read again at each call.
  */
-const compiledDeclarations = new WeakMap<
+const checkedDeclarations = new WeakMap<
   object,
-  Result<Compiled, RecipherError>
+  Result<Checked, RecipherError>
 >()
 
 /**
@@ -84,36 +88,30 @@ function deeplyFrozen(declaration: object, fields: object): boolean {
   })
 }
 
-/** Reads `declaration` and its plan, from the cache when it is frozen. */
-function compile(declaration: unknown): Result<Compiled, RecipherError> {
+/** Reads `declaration` and checks its plan, or takes both from the cache. */
+function check(declaration: unknown): Result<Checked, RecipherError> {
   if (adapter.isErr()) {
     return err(adapter.error)
   }
+  const native = adapter.value
   if (typeof declaration === 'object' && declaration !== null) {
-    const cached = compiledDeclarations.get(declaration)
+    const cached = checkedDeclarations.get(declaration)
     if (cached !== undefined) {
       return cached
     }
   }
-  let compiled: Result<Compiled, RecipherError>
+  let checked: Result<Checked, RecipherError>
   let frozen = false
   try {
     const read = readDeclaration(declaration)
     if (read.isErr()) {
       return err(read.error)
     }
-    const { name, fields, order, ciphertextFields, passthrough, entries } =
-      read.value
+    const { name, fields, declared, plan } = read.value
     frozen = deeplyFrozen(declaration as object, fields)
-    compiled = readPlan(Object.fromEntries(entries), name).map((plan) => ({
-      name,
-      order,
-      ciphertextFields,
-      passthrough,
-      entries,
-      plan,
-      fieldPlans: new Map(),
-    }))
+    checked = settled(native.RecordPlan.read(plan))
+      .mapErr(inRecord(name))
+      .map((plan) => new Checked(name, declared, plan))
   } catch {
     // A getter on the declaration threw.
     return err(
@@ -121,35 +119,43 @@ function compile(declaration: unknown): Result<Compiled, RecipherError> {
     )
   }
   if (frozen) {
-    compiledDeclarations.set(declaration as object, compiled)
+    checkedDeclarations.set(declaration as object, checked)
   }
-  return compiled
+  return checked
 }
 
-/** The adapter's plan of `plan`, a plan object of the declaration `name`. */
-function readPlan(
-  plan: object,
-  name: string,
-): Result<Native.RecordPlan, RecipherError> {
-  if (adapter.isErr()) {
-    return err(adapter.error)
-  }
-  return settled(adapter.value.RecordPlan.read(plan)).mapErr((error) =>
-    inRecord(error, name),
-  )
-}
+/** The one-field forms of each checked declaration, by the field's name. */
+const alone = new WeakMap<
+  Checked,
+  Map<string, Result<Checked, RecipherError>>
+>()
 
-/** The plan of the encrypted field `field` alone. */
-export function fieldPlan(
-  compiled: Compiled,
+/**
+ * The checked form of one field of `checked`, alone. A value of the field
+ * is then a record of one field, under the same context as in its record.
+ */
+function fieldOf(
+  checked: Checked,
   field: string,
-): Result<Native.RecordPlan, RecipherError> {
-  let plan = compiled.fieldPlans.get(field)
-  if (plan === undefined) {
-    plan = readPlan({ [field]: compiled.entries.get(field) }, compiled.name)
-    compiled.fieldPlans.set(field, plan)
+): Result<Checked, RecipherError> {
+  const made = alone.get(checked) ?? new Map()
+  alone.set(checked, made)
+  const cached = made.get(field)
+  if (cached !== undefined) {
+    return cached
   }
-  return plan
+  const one = settled(checked.plan.field(field))
+    .mapErr(inRecord(checked.name))
+    .map(
+      (plan) =>
+        new Checked(
+          checked.name,
+          checked.fields.filter(({ name }) => name === field),
+          plan,
+        ),
+    )
+  made.set(field, one)
+  return one
 }
 
 /**
@@ -158,7 +164,7 @@ export function fieldPlan(
  * integration (CI) step.
  *
  * The `Err` is the first refusal. The error's `record` names the
- * declaration, and its `field` names the field, where there is one. When the language
+ * declaration, and its `field` names the field, where there is one. When the
  * adapter did not load, the `Err` says why.
  */
 export function checkDeclarations(
@@ -173,7 +179,7 @@ export function checkDeclarations(
     )
   }
   for (const declaration of declarations) {
-    const compiled = compile(declaration)
+    const compiled = check(declaration)
     if (compiled.isErr()) {
       return err(compiled.error)
     }
@@ -181,18 +187,13 @@ export function checkDeclarations(
   return ok(undefined)
 }
 
-/** A record call's options, read. */
-export interface CallOptions {
-  readonly compiled: Compiled
-  /** The one encrypted field the call is for, when it names one. */
-  readonly field: string | undefined
-}
-
 /**
  * True when `options` are a record call's: an object with its own `record`.
  * Anything else goes to the call for single values.
  */
-export function isRecordCall(options: unknown): boolean {
+export function isRecordCall(
+  options: unknown,
+): options is RecordCall | FieldCall {
   try {
     return (
       typeof options === 'object' &&
@@ -204,58 +205,89 @@ export function isRecordCall(options: unknown): boolean {
   }
 }
 
-/** Reads a record call's options: `{ record }` or `{ record, field }`. */
-export function readOptions(
-  options: object,
-): Result<CallOptions, RecipherError> {
-  let keys: string[]
-  let declaration: unknown
-  let field: unknown
+/** True when `options` are a record call's that names a field. */
+export function isFieldCall(options: unknown): options is FieldCall {
   try {
-    keys = Object.keys(options)
-    declaration = Reflect.get(options, 'record')
-    field = Object.hasOwn(options, 'field')
-      ? Reflect.get(options, 'field')
-      : undefined
+    return (
+      isRecordCall(options) &&
+      Object.hasOwn(options, 'field') &&
+      options.field !== undefined
+    )
+  } catch {
+    return false
+  }
+}
+
+/** A record call's options as they were given: the declaration and the field. */
+function readOptions(
+  options: RecordCall | FieldCall,
+): Result<{ declaration: unknown; field: unknown }, RecipherError> {
+  try {
+    if (
+      Object.keys(options).some((key) => key !== 'record' && key !== 'field')
+    ) {
+      return err(
+        refusal(
+          OPTIONS,
+          'the options of a record call are `{ record }` or `{ record, field }`',
+        ),
+      )
+    }
+    return ok({ declaration: options.record, field: options.field })
   } catch {
     return err(refusal(OPTIONS, 'reading the options threw an exception'))
   }
-  if (keys.some((key) => key !== 'record' && key !== 'field')) {
-    return err(
-      refusal(
-        OPTIONS,
-        'the options of a record call are `{ record }` or `{ record, field }`',
-      ),
-    )
-  }
-  const compiled = compile(declaration)
-  if (compiled.isErr()) {
-    return err(compiled.error)
-  }
-  const { name, ciphertextFields, passthrough } = compiled.value
-  if (field === undefined) {
-    return ok({ compiled: compiled.value, field: undefined })
-  }
-  if (typeof field !== 'string' || !ciphertextFields.has(field)) {
-    const message =
-      typeof field === 'string' && passthrough.has(field)
-        ? 'the field is passed through, so it has no ciphertext'
-        : "the field is not one of the declaration's encrypted fields"
-    return err(
-      refusal(
-        OPTIONS,
-        message,
-        name,
-        typeof field === 'string' ? field : undefined,
-      ),
-    )
-  }
-  return ok({ compiled: compiled.value, field })
 }
 
-/** A new object with no prototype, so no key reaches `Object.prototype`. */
-export function bare(): Record<string, unknown> {
-  return Object.create(null)
+/** Reads the options of a call for a whole record: `{ record }`. */
+export function recordCall(
+  options: RecordCall,
+): Result<Checked, RecipherError> {
+  return readOptions(options).andThen(({ declaration }) => check(declaration))
+}
+
+/** The one field that a field call names, and its checked form. */
+export interface CheckedField {
+  readonly field: string
+  readonly checked: Checked
+}
+
+/**
+ * Reads the options of a call for one field: `{ record, field }`. The
+ * field is one of the declaration's encrypted fields.
+ */
+export function fieldCall(
+  options: FieldCall,
+): Result<CheckedField, RecipherError> {
+  return readOptions(options).andThen(({ declaration, field }) =>
+    check(declaration).andThen((checked) => {
+      const declared =
+        typeof field === 'string'
+          ? checked.fields.find(({ name }) => name === field)
+          : undefined
+      if (typeof field !== 'string' || declared === undefined) {
+        return err(
+          refusal(
+            OPTIONS,
+            "the field is not one of the declaration's encrypted fields",
+            checked.name,
+            typeof field === 'string' ? field : undefined,
+          ),
+        )
+      }
+      if (declared.passthrough) {
+        return err(
+          refusal(
+            OPTIONS,
+            'the field is passed through, so it has no ciphertext',
+            checked.name,
+            field,
+          ),
+        )
+      }
+      return fieldOf(checked, field).map((one) => ({ field, checked: one }))
+    }),
+  )
 }
 
 /**

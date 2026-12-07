@@ -53,6 +53,8 @@ const EXPORTS = [
   'RecordPlan',
   'Json',
   'adapterInterface',
+  'passthroughFrame',
+  'passthroughValue',
   'createTesting',
   'installWrapperFrom',
   'wrapperFrom',

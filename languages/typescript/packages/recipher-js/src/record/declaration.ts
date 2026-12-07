@@ -10,7 +10,9 @@
 import type { RecipherError } from '../error'
 import type { Kind } from '../kinds'
 import { err, ok, type Result } from '../result'
+import type { Plain } from '../value-types'
 import { DECLARATION, refusal } from './errors'
+import { CIPHERTEXT, outputKey, PASSTHROUGH } from './outputs'
 import type {
   CiphertextDeclaration,
   CiphertextOptions,
@@ -48,7 +50,7 @@ export function ciphertext<
 }
 
 /** Declares a field that is kept as it is. See `PassthroughDeclaration`. */
-export function passthrough<T>(): PassthroughDeclaration<T> {
+export function passthrough<T extends Plain>(): PassthroughDeclaration<T> {
   return Object.freeze({ type: 'passthrough' })
 }
 
@@ -69,22 +71,21 @@ export function record<
   })
 }
 
-/** The output key of each index in stack-encrypt's plan and tree. */
-const INDEX_KEYS: Readonly<Record<string, string>> = Object.freeze({
-  equality: 'eq',
-  match: 'match',
-  ore: 'ore',
-  ope: 'ope',
-})
+/** A field of a declaration: its name, and whether it is a passthrough. */
+export interface DeclaredField {
+  readonly name: string
+  readonly passthrough: boolean
+}
 
 /** What `readDeclaration` finds in a declaration. */
 export interface Declaration {
   readonly name: string
+  /** The declaration's own `fields` object. */
   readonly fields: object
-  readonly order: readonly string[]
-  readonly ciphertextFields: ReadonlyMap<string, NullMode | undefined>
-  readonly passthrough: ReadonlySet<string>
-  readonly entries: ReadonlyMap<string, object>
+  /** Each field, in the declaration's order. */
+  readonly declared: readonly DeclaredField[]
+  /** stack-encrypt's plan of the record: each field's entry, by name. */
+  readonly plan: object
 }
 
 /**
@@ -131,11 +132,9 @@ export function readDeclaration(
       ),
     )
   }
-  const order = Object.keys(fields)
-  const ciphertextFields = new Map<string, NullMode | undefined>()
-  const passthrough = new Set<string>()
-  const entries = new Map<string, object>()
-  for (const field of order) {
+  const declared: DeclaredField[] = []
+  const entries: [string, object][] = []
+  for (const field of Object.keys(fields)) {
     if (PROTOTYPE_NAMES.has(field)) {
       return err(
         refusal(
@@ -146,13 +145,14 @@ export function readDeclaration(
         ),
       )
     }
-    const declared: unknown = Reflect.get(fields, field)
+    const given: unknown = Reflect.get(fields, field)
     const type =
-      typeof declared === 'object' && declared !== null
-        ? Reflect.get(declared, 'type')
+      typeof given === 'object' && given !== null
+        ? Reflect.get(given, 'type')
         : undefined
     if (type === 'passthrough') {
-      passthrough.add(field)
+      declared.push({ name: field, passthrough: true })
+      entries.push([field, { context: [name, field], outputs: [PASSTHROUGH] }])
       continue
     }
     if (type !== 'ciphertext') {
@@ -165,22 +165,22 @@ export function readDeclaration(
         ),
       )
     }
-    const entry = ciphertextEntry(declared as object, name, field)
+    const entry = ciphertextEntry(given as object, name, field)
     if (entry.isErr()) {
       return err(entry.error)
     }
-    ciphertextFields.set(field, entry.value.null)
-    entries.set(field, entry.value.entry)
+    declared.push({ name: field, passthrough: false })
+    entries.push([field, entry.value])
   }
-  return ok({ name, fields, order, ciphertextFields, passthrough, entries })
+  return ok({ name, fields, declared, plan: Object.fromEntries(entries) })
 }
 
-/** The plan entry of an encrypted field, and its null mode. */
+/** The plan entry of an encrypted field. */
 function ciphertextEntry(
   declared: object,
   name: string,
   field: string,
-): Result<{ entry: object; null: NullMode | undefined }, RecipherError> {
+): Result<object, RecipherError> {
   const kind: unknown = Reflect.get(declared, 'kind')
   const kindName =
     typeof kind === 'object' && kind !== null
@@ -202,10 +202,10 @@ function ciphertextEntry(
       refusal(DECLARATION, "a field's indexes are an array", name, field),
     )
   }
-  const outputs = ['c']
+  const outputs = [CIPHERTEXT]
   for (const each of index) {
-    const key = typeof each === 'string' ? INDEX_KEYS[each] : undefined
-    if (key === undefined || !Object.hasOwn(INDEX_KEYS, each)) {
+    const key = typeof each === 'string' ? outputKey(each) : undefined
+    if (key === undefined) {
       return err(
         refusal(
           DECLARATION,
@@ -226,5 +226,5 @@ function ciphertextEntry(
   if (nullMode !== undefined) {
     entry.null = nullMode
   }
-  return ok({ entry, null: nullMode as NullMode | undefined })
+  return ok(entry)
 }

@@ -24,17 +24,31 @@ import {
   type CipherOptions,
   type CiphertextFieldName,
   checkCipherOptions,
-  decryptRecord,
+  decryptRecords,
+  decryptValues,
   type Encrypted,
-  encryptRecord,
+  type EncryptedRecord,
+  type EncryptedValue,
+  encryptRecords,
+  encryptValues,
+  type FieldCall,
   type FieldOptions,
+  isFieldCall,
   isRecordCall,
   type Plaintext,
+  type RecordCall,
   type RecordDeclaration,
+  type RecordOpener,
   type RecordOptions,
 } from './record'
 import { err, type Result } from './result'
-import type { Encryptable, Opened, OpenedScalar, Value } from './value-types'
+import type {
+  Encryptable,
+  Opened,
+  OpenedScalar,
+  RecordFields,
+  Value,
+} from './value-types'
 
 /**
  * One encrypted value: opaque bytes, encrypted with a data key of its own.
@@ -60,6 +74,62 @@ export interface Ciphertext<T = OpenedScalar> {
 }
 
 declare const opens: unique symbol
+
+/**
+ * The argument lists that the overloads of `encrypt` allow, without their
+ * type parameters. The implementation takes one of them, and the guards
+ * below say which. So the compiler checks what each call gives the
+ * adapter.
+ */
+type EncryptArgs =
+  | [values: Encryptable | readonly Encryptable[]]
+  | [values: Encryptable | readonly Encryptable[], options: EncryptOptions]
+  | [records: RecordFields | readonly RecordFields[], options: RecordCall]
+  | [values: Encryptable | readonly Encryptable[], options: FieldCall]
+
+/** The argument lists that the overloads of `decrypt` allow. */
+type DecryptArgs =
+  | [ciphertexts: Ciphertext<unknown> | readonly Ciphertext<unknown>[]]
+  | [
+      encrypted: EncryptedRecord | readonly EncryptedRecord[],
+      options: RecordCall,
+    ]
+  | [encrypted: EncryptedValue | readonly EncryptedValue[], options: FieldCall]
+
+/** True for the arguments of a call for one field: `{ record, field }`. */
+function isFieldArgs<A extends readonly unknown[]>(
+  args: A,
+): args is Extract<A, readonly [unknown, FieldCall]> {
+  return args.length === 2 && isFieldCall(args[1])
+}
+
+/** True for the arguments of a call for a whole record: `{ record }`. */
+function isRecordArgs<A extends readonly unknown[]>(
+  args: A,
+): args is Extract<A, readonly [unknown, RecordCall]> {
+  return args.length === 2 && isRecordCall(args[1]) && !isFieldCall(args[1])
+}
+
+/** A native handle that decrypts: a cipher or a keyset. */
+interface Opener extends RecordOpener {
+  decrypt(
+    ciphertexts: Native.Ciphertext | readonly Native.Ciphertext[],
+  ): Promise<Native.Result<unknown>>
+}
+
+/** Decrypts what `args` give, through `native`, for both `decrypt` methods. */
+function decryptWith(
+  native: Opener,
+  args: DecryptArgs,
+): Promise<Result<unknown, RecipherError>> {
+  if (isFieldArgs(args)) {
+    return decryptValues(native, ...args)
+  }
+  if (isRecordArgs(args)) {
+    return decryptRecords(native, ...args)
+  }
+  return settle(native.decrypt(args[0]), (value) => value)
+}
 
 /** Throws the `TypeError` for `new` called on a class with no constructor. */
 function noConstructor(name: string, make: string): never {
@@ -157,23 +227,8 @@ class CipherObject {
     encrypted: readonly NoInfer<Encrypted<R>[F]>[],
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F][], RecipherError>>
-  decrypt(
-    ciphertexts: unknown,
-    ...options: [unknown?]
-  ): Promise<Result<unknown, RecipherError>> {
-    const native = this.#native
-    const [first] = options
-    if (options.length === 1 && isRecordCall(first)) {
-      return decryptRecord(native, ciphertexts, first as object)
-    }
-    // The overloads let only ciphertexts reach this call. The adapter
-    // checks each one at run time.
-    return settle(
-      native.decrypt(
-        ciphertexts as Native.Ciphertext | readonly Native.Ciphertext[],
-      ),
-      (value) => value,
-    )
+  decrypt(...args: DecryptArgs): Promise<Result<unknown, RecipherError>> {
+    return decryptWith(this.#native, args)
   }
 
   /** Returns the type's name. */
@@ -254,11 +309,11 @@ class KeysetObject {
    * the encrypted record. The encrypted record has one object for each
    * encrypted field: its `ciphertext`, and a term for each index the field
    * declares, all as `Uint8Array`s. A passthrough field keeps its value.
-   * That value never reaches stack-encrypt.
    *
-   * A record is an `Err` with the code `recipher_js::record` when it has a
-   * field that its declaration does not declare. So is a record with no
-   * passthrough value.
+   * stack-encrypt checks the record against its declaration. A record
+   * that does not fit is an `Err` with the code
+   * `stack_encrypt::dynamic_source`, and names the field. An example is a
+   * record with a field that its declaration does not declare.
    *
    * `{ record, field }` encrypts a value of one encrypted field, or an
    * array of them, and returns its encrypted value. A field encrypted alone
@@ -294,24 +349,20 @@ class KeysetObject {
     values: readonly V[],
     options: EncryptOptions<K>,
   ): Promise<Result<Ciphertext<OpenedAs<K, V>>[], RecipherError>>
-  encrypt(
-    values: unknown,
-    ...options: [unknown?]
-  ): Promise<Result<unknown, RecipherError>> {
+  encrypt(...args: EncryptArgs): Promise<Result<unknown, RecipherError>> {
     const native = this.#native
-    const [first] = options
-    if (options.length === 1 && isRecordCall(first)) {
-      return encryptRecord(native, values, first as object)
+    if (isFieldArgs(args)) {
+      return encryptValues(native, ...args)
     }
-    // The overloads let only values and their options reach this call. The
-    // adapter checks each argument at run time. It tells no options from
-    // options given as `undefined`, so only the arguments the caller gave
-    // are passed on.
+    if (isRecordArgs(args)) {
+      return encryptRecords(native, ...args)
+    }
+    // The adapter tells no options from options given as `undefined`, so
+    // only the arguments the caller gave are passed on.
     return settle(
-      native.encrypt(
-        values as Encryptable | readonly Encryptable[],
-        ...(options as [EncryptOptions?]),
-      ),
+      args.length === 1
+        ? native.encrypt(args[0])
+        : native.encrypt(args[0], args[1]),
       (value) => value,
     )
   }
@@ -345,23 +396,8 @@ class KeysetObject {
     encrypted: readonly NoInfer<Encrypted<R>[F]>[],
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F][], RecipherError>>
-  decrypt(
-    ciphertexts: unknown,
-    ...options: [unknown?]
-  ): Promise<Result<unknown, RecipherError>> {
-    const native = this.#native
-    const [first] = options
-    if (options.length === 1 && isRecordCall(first)) {
-      return decryptRecord(native, ciphertexts, first as object)
-    }
-    // The overloads let only ciphertexts reach this call. The adapter
-    // checks each one at run time.
-    return settle(
-      native.decrypt(
-        ciphertexts as Native.Ciphertext | readonly Native.Ciphertext[],
-      ),
-      (value) => value,
-    )
+  decrypt(...args: DecryptArgs): Promise<Result<unknown, RecipherError>> {
+    return decryptWith(this.#native, args)
   }
 
   /** Returns the type's name. */

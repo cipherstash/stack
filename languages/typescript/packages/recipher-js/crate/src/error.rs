@@ -104,6 +104,15 @@ pub(crate) enum Error {
     #[error("a ciphertext tree is given as its transport bytes, in a Uint8Array")]
     #[diagnostic(code(recipher_js::not_a_tree))]
     NotATree,
+    /// `passthroughValue` given something that is not the frame of one
+    /// value.
+    #[error("a passthrough value is read from its frame, in a Uint8Array")]
+    #[diagnostic(code(recipher_js::not_a_frame))]
+    NotAFrame,
+    /// `RecordPlan.field` given a name that is not a field of the plan.
+    #[error("the plan has no field of that name")]
+    #[diagnostic(code(recipher_js::no_field))]
+    NoField,
     /// `Ciphertext.fromBytes` given something that is not bytes.
     #[error("a ciphertext is read from a Uint8Array")]
     #[diagnostic(code(recipher_js::not_bytes))]
@@ -605,6 +614,8 @@ mod tests {
             Error::UnsafeInteger,
             Error::NotACiphertext,
             Error::NotATree,
+            Error::NotAFrame,
+            Error::NoField,
             Error::NotBytes,
             Error::Options,
             Error::JsonKind,
@@ -631,6 +642,8 @@ mod tests {
                 | Error::UnsafeInteger
                 | Error::NotACiphertext
                 | Error::NotATree
+                | Error::NotAFrame
+                | Error::NoField
                 | Error::NotBytes
                 | Error::Options
                 | Error::JsonKind
@@ -682,6 +695,8 @@ mod tests {
             Error::Value
             | Error::Threw
             | Error::NotATree
+            | Error::NotAFrame
+            | Error::NoField
             | Error::NotBytes
             | Error::OpenedType { .. }
             | Error::NotADocument

@@ -12,12 +12,10 @@ import { kinds, nullable } from '../kinds'
 import { err, ok } from '../result'
 import {
   type CipherTextNode,
-  DefaultVisitor,
   decodeCipherText,
   encodeCipherText,
-  type MapReader,
-  type SequenceReader,
 } from '../tree'
+import { andThen, mapOf, passthrough, sealed, sequenceOf } from '../visitors'
 
 type Cipher = typeof import('../cipher')
 type RecordModule = typeof import('./index')
@@ -26,9 +24,15 @@ type RecordModule = typeof import('./index')
 interface Entry {
   context: string[]
   outputs: string[]
-  type: string
+  type?: string
   null?: string
 }
+
+/** A fake frame: the place of its value in `frames`. */
+type Frames = unknown[]
+const frameOf = (frames: Frames, value: unknown) =>
+  Uint8Array.of(frames.push(value) - 1)
+const framed = (frames: Frames, frame: Uint8Array) => frames[frame[0] ?? -1]
 
 /** The bytes the fake adapter seals `field` to. */
 const leafOf = (field: string) => new TextEncoder().encode(`c:${field}`)
@@ -40,7 +44,14 @@ const termOf = (field: string, output: string) =>
 function recordTree(
   plan: Record<string, Entry>,
   source: Record<string, unknown>,
+  frames: Frames,
 ): CipherTextNode {
+  const node = (field: string, output: string): CipherTextNode =>
+    output === 'c'
+      ? { kind: 'sealed', leaf: leafOf(field) }
+      : output === 'passthrough'
+        ? { kind: 'passthrough', frame: frameOf(frames, source[field]) }
+        : { kind: 'term', term: termOf(field, output) }
   const entries: [string, CipherTextNode][] = []
   for (const [field, entry] of Object.entries(plan)) {
     if (source[field] === null && entry.null === 'sql') {
@@ -50,65 +61,26 @@ function recordTree(
       field,
       {
         kind: 'map',
-        entries: entry.outputs.map((output) => [
-          output,
-          output === 'c'
-            ? { kind: 'sealed', leaf: leafOf(field) }
-            : { kind: 'term', term: termOf(field, output) },
-        ]),
+        entries: entry.outputs.map((output) => [output, node(field, output)]),
       },
     ])
   }
   return { kind: 'map', entries }
 }
 
-/** The fields of one record of a tree that the package wrote for decrypt. */
-class Fields extends DefaultVisitor<Record<string, string>> {
-  override map(entries: MapReader) {
-    const fields: Record<string, string> = {}
-    for (;;) {
-      const key = entries.nextKey()
-      if (key === undefined) return ok(fields)
-      if (key.isErr()) return err(key.error)
-      const leaf = entries.nextValue(new Ciphertext())
-      if (leaf.isErr()) return err(leaf.error)
-      fields[key.value] = leaf.value
-    }
-  }
-}
+/**
+ * One output of a field in a tree that the package wrote for decrypt: a
+ * ciphertext as its text, or a passthrough's frame.
+ */
+const written = (key: string) =>
+  key === 'c'
+    ? andThen(sealed, (leaf) =>
+        ok<string | Uint8Array>(new TextDecoder().decode(leaf)),
+      )
+    : andThen(passthrough, (frame) => ok<string | Uint8Array>(frame))
 
-/** The one ciphertext of a field, as text, and nothing else. */
-class Ciphertext extends DefaultVisitor<string> {
-  override map(entries: MapReader) {
-    const key = entries.nextKey()
-    if (key === undefined || key.isErr() || key.value !== 'c') {
-      throw new Error('a field the package wrote has only its ciphertext')
-    }
-    const leaf = entries.nextValue(new Leaf())
-    if (entries.nextKey() !== undefined) {
-      throw new Error('a field the package wrote has only its ciphertext')
-    }
-    return leaf
-  }
-}
-
-class Leaf extends DefaultVisitor<string> {
-  override sealed(leaf: Uint8Array) {
-    return ok(new TextDecoder().decode(leaf))
-  }
-}
-
-class FieldsOfRecords extends DefaultVisitor<Record<string, string>[]> {
-  override sequence(elements: SequenceReader) {
-    const records: Record<string, string>[] = []
-    for (;;) {
-      const record = elements.next(new Fields())
-      if (record === undefined) return ok(records)
-      if (record.isErr()) return err(record.error)
-      records.push(record.value)
-    }
-  }
-}
+/** The records of a tree that the package wrote: each field's outputs. */
+const WRITTEN = sequenceOf(mapOf(() => mapOf(written)))
 
 const FAILED = {
   ok: false,
@@ -116,48 +88,64 @@ const FAILED = {
 } as const
 
 /**
- * A fake adapter. Its plan handle keeps the plan object. Its keyset
- * makes a tree from the source records, and its decrypt opens each ciphertext
- * to the text `opened:<field>`.
+ * A fake adapter. Its plan handle keeps the plan object. Its keyset makes
+ * a tree from the source records. Its decrypt opens each ciphertext to the
+ * text `opened:<field>`, and gives `null` for a missing field that takes a
+ * SQL null.
  */
 function fakeAdapter(options: { dropRow?: boolean } = {}) {
   const calls: { name: string; args: unknown[] }[] = []
+  const frames: Frames = []
   const record =
     (name: string, result: (args: unknown[]) => unknown) =>
     (...args: unknown[]) => {
       calls.push({ name, args })
       return result(args)
     }
+  const handle = (plan: Record<string, Entry>): unknown => ({
+    plan,
+    field: record('RecordPlan.field', ([name]) => ({
+      ok: true,
+      value: handle({ [String(name)]: plan[String(name)] as Entry }),
+    })),
+  })
   const read = record('RecordPlan.read', ([plan]) =>
     Object.values(plan as object).some((entry: Entry) => entry.type === 'bad')
       ? FAILED
-      : { ok: true, value: { plan } },
+      : { ok: true, value: handle(plan as Record<string, Entry>) },
   )
-  const encryptRecord = record('encryptRecord', ([source, handle]) => {
-    const { plan } = handle as { plan: Record<string, Entry> }
-    const tree = Array.isArray(source)
-      ? {
-          kind: 'sequence' as const,
-          elements: source
-            .slice(options.dropRow ? 1 : 0)
-            .map((record) => recordTree(plan, record)),
-        }
-      : recordTree(plan, source as Record<string, unknown>)
-    return Promise.resolve({ ok: true, value: encodeCipherText(tree).unwrap() })
+  const encryptRecord = record('encryptRecord', ([source, given]) => {
+    const { plan } = given as { plan: Record<string, Entry> }
+    const elements = (source as Record<string, unknown>[])
+      .slice(options.dropRow ? 1 : 0)
+      .map((record) => recordTree(plan, record, frames))
+    return Promise.resolve({
+      ok: true,
+      value: encodeCipherText({ kind: 'sequence', elements }).unwrap(),
+    })
   })
   const decryptRecord = (name: string) =>
-    record(name, ([tree]) => {
-      const bytes = tree as Uint8Array
-      const opened = (record: Record<string, string>) =>
+    record(name, ([tree, given]) => {
+      const { plan } = given as { plan: Record<string, Entry> }
+      const opened = (fields: Map<string, Map<string, string | Uint8Array>>) =>
         Object.fromEntries(
-          Object.keys(record).map((field) => [field, `opened:${field}`]),
+          Object.entries(plan).map(([field, entry]) => {
+            const frame = fields.get(field)?.get('passthrough')
+            if (frame instanceof Uint8Array) {
+              return [field, framed(frames, frame)]
+            }
+            return [
+              field,
+              fields.has(field) || entry.null !== 'sql'
+                ? `opened:${field}`
+                : null,
+            ]
+          }),
         )
-      const many = decodeCipherText(bytes, new FieldsOfRecords())
+      const records = decodeCipherText(tree as Uint8Array, WRITTEN).unwrap()
       return Promise.resolve({
         ok: true,
-        value: many.isOk()
-          ? many.value.slice(options.dropRow ? 1 : 0).map(opened)
-          : opened(decodeCipherText(bytes, new Fields()).unwrap()),
+        value: records.slice(options.dropRow ? 1 : 0).map(opened),
       })
     })
   class NativeKeyset {
@@ -175,10 +163,18 @@ function fakeAdapter(options: { dropRow?: boolean } = {}) {
       ),
     },
     RecordPlan: { read },
+    passthroughFrame: (value: unknown) => ({
+      ok: true,
+      value: frameOf(frames, value),
+    }),
+    passthroughValue: (frame: Uint8Array) => ({
+      ok: true,
+      value: framed(frames, frame),
+    }),
   }
   const named = (name: string) =>
     calls.filter((call) => call.name === name).map((call) => call.args)
-  return { adapter, named }
+  return { adapter, named, frames }
 }
 
 /** The package's classes and record module over `loaded`, imported fresh. */
@@ -213,13 +209,14 @@ async function setUp(options: { dropRow?: boolean } = {}) {
 const user = { id: 1n, email: 'ada@example.com', age: 36n, notes: 'n' }
 
 describe('a declaration', () => {
-  it('becomes a plan of its encrypted fields, read once', async () => {
+  it('becomes a plan of its fields, read once', async () => {
     const { UserRecord, keyset, named } = await setUp()
     await keyset.encrypt(user, { record: UserRecord })
     await keyset.encrypt(user, { record: UserRecord })
     expect(named('RecordPlan.read')).toEqual([
       [
         {
+          id: { context: ['users', 'id'], outputs: ['passthrough'] },
           email: {
             context: ['users', 'email'],
             outputs: ['c', 'eq'],
@@ -323,11 +320,11 @@ describe('a declaration', () => {
 })
 
 describe('a record', () => {
-  it('reaches the adapter without its passthrough fields', async () => {
+  it('reaches the adapter whole, as a batch of one', async () => {
     const { UserRecord, keyset, named } = await setUp()
     await keyset.encrypt(user, { record: UserRecord })
     const [source] = named('encryptRecord')[0] ?? []
-    expect(source).toEqual({ email: 'ada@example.com', age: 36n, notes: 'n' })
+    expect(source).toEqual([user])
   })
 
   it('becomes a encrypted record of each output, with its passthrough value', async () => {
@@ -359,34 +356,6 @@ describe('a record', () => {
       [],
     )
     expect(named('encryptRecord')).toHaveLength(1)
-  })
-
-  it('that does not fit its declaration is refused before the adapter', async () => {
-    const { UserRecord, keyset, named } = await setUp()
-    const { id: _, ...noId } = user
-    const getter = Object.defineProperty({ ...user }, 'email', {
-      enumerable: true,
-      get() {
-        throw new Error('ada@example.com')
-      },
-    })
-    const cases: [unknown, string | undefined][] = [
-      [{ ...user, extra: 1 }, 'extra'],
-      [noId, 'id'],
-      ['ada', undefined],
-      [[[user]], undefined],
-      [getter, undefined],
-    ]
-    for (const [record, field] of cases) {
-      const refused = await keyset.encrypt(record as never, {
-        record: UserRecord,
-      })
-      expect(refused.err()?.code).toBe('recipher_js::record')
-      expect(refused.err()?.record).toBe('users')
-      expect(refused.err()?.field).toBe(field)
-      expect(refused.err()?.message).not.toContain('ada')
-    }
-    expect(named('encryptRecord')).toHaveLength(0)
   })
 
   it('is refused when the tree has another number of records', async () => {
@@ -495,21 +464,20 @@ describe('the options of a record call', () => {
 })
 
 describe('one field', () => {
-  it('encrypts with the plan of that field alone', async () => {
+  it('encrypts with the plan of that field alone, made once', async () => {
     const { UserRecord, keyset, named } = await setUp()
+    await keyset.encrypt('z', { record: UserRecord, field: 'email' })
     const encrypted = (
       await keyset.encrypt(['a', 'b'], { record: UserRecord, field: 'email' })
     ).unwrap()
+    expect(named('RecordPlan.field')).toEqual([['email']])
     expect(encrypted).toEqual([
       { ciphertext: leafOf('email'), equality: termOf('email', 'eq') },
       { ciphertext: leafOf('email'), equality: termOf('email', 'eq') },
     ])
-    const [, plan] = named('encryptRecord')[0] ?? []
+    const [source, plan] = named('encryptRecord')[1] ?? []
     expect(Object.keys((plan as { plan: object }).plan)).toEqual(['email'])
-    expect(named('encryptRecord')[0]?.[0]).toEqual([
-      { email: 'a' },
-      { email: 'b' },
-    ])
+    expect(source).toEqual([{ email: 'a' }, { email: 'b' }])
   })
 
   it('decrypts from its encrypted value, and a SQL null is null', async () => {
@@ -540,20 +508,27 @@ describe('a encrypted record', () => {
     notes: null,
   }
 
-  it('reaches the adapter as each field ciphertext, without terms', async () => {
-    const { UserRecord, cipher, named } = await setUp()
+  it('reaches the adapter as each ciphertext and passthrough, without terms', async () => {
+    const { UserRecord, cipher, named, frames } = await setUp()
     const opened = (
       await cipher.decrypt({ ...encrypted, extra: 'ignored' } as never, {
         record: UserRecord,
       })
     ).unwrap()
     const [tree] = named('cipher.decryptRecord')[0] ?? []
-    expect(decodeCipherText(tree as Uint8Array, new Fields()).unwrap()).toEqual(
-      {
-        email: 'c:email',
-        age: 'c:age',
-      },
-    )
+    const [written] = decodeCipherText(tree as Uint8Array, WRITTEN).unwrap()
+    expect(
+      [...(written ?? [])].map(([field, outputs]) => [
+        field,
+        [...outputs.keys()],
+      ]),
+    ).toEqual([
+      ['id', ['passthrough']],
+      ['email', ['c']],
+      ['age', ['c']],
+    ])
+    expect(written?.get('email')?.get('c')).toBe('c:email')
+    expect(frames).toContain(1n)
     expect(opened).toEqual({
       id: 1n,
       email: 'opened:email',
@@ -584,24 +559,41 @@ describe('a encrypted record', () => {
     )
   })
 
-  it('that does not fit its declaration is refused before the adapter', async () => {
+  it('whose encrypted field has no ciphertext bytes is refused before the adapter', async () => {
     const { UserRecord, cipher, named } = await setUp()
-    const { id: _, ...noId } = encrypted
+    const getter = Object.defineProperty({ ...encrypted }, 'email', {
+      enumerable: true,
+      get() {
+        throw new Error('ada@example.com')
+      },
+    })
     const cases: [unknown, string | undefined][] = [
-      [noId, 'id'],
-      [{ ...encrypted, email: null }, 'email'],
       [{ ...encrypted, email: { ciphertext: 'c:email' } }, 'email'],
       [{ ...encrypted, age: {} }, 'age'],
-      ['record', undefined],
+      [{ ...encrypted, age: 7 }, 'age'],
+      [getter, undefined],
     ]
     for (const [record, field] of cases) {
       const refused = await cipher.decrypt(record as never, {
         record: UserRecord,
       })
       expect(refused.err()?.code).toBe('recipher_js::encrypted_record')
+      expect(refused.err()?.record).toBe('users')
       expect(refused.err()?.field).toBe(field)
+      expect(refused.err()?.message).not.toContain('ada')
     }
     expect(named('cipher.decryptRecord')).toHaveLength(0)
+  })
+
+  it('leaves out a field it lacks, for stack-encrypt to decide', async () => {
+    const { UserRecord, cipher, named } = await setUp()
+    const { id: _, ...noId } = encrypted
+    await cipher.decrypt({ ...noId, email: null } as never, {
+      record: UserRecord,
+    })
+    const [tree] = named('cipher.decryptRecord')[0] ?? []
+    const [written] = decodeCipherText(tree as Uint8Array, WRITTEN).unwrap()
+    expect([...(written ?? []).keys()]).toEqual(['age'])
   })
 })
 

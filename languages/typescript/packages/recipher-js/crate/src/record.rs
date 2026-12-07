@@ -18,12 +18,13 @@ use napi::bindgen_prelude::{
 };
 use napi::Env;
 use napi_derive::napi;
+use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::dynamic::frame::{
     decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len, DecodeError,
 };
 use stack_encrypt::dynamic::record::{self, Plan};
 use stack_encrypt::{AsProtectedRef, ErrorPayload, SealedValue, StackCipherText};
-use vitaminc_protected::{OpaqueDebug, Protected};
+use vitaminc_protected::{Buffer, OpaqueDebug, Protected};
 
 use crate::cipher::{Confined, Engine};
 use crate::error::{Error, RecipherErrorFields};
@@ -50,14 +51,19 @@ impl RecordPlan {
     /// not throw.
     #[napi(ts_args_type = "plan: object", ts_return_type = "Result<RecordPlan>")]
     pub fn read<'e>(env: &'e Env, plan: Unknown<'_>) -> napi::Result<Object<'e>> {
-        settle(env, plan_of(env, plan), |env, plan| {
-            Ok(RecordPlan {
-                plan: Arc::new(plan),
-            }
-            .into_instance(env)
-            .map_err(not_made)?
-            .to_unknown())
-        })
+        settle(env, plan_of(env, plan), plan_value)
+    }
+
+    /// Returns the plan of one field of this plan, alone. A value of that
+    /// field then encrypts and decrypts without the rest of its record,
+    /// under the same context as in the record.
+    ///
+    /// Fails with `recipher_js::no_field` for a name that is not a field of
+    /// this plan. Fails with stack-encrypt's error for a field that makes
+    /// no plan alone. This method does not throw.
+    #[napi(ts_return_type = "Result<RecordPlan>")]
+    pub fn field<'e>(&self, env: &'e Env, name: String) -> napi::Result<Object<'e>> {
+        settle(env, one_field(&self.plan, &name), plan_value)
     }
 
     /// Returns the type's name.
@@ -65,6 +71,65 @@ impl RecordPlan {
     pub fn describe(&self) -> &'static str {
         "RecordPlan"
     }
+}
+
+/// Returns the JavaScript value of a new plan handle.
+fn plan_value(env: &Env, plan: Plan) -> NativeResult<Unknown<'_>> {
+    Ok(RecordPlan {
+        plan: Arc::new(plan),
+    }
+    .into_instance(env)
+    .map_err(not_made)?
+    .to_unknown())
+}
+
+/// Returns the plan of the field `name` of `plan`, with the plan's
+/// bindings.
+fn one_field(plan: &Plan, name: &str) -> NativeResult<Plan> {
+    let field = plan
+        .fields()
+        .iter()
+        .find(|field| field.name() == name)
+        .ok_or(Error::NoField)?;
+    Plan::new(vec![field.clone()])
+        .and_then(|alone| alone.with_bindings(plan.bindings().to_vec()))
+        .map_err(|error| RecipherErrorFields::engine(&error))
+}
+
+/// Returns the frame of a passthrough value, for a passthrough node of a
+/// ciphertext tree. The value bridge reads the value, as it reads a field
+/// of a record. A passthrough value is not encrypted.
+///
+/// Fails with the value bridge's error for a value it cannot read. This
+/// function does not throw.
+#[napi(ts_args_type = "value: Plain", ts_return_type = "Result<Uint8Array>")]
+pub fn passthrough_frame<'e>(env: &'e Env, value: Unknown<'_>) -> napi::Result<Object<'e>> {
+    settle(env, js::read_plain(env, value), |env, frame| {
+        Uint8Array::from(frame.frame().as_bytes().to_vec())
+            .into_unknown(env)
+            .map_err(not_made)
+    })
+}
+
+/// Returns the value of a passthrough node's frame, as the value bridge
+/// builds it.
+///
+/// Fails with `recipher_js::not_a_frame` when `frame` is not a
+/// `Uint8Array` of one frame. This function does not throw.
+#[napi(ts_args_type = "frame: Uint8Array", ts_return_type = "Result<Plain>")]
+pub fn passthrough_value<'e>(env: &'e Env, frame: Unknown<'_>) -> napi::Result<Object<'e>> {
+    settle(env, frame_of(frame), js::build)
+}
+
+/// Reads bytes as the frame of one value.
+fn frame_of(bytes: Unknown<'_>) -> NativeResult<OwnedFrame> {
+    let bytes = crate::ciphertext::bytes_of(bytes)
+        .map(Protected::from)
+        .ok_or(Error::NotAFrame)?;
+    let bytes = bytes.as_protected_ref();
+    let mut buffer = Buffer::with_capacity(bytes.risky_ref().len());
+    buffer.extend_from_slice(bytes.risky_ref());
+    OwnedFrame::from_buffer(buffer).map_err(|_| Error::NotAFrame.into())
 }
 
 /// Reads a plan from a JavaScript object, through the value bridge.

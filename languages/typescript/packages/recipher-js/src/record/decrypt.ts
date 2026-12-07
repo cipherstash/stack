@@ -2,12 +2,13 @@
  * Decrypts an encrypted record, an array of encrypted records, or the
  * encrypted values of one field.
  *
- * This module writes each field's ciphertext into a ciphertext tree for
- * stack-encrypt. It writes no index term, because a term is one-way. A
- * passthrough field never reaches stack-encrypt: this module copies its
- * value from the encrypted record to the record.
+ * This module changes an encrypted record's shape into a ciphertext tree:
+ * each encrypted field's ciphertext, and each passthrough field's value.
+ * It writes no index term, because a term is one-way. stack-encrypt checks
+ * the tree against the declaration, decrypts it, and returns the record.
  */
 import type * as Native from '../../native'
+import { adapter } from '../adapter'
 import type { RecipherError } from '../error'
 import { settled } from '../native-result'
 import { err, ok, type Result } from '../result'
@@ -17,117 +18,103 @@ import {
   isUint8Array,
   unsupportedShape,
 } from '../tree'
+import type { OpenedRecord, OpenedValue, Plain } from '../value-types'
+import { andThenAsync, collect, exactly, oneOrMany } from './batch'
+import type { DeclaredField } from './declaration'
 import { ENCRYPTED_RECORD, inRecord, refusal } from './errors'
-import { bare, type Compiled, fieldPlan, readOptions } from './plan'
+import { CIPHERTEXT, PASSTHROUGH } from './outputs'
+import { type Checked, fieldCall, recordCall } from './plan'
+import type {
+  EncryptedRecord,
+  EncryptedValue,
+  FieldCall,
+  RecordCall,
+} from './types'
 
-/** The tree node of one encrypted field, or `undefined` for a SQL null. */
-function fieldNode(
-  compiled: Compiled,
-  field: string,
-  value: unknown,
-): Result<CipherTextNode | undefined, RecipherError> {
-  if (value === null || value === undefined) {
-    return compiled.ciphertextFields.get(field) === 'sql'
-      ? ok(undefined)
+/** A tree's entry for one field: its name, and its one output. */
+type Entry = readonly [name: string, node: CipherTextNode]
+
+/** The entry of a field with one output: the node `node`, under `key`. */
+function entry(name: string, key: string, node: CipherTextNode): Entry {
+  return [name, { kind: 'map', entries: [[key, node]] }]
+}
+
+/**
+ * Returns a function that makes the tree entry of one field of an
+ * encrypted record.
+ *
+ * The function returns no entry for a field that the record leaves out.
+ * It returns none for an encrypted field that is `null`. stack-encrypt
+ * then decides. A field with the null mode `sql` decrypts to `null`. Any
+ * other field is refused.
+ */
+function fieldEntry(
+  checked: Checked,
+  record: EncryptedRecord,
+): (field: DeclaredField) => Result<Entry | undefined, RecipherError> {
+  return ({ name, passthrough }) => {
+    if (
+      typeof record !== 'object' ||
+      record === null ||
+      !Object.hasOwn(record, name)
+    ) {
+      return ok(undefined)
+    }
+    const value = record[name]
+    if (passthrough) {
+      return adapter
+        .andThen((native) => settled(native.passthroughFrame(value)))
+        .map((frame) =>
+          entry(name, PASSTHROUGH, { kind: 'passthrough', frame }),
+        )
+    }
+    if (value === null || value === undefined) {
+      return ok(undefined)
+    }
+    const leaf =
+      typeof value === 'object' ? Reflect.get(value, 'ciphertext') : undefined
+    return isUint8Array(leaf)
+      ? ok(entry(name, CIPHERTEXT, { kind: 'sealed', leaf }))
       : err(
           refusal(
             ENCRYPTED_RECORD,
-            'the encrypted record has no ciphertext for the field',
-            compiled.name,
-            field,
+            'an encrypted field is an object with its `ciphertext`, a Uint8Array',
+            checked.name,
+            name,
           ),
         )
   }
-  const leaf =
-    typeof value === 'object' && Object.hasOwn(value, 'ciphertext')
-      ? Reflect.get(value, 'ciphertext')
-      : undefined
-  if (!isUint8Array(leaf)) {
-    return err(
-      refusal(
-        ENCRYPTED_RECORD,
-        'an encrypted field is an object with its `ciphertext`, a Uint8Array',
-        compiled.name,
-        field,
-      ),
-    )
-  }
-  return ok({ kind: 'map', entries: [['c', { kind: 'sealed', leaf }]] })
 }
 
-/** An encrypted record read for decryption. */
-interface ReadEncrypted {
-  readonly node: CipherTextNode
-  readonly passthrough: Record<string, unknown>
+/** Returns a function that makes the tree of one encrypted record. */
+function recordNode(
+  checked: Checked,
+): (record: EncryptedRecord) => Result<CipherTextNode, RecipherError> {
+  return (record) =>
+    collect(checked.fields.map(fieldEntry(checked, record))).map((entries) => ({
+      kind: 'map',
+      entries: entries.filter((each) => each !== undefined),
+    }))
 }
 
-/** Reads an encrypted record of `compiled`, or an encrypted field. */
-function readEncrypted(
-  compiled: Compiled,
-  encrypted: unknown,
-  field: string | undefined,
-): Result<ReadEncrypted, RecipherError> {
+/**
+ * The transport bytes of a batch's tree. A property of an encrypted record
+ * can be a getter that throws. The exception becomes an `Err`.
+ */
+function batchTree(
+  checked: Checked,
+  encrypted: readonly EncryptedRecord[],
+): Result<Uint8Array, RecipherError> {
   try {
-    const entries: [string, CipherTextNode][] = []
-    const kept = bare()
-    if (field !== undefined) {
-      const node = fieldNode(compiled, field, encrypted)
-      if (node.isErr()) {
-        return err(node.error)
-      }
-      if (node.value !== undefined) {
-        entries.push([field, node.value])
-      }
-      return ok({ node: { kind: 'map', entries }, passthrough: kept })
-    }
-    if (
-      typeof encrypted !== 'object' ||
-      encrypted === null ||
-      Array.isArray(encrypted)
-    ) {
-      return err(
-        refusal(
-          ENCRYPTED_RECORD,
-          'an encrypted record is an object of its fields',
-          compiled.name,
-        ),
-      )
-    }
-    for (const name of compiled.order) {
-      const present = Object.hasOwn(encrypted, name)
-      if (compiled.passthrough.has(name)) {
-        if (!present) {
-          return err(
-            refusal(
-              ENCRYPTED_RECORD,
-              'the encrypted record has no value for the field',
-              compiled.name,
-              name,
-            ),
-          )
-        }
-        kept[name] = Reflect.get(encrypted, name)
-        continue
-      }
-      const node = fieldNode(
-        compiled,
-        name,
-        present ? Reflect.get(encrypted, name) : undefined,
-      )
-      if (node.isErr()) {
-        return err(node.error)
-      }
-      if (node.value !== undefined) {
-        entries.push([name, node.value])
-      }
-    }
-    return ok({ node: { kind: 'map', entries }, passthrough: kept })
+    return collect(encrypted.map(recordNode(checked))).andThen((elements) =>
+      encodeCipherText({ kind: 'sequence', elements }),
+    )
   } catch {
     return err(
       refusal(
         ENCRYPTED_RECORD,
         'reading the encrypted record threw an exception',
-        compiled.name,
+        checked.name,
       ),
     )
   }
@@ -137,102 +124,86 @@ function readEncrypted(
 const INSPECT = Symbol.for('nodejs.util.inspect.custom')
 
 /**
- * Gives a decrypted record an `inspect` method that names its fields and
- * hides their values. So `console.log(user)` prints
- * `users { email: [hidden] }`. The method is not enumerable, so a copy, a
- * spread, or `JSON.stringify` of the record leaves it out, and shows the
- * values.
+ * Returns a function that gives a decrypted record an `inspect` method.
+ * The method names the record's fields and hides their values. So
+ * `console.log(user)` prints `users { email: [hidden] }`. The method is not
+ * enumerable, so a copy, a spread, or `JSON.stringify` of the record
+ * leaves it out, and shows the values.
  */
-function hidden(record: object, compiled: Compiled): object {
-  const shown = `${compiled.name} { ${compiled.order
-    .map((name) => `${name}: [hidden]`)
+function hidden(checked: Checked): (record: OpenedRecord) => OpenedRecord {
+  const shown = `${checked.name} { ${checked.fields
+    .map(({ name }) => `${name}: [hidden]`)
     .join(', ')} }`
-  Object.defineProperty(record, INSPECT, { value: () => shown })
-  return record
+  return (record) =>
+    Object.defineProperty(record, INSPECT, { value: () => shown })
 }
 
 /** A native handle that decrypts a record's tree: a cipher or a keyset. */
 export interface RecordOpener {
   decryptRecord(
-    tree: unknown,
+    tree: Uint8Array,
     plan: Native.RecordPlan,
-  ): Promise<Native.Result<unknown>>
+  ): Promise<Native.Result<OpenedRecord | OpenedRecord[]>>
+}
+
+/** The records that a batch's tree decrypted to. */
+function batchOf(
+  opened: OpenedRecord | OpenedRecord[],
+): Result<OpenedRecord[], RecipherError> {
+  return Array.isArray(opened) ? ok(opened) : err(unsupportedShape())
+}
+
+/** Decrypts a batch of encrypted records of `checked`. */
+async function open(
+  opener: RecordOpener,
+  checked: Checked,
+  encrypted: readonly EncryptedRecord[],
+): Promise<Result<OpenedRecord[], RecipherError>> {
+  const opened = await andThenAsync(
+    batchTree(checked, encrypted),
+    async (tree) => settled(await opener.decryptRecord(tree, checked.plan)),
+  )
+  return opened
+    .andThen(batchOf)
+    .andThen(exactly(encrypted.length))
+    .mapErr(inRecord(checked.name))
 }
 
 /**
- * Decrypts an encrypted record, an array of them, or the encrypted values
- * of one field, for `decrypt` with a declaration's options. Every refusal
- * is an `Err`. The promise does not reject.
+ * Decrypts an encrypted record, or an array of them, for `decrypt` with
+ * `{ record }`. Every refusal is an `Err`. The promise does not reject.
  */
-export async function decryptRecord(
+export function decryptRecords(
   opener: RecordOpener,
-  encrypted: unknown,
-  options: object,
-): Promise<Result<unknown, RecipherError>> {
-  const read = readOptions(options)
-  if (read.isErr()) {
-    return err(read.error)
-  }
-  const { compiled, field } = read.value
-  const many = Array.isArray(encrypted)
-  const items: readonly unknown[] = many ? encrypted : [encrypted]
-  if (items.length === 0) {
-    return ok([])
-  }
-  const plan =
-    field === undefined ? ok(compiled.plan) : fieldPlan(compiled, field)
-  if (plan.isErr()) {
-    return err(plan.error)
-  }
-  const records: ReadEncrypted[] = []
-  for (const item of items) {
-    const record = readEncrypted(compiled, item, field)
-    if (record.isErr()) {
-      return err(record.error)
-    }
-    records.push(record.value)
-  }
-  const nodes = records.map((record) => record.node)
-  const tree = encodeCipherText(
-    many ? { kind: 'sequence', elements: nodes } : (nodes[0] as CipherTextNode),
+  encrypted: EncryptedRecord | readonly EncryptedRecord[],
+  options: RecordCall,
+): Promise<Result<OpenedRecord | OpenedRecord[], RecipherError>> {
+  return andThenAsync(recordCall(options), (checked) =>
+    oneOrMany(encrypted, async (batch) =>
+      (await open(opener, checked, batch)).map((records) =>
+        records.map(hidden(checked)),
+      ),
+    ),
   )
-  if (tree.isErr()) {
-    return err(tree.error)
-  }
-  const result = await opener.decryptRecord(tree.value, plan.value)
-  const opened = settled(result).mapErr((error) =>
-    inRecord(error, compiled.name),
+}
+
+/**
+ * Decrypts an encrypted value of one field, or an array of them, for
+ * `decrypt` with `{ record, field }`. A value is decrypted as a record of
+ * that one field. Every refusal is an `Err`. The promise does not reject.
+ */
+export function decryptValues(
+  opener: RecordOpener,
+  encrypted: EncryptedValue | readonly EncryptedValue[],
+  options: FieldCall,
+): Promise<
+  Result<OpenedValue | Plain | (OpenedValue | Plain)[], RecipherError>
+> {
+  return andThenAsync(fieldCall(options), ({ field, checked }) =>
+    oneOrMany(encrypted, async (batch) => {
+      const records = batch.map((value) => Object.fromEntries([[field, value]]))
+      const opened = await open(opener, checked, records)
+      return opened.map((values) => values.map((record) => record[field]))
+    }),
   )
-  if (opened.isErr()) {
-    return err(opened.error)
-  }
-  const openedRecords: readonly unknown[] = many
-    ? Array.isArray(opened.value)
-      ? opened.value
-      : []
-    : [opened.value]
-  if (openedRecords.length !== items.length) {
-    return err(inRecord(unsupportedShape(), compiled.name))
-  }
-  const out: unknown[] = []
-  for (const [i, openedRecord] of openedRecords.entries()) {
-    if (typeof openedRecord !== 'object' || openedRecord === null) {
-      return err(inRecord(unsupportedShape(), compiled.name))
-    }
-    /** A field's opened value, or `null` when the tree had no ciphertext. */
-    const openedField = (name: string): unknown =>
-      Object.hasOwn(openedRecord, name) ? Reflect.get(openedRecord, name) : null
-    if (field !== undefined) {
-      out.push(openedField(field))
-      continue
-    }
-    const record: Record<string, unknown> = {}
-    for (const name of compiled.order) {
-      record[name] = compiled.passthrough.has(name)
-        ? records[i]?.passthrough[name]
-        : openedField(name)
-    }
-    out.push(hidden(record, compiled))
-  }
-  return ok(many ? out : out[0])
 }

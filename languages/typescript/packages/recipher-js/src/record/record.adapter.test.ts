@@ -127,6 +127,96 @@ describe('a record', () => {
     expect(refused.isErr()).toBe(true)
     expect(refused.err()?.record).toBe('users')
   })
+
+  it('that does not fit its declaration is refused by stack-encrypt, with the field', async () => {
+    const { keyset: k } = await keyset()
+    const { id: _, ...noId } = user
+    const getter = Object.defineProperty({ ...user }, 'email', {
+      enumerable: true,
+      get() {
+        throw new Error('ada@example.com')
+      },
+    })
+    const cases: [unknown, string, string | undefined][] = [
+      [{ ...user, extra: 1 }, 'stack_encrypt::dynamic_source', 'extra'],
+      [noId, 'stack_encrypt::dynamic_source', 'id'],
+      [{ ...user, age: 'old' }, 'stack_encrypt::dynamic_source', 'age'],
+      ['ada', 'stack_encrypt::dynamic_source', undefined],
+      [getter, 'recipher_js::threw', undefined],
+    ]
+    for (const [given, code, field] of cases) {
+      const refused = await k.encrypt(given as never, { record: UserRecord })
+      expect(refused.err()?.code).toBe(code)
+      expect(refused.err()?.record).toBe('users')
+      expect(refused.err()?.field).toBe(field)
+      expect(refused.err()?.message).not.toContain('ada')
+    }
+  })
+})
+
+describe('a passthrough field', () => {
+  const Kept = record('kept', {
+    secret: ciphertext(kinds.string),
+    kept: passthrough(),
+  })
+
+  it('keeps plain data through encrypt and decrypt', async () => {
+    const { cipher, keyset: k } = await keyset()
+    const values = [
+      'ada',
+      1,
+      1.5,
+      1n,
+      true,
+      null,
+      undefined,
+      new Date(0),
+      [1, 'a'],
+      { a: 1, b: { c: 'x' } },
+    ]
+    for (const kept of values) {
+      const given = { secret: 's', kept }
+      const encrypted = (await k.encrypt(given, { record: Kept })).unwrap()
+      expect(encrypted.kept).toEqual(kept)
+      const opened = await cipher.decrypt(encrypted, { record: Kept })
+      expect(opened.unwrap()).toEqual(given)
+    }
+  })
+
+  it('refuses a value that is not plain data', async () => {
+    const { keyset: k } = await keyset()
+    class Money {
+      constructor(readonly cents: number) {}
+    }
+    for (const kept of [new Money(5), new Map([['a', 1]])]) {
+      const refused = await k.encrypt({ secret: 's', kept } as never, {
+        record: Kept,
+      })
+      expect(refused.err()?.code).toBe('recipher_js::not_plain')
+      expect(refused.err()?.record).toBe('kept')
+    }
+  })
+})
+
+describe('an encrypted record that does not fit its declaration', () => {
+  it('is refused by stack-encrypt, with the field', async () => {
+    const { cipher, keyset: k } = await keyset()
+    const encrypted = (await k.encrypt(user, { record: UserRecord })).unwrap()
+    const { id: _, ...noId } = encrypted
+    const cases: [unknown, string | undefined][] = [
+      [noId, 'id'],
+      [{ ...encrypted, email: null }, 'email'],
+      ['record', 'id'],
+    ]
+    for (const [given, field] of cases) {
+      const refused = await cipher.decrypt(given as never, {
+        record: UserRecord,
+      })
+      expect(refused.err()?.code).toBe('stack_encrypt::dynamic_record')
+      expect(refused.err()?.record).toBe('users')
+      expect(refused.err()?.field).toBe(field)
+    }
+  })
 })
 
 describe('one field', () => {
