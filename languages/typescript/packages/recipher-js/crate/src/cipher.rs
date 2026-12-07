@@ -143,6 +143,8 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
         open(env, &self.engine, ciphertext, Confined::No)
     }
 
+    /// Internal to the package: the package's declarations do not have it.
+    ///
     /// Decrypts a record from its ciphertext tree, with the plan it was
     /// encrypted with. `tree` is the transport bytes that
     /// `keyset.encryptRecord` returned. The record can be from any of this
@@ -156,10 +158,7 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
     /// `tree` is not a `Uint8Array` of one ciphertext tree. A plan
     /// that does not fit the tree is Stack Encrypt's error. The promise
     /// does not reject.
-    #[napi(
-        ts_args_type = "tree: Uint8Array, plan: Readonly<Record<string, unknown>>",
-        ts_return_type = "Promise<Result<unknown, RecipherError>>"
-    )]
+    #[napi(skip_typescript)]
     pub fn decrypt_record<'e>(
         &self,
         env: &'e Env,
@@ -291,6 +290,8 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
         open(env, &self.engine, ciphertext, Confined::ToDefault)
     }
 
+    /// Internal to the package: the package's declarations do not have it.
+    ///
     /// Encrypts a record with a plan, and returns the record's ciphertext
     /// tree as transport bytes. Read the tree with `decodeCipherText`.
     ///
@@ -311,10 +312,7 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
     /// `number` outside the safe range, 2^53 - 1 either side of zero, in a
     /// field of an integer type: pass that integer as a `bigint`. The
     /// promise does not reject.
-    #[napi(
-        ts_args_type = "record: unknown, plan: Readonly<Record<string, unknown>>",
-        ts_return_type = "Promise<Result<Uint8Array, RecipherError>>"
-    )]
+    #[napi(skip_typescript)]
     pub fn encrypt_record<'e>(
         &self,
         env: &'e Env,

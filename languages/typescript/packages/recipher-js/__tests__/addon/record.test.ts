@@ -16,6 +16,26 @@ import {
   type Visitor,
 } from '../../src/tree'
 
+/**
+ * The binding's two record calls. The package's declarations do not have
+ * them, so the tests declare them here.
+ */
+interface RecordCalls {
+  encryptRecord(
+    record: unknown,
+    plan: object,
+  ): Promise<Result<Uint8Array, RecipherError>>
+  decryptRecord(
+    tree: Uint8Array,
+    plan: object,
+  ): Promise<Result<unknown, RecipherError>>
+}
+
+/** A cipher or a keyset, with the binding's record calls. */
+function calls(target: object): RecordCalls {
+  return target as RecordCalls
+}
+
 const plan = {
   age: { context: ['users', 'age'], outputs: ['c', 'eq'], type: 'uint32' },
   name: { context: ['users', 'name'], outputs: ['passthrough'] },
@@ -106,7 +126,7 @@ describe('a record', () => {
     const cipher = (await testCipher()).unwrap()
     const record = { age: 34, name: 'Ada' }
     const tree = (
-      await cipher.defaultKeyset().encryptRecord(record, plan)
+      await calls(cipher.defaultKeyset()).encryptRecord(record, plan)
     ).unwrap()
     expect(tree).toBeInstanceOf(Uint8Array)
 
@@ -115,7 +135,7 @@ describe('a record', () => {
     expect(fields.age).toEqual(['c', 'eq'])
     expect(fields.name).toEqual(['passthrough'])
 
-    const opened = (await cipher.decryptRecord(tree, plan)).unwrap()
+    const opened = (await calls(cipher).decryptRecord(tree, plan)).unwrap()
     expect(opened).toEqual({ age: 34n, name: 'Ada' })
   })
 
@@ -126,7 +146,7 @@ describe('a record', () => {
       { age: 2, name: 'b' },
     ]
     const tree = (
-      await cipher.defaultKeyset().encryptRecord(rows, plan)
+      await calls(cipher.defaultKeyset()).encryptRecord(rows, plan)
     ).unwrap()
     expect(decodeCipherText(tree, new Rows()).unwrap()).toBe(2)
 
@@ -134,7 +154,7 @@ describe('a record', () => {
       decodeCipherText(tree, new Whole()).unwrap(),
     ).unwrap()
     expect(written).toEqual(tree)
-    const opened = (await cipher.decryptRecord(written, plan)).unwrap()
+    const opened = (await calls(cipher).decryptRecord(written, plan)).unwrap()
     expect(opened).toEqual([
       { age: 1n, name: 'a' },
       { age: 2n, name: 'b' },
@@ -146,7 +166,7 @@ describe('a record', () => {
     const wide = {
       id: { context: ['users', 'id'], outputs: ['c'], type: 'uint64' },
     }
-    const keyset = cipher.defaultKeyset()
+    const keyset = calls(cipher.defaultKeyset())
     // The literal 9007199254740993 is already the number 2^53.
     for (const id of [2 ** 53, -(2 ** 53), 1e17]) {
       const out = await keyset.encryptRecord({ id }, wide)
@@ -160,21 +180,24 @@ describe('a record', () => {
     const big = (
       await keyset.encryptRecord({ id: 2n ** 53n + 1n }, wide)
     ).unwrap()
-    const opened = (await cipher.decryptRecord(big, wide)).unwrap()
+    const opened = (await calls(cipher).decryptRecord(big, wide)).unwrap()
     expect(opened).toEqual({ id: 2n ** 53n + 1n })
   })
 
   it('refuses bytes that are not one tree, and names no value', async () => {
     const cipher = (await testCipher()).unwrap()
     const tree = (
-      await cipher.defaultKeyset().encryptRecord({ age: 34, name: 'Ada' }, plan)
+      await calls(cipher.defaultKeyset()).encryptRecord(
+        { age: 34, name: 'Ada' },
+        plan,
+      )
     ).unwrap()
     for (const bad of [
       tree.subarray(0, tree.length - 1),
       Uint8Array.of(0x02),
       'not bytes',
     ]) {
-      const out = await cipher.decryptRecord(bad as Uint8Array, plan)
+      const out = await calls(cipher).decryptRecord(bad as Uint8Array, plan)
       expect(out.err()?.code).toBe('recipher_js::not_a_tree')
       expect(out.err()?.message).not.toContain('Ada')
     }

@@ -99,9 +99,9 @@ pub(crate) enum Error {
         help("Read stored bytes with Ciphertext.fromBytes.")
     )]
     NotACiphertext,
-    /// `decryptRecord` given something that is not the transport bytes of
-    /// one ciphertext tree.
-    #[error("decryptRecord takes a ciphertext tree, as the bytes that encryptRecord returns")]
+    /// A record's decrypt call given something that is not the transport
+    /// bytes of one ciphertext tree.
+    #[error("a ciphertext tree is given as its transport bytes, in a Uint8Array")]
     #[diagnostic(code(recipher_js::not_a_tree))]
     NotATree,
     /// `Ciphertext.fromBytes` given something that is not bytes.

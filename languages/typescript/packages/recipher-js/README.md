@@ -381,20 +381,12 @@ The package's `build` and `test` scripts never run cargo.
 The addon is loaded when the package is imported.
 The ECMAScript module (ESM) build and the CommonJS build load the same addon, so the two builds share its classes.
 
-## Records as ciphertext trees
+## Ciphertext trees
 
-`keyset.encryptRecord(record, plan)` encrypts a record and returns its ciphertext tree, as transport bytes.
-A record is an object of fields, or an array of them.
-The plan names each field: the context it is encrypted under, its outputs, and its type.
-An output is the sealed value (`c`), a passthrough value, or a search term such as `eq`.
-
-```ts
-const plan = {
-  age: { context: ['users', 'age'], outputs: ['c', 'eq'], type: 'uint32' },
-}
-const tree = (await keyset.encryptRecord({ age: 34 }, plan)).unwrap()
-const record = (await cipher.decryptRecord(tree, plan)).unwrap()
-```
+Stack Encrypt encrypts a record to a ciphertext tree.
+A tree has the record's sealed values, its passthrough values and its search terms.
+The tree crosses to TypeScript as transport bytes.
+No public call returns a tree yet: see [What is not here yet](#what-is-not-here-yet).
 
 Read a tree with `decodeCipherText(tree, visitor)`.
 A visitor has one method for each kind of node: `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` and `term`.
@@ -415,6 +407,7 @@ A passthrough value is plaintext in the bytes.
 These features are not built yet:
 
 - `opaque(..)`, for a whole object;
+- records: `encrypt` and `decrypt` take one value, not a row;
 - stored types built from a record's tree;
 - search terms;
 - credentials passed in code;
