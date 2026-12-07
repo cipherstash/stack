@@ -2,7 +2,7 @@
 //!
 //! [`seal`] encrypts one leaf's plaintext under a data key and an AAD, and
 //! [`open`] decrypts one. The bytes of a leaf are laid out as
-//! [`leaf_layout`](crate::sealed::leaf_layout) says:
+//! [`sealed::ciphertext`](crate::sealed::ciphertext) says:
 //! `version ‖ nonce ‖ ciphertext ‖ tag`. Each leaf has a fresh random
 //! 96-bit nonce. The version is bound into the leaf's AAD.
 //!
@@ -29,7 +29,7 @@ pub(crate) use nonce::{Nonce, Nonces};
 #[cfg(any(target_arch = "wasm32", stack_encrypt_rust_crypto))]
 pub(crate) use rust_crypto::CipherKey;
 
-use crate::sealed::leaf_layout::{CipherText, CipherTextBuilder, WIRE_VERSION};
+use crate::sealed::ciphertext::{CipherText, CipherTextBuilder, WIRE_VERSION};
 use recipher_aead::{Context, Plaintext, Unspecified};
 
 /// The length of an AES-256-GCM nonce, in bytes.

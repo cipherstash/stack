@@ -19,7 +19,7 @@ use vitaminc::random::SafeRand;
 use vitaminc_hmac::HmacSha256Prf;
 
 use crate::cipher::aes::{self, CipherKey, Nonces};
-use crate::sealed::leaf_layout::CipherText;
+use crate::sealed::ciphertext::CipherText;
 use vitaminc_prf::{BlockVisitor, IntoPrfContext, PrfValue};
 use vitaminc_protected::{AsProtectedRef, Controlled, Protected};
 use zeroize::Zeroizing;

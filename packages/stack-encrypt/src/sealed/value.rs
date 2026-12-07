@@ -1,6 +1,6 @@
 //! The sealed leaf: [`SealedValue`], and its byte layout.
 
-use crate::sealed::leaf_layout::CipherText;
+use crate::sealed::ciphertext::CipherText;
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

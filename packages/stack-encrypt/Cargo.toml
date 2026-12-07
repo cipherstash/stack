@@ -129,7 +129,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror = { workspace = true }
 uuid = { workspace = true }
 zeroize = { workspace = true }
-# The bytes of a sealed leaf (`sealed::leaf_layout`), and their serde form:
+# The bytes of a sealed leaf (`sealed::ciphertext`), and their serde form:
 # one byte string.
 bytes = { version = "1", features = ["serde"] }
 

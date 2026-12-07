@@ -1,14 +1,7 @@
-//! Consuming readers over native encryption output.
-//!
-//! A destination that stores encrypted output in its own shape (an EQL
-//! envelope, say) implements [`Transcode`] with a [`Visitor`]; the cipher's
-//! native output is a [`Reader`] that drives it. Reading moves the existing
-//! leaves, markers, and terms into the destination as they are: nothing is
-//! serialised, re-encrypted, or gathered into an intermediate tree first.
-//!
-//! What a reader hands over is what the cipher produced, no more: a sealed
-//! leaf or marker is authenticated ciphertext, but passthrough metadata and
-//! terms are not, and a visitor must not present them as such.
+//! The ciphertext tree, [`StackCipherText`], and the readers that give its
+//! parts to a destination. The readers are public in
+//! [`sealed::transcode`](crate::sealed::transcode).
+
 use crate::index::{EqualityTerm, MatchConfig, MatchTerms, OpeTerm, OreBlockTerm, OreTerm};
 use crate::{CipherText, Error, PassthroughFrame, SealedValue, Term};
 use recipher_aead::Node;
@@ -19,7 +12,8 @@ use recipher_aead::Node;
 /// `Single`, a `Vec` yields `Sequence` (or `EmptySequence`), a `HashMap` or
 /// struct yields `Map` (or `EmptyMap`). Map keys are stored in the clear but
 /// bound into their value's AAD. A passthrough subtree travels in the clear
-/// as a [`PassthroughFrame`]: the subtree's frame bytes.
+/// as a [`PassthroughFrame`]: the subtree's
+/// frame bytes.
 pub type StackCipherText = Node<SealedValue>;
 
 /// An encrypted output that can drive a destination visitor.

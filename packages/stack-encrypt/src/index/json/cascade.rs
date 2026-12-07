@@ -125,7 +125,7 @@ pub(crate) fn children_of(
 mod tests {
     use super::*;
     use crate::cipher::aes::{self, CipherKey, Nonces};
-    use crate::sealed::leaf_layout::CipherText;
+    use crate::sealed::ciphertext::CipherText;
     use recipher_aead::Context;
     use vitaminc_protected::Protected;
 
