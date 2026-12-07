@@ -16,10 +16,11 @@ import (
 // host directory and lets the operating system resolve it, symlinks
 // included, with the host process's permissions: a profile entry that is
 // a symlink to a file elsewhere would read, and a current_workspace that
-// is a symlink would write, outside the boundary ADR-0005 draws. Here
-// every path the guest names is first resolved by os.Root — which follows
-// symlinks only while they stay inside the directory and refuses the ones
-// that leave it — and only a path that stays inside reaches the mount.
+// is a symlink would write, outside the boundary stack-encrypt ADR-0005
+// draws. Here every path the guest names is first resolved by os.Root —
+// which follows symlinks only while they stay inside the directory and
+// refuses the ones that leave it — and only a path that stays inside
+// reaches the mount.
 //
 // The check runs before the operation rather than as part of it: os.Root
 // answers where the path leads, and wazero's mount then performs the

@@ -115,8 +115,8 @@ check() {
 check stack-auth --no-default-features
 check stack-kms --no-default-features
 check stack-encrypt --no-default-features
-# The Go binding's credential guest (ADR-0005) compiles stack-profile for
-# WASI: the hostname and the process id are native-only there.
+# The Go binding's credential guest (stack-encrypt ADR-0005) compiles
+# stack-profile for WASI: the hostname and the process id are native-only there.
 check stack-profile
 # The ABI every guest under languages/golang shares (allocator, registry,
 # status table, transport import); its export and import modules exist only
@@ -363,8 +363,8 @@ mise x --env test -- cargo nextest run
 description = "Format check, vet and test the Go module (languages/golang: encrypt, auth and the internal packages) against the embedded guests; needs `wasm:guest:build` and `wasm:auth-guest:build` first"
 # The body lives in scripts/go-binding-test.sh so the macOS and Windows CI
 # jobs (which have Go but not mise) run exactly the same checks. One module
-# at languages/golang holds every Go package (ADR-0005 §4); the guest it
-# embeds is named relative to the module root.
+# at languages/golang holds every Go package (stack-encrypt ADR-0005 §4);
+# the guest it embeds is named relative to the module root.
 run = "scripts/go-binding-test.sh languages/golang"
 
 [tasks."go:lint"]

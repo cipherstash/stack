@@ -7,7 +7,7 @@ import "fmt"
 // cannot be wiped; a byte slice prints its contents under %v. This type
 // prints a redaction under every verb, whether formatted as a value or a
 // pointer, hands its bytes only to this package tree, and is wiped once
-// consumed (see ADR-0005, decision 5).
+// consumed (see stack-encrypt ADR-0005, decision 5).
 //
 // auth reads one out of the developer profile; encrypt takes it
 // in its credentials and wipes it once the key is in guest memory. Both
