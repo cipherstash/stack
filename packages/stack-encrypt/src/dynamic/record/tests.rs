@@ -6999,3 +6999,130 @@ mod every_refusal_names_its_field_and_reason {
         assert!(Error::Internal.in_field("age").field().is_none());
     }
 }
+
+mod given_a_field_that_asks_for_its_label {
+    use super::*;
+
+    /// `email` sealed with an equality term and its label, under
+    /// `users/email`.
+    fn labelled() -> Plan {
+        plan(obj(vec![(
+            "email",
+            typed(label("email"), &["c", "eq", "label"], "string"),
+        )]))
+        .expect("the plan is accepted")
+    }
+
+    fn record() -> Tree {
+        obj(vec![("email", s("ada@example.com"))])
+    }
+
+    /// The outputs of the record's one field, by key.
+    fn outputs(record: StackCipherText) -> Vec<(String, StackCipherText)> {
+        let (_, field) = map(record).pop().expect("one field");
+        map(field)
+    }
+
+    #[tokio::test]
+    async fn the_label_is_in_the_tree_beside_the_ciphertext() {
+        let cipher = cipher().await;
+        let stored = seal(&cipher.default_keyset(), record(), &labelled()).await;
+        let outputs = outputs(stored);
+        let keys: Vec<&str> = outputs.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(keys, ["c", "eq", "label"], "the label comes last");
+        let CipherText::Label(frame) = &outputs[2].1 else {
+            panic!("the label output is a label node")
+        };
+        let expected = recipher_aead::to_frame(vec!["users", "email"]).expect("frames");
+        assert_eq!(
+            frame.0,
+            expected.risky_ref().to_vec(),
+            "the label node contains the field's label"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_record_with_its_own_label_decrypts() {
+        let cipher = cipher().await;
+        let stored = seal(&cipher.default_keyset(), record(), &labelled()).await;
+        assert_eq!(
+            open(&cipher, stored, &labelled()).await,
+            record(),
+            "the record decrypts"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_plan_that_does_not_ask_for_the_label_still_checks_a_stored_one() {
+        let cipher = cipher().await;
+        let stored = seal(&cipher.default_keyset(), record(), &labelled()).await;
+        let plain = plan(obj(vec![(
+            "email",
+            typed(label("email"), &["c", "eq"], "string"),
+        )]))
+        .expect("the plan is accepted");
+        assert_eq!(
+            open(&cipher, stored, &plain).await,
+            record(),
+            "a stored label that matches is accepted"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_label_of_another_field_is_refused_before_any_key_request() {
+        let cipher = cipher().await;
+        let stored = seal(&cipher.default_keyset(), record(), &labelled()).await;
+        // The same record, read as the field `name` of the same table.
+        let (_, field) = map(stored).pop().expect("one field");
+        let moved = CipherText::Map(vec![("name".to_string(), field)]);
+        let other = plan(obj(vec![(
+            "name",
+            typed(label("name"), &["c", "eq", "label"], "string"),
+        )]))
+        .expect("the plan is accepted");
+        let retrieved = retrieves(&cipher);
+        let refused = decrypt(&cipher, moved, &other, None)
+            .err()
+            .expect("refused");
+        assert!(
+            matches!(refused, Error::Cipher(crate::Error::ContextMismatch { .. })),
+            "a label that is not the field's is a context mismatch, got {refused:?}"
+        );
+        assert_eq!(retrieves(&cipher), retrieved, "no key is requested");
+    }
+
+    #[tokio::test]
+    async fn a_label_node_that_contains_no_label_is_refused() {
+        let cipher = cipher().await;
+        let stored = seal(&cipher.default_keyset(), record(), &labelled()).await;
+        let (name, field) = map(stored).pop().expect("one field");
+        let forged: Vec<(String, StackCipherText)> = map(field)
+            .into_iter()
+            .map(|(key, node)| match node {
+                // The frame of a null is not a label.
+                CipherText::Label(_) => (key, CipherText::Label(PassthroughFrame(vec![0x00]))),
+                other => (key, other),
+            })
+            .collect();
+        let record = CipherText::Map(vec![(name, CipherText::Map(forged))]);
+        let refused = decrypt(&cipher, record, &labelled(), None)
+            .err()
+            .expect("refused");
+        assert_eq!(refused.reason(), Some(Reason::NotLabel), "got {refused:?}");
+        assert_eq!(refused.field(), Some("email"), "the error names the field");
+    }
+
+    #[test]
+    fn a_label_with_no_ciphertext_is_refused_by_the_plan() {
+        let refused = plan(obj(vec![(
+            "email",
+            typed(label("email"), &["eq", "label"], "string"),
+        )]))
+        .expect_err("refused");
+        assert_eq!(
+            refused.reason(),
+            Some(Reason::LabelWithoutCiphertext),
+            "got {refused:?}"
+        );
+    }
+}
