@@ -175,7 +175,7 @@ fn stored(case: &Case, vector: &Vector) -> StackCipherText {
             ),
             (
                 "eq".into(),
-                CipherText::Passthrough(common::passthrough(unhex(&vector.equality))),
+                CipherText::Term(stack_encrypt::Term::new(unhex(&vector.equality))),
             ),
         ]),
     ));
@@ -193,14 +193,11 @@ fn text_outputs(row: &StackCipherText) -> &[(String, StackCipherText)] {
 }
 /// The equality term a stored row holds for `text`.
 fn equality_term(row: &StackCipherText) -> Vec<u8> {
-    let (_, CipherText::Passthrough(term)) =
-        text_outputs(row).iter().find(|(k, _)| k == "eq").unwrap()
+    let (_, CipherText::Term(term)) = text_outputs(row).iter().find(|(k, _)| k == "eq").unwrap()
     else {
         panic!("term")
     };
-    recipher_frame::serde::from_slice::<&[u8]>(&term.0)
-        .unwrap()
-        .to_vec()
+    term.as_bytes().to_vec()
 }
 /// The context a stored row names and its sealed `text`, as the
 /// combinators open it: under `<tenant>/text`.

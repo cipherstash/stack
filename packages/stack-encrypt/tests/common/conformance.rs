@@ -253,16 +253,10 @@ pub fn stored_outputs(
     let CipherText::Single(leaf) = &outputs.iter().find(|(name, _)| name == "c").unwrap().1 else {
         panic!("expected ciphertext")
     };
-    let CipherText::Passthrough(term) = &outputs.iter().find(|(name, _)| name == "eq").unwrap().1
-    else {
+    let CipherText::Term(term) = &outputs.iter().find(|(name, _)| name == "eq").unwrap().1 else {
         panic!("expected equality bytes")
     };
-    Some((
-        recipher_frame::serde::from_slice::<&[u8]>(&term.0)
-            .unwrap()
-            .to_vec(),
-        leaf.to_bytes().len(),
-    ))
+    Some((term.as_bytes().to_vec(), leaf.to_bytes().len()))
 }
 pub fn refusal(error: &stack_encrypt::dynamic::Error, code: &str, reason: &str, field: &str) {
     use miette::Diagnostic;

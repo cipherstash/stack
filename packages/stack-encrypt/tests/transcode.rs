@@ -9,7 +9,7 @@ use stack_encrypt::target::{self, Borrowed, DecryptSource, EncryptTarget};
 use stack_encrypt::{
     nonempty, CipherText, ContextPiece, DecryptField, DecryptFrom, Decryptable, Decryption,
     Encrypt, EncryptInto, Encryption, Error, IntoContext, MaybeEmpty, NonEmpty, PassthroughFrame,
-    SealedValue, StackCipherText,
+    SealedValue, StackCipherText, Term,
 };
 use std::sync::atomic::Ordering;
 use zeroize::Zeroize;
@@ -357,6 +357,7 @@ enum Stored {
     EmptyList(SealedValue),
     EmptyObject(SealedValue),
     Metadata(PassthroughFrame),
+    Term(Vec<u8>),
 }
 struct TreeVisitor;
 impl Visitor for TreeVisitor {
@@ -387,6 +388,9 @@ impl Visitor for TreeVisitor {
     fn passthrough(self, value: PassthroughFrame) -> Result<Stored, Error> {
         Ok(Stored::Metadata(value))
     }
+    fn term(self, term: Term) -> Result<Stored, Error> {
+        Ok(Stored::Term(term.into_bytes()))
+    }
 }
 impl Stored {
     fn native(self) -> StackCipherText {
@@ -399,6 +403,7 @@ impl Stored {
             Self::EmptyList(v) => CipherText::EmptySequence(v),
             Self::EmptyObject(v) => CipherText::EmptyMap(v),
             Self::Metadata(v) => CipherText::Passthrough(v),
+            Self::Term(v) => CipherText::Term(Term::new(v)),
         }
     }
 }
@@ -546,5 +551,30 @@ async fn native_readers_preserve_map_keys_and_authenticated_markers() {
         common::passthrough_u32(&value),
         17,
         "passthrough metadata reaches the destination as it was given"
+    );
+    let stored = CipherText::Term(Term::new(vec![1, 2, 3]))
+        .read(TreeVisitor)
+        .unwrap();
+    let Stored::Term(bytes) = stored else {
+        panic!("a term")
+    };
+    assert_eq!(
+        bytes,
+        [1, 2, 3],
+        "a term's bytes reach the destination as they were given"
+    );
+}
+
+/// A visitor that does not take a term refuses one.
+#[test]
+fn a_term_is_refused_by_a_visitor_that_does_not_take_one() {
+    struct Nothing;
+    impl Visitor for Nothing {
+        type Value = ();
+    }
+    let result = CipherText::Term(Term::new(vec![1])).read(Nothing);
+    assert!(
+        matches!(result, Err(Error::UnsupportedShape)),
+        "the default refuses a term"
     );
 }

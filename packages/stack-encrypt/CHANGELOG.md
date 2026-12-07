@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: a record contains each search term as a term node.**
+  `dynamic::record::encrypt` writes each index output, such as `eq`, as
+  `CipherText::Term`. Before, a term was a passthrough of a bytes value.
+  The term's bytes are the same. The `eql` output stays a passthrough.
+  - What a language stores does not change. Each sealed leaf keeps its
+    bytes. Each term keeps its bytes too.
+  - A tree from an earlier build, with each term as a passthrough, still
+    decrypts, because decrypt reads no index output.
+  - A term under a field's `c` output is refused, with the reason `term`.
+    A record or a row that is a term is refused, naming `Found::Term`.
+  - `sealed::transcode::Visitor` has a method `term` for a term's bytes.
+    The tree's reader calls it. The default refuses the term, as the
+    default of every other method does.
+  - `stack_encrypt::Term` is re-exported from `recipher-aead`.
+
 - **The crates of the value model are renamed.** `vitaminc-aead` is renamed `recipher-aead`. `vitaminc-normalize` is renamed `recipher-normalize`.
   The types `stack-encrypt` re-exports from them keep their paths in
   `stack_encrypt`, such as `value::Date` and `dynamic::plaintext`. Those

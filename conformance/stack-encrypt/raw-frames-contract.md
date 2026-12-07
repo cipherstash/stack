@@ -73,7 +73,7 @@ binding cannot reach the engine with such a tree.
 `frame_hex` is the complete batch: one row, one field `value` with `c` and
 `eq`. The well-formed leaf is the scalar profile's frozen `i32-max`
 ciphertext under seed zero and context `["conformance", "value"]`, with its
-frozen equality term as the passthrough. `read` names the declaration the
+frozen equality term as the `eq` term node. `read` names the declaration the
 batch is read under. `retrievals` is `1` for `authenticated` and `success`
 and `0` otherwise; a read never generates a key. The counts are a native
 observation: Go checks that `retrievals` agrees with the class, and its
@@ -86,6 +86,7 @@ before preflight".
 | `authenticated-int64`, `authenticated-string` | authenticated | The frozen leaf read as another kind |
 | `authenticated-c-empty-sequence` | authenticated | The frozen leaf under the empty-sequence tag |
 | `shape-c-passthrough` | shape | A plaintext passthrough where the ciphertext must be |
+| `shape-c-term` | shape | A search term where the ciphertext must be |
 | `leaf-unknown-version` | leaf | The leaf's version byte is 9 |
 | `leaf-truncated` | leaf | Two leaf bytes |
 | `transport-repeated-field` | transport | `value` twice in the row; natively `field_repeated` |

@@ -1,2 +1,2 @@
 go test fuzz v1
-[]byte("\x05\b00\xba\x7f")
+[]byte("\x05\x05\x00\x00\x00\b00\xba\x7f")

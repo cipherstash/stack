@@ -304,9 +304,8 @@ fn stored_of(tree: &StackCipherText, field: &str) -> Option<Stored> {
             ("c", CipherText::Single(leaf)) => stored.c = Some(hex(&leaf.to_bytes())),
             ("c", _) => panic!("{field}: the ciphertext is not one leaf"),
             ("passthrough", _) => panic!("{field}: a passthrough is not a sealed field"),
-            (index, CipherText::Passthrough(term)) => {
-                let bytes: &[u8] = recipher_frame::serde::from_slice(&term.0).unwrap();
-                stored.terms.insert(index.to_owned(), hex(bytes));
+            (index, CipherText::Term(term)) => {
+                stored.terms.insert(index.to_owned(), hex(term.as_bytes()));
             }
             (key, _) => panic!("{field}: {key} is not a term"),
         }
@@ -352,7 +351,7 @@ fn sealed_node(stored: &Stored, field: &str) -> StackCipherText {
     for (index, term) in &stored.terms {
         outputs.push((
             index.clone(),
-            CipherText::Passthrough(common::passthrough(unhex(term))),
+            CipherText::Term(stack_encrypt::Term::new(unhex(term))),
         ));
     }
     CipherText::Map(outputs)

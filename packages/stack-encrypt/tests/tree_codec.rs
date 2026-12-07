@@ -6,13 +6,15 @@
 //! `SealedValue::from_bytes` as each leaf's reader, and check that a leaf
 //! it refuses is reported with its own error.
 
+mod common;
+
 use proptest::collection::vec;
 use proptest::prelude::*;
 use recipher_frame::{
     decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len, DecodeError,
 };
 use stack_encrypt::{
-    CipherText, LeafBytesError, Node, PassthroughFrame, SealedValue, StackCipherText,
+    CipherText, LeafBytesError, Node, PassthroughFrame, SealedValue, StackCipherText, Term,
 };
 use uuid::Uuid;
 
@@ -31,6 +33,7 @@ fn as_bytes(tree: &StackCipherText) -> Node<Vec<u8>> {
                 .collect(),
         ),
         CipherText::Passthrough(payload) => CipherText::Passthrough(payload.clone()),
+        CipherText::Term(term) => CipherText::Term(term.clone()),
     }
 }
 
@@ -53,8 +56,8 @@ fn sealed_value() -> impl Strategy<Value = SealedValue> {
         })
 }
 
-/// A tree of sealed values, with a passthrough of null among them. Map
-/// keys are unique, so the codec takes every tree.
+/// A tree of sealed values, with a passthrough of null and terms among
+/// them. Map keys are unique, so the codec takes every tree.
 fn sealed_tree() -> impl Strategy<Value = StackCipherText> {
     let null = PassthroughFrame(vec![recipher_frame::tags::NULL]);
     let leaf = prop_oneof![
@@ -62,6 +65,7 @@ fn sealed_tree() -> impl Strategy<Value = StackCipherText> {
         sealed_value().prop_map(CipherText::EmptySequence),
         sealed_value().prop_map(CipherText::EmptyMap),
         Just(null).prop_map(CipherText::Passthrough),
+        vec(any::<u8>(), 0..40).prop_map(|bytes| CipherText::Term(Term::new(bytes))),
     ];
     leaf.prop_recursive(3, 24, 4, |inner| {
         prop_oneof![
@@ -139,5 +143,40 @@ fn a_leaf_that_is_not_a_sealed_value_is_the_leaf_case_with_its_own_error() {
     assert_eq!(
         decode_ciphertext_with(&trailing, SealedValue::from_bytes).err(),
         Some(DecodeError::Malformed)
+    );
+}
+
+/// The codec reads and writes a term in a sequence, but decryption refuses
+/// that tree: a term is an entry of a map, never an element of a sequence.
+#[tokio::test]
+async fn a_term_in_a_sequence_round_trips_and_decryption_refuses_it() {
+    let cipher = common::stack_cipher().await;
+    let label = stack_encrypt::Label::parse("documents/tags").expect("a label");
+    let tree = cipher
+        .default_keyset()
+        .encrypt_tree(vec![String::from("a"), String::from("b")], &label)
+        .await
+        .expect("the list seals");
+    let without = decode_ciphertext_with(&encode(&tree), SealedValue::from_bytes).expect("a copy");
+    let opened: Vec<String> = cipher
+        .decrypt(without, &label)
+        .await
+        .expect("the list opens");
+    assert_eq!(opened, ["a", "b"], "without the term the list opens");
+    let CipherText::Sequence(mut items) = tree else {
+        panic!("a list seals as a sequence")
+    };
+    items.push(CipherText::Term(Term::new(vec![1, 2, 3])));
+    let tree = CipherText::Sequence(items);
+
+    let bytes = encode(&tree);
+    let back = decode_ciphertext_with(&bytes, SealedValue::from_bytes).expect("the codec reads it");
+    assert_eq!(encode(&back), bytes, "the tree round-trips");
+
+    let opened: Result<Vec<String>, _> = cipher.decrypt(back, &label).await;
+    assert!(
+        matches!(opened, Err(stack_encrypt::Error::Aead)),
+        "a term in a sequence is refused as a tree that does not open: {:?}",
+        opened.as_ref().err()
     );
 }

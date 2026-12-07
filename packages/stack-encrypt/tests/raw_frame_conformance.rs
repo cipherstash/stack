@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use stack_encrypt::dynamic::record;
 use stack_encrypt::{
     AsProtectedRef as _, CipherText, Controlled as _, ErrorPayload, Node, PassthroughFrame,
-    SealedValue, StackCipher, StackCipherText,
+    SealedValue, StackCipher, StackCipherText, Term,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
@@ -124,14 +124,15 @@ fn leaves(tree: Node<Vec<u8>>) -> Result<StackCipherText, stack_encrypt::LeafByt
                 .collect::<Result<_, _>>()?,
         ),
         CipherText::Passthrough(payload) => CipherText::Passthrough(payload),
+        CipherText::Term(term) => CipherText::Term(term),
     })
 }
 
 /// The transport codec's grammar, read without its duplicate-key rule, so
 /// the engine can be asked what it makes of a tree the codec refuses. Every
-/// other rule (tags, bounds, one frame per passthrough, no trailing bytes)
-/// is kept, so a frame this reads and the codec refuses differs in that
-/// one respect.
+/// other rule (kinds, bounds, one frame in each passthrough's length, no
+/// trailing bytes) is kept, so a frame this reads and the codec refuses
+/// differs in that one respect.
 fn lenient(bytes: &[u8]) -> Option<Node<Vec<u8>>> {
     const MAX_DEPTH: usize = 32;
     fn count(bytes: &[u8], at: &mut usize) -> Option<usize> {
@@ -173,11 +174,14 @@ fn lenient(bytes: &[u8]) -> Option<Node<Vec<u8>>> {
                 CipherText::Map(entries)
             }
             0x05 => {
-                let (frame, _) = Frame::parse_nested(&bytes[*at..], depth + 1).ok()?;
-                let len = frame.as_bytes().len();
-                *at += len;
-                CipherText::Passthrough(PassthroughFrame(bytes[*at - len..*at].to_vec()))
+                let payload = take(bytes, at)?;
+                let (_, rest) = Frame::parse_nested(payload, depth + 1).ok()?;
+                if !rest.is_empty() {
+                    return None;
+                }
+                CipherText::Passthrough(PassthroughFrame(payload.to_vec()))
             }
+            0x08 => CipherText::Term(Term::new(take(bytes, at)?.to_vec())),
             _ => return None,
         })
     }
@@ -408,5 +412,6 @@ fn encoded(tree: &Node<Vec<u8>>) -> Value {
             .map(|(k, v)| json!([k, encoded(v)]))
             .collect::<Vec<_>>()),
         CipherText::Passthrough(payload) => json!({"passthrough": common::hex(&payload.0)}),
+        CipherText::Term(term) => json!({"term": common::hex(term.as_bytes())}),
     }
 }

@@ -222,9 +222,20 @@ Rows the `next` build stored, which every later build must still read. The
 fixtures above prove that two authors of one record agree *today*, and are
 regenerated when the encoding moves. This one is the opposite: it is written
 once and **never regenerated**, and edited only as the exception below allows.
-A change that alters the bytes of a stored row (the leaf encoding, the AAD, a
-term derivation, the stored tree's shape) fails `tests/stored_rows.rs` instead
-of being regenerated away.
+A change to what is stored fails `tests/stored_rows.rs` instead of being
+regenerated away. What is stored is each sealed leaf's bytes, the AAD, each
+term's bytes and each map key.
+
+**The kind of node that contains a term is not stored.** A language stores
+each term's bytes apart from the ciphertext, under its own key. The file
+writes each term as a passthrough of a bytes value: the frame tag `0x0b`, a
+`u32` length and the term's bytes. A record written today has the same bytes
+in a term node.
+
+So the check reads each term in the file as the term node with the same
+bytes. It does this only under the index output keys `eq`, `match`, `ore` and
+`ope`. It fails on any other passthrough there, so the mapping cannot hide a
+changed term.
 
 `tests/stored_rows.rs` checks every case two ways:
 

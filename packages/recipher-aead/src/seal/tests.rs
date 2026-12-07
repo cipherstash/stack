@@ -78,6 +78,56 @@ impl Cipher for Counting {
     }
 }
 
+fn term() -> Node<Leaf> {
+    CipherText::Term(crate::Term::new(vec![0xAB; 4]))
+}
+
+#[test]
+fn a_term_entry_is_kept_through_sealing_and_is_no_leaf() {
+    let CipherText::Single(pending) = plan::<_, Refused, _>(1u16, "ctx").expect("plans") else {
+        unreachable!()
+    };
+    // The term sits beside the leaf, as a record keeps an index term.
+    let tree: Node<Pending> = CipherText::Map(vec![
+        ("eq".into(), CipherText::Term(crate::Term::new(vec![7; 3]))),
+        ("c".into(), CipherText::Single(pending)),
+    ]);
+    let sealed = seal_all(&Mock, tree).expect("seals");
+    let CipherText::Map(entries) = &sealed else {
+        panic!("a map")
+    };
+    assert!(matches!(&entries[0].1, CipherText::Term(t) if t.as_bytes() == [7; 3]));
+    assert!(matches!(&entries[1].1, CipherText::Single(_)));
+    // One leaf, and the term keeps its place when the leaves go back in.
+    assert_eq!(leaves_with_aad(sealed, &"ctx".into_aad()).len(), 1);
+}
+
+#[test]
+fn a_term_beside_a_leaf_opens_and_the_sink_never_sees_it() {
+    let leaf = match encrypt(1u16, &Mock, "ctx".into_aad().for_map_entry("c")).expect("encrypts") {
+        CipherText::Single(leaf) => leaf,
+        _ => unreachable!(),
+    };
+    let tree: Node<Leaf> = CipherText::Map(vec![
+        ("eq".into(), term()),
+        ("c".into(), CipherText::Single(leaf)),
+        ("ore".into(), term()),
+    ]);
+    let opened = open_all(&Mock, tree, &"ctx".into_aad()).expect("opens");
+    let mut log = Vec::new();
+    walk(opened, crate::plaintext::record::Record(&mut log)).expect("walks");
+    // The map's length counts the one entry that is not a term.
+    assert_eq!(
+        log,
+        [
+            Event::Map(Some(1)),
+            Event::Entry("c".into()),
+            Event::Scalar(None, Owned::Int(Int::U16(1))),
+            Event::EndMap,
+        ]
+    );
+}
+
 #[test]
 fn a_malformed_tree_is_refused_before_any_leaf_is_opened() {
     let leaf = || match encrypt(1u16, &Mock, "ctx").expect("encrypts") {
@@ -85,7 +135,7 @@ fn a_malformed_tree_is_refused_before_any_leaf_is_opened() {
         _ => unreachable!(),
     };
     let passthrough = || CipherText::Passthrough(PassthroughFrame(vec![0x00]));
-    let malformed: [Node<Leaf>; 5] = [
+    let malformed: [Node<Leaf>; 10] = [
         CipherText::Map(vec![
             ("k".into(), CipherText::Single(leaf())),
             ("k".into(), CipherText::Single(leaf())),
@@ -99,6 +149,19 @@ fn a_malformed_tree_is_refused_before_any_leaf_is_opened() {
         // A map whose value is a sequence with nothing sealed in it.
         CipherText::Map(vec![
             ("a".into(), CipherText::Single(leaf())),
+            ("b".into(), CipherText::Sequence(vec![passthrough()])),
+        ]),
+        // A term at the root.
+        term(),
+        // A term as an element of a sequence.
+        CipherText::Sequence(vec![CipherText::Single(leaf()), term()]),
+        // A map of terms alone, and of a term and a passthrough: nothing
+        // in either is sealed.
+        CipherText::Map(vec![("eq".into(), term())]),
+        CipherText::Map(vec![("eq".into(), term()), ("p".into(), passthrough())]),
+        // A term entry does not stop the other entries being checked.
+        CipherText::Map(vec![
+            ("eq".into(), term()),
             ("b".into(), CipherText::Sequence(vec![passthrough()])),
         ]),
     ];
@@ -480,4 +543,12 @@ fn a_cipher_failure_fails_the_document() {
         block_on(encrypt_async(34u32, &Down, ())),
         Err(EncryptError::Cipher("key provider unavailable"))
     ));
+}
+
+#[test]
+fn a_terms_debug_output_shows_none_of_its_bytes() {
+    let shown = format!("{:?}", crate::Term::new(vec![0xAB, 0xCD]));
+    for bytes in ["171", "205", "ab", "AB", "cd", "CD"] {
+        assert!(!shown.contains(bytes), "{shown} shows a byte");
+    }
 }

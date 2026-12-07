@@ -10,7 +10,7 @@
 //! leaf or marker is authenticated ciphertext, but passthrough metadata and
 //! terms are not, and a visitor must not present them as such.
 use crate::index::{EqualityTerm, MatchConfig, MatchTerms, OpeTerm, OreBlockTerm, OreTerm};
-use crate::{CipherText, Error, PassthroughFrame, SealedValue, StackCipherText};
+use crate::{CipherText, Error, PassthroughFrame, SealedValue, StackCipherText, Term};
 
 /// An encrypted output that can drive a destination visitor.
 ///
@@ -86,6 +86,17 @@ pub trait Visitor: Sized {
     ///
     /// Refuses with [`Error::UnsupportedShape`] unless overridden.
     fn passthrough(self, _: PassthroughFrame) -> Result<Self::Value, Error> {
+        Err(Error::UnsupportedShape)
+    }
+    /// A term node of the tree: a search term's bytes, under a map key
+    /// that says which term it is. One-way, and not authenticated. Only the
+    /// tree's reader calls this; a typed term calls the method of its own
+    /// type below.
+    ///
+    /// # Errors
+    ///
+    /// Refuses with [`Error::UnsupportedShape`] unless overridden.
+    fn term(self, _: Term) -> Result<Self::Value, Error> {
         Err(Error::UnsupportedShape)
     }
     /// An equality term. One-way, and not authenticated.
@@ -188,6 +199,7 @@ impl Reader for StackCipherText {
             CipherText::EmptySequence(marker) => visitor.empty_sequence(marker),
             CipherText::EmptyMap(marker) => visitor.empty_map(marker),
             CipherText::Passthrough(value) => visitor.passthrough(value),
+            CipherText::Term(term) => visitor.term(term),
         }
     }
 }

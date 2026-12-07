@@ -13,7 +13,11 @@
 //! Map(entries)        ↦ { t: "map",  v: { key: node, ... } }
 //! EmptyMap(leaf)      ↦ { t: "emap", v: Buffer }
 //! Passthrough(p)      ↦ { t: "pt",   v: <P's own JS projection> }
+//! Term(term)          ↦ { t: "term", v: Buffer }
 //! ```
+//!
+//! A term is a search term: bytes an index derived from a value. It is not
+//! encrypted and not authenticated.
 //!
 //! The passthrough payload of the sink-based tree ([`Node`]) is a
 //! [`PassthroughFrame`], which projects onto the plain JavaScript value the
@@ -37,7 +41,7 @@ use napi::bindgen_prelude::{
     TypeName, Unknown,
 };
 use napi::{sys, Env, Error, Result, Status, ValueType};
-use recipher_aead::{CipherText, Frame, PassthroughFrame};
+use recipher_aead::{CipherText, Frame, PassthroughFrame, Term};
 use vitaminc_protected::Controlled;
 
 use crate::js::{
@@ -54,6 +58,7 @@ const T_EMPTY_SEQ: &str = "eseq";
 const T_MAP: &str = "map";
 const T_EMPTY_MAP: &str = "emap";
 const T_PASSTHROUGH: &str = "pt";
+const T_TERM: &str = "term";
 
 /// Newtype carrying a [`CipherText`] across the NAPI boundary using the
 /// node projection documented at the module level.
@@ -179,51 +184,93 @@ fn shape_error() -> Error {
     Error::new(Status::InvalidArg, "malformed ciphertext value")
 }
 
+/// Bytes as a JS `Buffer`: a sealed leaf, or a term.
+#[inline(never)]
+fn bytes_to_js<'e>(env: &'e Env, bytes: &[u8]) -> Result<Unknown<'e>> {
+    Buffer::from(bytes.to_vec()).into_unknown(env)
+}
+
+/// Read a term node's bytes.
+///
+/// Out of line, so the frame of the recursive [`node_from_js`] does not
+/// grow (see [`node_to_js`]).
+#[inline(never)]
+fn term_from_js(obj: &Object<'_>) -> Result<Term> {
+    let buf = BufferSlice::from_unknown(own_field(obj, V_KEY)?)?;
+    Ok(Term::new(buf.to_vec()))
+}
+
 /// Build `node` in JS. Callers check [`exceeds_depth`] first, which bounds
 /// this recursion.
+///
+/// The recursion runs through this function and [`seq_to_js`] or
+/// [`map_to_js`], once per level. Each part of the work is a function of its
+/// own, so each stack frame has only that part's locals. A debug build gives
+/// every local of a function its own stack slot. One frame for all of the
+/// work is large, and a tree at the depth limit can run Node out of stack.
 fn node_to_js<Leaf, P>(env: &Env, node: CipherText<Leaf, P>) -> Result<Object<'_>>
 where
     Leaf: AsRef<[u8]>,
     P: NapiPassthrough,
 {
-    let leaf = |tag: &'static str, leaf: Leaf| -> Result<(&'static str, Unknown<'_>)> {
-        Ok((tag, Buffer::from(leaf.as_ref().to_vec()).into_unknown(env)?))
-    };
     let (tag, value) = match node {
-        CipherText::Single(l) => leaf(T_CIPHERTEXT, l)?,
-        CipherText::EmptySequence(l) => leaf(T_EMPTY_SEQ, l)?,
-        CipherText::EmptyMap(l) => leaf(T_EMPTY_MAP, l)?,
-        CipherText::Sequence(items) => {
-            let mut arr = new_array(env, items.len())?;
-            let mut elements = Vec::with_capacity(items.len());
-            for (i, item) in items.into_iter().enumerate() {
-                let node = node_to_js(env, item)?;
-                elements.push(own_property(env, &i.to_string(), &node)?);
-            }
-            define_own_properties(&mut arr, &elements)?;
-            (T_SEQ, arr.into_unknown(env)?)
-        }
-        CipherText::Map(entries) => {
-            let mut map = Object::new(env)?;
-            let mut properties = Vec::with_capacity(entries.len());
-            for (key, value) in entries {
-                // Map keys travel in the clear inside the stored ciphertext
-                // and are therefore attacker-writable; never assign
-                // prototype-polluting names onto a JS object.
-                if forbidden_key(&key) {
-                    return Err(Error::new(
-                        Status::InvalidArg,
-                        format!("ciphertext map key is not allowed: {key}"),
-                    ));
-                }
-                let node = node_to_js(env, value)?;
-                properties.push(own_property(env, &key, &node)?);
-            }
-            define_own_properties(&mut map, &properties)?;
-            (T_MAP, map.into_unknown(env)?)
-        }
+        CipherText::Single(l) => (T_CIPHERTEXT, bytes_to_js(env, l.as_ref())?),
+        CipherText::EmptySequence(l) => (T_EMPTY_SEQ, bytes_to_js(env, l.as_ref())?),
+        CipherText::EmptyMap(l) => (T_EMPTY_MAP, bytes_to_js(env, l.as_ref())?),
+        CipherText::Sequence(items) => (T_SEQ, seq_to_js(env, items)?),
+        CipherText::Map(entries) => (T_MAP, map_to_js(env, entries)?),
         CipherText::Passthrough(p) => (T_PASSTHROUGH, p.to_js(env)?),
+        CipherText::Term(term) => (T_TERM, bytes_to_js(env, term.as_bytes())?),
     };
+    tagged(env, tag, value)
+}
+
+/// The elements of a sequence node, as a JS array of nodes.
+#[inline(never)]
+fn seq_to_js<Leaf, P>(env: &Env, items: Vec<CipherText<Leaf, P>>) -> Result<Unknown<'_>>
+where
+    Leaf: AsRef<[u8]>,
+    P: NapiPassthrough,
+{
+    let mut arr = new_array(env, items.len())?;
+    let mut elements = Vec::with_capacity(items.len());
+    for (i, item) in items.into_iter().enumerate() {
+        let node = node_to_js(env, item)?;
+        elements.push(own_property(env, &i.to_string(), &node)?);
+    }
+    define_own_properties(&mut arr, &elements)?;
+    arr.into_unknown(env)
+}
+
+/// The entries of a map node, as a JS object of nodes.
+#[inline(never)]
+fn map_to_js<Leaf, P>(env: &Env, entries: Vec<(String, CipherText<Leaf, P>)>) -> Result<Unknown<'_>>
+where
+    Leaf: AsRef<[u8]>,
+    P: NapiPassthrough,
+{
+    let mut map = Object::new(env)?;
+    let mut properties = Vec::with_capacity(entries.len());
+    for (key, value) in entries {
+        // Map keys travel in the clear inside the stored ciphertext
+        // and are therefore attacker-writable; never assign
+        // prototype-polluting names onto a JS object.
+        if forbidden_key(&key) {
+            return Err(Error::new(
+                Status::InvalidArg,
+                format!("ciphertext map key is not allowed: {key}"),
+            ));
+        }
+        let node = node_to_js(env, value)?;
+        properties.push(own_property(env, &key, &node)?);
+    }
+    define_own_properties(&mut map, &properties)?;
+    map.into_unknown(env)
+}
+
+/// The `{ t, v }` object of one node.
+#[inline(never)]
+fn tagged<'e>(env: &'e Env, tag: &'static str, value: Unknown<'e>) -> Result<Object<'e>> {
     // Own properties throughout, so a polluted inherited `t`, `v` or index
     // setter never sees the ciphertext (see `define_own_properties`).
     let mut obj = Object::new(env)?;
@@ -327,48 +374,8 @@ where
                 _ => CipherText::EmptyMap(leaf),
             })
         }
-        T_SEQ => {
-            let arr = Array::from_unknown(own_field(obj, V_KEY)?)?;
-            // The same array seen as an object, for per-index own checks.
-            let elements = Object::from_unknown(arr.to_unknown())?;
-            let len = arr.len();
-            // Capacity is granted lazily: the reported length is
-            // attacker-cheap (`{t:"seq", v:new Array(2**32-1)}` materialises
-            // nothing), so reserving it up front would abort the process on
-            // allocation failure before any element is validated.
-            let mut items = Vec::with_capacity(eager_capacity(len));
-            for i in 0..len {
-                // Own elements only: a hole would otherwise read an element
-                // from a (possibly polluted) `Array.prototype`, and as
-                // `undefined` it is not a node anyway.
-                if !elements.has_own_property(&i.to_string())? {
-                    return Err(shape_error());
-                }
-                let element = arr.get::<Unknown>(i)?.ok_or_else(shape_error)?;
-                items.push(node_from_js(&node_object(element)?, depth + 1)?);
-            }
-            Ok(CipherText::Sequence(items))
-        }
-        T_MAP => {
-            let map = map_entries(obj)?;
-            // Own keys only — `Object::keys` walks the prototype chain, so
-            // a hostile node object with enumerable prototype members would
-            // otherwise have its inherited keys become ciphertext map
-            // entries (see `own_enumerable_keys`).
-            let keys = own_enumerable_keys(&map)?;
-            let mut entries = Vec::with_capacity(keys.len());
-            for key in keys {
-                if forbidden_key(&key.name) {
-                    return Err(Error::new(
-                        Status::InvalidArg,
-                        format!("ciphertext map key is not allowed: {}", *key.name),
-                    ));
-                }
-                let value = node_object(get_own(&map, &key)?)?;
-                entries.push((key.name.to_string(), node_from_js(&value, depth + 1)?));
-            }
-            Ok(CipherText::Map(entries))
-        }
+        T_SEQ => Ok(CipherText::Sequence(seq_from_js(obj, depth)?)),
+        T_MAP => Ok(CipherText::Map(map_from_js(obj, depth)?)),
         T_PASSTHROUGH => {
             // `undefined` is a *faithful* projection here (`P = ()` and
             // `NapiValue::Undefined` both project to it), and
@@ -384,8 +391,70 @@ where
             };
             Ok(CipherText::Passthrough(P::from_js(value, depth + 1)?))
         }
+        T_TERM => Ok(CipherText::Term(term_from_js(obj)?)),
         _ => Err(shape_error()),
     }
+}
+
+/// The elements of a sequence node. Out of line, so the frame of the
+/// recursive [`node_from_js`] has only its own locals (see
+/// [`node_to_js`]).
+#[inline(never)]
+fn seq_from_js<Leaf, P>(obj: &Object<'_>, depth: usize) -> Result<Vec<CipherText<Leaf, P>>>
+where
+    Leaf: From<Vec<u8>>,
+    P: NapiPassthrough,
+{
+    let arr = Array::from_unknown(own_field(obj, V_KEY)?)?;
+    // The same array seen as an object, for per-index own checks.
+    let elements = Object::from_unknown(arr.to_unknown())?;
+    let len = arr.len();
+    // Capacity is granted lazily: the reported length is
+    // attacker-cheap (`{t:"seq", v:new Array(2**32-1)}` materialises
+    // nothing), so reserving it up front would abort the process on
+    // allocation failure before any element is validated.
+    let mut items = Vec::with_capacity(eager_capacity(len));
+    for i in 0..len {
+        // Own elements only: a hole would otherwise read an element
+        // from a (possibly polluted) `Array.prototype`, and as
+        // `undefined` it is not a node anyway.
+        if !elements.has_own_property(&i.to_string())? {
+            return Err(shape_error());
+        }
+        let element = arr.get::<Unknown>(i)?.ok_or_else(shape_error)?;
+        items.push(node_from_js(&node_object(element)?, depth + 1)?);
+    }
+    Ok(items)
+}
+
+/// The entries of a map node. Out of line, as [`seq_from_js`] is.
+#[inline(never)]
+fn map_from_js<Leaf, P>(
+    obj: &Object<'_>,
+    depth: usize,
+) -> Result<Vec<(String, CipherText<Leaf, P>)>>
+where
+    Leaf: From<Vec<u8>>,
+    P: NapiPassthrough,
+{
+    let map = map_entries(obj)?;
+    // Own keys only — `Object::keys` walks the prototype chain, so
+    // a hostile node object with enumerable prototype members would
+    // otherwise have its inherited keys become ciphertext map
+    // entries (see `own_enumerable_keys`).
+    let keys = own_enumerable_keys(&map)?;
+    let mut entries = Vec::with_capacity(keys.len());
+    for key in keys {
+        if forbidden_key(&key.name) {
+            return Err(Error::new(
+                Status::InvalidArg,
+                format!("ciphertext map key is not allowed: {}", *key.name),
+            ));
+        }
+        let value = node_object(get_own(&map, &key)?)?;
+        entries.push((key.name.to_string(), node_from_js(&value, depth + 1)?));
+    }
+    Ok(entries)
 }
 
 impl<Leaf, P> FromNapiValue for JsCipherText<Leaf, P>
@@ -407,7 +476,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{drop_flat, exceeds_depth, CipherText, NapiPassthrough, MAX_DEPTH};
+    use super::{drop_flat, exceeds_depth, CipherText, NapiPassthrough, Term, MAX_DEPTH};
     use recipher_aead::{to_frame, PassthroughFrame};
     use vitaminc_protected::Controlled;
 
@@ -483,6 +552,16 @@ mod tests {
         assert!(exceeds_depth(&nested(60, seq, payload(68))));
         // A frame that is not well formed cannot be built, so it exceeds.
         assert!(PassthroughFrame(vec![0xF0, 1, 0, 0, 0]).exceeds_depth(0));
+    }
+
+    #[test]
+    fn a_term_counts_as_one_level_and_carries_no_payload() {
+        let term = || CipherText::<Vec<u8>, ()>::Term(Term::new(vec![0xab; 32]));
+        for wrap in [seq::<()>, map::<()>] {
+            assert!(!exceeds_depth(&nested(MAX_DEPTH, wrap, term())));
+            assert!(exceeds_depth(&nested(MAX_DEPTH + 1, wrap, term())));
+        }
+        drop_flat(nested(1_000_000, seq, term()));
     }
 
     #[test]

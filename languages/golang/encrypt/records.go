@@ -418,9 +418,9 @@ func sealedOf(p *record.Plan, node any) (record.Sealed, error) {
 				continue
 			}
 			if key == record.EQLKey {
-				// The EQL value's JSON, as a passthrough byte node like a
-				// term's; the ciphertext is inside the JSON.
-				value, err := termBytes(out)
+				// The EQL value's JSON, as a passthrough byte node; the
+				// ciphertext is inside the JSON.
+				value, err := passthroughBytes(out)
 				if err != nil {
 					return nil, fmt.Errorf("field %q: the EQL value: %v", name, err)
 				}
@@ -452,15 +452,24 @@ func sealedOf(p *record.Plan, node any) (record.Sealed, error) {
 	return sealed, nil
 }
 
-// termBytes unwraps a term node: a passthrough carrying the term's bytes.
+// termBytes unwraps a term node.
 func termBytes(node any) ([]byte, error) {
+	term, ok := node.(frame.Term)
+	if !ok {
+		return nil, fmt.Errorf("term node is %T, not a term", node)
+	}
+	return term, nil
+}
+
+// passthroughBytes unwraps a passthrough node whose value is bytes.
+func passthroughBytes(node any) ([]byte, error) {
 	plain, ok := node.(value.Plain)
 	if !ok {
-		return nil, fmt.Errorf("term node is %T, not a passthrough", node)
+		return nil, fmt.Errorf("node is %T, not a passthrough", node)
 	}
 	b, ok := plain.V.([]byte)
 	if !ok {
-		return nil, fmt.Errorf("term payload is %T, not bytes", plain.V)
+		return nil, fmt.Errorf("passthrough payload is %T, not bytes", plain.V)
 	}
 	return b, nil
 }

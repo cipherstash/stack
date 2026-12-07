@@ -96,12 +96,6 @@ fn plan(case: &Case, with_bind: bool) -> record::Plan {
     ));
     record::Plan::from_frame(object(fields).into_buffer().as_protected_ref()).unwrap()
 }
-/// The bytes a passthrough frame holds: a stored term.
-fn passthrough_bytes(payload: &stack_encrypt::PassthroughFrame) -> Vec<u8> {
-    use recipher_aead::Decrypt;
-    let frame = payload.parse().expect("one frame");
-    recipher_aead::Encrypt::visit(frame, Vec::<u8>::sink()).expect("bytes")
-}
 fn source() -> OwnedFrame {
     object(vec![("text", frame("hello"))])
 }
@@ -128,7 +122,7 @@ fn stored(vector: &Vector) -> StackCipherText {
             ),
             (
                 "eq".into(),
-                CipherText::Passthrough(common::passthrough(unhex(&vector.equality))),
+                CipherText::Term(stack_encrypt::Term::new(unhex(&vector.equality))),
             ),
         ]),
     )])
@@ -189,12 +183,11 @@ async fn binding_conformance() {
             else {
                 panic!("outputs")
             };
-            let (_, CipherText::Passthrough(term)) =
-                outputs.iter().find(|(k, _)| k == "eq").unwrap()
+            let (_, CipherText::Term(term)) = outputs.iter().find(|(k, _)| k == "eq").unwrap()
             else {
                 panic!("term")
             };
-            passthrough_bytes(term)
+            term.as_bytes().to_vec()
         };
         assert_eq!(
             term(&fresh),

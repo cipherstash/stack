@@ -112,6 +112,6 @@ pub use context::ContextTag;
 #[cfg(feature = "aes")]
 pub(crate) use nonce::{NonceGenerator, RandomNonceGenerator};
 #[doc(inline)]
-pub use seal::node::CipherText;
+pub use seal::node::{CipherText, Term};
 #[doc(inline)]
 pub use unspecified::Unspecified;

@@ -6,14 +6,19 @@
 //! `query_operators.json`) prove that two authors of one record agree
 //! *today*, and are regenerated when the encoding moves. This one is the
 //! opposite: `tests/fixtures/stored_rows_v1.json` is written once and never
-//! regenerated, so a change that alters the bytes of a stored row (the leaf
-//! encoding, the AAD, a term derivation, the stored tree's shape) fails
-//! here instead of being regenerated away. Nothing in this file writes it
-//! except [`write_stored_rows_v1`], which is ignored, and refuses to run when
-//! the file exists. `STACK_ENCRYPT_UPDATE_FIXTURES` does not touch it.
+//! regenerated, so a change to what is stored (a sealed leaf's bytes, the
+//! AAD, a term's bytes, a map key) fails here instead of being regenerated
+//! away. Nothing in this file writes it except [`write_stored_rows_v1`],
+//! which is ignored, and refuses to run when the file exists.
+//! `STACK_ENCRYPT_UPDATE_FIXTURES` does not touch it.
 //!
 //! A deliberate change to the stored format adds `stored_rows_v2.json`
 //! beside this one. It never edits v1, and it says how v1 rows migrate.
+//!
+//! The kind of node that holds a term is not stored. A language stores a
+//! term's bytes, apart from the ciphertext. The file writes each term as a
+//! passthrough of a bytes value. The check reads each one as the term node
+//! with the same bytes ([`v1_terms_as_term_nodes`]).
 //! Order terms are the one exception, for as long as the README says: a
 //! deliberate change to how one is derived re-freezes only the `ore` and
 //! `ope` terms that moved, by running the check with
@@ -41,7 +46,7 @@ use stack_encrypt::target::IndexSpec;
 use stack_encrypt::StackCipherText as Node;
 use stack_encrypt::{
     AsProtectedRef as _, CipherText, Label, PassthroughFrame, Protected, SealedValue, StackCipher,
-    StackCipherText,
+    StackCipherText, Term,
 };
 
 /// The seed of the deterministic key source the rows were sealed under. Part
@@ -71,7 +76,8 @@ fn unhex(text: &str) -> Vec<u8> {
 /// A stored tree as JSON, one object per node, so every shape round-trips:
 /// `{"leaf": hex}` (a `SealedValue`'s frozen bytes), `{"seq": [..]}`,
 /// `{"empty_seq": hex}`, `{"map": [[key, node], ..]}` (in stored order),
-/// `{"empty_map": hex}` and `{"passthrough": hex}` (the payload's frame).
+/// `{"empty_map": hex}`, `{"passthrough": hex}` (the payload's frame) and
+/// `{"term": hex}` (the term's bytes).
 fn json_of_node(node: Node) -> Json {
     match node {
         CipherText::Single(leaf) => json!({ "leaf": hex(&leaf.to_bytes()) }),
@@ -87,6 +93,7 @@ fn json_of_node(node: Node) -> Json {
         }),
         CipherText::EmptyMap(leaf) => json!({ "empty_map": hex(&leaf.to_bytes()) }),
         CipherText::Passthrough(payload) => json!({ "passthrough": hex(&payload.0) }),
+        CipherText::Term(term) => json!({ "term": hex(term.as_bytes()) }),
     }
 }
 
@@ -127,6 +134,7 @@ fn node_of_json(json: &Json) -> Node {
         "passthrough" => {
             CipherText::Passthrough(PassthroughFrame(unhex(value.as_str().expect("hex"))))
         }
+        "term" => CipherText::Term(Term::new(unhex(value.as_str().expect("hex")))),
         other => panic!("not a node kind: {other}"),
     }
 }
@@ -154,13 +162,94 @@ fn skeleton(json: &Json) -> Json {
     }
 }
 
-/// Whether a stored map entry is an order term: `["ore", {"passthrough": ..}]`
-/// or the same under `"ope"`.
+/// Whether a stored map entry is an order term: `["ore", {"term": ..}]` or
+/// the same under `"ope"`. In v1 the node is a `"passthrough"`.
 fn is_order_term(pair: &Json) -> bool {
     matches!(pair[0].as_str(), Some("ore" | "ope"))
         && pair[1]
             .as_object()
-            .is_some_and(|node| node.contains_key("passthrough"))
+            .is_some_and(|node| node.contains_key("term") || node.contains_key("passthrough"))
+}
+
+/// The frame tag of a bytes value, and the length of its `u32` length.
+const BYTES_TAG: &str = "0b";
+const LENGTH_HEX: usize = 8;
+
+/// A row of v1 with each term as the term node it maps to.
+///
+/// v1 holds a term as `{"passthrough": hex}`, the frame of a bytes value:
+/// the tag `0x0b`, a `u32` length and the bytes. It maps to
+/// `{"term": <the bytes>}`. Only an output under one of [`INDEX_KEYS`] is a
+/// term. It panics if a passthrough there is not a bytes value, so the
+/// mapping cannot hide a changed term.
+fn v1_terms_as_term_nodes(json: &Json) -> Json {
+    let object = json.as_object().expect("a node");
+    let (kind, value) = object.iter().next().expect("one entry");
+    match kind.as_str() {
+        "seq" => json!({
+            "seq": value.as_array().expect("a list").iter().map(v1_terms_as_term_nodes).collect::<Vec<_>>()
+        }),
+        "map" => json!({
+            "map": value
+                .as_array()
+                .expect("a list")
+                .iter()
+                .map(|pair| json!([pair[0], v1_field_as_term_nodes(&pair[1])]))
+                .collect::<Vec<_>>()
+        }),
+        _ => json.clone(),
+    }
+}
+
+/// The output keys of the index terms. A v1 row has each of these terms
+/// as a passthrough of a bytes value.
+const INDEX_KEYS: [&str; 4] = ["eq", "match", "ore", "ope"];
+
+/// [`v1_terms_as_term_nodes`] for one field's map of outputs. Only a
+/// passthrough under one of [`INDEX_KEYS`] becomes a term node. Any other
+/// output stays as it is, so a term written under another key fails the
+/// comparison.
+fn v1_field_as_term_nodes(field: &Json) -> Json {
+    let Some(outputs) = field.get("map").and_then(Json::as_array) else {
+        return field.clone();
+    };
+    let outputs: Vec<Json> = outputs
+        .iter()
+        .map(|pair| {
+            let key = pair[0].as_str().expect("a key");
+            match pair[1].get("passthrough").and_then(Json::as_str) {
+                Some(frame) if INDEX_KEYS.contains(&key) => {
+                    json!([key, { "term": v1_term_bytes(key, frame) }])
+                }
+                _ => pair.clone(),
+            }
+        })
+        .collect();
+    json!({ "map": outputs })
+}
+
+/// The term bytes inside a v1 term's frame, as hex. Panics unless the frame
+/// is exactly one bytes value.
+fn v1_term_bytes<'a>(key: &str, frame: &'a str) -> &'a str {
+    let (tag, rest) = frame.split_at(2);
+    assert_eq!(tag, BYTES_TAG, "{key}: a v1 term is a bytes value");
+    let (length, bytes) = rest.split_at(LENGTH_HEX);
+    let length = u32::from_le_bytes(unhex(length).try_into().expect("a u32"));
+    assert_eq!(
+        usize::try_from(length).expect("a length") * 2,
+        bytes.len(),
+        "{key}: a v1 term's length is the length of its bytes"
+    );
+    bytes
+}
+
+/// A term node in v1's form: a passthrough of a bytes value. The inverse
+/// of [`v1_terms_as_term_nodes`] for one node, used to re-freeze a v1
+/// order term.
+fn term_node_as_v1(node: &Json) -> Json {
+    let bytes = node["term"].as_str().expect("a term node");
+    let length = u32::try_from(bytes.len() / 2).expect("a term fits a u32");
+    json!({ "passthrough": format!("{BYTES_TAG}{}{bytes}", hex(&length.to_le_bytes())) })
 }
 
 /// [`skeleton`] with every order term's bytes masked: what must stay
@@ -299,7 +388,11 @@ fn refreeze_order_terms(stored: &mut Json, resealed: &Json) {
                     continue;
                 };
                 if is_order_term(pair) {
-                    pair[1] = their[1].clone();
+                    pair[1] = if pair[1].get("passthrough").is_some() {
+                        term_node_as_v1(&their[1])
+                    } else {
+                        their[1].clone()
+                    };
                 } else {
                     refreeze_order_terms(&mut pair[1], &their[1]);
                 }
@@ -362,7 +455,8 @@ fn expected_of(case: &Json) -> Option<Label> {
 
 /// Every frozen row opens to exactly the frame it opened to when it was
 /// written, and sealing its source again today gives the same tree: the
-/// same shape and keys, the same terms, the same passthroughs.
+/// same shape and keys, the same terms, the same passthroughs. The file's
+/// terms are compared as the term nodes they map to.
 ///
 /// With `STACK_ENCRYPT_REFREEZE_ORDER_TERMS=1` it instead re-freezes the
 /// `ore` and `ope` terms that moved, the one edit the README allows, after
@@ -372,7 +466,8 @@ fn expected_of(case: &Json) -> Option<Label> {
 #[tokio::test]
 async fn every_frozen_row_opens_and_seals_as_it_did() {
     let refreeze = std::env::var("STACK_ENCRYPT_REFREEZE_ORDER_TERMS").is_ok_and(|v| v == "1");
-    let text = std::fs::read_to_string(fixture_path()).expect("stored_rows_v1.json is committed");
+    let path = fixture_path();
+    let text = std::fs::read_to_string(&path).expect("stored_rows_v1.json is committed");
     let mut fixture: Json = serde_json::from_str(&text).expect("the fixture is JSON");
     assert_eq!(fixture["key_source"]["kind"], json!("deterministic-sha256"));
     assert_eq!(fixture["key_source"]["seed"], json!(hex(&SEED)));
@@ -403,6 +498,7 @@ async fn every_frozen_row_opens_and_seals_as_it_did() {
         let source = Protected::new(unhex(case["source"].as_str().expect("hex")));
         let stored = &case["stored"];
         let kept = without_retired(stored, &case["plan"]);
+        let kept = v1_terms_as_term_nodes(&kept);
 
         let opened = open(&cipher, node_of_json(stored), &plan, expected_of(case)).await;
         assert_eq!(
@@ -435,7 +531,7 @@ async fn every_frozen_row_opens_and_seals_as_it_did() {
     if refreeze {
         let mut text = serde_json::to_string_pretty(&fixture).expect("serialise");
         text.push('\n');
-        std::fs::write(fixture_path(), text).expect("write the fixture");
+        std::fs::write(&path, text).expect("write the fixture");
     }
 }
 

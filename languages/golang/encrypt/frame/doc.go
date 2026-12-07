@@ -59,8 +59,9 @@
 //
 // [MarshalCipherText] and [UnmarshalCipherText] encode and decode a
 // ciphertext tree. The codec defines the structural nodes of the tree:
-// []any, map[string]any, and value.Plain. The caller defines the types of the
-// sealed leaves. A sealed leaf is one encrypted value in the tree.
+// []any, map[string]any, value.Plain, and [Term]. A Term is a search term.
+// The caller defines the types of the sealed leaves. A sealed leaf is one
+// encrypted value in the tree.
 //
 // The caller gives the codec a [LeafSet]. The LeafSet converts between the
 // caller's leaf types and the encoded leaves. A leaf therefore has a Go type

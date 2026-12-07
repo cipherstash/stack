@@ -286,6 +286,57 @@ func TestCipherTextPassthroughTransportRoundTrip(t *testing.T) {
 	}
 }
 
+// A term node and a passthrough node each write a length before their
+// bytes. A term comes back as a Term, wherever it is in the tree.
+func TestCipherTextTermAndPassthroughBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tree any
+		want []byte
+	}{
+		{"term", Term{0xAB, 0xCD}, []byte{0x08, 2, 0, 0, 0, 0xAB, 0xCD}},
+		{"empty term", Term{}, []byte{0x08, 0, 0, 0, 0}},
+		{"passthrough", value.Plain{V: nil}, []byte{0x05, 1, 0, 0, 0, 0x00}},
+		{"term in a sequence", []any{Term{1}}, []byte{0x03, 1, 0, 0, 0, 0x08, 1, 0, 0, 0, 1}},
+		{"term in a map", map[string]any{"eq": Term{1}}, []byte{0x04, 1, 0, 0, 0, 2, 0, 0, 0, 'e', 'q', 0x08, 1, 0, 0, 0, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf, err := MarshalCipherText(testLeaves(), tc.tree)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(buf, tc.want) {
+				t.Fatalf("got %x, want %x", buf, tc.want)
+			}
+			got, err := UnmarshalCipherText(testLeaves(), buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.tree) {
+				t.Fatalf("got %#v, want %#v", got, tc.tree)
+			}
+		})
+	}
+}
+
+// The decoder refuses a passthrough whose length does not hold exactly one
+// value, and a term whose length runs past the end.
+func TestUnmarshalCipherTextRefusesBadLengths(t *testing.T) {
+	for name, buf := range map[string][]byte{
+		"passthrough without a length":    {0x05, 0x00},
+		"passthrough length short":        {0x05, 1, 0, 0, 0, 0x04, 1, 0, 0, 0},
+		"passthrough of two values":       {0x05, 2, 0, 0, 0, 0x00, 0x00},
+		"passthrough length past the end": {0x05, 5, 0, 0, 0, 0x00},
+		"empty passthrough":               {0x05, 0, 0, 0, 0},
+		"term past the end":               {0x08, 3, 0, 0, 0, 0xAB},
+		"term with no length":             {0x08, 1, 0},
+	} {
+		if _, err := UnmarshalCipherText(testLeaves(), buf); err != ErrMalformed {
+			t.Errorf("%s: got %v, want ErrMalformed", name, err)
+		}
+	}
+}
+
 func TestCipherTextTransportRoundTrip(t *testing.T) {
 	ct := map[string]any{
 		"a": sealed{9, 9, 9},

@@ -183,6 +183,6 @@ fn collect_retrieve_requests(
                 collect_retrieve_requests(value, descriptor, out);
             }
         }
-        CipherText::Passthrough(_) => {}
+        CipherText::Passthrough(_) | CipherText::Term(_) => {}
     }
 }

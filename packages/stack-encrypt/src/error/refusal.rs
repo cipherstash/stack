@@ -977,6 +977,9 @@ reasons! {
         Undefined => "undefined", "a value is undefined where its field declares a type";
         /// A passthrough sits where a sealed value, or a ciphertext, must be.
         Passthrough => "passthrough", "a passthrough where a sealed value must be";
+        /// A search term sits inside a ciphertext, where a sealed value
+        /// must be.
+        Term => "term", "a search term where a sealed value must be";
         /// A passthrough value cannot be stored as a frame: it nests deeper,
         /// or holds text, bytes or a key longer, than a frame carries.
         Unframeable => "unframeable", "a passthrough value nests deeper, or holds a longer value, than a frame carries";
@@ -1148,6 +1151,9 @@ pub enum Found {
     /// value is one ciphertext, or the marker of an encrypted empty list or
     /// map. The name is `"sealed"`.
     Sealed,
+    /// A search term in the place of a stored record or of a row. The name
+    /// is `"term"`.
+    Term,
     /// A value of this [`ValueKind`]. The name is the schema name of the
     /// kind, such as `"string"`, `"uint32"`, or `"array"`.
     Kind(ValueKind),
@@ -1164,6 +1170,7 @@ impl Found {
             Self::Undefined => "undefined",
             Self::Passthrough => "passthrough",
             Self::Sealed => "sealed",
+            Self::Term => "term",
             Self::Kind(kind) => kind.name(),
             Self::Unknown => "unknown",
         }
@@ -1177,6 +1184,7 @@ impl fmt::Display for Found {
             Self::Undefined => f.write_str("undefined"),
             Self::Passthrough => f.write_str("a passthrough value"),
             Self::Sealed => f.write_str("an encrypted value"),
+            Self::Term => f.write_str("a search term"),
             Self::Kind(kind) => {
                 let name = kind.name();
                 write!(f, "{} {name}", crate::plan::article(name))

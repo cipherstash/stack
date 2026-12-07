@@ -25,6 +25,7 @@ After editing it, run `pnpm run code:fix` before committing.
 | `vectors`              | yes  | yes  | yes | A valid value: decodes to the host value, encodes back to the bytes |
 | `normalized`           | yes  | yes  | yes | A valid value that reads back as a different canonical value        |
 | `malformed`            | yes  | yes  | yes | Bytes every decoder must refuse                                     |
+| `ciphertext_vectors`   | yes  | no   | yes | Ciphertext transport bytes the codec reads and writes back as they are |
 | `ciphertext_malformed` | yes  | no   | yes | Ciphertext transport bytes the codec must refuse                    |
 | `leaf_type_aad`        | yes  | no   | no  | The `LeafTypeAad` context bytes for a (base, kind, logical) triple  |
 
@@ -51,6 +52,10 @@ carries `{id, param, kind, value}` for the envelope's physical scalar.
 
 `normalized`: as `vectors`, plus `reencode` (the canonical bytes every
 language writes back) and `reencode_value` (the host value it reads as).
+
+`ciphertext_vectors`: `transport` bytes of a ciphertext tree, each with
+its leaves, passthroughs and terms. Map keys are in sorted order, so every
+language writes the same bytes back.
 
 `ciphertext_malformed`: `transport` bytes of a ciphertext tree.
 

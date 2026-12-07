@@ -280,7 +280,8 @@ pub enum OpenError<E> {
     #[error("cipher failed: {0}")]
     Cipher(E),
     /// The tree breaks a container rule: a container with nothing sealed
-    /// in it, a repeated map key, or a passthrough that is not a frame.
+    /// in it, a repeated map key, a passthrough that is not a frame, or a
+    /// term that is not an entry of a map.
     #[error("malformed ciphertext")]
     Malformed,
     /// The cipher returned the wrong number of leaves.
@@ -291,10 +292,10 @@ pub enum OpenError<E> {
 /// The container rules `EncryptSink` enforced, checked on the sealed tree
 /// so a malformed one is refused before any leaf is opened. `walk`
 /// checks them again, since it accepts opened trees from anywhere.
+///
+/// A term counts as nothing sealed, and is checked only as an entry of a
+/// map: one at the root or as an element of a sequence is malformed.
 fn check_shape<L, E>(node: &Node<L>) -> Result<(), OpenError<E>> {
-    let sealed_any = |mut nodes: core::slice::Iter<'_, Node<L>>| {
-        nodes.any(|n| !matches!(n, CipherText::Passthrough(_)))
-    };
     match node {
         CipherText::Sequence(items) => {
             if !sealed_any(items.iter()) {
@@ -305,19 +306,27 @@ fn check_shape<L, E>(node: &Node<L>) -> Result<(), OpenError<E>> {
         CipherText::Map(entries) => {
             let mut seen = HashSet::new();
             if !entries.iter().all(|(k, _)| seen.insert(k.as_str()))
-                || !entries
-                    .iter()
-                    .any(|(_, n)| !matches!(n, CipherText::Passthrough(_)))
+                || !sealed_any(entries.iter().map(|(_, n)| n))
             {
                 return Err(OpenError::Malformed);
             }
-            entries.iter().try_for_each(|(_, n)| check_shape(n))
+            entries
+                .iter()
+                .filter(|(_, n)| !matches!(n, CipherText::Term(_)))
+                .try_for_each(|(_, n)| check_shape(n))
         }
         CipherText::Passthrough(frame) => {
             frame.parse().map(|_| ()).map_err(|_| OpenError::Malformed)
         }
+        CipherText::Term(_) => Err(OpenError::Malformed),
         CipherText::Single(_) | CipherText::EmptySequence(_) | CipherText::EmptyMap(_) => Ok(()),
     }
+}
+
+/// Whether any of `nodes` holds something sealed: a passthrough and a term
+/// do not.
+pub(crate) fn sealed_any<'n, L: 'n>(mut nodes: impl Iterator<Item = &'n Node<L>>) -> bool {
+    nodes.any(|n| !matches!(n, CipherText::Passthrough(_) | CipherText::Term(_)))
 }
 
 /// A tree's shape with its leaves taken out, in walk order.
@@ -345,6 +354,7 @@ fn split<L>(node: Node<L>, leaves: &mut Vec<L>) -> Node<()> {
             CipherText::EmptyMap(())
         }
         CipherText::Passthrough(p) => CipherText::Passthrough(p),
+        CipherText::Term(term) => CipherText::Term(term),
     }
 }
 
@@ -387,6 +397,7 @@ fn split_with_aad<L>(
             CipherText::EmptyMap(())
         }
         CipherText::Passthrough(p) => CipherText::Passthrough(p),
+        CipherText::Term(term) => CipherText::Term(term),
     }
 }
 
@@ -418,6 +429,7 @@ fn fill_from<L>(shape: Node<()>, leaves: &mut impl Iterator<Item = L>) -> Option
         ),
         CipherText::EmptyMap(()) => CipherText::EmptyMap(leaves.next()?),
         CipherText::Passthrough(p) => CipherText::Passthrough(p),
+        CipherText::Term(term) => CipherText::Term(term),
     })
 }
 
