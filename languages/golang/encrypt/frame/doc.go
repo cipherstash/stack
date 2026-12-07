@@ -78,9 +78,6 @@
 // through a [MapReader], in the order they were written. The reader skips
 // each child that the visitor does not read.
 //
-// [UnmarshalCipherText] reads the whole tree into the Go values above,
-// with a visitor.
-//
 // # Hostile input
 //
 // The decoders treat their input as untrusted. Every decoder applies these
@@ -101,9 +98,7 @@
 //
 //   - A visitor refused a node, or failed in some other way.
 //     [ErrUnsupportedShape] is the refusal of a node the type does not store.
-//   - A [LeafSet] has a nil function.
-//   - The Make function of a LeafSet returns nil for a kind of leaf that the
-//     input contains.
+//   - A [LeafSet] has no Classify function.
 //   - A [SequenceReader] or a [MapReader] is used outside the visitor method
 //     it was given to.
 //

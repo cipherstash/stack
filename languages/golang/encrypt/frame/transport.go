@@ -144,9 +144,9 @@ func eagerCap(n int) int {
 // The decoders return ErrMalformed itself, never wrapped. errors.Is and ==
 // therefore give the same answer today. Use errors.Is.
 //
-// A [LeafSet] that is set up wrongly is a different failure. The caller made
-// that mistake, so the bytes are not at fault. [UnmarshalCipherText] reports
-// it with a different error that names the mistake.
+// A visitor's own error is a different failure. The bytes are not at
+// fault, so [DecodeCipherText] returns the visitor's error, not
+// ErrMalformed.
 var ErrMalformed = errors.New("frame: malformed transport bytes or storage blob")
 
 // ErrTooDeep is the error the encoders return for a value or a ciphertext
