@@ -34,6 +34,7 @@ fn as_bytes(tree: &StackCipherText) -> Node<Vec<u8>> {
         ),
         CipherText::Passthrough(payload) => CipherText::Passthrough(payload.clone()),
         CipherText::Term(term) => CipherText::Term(term.clone()),
+        CipherText::Label(value) => CipherText::Label(value.clone()),
     }
 }
 

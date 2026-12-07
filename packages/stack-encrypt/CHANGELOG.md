@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The ciphertext tree has a label node.** A label is a part of a context
+  that is safe to show, such as a field path or a row ID. It is kept
+  beside what it is bound to.
+  - `CipherText::Label` contains the frame of the label's value. The map
+    key above the node says which label it is.
+  - `sealed::transcode::Visitor` has a method `label` for that frame. The
+    tree's reader calls it. The default refuses the label.
+  - A label needs no data key. It counts as nothing sealed.
+  - A record or a row that is a label is refused, naming `Found::Label`.
+  - Nothing writes a label yet, and nothing reads one as context.
+
 ### Changed
 
 - **Breaking: a record contains each search term as a term node.**
