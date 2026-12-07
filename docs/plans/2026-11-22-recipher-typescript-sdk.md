@@ -843,6 +843,26 @@ const sealed = await keyset.encrypt("a secret message").unwrap();
 A name in one set does not have to match a name in another. `.equality()`
 adds the output `eq`.
 
+#### Still to decide
+
+**How a context that comes from a value reaches Stack Encrypt.** This has
+been open since 7 December 2026.
+
+- `record` fixes each field's context when it is called: the record's name
+  and the field's name. No value is read for it.
+- Some contexts come from a value. An EQL value has its context in `i`. A
+  bare EQL type has no record, so only the value has the context. A
+  record whose context is one of its fields is the same case.
+- Stack Encrypt uses a value as a context only where the plan says so.
+  Passing the value through is not enough.
+
+So the two parts of a field type for decrypt are not settled: the leaf
+function and the decrypt visitor. The text above has an earlier design of
+both. One proposal replaces them with a walk. The field type walks its own
+encrypted value, and reports each part to the same `Visitor` that the
+encrypt side has. That proposal does not yet say how a part is named as
+the context, on decrypt or on encrypt.
+
 #### Not in this plan
 
 - **A batch of queries** that spans fields. A program makes one call for
