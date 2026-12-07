@@ -10,6 +10,7 @@
  */
 import type { ErrorCause, RecipherErrorFields, Severity } from '../native'
 import { hasBrand } from './result'
+import type { JsonValue } from './value-types'
 
 export type { ErrorCause, RecipherErrorFields, Severity }
 
@@ -59,7 +60,7 @@ export class RecipherError {
   readonly help: string | undefined
   readonly url: string | undefined
   readonly severity: Severity
-  readonly fields: Readonly<Record<string, unknown>>
+  readonly fields: Readonly<Record<string, JsonValue>>
   readonly causes: readonly ErrorCause[]
   readonly field: string | undefined
   readonly record: string | undefined
