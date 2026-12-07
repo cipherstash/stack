@@ -856,6 +856,24 @@ been open since 7 December 2026.
 - Stack Encrypt uses a value as a context only where the plan says so.
   Passing the value through is not enough.
 
+**The direction, decided on 7 December 2026.** A context that stays with
+the output is in the tree. Such a context is a label. Three examples are
+an EQL value's identifier, a row ID, and a time limit. A label like a row
+ID cannot be declared on a plan, because it differs for each record.
+
+The flows are then:
+
+- **Encrypt.** `record` makes the plan. Stack Encrypt uses the plan to
+  make the tree, a `StackCipherText`. The visitor walks the tree into the
+  output. It reads each label from the tree.
+- **Decrypt.** The field type walks its encrypted value into a
+  `StackCipherText`, with its labels. Stack Encrypt decrypts the tree
+  with the plan, and reads each label from the tree.
+
+Not designed yet: how the tree marks a label, where a label is attached,
+and who gives each label's value on encrypt. Stack Encrypt and the plan
+for one walk change with this.
+
 So the two parts of a field type for decrypt are not settled: the leaf
 function and the decrypt visitor. The text above has an earlier design of
 both. One proposal replaces them with a walk. The field type walks its own
