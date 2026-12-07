@@ -159,6 +159,7 @@ fn copy_tree(tree: &StackCipherText) -> StackCipherText {
         }
         CipherText::Passthrough(v) => CipherText::Passthrough(PassthroughFrame(v.0.clone())),
         CipherText::Term(term) => CipherText::Term(term.clone()),
+        CipherText::Label(v) => CipherText::Label(PassthroughFrame(v.0.clone())),
     }
 }
 

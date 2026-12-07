@@ -259,7 +259,7 @@ fn every_leaf_carries_the_wire_version_prefix() {
             }
             CipherText::Sequence(items) => items.iter().flat_map(versions).collect(),
             CipherText::Map(entries) => entries.iter().flat_map(|(_, v)| versions(v)).collect(),
-            CipherText::Passthrough(_) | CipherText::Term(_) => vec![],
+            CipherText::Passthrough(_) | CipherText::Term(_) | CipherText::Label(_) => vec![],
         }
     }
     let mut map = HashMap::new();

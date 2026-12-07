@@ -128,6 +128,95 @@ fn a_term_beside_a_leaf_opens_and_the_sink_never_sees_it() {
     );
 }
 
+/// A label node. `0x00` is the frame of a null.
+fn label() -> Node<Leaf> {
+    CipherText::Label(PassthroughFrame(vec![0x00]))
+}
+
+#[test]
+fn a_label_entry_is_kept_through_sealing_and_is_no_leaf() {
+    let CipherText::Single(pending) = plan::<_, Refused, _>(1u16, "ctx").expect("plans") else {
+        unreachable!()
+    };
+    // The label sits beside the leaf that it is bound to.
+    let tree: Node<Pending> = CipherText::Map(vec![
+        (
+            "path".into(),
+            CipherText::Label(PassthroughFrame(vec![0x00])),
+        ),
+        ("c".into(), CipherText::Single(pending)),
+    ]);
+    let sealed = seal_all(&Mock, tree).expect("seals");
+    let CipherText::Map(entries) = &sealed else {
+        panic!("a map")
+    };
+    assert!(
+        matches!(&entries[0].1, CipherText::Label(frame) if frame.0 == [0x00]),
+        "the label keeps its frame"
+    );
+    assert!(matches!(&entries[1].1, CipherText::Single(_)), "the leaf");
+    // One leaf, and the label keeps its place when the leaves go back in.
+    assert_eq!(leaves_with_aad(sealed, &"ctx".into_aad()).len(), 1);
+}
+
+#[test]
+fn a_label_beside_a_leaf_opens_and_the_sink_never_sees_it() {
+    let leaf = match encrypt(1u16, &Mock, "ctx".into_aad().for_map_entry("c")).expect("encrypts") {
+        CipherText::Single(leaf) => leaf,
+        _ => unreachable!(),
+    };
+    let tree: Node<Leaf> = CipherText::Map(vec![
+        ("path".into(), label()),
+        ("c".into(), CipherText::Single(leaf)),
+    ]);
+    let opened = open_all(&Mock, tree, &"ctx".into_aad()).expect("opens");
+    let mut log = Vec::new();
+    walk(opened, crate::plaintext::record::Record(&mut log)).expect("walks");
+    // The map's length counts the one entry that is not a label.
+    assert_eq!(
+        log,
+        [
+            Event::Map(Some(1)),
+            Event::Entry("c".into()),
+            Event::Scalar(None, Owned::Int(Int::U16(1))),
+            Event::EndMap,
+        ]
+    );
+}
+
+#[test]
+fn a_label_is_refused_anywhere_but_as_an_entry_of_a_map() {
+    let leaf = || match encrypt(1u16, &Mock, "ctx").expect("encrypts") {
+        CipherText::Single(leaf) => leaf,
+        _ => unreachable!(),
+    };
+    let refused: [Node<Leaf>; 4] = [
+        // At the root.
+        label(),
+        // As an element of a sequence.
+        CipherText::Sequence(vec![CipherText::Single(leaf()), label()]),
+        // In a map with nothing sealed beside it.
+        CipherText::Map(vec![("path".into(), label())]),
+        // With bytes that are not one frame.
+        CipherText::Map(vec![
+            (
+                "path".into(),
+                CipherText::Label(PassthroughFrame(vec![0xEF])),
+            ),
+            ("c".into(), CipherText::Single(leaf())),
+        ]),
+    ];
+    for tree in refused {
+        assert!(
+            matches!(
+                open_all(&Mock, tree, &"ctx".into_aad()),
+                Err(OpenError::Malformed)
+            ),
+            "a label out of place is malformed"
+        );
+    }
+}
+
 #[test]
 fn a_malformed_tree_is_refused_before_any_leaf_is_opened() {
     let leaf = || match encrypt(1u16, &Mock, "ctx").expect("encrypts") {

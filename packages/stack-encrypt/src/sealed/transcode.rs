@@ -99,6 +99,17 @@ pub trait Visitor: Sized {
     fn term(self, _: Term) -> Result<Self::Value, Error> {
         Err(Error::UnsupportedShape)
     }
+    /// A label node of the tree: the frame of a label's value, under a map
+    /// key that says which label it is. A label is a part of a context
+    /// that is safe to show. It is not sealed: the reader hands it over as
+    /// it was given.
+    ///
+    /// # Errors
+    ///
+    /// Refuses with [`Error::UnsupportedShape`] unless overridden.
+    fn label(self, _: PassthroughFrame) -> Result<Self::Value, Error> {
+        Err(Error::UnsupportedShape)
+    }
     /// An equality term. One-way, and not authenticated.
     ///
     /// # Errors
@@ -200,6 +211,7 @@ impl Reader for StackCipherText {
             CipherText::EmptyMap(marker) => visitor.empty_map(marker),
             CipherText::Passthrough(value) => visitor.passthrough(value),
             CipherText::Term(term) => visitor.term(term),
+            CipherText::Label(value) => visitor.label(value),
         }
     }
 }

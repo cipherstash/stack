@@ -174,7 +174,7 @@ mod values;
 
 use self::plan::refusal;
 use self::plan::Verb;
-pub use self::plan::{FieldPlan, NullMode, Output, Plan, EQL_KEY};
+pub use self::plan::{FieldPlan, NullMode, Output, Plan, EQL_KEY, LABEL_KEY};
 
 /// Encrypt a record — or a batch of records — per a plan.
 ///
@@ -591,6 +591,7 @@ impl RecordTree for StackCipherText {
             CipherText::Map(entries) => Children::Map(entries),
             CipherText::Passthrough(_)
             | CipherText::Term(_)
+            | CipherText::Label(_)
             | CipherText::Single(_)
             | CipherText::EmptySequence(_)
             | CipherText::EmptyMap(_) => Children::None,
@@ -702,6 +703,8 @@ struct FieldShape {
     name: String,
     verb: Verb,
     keys: Vec<&'static str>,
+    /// The field's label, when the plan asks for it as an output.
+    label: Option<Label>,
     kind: Option<ValueKind>,
     null: Option<NullMode>,
 }
@@ -719,6 +722,19 @@ fn slot<T: std::any::Any>(values: &mut FieldValues, name: &str) -> Result<T, cra
 /// map key above the node says which term it is.
 fn term_node(term: TermBytes) -> StackCipherText {
     CipherText::Term(Term::new(term.into_bytes()))
+}
+
+/// A field's label as its node: the frame of the label's segments, in
+/// order. A label is not secret.
+fn label_node(label: &Label) -> Result<StackCipherText, crate::Error> {
+    Ok(CipherText::Label(PassthroughFrame(label_frame(label)?)))
+}
+
+/// The frame of a label's segments, as a list of text.
+fn label_frame(label: &Label) -> Result<Vec<u8>, crate::Error> {
+    let segments: Vec<&str> = label.segments().collect();
+    let frame = recipher_aead::to_frame(&segments).map_err(|_| crate::Error::Aead)?;
+    Ok(frame.risky_unwrap())
 }
 
 /// Bytes as a passthrough node: their frame, in the clear. An EQL value is
@@ -801,6 +817,10 @@ fn shape_record(
                 vec![("passthrough".to_string(), passthrough_frame(value.frame()))]
             }
         };
+        let mut outputs = outputs;
+        if let Some(label) = &field.label {
+            outputs.push((LABEL_KEY.to_string(), label_node(label)?));
+        }
         fields.push((field.name.clone(), CipherText::Map(outputs)));
     }
     Ok(CipherText::Map(fields))
@@ -953,6 +973,7 @@ fn stored_kind(tree: &StackCipherText) -> Found {
         CipherText::Sequence(_) => Found::Kind(ValueKind::Array),
         CipherText::Passthrough(_) => Found::Passthrough,
         CipherText::Term(_) => Found::Term,
+        CipherText::Label(_) => Found::Label,
         CipherText::Map(_) => Found::Kind(ValueKind::Object),
         CipherText::Single(_) | CipherText::EmptySequence(_) | CipherText::EmptyMap(_) => {
             Found::Sealed
@@ -987,6 +1008,7 @@ fn encrypted_record(
         let CipherText::Map(mut outputs) = node else {
             return Err(misfit(Reason::OutputsNotMap));
         };
+        let has_label = outputs.iter().any(|(key, _)| key == LABEL_KEY);
         // The one node under `key`, or why there is not exactly one.
         let mut node = |key: &str, missing: Reason| {
             take(&mut outputs, key)
@@ -1024,6 +1046,14 @@ fn encrypted_record(
                 let ciphertext = node("c", Reason::NoCiphertextNode)?;
                 check_tree(&ciphertext, field.name())?;
                 let _ = values.insert(field.name(), ciphertext);
+                // A stored label has to be the field's own. This is
+                // checked whether or not the plan asks for the label.
+                if has_label {
+                    let CipherText::Label(stored) = node(LABEL_KEY, Reason::NotLabel)? else {
+                        return Err(misfit(Reason::NotLabel));
+                    };
+                    check_label(&stored, field)?;
+                }
             }
         }
     }
@@ -1032,6 +1062,29 @@ fn encrypted_record(
         targets,
         absent,
     })
+}
+
+/// Refuses a stored label that is not the field's own label.
+///
+/// # Errors
+///
+/// [`Error::Record`] with [`Reason::NotLabel`] for a label node that does
+/// not contain a label. [`Error::Cipher`] with
+/// [`ContextMismatch`](crate::Error::ContextMismatch) for a label that is
+/// not the field's.
+fn check_label(stored: &PassthroughFrame, field: &FieldPlan) -> Result<(), Error> {
+    let expected = label_frame(field.label()).map_err(Error::Cipher)?;
+    if stored.0 == expected {
+        return Ok(());
+    }
+    let misfit = || StackCipherText::misfit(field.name(), Reason::NotLabel);
+    let mut bytes = vitaminc_protected::Buffer::with_capacity(stored.0.len());
+    bytes.extend_from_slice(&stored.0);
+    let context =
+        super::context(crate::AsProtectedRef::as_protected_ref(&bytes)).map_err(|_| misfit())?;
+    Err(Error::Cipher(crate::Error::ContextMismatch {
+        stored: crate::Descriptor::from_piece(&context.into_inner()),
+    }))
 }
 
 #[cfg(test)]

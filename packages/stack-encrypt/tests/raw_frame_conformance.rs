@@ -125,6 +125,7 @@ fn leaves(tree: Node<Vec<u8>>) -> Result<StackCipherText, stack_encrypt::LeafByt
         ),
         CipherText::Passthrough(payload) => CipherText::Passthrough(payload),
         CipherText::Term(term) => CipherText::Term(term),
+        CipherText::Label(value) => CipherText::Label(value),
     })
 }
 
@@ -413,5 +414,6 @@ fn encoded(tree: &Node<Vec<u8>>) -> Value {
             .collect::<Vec<_>>()),
         CipherText::Passthrough(payload) => json!({"passthrough": common::hex(&payload.0)}),
         CipherText::Term(term) => json!({"term": common::hex(term.as_bytes())}),
+        CipherText::Label(value) => json!({"label": common::hex(&value.0)}),
     }
 }

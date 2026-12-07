@@ -914,6 +914,9 @@ reasons! {
         NoOutputs => "no_outputs", "no outputs";
         /// A field names one output, or one index, twice.
         DuplicateOutput => "duplicate_output", "an output is named twice";
+        /// A field asks for its label with no ciphertext. A label is the
+        /// context of a ciphertext.
+        LabelWithoutCiphertext => "label_without_ciphertext", r#"a "label" output with no "c" output"#;
         /// Two outputs answer one operator: `ore` beside `ope`, or two match
         /// indexes. A field declares at most one index per operator, as the
         /// typed plan does (`PlanError::IndexOverlap`).
@@ -1000,6 +1003,8 @@ reasons! {
         /// A stored `"passthrough"` or `"eql"` node is not a passthrough
         /// carrying a value of the kind it holds.
         NotPassthrough => "not_passthrough", "a node does not carry a value of the kind it holds";
+        /// A stored `"label"` node is not a label node with a label in it.
+        NotLabel => "not_label", r#"a "label" node is not a label"#;
         /// A plan takes its context from a field of each record, so a query on
         /// it has no context: the caller names the context, and sends the plan
         /// under it.
@@ -1154,6 +1159,10 @@ pub enum Found {
     /// A search term in the place of a stored record or of a row. The name
     /// is `"term"`.
     Term,
+    /// A label in the place of a stored record or of a row. A label is a
+    /// part of a context that is kept beside what it is bound to. The name
+    /// is `"label"`.
+    Label,
     /// A value of this [`ValueKind`]. The name is the schema name of the
     /// kind, such as `"string"`, `"uint32"`, or `"array"`.
     Kind(ValueKind),
@@ -1171,6 +1180,7 @@ impl Found {
             Self::Passthrough => "passthrough",
             Self::Sealed => "sealed",
             Self::Term => "term",
+            Self::Label => "label",
             Self::Kind(kind) => kind.name(),
             Self::Unknown => "unknown",
         }
@@ -1185,6 +1195,7 @@ impl fmt::Display for Found {
             Self::Passthrough => f.write_str("a passthrough value"),
             Self::Sealed => f.write_str("an encrypted value"),
             Self::Term => f.write_str("a search term"),
+            Self::Label => f.write_str("a label"),
             Self::Kind(kind) => {
                 let name = kind.name();
                 write!(f, "{} {name}", crate::plan::article(name))

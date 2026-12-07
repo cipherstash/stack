@@ -283,10 +283,10 @@ func cipherCanonicalForm(data []byte) []byte {
 			for _, e := range entries {
 				out = append(out, e.bytes...)
 			}
-		case ctPassthrough:
+		case ctPassthrough, ctLabel:
 			// The length holds one value. That value can change when it is
 			// encoded again, so the length is the length of its canonical
-			// form.
+			// form. A label's value is written as a passthrough's is.
 			n, _ := r.count()
 			payload, _ := r.take(n)
 			var inner []byte
@@ -361,6 +361,7 @@ func (halfVisitor) EmptySequence([]byte) (struct{}, error)    { return struct{}{
 func (halfVisitor) EmptyMap([]byte) (struct{}, error)         { return struct{}{}, nil }
 func (halfVisitor) Passthrough(value.Plain) (struct{}, error) { return struct{}{}, nil }
 func (halfVisitor) Term(Term) (struct{}, error)               { return struct{}{}, nil }
+func (halfVisitor) Label(Label) (struct{}, error)             { return struct{}{}, nil }
 
 func (h halfVisitor) Sequence(s *SequenceReader) (struct{}, error) {
 	_, _, err := NextElement(s, h)
@@ -426,6 +427,9 @@ func FuzzCipherTextRoundTrip(f *testing.F) {
 	f.Add([]byte{0x08, 2, 0, 0, 0, 0xAB, 0xCD})                              // ctTerm
 	f.Add([]byte{0x08, 3, 0, 0, 0, 0xAB})                                    // ctTerm past the end: malformed
 	f.Add([]byte{0x04, 1, 0, 0, 0, 2, 0, 0, 0, 'e', 'q', 0x08, 0, 0, 0, 0})  // ctMap{eq: empty term}
+	f.Add([]byte{0x09, 1, 0, 0, 0, 0x00})                                    // ctLabel(Null)
+	f.Add([]byte{0x09, 0x00})                                                // ctLabel with no length: malformed
+	f.Add([]byte{0x09, 2, 0, 0, 0, 0x00, 0x00})                              // two values in one label: malformed
 	f.Add([]byte{0x03, 0xFF, 0xFF, 0xFF, 0xFF})                              // hostile count
 	// Extended scalars as passthrough nodes inside a ciphertext.
 	addCorpusSeeds(f, func(raw []byte) []byte {

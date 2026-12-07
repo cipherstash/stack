@@ -69,6 +69,7 @@ fn normalized(plan: &record::Plan) -> Value {
         let outputs: Vec<_> = field.outputs().iter().map(|output| match output {
             Output::Ciphertext => json!("c"),
             Output::Passthrough => json!("passthrough"),
+            Output::Label => json!("label"),
             Output::Term(index) => serde_json::to_value(index).unwrap(),
         }).collect();
         json!({
