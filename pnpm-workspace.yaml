@@ -71,6 +71,13 @@ catalogs:
 # peer of claude-agent-sdk (`^1.29.0`), pinned by the same kind of explicit
 # wizard dependency.
 overrides:
+  # Code scanning #449; Dependabot #301 and #304:
+  # GHSA-ghv9-86vm-4v8m — "Command injection on Windows when spawning batch files".
+  # GHSA-m6qr-m48x-3xhh — "Argument injection on Windows via backslashes before a double quote".
+  # GHSA-w3gc-668g-rf8f / CVE-2026-137197 — "Command injection on Windows when
+  # the command is not a plain program name or path" (fixed in 7.1.1).
+  # Use 7.1.2 to also fix the Windows %~dp0 regression for batch files found on PATH.
+  'cross-spawn@>=7.0.0 <7.1.2': '7.1.2'
   # #96, #115-#127 — Next.js middleware bypass / SSRF / DoS / XSS batch
   # (GHSA-267c-6grr-h53f, GHSA-26hh-7cqf-hhc6, GHSA-36qx-fr4f-26g5, et al.)
   # #213, #214 GHSA-2xp9-vwfh-vxw4 / CVE-2026-75604 (CRITICAL) — patched 15.5.24.

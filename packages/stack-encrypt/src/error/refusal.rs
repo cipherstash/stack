@@ -1154,6 +1154,10 @@ pub enum Found {
     /// A search term in the place of a stored record or of a row. The name
     /// is `"term"`.
     Term,
+    /// A label in the place of a stored record or of a row. A label is a
+    /// part of a context that is kept beside what it is bound to. The name
+    /// is `"label"`.
+    Label,
     /// A value of this [`ValueKind`]. The name is the schema name of the
     /// kind, such as `"string"`, `"uint32"`, or `"array"`.
     Kind(ValueKind),
@@ -1171,6 +1175,7 @@ impl Found {
             Self::Passthrough => "passthrough",
             Self::Sealed => "sealed",
             Self::Term => "term",
+            Self::Label => "label",
             Self::Kind(kind) => kind.name(),
             Self::Unknown => "unknown",
         }
@@ -1185,6 +1190,7 @@ impl fmt::Display for Found {
             Self::Passthrough => f.write_str("a passthrough value"),
             Self::Sealed => f.write_str("an encrypted value"),
             Self::Term => f.write_str("a search term"),
+            Self::Label => f.write_str("a label"),
             Self::Kind(kind) => {
                 let name = kind.name();
                 write!(f, "{} {name}", crate::plan::article(name))

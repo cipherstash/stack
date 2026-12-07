@@ -35,6 +35,11 @@ use vitaminc_protected::{OpaqueDebug, TimingSafeEq};
 /// from a value, stored beside the value's ciphertext. Nothing in this
 /// crate writes one: a caller that derives terms puts each in a map, under
 /// a key that says which term it is.
+///
+/// A [`Label`](CipherText::Label) is a part of a context that stays with
+/// the output, such as a field path or a row ID. Nothing in this crate
+/// writes one or reads its value: a caller puts each in a map, under a key
+/// that says which label it is.
 #[derive(Debug)]
 pub enum CipherText<Leaf, P> {
     /// A single sealed value.
@@ -66,6 +71,14 @@ pub enum CipherText<Leaf, P> {
     /// A term is an entry of a map. Opening and walking a tree skip it,
     /// and refuse one at the root or as an element of a sequence.
     Term(Term),
+    /// A label: a part of a context that is safe to show, kept beside
+    /// what it is bound to. It contains the frame of the label's value. It
+    /// is not encrypted, and it is not a sealed leaf, so it does not count
+    /// as the sealed content of the container it is in.
+    ///
+    /// A label is an entry of a map. Opening and walking a tree skip it,
+    /// and refuse one at the root or as an element of a sequence.
+    Label(P),
 }
 
 /// The bytes of a search term, such as an equality term.

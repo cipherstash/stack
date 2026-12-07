@@ -15,6 +15,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The cfg for the RustCrypto backend on a native build is renamed `recipher_aead_rust_crypto`.
   Leaves, frames and ciphertexts are the same bytes as in 0.10.0. No domain label changes.
 
+### Added
+
+- `CipherText::Label`: a label node of the ciphertext tree. A label is a part of a context that is safe to show, and it is kept beside what it is bound to.
+  The node contains the frame of the label's value. The map key above the node says which label it is.
+  A label is an entry of a map. Opening and walking a tree skip it, as they skip a term, and refuse one at the root or as an element of a sequence.
+  Nothing in this crate writes a label or reads its value.
+
 ### Wire format
 
 - A timestamp is always sealed in nanoseconds.

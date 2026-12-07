@@ -919,6 +919,7 @@ pub(crate) fn bind_keys(
         }
         CipherText::Passthrough(value) => Ok(CipherText::Passthrough(value)),
         CipherText::Term(term) => Ok(CipherText::Term(term)),
+        CipherText::Label(label) => Ok(CipherText::Label(label)),
     }
 }
 
@@ -951,14 +952,14 @@ impl PendingStackCipherText {
     }
 
     /// Number of leaves that need a ZeroKMS data key: every leaf, the empty
-    /// markers included; a passthrough or a term needs none.
+    /// markers included; a passthrough, a term or a label needs none.
     pub(crate) fn key_count(&self) -> usize {
         fn count(node: &Node<Pending>) -> usize {
             match node {
                 CipherText::Single(_) | CipherText::EmptySequence(_) | CipherText::EmptyMap(_) => 1,
                 CipherText::Sequence(items) => items.iter().map(count).sum(),
                 CipherText::Map(entries) => entries.iter().map(|(_, v)| count(v)).sum(),
-                CipherText::Passthrough(_) | CipherText::Term(_) => 0,
+                CipherText::Passthrough(_) | CipherText::Term(_) | CipherText::Label(_) => 0,
             }
         }
         count(&self.0)

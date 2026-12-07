@@ -756,9 +756,24 @@
       "rule": "A tree must use every byte: a byte after a complete term is refused"
     },
     {
-      "name": "ct-kind-0x09",
-      "transport": "0901000000ab",
-      "rule": "0x09 is not a kind; the kinds are 0x01 and 0x03 to 0x08"
+      "name": "ct-label-length-truncated",
+      "transport": "090100",
+      "rule": "A label node (0x09) is a u32 length and then the frame of its value; a length cut short is refused"
+    },
+    {
+      "name": "ct-label-past-end",
+      "transport": "090500000000",
+      "rule": "A label's length cannot be more than the bytes that are left"
+    },
+    {
+      "name": "ct-label-trailing-byte",
+      "transport": "09010000000000",
+      "rule": "A tree must use every byte: a byte after a complete label is refused"
+    },
+    {
+      "name": "ct-kind-0x0a",
+      "transport": "0a01000000ab",
+      "rule": "0x0a is not a kind; the kinds are 0x01 and 0x03 to 0x09"
     },
     {
       "name": "ct-empty-input",
@@ -857,6 +872,16 @@
       "name": "ct-term-in-sequence",
       "transport": "03020000000101000000ab0800000000",
       "rule": "The codec reads and writes a term wherever the tree has one, including an empty term; the walk, not the codec, takes a term only as an entry of a map"
+    },
+    {
+      "name": "ct-map-of-leaf-and-label",
+      "transport": "040200000001000000630102000000abcd040000007061746809090000000a0400000061636d65",
+      "rule": "A label node is 0x09, a u32 length and the frame of the label's value; the map key above it says which label it is"
+    },
+    {
+      "name": "ct-label-in-sequence",
+      "transport": "03020000000101000000ab090100000000",
+      "rule": "The codec reads and writes a label wherever the tree has one; the walk, not the codec, takes a label only as an entry of a map"
     },
     {
       "name": "ct-sequence-with-no-elements",
