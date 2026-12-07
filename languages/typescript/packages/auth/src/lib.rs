@@ -837,25 +837,47 @@ mod tests {
         })
     }
 
-    fn mock_code_endpoint(mocks: &mut MockSet) {
-        mocks.mock(|when, then| {
-            when.post().path("/oauth/device/code");
-            then.json(device_code_json());
-        });
-    }
-
     async fn start_server(mocks: MockSet) -> MockServer {
         let server = MockServer::new_http("stack-auth-node-test").with_mocks(mocks);
         server.start().await.unwrap();
         server
     }
 
-    /// Create a `DeviceCodeResult` by running the real `DeviceCodeStrategy`
-    /// against a mock server, then wrapping the `PendingDeviceCode`.
-    async fn begin_result(server: &MockServer, dir: &TempDir) -> DeviceCodeResult {
+    /// No sockets: a paused runtime can reach the poll deadline before real
+    /// HTTP replies arrive. Both requests consume a finite in-process script.
+    async fn begin_result(
+        dir: &TempDir,
+        reply: Option<(u16, serde_json::Value)>,
+    ) -> DeviceCodeResult {
+        use stack_auth::{HttpRequest, HttpResponse, HttpTransport};
+        use std::collections::VecDeque;
+        use std::sync::Mutex;
+
+        struct Script(Mutex<VecDeque<(&'static str, HttpResponse)>>);
+
+        impl HttpTransport for Script {
+            async fn send(
+                &self,
+                request: HttpRequest,
+            ) -> std::result::Result<HttpResponse, stack_auth::RequestError> {
+                let (path, response) = self.0.lock().unwrap().pop_front().unwrap();
+                assert_eq!(request.method(), "POST");
+                assert_eq!(request.url().path(), path);
+                Ok(response)
+            }
+        }
+
+        let response = |status, body: serde_json::Value| {
+            HttpResponse::new(status, Vec::new(), serde_json::to_vec(&body).unwrap())
+        };
+        let mut steps = VecDeque::from([("/oauth/device/code", response(200, device_code_json()))]);
+        if let Some((status, body)) = reply {
+            steps.push_back(("/oauth/device/token", response(status, body)));
+        }
         let strategy =
             DeviceCodeStrategy::builder(Region::aws("ap-southeast-2").unwrap(), "test-client")
-                .base_url(server.url(""))
+                .base_url("https://cts.example.com/".parse().unwrap())
+                .transport(Script(Mutex::new(steps)))
                 .profile_dir(dir.path())
                 .build()
                 .unwrap();
@@ -1023,12 +1045,8 @@ mod tests {
 
     // --- Device code result ---
     //
-    // `start_paused = true` creates a tokio runtime where the internal clock
-    // is paused. Timer operations like `tokio::time::sleep` advance the clock
-    // instantly instead of waiting in real-time. This matters because
-    // `poll_for_token` sleeps 5 seconds between each poll — without paused
-    // time these tests would take 5+ real seconds each. I/O (HTTP requests
-    // to the mock server) still works normally.
+    // Paused time makes poll intervals instant. Use the in-process transport
+    // above: real I/O can lose the race against an auto-advanced deadline.
 
     mod device_code_result {
         use super::*;
@@ -1039,11 +1057,7 @@ mod tests {
             #[tokio::test]
             async fn exposes_getters() {
                 let dir = TempDir::new().unwrap();
-                let mut mocks = MockSet::new();
-                mock_code_endpoint(&mut mocks);
-                let server = start_server(mocks).await;
-
-                let result = begin_result(&server, &dir).await;
+                let result = begin_result(&dir, None).await;
 
                 assert_eq!(
                     result.user_code(),
@@ -1073,15 +1087,7 @@ mod tests {
                 #[tokio::test(start_paused = true)]
                 async fn returns_expiry_metadata() {
                     let dir = TempDir::new().unwrap();
-                    let mut mocks = MockSet::new();
-                    mock_code_endpoint(&mut mocks);
-                    mocks.mock(|when, then| {
-                        when.post().path("/oauth/device/token");
-                        then.json(token_json());
-                    });
-                    let server = start_server(mocks).await;
-
-                    let result = begin_result(&server, &dir).await;
+                    let result = begin_result(&dir, Some((200, token_json()))).await;
                     let token = result.poll_for_token().await.unwrap();
 
                     assert!(
@@ -1102,15 +1108,7 @@ mod tests {
                 #[tokio::test(start_paused = true)]
                 async fn returns_access_denied_error() {
                     let dir = TempDir::new().unwrap();
-                    let mut mocks = MockSet::new();
-                    mock_code_endpoint(&mut mocks);
-                    mocks.mock(|when, then| {
-                        when.post().path("/oauth/device/token");
-                        then.bad_request().json(error_json("access_denied"));
-                    });
-                    let server = start_server(mocks).await;
-
-                    let result = begin_result(&server, &dir).await;
+                    let result = begin_result(&dir, Some((400, error_json("access_denied")))).await;
                     let err = result.poll_for_token().await.unwrap_err();
 
                     assertions::has_error_code(&err, "ACCESS_DENIED");
@@ -1123,15 +1121,7 @@ mod tests {
                 #[tokio::test(start_paused = true)]
                 async fn returns_expired_token_error() {
                     let dir = TempDir::new().unwrap();
-                    let mut mocks = MockSet::new();
-                    mock_code_endpoint(&mut mocks);
-                    mocks.mock(|when, then| {
-                        when.post().path("/oauth/device/token");
-                        then.bad_request().json(error_json("expired_token"));
-                    });
-                    let server = start_server(mocks).await;
-
-                    let result = begin_result(&server, &dir).await;
+                    let result = begin_result(&dir, Some((400, error_json("expired_token")))).await;
                     let err = result.poll_for_token().await.unwrap_err();
 
                     assertions::has_error_code(&err, "EXPIRED_TOKEN");
@@ -1144,15 +1134,7 @@ mod tests {
                 #[tokio::test(start_paused = true)]
                 async fn returns_invalid_grant_error() {
                     let dir = TempDir::new().unwrap();
-                    let mut mocks = MockSet::new();
-                    mock_code_endpoint(&mut mocks);
-                    mocks.mock(|when, then| {
-                        when.post().path("/oauth/device/token");
-                        then.bad_request().json(error_json("invalid_grant"));
-                    });
-                    let server = start_server(mocks).await;
-
-                    let result = begin_result(&server, &dir).await;
+                    let result = begin_result(&dir, Some((400, error_json("invalid_grant")))).await;
                     let err = result.poll_for_token().await.unwrap_err();
 
                     assertions::has_error_code(&err, "INVALID_GRANT");
@@ -1165,15 +1147,8 @@ mod tests {
                 #[tokio::test(start_paused = true)]
                 async fn returns_invalid_client_error() {
                     let dir = TempDir::new().unwrap();
-                    let mut mocks = MockSet::new();
-                    mock_code_endpoint(&mut mocks);
-                    mocks.mock(|when, then| {
-                        when.post().path("/oauth/device/token");
-                        then.bad_request().json(error_json("invalid_client"));
-                    });
-                    let server = start_server(mocks).await;
-
-                    let result = begin_result(&server, &dir).await;
+                    let result =
+                        begin_result(&dir, Some((400, error_json("invalid_client")))).await;
                     let err = result.poll_for_token().await.unwrap_err();
 
                     assertions::has_error_code(&err, "INVALID_CLIENT");
@@ -1183,8 +1158,8 @@ mod tests {
             mod given_consumed_handle {
                 use super::*;
 
-                async fn consumed_result(server: &MockServer, dir: &TempDir) -> DeviceCodeResult {
-                    let result = begin_result(server, dir).await;
+                async fn consumed_result(dir: &TempDir) -> DeviceCodeResult {
+                    let result = begin_result(dir, Some((200, token_json()))).await;
                     result.poll_for_token().await.unwrap();
                     result
                 }
@@ -1192,15 +1167,7 @@ mod tests {
                 #[tokio::test(start_paused = true)]
                 async fn poll_for_token_returns_consumed_error() {
                     let dir = TempDir::new().unwrap();
-                    let mut mocks = MockSet::new();
-                    mock_code_endpoint(&mut mocks);
-                    mocks.mock(|when, then| {
-                        when.post().path("/oauth/device/token");
-                        then.json(token_json());
-                    });
-                    let server = start_server(mocks).await;
-
-                    let result = consumed_result(&server, &dir).await;
+                    let result = consumed_result(&dir).await;
                     let err = result.poll_for_token().await.unwrap_err();
 
                     assertions::has_error_code(&err, "ALREADY_CONSUMED");
@@ -1209,15 +1176,7 @@ mod tests {
                 #[tokio::test(start_paused = true)]
                 async fn open_in_browser_returns_consumed_error() {
                     let dir = TempDir::new().unwrap();
-                    let mut mocks = MockSet::new();
-                    mock_code_endpoint(&mut mocks);
-                    mocks.mock(|when, then| {
-                        when.post().path("/oauth/device/token");
-                        then.json(token_json());
-                    });
-                    let server = start_server(mocks).await;
-
-                    let result = consumed_result(&server, &dir).await;
+                    let result = consumed_result(&dir).await;
                     let err = result.open_in_browser().unwrap_err();
 
                     assertions::has_error_code(&err, "ALREADY_CONSUMED");

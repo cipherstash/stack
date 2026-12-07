@@ -81,8 +81,9 @@ default = ["http"]
 # native TLS stack are not in the dependency graph at all — the shape a host
 # with its own transport (the WASI/wazero guest) builds against — and the
 # strategies (access-key, device-session, OIDC-federation, auto) still exist
-# but must be handed a transport. Device binding and the device-code flow are
-# native-only and keep the bundled transport, so they need this feature.
+# but must be handed a transport. Device binding and the device-code flow
+# remain native-only and require this feature. Device-code builders can
+# override the bundled transport too.
 # `StaticTokenStrategy` is a test double behind `test-utils`, not part of
 # the production surface.
 http = [
