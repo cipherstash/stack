@@ -6,8 +6,8 @@ use std::fmt;
 use serde::de::{self, Deserializer, SeqAccess, Unexpected, Visitor};
 use serde::Deserialize;
 
-use vitaminc_aead::frame::{Frame, OwnedFrame};
-use vitaminc_aead::plaintext::{Encrypt, Logical, Physical};
+use recipher_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::plaintext::{Encrypt, Logical, Physical};
 
 use super::label::IntoLabel;
 use super::term::OneScalar;
@@ -42,7 +42,7 @@ use crate::{ContextPiece, Label, LabelError, NonEmpty};
 ///
 /// A bare string is one text part. An array is a list, and may nest as deep
 /// as the transport frame allows
-/// ([`MAX_DEPTH`](vitaminc_aead::frame::MAX_DEPTH) levels, counted
+/// ([`MAX_DEPTH`](recipher_aead::frame::MAX_DEPTH) levels, counted
 /// from the root of the frame); a deeper frame is refused before it is
 /// read. Text and bytes with the same content are distinct contexts (UTF-8
 /// versus bytes typed leaves) — the same distinction the Rust types make.

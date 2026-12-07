@@ -9,7 +9,7 @@
 //! contract: an equality term for a frame that contains `34` is the term
 //! that `34u32` derives as an [`EqualityTerm`](crate::index::EqualityTerm).
 //!
-//! - **Equality** normalizes the scalar with `vitaminc-normalize` and runs
+//! - **Equality** normalizes the scalar with `recipher-normalize` and runs
 //!   the PRF over the result, as the typed path does through that crate's
 //!   `Terms` sink. Every integer width of one number is one term, text is
 //!   compared in Unicode 16 NFC, and a date, timestamp, decimal or uuid has
@@ -35,14 +35,14 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::marker::PhantomData;
 
-use stack_kms::{DataKeySource, IndexKeySource};
-use vitaminc_aead::frame::OwnedFrame;
-use vitaminc_aead::plaintext::{
+use recipher_aead::frame::OwnedFrame;
+use recipher_aead::plaintext::{
     Error as SinkError, FixedType, Float, Int, Logical, MapSink, Physical, SeqSink, Sink,
     SourceError,
 };
-use vitaminc_aead::{EncryptRef, FromScalar};
-use vitaminc_normalize::{domain_of, normalize, NormalizeError};
+use recipher_aead::{EncryptRef, FromScalar};
+use recipher_normalize::{domain_of, normalize, NormalizeError};
+use stack_kms::{DataKeySource, IndexKeySource};
 
 use serde::{Deserialize, Serialize, Serializer};
 

@@ -6,9 +6,13 @@
   Change the dependency to `recipher-frame`, and the paths from `vitaminc_aead_frame::` to `recipher_frame::`.
   Nothing else changes: the transport frame, the ciphertext codec and the storage profile write and read the same bytes as 0.10.0.
 
+### Changed
+
+- The crate depends on `recipher-aead`, the renamed `vitaminc-aead`. The types it re-exports come from `recipher-aead`.
+
 ### Added
 
-- `OwnedFrame` is re-exported from `vitaminc-aead`, with the rest of the frame.
+- `OwnedFrame` is re-exported from `recipher-aead`, with the rest of the frame.
 - The ciphertext codec takes any leaf that implements the new `EncodeLeaf` trait.
   A leaf gives its length and writes its own bytes through a `LeafWriter`.
   So a leaf made of several fields is written straight into the output.

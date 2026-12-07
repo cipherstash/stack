@@ -1,6 +1,6 @@
 //! The ciphertext tree: [`StackCipherText`].
 
-use vitaminc_aead::Node;
+use recipher_aead::Node;
 
 use super::SealedValue;
 
@@ -10,6 +10,6 @@ use super::SealedValue;
 /// `Single`, a `Vec` yields `Sequence` (or `EmptySequence`), a `HashMap` or
 /// struct yields `Map` (or `EmptyMap`). Map keys are stored in the clear but
 /// bound into their value's AAD. A passthrough subtree travels in the clear
-/// as a [`PassthroughFrame`](vitaminc_aead::PassthroughFrame): the subtree's
+/// as a [`PassthroughFrame`](recipher_aead::PassthroughFrame): the subtree's
 /// frame bytes.
 pub type StackCipherText = Node<SealedValue>;

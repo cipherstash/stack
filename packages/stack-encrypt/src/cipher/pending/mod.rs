@@ -33,7 +33,7 @@ use crate::cipher::keyset::{Kept, KeysetState, Selected};
 use crate::context::display::CallContexts;
 use crate::OwnIdentity;
 use crate::{Descriptor, Error, KeysetCipher, StackCipher};
-use vitaminc_aead::ContextPiece;
+use recipher_aead::ContextPiece;
 
 /// The boxed fulfilment: consumes this pending's slice of the responses and
 /// produces the output, or does part of the work and returns the rest

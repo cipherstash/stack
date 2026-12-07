@@ -70,9 +70,14 @@ prf = ["dep:vitaminc-prf"]
 test-support = []
 
 [dev-dependencies]
-# Path-only, so publish order does not matter. `test-support` for
-# `plaintext::render`, the path notation the tests assert against.
-vitaminc-aead = { path = "../vitaminc-aead", features = ["jiff", "rust_decimal", "uuid", "test-support"] }
+# Path-only, so publish order does not matter.
+vitaminc-aead = { path = "../vitaminc-aead", features = ["jiff", "rust_decimal", "uuid"] }
+# `test-support` for `plaintext::render`, the path notation the tests assert
+# against. The thin crate at ../vitaminc-aead re-exports recipher-aead, so
+# the tests reach `render` through `vitaminc_aead`. The thin crate passes
+# through only the features that crates from crates.io turn on, so the
+# feature is turned on here, on recipher-aead itself.
+recipher-aead = { path = "../recipher-aead", features = ["test-support"] }
 # This crate's own typed rows, on for its tests.
 vitaminc-ore = { path = ".", features = ["jiff", "rust_decimal", "uuid", "prf", "test-support"] }
 # A real PRF, for the tests that key a scheme from one. It stays in

@@ -21,7 +21,7 @@
 
 use std::collections::HashSet;
 
-use vitaminc_normalize::NormalizeError;
+use recipher_normalize::NormalizeError;
 use vitaminc_protected::Controlled;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -150,7 +150,7 @@ impl Default for Tokenizer {
 }
 
 /// Split `text` into tokens as a match index does: in Unicode 16 NFC, the
-/// form `vitaminc-normalize` gives text, then [`tokenize`]d. So text written
+/// form `recipher-normalize` gives text, then [`tokenize`]d. So text written
 /// with a precomposed `é` and with `e` and a combining accent cuts the same
 /// tokens, as it derives one equality term. Text holding a code point
 /// unassigned in Unicode 16 is refused, as equality refuses it: its NFC
@@ -167,7 +167,7 @@ pub(crate) fn tokens(
     options: &MatchOptions,
     side: Side,
 ) -> Result<Tokens, NormalizeError> {
-    let normalized = vitaminc_normalize::text(text)?;
+    let normalized = recipher_normalize::text(text)?;
     // `text` returns the UTF-8 of a `str`, so this does not fail; a failure
     // would be a bug there, refused rather than tokenized.
     let normalized =

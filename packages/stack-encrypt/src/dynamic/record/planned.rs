@@ -105,7 +105,7 @@ use crate::Pending;
 use crate::{
     CipherRef, CipherText, Encrypt, KeysetCipher, Label, NonEmpty, PlanError, StackCipherText,
 };
-use vitaminc_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::frame::{Frame, OwnedFrame};
 
 /// The resolver of a build without EQL types, for [`Plan::field`].
 static NO_TARGETS: NoTargets = NoTargets;

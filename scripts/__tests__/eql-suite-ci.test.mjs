@@ -344,6 +344,20 @@ describe('the relevance filter still selects the imported tree', () => {
     const queue = members.filter((dir) =>
       existsSync(join(REPO_ROOT, dir, 'Cargo.toml')),
     )
+    // The workspace manifest's `[patch.crates-io]` table compiles crates by
+    // path too: the thin crates that keep the old names of recipher-aead and
+    // recipher-normalize. Only the table's lines are read, so a member list
+    // or a lint table cannot add a crate.
+    const root = readFileSync(join(REPO_ROOT, EQL_PREFIX, 'Cargo.toml'), 'utf8')
+    const patch = /^\[patch\.crates-io\]$([^[]*)/m.exec(root)?.[1] ?? ''
+    for (const [, target] of patch.matchAll(
+      /^\s*[A-Za-z0-9_-]+\s*=\s*\{[^}]*\bpath\s*=\s*"([^"]+)"/gm,
+    )) {
+      const depDir = relative(REPO_ROOT, join(REPO_ROOT, EQL_PREFIX, target))
+        .split(sep)
+        .join('/')
+      if (existsSync(join(REPO_ROOT, depDir, 'Cargo.toml'))) queue.push(depDir)
+    }
     const seen = new Set()
     while (queue.length > 0) {
       const dir = queue.shift()

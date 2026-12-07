@@ -64,9 +64,9 @@ opt-level = "s"
 lto = true
 strip = true
 
-# vitaminc-aead 0.10 and its sibling crates live in this repository and are
-# not published from here yet. Build against the copies, as the root
-# workspace does (see its [patch.crates-io]).
+# Crates from crates.io depend on vitaminc-aead 0.10, the old name of
+# recipher-aead. This line points them at a thin crate in this repository
+# that re-exports recipher-aead, as the root workspace does (see its
+# [patch.crates-io]).
 [patch.crates-io]
 vitaminc-aead = { path = "../../../../packages/vitaminc-aead" }
-vitaminc-aead-derive = { path = "../../../../packages/vitaminc-aead-derive" }

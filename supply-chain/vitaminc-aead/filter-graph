@@ -1,1 +1,0 @@
-exclude(all(is_workspace_member(true),not(any(name(vitaminc-aead),name(recipher-frame),name(vitaminc-aead-derive),name(vitaminc-normalize),name(vitaminc-prf),name(vitaminc-ore)))))

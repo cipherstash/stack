@@ -688,7 +688,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!
 //! A `KeysetCipher` seals through a vitaminc `Cipher`; everything vitaminc
 //! can encrypt remains available through [`KeysetCipher::encrypt_tree`]. Its data model, AAD derivations and
-//! the leaf wire format are vitaminc's (`vitaminc_aead::aes::Aes256Cipher`, AES-256-GCM under a random
+//! the leaf wire format are vitaminc's (`recipher_aead::aes::Aes256Cipher`, AES-256-GCM under a random
 //! per-leaf nonce vitaminc generates itself). The ZeroKMS `iv` a [`SealedValue`]
 //! carries is *not* that nonce: it identifies the data key, and is sent back to
 //! ZeroKMS with the key `tag` to re-derive it — under the same [`Descriptor`]
@@ -779,12 +779,12 @@ pub use target::{
 };
 
 // Re-export the vitaminc AEAD surface callers need to drive the cipher, so they
-// don't have to depend on `vitaminc-aead` directly for the common path: a
+// don't have to depend on `recipher-aead` directly for the common path: a
 // value describes itself once (`Encrypt`) and names the sink that reads it
 // back (`Decrypt`). A context type of your own implements `IntoContext` once;
 // `IntoAad` and `IntoPrfContext` are vitaminc's blankets over it, so both
 // derivations see the same bytes.
-pub use vitaminc_aead::{
+pub use recipher_aead::{
     CipherText, Context, ContextPiece, ContextTag, DecodeError, Decrypt, Encrypt, EncryptRef,
     IntoAad, IntoContext, Node, PassthroughFrame, ScalarTarget, Unspecified,
 };

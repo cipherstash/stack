@@ -1,6 +1,6 @@
 //! Writing a frame must not free a block with the value still in it.
 //!
-//! The transport serde writer and `vitaminc_aead::to_frame` share the frame
+//! The transport serde writer and `recipher_aead::to_frame` share the frame
 //! writer: it grows its buffer, checks a map's keys for a repeat, formats a
 //! `Display` value, and hands back a frame the caller drops. Each of those
 //! could free a block that held a key or a value. This test installs a
@@ -14,10 +14,10 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use recipher_aead::to_frame;
 use recipher_frame::serde::to_vec;
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Serialize, Serializer};
-use vitaminc_aead::to_frame;
 use vitaminc_protected::Controlled;
 
 const MARKER: &[u8; 16] = b"S3CR3T-M4RK3R-02";

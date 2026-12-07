@@ -18,6 +18,8 @@ use common::frames::{frame, object, owned};
 use common::leaves::{kept_cipher, parts};
 use common::{hex, unhex, CountingSource, DeterministicSource};
 use miette::Diagnostic as _;
+use recipher_aead::frame::{Frame, PASSTHROUGH};
+use recipher_aead::plaintext::{FixedType, Width};
 use serde::{Deserialize, Serialize};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, value as single, ValueKind};
 use stack_encrypt::index::json::JsonPlaintext;
@@ -27,8 +29,6 @@ use stack_encrypt::{
     AsProtectedRef as _, CipherRef, Ciphertext, ContextPiece, Decrypt as _, Encrypt as _, Error,
     IntoContext, KeysetCipher, Pending, StackCipher,
 };
-use vitaminc_aead::frame::{Frame, PASSTHROUGH};
-use vitaminc_aead::plaintext::{FixedType, Width};
 
 const PROFILE: &str = "single-value-v1";
 

@@ -1,7 +1,7 @@
 use super::*;
 use crate::dynamic::test_frame::Tree;
 use crate::index::{MatchOptions, Tokenizer};
-use vitaminc_aead::plaintext::{ParseValueKindError, Raw, TimeUnit};
+use recipher_aead::plaintext::{ParseValueKindError, Raw, TimeUnit};
 
 #[test]
 fn kind_names_parse_back_exactly() {
@@ -193,12 +193,12 @@ fn admits_agrees_with_defines_for_every_kind() {
 }
 
 /// Equality is vitaminc's table: a kind admits it exactly when
-/// `vitaminc-normalize` gives the kind's values an equality domain.
+/// `recipher-normalize` gives the kind's values an equality domain.
 #[test]
 fn admits_equality_exactly_where_vitaminc_gives_a_domain() {
     for kind in value_kinds() {
         let has_domain = matches!(
-            vitaminc_normalize::terms(sample(kind)).as_deref(),
+            recipher_normalize::terms(sample(kind)).as_deref(),
             Ok([term]) if term.path.steps().is_empty()
         );
         assert_eq!(
@@ -271,7 +271,7 @@ fn admits_the_new_kinds_where_their_terms_exist() {
     }
 }
 
-/// A UUID admits equality, which `vitaminc-normalize` gives a domain of
+/// A UUID admits equality, which `recipher-normalize` gives a domain of
 /// its own, distinct from the same sixteen bytes as bytes. It admits no
 /// order index, which no ordering operator would use, and no match.
 #[test]

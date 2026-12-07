@@ -37,8 +37,8 @@
 //! `CS_WORKSPACE_CRN` and `CS_CLIENT_ID` / `CS_CLIENT_KEY` instead (see the
 //! `zerokms_auth` example for the lookup order).
 
+use recipher_aead::{Decrypt, Encrypt};
 use stack_encrypt::{CipherText, Label, StackCipher, StackCipherText};
-use vitaminc_aead::{Decrypt, Encrypt};
 
 // --- The record type ---------------------------------------------------------
 

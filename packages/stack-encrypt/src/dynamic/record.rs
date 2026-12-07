@@ -150,9 +150,9 @@ use self::source::check_field;
 use self::source::{into_source_records, SourceRecord};
 use super::one_or_many::OneOrMany;
 use super::ValueKind;
-use vitaminc_aead::frame::{Frame, FrameWriter, OwnedFrame};
-use vitaminc_aead::plaintext::{Logical, MapSink, Physical, SeqSink, Sink};
-use vitaminc_aead::Encrypt;
+use recipher_aead::frame::{Frame, FrameWriter, OwnedFrame};
+use recipher_aead::plaintext::{Logical, MapSink, Physical, SeqSink, Sink};
+use recipher_aead::Encrypt;
 use vitaminc_protected::{Controlled, Protected};
 
 use self::planned::{check_stored, check_values, opening_base, Planned};
@@ -712,7 +712,7 @@ fn term_node(term: TermBytes) -> Result<StackCipherText, crate::Error> {
 /// [`Aead`](crate::Error::Aead).
 fn bytes_node(bytes: Vec<u8>) -> Result<StackCipherText, crate::Error> {
     let bytes = Protected::new(bytes);
-    let frame = vitaminc_aead::to_frame(bytes.risky_ref()).map_err(|_| crate::Error::Aead)?;
+    let frame = recipher_aead::to_frame(bytes.risky_ref()).map_err(|_| crate::Error::Aead)?;
     Ok(CipherText::Passthrough(PassthroughFrame(
         frame.risky_unwrap(),
     )))
@@ -857,10 +857,10 @@ fn open_record(
 /// which wipes it; the result is the only copy of the record's plaintext
 /// left.
 fn write_record(rows: OneOrMany<Vec<(String, OwnedFrame)>>) -> Result<OwnedFrame, crate::Error> {
-    fn row<S: MapSink<Error = vitaminc_aead::frame::FrameWriteError>>(
+    fn row<S: MapSink<Error = recipher_aead::frame::FrameWriteError>>(
         mut map: S,
         fields: Vec<(String, OwnedFrame)>,
-    ) -> Result<S::Ok, vitaminc_aead::frame::FrameWriteError> {
+    ) -> Result<S::Ok, recipher_aead::frame::FrameWriteError> {
         for (name, value) in fields {
             let _ = value.visit(map.entry(&name)?)?;
         }

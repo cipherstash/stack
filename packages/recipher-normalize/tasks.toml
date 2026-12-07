@@ -1,0 +1,14 @@
+# Tasks for recipher-normalize, imported from cipherstash/vitaminc. Included
+# from the root mise.toml.
+
+# Rustdoc with warnings as errors. The root `doc` task runs this task.
+# It builds the public docs, then the docs of private items too. Only the
+# public build warns when a public doc links to a private item. Only the
+# private build checks the links in private docs.
+["doc:recipher-normalize"]
+description = "Build docs for recipher-normalize with all features, public then private items (warnings are errors)"
+env = { RUSTDOCFLAGS = "-D warnings" }
+run = [
+  "cargo doc -p recipher-normalize --no-deps --all-features",
+  "cargo doc -p recipher-normalize --no-deps --all-features --document-private-items",
+]

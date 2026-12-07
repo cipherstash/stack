@@ -320,12 +320,12 @@ impl Drop for Probe {
     }
 }
 impl stack_encrypt::Encrypt for Probe {
-    fn visit<S: vitaminc_aead::Sink>(mut self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: recipher_aead::Sink>(mut self, sink: S) -> Result<S::Ok, S::Error> {
         std::mem::take(&mut self.value).visit(sink)
     }
 }
 impl stack_encrypt::Encrypt for &Probe {
-    fn visit<S: vitaminc_aead::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: recipher_aead::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.value).visit(sink)
     }
 }

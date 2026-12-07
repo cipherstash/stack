@@ -36,7 +36,7 @@
 //! - a `Date` outside the range of the wire format.
 //!
 //! The walk reports each fault through
-//! [`Error::source`](vitaminc_aead::plaintext::Error::source). JavaScript
+//! [`Error::source`](recipher_aead::plaintext::Error::source). JavaScript
 //! receives the fault as that error: see [`JsFault`].
 //!
 //! # A JSON document
@@ -60,9 +60,9 @@ use napi::bindgen_prelude::{
     Array, BigInt, FromNapiValue, JsObjectValue, JsValue, Object, Uint8ArraySlice, Unknown,
 };
 use napi::{Env, Status, ValueType};
-use vitaminc_aead::frame::FrameWriteError;
-use vitaminc_aead::plaintext::{Error as _, SourceError};
-use vitaminc_aead::{
+use recipher_aead::frame::FrameWriteError;
+use recipher_aead::plaintext::{Error as _, SourceError};
+use recipher_aead::{
     to_frame, Encrypt, Float, Logical, MapSink, Physical, SeqSink, Sink, TimeUnit,
 };
 use vitaminc_protected::Buffer;

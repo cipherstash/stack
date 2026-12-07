@@ -11,16 +11,16 @@
 //! absent value is the frame's null, which a `json` field stores as SQL
 //! `NULL` (`"null": "sql"`) and never as a document.
 
+use recipher_aead::plaintext::{Logical, Physical};
+use recipher_aead::Encrypt;
 use serde_json::Value;
-use vitaminc_aead::plaintext::{Logical, Physical};
-use vitaminc_aead::Encrypt;
 use vitaminc_protected::Protected;
 use zeroize::Zeroizing;
 
 use super::term::OneScalar;
 use super::ValueKind;
 use crate::index::json::{to_text, JsonPlaintext, JsonTextError};
-use vitaminc_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::frame::{Frame, OwnedFrame};
 
 /// Why a `json` field's value is not a document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]

@@ -879,9 +879,9 @@ fn a_null_input_is_the_runtime_profile_null() {
         kind: "null".into(),
         text: String::new(),
     };
-    let expected: OwnedFrame = frame(vitaminc_aead::plaintext::Raw(
+    let expected: OwnedFrame = frame(recipher_aead::plaintext::Raw(
         None,
-        vitaminc_aead::plaintext::Physical::Null,
+        recipher_aead::plaintext::Physical::Null,
     ));
     assert_eq!(value(&null).frame().as_bytes(), expected.frame().as_bytes());
 }

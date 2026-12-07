@@ -193,10 +193,10 @@ use std::marker::PhantomData;
 // the ciphertext types without depending on `clww-ore` directly.
 use clww_ore::{ClwwOpe, ClwwOre};
 pub use clww_ore::{OpeClww8VariableV1, OreClww8VariableV1};
-use vitaminc_aead::Encrypt;
-use vitaminc_aead::EncryptRef;
+use recipher_aead::Encrypt;
+use recipher_aead::EncryptRef;
+use recipher_normalize::{terms, NormalizeError, Normalized};
 use vitaminc_hmac::HmacSha256Prf;
-use vitaminc_normalize::{terms, NormalizeError, Normalized};
 use vitaminc_ore::{
     OrderEncrypt, OrderError, OrderKeyInit, OrderPlaintext, OrderScheme, OrderTarget, Orderable,
     SchemeVisitor, Target as _,
@@ -223,7 +223,7 @@ use crate::{Error, KeysetCipher, Pending};
 
 /// PAE domain for equality (exact-match) terms.
 ///
-/// `v2`: the PRF input is the value's `vitaminc-normalize` encoding under
+/// `v2`: the PRF input is the value's `recipher-normalize` encoding under
 /// its domain, where `v1` was the value's own PRF encoding.
 const EQUALITY_DOMAIN: &[u8] = b"stack-encrypt/sem/equality/v2";
 /// PAE domain for match (full-text) token terms.
@@ -323,7 +323,7 @@ pub enum TermError {
     /// The value is not one scalar an equality term is defined for: a
     /// boolean, a container, or a value of a logical type vitaminc gives no
     /// equality domain. Equality derives over one scalar, in the domain
-    /// `vitaminc-normalize` gives its kind (every integer width one domain,
+    /// `recipher-normalize` gives its kind (every integer width one domain,
     /// both float widths one, text, bytes, the dates, timestamps, decimals
     /// and uuids that opt in, and a null); there is no term for anything
     /// else.
@@ -537,7 +537,7 @@ impl TermError {
 /// the same context always yields the same term, at write time and at
 /// query time.
 ///
-/// The value is one scalar. `vitaminc-normalize` normalizes it before the
+/// The value is one scalar. `recipher-normalize` normalizes it before the
 /// PRF reads it:
 ///
 /// - Every integer width of one number is one term, so `34u32` and `34i64`
@@ -623,7 +623,7 @@ impl<P: Send + 'static> PrfVisitor<[u8; 32], P> for EqualityVisitor {
 /// `context` is the encoding of a [`NonEmpty`] — every caller holds one —
 /// so there is nothing left to validate here.
 ///
-/// The value is normalized first, by `vitaminc-normalize`'s [`terms`] sink:
+/// The value is normalized first, by `recipher-normalize`'s [`terms`] sink:
 /// it must be one scalar with an equality domain, and the PRF derives over
 /// that scalar's [`Normalized`] bytes under its domain. So every integer
 /// width of one number is one term, both float widths of one number are
@@ -641,7 +641,7 @@ where
 }
 
 /// The equality term of a scalar already normalized: the PRF over its
-/// bytes, under its `vitaminc-normalize` domain and the PAE-framed
+/// bytes, under its `recipher-normalize` domain and the PAE-framed
 /// `[EQUALITY_DOMAIN, context]`. [`equality`] and the `dynamic` path, which
 /// normalizes the one scalar it walks to, both end here.
 fn equality_of_normalized(
@@ -656,7 +656,7 @@ fn equality_of_normalized(
         .map_err(TermError::from_prf)
 }
 
-/// The one [`Normalized`] scalar of a value, as `vitaminc-normalize`'s
+/// The one [`Normalized`] scalar of a value, as `recipher-normalize`'s
 /// [`terms`] sink derives it: [`TermError::NoEqualityTerm`] unless the value
 /// is one scalar with an equality domain, and [`TermError::Normalize`] for a
 /// scalar the sink refuses (text with a code point unassigned in Unicode 16,
@@ -2155,7 +2155,7 @@ order_term! {
 impl<K> KeysetCipher<'_, K> {
     /// The equality term of one scalar that the caller has already
     /// normalized. The `dynamic` path walks a value to its one scalar and
-    /// normalizes it there, with the `vitaminc_normalize::normalize` that
+    /// normalizes it there, with the `recipher_normalize::normalize` that
     /// the typed path's sink applies.
     #[cfg(feature = "dynamic")]
     pub(crate) fn equality_term_normalized<'c>(

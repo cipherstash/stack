@@ -88,9 +88,9 @@ use crate::index::{match_limit, MatchOptions, QueryTokens, Side, TermError};
 use crate::op::{Limit, Stats};
 use crate::target::IndexSpec;
 use crate::{KeysetCipher, Pending};
-use vitaminc_aead::frame::{Frame, OwnedFrame};
-use vitaminc_aead::plaintext::{Logical, Physical};
-use vitaminc_aead::Encrypt;
+use recipher_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::plaintext::{Logical, Physical};
+use recipher_aead::Encrypt;
 
 pub use crate::op::Op;
 

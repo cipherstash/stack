@@ -14,15 +14,15 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
+use recipher_aead::seal::Cipher;
+use recipher_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
 use stack_encrypt::{CipherText, Ciphertext, SealedValue, StackCipher, StackCipherText};
 use stack_kms::{
     DataKey, DataKeySource, DataKeyWithTag, GenerateKeyPayload, IdentifiedBy, IndexKey,
     IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
 };
 use uuid::Uuid;
-use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
-use vitaminc_aead::seal::Cipher;
-use vitaminc_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
 use vitaminc_protected::{Buffer, Controlled as _, Protected};
 
 use super::{hex, DeterministicSource};
@@ -155,7 +155,7 @@ pub fn reveal<'c>(
         opened: RefCell::default(),
     };
     let mut out = Buffer::default();
-    vitaminc_aead::decrypt_into(
+    recipher_aead::decrypt_into(
         &reveal,
         tree,
         context.into_context(),

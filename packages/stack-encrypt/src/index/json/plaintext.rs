@@ -1,8 +1,8 @@
 //! A JSON document as a plaintext: [`JsonPlaintext`].
 
+use recipher_aead::plaintext::{depth, Error as _, Scalar, SourceError};
+use recipher_aead::{FixedType, FromScalar, Logical, Physical, Sink};
 use serde_json::Value;
-use vitaminc_aead::plaintext::{depth, Error as _, Scalar, SourceError};
-use vitaminc_aead::{FixedType, FromScalar, Logical, Physical, Sink};
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -446,9 +446,9 @@ impl FromScalar for JsonPlaintext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use recipher_aead::plaintext::Raw;
+    use recipher_aead::{Decrypt, Int};
     use serde_json::json;
-    use vitaminc_aead::plaintext::Raw;
-    use vitaminc_aead::{Decrypt, Int};
 
     /// The text scalar a document describes itself as: what a `String`
     /// reads from the same sink.
@@ -502,12 +502,12 @@ mod tests {
         let deeper = JsonPlaintext::from(nested(128));
         let refused = (&deeper).visit(String::sink()).unwrap_err();
         assert!(
-            matches!(refused, vitaminc_aead::DecodeError::Source(_)),
+            matches!(refused, recipher_aead::DecodeError::Source(_)),
             "the source refuses, not the sink: {refused:?}"
         );
         // The depth check refuses it, before any text is written, and its
         // message names no part of the document.
-        let vitaminc_aead::DecodeError::Source(source) = refused else {
+        let recipher_aead::DecodeError::Source(source) = refused else {
             unreachable!()
         };
         assert_eq!(source.to_string(), TOO_DEEP);

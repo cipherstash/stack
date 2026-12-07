@@ -12,8 +12,9 @@ import { REPO_ROOT } from './lib/repo-root.mjs'
  * A crate with no `publish` key is publishable BY DEFAULT, and release-plz
  * publishes every workspace member that has not opted out. So every member
  * not on its workspace's allowlist below is explicitly `publish = false`:
- * EQL publishes one crate, the root workspace five (each in a release-plz
- * version group, pinned by `release-plz-root-config.test.mjs`).
+ * EQL publishes one crate, the root workspace six (each in a release-plz
+ * version group, pinned by `release-plz-root-config.test.mjs`). The owner
+ * publishes four more root crates by hand.
  *
  * ## Why both, and why that took a second pass
  *
@@ -60,7 +61,8 @@ const WORKSPACES = [
   },
   {
     // The root workspace. The stack-* crates' release-plz step publishes
-    // exactly these six: stack-auth and stack-profile, and stack-kms,
+    // six of these, and the owner publishes the four recipher crates by
+    // hand. The six: stack-auth and stack-profile, and stack-kms,
     // stack-encrypt, stack-encrypt-derive and stack-encrypt-jsonpath (which
     // `eql-bindings`' `stack-encrypt` feature depends on from crates.io). stack-guest-abi is
     // the Go guests' internal ABI and stays unpublished.
@@ -72,6 +74,13 @@ const WORKSPACES = [
       'packages/stack-encrypt',
       'packages/stack-encrypt-derive',
       'packages/stack-encrypt-jsonpath',
+      // Published by hand, not by release-plz. release-plz.toml lists each
+      // with `release = false` and `publish = false`.
+      // `release-plz-root-config.test.mjs` checks that.
+      'packages/recipher-aead',
+      'packages/recipher-derive',
+      'packages/recipher-normalize',
+      'packages/recipher-frame',
     ]),
     expects: 'packages/stack-auth',
   },

@@ -66,7 +66,7 @@ error[E0277]: the trait bound `for<'a> &'a Vec<i32>: Scalar` is not satisfied
    |                           ^^^^^^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a Vec<i32>`
    |
 help: the following other types implement trait `Scalar`
-  --> $WORKSPACE/packages/vitaminc-aead/src/plaintext/sources/std.rs
+  --> $WORKSPACE/packages/recipher-aead/src/plaintext/sources/std.rs
    |
    |               impl Scalar for $ty {}
    |               ^^^^^^^^^^^^^^^^^^^

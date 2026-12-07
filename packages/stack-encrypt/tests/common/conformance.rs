@@ -1,8 +1,8 @@
 //! Typed inputs shared by conformance profiles.
 use super::frames::frame;
+use recipher_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
 use serde::{Deserialize, Serialize};
 use stack_encrypt::dynamic::frame::OwnedFrame;
-use vitaminc_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

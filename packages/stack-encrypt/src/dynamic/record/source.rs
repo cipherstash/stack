@@ -39,8 +39,8 @@
 
 use std::cell::{Cell, RefCell};
 
-use vitaminc_aead::frame::{FrameMap, FrameSeq, FrameWriteError, FrameWriter, OwnedFrame};
-use vitaminc_aead::plaintext::{
+use recipher_aead::frame::{FrameMap, FrameSeq, FrameWriteError, FrameWriter, OwnedFrame};
+use recipher_aead::plaintext::{
     Encrypt, EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
 };
 use vitaminc_protected::Buffer;
@@ -51,7 +51,7 @@ use crate::dynamic::kind::convert;
 use crate::dynamic::one_or_many::OneOrMany;
 use crate::dynamic::{Error, Reason, TargetError};
 use crate::error::refusal::Found;
-use vitaminc_aead::plaintext::SealedNull;
+use recipher_aead::plaintext::SealedNull;
 
 // =============================================================================
 // The source as records that fit the plan

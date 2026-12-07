@@ -1,26 +1,14 @@
-// These definitions precede the README so rustdoc links to the version being built.
-// The README supplies published-API URLs for GitHub. See docs/documentation.md.
-//! [`NormalizeError::NoDomain`]: crate::NormalizeError::NoDomain
-//! [`Normalized`]: crate::Normalized
-//! [`Term`]: crate::Term
-//! [`Terms`]: crate::Terms
-//! [`decimal`]: crate::decimal()
-//! [`domain::NULL`]: crate::domain::NULL
+//! The old name of [`recipher_normalize`]. This crate only re-exports it,
+//! and is never published.
 //!
-#![deny(missing_docs)]
-#![deny(clippy::unwrap_used, clippy::todo, unsafe_code, unused_imports)]
-#![doc = include_str!("../README.md")]
+//! Crates from crates.io depend on `vitaminc-normalize` 0.10:
+//! `vitaminc-prf` and `vitaminc-ore`. Stack Encrypt passes
+//! `recipher_normalize` types into them. Each workspace in this repository
+//! patches `vitaminc-normalize` to this crate, so they all use the same
+//! types.
+//!
+//! Delete this crate and its patch lines once every crate from crates.io
+//! in the build depends on `recipher-normalize` instead.
+#![forbid(unsafe_code)]
 
-mod decimal;
-mod scalar;
-mod terms;
-
-pub use scalar::{
-    bytes, date, decimal, domain, domain_of, float, integer, normalize, null, text, timestamp,
-    uuid, NormalizeError, Normalized,
-};
-pub use terms::{
-    encrypt_with_terms, encrypt_with_terms_async, plan_with_terms, terms, terms_by, Equality,
-    Normalize, Term, TermError, Terms, TermsError, TermsMap, TermsSeq, WithTerms,
-};
-pub use vitaminc_aead::plaintext::{Path, Step};
+pub use recipher_normalize::*;

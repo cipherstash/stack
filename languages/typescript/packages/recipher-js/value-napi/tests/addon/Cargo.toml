@@ -18,16 +18,16 @@ napi-derive = "3"
 serde_json = "1"
 # For a refusal's code. The code is the refusal's diagnostic code.
 miette = "7.5.0"
-vitaminc-aead = { version = "0.10.0", features = ["rust_decimal", "aes"] }
+recipher-aead = { path = "../../../../../../../packages/recipher-aead", version = "0.10.0", features = ["rust_decimal", "aes"] }
 recipher-value-napi = { path = "../.." }
 vitaminc-protected = "0.10.0"
 
 [build-dependencies]
 napi-build = "2"
 
-# vitaminc-aead 0.10 and its sibling crates live in this repository and are
-# not published from here yet. Build against the copies, as the root
-# workspace does (see its [patch.crates-io]).
+# Crates from crates.io depend on vitaminc-aead 0.10, the old name of
+# recipher-aead. This line points them at a thin crate in this repository
+# that re-exports recipher-aead, as the root workspace does (see its
+# [patch.crates-io]).
 [patch.crates-io]
 vitaminc-aead = { path = "../../../../../../../packages/vitaminc-aead" }
-vitaminc-aead-derive = { path = "../../../../../../../packages/vitaminc-aead-derive" }

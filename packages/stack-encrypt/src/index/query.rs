@@ -17,7 +17,7 @@
 //! ([`TermError::OreBlockTooLong`], [`TermError::OreBlockTrailingNul`]).
 //! A range whose low bound is above its high bound is not refused: as
 //! SQL's `BETWEEN`, it matches nothing.
-use vitaminc_aead::{Encrypt, EncryptRef};
+use recipher_aead::{Encrypt, EncryptRef};
 use vitaminc_ore::OrderTarget;
 
 use super::{normalized, MatchOptions, QueryTokens, TermError};

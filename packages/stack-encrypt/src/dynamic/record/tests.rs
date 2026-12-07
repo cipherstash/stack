@@ -4,12 +4,12 @@ use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use vitaminc_protected::AsProtectedRef as _;
 
+use recipher_aead::frame::MAX_DEPTH;
 use stack_kms::{
     DataKey, DataKeySource, DataKeyWithTag, FakeDataKeySource, GenerateKeyPayload, IdentifiedBy,
     IndexKey, IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
 };
 use uuid::Uuid;
-use vitaminc_aead::frame::MAX_DEPTH;
 use vitaminc_protected::Controlled;
 
 use crate::context::AeadContext;
@@ -359,7 +359,7 @@ mod given_a_plan_value {
     /// when they run out, without reserving room for the count it declared:
     /// four billion fields would abort the guest on allocation.
     fn a_plan_that_declares_more_fields_than_it_holds_is_refused() {
-        let mut bytes = vec![vitaminc_aead::frame::OBJECT];
+        let mut bytes = vec![recipher_aead::frame::OBJECT];
         bytes.extend_from_slice(&u32::MAX.to_le_bytes());
         assert!(crate::dynamic::record::Plan::from_frame(
             Protected::new(bytes.to_vec()).as_protected_ref().as_deref()
@@ -2993,7 +2993,7 @@ mod given_a_field_that_stores_a_null {
     /// sealed in 128, as its null is, and opens in 128.
     #[tokio::test]
     async fn a_sealed_null_is_as_long_as_a_value_and_opens_as_a_null() {
-        use vitaminc_aead::plaintext::TimeUnit;
+        use recipher_aead::plaintext::TimeUnit;
         let cipher = cipher().await;
         let keyset = cipher.default_keyset();
         let typed = |logical, value| Tree::Typed(logical, Box::new(value));
@@ -5937,7 +5937,7 @@ mod given_the_leaf_encoding {
 /// indexed.
 mod uuids_and_unknown_logical_types {
     use super::*;
-    use vitaminc_aead::plaintext::{Int, Logical, Physical, Raw};
+    use recipher_aead::plaintext::{Int, Logical, Physical, Raw};
 
     fn uuid() -> Raw<'static> {
         Raw(Some(Logical::Uuid), Physical::Bytes(&[7; 16]))
@@ -5954,7 +5954,7 @@ mod uuids_and_unknown_logical_types {
     fn record_of(value: Raw<'_>) -> vitaminc_protected::Buffer {
         let mut frame = vitaminc_protected::Buffer::new();
         {
-            let mut map = vitaminc_aead::FrameWriter::new(&mut frame)
+            let mut map = recipher_aead::FrameWriter::new(&mut frame)
                 .map(Some(1))
                 .expect("a map");
             value
@@ -6175,10 +6175,10 @@ mod every_refusal_names_its_field_and_reason {
     /// spec repeats a key. A frame never contains a repeated key.
     #[test]
     fn bytes_that_are_not_a_frame_are_not_a_plan() {
-        let mut repeated = vec![vitaminc_aead::frame::OBJECT, 1, 0, 0, 0];
+        let mut repeated = vec![recipher_aead::frame::OBJECT, 1, 0, 0, 0];
         repeated.extend_from_slice(&3u32.to_le_bytes());
         repeated.extend_from_slice(b"age");
-        repeated.extend_from_slice(&[vitaminc_aead::frame::OBJECT, 2, 0, 0, 0]);
+        repeated.extend_from_slice(&[recipher_aead::frame::OBJECT, 2, 0, 0, 0]);
         for _ in 0..2 {
             repeated.extend_from_slice(&4u32.to_le_bytes());
             repeated.extend_from_slice(b"type");
@@ -6229,15 +6229,15 @@ mod every_refusal_names_its_field_and_reason {
             );
         }
         // A field spec that is a typed null is reported as a null too.
-        let ty = vitaminc_aead::plaintext::FixedType::new(
-            Some(vitaminc_aead::plaintext::Logical::Date),
-            vitaminc_aead::plaintext::Width::I32,
+        let ty = recipher_aead::plaintext::FixedType::new(
+            Some(recipher_aead::plaintext::Logical::Date),
+            recipher_aead::plaintext::Width::I32,
         )
         .expect("fixed");
-        let mut typed_null = vec![vitaminc_aead::frame::OBJECT, 1, 0, 0, 0];
+        let mut typed_null = vec![recipher_aead::frame::OBJECT, 1, 0, 0, 0];
         typed_null.extend_from_slice(&3u32.to_le_bytes());
         typed_null.extend_from_slice(b"age");
-        vitaminc_aead::leaf::write_typed_null(ty, &mut typed_null);
+        recipher_aead::leaf::write_typed_null(ty, &mut typed_null);
         let error = super::super::Plan::from_frame(
             Protected::new(typed_null).as_protected_ref().as_deref(),
         )
@@ -6339,18 +6339,18 @@ mod every_refusal_names_its_field_and_reason {
         // A value that is not of its field's declared type is refused
         // naming the field: a UUID or a logical type this build does
         // not know, in a `uint32` field.
-        let uuid = vitaminc_aead::plaintext::Raw(
-            Some(vitaminc_aead::plaintext::Logical::Uuid),
-            vitaminc_aead::plaintext::Physical::Bytes(&[7; 16]),
+        let uuid = recipher_aead::plaintext::Raw(
+            Some(recipher_aead::plaintext::Logical::Uuid),
+            recipher_aead::plaintext::Physical::Bytes(&[7; 16]),
         );
-        let unknown = vitaminc_aead::plaintext::Raw(
-            Some(vitaminc_aead::plaintext::Logical::from_wire(200, 0).expect("unknown")),
-            vitaminc_aead::plaintext::Physical::Int(vitaminc_aead::plaintext::Int::U32(1)),
+        let unknown = recipher_aead::plaintext::Raw(
+            Some(recipher_aead::plaintext::Logical::from_wire(200, 0).expect("unknown")),
+            recipher_aead::plaintext::Physical::Int(recipher_aead::plaintext::Int::U32(1)),
         );
-        let one_field = |field: &str, value: vitaminc_aead::plaintext::Raw<'_>, hidden: bool| {
+        let one_field = |field: &str, value: recipher_aead::plaintext::Raw<'_>, hidden: bool| {
             let mut frame = vitaminc_protected::Buffer::new();
             {
-                let mut map = vitaminc_aead::FrameWriter::new(&mut frame)
+                let mut map = recipher_aead::FrameWriter::new(&mut frame)
                     .map(Some(1))
                     .expect("a map");
                 let entry = map.entry(field).expect("an entry");
@@ -6366,13 +6366,13 @@ mod every_refusal_names_its_field_and_reason {
         for value in [uuid, unknown] {
             let frame = one_field("age", value, false);
             let source =
-                vitaminc_aead::Frame::parse(crate::Controlled::risky_ref(&frame)).expect("a frame");
+                recipher_aead::Frame::parse(crate::Controlled::risky_ref(&frame)).expect("a frame");
             let error = check_source(source, &plan).expect_err("not a uint32");
             expect(&error, "Source", Some("age"), FieldType);
             // An untyped passthrough carries either as it is.
             let frame = one_field("id", value, true);
             let source =
-                vitaminc_aead::Frame::parse(crate::Controlled::risky_ref(&frame)).expect("a frame");
+                recipher_aead::Frame::parse(crate::Controlled::risky_ref(&frame)).expect("a frame");
             let carried =
                 super::plan(obj(vec![("id", spec(label("id"), &["passthrough"]))])).expect("plan");
             check_source(source, &carried).expect("carried in a passthrough");
@@ -6424,7 +6424,7 @@ mod every_refusal_names_its_field_and_reason {
     /// The message leaves the cause out.
     #[test]
     fn a_source_that_fails_names_its_field_and_row_and_keeps_its_cause() {
-        use vitaminc_aead::plaintext::SourceError;
+        use recipher_aead::plaintext::SourceError;
         const SECRET: &str = "the getter saw marker-value";
         /// A batch of two records. The source returns an error inside
         /// `email` in the second record.
@@ -6436,7 +6436,7 @@ mod every_refusal_names_its_field_and_reason {
                 let mut map = seq.element()?.map(Some(4))?;
                 Tree::UInt32(35).visit(map.entry("age")?)?;
                 let _ = map.entry("email")?;
-                Err(<S::Error as vitaminc_aead::plaintext::Error>::source(
+                Err(<S::Error as recipher_aead::plaintext::Error>::source(
                     SourceError::msg(SECRET),
                 ))
             }
@@ -6500,7 +6500,7 @@ mod every_refusal_names_its_field_and_reason {
     #[test]
     fn a_source_failure_says_where_it_happened() {
         use miette::Diagnostic;
-        use vitaminc_aead::plaintext::SourceError;
+        use recipher_aead::plaintext::SourceError;
         let failed = |row, field: Option<&str>| Error::SourceFailed {
             field: field.map(str::to_owned),
             row,

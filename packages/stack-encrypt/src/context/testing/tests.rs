@@ -94,7 +94,7 @@ fn a_nested_array_states_a_nested_list() {
 
 #[test]
 fn every_literal_becomes_the_part_it_names() {
-    use vitaminc_aead::IntoContext;
+    use recipher_aead::IntoContext;
     fn part<'a>(value: impl IntoContext<'a>) -> ContextTree {
         ContextTree::from_piece(&value.into_context())
     }

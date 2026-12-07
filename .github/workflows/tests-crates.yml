@@ -22,13 +22,15 @@ on:
       - packages/stack-kms/**
       - packages/stack-encrypt/**
       - conformance/stack-encrypt/**
-      - conformance/vitaminc-aead/**
+      - conformance/recipher-aead/**
       - packages/stack-encrypt-derive/**
       - packages/stack-encrypt-jsonpath/**
       - packages/stack-guest-abi/**
+      - packages/recipher-aead/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
+      - packages/recipher-derive/**
+      - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
       - packages/vitaminc-prf/**
       - packages/vitaminc-ore/**
@@ -55,13 +57,15 @@ on:
       - packages/stack-kms/**
       - packages/stack-encrypt/**
       - conformance/stack-encrypt/**
-      - conformance/vitaminc-aead/**
+      - conformance/recipher-aead/**
       - packages/stack-encrypt-derive/**
       - packages/stack-encrypt-jsonpath/**
       - packages/stack-guest-abi/**
+      - packages/recipher-aead/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
+      - packages/recipher-derive/**
+      - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
       - packages/vitaminc-prf/**
       - packages/vitaminc-ore/**
@@ -152,8 +156,8 @@ jobs:
       # crates' optional features one at a time. The run above tests the AES
       # cipher with aws-lc-rs only. This also tests it with the RustCrypto
       # backend, and runs stack-encrypt's heap_hygiene test with it.
-      - name: vitaminc-aead feature combinations
-        run: mise run test:vitaminc-aead:features
+      - name: recipher-aead feature combinations
+        run: mise run test:recipher-aead:features
 
       - name: doctests
         run: mise run test:doc
@@ -171,23 +175,38 @@ jobs:
         run: cargo build --locked -p stack-encrypt --examples
 
       # The crates release-plz publishes. `--dry-run` packages and compiles
-      # each the way crates.io would (all six together, so each resolves the
+      # each the way crates.io would (all together, so each resolves the
       # others from cargo's temporary local registry rather than from
       # crates.io), catching a publish-blocker on the PR instead of in
       # release-crates on main: missing metadata, a runtime path dependency
       # with no `version`, or a crate that uses API its dependency's packaged
       # source does not have yet. stack-profile and stack-auth are in the list
-      # because stack-kms and stack-encrypt depend on them: without them, cargo
-      # resolves the published versions, which lag the tree. No token.
-      # `--allow-dirty` tolerates files earlier steps leave in the tree. Once a
-      # version is on crates.io, cargo warns rather than fails on a dry run of
-      # it.
+      # because stack-kms depends on them: without them, cargo resolves the
+      # published versions, which lag the tree. No token. `--allow-dirty`
+      # tolerates files earlier steps leave in the tree. Once a version is on
+      # crates.io, cargo warns rather than fails on a dry run of it.
+      #
+      # stack-encrypt is not in the list. A packaged crate has no
+      # `[patch.crates-io]` table. So its vitaminc-prf and vitaminc-ore come
+      # from crates.io, and depend on vitaminc-aead and vitaminc-normalize
+      # from crates.io too. Stack Encrypt passes those two crates the types of
+      # recipher-aead and recipher-normalize. The types differ, so the
+      # packaged build cannot compile.
+      #
+      # Publishing the recipher crates does not change that. Only releases of
+      # vitaminc-prf and vitaminc-ore against the recipher crates change it.
+      # So the step leaves stack-encrypt out and says so in a warning, on
+      # every run. Its result does not change on the day the recipher crates
+      # are published.
       #
       # One failure is a warning, not an error. It is a dependency named in
       # `awaiting_publish` that crates.io does not have at the version the
       # tree needs. Each entry is `name@version`: a crate of this workspace,
       # and the version in the tree that is not published yet. No packaged
       # build can resolve that crate until it is.
+      #
+      # The list is empty today: no crate in the list above depends on a
+      # version that is not on crates.io yet.
       #
       # The step reads two wordings of that failure in the output of cargo:
       #
@@ -211,8 +230,9 @@ jobs:
       - name: Verify the stack-* crates package cleanly for crates.io
         run: |
           set -euo pipefail
-          crates=(stack-profile stack-auth stack-kms stack-encrypt-jsonpath stack-encrypt-derive stack-encrypt)
-          awaiting_publish=(recipher-frame@0.10.0)
+          crates=(stack-profile stack-auth stack-kms stack-encrypt-jsonpath stack-encrypt-derive)
+          awaiting_publish=()
+          echo "::warning title=stack-encrypt not verified against crates.io::A packaged stack-encrypt builds vitaminc-prf and vitaminc-ore against crates.io's vitaminc-aead and vitaminc-normalize, whose types are not those of recipher-aead and recipher-normalize. It cannot compile until those crates are released against the recipher crates, so this step does not package it."
           target_dir="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.target_directory')"
           while [ "${#crates[@]}" -gt 0 ]; do
             args=()
@@ -266,6 +286,21 @@ jobs:
             rm -rf -- "${target_dir}/package"
           done
 
+      # The four crates moved from cipherstash/vitaminc. Their owner publishes
+      # them by hand, and release-plz leaves them alone.
+      #
+      # The four are packaged together, in a run of their own, so each
+      # resolves the others from cargo's temporary local registry. Until
+      # the first 0.10.0 is published, crates.io has only a 0.1.0 of each,
+      # with no code. After that, cargo warns rather than fails on a dry run
+      # of a published version. So the result does not change on that day.
+      # No failure is tolerated.
+      - name: Verify the recipher crates package cleanly for crates.io
+        run: |
+          set -euo pipefail
+          cargo publish --locked --dry-run --allow-dirty \
+            -p recipher-derive -p recipher-aead -p recipher-normalize -p recipher-frame
+
   # `sha2` picks its SHA-256 and SHA-512 code at run time from the CPU, and
   # the `rust` job above runs only on x86_64. This runs three stack-encrypt
   # tests on an aarch64 runner, where `sha2` uses the SHA2 and SHA3
@@ -311,11 +346,11 @@ jobs:
           --test sha2_known_answers --test term_bytes --test frozen_bytes
           --no-capture
 
-  # vitaminc-aead's tests on wasm32-wasip1, the target the Go guests build
+  # recipher-aead's tests on wasm32-wasip1, the target the Go guests build
   # for, with wasmtime as the test runner. On that target the `aes` feature
   # uses RustCrypto's aes-gcm. The task says which tests it skips and why.
-  vitaminc-aead-wasip1:
-    name: vitaminc-aead tests on wasm32-wasip1
+  recipher-aead-wasip1:
+    name: recipher-aead tests on wasm32-wasip1
     runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 30
     env:
@@ -341,8 +376,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
 
-      - name: vitaminc-aead tests on wasm32-wasip1 (wasmtime)
-        run: mise run test:vitaminc-aead:wasip1
+      - name: recipher-aead tests on wasm32-wasip1 (wasmtime)
+        run: mise run test:recipher-aead:wasip1
 
   # rustdoc checks intra-doc links but never fetches a URL, so this checks
   # the web links in the crates' docs with lychee. It reads every crate under

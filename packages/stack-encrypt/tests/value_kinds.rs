@@ -2,7 +2,7 @@
 //! #1144 (`int8`, `int16`, `uint8`, `uint16`, `int128`, `uint128`, `date`,
 //! `timestamp`, `decimal`), sealed by the data-plan lowering under a
 //! deterministic key source, with each value's transport frame, each term,
-//! and the equality queries vitaminc-normalize folds onto a stored term.
+//! and the equality queries recipher-normalize folds onto a stored term.
 //!
 //! `tests/fixtures/value_kinds.json` is what the Go SDK's `encrypt` tests
 //! read: a generated Go type with the same context and identities opens the
@@ -24,6 +24,9 @@ use std::path::PathBuf;
 
 use common::frames::{frame as value_of, object, payload};
 use common::{deterministic_cipher, DeterministicSource};
+use recipher_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
+use recipher_aead::plaintext::{MapSink, Sink};
+use recipher_aead::{Encrypt, FrameWriter};
 use serde_json::{json, Map, Value as Json};
 use stack_encrypt::context::CallerContext;
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};
@@ -33,9 +36,6 @@ use stack_encrypt::dynamic::{
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{equality, Borrowed, IndexSpec};
 use stack_encrypt::{CipherText, KeysetCipher, SealedValue, StackCipher, StackCipherText};
-use vitaminc_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
-use vitaminc_aead::plaintext::{MapSink, Sink};
-use vitaminc_aead::{Encrypt, FrameWriter};
 use vitaminc_protected::Controlled as _;
 
 const SEED: [u8; 32] = *b"stack-encrypt value kinds v1    ";
@@ -407,7 +407,7 @@ async fn every_new_kind_seals_opens_and_queries_as_the_typed_path() {
         assert_eq!(
             query(&keyset, &plan, field, Op::Eq, input).await,
             stored,
-            "{field}: vitaminc-normalize folds the query onto the stored term"
+            "{field}: recipher-normalize folds the query onto the stored term"
         );
         let order = ["ore", "ope"]
             .into_iter()
@@ -453,7 +453,7 @@ async fn a_value_of_another_width_seals_at_the_declared_width() {
     let keyset = cipher.default_keyset();
     let at_width = json_of_record(seal(&cipher, &plan).await);
     let bytes = source_with_i8_as(int(Int::I32(-8)));
-    let source = vitaminc_aead::Frame::parse(bytes.risky_ref()).expect("a frame");
+    let source = recipher_aead::Frame::parse(bytes.risky_ref()).expect("a frame");
     let converted = json_of_record(
         record::encrypt(&keyset, source, &plan)
             .expect("an int32 -8 converts to the int8 -8")
@@ -472,7 +472,7 @@ async fn a_value_of_another_width_seals_at_the_declared_width() {
     );
 
     let bytes = source_with_i8_as(int(Int::I32(300)));
-    let source = vitaminc_aead::Frame::parse(bytes.risky_ref()).expect("a frame");
+    let source = recipher_aead::Frame::parse(bytes.risky_ref()).expect("a frame");
     let refused = record::encrypt(&keyset, source, &plan);
     assert!(
         matches!(&refused, Err(error) if error.field() == Some("i8") && error.reason() == Some(Reason::FieldType)),

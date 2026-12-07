@@ -98,9 +98,9 @@ fn plan(case: &Case, with_bind: bool) -> record::Plan {
 }
 /// The bytes a passthrough frame holds: a stored term.
 fn passthrough_bytes(payload: &stack_encrypt::PassthroughFrame) -> Vec<u8> {
-    use vitaminc_aead::Decrypt;
+    use recipher_aead::Decrypt;
     let frame = payload.parse().expect("one frame");
-    vitaminc_aead::Encrypt::visit(frame, Vec::<u8>::sink()).expect("bytes")
+    recipher_aead::Encrypt::visit(frame, Vec::<u8>::sink()).expect("bytes")
 }
 fn source() -> OwnedFrame {
     object(vec![("text", frame("hello"))])

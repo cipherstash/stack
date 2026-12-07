@@ -1,6 +1,6 @@
 # The repository root is the root of the Rust and Go toolchains: the Cargo
 # workspace in Cargo.toml (the stack-* crates, the three AEAD crates,
-# vitaminc-normalize, vitaminc-prf and vitaminc-ore moved from vitaminc, and
+# recipher-normalize, vitaminc-prf and vitaminc-ore moved from vitaminc, and
 # the three node bindings) and the Go module in languages/golang.
 #
 # EQL (packages/eql) and protect-ffi (languages/typescript/packages/protect-ffi)
@@ -15,10 +15,10 @@ includes = [
   "packages/stack-encrypt/tasks.toml",
   "packages/stack-encrypt-jsonpath/tasks.toml",
   "packages/stack-guest-abi/tasks.toml",
-  "packages/vitaminc-aead/tasks.toml",
+  "packages/recipher-aead/tasks.toml",
   "packages/recipher-frame/tasks.toml",
-  "packages/vitaminc-aead-derive/tasks.toml",
-  "packages/vitaminc-normalize/tasks.toml",
+  "packages/recipher-derive/tasks.toml",
+  "packages/recipher-normalize/tasks.toml",
   "packages/vitaminc-prf/tasks.toml",
   "packages/vitaminc-ore/tasks.toml",
 ]

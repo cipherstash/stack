@@ -51,7 +51,7 @@ format than a compact encoding, and the profile is built for it:
   alias, or made optional. A reader without the Rust type, such as one in
   another language or a migration, can still walk it.
 - **There is little new code to trust.** The scalar tags are the sealed
-  leaf's (`vitaminc_aead::tags`), and the containers are the transport
+  leaf's (`recipher_aead::tags`), and the containers are the transport
   frame's, which this workspace already implements in Rust and Go. The
   profile adds no dependency.
 
@@ -174,14 +174,14 @@ A scalar is one tag byte and its payload:
 | `0x0A` | text   | `length`, then that many bytes of UTF-8      |
 | `0x0B` | bytes  | `length`, then that many bytes               |
 
-These are the sealed leaf's frozen tags and payloads (`vitaminc_aead::tags`)
+These are the sealed leaf's frozen tags and payloads (`recipher_aead::tags`)
 in the frame's form, where text and bytes carry a length. No other byte
 starts a node. In particular the tags the frame and the sealed leaf know
 but this profile does not are refused: `0x01` (JavaScript `undefined`),
 `0x12` to `0x15` (date, timestamp, decimal, typed null), `0xF2`
 (passthrough), `0xF3` and `0xF4` (logical-type envelopes). Floats are
 their raw bits, so a NaN's payload and the sign of zero are kept. `0xF5`
-and `0xF6` are reserved in `vitaminc_aead::tags` (`STORAGE_SOME`,
+and `0xF6` are reserved in `recipher_aead::tags` (`STORAGE_SOME`,
 `STORAGE_MAP`), so no leaf or transport tag will take them.
 
 ### Depth

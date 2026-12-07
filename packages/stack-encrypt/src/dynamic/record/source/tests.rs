@@ -1,8 +1,8 @@
 use super::*;
 use crate::dynamic::test_frame::Tree;
 use crate::ErrorPayload;
-use vitaminc_aead::frame::{Frame, ARRAY};
-use vitaminc_aead::plaintext::{Int, Raw, SourceError, Width};
+use recipher_aead::frame::{Frame, ARRAY};
+use recipher_aead::plaintext::{Int, Raw, SourceError, Width};
 
 fn s(value: &str) -> Tree {
     Tree::String(value.into())
@@ -105,7 +105,7 @@ fn a_sequence_is_a_batch_and_what_is_not_a_map_is_not_a_record() {
 
     // A typed null, at the top or as a batch element, is a null.
     let mut one = Vec::new();
-    vitaminc_aead::leaf::write_typed_null(ty, &mut one);
+    recipher_aead::leaf::write_typed_null(ty, &mut one);
     let top = Frame::parse(&one).expect("a frame");
     assert!(
         matches!(
@@ -199,7 +199,7 @@ fn a_source_failure_names_the_field_and_row_it_was_reading() {
     impl Encrypt for &Fails {
         fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let fail = || {
-                <S::Error as vitaminc_aead::plaintext::Error>::source(SourceError::msg(
+                <S::Error as recipher_aead::plaintext::Error>::source(SourceError::msg(
                     "getter threw",
                 ))
             };
@@ -274,7 +274,7 @@ fn a_source_failure_names_only_the_field_and_row_still_open() {
     impl Encrypt for &At {
         fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let fail = || {
-                <S::Error as vitaminc_aead::plaintext::Error>::source(SourceError::msg(
+                <S::Error as recipher_aead::plaintext::Error>::source(SourceError::msg(
                     "getter threw",
                 ))
             };
@@ -392,7 +392,7 @@ fn an_unwritten_entry_is_refused_naming_it() {
 #[test]
 fn a_row_that_is_a_known_logical_over_a_null_is_a_null() {
     struct Rows;
-    impl vitaminc_aead::plaintext::Encrypt for &Rows {
+    impl recipher_aead::plaintext::Encrypt for &Rows {
         fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(Some(1))?;
             Raw(Some(Logical::Date), Physical::Null).visit(seq.element()?)?;

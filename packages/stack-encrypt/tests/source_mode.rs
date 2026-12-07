@@ -15,6 +15,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use recipher_aead::plaintext::Sink;
 use stack_encrypt::context::{AeadContext, CallerContext};
 use stack_encrypt::context::{RequiredContext, StoredContext};
 use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms};
@@ -26,7 +27,6 @@ use stack_encrypt::{
     nonempty, DecryptFrom, Encrypt, EncryptInto, KeysetCipher, Label, NonEmpty, StackCipherText,
 };
 use stack_kms::FakeDataKeySource;
-use vitaminc_aead::plaintext::Sink;
 use vitaminc_prf::{IntoPrfContext, Prf, PrfValue, PrfVisitor};
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroize;
@@ -275,7 +275,7 @@ async fn one_owned_operation_makes_no_copy() {
 fn sealed_and_indexed<'s, S, M>(
 ) -> Encryption<'s, S, (StackCipherText, EqualityTerm), FakeDataKeySource, CallerContext, M>
 where
-    S: Encrypt + vitaminc_aead::EncryptRef + Zeroize + 's,
+    S: Encrypt + recipher_aead::EncryptRef + Zeroize + 's,
     M: stack_encrypt::target::WipeSource<'s, S>,
 {
     ciphertext().accepting().zip(equality())

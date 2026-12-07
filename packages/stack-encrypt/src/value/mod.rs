@@ -1,7 +1,7 @@
 //! Plaintexts with no Rust standard type: a calendar date, a UTC instant,
 //! a decimal number and a UUID.
 //!
-//! These are vitaminc-aead's types, re-exported so a caller needs no
+//! These are recipher-aead's types, re-exported so a caller needs no
 //! dependency on vitaminc of their own. Each one is built from the type the
 //! ecosystem offers, and wipes its value when it is dropped:
 //!
@@ -64,7 +64,7 @@ pub mod blob;
 /// assert_eq!(date.to_jiff(), leap_day);
 /// ```
 #[cfg(feature = "jiff")]
-pub use vitaminc_aead::Date;
+pub use recipher_aead::Date;
 
 /// A UTC instant.
 ///
@@ -77,11 +77,11 @@ pub use vitaminc_aead::Date;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[cfg(feature = "jiff")]
-pub use vitaminc_aead::Timestamp;
+pub use recipher_aead::Timestamp;
 
 /// Why a jiff `Timestamp` could not become a [`Timestamp`].
 #[cfg(feature = "jiff")]
-pub use vitaminc_aead::OutOfRange;
+pub use recipher_aead::OutOfRange;
 
 /// A decimal number: a mantissa and a scale.
 ///
@@ -93,7 +93,7 @@ pub use vitaminc_aead::OutOfRange;
 /// assert_eq!(decimal.to_decimal(), price);
 /// ```
 #[cfg(feature = "rust_decimal")]
-pub use vitaminc_aead::Decimal;
+pub use recipher_aead::Decimal;
 
 /// A UUID, held as its sixteen bytes.
 ///
@@ -121,4 +121,4 @@ pub use vitaminc_aead::Decimal;
 /// does not take a UUID yet: it refuses one as a value outside its value
 /// model.
 #[cfg(feature = "uuid")]
-pub use vitaminc_aead::Uuid;
+pub use recipher_aead::Uuid;

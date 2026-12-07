@@ -5,8 +5,8 @@
 // Cross-crate links name the vitaminc version this crate is built with.
 #![deny(missing_docs)]
 #![doc = concat!(
-    "\n[`Encrypt`]: https://docs.rs/vitaminc-aead/0.10.0/vitaminc_aead/trait.Encrypt.html\n",
-    "\n[`Sink`]: https://docs.rs/vitaminc-aead/0.10.0/vitaminc_aead/trait.Sink.html\n",
+    "\n[`Encrypt`]: https://docs.rs/recipher-aead/0.10.0/recipher_aead/trait.Encrypt.html\n",
+    "\n[`Sink`]: https://docs.rs/recipher-aead/0.10.0/recipher_aead/trait.Sink.html\n",
 )]
 #![deny(clippy::unwrap_used, clippy::todo, unused_imports)]
 // The crate handles plaintext: nothing may print it, and a failure is an

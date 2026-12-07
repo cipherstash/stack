@@ -21,13 +21,13 @@ use std::path::PathBuf;
 
 use common::frames::{frame, object};
 use common::{deterministic_cipher, DeterministicSource};
+use recipher_aead::plaintext::{Physical, Raw};
 use serde_json::{json, Value as Json};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, NoTargets, Op, Operand, QueryTerm};
 use stack_encrypt::index::{EqualityTerm, MatchQuery, MatchTerms, OreTerm};
 use stack_encrypt::op::{Limit, Probabilistic, Stats};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{Encrypted, KeysetCipher};
-use vitaminc_aead::plaintext::{Physical, Raw};
 use zeroize::Zeroize;
 
 const SEED: [u8; 32] = *b"stack-encrypt record fixture v1 ";

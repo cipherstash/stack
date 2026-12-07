@@ -18,7 +18,7 @@
 //! this crate's own moved.
 //!
 //! The equality and match pins moved again with the labels, to `/v2`, when
-//! both began deriving through `vitaminc-normalize`: an equality term is the
+//! both began deriving through `recipher-normalize`: an equality term is the
 //! PRF over the value's normalized bytes under vitaminc's domain for its
 //! kind, and match text is tokenized in Unicode 16 NFC. No stored term
 //! existed to keep. The ORE and OPE derivations did not move.

@@ -23,7 +23,7 @@ import (
 // field of each (int8, int16, uint8, uint16, int128, uint128, date,
 // timestamp, decimal) sealed by the Rust data-plan lowering under a
 // deterministic key source, each value's transport frame, and the equality
-// queries vitaminc-normalize folds onto a stored term. The generated
+// queries recipher-normalize folds onto a stored term. The generated
 // testusers.ValueKinds — the same context, identities and indexes as tags —
 // writes each value as the same frame, opens the Rust record, and derives
 // the same term bytes through the guest built over the same source.

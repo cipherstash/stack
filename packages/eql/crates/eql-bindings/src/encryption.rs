@@ -3,7 +3,7 @@
 //! The target declares its operations; Stack Encrypt invokes Vitamin C's
 //! plaintext implementations. These adapters only encode encrypted outputs.
 //! Equality compares text in Unicode 16 NFC, the normal form
-//! `vitaminc-normalize` gives it, and folds no case: `café` written with a
+//! `recipher-normalize` gives it, and folds no case: `café` written with a
 //! precomposed `é` and with `e` and a combining accent is one value, `Café`
 //! another. The stored identifier supplies context for ciphertext and terms.
 //!

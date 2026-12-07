@@ -16,7 +16,7 @@ miette = "7.5.0"
 jiff = { version = "1.0.0", default-features = false }
 # The plaintext model this crate reads JavaScript values into, and the
 # protected buffer a frame is held in. The versions the engine resolves.
-vitaminc-aead = { version = "0.10.0", features = ["jiff", "rust_decimal"] }
+recipher-aead = { path = "../../../../../packages/recipher-aead", version = "0.10.0", features = ["jiff", "rust_decimal"] }
 vitaminc-protected = "0.10.0"
 
 # Date detection needs napi5, and Node 12 and later provide napi5. BigInt

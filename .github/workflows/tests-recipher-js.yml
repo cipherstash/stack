@@ -26,9 +26,11 @@ on:
       - packages/stack-encrypt/**
       - packages/stack-encrypt-derive/**
       - packages/stack-encrypt-jsonpath/**
+      - packages/recipher-aead/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
+      - packages/recipher-derive/**
+      - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
       - packages/vitaminc-prf/**
       - packages/vitaminc-ore/**
@@ -48,9 +50,11 @@ on:
       - packages/stack-encrypt/**
       - packages/stack-encrypt-derive/**
       - packages/stack-encrypt-jsonpath/**
+      - packages/recipher-aead/**
       - packages/vitaminc-aead/**
       - packages/recipher-frame/**
-      - packages/vitaminc-aead-derive/**
+      - packages/recipher-derive/**
+      - packages/recipher-normalize/**
       - packages/vitaminc-normalize/**
       - packages/vitaminc-prf/**
       - packages/vitaminc-ore/**

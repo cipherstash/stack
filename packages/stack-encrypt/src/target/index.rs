@@ -401,7 +401,7 @@ impl<O> fmt::Debug for Match<O> {
     }
 }
 
-impl<S: crate::Encrypt + vitaminc_aead::EncryptRef> Index<S> for Equality {
+impl<S: crate::Encrypt + recipher_aead::EncryptRef> Index<S> for Equality {
     type Term = EqualityTerm;
     fn spec(&self) -> IndexSpec {
         IndexSpec::Equality
@@ -448,7 +448,7 @@ impl<S: AsRef<str>, O: MatchConfig + 'static> Index<S> for Match<O> {
 }
 impl<S> Index<S> for Ore
 where
-    S: crate::Orderable + vitaminc_aead::EncryptRef + 'static,
+    S: crate::Orderable + recipher_aead::EncryptRef + 'static,
 {
     type Term = OreTerm<S>;
     fn spec(&self) -> IndexSpec {
@@ -474,7 +474,7 @@ where
 }
 impl<S> Index<S> for Ope
 where
-    S: crate::Orderable + vitaminc_aead::EncryptRef + 'static,
+    S: crate::Orderable + recipher_aead::EncryptRef + 'static,
 {
     type Term = OpeTerm<S>;
     fn spec(&self) -> IndexSpec {
@@ -500,7 +500,7 @@ where
 }
 impl<S> Index<S> for OreBlock
 where
-    S: crate::Orderable + vitaminc_aead::EncryptRef + 'static,
+    S: crate::Orderable + recipher_aead::EncryptRef + 'static,
 {
     type Term = OreBlockTerm<S>;
     fn spec(&self) -> IndexSpec {
@@ -861,7 +861,7 @@ pub struct Encrypted<Terms> {
 /// ciphertext wipes it when the context is refused. Nothing is copied.
 impl<S, Terms> EncryptTarget<S> for Encrypted<Terms>
 where
-    S: crate::Encrypt + vitaminc_aead::EncryptRef + zeroize::Zeroize,
+    S: crate::Encrypt + recipher_aead::EncryptRef + zeroize::Zeroize,
     Terms: TermSet<S>,
 {
     type ContextInput = RequiredContext<CallerContext>;
@@ -938,7 +938,7 @@ pub trait TermSet<S>: Sized + 'static {
     /// Those indexes, as a value.
     const INDEXES: Self::Indexes;
 }
-impl<S: crate::Encrypt + vitaminc_aead::EncryptRef> TermSet<S> for EqualityTerm {
+impl<S: crate::Encrypt + recipher_aead::EncryptRef> TermSet<S> for EqualityTerm {
     type Indexes = Equality;
     const INDEXES: Equality = Equality;
 }
@@ -948,21 +948,21 @@ impl<S: AsRef<str>, O: MatchConfig + 'static> TermSet<S> for MatchTerms<O> {
 }
 impl<S> TermSet<S> for OreTerm<S>
 where
-    S: crate::Orderable + vitaminc_aead::EncryptRef + 'static,
+    S: crate::Orderable + recipher_aead::EncryptRef + 'static,
 {
     type Indexes = Ore;
     const INDEXES: Ore = Ore;
 }
 impl<S> TermSet<S> for OpeTerm<S>
 where
-    S: crate::Orderable + vitaminc_aead::EncryptRef + 'static,
+    S: crate::Orderable + recipher_aead::EncryptRef + 'static,
 {
     type Indexes = Ope;
     const INDEXES: Ope = Ope;
 }
 impl<S> TermSet<S> for OreBlockTerm<S>
 where
-    S: crate::Orderable + vitaminc_aead::EncryptRef + 'static,
+    S: crate::Orderable + recipher_aead::EncryptRef + 'static,
 {
     type Indexes = OreBlock;
     const INDEXES: OreBlock = OreBlock;
@@ -1018,7 +1018,7 @@ pub fn indexed<'s, S, K, M, X>(
     indexes: X,
 ) -> Encryption<'s, S, Encrypted<X::Terms>, K, CallerContext, M>
 where
-    S: crate::Encrypt + vitaminc_aead::EncryptRef + 's,
+    S: crate::Encrypt + recipher_aead::EncryptRef + 's,
     K: 'static,
     M: WipeSource<'s, S>,
     X: Indexes<S>,

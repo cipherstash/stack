@@ -53,7 +53,7 @@ use super::profile::{
     SentOrder, Step, StoredOrder, TokenName, TokenStep,
 };
 
-/// The version byte vitaminc-aead's `Aes256Cipher` writes at the front of every
+/// The version byte recipher-aead's `Aes256Cipher` writes at the front of every
 /// ciphertext: public framing, not leakage.
 pub const CIPHERTEXT_FRAME: u8 = 2;
 

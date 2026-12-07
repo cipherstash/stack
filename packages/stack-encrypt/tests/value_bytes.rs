@@ -35,6 +35,8 @@ use common::conformance::{value, Input};
 use common::frames::{frame, object};
 use common::hex;
 use common::leaves::{kept_cipher, reveal, Kept, KeptKeys};
+use recipher_aead::plaintext::{FixedType, Float, Int, Logical, Physical, Raw, TimeUnit, Width};
+use recipher_aead::{Encrypt, Frame};
 use serde_json::{json, Map, Value as Json};
 use stack_encrypt::context::CallerContext;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record};
@@ -44,8 +46,6 @@ use stack_encrypt::target::{equality, Borrowed};
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid as UuidValue};
 use stack_encrypt::{AsProtectedRef as _, CipherText, StackCipher};
 use uuid::Uuid;
-use vitaminc_aead::plaintext::{FixedType, Float, Int, Logical, Physical, Raw, TimeUnit, Width};
-use vitaminc_aead::{Encrypt, Frame};
 use vitaminc_protected::{Buffer, Controlled as _};
 
 const SEED: [u8; 32] = *b"stack-encrypt value bytes v1    ";
@@ -78,7 +78,7 @@ async fn typed<T: Encrypt>(
     frame_of: T,
     sealed: T,
 ) -> Json {
-    let frame = vitaminc_aead::to_frame(frame_of).expect("a typed value frames");
+    let frame = recipher_aead::to_frame(frame_of).expect("a typed value frames");
     let tree = cipher
         .default_keyset()
         .encrypt_tree(sealed, context_label().as_str())
@@ -376,7 +376,7 @@ fn host_row(field_frame: &[u8]) -> Vec<u8> {
     // around a placeholder instead.
     let placeholder = object(vec![("value", frame(true))]);
     let bytes = placeholder.frame().as_bytes();
-    assert_eq!(bytes.last(), Some(&vitaminc_aead::tags::BOOL_TRUE));
+    assert_eq!(bytes.last(), Some(&recipher_aead::tags::BOOL_TRUE));
     let mut row = bytes[..bytes.len() - 1].to_vec();
     row.extend_from_slice(field_frame);
     row
@@ -386,7 +386,7 @@ fn host_row(field_frame: &[u8]) -> Vec<u8> {
 /// sealed leaf uses, the tag and the padding.
 fn typed_null(ty: FixedType) -> Vec<u8> {
     let mut out = Vec::new();
-    vitaminc_aead::leaf::write_typed_null(ty, &mut out);
+    recipher_aead::leaf::write_typed_null(ty, &mut out);
     out
 }
 
@@ -428,14 +428,14 @@ fn engine_frame(host: &[u8]) -> Json {
 /// vitaminc's own frame writer uses the shorter tag a date or a nanosecond
 /// timestamp has, so a Rust value cannot produce these bytes.
 fn envelope(logical: u8, parameter: u8, int64: &[u8; 8]) -> Vec<u8> {
-    let mut out = vec![0xF3, logical, parameter, vitaminc_aead::tags::INT64];
+    let mut out = vec![0xF3, logical, parameter, recipher_aead::tags::INT64];
     out.extend_from_slice(int64);
     out
 }
 
 async fn host_section(cipher: &StackCipher<KeptKeys>, keys: &Kept) -> Json {
     let to = |raw: Raw<'_>| {
-        vitaminc_aead::to_frame(raw)
+        recipher_aead::to_frame(raw)
             .expect("a host frame")
             .risky_ref()
             .to_vec()
@@ -727,7 +727,7 @@ async fn a_timestamp_in_any_unit_seals_to_the_nanosecond_leaf() {
         ));
         assert_eq!(
             host.frame().as_bytes()[0],
-            vitaminc_aead::tags::LOGICAL,
+            recipher_aead::tags::LOGICAL,
             "{unit:?}: the host's unit is kept in the frame"
         );
         let expected = frame(Raw(
@@ -763,14 +763,14 @@ async fn a_passthrough_timestamp_keeps_the_hosts_bytes() {
         (TimeUnit::Millis, -1),
         (TimeUnit::Micros, 1),
     ] {
-        let host = vitaminc_aead::to_frame(Raw(
+        let host = recipher_aead::to_frame(Raw(
             Some(Logical::Timestamp(unit)),
             Physical::Int(Int::I64(count)),
         ))
         .expect("a host frame")
         .risky_ref()
         .to_vec();
-        assert_eq!(host[0], vitaminc_aead::tags::LOGICAL, "{unit:?}");
+        assert_eq!(host[0], recipher_aead::tags::LOGICAL, "{unit:?}");
         let row = object(vec![
             ("sealed", frame(7i32)),
             (

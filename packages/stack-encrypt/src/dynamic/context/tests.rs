@@ -383,7 +383,7 @@ fn a_declared_count_reserves_at_most_the_bound() {
 /// declared: four billion parts would abort the guest on allocation.
 #[test]
 fn a_list_that_declares_more_parts_than_it_holds_is_refused() {
-    let mut bytes = vec![vitaminc_aead::frame::ARRAY];
+    let mut bytes = vec![recipher_aead::frame::ARRAY];
     bytes.extend_from_slice(&u32::MAX.to_le_bytes());
     assert!(matches!(
         context(Protected::new(bytes.to_vec()).as_protected_ref().as_deref()),

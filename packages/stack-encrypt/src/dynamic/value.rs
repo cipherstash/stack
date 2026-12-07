@@ -130,9 +130,9 @@
 //! [`KeysetCipher::encrypt`]: crate::KeysetCipher::encrypt
 //! [`KeysetCipher::decrypt`]: crate::KeysetCipher::decrypt
 
-use vitaminc_aead::frame::{Frame, OwnedFrame};
-use vitaminc_aead::plaintext::{Logical, Physical};
-use vitaminc_aead::{Encrypt, IntoContext};
+use recipher_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::plaintext::{Logical, Physical};
+use recipher_aead::{Encrypt, IntoContext};
 
 use super::kind::convert;
 use super::term::OneScalar;

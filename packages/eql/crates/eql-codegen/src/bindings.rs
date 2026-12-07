@@ -12,7 +12,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use eql_domains::{Domain, DomainFamily, Term, CATALOG, ENVELOPE_KEYS, RANGE_BOUND_KEYS};
-use vitaminc_aead::plaintext::ValueKind;
+use recipher_aead::plaintext::ValueKind;
 
 use crate::consts::RUST_GENERATED_MARKER;
 use crate::context::v4_optional_query_terms;

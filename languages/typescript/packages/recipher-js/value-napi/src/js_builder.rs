@@ -15,7 +15,7 @@
 
 use napi::bindgen_prelude::{BigInt, Buffer, JsValue, Null, Object, ToNapiValue, Unknown};
 use napi::{Env, Error, Status};
-use vitaminc_aead::{
+use recipher_aead::{
     Encrypt, EncryptRef, FixedType, Float, Frame, Int, Logical, MapSink, Physical, SeqSink, Sink,
 };
 

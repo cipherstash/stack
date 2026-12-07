@@ -651,10 +651,10 @@ mod the_ciphertext {
     use std::sync::Arc;
 
     use eql_bindings::v4::terms::Ciphertext;
+    use recipher_aead::plaintext::Sink;
     use stack_encrypt::context::{AeadContext, RequiredContext};
     use stack_encrypt::target::EncryptTarget;
     use stack_encrypt::{nonempty, Encrypt};
-    use vitaminc_aead::plaintext::Sink;
     use zeroize::Zeroize;
 
     /// A `String` that counts its clones.

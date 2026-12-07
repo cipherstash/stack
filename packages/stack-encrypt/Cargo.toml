@@ -44,13 +44,13 @@ stack-encrypt-jsonpath = { path = "../stack-encrypt-jsonpath", version = "0.3.0"
 # `NonEmpty::with`, `From<integer> for NonEmpty` (#314) and the parts view
 # (#318), all of which this crate relies on. All five must share one
 # version or the aead crate is duplicated.
-vitaminc-aead = { workspace = true, features = ["aes"] }
+recipher-aead = { workspace = true, features = ["aes"] }
 vitaminc-hmac = { workspace = true }
-# Equality terms derive over `vitaminc-normalize`'s encoding of a value
+# Equality terms derive over `recipher-normalize`'s encoding of a value
 # (the workspace turns on vitaminc-prf's `normalize` feature): one term per
 # number whatever its width, text in Unicode 16 NFC. Match text is
 # normalized by the same crate before it is tokenized.
-vitaminc-normalize = { workspace = true }
+recipher-normalize = { workspace = true }
 # The order targets (`OrderTarget`) and the scheme traits clww-ore and
 # ore-rs implement, which order terms encrypt through.
 vitaminc-ore = { workspace = true }
@@ -141,7 +141,7 @@ default = ["http", "jiff", "rust_decimal", "uuid"]
 http = ["dep:stack-auth", "stack-auth/http", "stack-kms/http"]
 # `stack_encrypt::dynamic`: encrypt and decrypt values whose types are known
 # only at runtime, as an FFI binding's are. Off by default — it is only of
-# use to a binding author. Its transport frames are vitaminc-aead's own, and
+# use to a binding author. Its transport frames are recipher-aead's own, and
 # the crate they come from is always built (the storage profile `OpaqueBlob`
 # uses lives there).
 #
@@ -152,17 +152,17 @@ dynamic = ["jiff", "rust_decimal"]
 # `value::Date` and `value::Timestamp`: vitaminc's wipeable date and UTC
 # instant, built from jiff's `civil::Date` and `Timestamp`, and their order
 # terms. On by default.
-jiff = ["vitaminc-aead/jiff", "vitaminc-ore/jiff"]
+jiff = ["recipher-aead/jiff", "vitaminc-ore/jiff"]
 # `value::Decimal`: vitaminc's wipeable decimal, built from rust_decimal's
 # `Decimal`, and its order terms. On by default.
-rust_decimal = ["vitaminc-aead/rust_decimal", "vitaminc-ore/rust_decimal"]
+rust_decimal = ["recipher-aead/rust_decimal", "vitaminc-ore/rust_decimal"]
 # `value::Uuid`: vitaminc's wipeable uuid, built from the uuid crate's
 # `Uuid`, sealed as one leaf with an equality term. On by default. It turns
 # on no order term: an order index takes no uuid, so `vitaminc-ore/uuid`
 # stays off. `dynamic` does not need this feature. The dynamic path
 # accepts a uuid (`ValueKind::Uuid`), and encrypts and indexes it, with the
 # feature off. The feature adds only the type `value::Uuid`.
-uuid = ["vitaminc-aead/uuid"]
+uuid = ["recipher-aead/uuid"]
 # `stack_encrypt::kms::FakeDataKeySource`: the in-memory key source for tests
 # with no ZeroKMS, so a caller's dev-dependency on stack-encrypt is enough and
 # no direct stack-kms dependency has to agree with this crate's.

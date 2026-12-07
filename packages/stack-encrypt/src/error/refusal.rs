@@ -22,7 +22,7 @@
 
 use std::fmt;
 
-use vitaminc_aead::plaintext::ValueKind;
+use recipher_aead::plaintext::ValueKind;
 
 use crate::target::IndexSpec;
 
@@ -113,7 +113,7 @@ use crate::target::IndexSpec;
 ///
 /// `Debug` prints no text from the caller's own code. The cause of a
 /// [`SourceFailed`](Error::SourceFailed) is a
-/// [`SourceError`](vitaminc_aead::plaintext::SourceError), and its `Debug`
+/// [`SourceError`](recipher_aead::plaintext::SourceError), and its `Debug`
 /// prints `SourceError(..)`.
 #[derive(Debug, thiserror::Error, miette::Diagnostic)]
 #[non_exhaustive]
@@ -275,7 +275,7 @@ pub enum Error {
         row: Option<usize>,
         /// The error that the value returned.
         #[source]
-        cause: vitaminc_aead::plaintext::SourceError,
+        cause: recipher_aead::plaintext::SourceError,
     },
 
     /// A stored record to decrypt does not match the plan, in one of these

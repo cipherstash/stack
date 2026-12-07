@@ -6,8 +6,8 @@ use crate::target::{
 };
 use crate::Pending;
 use crate::{CipherText, ContextPiece, Error, KeysetCipher, LeafBytesError, SealedValue};
-use vitaminc_aead::plaintext::Scalar;
-use vitaminc_aead::ScalarTarget;
+use recipher_aead::plaintext::Scalar;
+use recipher_aead::ScalarTarget;
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
@@ -170,7 +170,7 @@ pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 /// For the second condition, derive or implement `Zeroize`. A type that
 /// borrows data is not `'static`, so it is refused.
 ///
-/// The derive is Vitamin C's, so your crate needs `vitaminc-aead` as a
+/// The derive is Vitamin C's, so your crate needs `recipher-aead` as a
 /// dependency to use it.
 ///
 /// ```

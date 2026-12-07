@@ -31,14 +31,14 @@ use common::frames::{frame, owned};
 use common::leaves::{kept_cipher, parts, Parts};
 use miette::Diagnostic as _;
 use proptest::prelude::*;
+use recipher_aead::frame::PASSTHROUGH;
+use recipher_aead::plaintext::{FixedType, Int, Logical, Physical, Raw, Width};
 use serde_json::json;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, value, Found, Reason, ValueKind};
 use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::kms::IdentifiedBy;
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid as UuidValue};
 use stack_encrypt::{CipherText, Ciphertext, ContextPiece, Error, IntoContext, OpaqueEncode};
-use vitaminc_aead::frame::PASSTHROUGH;
-use vitaminc_aead::plaintext::{FixedType, Int, Logical, Physical, Raw, Width};
 
 const SEED: [u8; 32] = *b"stack-encrypt single value v1   ";
 
@@ -710,7 +710,7 @@ mod encrypt_with_no_declared_kind {
         bytes[length..length + 4].copy_from_slice(&15u32.to_le_bytes());
         let _ = bytes.pop();
         assert!(
-            vitaminc_aead::Frame::parse(&bytes).is_err(),
+            recipher_aead::Frame::parse(&bytes).is_err(),
             "the reader must refuse a UUID of fifteen bytes"
         );
 

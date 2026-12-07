@@ -16,7 +16,7 @@ use crate::error::{JsFault, NoJsonForm, Refusal};
 /// and building one. Bounds recursion so a deeply nested input cannot
 /// overflow the stack. The same limit, counted the same way, as the
 /// frame's, so any frame builds and any value that walks frames.
-pub const MAX_DEPTH: usize = vitaminc_aead::frame::MAX_DEPTH;
+pub const MAX_DEPTH: usize = recipher_aead::frame::MAX_DEPTH;
 
 /// Property names that must never be read from or written onto a plain JS
 /// object: assigning them via `napi_set_property` triggers prototype-chain

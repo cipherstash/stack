@@ -1,5 +1,5 @@
 use super::*;
-use vitaminc_aead::IntoContext;
+use recipher_aead::IntoContext;
 
 fn shown<'a>(value: impl IntoContext<'a>) -> String {
     ContextTree::from_piece(&value.into_context()).to_string()

@@ -821,7 +821,7 @@ fn statistics_read_from_their_wire_form() {
 /// finds `34.00`.
 #[tokio::test]
 async fn the_new_kinds_derive_the_typed_paths_terms() {
-    use vitaminc_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
+    use recipher_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
     let cipher = cipher().await;
     let keyset = cipher.default_keyset();
     let plan = record::Plan::from_frame(

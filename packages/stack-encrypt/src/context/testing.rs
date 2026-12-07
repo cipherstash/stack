@@ -70,7 +70,7 @@
 
 use std::borrow::Cow;
 
-use vitaminc_aead::ContextPiece;
+use recipher_aead::ContextPiece;
 
 use crate::context::display::{
     short_type_name, CallContexts, ContextTree, Contexts, LeafContext, Placeholder,

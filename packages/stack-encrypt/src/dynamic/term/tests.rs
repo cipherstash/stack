@@ -3,8 +3,8 @@ use crate::dynamic::test_frame::Tree;
 use crate::dynamic::{context, Output};
 use crate::index::{EqualityTerm, MatchTerms, OpeTerm, OreTerm, TermError};
 use crate::{nonempty, EncryptInto, StackCipher};
+use recipher_aead::plaintext::Raw;
 use stack_kms::FakeDataKeySource;
-use vitaminc_aead::plaintext::Raw;
 use vitaminc_protected::AsProtectedRef as _;
 use vitaminc_protected::Controlled;
 
@@ -245,7 +245,7 @@ fn date(days: i128) -> OwnedFrame {
 
 fn instant(nanos: i128) -> OwnedFrame {
     logical(
-        Logical::Timestamp(vitaminc_aead::plaintext::TimeUnit::Nanos),
+        Logical::Timestamp(recipher_aead::plaintext::TimeUnit::Nanos),
         nanos,
     )
 }
@@ -372,7 +372,7 @@ mod given_a_scalar_the_scheme_defines_the_term_for {
             )
             .expect("in range"),
             Tree::Typed(
-                Logical::Timestamp(vitaminc_aead::plaintext::TimeUnit::Nanos),
+                Logical::Timestamp(recipher_aead::plaintext::TimeUnit::Nanos),
                 Box::new(Tree::Int128(1_700_000_000_123_456_789))
             ),
             "timestamp"
@@ -461,13 +461,13 @@ mod given_a_scalar_the_scheme_defines_the_term_for {
             let ctx = ctx.clone();
             let keyset = &keyset;
             async move {
-                let frame = vitaminc_aead::Frame::parse(&frame).expect("a frame");
+                let frame = recipher_aead::Frame::parse(&frame).expect("a frame");
                 term(keyset, frame, &kind, ctx).await.expect("derives")
             }
         };
         macro_rules! typed {
             ($value:expr, $label:literal) => {
-                let frame = vitaminc_aead::to_frame($value)
+                let frame = recipher_aead::to_frame($value)
                     .expect("frames")
                     .risky_ref()
                     .to_vec();
@@ -513,11 +513,11 @@ mod given_a_scalar_the_scheme_defines_the_term_for {
         // The `UINT8` tag and its byte: no Rust source walks a `u8` as an
         // int, but a host's frame can carry one. It has the `u8`
         // equality term, which is every width's, and no order term.
-        let frame = vec![vitaminc_aead::tags::UINT8, 200];
+        let frame = vec![recipher_aead::tags::UINT8, 200];
         assert_eq!(
             derive(frame, IndexSpec::Equality).await,
             derive(
-                vitaminc_aead::to_frame(200u64)
+                recipher_aead::to_frame(200u64)
                     .expect("frames")
                     .risky_ref()
                     .to_vec(),
@@ -527,11 +527,11 @@ mod given_a_scalar_the_scheme_defines_the_term_for {
             "one equality term per number, whatever its width"
         );
         for (label, frame) in [
-            ("u8", vec![vitaminc_aead::tags::UINT8, 200]),
-            ("i8", vec![vitaminc_aead::tags::INT8, 0xf8]),
+            ("u8", vec![recipher_aead::tags::UINT8, 200]),
+            ("i8", vec![recipher_aead::tags::INT8, 0xf8]),
         ] {
             for kind in [IndexSpec::Ore, IndexSpec::Ope] {
-                let frame = vitaminc_aead::Frame::parse(&frame).expect("a frame");
+                let frame = recipher_aead::Frame::parse(&frame).expect("a frame");
                 let result = term(&keyset, frame, &kind, ctx.clone()).await;
                 assert!(
                     matches!(&result, Err(Error::Term { kind: k, .. }) if *k == kind),
@@ -551,7 +551,7 @@ mod given_a_scalar_the_scheme_defines_the_term_for {
         }
     }
 
-    /// vitaminc-normalize's baseline: a decimal's scale is normalised,
+    /// recipher-normalize's baseline: a decimal's scale is normalised,
     /// so `1.5`, `1.50` and `1.500` are one term, and a timestamp's term
     /// is truncated to the microsecond, so two instants in one
     /// microsecond are one term and the next microsecond is another.

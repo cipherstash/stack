@@ -14,7 +14,8 @@ import { readWorkflow } from './lib/workflows.mjs'
  * `version_group` (`stack-auth` with `stack-profile`, `stack-kms` alone, and
  * `stack-encrypt` with `stack-encrypt-derive` and `stack-encrypt-jsonpath`),
  * and every other member
- * carries `release = false`. A member added to the workspace without a line here would
+ * carries `release = false`. The four recipher crates may publish, but
+ * their owner publishes them by hand, so release-plz leaves them alone too. A member added to the workspace without a line here would
  * be versioned on the next release-plz run.
  *
  * Each of those members also carries `publish = false`. The workspace table
@@ -40,6 +41,15 @@ const GROUPS = {
   'stack-encrypt-jsonpath': 'stack-encrypt',
 }
 const PUBLISHED = Object.keys(GROUPS).sort()
+// Crates whose manifests allow publishing, but which release-plz neither
+// bumps nor publishes: their owner publishes them by hand. release-plz.toml
+// gives each `release = false` and `publish = false`.
+const PUBLISHED_BY_HAND = [
+  'recipher-aead',
+  'recipher-derive',
+  'recipher-frame',
+  'recipher-normalize',
+]
 
 /** The root workspace's members, as `{ path, name, publish }`. */
 function rootMembers() {
@@ -95,7 +105,7 @@ describe('root release-plz.toml', () => {
       .filter((member) => member.publish)
       .map((member) => member.name)
       .sort()
-    expect(publishable).toEqual(PUBLISHED)
+    expect(publishable).toEqual([...PUBLISHED, ...PUBLISHED_BY_HAND].sort())
 
     const released = [...packages]
       .filter(([, config]) => config.release)
@@ -112,6 +122,10 @@ describe('root release-plz.toml', () => {
     const unpublished = members.filter((member) => !member.publish)
     expect(unpublished.length).toBeGreaterThan(0)
     for (const { name } of unpublished) {
+      expect(packages.get(name)?.publish, name).toBe(false)
+    }
+    for (const name of PUBLISHED_BY_HAND) {
+      expect(packages.get(name)?.release, name).toBe(false)
       expect(packages.get(name)?.publish, name).toBe(false)
     }
     for (const name of PUBLISHED) {

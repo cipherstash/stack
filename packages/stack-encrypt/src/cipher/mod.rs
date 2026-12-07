@@ -30,7 +30,7 @@
 //!   leaf in walk order.
 //! * **Decrypt** — [`StackCipher::decrypt`] batches **one** `retrieve_keys`
 //!   call per keyset the leaves were sealed under and zips each key onto
-//!   its leaf. vitaminc's [`decrypt`](fn@vitaminc_aead::decrypt) then opens
+//!   its leaf. vitaminc's [`decrypt`](fn@recipher_aead::decrypt) then opens
 //!   every leaf through `BoundKeys`, the opening half, and walks the opened
 //!   tree into the value's [`Decrypt`] sink.
 //!
@@ -63,8 +63,8 @@
 //!
 //! Each leaf ([`SealedValue`]) stores the ZeroKMS keyset id, `iv` and key
 //! `tag` — enough to retrieve the data key — plus a vitaminc
-//! [`LocalCipherText`](vitaminc_aead::LocalCipherText) sealed under that key by
-//! [`vitaminc_aead::aes::Aes256Cipher`] (AES-256-GCM via vitaminc's backend:
+//! [`LocalCipherText`](recipher_aead::LocalCipherText) sealed under that key by
+//! [`recipher_aead::aes::Aes256Cipher`] (AES-256-GCM via vitaminc's backend:
 //! `aws-lc-rs` on native, RustCrypto on wasm32; vitaminc's own random nonce
 //! and versioned leaf layout). The leaf AAD is the labelled derivation
 //! `leaf_aad` (private):
@@ -76,7 +76,7 @@
 //! rules, and one re-pointed at another keyset fails instead of asking that
 //! keyset for a key it never minted. The `tag` is always bound, so the
 //! ciphertext is cryptographically tied to its ZeroKMS data key (key
-//! binding); a caller AAD (e.g. a [`ContextTag`](vitaminc_aead::ContextTag))
+//! binding); a caller AAD (e.g. a [`ContextTag`](recipher_aead::ContextTag))
 //! adds a further binding layer.
 //! Every data key is requested under a ZeroKMS **descriptor**: the context
 //! the tree is sealed under, rendered as a string by
@@ -108,18 +108,18 @@ pub(crate) use pending::{Step, YIELD_EVERY};
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
+use recipher_aead::seal::seal_all;
+use recipher_aead::{
+    Cipher, CipherText, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
+    Node, Pending, Unspecified,
+};
 use stack_kms::{DataKey, DataKeyWithTag, IdentifiedBy};
 #[cfg(feature = "http")]
 use stack_kms::{EnvKeyProvider, StackKms, StackKmsBuilder};
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 use stack_kms::{FallbackKeyProvider, ProfileKeyProvider};
 use uuid::Uuid;
-use vitaminc_aead::aes::{Aes256Cipher, Key as AesKey};
-use vitaminc_aead::seal::seal_all;
-use vitaminc_aead::{
-    Cipher, CipherText, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
-    Node, Pending, Unspecified,
-};
 use vitaminc_protected::Protected;
 
 use crate::cipher::credential::KeySource;
@@ -798,7 +798,7 @@ impl<K> StackCipher<K> {
     /// under, every key under the [`Descriptor`] of `context`, then vitaminc
     /// opens every leaf under the AAD it derives from the *same* `context` and
     /// walks the result into `T`'s [`Decrypt`] sink — exactly as
-    /// `vitaminc_aead::decrypt` does over an `Aes256Cipher`. One context in,
+    /// `recipher_aead::decrypt` does over an `Aes256Cipher`. One context in,
     /// and every leaf's AAD derived from it; there is no form of this call
     /// that takes two.
     ///
@@ -944,7 +944,7 @@ impl PendingStackCipherText {
     /// than the transport carries) is [`Error::Aead`], as it is when the
     /// value is sealed in one step.
     pub fn plan<'a, P: Encrypt>(value: P, context: impl IntoAad<'a>) -> Result<Self, Error> {
-        vitaminc_aead::plan::<_, Unspecified, _>(value, context)
+        recipher_aead::plan::<_, Unspecified, _>(value, context)
             .map(Self)
             .map_err(|_| Error::Aead)
     }
@@ -1053,7 +1053,7 @@ fn leaf_cipher(key: &DataKey) -> Result<Aes256Cipher, Unspecified> {
 /// [`SealedValue::to_bytes`] more than parse hints: bytes relabelled with a
 /// different version fail verification instead of selecting different
 /// parsing and derivation rules — mirroring vitaminc's `Context::for_leaf`,
-/// which binds the *inner* [`LocalCipherText`](vitaminc_aead::LocalCipherText) wire version the same way —
+/// which binds the *inner* [`LocalCipherText`](recipher_aead::LocalCipherText) wire version the same way —
 /// and a leaf re-pointed at another keyset fails verification instead of
 /// asking that keyset for a key it never minted.
 ///
@@ -1190,7 +1190,7 @@ pub(crate) fn open_keyed<'a, T: Decrypt>(
     keyed: KeyedCipherText,
     aad: impl IntoAad<'a>,
 ) -> Result<T, Error> {
-    vitaminc_aead::decrypt(&BoundKeys, keyed, aad).map_err(opened_error::<T>)
+    recipher_aead::decrypt(&BoundKeys, keyed, aad).map_err(opened_error::<T>)
 }
 
 /// What a failed open is to the caller. Only the sink's refusal is told

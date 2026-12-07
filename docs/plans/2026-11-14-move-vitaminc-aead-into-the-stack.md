@@ -26,6 +26,9 @@ Status: draft, rewritten 26 November 2026. Decisions by Dan Draper:
   each test compares its fixture as parsed JSON.
 - The moved code keeps the MIT licence, which is this repository's licence.
 - Nobody outside CipherStash uses the moved crates.
+- Decided on 6 December 2026: the moved crates take their `recipher-` names
+  now, and are published before `stack-encrypt` is renamed. See "Publishing,
+  with `recipher`".
 
 The first draft of this plan (14 November) moved nine crates, with `ore.rs`,
 into `stack-encrypt` as modules. This draft replaces it.
@@ -36,12 +39,14 @@ define the value types, how each is encoded, and how a value is sealed.
 ## Summary
 
 Three crates move from `cipherstash/vitaminc` into this repository:
-`vitaminc-aead`, `vitaminc-aead-frame` and `vitaminc-aead-derive`. The frame
-crate is renamed `recipher-frame` in step 2.4. `vitaminc-aead` is not
-published again under that name: it is renamed `recipher-aead`. They are
-published from here with `recipher`, the new name of `stack-encrypt`, and
-not before (see "Publishing, with `recipher`"). What becomes of
-`vitaminc-aead-derive` is open question 2.
+`vitaminc-aead`, `vitaminc-aead-frame` and `vitaminc-aead-derive`. Each takes
+a new name: `recipher-aead`, `recipher-frame` (in step 2.4) and
+`recipher-derive`. `vitaminc-normalize` moved after them and becomes
+`recipher-normalize`.
+
+None is published again under its vitaminc name. They are published from
+here before `stack-encrypt` is renamed `recipher` (see "Publishing, with
+`recipher`"). What `recipher-derive` contains in the end is open question 2.
 
 vitaminc's two Go packages, `vcffi` and `vcvalue`, move into the Go module in
 a third stage.
@@ -172,6 +177,14 @@ build against the same `vitaminc-aead`. Two consequences:
   depend on it: the `vitaminc` umbrella crate, `clww-ore` and `ore-rs`
   (see the `[patch.crates-io]` table in the root `Cargo.toml`).
 
+  Decided on 6 December 2026: the crate is renamed before that is done, and
+  thin crates take the old names. `vitaminc-aead` and `vitaminc-normalize`
+  stay in this repository as unpublished crates that only re-export
+  `recipher-aead` and `recipher-normalize`. Every `[patch.crates-io]` table
+  points at them. So the crates from crates.io that name the old crates build
+  against the same types as the engine. A thin crate can be deleted when no
+  crate from crates.io names the crate it stands for.
+
   The frame crate is not bound this way: none of the four depends on it,
   and only `stack-encrypt` and `stack-guest-abi` do, both by path. So it
   could be renamed without breaking anything outside this repository, and
@@ -255,22 +268,42 @@ While the crates are unpublished:
 ### Publishing, with `recipher`
 
 Decided on 2 December 2026, in place of publishing the crates under their
-vitaminc names: `vitaminc-aead` is not published again. `stack-encrypt` is
-renamed `recipher`, and the AEAD crates are published with it, under new
-names, and not before. In order:
+vitaminc names: `vitaminc-aead` is not published again under that name.
+`stack-encrypt` is renamed `recipher`. The AEAD crates are published under
+new names.
 
-1. For each crate on crates.io that depends on `vitaminc-aead` (the four
-   above, the `vitaminc` umbrella crate, `clww-ore` and `ore-rs`), decide
-   whether it moves here or is released against `recipher-aead`. The
-   rename cannot happen before that is done.
-2. Rename `vitaminc-aead` to `recipher-aead`, and `stack-encrypt` to
-   `recipher`. Settle `vitaminc-aead-derive` (open question 2).
-3. Publish `recipher` with `recipher-aead`, `recipher-frame`, and the
-   derive crate or crates that open question 2 leaves. The names are new
-   on crates.io, so this needs trusted publishing set up for them here.
+Changed on 6 December 2026: the moved crates are renamed and published
+first. They do not wait for `recipher`. The decisions of that day:
 
-Until then, the three crates keep `publish = false` and their
-`release = false` entries in `release-plz.toml`.
+- The names are `recipher-aead`, `recipher-derive`, `recipher-normalize` and
+  `recipher-frame`.
+- `recipher-derive` has the two AEAD derives only, for now (open question 2).
+- Thin crates named `vitaminc-aead` and `vitaminc-normalize` stay in this
+  repository, unpublished. "The four crates that depend on `vitaminc-aead`"
+  says what they are for.
+- Once they are in this repository, `vitaminc-prf` becomes `recipher-prf`.
+  `vitaminc-ore` becomes `recipher-ore`.
+
+What follows from the code, and is not a decision:
+
+- The versions stay 0.10.0. crates.io has a 0.1.0 of each new name. That
+  version reserves the name. It has no code.
+- The crates are published in dependency order: `recipher-derive`, then
+  `recipher-aead`, then `recipher-normalize` and `recipher-frame`.
+- `release-plz.toml` lists the four crates with `release = false`, so merging
+  the rename publishes nothing.
+
+Still open:
+
+1. How `recipher` builds from crates.io. A packaged crate loses the
+   `[patch.crates-io]` table. So `vitaminc-prf` and `vitaminc-ore` from
+   crates.io build against the `vitaminc-aead` on crates.io, and a packaged
+   `stack-encrypt` does not compile against them. Either those crates are
+   released against the new names, and `clww-ore` and `ore-rs` after them, or
+   the thin crates are published.
+2. How `clww-ore` and `ore-rs` reach `recipher-prf` and `recipher-ore`.
+3. The date of the rename of `stack-encrypt` to `recipher`.
+4. The rest of open question 2.
 
 ## Stage 2: consolidate
 
@@ -607,20 +640,21 @@ Pull requests may change the three crates.
 1. **What is a frame called?** Resolved in step 2.4: "frame" stays the
    name of the encoding, and the crate that holds its codec is
    `recipher-frame`. The owned value is `OwnedFrame`.
-2. **What becomes of `vitaminc-aead-derive`?** The current intent is to
-   remove it, and to move its derives, changed as needed, into
-   `recipher-derive`. Today there are two derive crates:
-   - `vitaminc-aead-derive` derives `Encrypt` and `Decrypt` (attribute
-     `aead`). `vitaminc-aead` depends on it and re-exports the derives.
+2. **What becomes of `vitaminc-aead-derive`?** Decided in part on 6 December
+   2026: it is renamed `recipher-derive`. Its two derives stay as they are,
+   apart from the crate path they write. The intent is still to have one
+   derive crate. Today there are two:
+   - `recipher-derive` derives `Encrypt` and `Decrypt` (attribute `aead`).
+     `recipher-aead` depends on it and re-exports the derives.
    - `stack-encrypt-derive` derives `EncryptTarget` and `DecryptSource`
      (attribute `stash`).
 
    To decide:
-   - whether `recipher-derive` is `stack-encrypt-derive` renamed, with the
-     AEAD derives added, or a new crate;
+   - whether `recipher-derive` also takes the derives of
+     `stack-encrypt-derive`, when `stack-encrypt` is renamed;
    - whether `recipher-aead` still offers `Encrypt` and `Decrypt`, and so
      depends on `recipher-derive`, or whether only `recipher` does;
-   - what changes in the derives and their `aead` attribute when they move.
+   - what changes in the derives and their `aead` attribute then.
 
 ## Rules this changes
 

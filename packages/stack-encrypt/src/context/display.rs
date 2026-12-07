@@ -90,7 +90,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
-use vitaminc_aead::{ContextPiece, IntoAad};
+use recipher_aead::{ContextPiece, IntoAad};
 
 use crate::context::{
     AeadContext, Bind, BindPart, CallerContext, DeclaredContext, DeclaredScopes, NoCallerContext,

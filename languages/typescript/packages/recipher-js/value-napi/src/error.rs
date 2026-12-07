@@ -2,7 +2,7 @@
 //! comes back to JavaScript as the error it was.
 
 use napi::{Error, Status};
-use vitaminc_aead::plaintext::{self, SourceError};
+use recipher_aead::plaintext::{self, SourceError};
 
 use crate::scalar::ConversionError;
 
@@ -218,7 +218,7 @@ impl plaintext::Error for JsFault {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vitaminc_aead::plaintext::Error as _;
+    use recipher_aead::plaintext::Error as _;
 
     #[test]
     fn a_fault_reports_the_status_and_reason_it_was_made_with() {

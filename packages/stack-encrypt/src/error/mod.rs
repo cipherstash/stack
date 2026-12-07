@@ -9,8 +9,8 @@ pub mod refusal;
 
 use std::sync::Arc;
 
+use recipher_aead::Unspecified;
 use uuid::Uuid;
-use vitaminc_aead::Unspecified;
 
 use crate::Descriptor;
 

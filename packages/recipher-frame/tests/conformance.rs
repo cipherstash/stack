@@ -9,8 +9,8 @@
 //! refused by the ciphertext codec, and every leaf-type AAD vector has the
 //! context bytes it pins.
 //!
-//! `vitaminc-aead`'s ADR 0001 section 3
-//! (`packages/vitaminc-aead/docs/adr/0001-describe-plaintext-once-and-consume-it-with-sinks.md`)
+//! `recipher-aead`'s ADR 0001 section 3
+//! (`packages/recipher-aead/docs/adr/0001-describe-plaintext-once-and-consume-it-with-sinks.md`)
 //! decides the cases the corpus carries beyond the
 //! original tag table: the `0xF3` envelope, no `CT_NONE`, a leap second
 //! refused, a decimal negative zero read as zero, and `LeafTypeAad` under
@@ -18,12 +18,12 @@
 
 use std::collections::BTreeMap;
 
-use recipher_frame::{decode_ciphertext, to_frame, Frame};
-use vitaminc_aead::plaintext::kinds::jiff as conv;
-use vitaminc_aead::{
+use recipher_aead::plaintext::kinds::jiff as conv;
+use recipher_aead::{
     Encrypt, Float, Int, IntoAad, Kind, KnownLogical, LeafTypeAad, Logical, Physical, Raw,
     TimeUnit, UnknownLogicalId,
 };
+use recipher_frame::{decode_ciphertext, to_frame, Frame};
 use vitaminc_protected::Controlled;
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -117,7 +117,7 @@ fn expected(row: &serde_json::Value) -> Vec<u8> {
         }
         "decimal" => {
             // A negative zero parses as zero, which is what the leaf codec
-            // writes (`vitaminc-aead`'s ADR 0001 section 3).
+            // writes (`recipher-aead`'s ADR 0001 section 3).
             let decimal = rust_decimal::Decimal::from_str_exact(text()).expect("valid decimal");
             scalar(
                 Some(Logical::Decimal {
@@ -155,7 +155,7 @@ fn expected(row: &serde_json::Value) -> Vec<u8> {
 
 fn corpus() -> serde_json::Value {
     serde_json::from_str(include_str!(
-        "../../../conformance/vitaminc-aead/value-conformance.json"
+        "../../../conformance/recipher-aead/value-conformance.json"
     ))
     .expect("corpus JSON")
 }

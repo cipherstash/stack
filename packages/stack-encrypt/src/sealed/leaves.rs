@@ -1,8 +1,8 @@
 //! The sealed leaf: [`SealedValue`], and its byte layout.
 
+use recipher_aead::LocalCipherText;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use vitaminc_aead::LocalCipherText;
 
 /// A single sealed leaf: the ZeroKMS metadata needed to retrieve its data key
 /// (`iv`, `tag`) plus the vitaminc `LocalCipherText` sealed under that key.
@@ -73,7 +73,7 @@ pub struct SealedValue {
     /// ZeroKMS key tag: required to retrieve the key, and bound into the
     /// leaf's AAD so the ciphertext is tied to its data key.
     pub(crate) tag: Vec<u8>,
-    /// The leaf sealed by [`vitaminc_aead::aes::Aes256Cipher`] under the data
+    /// The leaf sealed by [`recipher_aead::aes::Aes256Cipher`] under the data
     /// key: `version ‖ nonce ‖ ciphertext ‖ gcm_tag`.
     pub(crate) ciphertext: LocalCipherText,
 }
