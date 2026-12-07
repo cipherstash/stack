@@ -1,10 +1,14 @@
 /**
- * The `Cipher`, `Keyset`, and `Ciphertext` classes.
+ * The `Cipher`, `Keyset`, and `Ciphertext` types.
  *
  * `Cipher` and `Keyset` are TypeScript classes over the adapter's
- * native handles. Each holds its handle in a private field, calls the language
- * adapter, and turns the adapter's `Native.Result` into a `Result`. A
- * ciphertext is the adapter's own object, because it is an opaque
+ * native handles. Each holds its handle in a private field, calls the
+ * adapter, and turns the adapter's `Native.Result` into a `Result`.
+ *
+ * The package exports their types and not the classes, so an application
+ * has no constructor to call. `Cipher` is also an object with `create`.
+ *
+ * A ciphertext is the adapter's own object, because it is an opaque
  * handle with nothing to shape. `Ciphertext` here gives it its static
  * `fromBytes` and its `instanceof`.
  *
@@ -16,7 +20,7 @@ import { adapter } from './adapter'
 import type { RecipherError } from './error'
 import type { Declared, EncryptOptions, Kind, OpenedAs, ReadAs } from './kinds'
 import { settled } from './native-result'
-import { err, hasBrand, type Result } from './result'
+import { err, type Result } from './result'
 import type { Encryptable, Opened, OpenedScalar, Value } from './value-types'
 
 /**
@@ -44,23 +48,6 @@ export interface Ciphertext<T = OpenedScalar> {
 
 declare const opens: unique symbol
 
-/** The token that only this module holds. The constructors require it. */
-const MAKE: unique symbol = Symbol('make')
-
-/**
- * The brands that `instanceof` checks, the same in both builds. Each
- * instance has its brand as its own property, so an object made from the
- * prototype alone, as `Object.create(Cipher.prototype)` makes, has none.
- */
-const CIPHER_BRAND = Symbol.for('@cipherstash/recipher.Cipher')
-const KEYSET_BRAND = Symbol.for('@cipherstash/recipher.Keyset')
-
-/** Gives `instance` its brand, and freezes it. */
-function brand(instance: object, symbol: symbol): void {
-  Object.defineProperty(instance, symbol, { value: true })
-  Object.freeze(instance)
-}
-
 /** Throws the `TypeError` for `new` called on a class with no constructor. */
 function noConstructor(name: string, make: string): never {
   throw new TypeError(
@@ -76,6 +63,8 @@ function settle<N, T>(
   return pending.then((result) => settled(result).map(make))
 }
 
+// Each class's private constructor, for this module's own calls. A class
+// sets its own in a static block, so the built declarations name neither.
 let makeCipher: (native: Native.Cipher) => Cipher
 let makeKeyset: (native: Native.Keyset) => Keyset
 
@@ -84,51 +73,29 @@ let makeKeyset: (native: Native.Keyset) => Keyset
  * of keys in ZeroKMS, CipherStash's key service.
  *
  * Make a cipher with `Cipher.create()`. In a test, make one with
- * `testCipher()` from `@cipherstash/recipher/testing`. The class has no
+ * `testCipher()` from `@cipherstash/recipher/testing`. There is no
  * constructor.
  *
  * Call each method on its cipher. A method taken off its cipher, as in
  * `stored.map(cipher.decrypt)`, throws a `TypeError` when it is called.
  * Write `stored.map((ciphertext) => cipher.decrypt(ciphertext))` instead.
  */
-export class Cipher {
+export interface Cipher extends CipherObject {}
+
+/**
+ * The class of a `Cipher`. The package exports the type `Cipher`, and not
+ * this class, so an application has no constructor to call.
+ */
+class CipherObject {
   readonly #native: Native.Cipher
 
-  private constructor(token: typeof MAKE, native: Native.Cipher) {
-    if (token !== MAKE) {
-      noConstructor('Cipher', 'Cipher.create()')
-    }
+  private constructor(native: Native.Cipher) {
     this.#native = native
-    brand(this, CIPHER_BRAND)
+    Object.freeze(this)
   }
 
   static {
-    makeCipher = (native) => new Cipher(MAKE, native)
-  }
-
-  /** Whether `value` is a `Cipher`, from either build of this package. */
-  static [Symbol.hasInstance](value: unknown): value is Cipher {
-    return hasBrand(value, CIPHER_BRAND)
-  }
-
-  /**
-   * Makes a cipher that gets its keys from ZeroKMS. Stack Encrypt looks
-   * for credentials in the `CS_*` environment variables first, then in
-   * the profile that `stash auth login` writes.
-   *
-   * The promise resolves to an `Err` in these cases:
-   *
-   * - there are no credentials;
-   * - the credentials are refused;
-   * - ZeroKMS refuses to load the default keyset.
-   *
-   * The promise does not reject.
-   */
-  static create(): Promise<Result<Cipher, RecipherError>> {
-    if (adapter.isErr()) {
-      return Promise.resolve(err(adapter.error))
-    }
-    return settle(adapter.value.Cipher.create(), makeCipher)
+    makeCipher = (native) => new CipherObject(native)
   }
 
   /**
@@ -172,30 +139,27 @@ export class Cipher {
  * Each data key is made under one keyset. A ciphertext names the keyset
  * it was made under.
  *
- * Get a keyset from `cipher.defaultKeyset()`. The class has no
- * constructor.
+ * Get a keyset from `cipher.defaultKeyset()`. There is no constructor.
  *
  * Call each method on its keyset. A method taken off its keyset, as in
  * `values.map(keyset.encrypt)`, throws a `TypeError` when it is called.
  */
-export class Keyset {
+export interface Keyset extends KeysetObject {}
+
+/**
+ * The class of a `Keyset`. The package exports the type `Keyset`, and not
+ * this class, so an application has no constructor to call.
+ */
+class KeysetObject {
   readonly #native: Native.Keyset
 
-  private constructor(token: typeof MAKE, native: Native.Keyset) {
-    if (token !== MAKE) {
-      noConstructor('Keyset', 'cipher.defaultKeyset()')
-    }
+  private constructor(native: Native.Keyset) {
     this.#native = native
-    brand(this, KEYSET_BRAND)
+    Object.freeze(this)
   }
 
   static {
-    makeKeyset = (native) => new Keyset(MAKE, native)
-  }
-
-  /** Whether `value` is a `Keyset`, from either build of this package. */
-  static [Symbol.hasInstance](value: unknown): value is Keyset {
-    return hasBrand(value, KEYSET_BRAND)
+    makeKeyset = (native) => new KeysetObject(native)
   }
 
   /**
@@ -283,15 +247,42 @@ export class Keyset {
   }
 }
 
-for (const cls of [Cipher, Keyset]) {
+// An instance's prototype has no `constructor` property, so no instance
+// leads back to its class.
+for (const cls of [CipherObject, KeysetObject]) {
+  Reflect.deleteProperty(cls.prototype, 'constructor')
   Object.freeze(cls.prototype)
   Object.freeze(cls)
 }
 
-/** The `Cipher` class's type. */
-export type CipherClass = typeof Cipher
-/** The `Keyset` class's type. */
-export type KeysetClass = typeof Keyset
+/** `Cipher.create`. */
+function create(): Promise<Result<Cipher, RecipherError>> {
+  if (adapter.isErr()) {
+    return Promise.resolve(err(adapter.error))
+  }
+  return settle(adapter.value.Cipher.create(), makeCipher)
+}
+
+/** The type of `Cipher`: the one call that makes a cipher. */
+export interface CipherFactory {
+  /**
+   * Makes a cipher that gets its keys from ZeroKMS. Stack Encrypt looks
+   * for credentials in the `CS_*` environment variables first, then in
+   * the profile that `stash auth login` writes.
+   *
+   * The promise resolves to an `Err` in these cases:
+   *
+   * - there are no credentials;
+   * - the credentials are refused;
+   * - ZeroKMS refuses to load the default keyset.
+   *
+   * The promise does not reject.
+   */
+  create(): Promise<Result<Cipher, RecipherError>>
+}
+
+/** Makes a cipher. `Cipher.create()` is the only way to make one. */
+export const Cipher: CipherFactory = Object.freeze({ create })
 
 /**
  * The `Ciphertext` class's type. A ciphertext is the adapter's own

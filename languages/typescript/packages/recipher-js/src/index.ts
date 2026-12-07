@@ -34,11 +34,10 @@
  */
 export {
   Cipher,
-  type CipherClass,
+  type CipherFactory,
   Ciphertext,
   type CiphertextClass,
-  Keyset,
-  type KeysetClass,
+  type Keyset,
 } from './cipher'
 export {
   type ErrorCause,

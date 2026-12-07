@@ -18,7 +18,7 @@
  * The adapter is loaded when this module is imported. If it does not
  * load, every call returns an `Err` and none throws. The same happens when the
  * adapter reports an adapter interface version other than this
- * TypeScript's. The adapter interface version is a number that the language
+ * TypeScript's. The adapter interface version is a number that the
  * adapter and this TypeScript both state. The two numbers must match.
  */
 import { createRequire } from 'node:module'

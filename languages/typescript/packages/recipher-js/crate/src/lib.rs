@@ -21,7 +21,7 @@
 //! `Native.Result`, and turns each one into its `Result` class. The
 //! `result` module builds them.
 //!
-//! Every argument arrives as an untyped JavaScript value, and the language
+//! Every argument arrives as an untyped JavaScript value, and the
 //! adapter checks it. So a value of the wrong type gives a failed result, not
 //! an exception.
 //!
