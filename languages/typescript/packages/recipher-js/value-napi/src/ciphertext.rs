@@ -14,6 +14,7 @@
 //! EmptyMap(leaf)      ↦ { t: "emap", v: Buffer }
 //! Passthrough(p)      ↦ { t: "pt",   v: <P's own JS projection> }
 //! Term(term)          ↦ { t: "term", v: Buffer }
+//! Label(value)        ↦ { t: "label", v: the label's value, as a passthrough's }
 //! ```
 //!
 //! A term is a search term: bytes an index derived from a value. It is not
@@ -59,6 +60,7 @@ const T_MAP: &str = "map";
 const T_EMPTY_MAP: &str = "emap";
 const T_PASSTHROUGH: &str = "pt";
 const T_TERM: &str = "term";
+const T_LABEL: &str = "label";
 
 /// Newtype carrying a [`CipherText`] across the NAPI boundary using the
 /// node projection documented at the module level.
@@ -155,7 +157,10 @@ fn exceeds_depth<Leaf, P: NapiPassthrough>(node: &CipherText<Leaf, P>) -> bool {
             CipherText::Map(entries) => {
                 stack.extend(entries.iter().map(|(_, value)| (value, depth + 1)))
             }
-            CipherText::Passthrough(p) if p.exceeds_depth(depth + 1) => return true,
+            // A label's value is a payload too, measured as a passthrough's.
+            CipherText::Passthrough(p) | CipherText::Label(p) if p.exceeds_depth(depth + 1) => {
+                return true
+            }
             _ => {}
         }
     }
@@ -170,7 +175,7 @@ fn drop_flat<Leaf, P: NapiPassthrough>(node: CipherText<Leaf, P>) {
         match node {
             CipherText::Sequence(items) => stack.extend(items),
             CipherText::Map(entries) => stack.extend(entries.into_iter().map(|(_, value)| value)),
-            CipherText::Passthrough(p) => p.drop_flat(),
+            CipherText::Passthrough(p) | CipherText::Label(p) => p.drop_flat(),
             _ => {}
         }
     }
@@ -195,6 +200,23 @@ fn bytes_to_js<'e>(env: &'e Env, bytes: &[u8]) -> Result<Unknown<'e>> {
 /// Out of line, so the frame of the recursive [`node_from_js`] does not
 /// grow (see [`node_to_js`]).
 #[inline(never)]
+/// Reads the value of a passthrough node or of a label node.
+fn payload_from_js<P: NapiPassthrough>(obj: &Object<'_>, depth: usize) -> Result<P> {
+    // `undefined` is a *faithful* projection here (`P = ()` and
+    // `NapiValue::Undefined` both project to it), and
+    // `JSON.stringify` drops a `v: undefined` key outright, so a
+    // missing `v` reads as `undefined` rather than as malformed —
+    // never from the prototype. Whether `undefined` converts is
+    // `P`'s decision.
+    let env = Env::from_raw(obj.value().env);
+    let value = if obj.has_own_property(V_KEY)? {
+        own_field(obj, V_KEY)?
+    } else {
+        ().into_unknown(&env)?
+    };
+    P::from_js(value, depth + 1)
+}
+
 fn term_from_js(obj: &Object<'_>) -> Result<Term> {
     let buf = BufferSlice::from_unknown(own_field(obj, V_KEY)?)?;
     Ok(Term::new(buf.to_vec()))
@@ -221,6 +243,7 @@ where
         CipherText::Map(entries) => (T_MAP, map_to_js(env, entries)?),
         CipherText::Passthrough(p) => (T_PASSTHROUGH, p.to_js(env)?),
         CipherText::Term(term) => (T_TERM, bytes_to_js(env, term.as_bytes())?),
+        CipherText::Label(value) => (T_LABEL, value.to_js(env)?),
     };
     tagged(env, tag, value)
 }
@@ -376,21 +399,9 @@ where
         }
         T_SEQ => Ok(CipherText::Sequence(seq_from_js(obj, depth)?)),
         T_MAP => Ok(CipherText::Map(map_from_js(obj, depth)?)),
-        T_PASSTHROUGH => {
-            // `undefined` is a *faithful* projection here (`P = ()` and
-            // `NapiValue::Undefined` both project to it), and
-            // `JSON.stringify` drops a `v: undefined` key outright, so a
-            // missing `v` reads as `undefined` rather than as malformed —
-            // never from the prototype. Whether `undefined` converts is
-            // `P`'s decision.
-            let env = Env::from_raw(obj.value().env);
-            let value = if obj.has_own_property(V_KEY)? {
-                own_field(obj, V_KEY)?
-            } else {
-                ().into_unknown(&env)?
-            };
-            Ok(CipherText::Passthrough(P::from_js(value, depth + 1)?))
-        }
+        T_PASSTHROUGH => Ok(CipherText::Passthrough(payload_from_js(obj, depth)?)),
+        // A label's value is read as a passthrough's is.
+        T_LABEL => Ok(CipherText::Label(payload_from_js(obj, depth)?)),
         T_TERM => Ok(CipherText::Term(term_from_js(obj)?)),
         _ => Err(shape_error()),
     }
@@ -562,6 +573,22 @@ mod tests {
             assert!(exceeds_depth(&nested(MAX_DEPTH + 1, wrap, term())));
         }
         drop_flat(nested(1_000_000, seq, term()));
+    }
+
+    #[test]
+    fn a_labels_value_continues_the_count() {
+        // A label's value is one level below its node, as a passthrough's is.
+        let label = || CipherText::<Vec<u8>, ()>::Label(());
+        assert!(!exceeds_depth(&nested(MAX_DEPTH - 1, seq, label())));
+        assert!(exceeds_depth(&nested(MAX_DEPTH, seq, label())));
+        // So is every level inside the frame of the value.
+        let framed = |levels| match payload(levels) {
+            CipherText::Passthrough(frame) => CipherText::<Vec<u8>, _>::Label(frame),
+            _ => unreachable!(),
+        };
+        assert!(!exceeds_depth(&nested(60, seq, framed(67))));
+        assert!(exceeds_depth(&nested(60, seq, framed(68))));
+        drop_flat(nested(1_000_000, seq, label()));
     }
 
     #[test]
