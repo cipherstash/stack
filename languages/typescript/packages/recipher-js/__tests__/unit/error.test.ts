@@ -25,8 +25,9 @@ describe('RecipherError', () => {
     )
   })
 
-  it('keeps the help, URL, fields and causes the addon gives it', () => {
-    // The addon calls the constructor with the error's fields.
+  it('keeps the help, URL, fields and causes the adapter gives it', () => {
+    // `settled` calls the constructor with the fields the adapter
+    // reported.
     const error = new RecipherError({
       code: 'stack_kms::x',
       message: 'refused',
@@ -53,7 +54,7 @@ describe('RecipherError', () => {
     expect(Object.isFrozen(error.causes)).toBe(true)
   })
 
-  it('defaults what the addon leaves out', () => {
+  it('defaults what the adapter leaves out', () => {
     const error = new RecipherError({ code: 'stack_kms::x', message: 'm' })
     expect(error.help).toBeUndefined()
     expect(error.url).toBeUndefined()

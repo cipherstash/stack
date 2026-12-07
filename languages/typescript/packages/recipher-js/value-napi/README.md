@@ -8,9 +8,9 @@ value bridge converts values between JavaScript and Rust:
 - The bridge builds a JavaScript value from a value of that model.
 
 The plaintext model describes a value as scalars, sequences, and maps. The
-`recipher-js` addon reads and builds every value through this crate.
+`recipher-js` binding reads and builds every value through this crate.
 
-This crate is a library that a Node addon links. Node cannot load this crate
+This crate is a library that a Node module links. Node cannot load this crate
 itself.
 
 ## Where this crate comes from
@@ -69,18 +69,18 @@ that goes out. This crate provides both sides of that conversion:
   applies the tree's nesting limit to the payload too.
 - **`Wrappers`** contains the wrapper classes: `RcDate`, `RcTimestamp`,
   `RcDecimal`, and `RcUuid`. The classes are defined once for each
-  environment. An addon exports the classes with `Wrappers::exports`, and
+  environment. A binding exports the classes with `Wrappers::exports`, and
   installs the factory that each class's static `from(text)` calls with
   `Wrappers::install_from`. This crate keeps the classes in its own
   registry, keyed by the environment. An environment cleanup hook releases
-  them. This crate never reads or changes the addon's instance data.
+  them. This crate never reads or changes the binding's instance data.
 
 ## Run a Node example
 
-This crate provides Rust building blocks for a Node addon. The [test
-addon](tests/addon/src/lib.rs) exports `encryptValue` and `decryptValue`.
+This crate provides Rust building blocks for a Node module. The [test
+binding](tests/addon/src/lib.rs) exports `encryptValue` and `decryptValue`.
 The two functions use `JsRef`, `JsCipherText`, and `JsBuilder` with
-AES-256-GCM. The test addon uses a fixed, public test key, so use it only
+AES-256-GCM. The test binding uses a fixed, public test key, so use it only
 with sample data.
 
 You need Rust and Node.js. From `languages/typescript/packages/recipher-js`,
@@ -90,7 +90,7 @@ run:
 cargo test -p recipher-value-napi --test node
 ```
 
-The command builds the addon. The command then runs the example below, and
+The command builds the binding. The command then runs the example below, and
 the other Node tests of this crate. To run the example on its own:
 
 1. Save the example as `example.cjs` in that directory.
@@ -187,7 +187,7 @@ Some rules below mention a polluted prototype. A polluted prototype is a
 built-in prototype, such as `Object.prototype`, that other code has added
 properties to.
 
-- **`from(text)` is the only way in.** `from` returns what the addon's
+- **`from(text)` is the only way in.** `from` returns what the binding's
   factory returns. A factory that calls `Wrappers::from_text` checks the
   text with the rule that applies when the value is encrypted. So an
   instance that `from` made is valid. `from_text` refuses these with the
@@ -482,7 +482,7 @@ This crate defines no Cargo feature flags.
 ## Compatibility
 
 This crate requires the Rust standard library (`std`). This crate targets
-native Node.js addons. This crate is not a WebAssembly binding.
+native Node.js bindings. This crate is not a WebAssembly binding.
 
 <!-- src/lib.rs resolves these for rustdoc. -->
 [`Encrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Encrypt.html

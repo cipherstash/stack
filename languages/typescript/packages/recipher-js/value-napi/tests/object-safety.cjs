@@ -1,6 +1,6 @@
 // Object handling at the N-API boundary: which keys are read, how output
 // properties are written, and the ciphertext node projection. Run by
-// tests/node.rs with the test addon's path.
+// tests/node.rs with the test binding's path.
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const addon = require(path.resolve(process.argv[2]))
@@ -139,13 +139,13 @@ for (const view of [
   )
 }
 
-// The binding keeps the wrapper classes in its own registry, so an addon
+// The binding keeps the wrapper classes in its own registry, so a binding
 // that uses the environment's instance data for itself loses nothing.
 addon.claimInstanceData()
 assert.equal(roundTrip(addon.makeWrapper('RcDecimal', '2.50')).value, '2.50')
 assert.deepEqual(roundTrip({ k: 'v' }), { k: 'v' })
 
-// The addon exports the classes, and not the script's `make` and `install`,
+// The binding exports the classes, and not the script's `make` and `install`,
 // which take the constructor's token and set the factory `from` calls.
 for (const name of ['make', 'install', 'isPlain']) {
   assert.equal(addon[name], undefined, name)
@@ -572,7 +572,7 @@ for (const wrap of ['seq', 'map']) {
 }
 assert.throws(() => addon.ciphertextWithPayload(60, HUGE), /nested too deeply/)
 
-// A Worker that loads the addon and uses the wrapper classes tears its
+// A Worker that loads the binding and uses the wrapper classes tears its
 // environment down through the registry's cleanup hook; the process must
 // outlive it, and the main environment's classes are untouched.
 ;(async () => {

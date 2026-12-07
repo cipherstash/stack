@@ -1,16 +1,19 @@
-// Compile-time tests: `pnpm run typecheck` compiles this file and nothing
-// runs it. The package's types are the ones napi-rs generates from the Rust
-// in `native.d.ts`. These check that the exported types are those, and
-// that the signatures written in Rust's `ts_type` attributes say what the
-// API promises. Each `@ts-expect-error` is a line that must not compile.
+// Compile-time tests: `pnpm run typecheck` compiles this file and nothing runs
+// it. `Cipher` and `Keyset` are TypeScript classes over the adapter,
+// whose own declarations napi-rs generates in `native.d.ts`. These check that
+// the exported signatures say what the API promises, and that none of the
+// adapter's `Native.Result` types reaches them. Each `@ts-expect-error` is a line
+// that must not compile.
 import type * as Native from '../native'
 import {
   Cipher,
   Ciphertext,
   type CiphertextClass,
   type Json,
+  type JsonValue,
   type json,
-  Keyset,
+  type Keyset,
+  type kinds,
   type OpenedScalar,
   type RecipherError,
   type Result,
@@ -23,18 +26,33 @@ type Equal<A, B> =
     ? true
     : false
 
-// The exported instance types are the generated ones.
-check<Equal<Cipher, Native.Cipher>>()
-check<Equal<Keyset, Native.Keyset>>()
-check<Equal<Ciphertext<number>, Native.Ciphertext<number>>>()
-check<Equal<Json, Native.Json>>()
-check<Equal<typeof json, typeof Native.json>>()
+// The public types are the package's own, not the adapter's.
+check<Equal<Cipher, Native.Cipher> extends true ? false : true>()
+check<Equal<Keyset, Native.Keyset> extends true ? false : true>()
+// The adapter's ciphertext is a public `Ciphertext`, of any type.
+declare const native: Native.Ciphertext
+const asPublic: Ciphertext<number> = native
+void asPublic
+check<Equal<typeof json, (document: JsonValue) => Json>>()
 // A ciphertext with no type named, as one read from stored bytes with no
 // kind, decrypts to any scalar.
 check<Equal<Ciphertext, Ciphertext<OpenedScalar>>>()
 
-// The static methods are the generated ones.
-check<Equal<CiphertextClass['fromBytes'], typeof Native.Ciphertext.fromBytes>>()
+// Reading stored bytes returns a `Result`, typed by the kind.
+declare const stored: Uint8Array
+check<
+  Equal<
+    ReturnType<CiphertextClass['fromBytes']>,
+    Result<Ciphertext, RecipherError>
+  >
+>()
+check<
+  Equal<
+    ReturnType<typeof Ciphertext.fromBytes<typeof kinds.string>>,
+    Result<Ciphertext<string>, RecipherError>
+  >
+>()
+void Ciphertext.fromBytes(stored)
 check<
   Equal<
     ReturnType<typeof Cipher.create>,
@@ -72,7 +90,7 @@ void decrypts
 // from the calls that make them.
 // @ts-expect-error: `Cipher` has no constructor.
 void new Cipher()
-// @ts-expect-error: `Keyset` has no constructor.
+// @ts-expect-error: `Keyset` is a type, with no class to construct.
 void new Keyset()
 // @ts-expect-error: `Ciphertext` has no constructor.
 void new Ciphertext()

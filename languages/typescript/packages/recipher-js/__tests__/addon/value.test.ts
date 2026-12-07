@@ -1,6 +1,6 @@
 import { inspect } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Cipher, Ciphertext, Keyset } from '../../src/index'
+import { Cipher, Ciphertext, type Keyset } from '../../src/index'
 import { testCipher } from '../../src/testing'
 
 async function cipher(seed?: Uint8Array): Promise<Cipher> {
@@ -10,9 +10,9 @@ async function cipher(seed?: Uint8Array): Promise<Cipher> {
 describe('one string, with no context', () => {
   it('encrypts and decrypts through the cipher and the keyset', async () => {
     const c = await cipher()
-    expect(c).toBeInstanceOf(Cipher)
+    expect(String(c)).toBe('Cipher')
     const keyset = c.defaultKeyset()
-    expect(keyset).toBeInstanceOf(Keyset)
+    expect(String(keyset)).toBe('Keyset')
     const sealed = (await keyset.encrypt('a secret message')).unwrap()
     expect(sealed).toBeInstanceOf(Ciphertext)
 
@@ -148,9 +148,9 @@ describe('failures are values', () => {
 })
 
 describe('a method called without its object throws a TypeError', () => {
-  // The JavaScript engine checks a native method's object before any of
-  // the addon's code runs, so this is the one case that throws rather than
-  // returning an Err. A static method has no object, and works on its own.
+  // The JavaScript engine checks a native method's object before any of the
+  // adapter's code runs. So this is the one case that throws, and
+  // does not return an Err. A static method has no object, and works on its own.
   it('an instance method taken off its object throws, synchronously', async () => {
     const c = await cipher()
     const keyset = c.defaultKeyset()
@@ -166,11 +166,12 @@ describe('a method called without its object throws a TypeError', () => {
     expect(() => [sealed].map(c.decrypt)).toThrow(TypeError)
   })
 
-  it('a method called on something that is not its class throws', () => {
-    const decrypt = Cipher.prototype.decrypt as (value: unknown) => unknown
+  it('a method called on something that is not its class throws', async () => {
+    const c = await cipher()
+    const decrypt = c.decrypt as (value: unknown) => unknown
     expect(() => decrypt.call({}, 'x')).toThrow(TypeError)
-    const fromKeyset = Keyset.prototype.decrypt as (value: unknown) => unknown
-    expect(() => fromKeyset.call(Cipher, 'x')).toThrow(TypeError)
+    const fromKeyset = c.defaultKeyset().decrypt as (value: unknown) => unknown
+    expect(() => fromKeyset.call(c, 'x')).toThrow(TypeError)
   })
 
   it('a method called on its object, or through a closure, works', async () => {

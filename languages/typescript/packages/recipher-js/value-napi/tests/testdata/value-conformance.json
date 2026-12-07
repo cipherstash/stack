@@ -731,6 +731,11 @@
       "inside_passthrough": true
     },
     {
+      "name": "ct-passthrough-empty-frame",
+      "transport": "0500000000",
+      "rule": "A passthrough node holds exactly one frame value; a length of zero holds none"
+    },
+    {
       "name": "ct-passthrough-length-past-end",
       "transport": "050500000000",
       "rule": "A passthrough's length cannot be more than the bytes that are left"

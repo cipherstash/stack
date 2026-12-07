@@ -399,27 +399,18 @@ fn read_converts_between_every_integer_width() {
     ));
 }
 
-/// The 128-bit edges: a float at 2^127 is past `i128` and one at 2^128
-/// past `u128`, though casting either would saturate to the maximum and
-/// derive the term of a different number. -2^127 is `i128::MIN`
-/// exactly. An integer the float kind would round is refused in the
-/// other direction too.
+/// The 128-bit edges. A float at either edge is past the range in which
+/// a float holds every integer, so no 128-bit kind reads it, though the
+/// float is an integer of the kind exactly. An integer the float kind
+/// would round is refused in the other direction too.
 #[test]
 fn read_refuses_a_number_past_the_128_bit_ranges() {
     let two_127 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0_f64;
     let two_128 = 340_282_366_920_938_463_463_374_607_431_768_211_456.0_f64;
     assert!(read_frame(ValueKind::Int128, Tree::Float64(two_127)).is_none());
-    assert!(reads_as(
-        ValueKind::Int128,
-        Tree::Float64(-two_127),
-        int(Int::I128(i128::MIN))
-    ));
+    assert!(read_frame(ValueKind::Int128, Tree::Float64(-two_127)).is_none());
     assert!(read_frame(ValueKind::UInt128, Tree::Float64(two_128)).is_none());
-    assert!(reads_as(
-        ValueKind::UInt128,
-        Tree::Float64(two_127),
-        int(Int::U128(1 << 127))
-    ));
+    assert!(read_frame(ValueKind::UInt128, Tree::Float64(two_127)).is_none());
     assert!(read_frame(ValueKind::UInt128, Tree::Float64(-1.0)).is_none());
     assert!(read_frame(ValueKind::UInt128, Tree::Float64(0.5)).is_none());
     assert!(read_frame(ValueKind::UInt128, Tree::Float64(f64::NAN)).is_none());
@@ -554,6 +545,114 @@ fn read_converts_an_exact_number_to_an_integer_kind() {
     ));
 }
 
+/// The integer kinds that hold every integer a float holds exactly.
+const WIDE_INTEGER_KINDS: [ValueKind; 4] = [
+    ValueKind::Int64,
+    ValueKind::UInt64,
+    ValueKind::Int128,
+    ValueKind::UInt128,
+];
+
+/// 2^53 - 1: a float holds every integer exactly up to it.
+const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
+
+mod given_a_float_at_the_edge_of_the_safe_range {
+    use super::*;
+
+    #[test]
+    fn reads_the_last_safe_float_as_every_wide_integer_kind() {
+        for kind in WIDE_INTEGER_KINDS {
+            let want: i64 = 9_007_199_254_740_991;
+            let read = read_ok(kind, Tree::Float64(MAX_SAFE));
+            let held = match read {
+                Some(Tree::Int64(v)) => Some(i128::from(v)),
+                Some(Tree::UInt64(v)) => Some(i128::from(v)),
+                Some(Tree::Int128(v)) => Some(v),
+                Some(Tree::UInt128(v)) => i128::try_from(v).ok(),
+                _ => None,
+            };
+            assert_eq!(
+                held,
+                Some(i128::from(want)),
+                "2^53 - 1 should read as {kind} exactly"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_the_last_safe_negative_float_as_a_signed_kind() {
+        assert!(
+            matches!(
+                read_ok(ValueKind::Int64, Tree::Float64(-MAX_SAFE)),
+                Some(Tree::Int64(-9_007_199_254_740_991))
+            ),
+            "-(2^53 - 1) should read as int64 exactly"
+        );
+        assert!(
+            matches!(
+                read_ok(ValueKind::Int128, Tree::Float64(-MAX_SAFE)),
+                Some(Tree::Int128(-9_007_199_254_740_991))
+            ),
+            "-(2^53 - 1) should read as int128 exactly"
+        );
+    }
+
+    /// 2^53 is the float that JavaScript's `9007199254740993` rounds to.
+    #[test]
+    fn refuses_the_first_float_past_it_for_every_wide_integer_kind() {
+        for kind in WIDE_INTEGER_KINDS {
+            for float in [MAX_SAFE + 1.0, -(MAX_SAFE + 1.0), 1e17, -1e17] {
+                assert!(
+                    matches!(
+                        read(kind, Tree::Float64(float)),
+                        Err(Error::Source {
+                            reason: Reason::FieldType,
+                            ..
+                        })
+                    ),
+                    "a float past the safe range should be refused as {kind}"
+                );
+            }
+        }
+    }
+
+    /// The range is the range of an `f64`. A narrower float is widened
+    /// first, and is held to the same rule.
+    #[test]
+    fn refuses_a_narrow_float_past_it() {
+        assert!(
+            read_ok(ValueKind::Int64, Tree::Float32(1e17)).is_none(),
+            "a float32 past the safe range should be refused as int64"
+        );
+    }
+
+    /// Zero is not negative, so the unsigned 128-bit kind reads it.
+    #[test]
+    fn reads_a_float_zero_as_the_unsigned_128_bit_kind() {
+        for zero in [0.0, -0.0] {
+            assert!(
+                matches!(
+                    read_ok(ValueKind::UInt128, Tree::Float64(zero)),
+                    Some(Tree::UInt128(0))
+                ),
+                "a float zero should read as uint128"
+            );
+        }
+    }
+
+    /// An integer is exact at any size: the rule is for a float alone.
+    #[test]
+    fn reads_an_integer_past_it() {
+        assert!(
+            matches!(
+                read_ok(ValueKind::UInt64, Tree::Int64(i64::MAX)),
+                Some(Tree::UInt64(v)) if v == i64::MAX as u64
+            ),
+            "an integer past 2^53 should still read as uint64"
+        );
+    }
+}
+
 #[test]
 fn read_refuses_an_inexact_or_out_of_range_integer() {
     let refused = [
@@ -577,24 +676,14 @@ fn read_refuses_an_inexact_or_out_of_range_integer() {
 
 /// The first float past each integer range is refused, and the last
 /// one inside it converts exactly. A float cast straight to the integer
-/// type (`f as u64`) would saturate instead: a JavaScript 2^64 would
-/// read as `u64::MAX` and derive a term for a different number.
+/// type (`f as u32`) would saturate instead: a JavaScript 2^32 would
+/// read as `u32::MAX` and derive a term for a different number.
 #[test]
 fn read_refuses_a_float_at_the_first_value_past_an_integer_range() {
-    let two_63 = 9_223_372_036_854_775_808.0_f64;
-    let two_64 = 18_446_744_073_709_551_616.0_f64;
-    assert!(read_ok(ValueKind::Int64, Tree::Float64(two_63)).is_none());
+    assert!(read_ok(ValueKind::Int32, Tree::Float64(2_147_483_648.0)).is_none());
     assert!(matches!(
-        read_ok(ValueKind::Int64, Tree::Float64(-two_63)),
-        Some(Tree::Int64(i64::MIN))
-    ));
-    assert!(read_ok(ValueKind::UInt64, Tree::Float64(two_64)).is_none());
-    assert!(matches!(
-        read_ok(
-            ValueKind::UInt64,
-            Tree::Float64(18_446_744_073_709_549_568.0)
-        ),
-        Some(Tree::UInt64(18_446_744_073_709_549_568))
+        read_ok(ValueKind::Int32, Tree::Float64(-2_147_483_648.0)),
+        Some(Tree::Int32(i32::MIN))
     ));
     assert!(read_ok(ValueKind::UInt32, Tree::Float64(4_294_967_296.0)).is_none());
     assert!(matches!(

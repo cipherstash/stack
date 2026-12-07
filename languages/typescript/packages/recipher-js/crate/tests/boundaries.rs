@@ -6,7 +6,7 @@
 //! - A build with the default features has no test cipher. That build turns
 //!   on neither the crate's `testing` feature nor the engine's
 //!   `test-support` feature. The `test-support` key source derives every
-//!   key from a public seed. `build:native` makes the release addon with
+//!   key from a public seed. `build:native` makes the release adapter with
 //!   the default features, and every CI build turns `testing` on. So this
 //!   test is what checks that the release build cannot reach the test keys.
 

@@ -20,23 +20,23 @@
 //! When the bridge refuses a value, it says which rule the value broke. A
 //! scalar is a value that is not an array or an object. For a scalar, the
 //! bridge also throws a JavaScript exception. [`read`] turns either into a
-//! [`RecipherErrorFields`]. So a call that reads a value returns an `Err`
+//! [`RecipherErrorFields`]. So a call that reads a value returns a failure
 //! instead of throwing.
 //!
-//! When an application's getter throws, the addon catches the exception
-//! and drops it without copying it. The exception's message may contain
-//! the value.
+//! When an application's getter throws, the adapter catches the
+//! exception and drops it without copying it. The exception's message may
+//! contain the value.
 
-use napi::bindgen_prelude::{FnArgs, FromNapiValue, JsObjectValue, JsValue, Object, Unknown};
-use napi::sys::napi_value;
+use napi::bindgen_prelude::{FromNapiValue, JsObjectValue, JsValue, Object, Unknown};
 use napi::{Env, Status, ValueType};
+use napi_derive::napi;
 use recipher_value_napi::{JsBuilder, JsFault, JsRef, Refusal, Wrapper, Wrappers};
 use stack_encrypt::dynamic::frame::OwnedFrame;
 use vitaminc_protected::Buffer;
 
 use crate::ciphertext::Opened;
 use crate::error::{Error, RecipherErrorFields};
-use crate::outcome::settle;
+use crate::result::settle;
 
 /// Reads a JavaScript value into a frame of the engine's value model.
 ///
@@ -177,29 +177,36 @@ fn not_built(env: &Env, fault: &JsFault) -> RecipherErrorFields {
     }
 }
 
-/// Gives the wrapper classes of `env` the factory that their static
-/// `from(text)` calls. The factory returns a `Result`: an `Ok` of a new
-/// instance, or an `Err` with the code the value bridge gives an instance
-/// holding that text when it is encrypted, such as `ERR_INVALID_DATE`. So
-/// `RcDate.from(text)` refuses what `encrypt` would refuse, and never
-/// throws.
-pub fn install_wrapper_from(env: &Env) -> napi::Result<bool> {
-    let from = env.create_function_from_closure::<FnArgs<(String, Unknown<'_>)>, napi_value, _>(
-        "from",
-        |call| {
-            let env = &*call.env;
-            let name: String = call.get(0)?;
-            let text: Unknown<'_> = call.get(1)?;
-            wrapper_from(env, &name, text).map(|result| result.raw())
-        },
-    )?;
-    Wrappers::get(env)?.install_from(from.to_unknown())
+/// Gives the wrapper classes the factory that their static `from(text)` calls.
+/// The package's TypeScript calls this once, when it loads the
+/// adapter. Its factory calls [`wrapper_from`] and turns the result into a
+/// `Result`, so `RcDate.from(text)` returns a `Result` and never throws.
+///
+/// Returns `true` when the factory was installed. Returns `false` when this
+/// JavaScript environment already has one, and keeps the one it has. That
+/// happens when both the ESM and the CommonJS builds of the package load,
+/// because the two builds share one adapter. A `factory` that is not a
+/// function is not installed.
+#[napi(ts_args_type = "factory: (name: WrapperName, text: string) => object")]
+pub fn install_wrapper_from(env: Env, factory: Unknown<'_>) -> napi::Result<bool> {
+    Wrappers::get(&env)?.install_from(factory)
 }
 
-/// Returns the `Result` of `from(text)` on the wrapper class `name`.
-fn wrapper_from<'e>(env: &'e Env, name: &str, text: Unknown<'e>) -> napi::Result<Object<'e>> {
-    // Only the classes' own `from` calls the factory, with its class's name.
-    let wrapper = Wrapper::from_class_name(name)
+/// Returns the result of `from(text)` on the wrapper class `name`. The
+/// result is a new instance, or a failure. The failure has the code that
+/// the value bridge gives when it encrypts an instance with that text, such
+/// as `ERR_INVALID_DATE`. So `RcDate.from(text)` refuses what `encrypt`
+/// would refuse.
+///
+/// Throws a `TypeError` when `name` is not the name of a wrapper class.
+/// Only the factory calls this, with the name of the class whose `from`
+/// was called.
+#[napi(
+    ts_args_type = "name: WrapperName, text: string",
+    ts_return_type = "Result<RcDate | RcTimestamp | RcDecimal | RcUuid>"
+)]
+pub fn wrapper_from<'e>(env: &'e Env, name: String, text: Unknown<'e>) -> napi::Result<Object<'e>> {
+    let wrapper = Wrapper::from_class_name(&name)
         .ok_or_else(|| napi::Error::new(Status::InvalidArg, "not a wrapper class"))?;
     let made = match Wrappers::get(env).and_then(|wrappers| wrappers.from_text(wrapper, text)) {
         Ok(Ok(instance)) => Ok(instance),

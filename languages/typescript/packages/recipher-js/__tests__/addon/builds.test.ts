@@ -1,17 +1,27 @@
 /**
- * Two cases:
+ * Three cases:
  *
  * - The ECMAScript module (ESM) build and the CommonJS build in one process.
  *   An application imports the package, and a dependency requires it. Both
- *   builds load the same addon, so they share its classes. A ciphertext from
- *   either build decrypts in the other.
+ *   builds load the same adapter. Each build has its own classes,
+ *   and each recognises the other's. A ciphertext from either build
+ *   decrypts in the other.
  * - The package with no native build at all.
+ * - The built declarations. They must name nothing of the adapter's.
  *
- * Each case runs the built `dist/` in a Node process of its own.
+ * The first two cases run the built `dist/` in a Node process of its own.
  * `test:addon` builds `dist/` first.
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,14 +41,12 @@ const fromEsm = (await (await import(pathToFileURL(esmTesting).href)).testCipher
 const fromCjs = (await require(cjsTesting).testCipher()).unwrap()
 const sealed = (await fromEsm.defaultKeyset().encrypt('shared')).unwrap()
 const read = cjs.Ciphertext.fromBytes(sealed.toBytes()).unwrap()
-// The addon builds every Result from the classes of the build that loaded
-// first. instanceof must still hold for the other build's classes.
+// Each build has its own classes and makes its own Results. instanceof must
+// still hold for the other build's classes.
 const fromCjs_ = cjs.Ciphertext.fromBytes(new Uint8Array(1))
 const fromEsm_ = esm.Ciphertext.fromBytes(new Uint8Array(1))
 const okCjs = cjs.Ciphertext.fromBytes(sealed.toBytes())
 const out = {
-  sameClasses: esm.Cipher === cjs.Cipher && esm.Ciphertext === cjs.Ciphertext,
-  cipherIsCipher: fromCjs instanceof esm.Cipher && fromEsm instanceof cjs.Cipher,
   ciphertextIsCiphertext: sealed instanceof cjs.Ciphertext,
   esmOpensCjs: (await fromEsm.decrypt(read)).unwrap(),
   cjsOpensEsm: (await fromCjs.decrypt(sealed)).unwrap(),
@@ -65,7 +73,6 @@ out.json = String(recipher.json({ a: 1 }))
 out.create = (await recipher.Cipher.create()).err().code
 out.testing = (await testing.testCipher()).err().code
 out.fromBytes = recipher.Ciphertext.fromBytes(new Uint8Array(4)).err().code
-out.notACipher = {} instanceof recipher.Cipher
 console.log(JSON.stringify(out))
 `
 
@@ -100,7 +107,6 @@ describe('the package without its native build', () => {
         create: 'recipher_js::load',
         testing: 'recipher_js::load',
         fromBytes: 'recipher_js::load',
-        notACipher: false,
       })
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -109,7 +115,7 @@ describe('the package without its native build', () => {
 })
 
 describe('the ESM and CommonJS builds in one process', () => {
-  it('share the native classes, so each opens what the other sealed', () => {
+  it("recognise the other build's classes, and each opens what the other sealed", () => {
     const files = ['index.js', 'testing.js', 'index.cjs', 'testing.cjs'].map(
       dist,
     )
@@ -122,8 +128,6 @@ describe('the ESM and CommonJS builds in one process', () => {
       { encoding: 'utf8' },
     )
     expect(JSON.parse(output)).toEqual({
-      sameClasses: true,
-      cipherIsCipher: true,
       ciphertextIsCiphertext: true,
       esmOpensCjs: 'shared',
       cjsOpensEsm: 'shared',
@@ -136,10 +140,11 @@ describe('the ESM and CommonJS builds in one process', () => {
   })
 })
 
-// A worker thread loads the addon in a JavaScript environment of its own,
-// which needs its own Result classes. The main thread loads the package
-// first, so a worker that used the main thread's classes, or none, would
-// fail here.
+// A worker thread has a JavaScript environment of its own. It loads its own
+// copy of the package, with its own Result classes. The adapter keeps
+// separate state for it, such as the wrapper classes' factory. The main thread
+// loads the package first. So a worker that relied on the main thread's setup
+// would fail here.
 const WORKER = `
 import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
@@ -201,5 +206,30 @@ describe('a worker thread', () => {
       fromMain: 'from the main thread',
       refusedIsRecipherError: true,
     })
+  })
+})
+
+describe('the built declarations', () => {
+  it("name none of the adapter's calls or types", () => {
+    const dir = fileURLToPath(new URL('../../dist', import.meta.url))
+    const declarations = readdirSync(dir).filter((file) =>
+      /\.d\.c?ts$/.test(file),
+    )
+    expect(declarations.length).toBeGreaterThan(0)
+    for (const file of declarations) {
+      const text = readFileSync(join(dir, file), 'utf8')
+      for (const name of [
+        'Native.',
+        '../native',
+        'encryptRecord',
+        'decryptRecord',
+        'installWrapperFrom',
+        'wrapperFrom',
+        'createTesting',
+        'adapterInterface',
+      ]) {
+        expect(text.includes(name), `${file} names ${name}`).toBe(false)
+      }
+    }
   })
 })

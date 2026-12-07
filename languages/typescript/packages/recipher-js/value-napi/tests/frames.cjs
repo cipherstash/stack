@@ -5,7 +5,7 @@
 // fails if that changes either way: a JavaScript `Date` (milliseconds in the
 // 0xF3 envelope) and a `bigint` (the narrowest width that holds it) are
 // written differently from the corpus's typed hosts, and that difference is
-// pinned here, not hidden. Run by tests/node.rs with the test addon's path.
+// pinned here, not hidden. Run by tests/node.rs with the test binding's path.
 //
 // The suite reads nothing outside this package: the corpus frames it
 // compares against are copied into testdata/corpus-frames.json, and

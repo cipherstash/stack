@@ -269,8 +269,8 @@ Only `unwrap` and `expect` throw.
 The other calls return an `Err` in these cases too:
 
 - an argument of the wrong type, or a missing argument;
-- a native addon that did not load.
-  The native addon is the compiled Rust code that Node loads.
+- an adapter that did not load.
+  The adapter is the compiled Rust code that Node loads.
 
 Two kinds of call throw.
 
@@ -288,7 +288,8 @@ const opened = await Promise.all(
 A static method, such as `Ciphertext.fromBytes` or `RcDate.from`, works on its own.
 
 The second is `new` on a class whose type has no constructor.
-Those classes are `Cipher`, `Keyset`, `Ciphertext`, and the wrapper classes, such as `RcDate`.
+Those classes are `Ciphertext` and the wrapper classes, such as `RcDate`.
+`Cipher` and `Keyset` are not classes the package exports, so there is nothing to call `new` on.
 TypeScript refuses `new RcDate('2026-11-23')` before the code runs.
 Called from JavaScript, or past a cast, `new` throws.
 For a wrapper class, it throws a `TypeError` that names the way in, such as `RcDate.from(text)`.
@@ -333,60 +334,94 @@ const cipher = (await testCipher()).unwrap()
 A test cipher needs no credentials and makes no network requests.
 The test cipher derives its keys from a public seed.
 Never use a test cipher for data you keep.
-Only the debug build of the addon has the test cipher.
+Only the debug build of the adapter has the test cipher.
 The `build:debug` script makes that build.
 
 ## How it is built
 
-The native addon is compiled Rust code that Node loads.
-The classes are written in Rust, in the `recipher-js` crate in `crate/`.
-The crate is a napi-rs 3 addon that calls the engine.
-napi-rs is a Rust framework for writing Node addons.
+The package has two layers:
 
-The addon reads and builds JavaScript values only through the value bridge beside it.
+- the adapter, compiled Rust code that Node loads;
+- the package's TypeScript, with the classes an application uses.
+
+The adapter is the `recipher-js` crate in `crate/`.
+It is a napi-rs 3 module that calls stack-encrypt.
+napi-rs is a Rust framework for writing Node modules in Rust.
+The adapter reads and builds JavaScript values only through the value bridge beside it.
 The value bridge is the `recipher-value-napi` crate in `value-napi/`.
 
-napi-rs's command-line tool builds the addon.
-The tool also writes the addon's TypeScript declarations to `native.d.ts`.
-Those declarations are the package's public types.
-`native.d.ts` is committed.
+The adapter has native handles for a cipher, a keyset, a ciphertext, and a JSON document, and a few plain calls on them.
+A call that can fail returns a `Native.Result`, a plain object: `{ ok: true, value }` or `{ ok: false, error }`.
+The adapter makes none of the package's classes.
 
-Each method's signature is written in Rust, in the method's `ts_type`, `ts_args_type`, or `ts_return_type` attribute.
-The tool copies the Rust documentation comments into the declarations.
+`Cipher` and `Keyset` are TypeScript classes in `src/cipher.ts`.
+The package exports their types, and not the classes.
+`Cipher` is also an object with one call, `create`.
+Each class keeps its native handle in a private field.
+Each method calls the adapter and turns its `Native.Result` into the package's `Result`.
+The method signatures, with their overloads, are written in TypeScript there.
+
+A ciphertext is the adapter's own object, because it is an opaque handle.
+`Ciphertext` in `src/cipher.ts` gives it `fromBytes` and `instanceof`.
+The unit tests run these classes over a fake adapter, so they need no Rust.
+
+napi-rs's command-line tool builds the adapter.
+The tool also writes the adapter's TypeScript declarations to `native.d.ts`, from the Rust.
+Those declarations are internal: the package's own types are the TypeScript classes.
+`native.d.ts` is committed.
 
 `native-header.d.ts` is the start of `native.d.ts`.
 The header does three things:
 
-- it imports the TypeScript types that the signatures name;
-- it gives `Ciphertext` its type parameter;
+- it imports the TypeScript types that the declarations name;
+- it gives a ciphertext its type parameter;
 - it marks `Json` so that no other object type-checks as one.
 
-The modules that the header imports types from never load the addon, so the declarations never import themselves.
-
-Each native method returns a `Result` itself.
-The package's TypeScript gives the addon the `Ok`, `Err`, and `RecipherError` classes when it loads the addon.
-The package's TypeScript contains what Rust cannot provide: `Result`, `RecipherError`, the loader, and stand-in classes for when the addon did not load.
+The modules that the header imports types from never load the adapter, so the declarations never import themselves.
 
 The package's `build` and `test` scripts never run cargo.
 
 | Script | What it does |
 |---|---|
 | `build` | Builds the TypeScript, with tsup. |
-| `test` | Runs the suites that need no addon, and the typecheck with the type tests. |
-| `build:debug` | Builds the addon, with the test cipher, as `recipher.node`, and writes `native.d.ts`. Needs Rust. |
-| `build:native` | Builds the release addon, without the test cipher. Needs Rust. |
-| `test:addon` | Runs `build`, then the suites that load the addon. Run `build:debug` first. |
+| `test` | Runs the suites that need no native build, and the typecheck with the type tests. |
+| `build:debug` | Builds the adapter, with the test cipher, as `recipher.node`, and writes `native.d.ts`. Needs Rust. |
+| `build:native` | Builds the release build of the adapter, without the test cipher. Needs Rust. |
+| `test:addon` | Runs `build`, then the suites that load the adapter. Run `build:debug` first. |
 | `test:cargo` | Runs `cargo test`, `cargo fmt --check`, and clippy over the crate. |
 
-The addon is loaded when the package is imported.
-The ECMAScript module (ESM) build and the CommonJS build load the same addon, so the two builds share its classes.
+The adapter is loaded when the package is imported.
+The ECMAScript module (ESM) build and the CommonJS build load the same adapter, so they share its handles.
+A cipher from either build decrypts what the other encrypted.
+
+## Ciphertext trees
+
+Stack Encrypt encrypts a record to a ciphertext tree.
+A tree has the record's sealed values, its passthrough values and its search terms.
+The tree crosses to TypeScript as transport bytes.
+No public call returns a tree yet: see [What is not here yet](#what-is-not-here-yet).
+
+Read a tree with `decodeCipherText(tree, visitor)`.
+A visitor has one method for each kind of node: `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` and `term`.
+Extend `DefaultVisitor`, and write only the methods for the nodes you read.
+`DefaultVisitor` refuses every other kind with the code `recipher_js::unsupported_shape`.
+A visitor reads a sequence or a map through the reader it is given.
+The reader skips each child that the visitor does not read.
+
+The reader checks the whole tree before it calls a visitor.
+Bytes that are not one tree are an `Err` with the code `recipher_js::malformed_tree`.
+`encodeCipherText(node)` writes a tree back.
+
+Transport bytes are not a stored format, so do not store them.
+A passthrough value is plaintext in the bytes.
 
 ## What is not here yet
 
 These features are not built yet:
 
 - `opaque(..)`, for a whole object;
-- records;
+- records: `encrypt` and `decrypt` take one value, not a row;
+- stored types built from a record's tree;
 - search terms;
 - credentials passed in code;
 - named keysets;

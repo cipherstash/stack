@@ -20,9 +20,10 @@
  * with an argument of the wrong type is an `Err`, not an exception.
  *
  * One exception is a method called without its object, as in
- * `stored.map(cipher.decrypt)`. The JavaScript engine throws a `TypeError`
- * for it, before any of the package's code runs. Call each method on its
- * object: `stored.map((ciphertext) => cipher.decrypt(ciphertext))`.
+ * `stored.map(cipher.decrypt)`. The method throws a `TypeError` when it reads
+ * its object's private native handle, before it calls the adapter.
+ * Call each method on its object: `stored.map((ciphertext) =>
+ * cipher.decrypt(ciphertext))`.
  *
  * A class whose type has no constructor throws when `new` is called on it
  * anyway, from JavaScript or past a cast. Those classes are `Cipher`,
@@ -33,11 +34,10 @@
  */
 export {
   Cipher,
-  type CipherClass,
+  type CipherFactory,
   Ciphertext,
   type CiphertextClass,
-  Keyset,
-  type KeysetClass,
+  type Keyset,
 } from './cipher'
 export {
   type ErrorCause,
@@ -59,6 +59,16 @@ export {
   type ValueOf,
 } from './kinds'
 export { Err, err, Ok, ok, type Result } from './result'
+export {
+  type CipherTextNode,
+  DefaultVisitor,
+  decodeCipherText,
+  encodeCipherText,
+  MAX_DEPTH,
+  type MapReader,
+  type SequenceReader,
+  type Visitor,
+} from './tree'
 export {
   type Json,
   type JsonFunction,

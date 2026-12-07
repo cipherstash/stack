@@ -1,6 +1,6 @@
 // Every scalar kind the build can produce, from one Sink::scalar call each,
 // converts to its expected JavaScript value, and containers and passthrough
-// build through the whole walk. Run by tests/node.rs with the test addon's
+// build through the whole walk. Run by tests/node.rs with the test binding's
 // path.
 const assert = require('node:assert/strict')
 const path = require('node:path')

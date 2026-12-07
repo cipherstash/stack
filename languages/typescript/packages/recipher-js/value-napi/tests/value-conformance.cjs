@@ -1,7 +1,7 @@
 // Scalar conversions at the N-API boundary against the shared corpus: every
 // vector decodes to the JavaScript value of its kind and encodes back to its
 // bytes, and the BigInt width rule and the typed error codes hold. Run by
-// tests/node.rs with the test addon's path.
+// tests/node.rs with the test binding's path.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')

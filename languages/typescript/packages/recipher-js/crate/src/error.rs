@@ -1,5 +1,5 @@
-//! Every failure the addon reports, in the form of the object JavaScript
-//! receives.
+//! Every failure the adapter reports, in the form of the object
+//! JavaScript receives.
 //!
 //! Each error is a miette diagnostic: an error with a code, a message and
 //! optional help. An error comes from one of three places:
@@ -14,13 +14,12 @@
 //! help, documentation URL, severity, structured fields and causes. No
 //! error here contains a plaintext, a key, a token or a ciphertext.
 //!
-//! A cause is an error that led to another error. For a cause that is one
-//! of CipherStash's own diagnostics, the failure includes its code and
-//! message. A diagnostic is CipherStash's own when its code is in one of
-//! [`OWN_CODES`]. Any other cause, a diagnostic of another library
-//! included, is reported as [`UNDESCRIBED_CAUSE`] and nothing else. Its
-//! message is text that CipherStash does not control, so the addon never
-//! copies it.
+//! A cause is an error that led to another error. For a cause that is one of
+//! CipherStash's own diagnostics, the failure includes its code and message. A
+//! diagnostic is CipherStash's own when its code is in one of [`OWN_CODES`].
+//! Any other cause, a diagnostic of another library included, is reported as
+//! [`UNDESCRIBED_CAUSE`] and nothing else. Its message is text that CipherStash
+//! does not control, so the adapter never copies it.
 
 use std::error::Error as StdError;
 
@@ -31,8 +30,8 @@ use stack_encrypt::ErrorPayload;
 
 use crate::ciphertext::Declared;
 
-/// The SDK's own errors. They cover what the addon refuses before the
-/// engine reads it, and what goes wrong between the engine and JavaScript.
+/// The SDK's own errors. They cover what the adapter refuses before
+/// the engine reads it, and what goes wrong between the engine and JavaScript.
 #[derive(Debug, thiserror::Error, Diagnostic)]
 pub(crate) enum Error {
     /// `undefined` given as a value.
@@ -52,7 +51,8 @@ pub(crate) enum Error {
     #[error("the value cannot be encrypted: it is not one the engine reads")]
     #[diagnostic(code(recipher_js::value))]
     Value,
-    /// A getter in the application threw while the addon read the value.
+    /// A getter in the application threw while the adapter read the
+    /// value.
     #[error(
         "reading the value threw. The thrown error is not kept, because its message may hold the value"
     )]
@@ -99,6 +99,11 @@ pub(crate) enum Error {
         help("Read stored bytes with Ciphertext.fromBytes.")
     )]
     NotACiphertext,
+    /// A record's decrypt call given something that is not the transport
+    /// bytes of one ciphertext tree.
+    #[error("a ciphertext tree is given as its transport bytes, in a Uint8Array")]
+    #[diagnostic(code(recipher_js::not_a_tree))]
+    NotATree,
     /// `Ciphertext.fromBytes` given something that is not bytes.
     #[error("a ciphertext is read from a Uint8Array")]
     #[diagnostic(code(recipher_js::not_bytes))]
@@ -157,10 +162,10 @@ pub(crate) enum Error {
         help("Build it with `pnpm --filter @cipherstash/recipher build:debug`.")
     )]
     NoTesting,
-    /// A call whose engine work returned no result.
-    #[error("the engine returned no result")]
+    /// A call whose stack-encrypt work returned no result.
+    #[error("stack-encrypt returned no result")]
     #[diagnostic(
-        code(recipher_js::outcome),
+        code(recipher_js::no_result),
         help("Report this as a bug in @cipherstash/recipher.")
     )]
     NoResult,
@@ -248,7 +253,7 @@ pub struct RecipherErrorFields {
     /// The error's structured fields, keyed by `snake_case` name. For
     /// example, a ZeroKMS failure has `request_kind`. The map is empty when
     /// the error has no fields.
-    #[napi(ts_type = "Record<string, unknown>")]
+    #[napi(ts_type = "Record<string, JsonValue>")]
     pub fields: serde_json::Map<String, serde_json::Value>,
     /// The errors that caused this one, outermost first.
     pub causes: Vec<ErrorCause>,
@@ -274,9 +279,9 @@ pub struct ErrorCause {
 /// The message reported for a cause from another library.
 pub const UNDESCRIBED_CAUSE: &str = "an error from another library";
 
-/// The most causes the addon reads from a cause chain. A chain this long
-/// is a loop or a bug. The limit means a looping chain cannot make the walk
-/// run forever.
+/// The most causes the adapter reads from a cause chain. A chain this
+/// long is a loop or a bug. The limit means a looping chain cannot make the
+/// walk run forever.
 const MAX_CAUSES: usize = 16;
 
 /// The code prefixes of CipherStash's own diagnostics: the engine's
@@ -365,8 +370,8 @@ impl RecipherErrorFields {
     ) -> Self {
         let fields = payload.unwrap_or_default();
         Self {
-            // Every error the addon reports has a code, so JavaScript never
-            // receives this fallback.
+            // Every error the adapter reports has a code, so
+            // JavaScript never receives this fallback.
             code: error.code().map_or_else(
                 || "recipher_js::unknown".to_owned(),
                 |code| code.to_string(),
@@ -598,6 +603,7 @@ mod tests {
             Error::null_value(None),
             Error::UnsafeInteger,
             Error::NotACiphertext,
+            Error::NotATree,
             Error::NotBytes,
             Error::Options,
             Error::JsonKind,
@@ -623,6 +629,7 @@ mod tests {
                 | Error::NullValue { .. }
                 | Error::UnsafeInteger
                 | Error::NotACiphertext
+                | Error::NotATree
                 | Error::NotBytes
                 | Error::Options
                 | Error::JsonKind
@@ -673,6 +680,7 @@ mod tests {
             }
             Error::Value
             | Error::Threw
+            | Error::NotATree
             | Error::NotBytes
             | Error::OpenedType { .. }
             | Error::NotADocument

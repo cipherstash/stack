@@ -1,6 +1,5 @@
-//! The [`Cipher`] and [`Keyset`] classes, and the calls that run on the
-//! engine. The engine is the Stack Encrypt engine, the `stack-encrypt`
-//! crate.
+//! The [`Cipher`] and [`Keyset`] handles, and the calls that run on
+//! stack-encrypt.
 //!
 //! Each call reads its arguments on the JavaScript thread. The call then
 //! runs the engine's future on napi's runtime. The future owns everything
@@ -28,7 +27,7 @@ use crate::ciphertext::{Ciphertext, Declared};
 use crate::error::{Error, RecipherErrorFields};
 use crate::js;
 use crate::json::Json;
-use crate::outcome::{not_made, refused, spawn, Outcome};
+use crate::result::{not_made, refused, spawn, NativeResult};
 
 /// The engine's cipher, with the key source it was built with. A napi class
 /// cannot be generic, so each key source is one variant.
@@ -52,32 +51,20 @@ macro_rules! with_engine {
         }
     };
 }
+pub(crate) use with_engine;
 
-/// A cipher: the engine, and the keysets it can use. A keyset is a group
-/// of keys in ZeroKMS, CipherStash's key service.
-///
-/// Make a cipher with `Cipher.create()`. In a test, make one with
-/// `testCipher()` from `@cipherstash/recipher/testing`. The class has no
-/// constructor.
-///
-/// Call each method on its cipher. A method taken off its cipher, as in
-/// `stored.map(cipher.decrypt)`, throws a `TypeError` when it is called.
-/// Write `stored.map((ciphertext) => cipher.decrypt(ciphertext))` instead.
+/// The native handle of a cipher: stack-encrypt's cipher, and the keysets
+/// it can use. The package's `Cipher` class, in `src/cipher.ts`, holds one
+/// and documents the API. napi-rs gives the handle no constructor.
 #[napi]
 #[derive(OpaqueDebug)]
 pub struct Cipher {
     engine: Arc<Engine>,
 }
 
-/// One keyset of a cipher. A data key is the key that encrypts one value.
-/// Each data key is made under one keyset. A ciphertext names the keyset it
-/// was made under.
-///
-/// Get a keyset from `cipher.defaultKeyset()`. The class has no
-/// constructor.
-///
-/// Call each method on its keyset. A method taken off its keyset, as in
-/// `values.map(keyset.encrypt)`, throws a `TypeError` when it is called.
+/// The native handle of a keyset. The package's `Keyset` class, in
+/// `src/cipher.ts`, holds one and documents the API. napi-rs gives the
+/// handle no constructor.
 #[napi]
 #[derive(OpaqueDebug)]
 pub struct Keyset {
@@ -86,18 +73,10 @@ pub struct Keyset {
 
 #[napi]
 impl Cipher {
-    /// Makes a cipher that gets its keys from ZeroKMS. The engine looks for
-    /// credentials in the `CS_*` environment variables first, then in the
-    /// profile that `stash auth login` writes.
-    ///
-    /// The promise resolves to the engine's error in these cases:
-    ///
-    /// - there are no credentials;
-    /// - the credentials are refused;
-    /// - ZeroKMS refuses to load the default keyset.
-    ///
-    /// The promise does not reject.
-    #[napi(ts_return_type = "Promise<Result<Cipher, RecipherError>>")]
+    /// Makes a cipher that gets its keys from ZeroKMS, with the credentials
+    /// stack-encrypt detects. Resolves to stack-encrypt's error when it
+    /// cannot. The promise does not reject.
+    #[napi(ts_return_type = "Promise<Result<Cipher>>")]
     pub fn create(env: &Env) -> napi::Result<PromiseRaw<'_, Object<'_>>> {
         spawn(
             env,
@@ -111,8 +90,7 @@ impl Cipher {
         )
     }
 
-    /// Returns the client's default keyset: the keyset that a ZeroKMS
-    /// administrator set for this client. Encrypting needs a keyset.
+    /// Returns the handle of the client's default keyset.
     #[napi]
     pub fn default_keyset(&self) -> Keyset {
         Keyset {
@@ -120,19 +98,13 @@ impl Cipher {
         }
     }
 
-    /// Decrypts a ciphertext made under any of this cipher's keysets. The
-    /// value decrypts as the type it was encrypted as.
-    ///
-    /// An array of ciphertexts returns an array of values, in the same
-    /// order. The cipher makes one key request for each keyset the
-    /// ciphertexts were made under.
-    ///
-    /// Resolves to an `Err` with the code `recipher_js::not_a_ciphertext`
-    /// when the argument, or an element of the array, is not a
-    /// `Ciphertext`. The promise does not reject.
+    /// Decrypts a ciphertext, or an array of them, made under any of this
+    /// cipher's keysets. Fails with `recipher_js::not_a_ciphertext` for an
+    /// argument, or an element, that is not a ciphertext. The promise does
+    /// not reject.
     #[napi(
-        ts_type = "<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
-decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherError>>"
+        ts_args_type = "ciphertexts: Ciphertext | readonly Ciphertext[]",
+        ts_return_type = "Promise<Result<OpenedValue | OpenedValue[]>>"
     )]
     pub fn decrypt<'e>(
         &self,
@@ -140,6 +112,32 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
         ciphertext: Unknown<'_>,
     ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
         open(env, &self.engine, ciphertext, Confined::No)
+    }
+
+    /// Decrypts a record from its ciphertext tree, with the plan it was
+    /// encrypted with. `tree` is the transport bytes that
+    /// `keyset.encryptRecord` returned. The record can be from any of this
+    /// cipher's keysets. A batch of records decrypts to an array of
+    /// records.
+    ///
+    /// Only the sealed fields and the passthrough fields come back. A search
+    /// term is one-way.
+    ///
+    /// Resolves to a failure with the code `recipher_js::not_a_tree` when
+    /// `tree` is not a `Uint8Array` of one ciphertext tree. A plan
+    /// that does not fit the tree is Stack Encrypt's error. The promise
+    /// does not reject.
+    #[napi(
+        ts_args_type = "tree: Uint8Array, plan: object",
+        ts_return_type = "Promise<Result<OpenedRecord | OpenedRecord[]>>"
+    )]
+    pub fn decrypt_record<'e>(
+        &self,
+        env: &'e Env,
+        tree: Unknown<'_>,
+        plan: Unknown<'_>,
+    ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
+        crate::record::decrypt(env, &self.engine, tree, plan)
     }
 
     /// Returns the type's name.
@@ -151,49 +149,15 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
 
 #[napi]
 impl Keyset {
-    /// Encrypts a value as one ciphertext with its own data key, with no
-    /// context. A context is a value that a ciphertext is bound to, and
-    /// decrypting needs the same context.
+    /// Encrypts a value, or an array of values, under this keyset. The
+    /// options are absent or `{ kind }`. The package's `Keyset.encrypt`
+    /// documents which values are accepted and how each is encrypted.
     ///
-    /// An array of values returns an array of ciphertexts, in the same
-    /// order. The keyset makes one key request for the whole array, however
-    /// long it is. A key request is one request to ZeroKMS for data keys. If
-    /// any value is refused, the whole array fails, before any request.
-    ///
-    /// With no options, a value's type sets how it is encrypted. The
-    /// package's README lists the mapping of JavaScript types. A `Json` from
-    /// `json(..)` is encrypted as a JSON document.
-    ///
-    /// `{ kind }` declares the kind of the value, such as
-    /// `{ kind: kinds.uint64 }`. The value is stored as that kind, and its
-    /// ciphertext decrypts as that kind. A number converts to the kind when
-    /// the conversion is exact, as it does for a record's field: `34`
-    /// declared as `uint64` decrypts as `34n`. A value that does not convert
-    /// exactly is refused. For an integer kind, a whole `number` outside the
-    /// safe range is refused with the code `recipher_js::unsafe_integer`.
-    /// The safe range is 2^53 - 1 either side of zero. Pass a `bigint`
-    /// instead. For an array of values, the kind applies to each value.
-    /// Options that are not `{ kind }`, `null` included, are an `Err` with
-    /// the code `recipher_js::options`.
-    ///
-    /// `{ kind: nullable(..) }` declares a kind that also takes `null`, such
-    /// as `{ kind: nullable(kinds.int64) }`. A value that is not `null`
-    /// encrypts as the plain kind would. A `null` of a fixed-width kind is
-    /// given to the engine as a typed null of that kind. The engine does
-    /// not encrypt a typed null as one value yet, so today that `null` is an
-    /// `Err` with the code `recipher_js::null_value`.
-    ///
-    /// A value that cannot be encrypted resolves to an `Err`. For example, a
-    /// plain object is an `Err` with the code `recipher_js::plain_object`.
-    /// `null` with no kind, with a kind that is not `nullable(..)`, or with
-    /// `nullable(..)` of a variable-width kind such as `kinds.string`, is an
-    /// `Err` with the code `recipher_js::null_value`. Store a value that is
-    /// not there as a database `NULL`. The promise does not reject.
+    /// Every refusal is a failure with its code, before any key is
+    /// requested. The promise does not reject.
     #[napi(
-        ts_type = "<V extends Value>(value: V): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
-encrypt<V extends Value>(values: readonly V[]): Promise<Result<Ciphertext<Opened<V>>[], RecipherError>>
-encrypt<K extends Kind, V extends Declared<K>>(value: V, options: EncryptOptions<K>): Promise<Result<Ciphertext<OpenedAs<K, V>>, RecipherError>>
-encrypt<K extends Kind, V extends Declared<K>>(values: readonly V[], options: EncryptOptions<K>): Promise<Result<Ciphertext<OpenedAs<K, V>>[], RecipherError>>"
+        ts_args_type = "values: Encryptable | readonly Encryptable[], options?: EncryptOptions",
+        ts_return_type = "Promise<Result<Ciphertext | Ciphertext[]>>"
     )]
     pub fn encrypt<'e>(
         &self,
@@ -239,7 +203,7 @@ encrypt<K extends Kind, V extends Declared<K>>(values: readonly V[], options: En
                             .map_err(not_made)?
                             .to_unknown())
                     })
-                    .collect::<Outcome<Vec<_>>>()?;
+                    .collect::<NativeResult<Vec<_>>>()?;
                 if many {
                     return instances.into_unknown(env).map_err(not_made);
                 }
@@ -253,8 +217,8 @@ encrypt<K extends Kind, V extends Declared<K>>(values: readonly V[], options: En
     /// `stack_encrypt::foreign_keyset`, before any key is requested. The
     /// promise does not reject.
     #[napi(
-        ts_type = "<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
-decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherError>>"
+        ts_args_type = "ciphertexts: Ciphertext | readonly Ciphertext[]",
+        ts_return_type = "Promise<Result<OpenedValue | OpenedValue[]>>"
     )]
     pub fn decrypt<'e>(
         &self,
@@ -262,6 +226,39 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
         ciphertext: Unknown<'_>,
     ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
         open(env, &self.engine, ciphertext, Confined::ToDefault)
+    }
+
+    /// Encrypts a record with a plan, and returns the record's ciphertext
+    /// tree as transport bytes. Read the tree with `decodeCipherText`.
+    ///
+    /// A record is an object of fields, or an array of them for a batch. The
+    /// plan names each field: the context it is encrypted under, its
+    /// outputs, and its type. For example:
+    ///
+    /// ```ts
+    /// { age: { context: ['users', 'age'], outputs: ['c', 'eq'], type: 'uint32' } }
+    /// ```
+    ///
+    /// The keyset makes one key request for the whole call. Transport bytes
+    /// are not a stored format: store what a type builds from the tree, not
+    /// the bytes. A passthrough field is plaintext in the bytes.
+    ///
+    /// A plan that Stack Encrypt refuses, or a record that does not fit the
+    /// plan, resolves to Stack Encrypt's error. That includes a whole
+    /// `number` outside the safe range, 2^53 - 1 either side of zero, in a
+    /// field of an integer type: pass that integer as a `bigint`. The
+    /// promise does not reject.
+    #[napi(
+        ts_args_type = "record: RecordFields | readonly RecordFields[], plan: object",
+        ts_return_type = "Promise<Result<Uint8Array>>"
+    )]
+    pub fn encrypt_record<'e>(
+        &self,
+        env: &'e Env,
+        record: Unknown<'_>,
+        plan: Unknown<'_>,
+    ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
+        crate::record::encrypt(env, &self.engine, record, plan)
     }
 
     /// Returns the type's name.
@@ -279,16 +276,16 @@ decrypt<T>(ciphertexts: readonly Ciphertext<T>[]): Promise<Result<T[], RecipherE
 /// The test cipher needs no credentials and makes no request. Anyone who
 /// knows the seed can derive its keys.
 ///
-/// Only the debug build of the addon has the test cipher. In any other
-/// build, the promise resolves to an `Err` with the code
-/// `recipher_js::no_testing`. A seed that is not 32 bytes is an `Err` with
-/// the code `recipher_js::testing_seed`. The promise does not reject.
+/// Only the debug build of the adapter has the test cipher. In any
+/// other build, the promise resolves to a failure with the code
+/// `recipher_js::no_testing`. A seed that is not 32 bytes is a failure with the
+/// code `recipher_js::testing_seed`. The promise does not reject.
 ///
 /// Call `testCipher()` from `@cipherstash/recipher/testing` rather than
 /// this function.
 #[napi(
-    ts_args_type = "seed: unknown",
-    ts_return_type = "Promise<Result<Cipher, RecipherError>>"
+    ts_args_type = "seed: Uint8Array",
+    ts_return_type = "Promise<Result<Cipher>>"
 )]
 pub fn create_testing<'e>(
     env: &'e Env,
@@ -323,7 +320,7 @@ fn testing(env: &Env, _seed: [u8; 32]) -> napi::Result<PromiseRaw<'_, Object<'_>
 }
 
 /// Returns the JavaScript value of a new cipher.
-fn cipher_value(env: &Env, engine: Engine) -> Outcome<Unknown<'_>> {
+fn cipher_value(env: &Env, engine: Engine) -> NativeResult<Unknown<'_>> {
     Ok(Cipher {
         engine: Arc::new(engine),
     }
@@ -374,13 +371,13 @@ fn open<'e>(
                 .into_iter()
                 .zip(&ciphertexts)
                 .map(|(value, ciphertext)| ciphertext.opened(value))
-                .collect::<Outcome<Vec<_>>>()
+                .collect::<NativeResult<Vec<_>>>()
         },
         move |env, opened| {
             let mut values = opened
                 .into_iter()
                 .map(|value| js::build_opened(env, value))
-                .collect::<Outcome<Vec<_>>>()?;
+                .collect::<NativeResult<Vec<_>>>()?;
             if many {
                 return values.into_unknown(env).map_err(not_made);
             }
@@ -395,7 +392,7 @@ pub(crate) async fn open_in(
     engine: &Engine,
     sealed: Vec<stack_encrypt::Ciphertext>,
     confined: Confined,
-) -> Outcome<Vec<OwnedFrame>> {
+) -> NativeResult<Vec<OwnedFrame>> {
     with_engine!(engine, |cipher| match confined {
         Confined::No => unseal(&**cipher, sealed).await,
         Confined::ToDefault => unseal(&cipher.default_keyset(), sealed).await,
@@ -446,7 +443,7 @@ fn one_value(
     env: &Env,
     value: Unknown<'_>,
     declared: Option<Declared>,
-) -> Outcome<(Sealable, Option<Declared>)> {
+) -> NativeResult<(Sealable, Option<Declared>)> {
     let kind = declared.map(|declared| declared.kind);
     if let Some(text) = Json::of(env, value) {
         if kind.is_some_and(|kind| kind != ValueKind::Json) {
@@ -517,7 +514,7 @@ fn unsafe_number(value: Unknown<'_>) -> bool {
 pub(crate) async fn seal<K>(
     keyset: &KeysetCipher<'_, K>,
     values: Vec<Sealable>,
-) -> Outcome<Vec<stack_encrypt::Ciphertext>>
+) -> NativeResult<Vec<stack_encrypt::Ciphertext>>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {
@@ -528,7 +525,7 @@ where
             value::encrypt(keyset, sealable.value.frame(), kind)
                 .map_err(|error| refusal(&error, sealable.kind))
         })
-        .collect::<Outcome<Vec<_>>>()?;
+        .collect::<NativeResult<Vec<_>>>()?;
     // The engine has read every value. `drop` wipes the frames, so no value
     // stays in a frame during the key request.
     drop(values);
@@ -578,7 +575,7 @@ fn refusal(
 pub(crate) async fn unseal<'c, K>(
     cipher: impl Into<CipherRef<'c, K>>,
     sealed: Vec<stack_encrypt::Ciphertext>,
-) -> Outcome<Vec<OwnedFrame>>
+) -> NativeResult<Vec<OwnedFrame>>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {

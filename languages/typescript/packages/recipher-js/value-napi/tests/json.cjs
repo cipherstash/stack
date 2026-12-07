@@ -5,7 +5,7 @@
 // The last section pins what napi-rs's own `serde_json` conversion does.
 // That conversion is the reason the bridge reads a value itself, and writes
 // arrays and objects itself. `tests/node.rs` runs this file with the test
-// addon's path.
+// binding's path.
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const addon = require(path.resolve(process.argv[2]))

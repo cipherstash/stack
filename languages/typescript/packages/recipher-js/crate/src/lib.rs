@@ -1,55 +1,55 @@
-//! The Node addon of `@cipherstash/recipher`.
+//! The Node language adapter of `@cipherstash/recipher`.
 //!
-//! The addon defines the classes the package exports: [`Cipher`],
-//! [`Keyset`], [`Ciphertext`], and [`Json`]. Every operation runs through the
-//! Stack Encrypt engine, the `stack-encrypt` crate. The engine encrypts and
-//! decrypts values with keys from ZeroKMS, CipherStash's key service.
+//! The adapter is a thin layer over stack-encrypt. It has the native
+//! handles [`Cipher`], [`Keyset`], [`Ciphertext`], and [`Json`], and a few
+//! plain calls on them. The package's TypeScript defines the classes an
+//! application uses, with their types, over these handles. stack-encrypt
+//! encrypts and decrypts values with keys from ZeroKMS, CipherStash's key
+//! service.
 //!
-//! napi-rs generates the classes' TypeScript declarations (`native.d.ts`)
-//! from this crate. The crate reads and builds JavaScript values only
-//! through the `recipher-value-napi` crate. The `js` module does that.
+//! napi-rs generates the handles' declarations (`native.d.ts`) from this
+//! crate. Those declarations are internal to the package. The crate reads
+//! and builds JavaScript values only through the `recipher-value-napi`
+//! crate. The `js` module does that.
 //!
 //! # Results
 //!
-//! A call that can fail returns the package's `Result` instead of throwing:
-//! an `Ok` of the value, or an `Err` of a `RecipherError`. An asynchronous
-//! call resolves to a `Result`, and does not reject. The addon builds each
-//! `Result` itself, from the classes the package's TypeScript installs when
-//! it loads the addon ([`install_result`]).
+//! A call that can fail returns a result object instead of throwing:
+//! `{ ok: true, value }` or `{ ok: false, error }`. The `error` has the
+//! fields of a `RecipherError`. An asynchronous call resolves to a result
+//! object, and does not reject. The package's TypeScript declares the object as
+//! `Native.Result`, and turns each one into its `Result` class. The
+//! `result` module builds them.
 //!
-//! Every argument arrives as an untyped JavaScript value, and the addon
-//! checks it. So a value of the wrong type gives an `Err`, not an
-//! exception.
+//! Every argument arrives as an untyped JavaScript value, and the
+//! adapter checks it. So a value of the wrong type gives a failed result, not
+//! an exception.
 //!
-//! One call of the addon's throws: a method called without its object, as
-//! in `stored.map(cipher.decrypt)`. The JavaScript engine checks the object
-//! and throws a `TypeError` before any of the addon's code runs.
+//! One call of the adapter's throws: a method called without its
+//! object. The JavaScript engine checks the object and throws a `TypeError`
+//! before any of the adapter's code runs. The package's classes never
+//! call a method that way.
 //!
 //! The wrapper classes are `RcDate`, `RcTimestamp`, `RcDecimal`, and
 //! `RcUuid`. The value bridge defines them in JavaScript. An application
-//! makes an instance with the class's static `from(text)`, which returns a
-//! `Result` that the addon builds. A class that has no constructor in its
-//! type throws when `new` is called on it anyway: `Cipher`, `Keyset`,
-//! `Ciphertext`, and the wrapper classes. A wrapper class throws a
-//! `TypeError` that names `from`.
-//!
-//! The `ts_type`, `ts_args_type`, and `ts_return_type` attributes give each
-//! method the signature that the package exports. The build writes the
-//! signatures to `native.d.ts`, after the header in `native-header.d.ts`.
-//! `native.d.ts` is the package's public type.
+//! makes an instance with the class's static `from(text)`, which calls the
+//! factory the package installs with [`install_wrapper_from`]. A handle
+//! class has no constructor, and calling `new` on one throws. A wrapper
+//! class throws a `TypeError` that names `from`.
 //!
 //! # The interface number
 //!
-//! [`binding_interface`] returns [`BINDING_INTERFACE`]. That number is the
-//! version of the interface that the package's TypeScript calls. The
-//! TypeScript states the same number, as `BINDING_INTERFACE` in
-//! `src/binding.ts`, and refuses an addon build that returns another one.
-//! So an addon built from older or newer code fails when it loads, with the
-//! code `recipher_js::binding_interface`. The build does not fail later, on
-//! a call whose arguments or result changed shape.
+//! [`adapter_interface`] returns [`ADAPTER_INTERFACE`]. That number is the
+//! version of the interface that the package's TypeScript calls. The TypeScript
+//! states the same number, as `ADAPTER_INTERFACE` in `src/adapter.ts`, and
+//! refuses an adapter build that returns another one. So an
+//! adapter built from older or newer code fails when it loads, with the code
+//! `recipher_js::adapter_interface`. The build does not fail later, on a call
+//! whose arguments or result changed shape.
 //!
-//! Add 1 to the number in both places whenever a class, a method, or a
-//! returned value changes shape.
+//! Add 1 to the number in both places when a class, a method, or a
+//! returned value changes shape after a release. A change between releases
+//! needs no new number.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![warn(clippy::mem_forget)]
 #![warn(clippy::print_stdout)]
@@ -67,7 +67,8 @@ mod ciphertext;
 mod error;
 mod js;
 mod json;
-mod outcome;
+mod record;
+mod result;
 
 #[cfg(all(test, feature = "testing"))]
 mod engine_tests;
@@ -75,29 +76,29 @@ mod engine_tests;
 pub use cipher::{create_testing, Cipher, Keyset};
 pub use ciphertext::Ciphertext;
 pub use error::RecipherErrorFields;
+pub use js::{install_wrapper_from, wrapper_from};
 pub use json::{json_document, Json};
-pub use outcome::install_result;
 
 use napi::bindgen_prelude::{JsObjectValue, Object, Unknown};
 use napi::Env;
 use napi_derive::napi;
 
 /// The version of the interface between the package's TypeScript and this
-/// addon build.
-pub const BINDING_INTERFACE: u32 = 2;
+/// build of the adapter.
+pub const ADAPTER_INTERFACE: u32 = 1;
 
 /// Returns the version of the interface between the package's TypeScript
-/// and this addon build. The TypeScript refuses a build that returns
+/// and this adapter build. The TypeScript refuses a build that returns
 /// another version.
 #[napi]
-pub fn binding_interface() -> u32 {
-    BINDING_INTERFACE
+pub fn adapter_interface() -> u32 {
+    ADAPTER_INTERFACE
 }
 
 /// Exports the value bridge's wrapper classes: `RcDate`, `RcTimestamp`,
-/// `RcDecimal`, and `RcUuid`. Each class represents a type that JavaScript
-/// does not have. The addon exports the classes so that JavaScript can make
-/// instances with their static `from(text)`. A decrypted value is then an
+/// `RcDecimal`, and `RcUuid`. Each class represents a type that JavaScript does
+/// not have. The adapter exports the classes so that JavaScript can
+/// make instances with their static `from(text)`. A decrypted value is then an
 /// instance of the same classes.
 // napi's module registration calls this function. `clippy --all-targets`
 // also builds the crate as a test, where nothing calls it.

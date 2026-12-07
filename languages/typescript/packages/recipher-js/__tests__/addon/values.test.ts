@@ -4,7 +4,6 @@ import {
   Cipher,
   Ciphertext,
   json,
-  Keyset,
   kinds,
   nullable,
   RcDate,
@@ -187,11 +186,10 @@ describe('a wrapper class', () => {
     }
   })
 
-  it('is like the native classes, which throw for new too', () => {
-    for (const cls of [Cipher, Keyset, Ciphertext]) {
-      const native = cls as unknown as new () => object
-      expect(() => new native()).toThrow()
-    }
+  it('is like the classes the package exports, which throw for new too', () => {
+    const native = Ciphertext as unknown as new () => object
+    expect(() => new native()).toThrow()
+    expect(typeof Cipher).toBe('object')
   })
 
   it('has a stand-in whose from is the load error, and whose new throws the same', () => {
@@ -705,7 +703,8 @@ describe('a ciphertext read back with a kind', () => {
 
   it('refuses something that is not a kind', () => {
     const bytes = new Uint8Array(4)
-    // A kind is plain data, so this compiles. The addon checks the name.
+    // A kind is plain data, so this compiles. The adapter checks the
+    // name.
     const result = Ciphertext.fromBytes(bytes, { name: 'nothing' })
     expect(result.err()?.code).toBe('recipher_js::not_a_kind')
   })

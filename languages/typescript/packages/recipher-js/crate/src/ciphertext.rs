@@ -17,7 +17,7 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::error::{Error, RecipherErrorFields};
 use crate::js;
-use crate::outcome::{failed, not_made, settle, Outcome};
+use crate::result::{failed, not_made, settle, NativeResult};
 
 /// One encrypted value: the engine's opaque ciphertext of the whole value,
 /// with its own data key. A data key is the key that encrypts one value.
@@ -62,8 +62,8 @@ impl Declared {
     }
 }
 
-/// A decrypted value, before the addon builds it in JavaScript. Both forms
-/// are plaintext. Both are wiped when they drop.
+/// A decrypted value, before the adapter builds it in JavaScript. Both
+/// forms are plaintext. Both are wiped when they drop.
 #[derive(OpaqueDebug)]
 pub(crate) enum Opened {
     /// A value of the engine's value model, in a frame.
@@ -105,39 +105,24 @@ impl Ciphertext {
     /// nullable. Returns `recipher_js::opened_type` for a value encrypted as
     /// another type. Returns `recipher_js::not_a_document` for a JSON kind
     /// whose value is not a JSON document.
-    pub(crate) fn opened(&self, value: OwnedFrame) -> Outcome<Opened> {
+    pub(crate) fn opened(&self, value: OwnedFrame) -> NativeResult<Opened> {
         opened_as(self.opens_as, value)
     }
 }
 
 #[napi]
 impl Ciphertext {
-    /// Reads a ciphertext from stored bytes. The bytes are a `Uint8Array`
-    /// or a `Buffer`. This method checks only the format of the bytes.
-    /// Decrypting checks that the bytes are authentic. A failure does not
-    /// quote the bytes.
+    /// Reads a ciphertext from stored bytes, checking only their format.
+    /// The kind is absent, or one of `kinds` or `nullable(..)` of one, and
+    /// sets the type the ciphertext decrypts as. The package's
+    /// `Ciphertext.fromBytes` documents the API.
     ///
-    /// A kind names the type that a ciphertext decrypts to. To decrypt the
-    /// value as one kind, pass that kind, such as `kinds.string`. `decrypt`
-    /// then refuses a value that was encrypted as another type.
-    /// `kinds.json` decrypts a JSON document. A kind from `kinds` refuses a
-    /// stored null, with the code `recipher_js::opened_null`. To read a
-    /// value that may be absent, pass `nullable(..)` of the kind, such as
-    /// `nullable(kinds.int64)`. A stored null then decrypts as `null`.
-    ///
-    /// With no kind, the value decrypts as the type it was encrypted as. A
-    /// JSON document then decrypts as its JSON text. `JSON.parse` of that
-    /// text loses the digits of an integer outside a `number`'s safe range.
-    ///
-    /// This method does not throw. The method returns an `Err` with one of
-    /// two codes:
-    ///
-    /// - `recipher_js::not_bytes`, when the bytes are not a `Uint8Array`;
-    /// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
-    ///   `nullable(..)` of one.
+    /// Fails with `recipher_js::not_bytes` when the bytes are not a
+    /// `Uint8Array`, and with `recipher_js::not_a_kind` for any other kind.
+    /// A failure does not quote the bytes. This method does not throw.
     #[napi(
-        ts_type = "<K extends Kind>(bytes: Uint8Array, kind: K): Result<Ciphertext<ReadAs<K>>, RecipherError>
-static fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>"
+        ts_args_type = "bytes: Uint8Array, kind?: Kind",
+        ts_return_type = "Result<Ciphertext>"
     )]
     pub fn from_bytes<'e>(
         env: &'e Env,
@@ -147,12 +132,12 @@ static fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>"
         let Some(bytes) = bytes_of(bytes) else {
             return failed(env, Error::NotBytes.into());
         };
-        let outcome = kind_of(env, kind).and_then(|opens_as| {
+        let result = kind_of(env, kind).and_then(|opens_as| {
             stack_encrypt::Ciphertext::from_bytes(&bytes)
                 .map(|sealed| Ciphertext::new(sealed, opens_as))
                 .map_err(|error| RecipherErrorFields::engine(&error))
         });
-        settle(env, outcome, |env, ciphertext| {
+        settle(env, result, |env, ciphertext| {
             Ok(ciphertext
                 .into_instance(env)
                 .map_err(not_made)?
@@ -227,7 +212,7 @@ fn given(value: Option<Unknown<'_>>) -> Option<Unknown<'_>> {
 
 /// Returns the kind that `value` names, or `None` when `value` is absent or
 /// `undefined`.
-fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<Declared>> {
+fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> NativeResult<Option<Declared>> {
     let Some(value) = given(value) else {
         return Ok(None);
     };
@@ -247,9 +232,9 @@ fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<Declared>> {
 ///   key is `kind`, `null` included;
 /// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
 ///   `nullable(..)` of one.
-pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> Outcome<Option<Declared>> {
-    // A missing argument reaches the addon as `undefined`. `null` is read,
-    // and refused like any other value that is not `{ kind }`.
+pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> NativeResult<Option<Declared>> {
+    // A missing argument reaches the adapter as `undefined`. `null` is
+    // read, and refused like any other value that is not `{ kind }`.
     let Some(value) = given(Some(value)) else {
         return Ok(None);
     };
@@ -264,7 +249,7 @@ pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> Outcome<Option<Dec
 
 /// Returns the kind that `argument` names, when it is one of `kinds`, or
 /// `nullable(..)` of one.
-fn named(argument: &KindArgument) -> Outcome<Declared> {
+fn named(argument: &KindArgument) -> NativeResult<Declared> {
     let kind = argument
         .name
         .parse::<ValueKind>()
@@ -280,10 +265,10 @@ fn named(argument: &KindArgument) -> Outcome<Declared> {
 /// Returns whether a stored ciphertext can be read as `kind`: whether
 /// `kind` is one of the package's `kinds`.
 ///
-/// The engine has names for more kinds than the package exports. The list
-/// here is the kinds a ciphertext decrypts as, so a kind the engine adds is
-/// refused until the package has it. A suite that loads the addon checks
-/// the list against `kinds`.
+/// The engine has names for more kinds than the package exports. The list here
+/// is the kinds a ciphertext decrypts as, so a kind the engine adds is refused
+/// until the package has it. A suite that loads the adapter checks the
+/// list against `kinds`.
 fn readable(kind: ValueKind) -> bool {
     integer(kind)
         || matches!(
@@ -332,7 +317,7 @@ pub(crate) fn fixed_width(kind: ValueKind) -> bool {
 /// A value of that kind is returned unchanged. The engine's `read` converts
 /// an integer to another integer width, or a float to another float width,
 /// when the conversion is exact. Any other value is refused.
-fn as_kind(kind: ValueKind, value: OwnedFrame) -> Outcome<OwnedFrame> {
+fn as_kind(kind: ValueKind, value: OwnedFrame) -> NativeResult<OwnedFrame> {
     let refused = || RecipherErrorFields::from(Error::OpenedType { kind });
     let opened = value.frame().kind();
     if opened == Some(kind) {
@@ -348,7 +333,7 @@ fn as_kind(kind: ValueKind, value: OwnedFrame) -> Outcome<OwnedFrame> {
 }
 
 /// Returns a decrypted value as `opens_as`, for [`Ciphertext::opened`].
-fn opened_as(opens_as: Option<Declared>, value: OwnedFrame) -> Outcome<Opened> {
+fn opened_as(opens_as: Option<Declared>, value: OwnedFrame) -> NativeResult<Opened> {
     let Some(declared) = opens_as else {
         return Ok(Opened::Value(value));
     };

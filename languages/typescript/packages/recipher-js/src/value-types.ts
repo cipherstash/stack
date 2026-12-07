@@ -1,10 +1,10 @@
 /**
  * The types of the values the SDK encrypts, and of what they decrypt to.
  *
- * This module contains types only, and imports nothing. The addon's
- * generated declarations (`native.d.ts`) name these types in their
- * signatures. If a module here loaded the addon, the declarations would
- * import themselves.
+ * This module contains types only, and imports nothing. The adapter's
+ * generated declarations (`native.d.ts`) name these types in their signatures.
+ * If a module here loaded the adapter, the declarations would import
+ * themselves.
  */
 
 declare const wrapper: unique symbol
@@ -106,12 +106,20 @@ export type OpenedJson =
 declare const document: unique symbol
 
 /**
- * The marker of a `Json`. `Json` is the native addon's class for a JSON
- * document. The marker stops any other object type-checking as a `Json`. The
- * marker never exists at run time.
+ * The marker of a `Json`. The marker stops any other object type-checking
+ * as a `Json`. The marker never exists at run time.
  */
 export interface JsonMarker {
   readonly [document]: true
+}
+
+/**
+ * A JSON document to encrypt as one ciphertext, as its JSON text. Make one
+ * with `json(..)`. `toString()` and Node's `inspect` hide the document.
+ */
+export interface Json extends JsonMarker {
+  /** Returns the type's name, and hides the document. */
+  toString(): string
 }
 
 /**
@@ -151,3 +159,26 @@ export type Opened<V> = V extends string
  * Rust's `encrypt_tree` wrote.
  */
 export type OpenedScalar = Opened<Scalar> | null
+
+/** Any type that a ciphertext decrypts to: a scalar, a JSON document, or `null`. */
+export type OpenedValue = OpenedScalar | OpenedJson
+
+/**
+ * Any value that `encrypt` takes, with or without a kind declared. It adds
+ * the two values that only a declared kind allows to `Value`: an `RcUuid`
+ * and `null`.
+ */
+export type Encryptable = Value | RcUuid | null
+
+/** A record to encrypt: each field's value, by the field's name. */
+export interface RecordFields {
+  readonly [field: string]: Encryptable
+}
+
+/** A decrypted record: each field's value, by the field's name. */
+export interface OpenedRecord {
+  [field: string]: OpenedValue
+}
+
+/** The name of a wrapper class that the adapter defines. */
+export type WrapperName = 'RcDate' | 'RcTimestamp' | 'RcDecimal' | 'RcUuid'
