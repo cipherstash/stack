@@ -48,16 +48,13 @@ pub(crate) fn seal(
     plaintext: Plaintext,
     aad: &Context<'_>,
 ) -> Result<LocalCipherText, Unspecified> {
-    let nonce = nonces.next()?;
-    let nonce_bytes = nonce.into_inner();
     let aad = aad.for_leaf(WIRE_VERSION);
 
     CipherTextBuilder::new()
-        .append_nonce(nonce)
+        .append_nonce(nonces.next()?)
         .append_target_plaintext(plaintext)
-        .accepts_ciphertext_and_tag_ok(|mut buf| {
-            key.seal(&nonce_bytes, aad.as_bytes(), &mut buf)
-                .map(|()| buf)
+        .accepts_ciphertext_and_tag_ok(|nonce, mut buf| {
+            key.seal(nonce, aad.as_bytes(), &mut buf).map(|()| buf)
         })
         .build()
 }

@@ -4,7 +4,9 @@ use vitaminc::random::{Generatable, SafeRand};
 /// A nonce of `N` bytes. It is public data, stored in the leaf it was used
 /// for, and not a secret. Holding one does not prove it is unique for a
 /// key.
-#[derive(Clone, Copy)]
+///
+/// A nonce is neither `Clone` nor `Copy`. Writing it into a leaf consumes
+/// it, so one nonce from the generator goes into one leaf.
 pub(crate) struct Nonce<const N: usize>([u8; N]);
 
 impl<const N: usize> Nonce<N> {
@@ -12,7 +14,12 @@ impl<const N: usize> Nonce<N> {
         Self(bytes)
     }
 
-    /// The nonce's bytes.
+    /// The nonce's bytes, to read while the nonce is still held.
+    pub(crate) fn as_bytes(&self) -> &[u8; N] {
+        &self.0
+    }
+
+    /// The nonce's bytes. This consumes the nonce.
     pub(crate) fn into_inner(self) -> [u8; N] {
         self.0
     }

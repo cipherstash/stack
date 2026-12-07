@@ -4,7 +4,7 @@ fn written(nonce: [u8; 12], plaintext: Vec<u8>) -> LocalCipherText {
     CipherTextBuilder::new()
         .append_nonce(Nonce::new(nonce))
         .append_target_plaintext(plaintext)
-        .accepts_ciphertext_and_tag_ok(|mut ciphertext| {
+        .accepts_ciphertext_and_tag_ok(|_nonce, mut ciphertext| {
             ciphertext.copy_from_slice(&[2u8; 10]);
             ciphertext.extend([3u8; 16]);
             Ok::<_, ()>(ciphertext)
@@ -145,4 +145,28 @@ mod reading {
         assert_eq!(nonce.into_inner(), [1, 2, 3, 4]);
         assert_eq!(rest.0.risky_ref(), &vec![5, 6]);
     }
+}
+
+#[test]
+fn the_closure_is_given_the_nonce_that_the_leaf_stores() {
+    let nonce = [7u8; 12];
+    let mut given = None;
+    let leaf = CipherTextBuilder::new()
+        .append_nonce(Nonce::new(nonce))
+        .append_target_plaintext(vec![1u8; 4])
+        .accepts_ciphertext_and_tag_ok(|nonce, ciphertext| {
+            given = Some(*nonce);
+            Ok::<_, ()>(ciphertext)
+        })
+        .build()
+        .expect("the closure does not fail");
+
+    assert_eq!(given, Some(nonce), "the closure's nonce");
+    let (stored, _) = leaf
+        .into_reader()
+        .read_version()
+        .expect("the version")
+        .read_nonce::<12>()
+        .expect("the nonce");
+    assert_eq!(stored.into_inner(), nonce, "the leaf's nonce");
 }

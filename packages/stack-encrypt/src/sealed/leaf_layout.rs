@@ -101,15 +101,19 @@ impl<const N: usize> NonceWritten<N> {
 pub(crate) struct PlaintextWritten<const N: usize>(Nonce<N>, Protected<Vec<u8>>);
 
 impl<const N: usize> PlaintextWritten<N> {
-    /// `f` takes the plaintext, and returns its ciphertext and tag.
+    /// `f` takes the nonce and the plaintext, and returns the ciphertext
+    /// and its tag.
+    ///
+    /// The nonce that `f` is given is the one this builder writes into the
+    /// leaf. So a leaf cannot be encrypted under one nonce and store
+    /// another.
     pub(crate) fn accepts_ciphertext_and_tag_ok<E>(
         self,
-        f: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, E>,
+        f: impl FnOnce(&[u8; N], Vec<u8>) -> Result<Vec<u8>, E>,
     ) -> EncryptedWithTag<N, E> {
-        EncryptedWithTag {
-            nonce: self.0,
-            bytes: self.1.map_ok(f),
-        }
+        let Self(nonce, plaintext) = self;
+        let bytes = plaintext.map_ok(|plaintext| f(nonce.as_bytes(), plaintext));
+        EncryptedWithTag { nonce, bytes }
     }
 }
 
