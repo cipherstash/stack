@@ -76,6 +76,7 @@ The format of a stored type is written once for each language.
 | Sink | What a walk reports to. A sink stages what an operation needs from the value |
 | Declaration | A value that says how a plaintext becomes a target: a sink for the walk, and a finishing step. See [A declaration](#a-declaration) |
 | Term | The bytes an index derives from a value, such as an equality term. A record stores terms beside the ciphertext, and a query sends them |
+| Label | A part of a value's context that is safe to show and stays with the output. Examples are a field path, a row ID, and a time limit. Step 1.9 adds a node for a label |
 | Leaf | One sealed scalar in the encrypted tree |
 | JSON tree | The stored form of a JSON document that can be searched: one entry for each node, with selectors and tokens. It is EQL's `JsonSearch`. The code in `stack-encrypt` calls it the JSON index |
 | Opaque JSON | A JSON document stored as one ciphertext of its JSON text, with no index. It is EQL's `Json` |
@@ -151,7 +152,15 @@ Decisions by Dan Draper:
 - On decrypt, the stored `i` of an EQL value has to match the plan's label,
   as in the Go SDK today. The label is independent of the name of the
   database column, so a renamed column does not stop old rows from opening.
-  Decided on 5 December 2026.
+  Decided on 5 December 2026. Revised on 7 December 2026: the context is
+  read from the tree. See the next decision.
+- A context that stays with the output is in the tree, as a label node.
+  An EQL value's `i` is one label. A row ID and a time limit are others. A
+  plan cannot declare a label that differs for each record, so the tree
+  has it. On encrypt, Stack Encrypt writes each label into the tree. On
+  decrypt, Stack Encrypt reads each label from the tree, and uses it as
+  context. So a stored value that has its own context decrypts with no
+  record. Step 1.9 adds the node. Decided on 7 December 2026.
 - On decrypt, a term that the declaration has no index for is ignored. A
   field that the declaration does not name is ignored too, unless the
   declaration asks for it to be refused. Decided on 5 December 2026.
@@ -293,7 +302,7 @@ more structure than those four shapes has no form to use.
 |---|---|---|
 | The walk | Rust, `stack-encrypt` | Visits the record once. The record's declaration gives each field the sinks its plan asks for |
 | Sealing | Rust | One key request for the whole call, then one sealed tree |
-| The tree | `vitaminc-aead` | `Single`, `Sequence`, `Map`, the two empty markers, `Passthrough`, and a new term node |
+| The tree | `vitaminc-aead` | `Single`, `Sequence`, `Map`, the two empty markers, `Passthrough`, a new term node, and a new label node |
 | The crossing | `recipher-frame`, with its Go and TypeScript halves | The transport codec. The codec has no stability guarantee, so it can change |
 | The deserializer | Go and TypeScript | Reads the transport bytes and calls a visitor for each node |
 | The stored type | Go and TypeScript | A visitor that builds the stored value, and a function that returns the sealed leaf to decrypt |
@@ -303,9 +312,9 @@ A stored type is three things in the host language:
 1. The outputs the type asks for. They become the field's entry in the
    plan. For `TextEq` the outputs are `c` and `eq`.
 2. A visitor that reads the field's map and builds the value.
-3. A function that returns the sealed leaf from a stored value, for decrypt.
-   For a type that stores its context, such as an EQL type's `i`, the
-   function first checks that context against the plan's label.
+3. The way back, for decrypt. The type walks its stored value, and
+   reports each part as a node of a tree: the sealed leaf, and each label.
+   For an EQL type, `i` is a label.
 
 The field's context is the plan's, as it is today. The resolver uses the
 plan's parts under the field's label
@@ -313,11 +322,20 @@ plan's parts under the field's label
 plain field `email` under `users` has the same context as the EQL type
 `TextEq` for `users.email`. So the two have the same equality term.
 
-An EQL value stores its context in `i`, and that `i` is built from the
-plan's label. On decrypt, the stored `i` has to match the plan's label. A
-value whose `i` differs is refused with `ContextMismatch`, as the Go SDK
-refuses it today (`packages/stack-encrypt/src/target/context.rs:999`). The
-host type makes that check.
+An EQL value stores its context in `i`. That context is a label. The tree
+has it ([step 1.9](#19-a-label-node)):
+
+- On encrypt, Stack Encrypt writes the field's label into the tree. The
+  host type's visitor reads `i` from that node. Nothing outside the tree
+  gives the visitor the table or the column.
+- On decrypt, the host type walks its stored value into a tree, with `i`
+  as a label node. Stack Encrypt reads the context from that node.
+- When the plan also has a label for the field, the two have to be equal.
+  A value whose `i` differs is refused with `ContextMismatch`, before any
+  key request
+  (`packages/stack-encrypt/src/target/context.rs:999`).
+- A value whose `i` was changed in the store does not decrypt. The key
+  and the AAD are derived from the label.
 
 The label and the name of a database column are independent. The label
 comes from the declaration, such as a Go struct tag. So a column can be
@@ -1246,6 +1264,7 @@ the value is stored.
 | 1.6 | The stored types in each language | 1.1, 1.5, and each type's check above |
 | 1.7 | The resolver removed | 1.6 done for every EQL v4 type |
 | 1.8 | The Go SDK without a generator | 1.6 |
+| 1.9 | A label node: a context that stays with the output | 1.3, 1.5 |
 
 PR #2003 moves vitaminc's two Go packages into this repository. Both are
 public:
@@ -1537,9 +1556,9 @@ wrong field's context passes every other item on the list.
 Each language gets one reader of the tree's transport bytes. The reader
 calls a visitor and builds no tree of its own.
 
-The visitor has one method for each of the seven kinds of node. The kinds
-are a sealed leaf, a sequence, a map, the two empty markers, a passthrough,
-and a term. A type embeds a default that refuses every kind, and writes only
+The visitor has one method for each kind of node. The kinds are a sealed
+leaf, a sequence, a map, the two empty markers, a passthrough, and a term.
+Step 1.9 adds an eighth kind, a label. A type embeds a default that refuses every kind, and writes only
 the methods for the shapes it stores.
 
 A visitor reads a map's entries in order. The reader skips an entry that the
@@ -1564,6 +1583,7 @@ the TypeScript names, and the name `term` are proposed.
 | The interface that a type implements | `Visitor` | `Visitor` | `Visitor` |
 | The methods for the six kinds of node that exist today | `sealed`, `sequence`, `map`, `empty_sequence`, `empty_map`, `passthrough` | `Sealed`, `Sequence`, `Map`, `EmptySequence`, `EmptyMap`, `Passthrough` | `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` |
 | The method for a term node (new in step 1.3) | `term` | `Term` | `term` |
+| The method for a label node (new in step 1.9) | `label` | `Label` | `label` |
 | The elements of a sequence | `SequenceReader` | `SequenceReader` | `SequenceReader` |
 | The entries of a map | `MapReader` | `MapReader` | `MapReader` |
 | From bytes to a visitor | `decode_ciphertext` | `DecodeCipherText` | `decodeCipherText` |
@@ -1832,6 +1852,81 @@ uses sqlc, and compared with PR #1716.
 
 Done when a Go program encrypts, decrypts, and queries with no generated
 code, and the trial with sqlc passes.
+
+### 1.9 A label node
+
+A context has parts that differ in where they come from:
+
+- Some are the same for every record. A field path is one: the table and
+  the column. A plan can declare these.
+- Some differ for each record, or each value. A row ID is one. A time
+  limit is another. A plan cannot declare these.
+
+A part that is safe to show, and that stays with the output, is a label.
+The value needs every label again to decrypt. So the label has to be
+where the value is.
+
+**The node.** `CipherText<Leaf, P>` has a new variant for a label. It
+contains the frame of the label's value, as a passthrough node contains
+the frame of its value.
+
+In the transport codec a label is a new kind, `0x09`. That is the next
+free kind. A `u32` length and the frame follow the kind.
+
+The node does not record which label it is. The map key above the node
+says that, as it does for a term.
+
+What the node gives every reader:
+
+- A label does not look like a passthrough field. A passthrough is a
+  value that nothing uses. The key and the AAD are derived from a label.
+- A reader can tell a label by its kind, with no plan.
+- A label is not secret. It is not sealed. It is authenticated in
+  effect: a value whose label was changed does not decrypt.
+
+**Encrypt.** Stack Encrypt writes each label that it used into the tree,
+beside what the label is bound to. A label of one field is an entry of
+that field's map. A label of a whole record is an entry of the record's
+map.
+
+**Decrypt.** Stack Encrypt reads each label from the tree, and uses it as
+context. Context that the caller gives is added to the labels. It never
+replaces them. Where the plan also declares a label, the tree's label has
+to equal it.
+
+**The host types.** A stored type's visitor reads its labels from the
+tree. For decrypt, the type walks its stored value and reports each part
+to a visitor of the same kind. It reports the leaf with `sealed`, and
+each label with `label`. So an EQL type builds `i` from a label node, and
+gives it back as one.
+
+Changes:
+
+- `vitaminc-aead`: the variant, and what each sink and reader does with
+  it. A label is not a sealed leaf, as a term is not. The rules that
+  count the sealed nodes of a container leave it out.
+- The transport codec in Rust, Go, and TypeScript: the kind, and a
+  `label` method on each visitor. The default visitor refuses it.
+- The shared corpus of trees: vectors with a label node, and refused
+  inputs.
+- `stack-encrypt`: a plan's field can ask for its label as an output. The
+  record path writes it on encrypt, and reads it on decrypt.
+
+Not designed yet:
+
+- The map key of each label. A field path needs a key of its own. A part
+  with a wire name, such as `record_id`, can use that name.
+- A field whose plan has no label, so that the tree is the only source of
+  its context. A stored value with no record needs this.
+- The labels of a whole record, and how a plan's `context_field` moves to
+  a label node.
+- The named parts of a context. They are a separate piece of work.
+
+Done when all of these are true:
+
+- the three codecs pass the shared corpus with label nodes;
+- a record's field has its label in the tree;
+- decrypt refuses a field whose label differs from the plan's.
 
 ## Phase 2: queries
 
