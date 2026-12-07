@@ -1,9 +1,9 @@
 /**
  * Record declarations: `record(..)`, and the field declarations
- * `encrypt(..)` and `passthrough()`. A declaration is plain, frozen data.
+ * `ciphertext(..)` and `passthrough()`. A declaration is plain, frozen data.
  *
  * This module also reads a declaration into the entries of stack-encrypt's
- * plan. It checks only what it needs for that. The language binding gives
+ * plan. It checks only what it needs for that. The language adapter gives
  * the plan to stack-encrypt, and stack-encrypt checks the rest.
  */
 
@@ -12,17 +12,20 @@ import type { Kind } from '../kinds'
 import { err, ok, type Result } from '../result'
 import { DECLARATION, refusal } from './errors'
 import type {
-  Field,
+  CiphertextDeclaration,
+  CiphertextOptions,
+  FieldDeclaration,
   Index,
   NullMode,
-  PassthroughField,
+  PassthroughDeclaration,
   RecordDeclaration,
-  SealedField,
-  SealedOptions,
 } from './types'
 
-/** An encrypted field of the kind `kind`. */
-export function encrypt<
+/**
+ * Declares an encrypted field of the kind `kind`. The options name its
+ * indexes and its null mode.
+ */
+export function ciphertext<
   K extends Kind,
   const I extends readonly Index[] = readonly [],
   N extends NullMode | undefined = undefined,
@@ -30,35 +33,34 @@ export function encrypt<
   // A field says whether it takes a null with its null mode, not its kind,
   // so `nullable(..)` of a kind does not compile here.
   kind: K & { readonly nullable?: never },
-  options: SealedOptions<I, N> = {},
+  options: CiphertextOptions<I, N> = {},
   // `NoInfer`: TypeScript reads what a field declares from `options` only.
   // TypeScript never takes it from the type that the caller's code expects.
   // That type names every index and every null mode.
-): SealedField<K, NoInfer<I>, NoInfer<N>> {
+): CiphertextDeclaration<K, NoInfer<I>, NoInfer<N>> {
   const index = Object.freeze([...(options.index ?? [])])
   const field =
     options.null === undefined
-      ? { type: 'sealed', kind, index }
-      : { type: 'sealed', kind, index, null: options.null }
+      ? { type: 'ciphertext', kind, index }
+      : { type: 'ciphertext', kind, index, null: options.null }
   // biome-ignore lint/plugin: an empty array is the default `I`, `readonly []`.
-  return Object.freeze(field) as unknown as SealedField<K, I, N>
+  return Object.freeze(field) as unknown as CiphertextDeclaration<K, I, N>
 }
 
-/** A field kept as it is. See `PassthroughField`. */
-export function passthrough<T>(): PassthroughField<T> {
+/** Declares a field that is kept as it is. See `PassthroughDeclaration`. */
+export function passthrough<T>(): PassthroughDeclaration<T> {
   return Object.freeze({ type: 'passthrough' })
 }
 
 /**
  * Makes a record declaration named `name`, with `fields`. Each field's
  * context is its field path: the declaration's name, then the field's
- * name. A context is data
- * that a ciphertext is bound to. The ciphertext decrypts only under the same
- * context.
+ * name. A context is data that a ciphertext is bound to. The ciphertext
+ * decrypts only under the same context.
  */
 export function record<
   const Name extends string,
-  const F extends { readonly [field: string]: Field },
+  const F extends { readonly [field: string]: FieldDeclaration },
 >(name: Name, fields: F): RecordDeclaration<Name, F> {
   return Object.freeze({
     type: 'record',
@@ -80,7 +82,7 @@ export interface Declaration {
   readonly name: string
   readonly fields: object
   readonly order: readonly string[]
-  readonly sealed: ReadonlyMap<string, NullMode | undefined>
+  readonly ciphertextFields: ReadonlyMap<string, NullMode | undefined>
   readonly passthrough: ReadonlySet<string>
   readonly entries: ReadonlyMap<string, object>
 }
@@ -98,7 +100,7 @@ const PROTOTYPE_NAMES: ReadonlySet<string> = new Set([
 /**
  * Reads a declaration: its name, and each field's declaration. Checks only
  * what this module needs to read the declaration. stack-encrypt checks the
- * rest when the binding reads the plan.
+ * rest when the language adapter reads the plan.
  */
 export function readDeclaration(
   declaration: unknown,
@@ -130,7 +132,7 @@ export function readDeclaration(
     )
   }
   const order = Object.keys(fields)
-  const sealed = new Map<string, NullMode | undefined>()
+  const ciphertextFields = new Map<string, NullMode | undefined>()
   const passthrough = new Set<string>()
   const entries = new Map<string, object>()
   for (const field of order) {
@@ -153,28 +155,28 @@ export function readDeclaration(
       passthrough.add(field)
       continue
     }
-    if (type !== 'sealed') {
+    if (type !== 'ciphertext') {
       return err(
         refusal(
           DECLARATION,
-          'a field is declared with `encrypt(..)` or `passthrough()`',
+          'a field is declared with `ciphertext(..)` or `passthrough()`',
           name,
           field,
         ),
       )
     }
-    const entry = sealedEntry(declared as object, name, field)
+    const entry = ciphertextEntry(declared as object, name, field)
     if (entry.isErr()) {
       return err(entry.error)
     }
-    sealed.set(field, entry.value.null)
+    ciphertextFields.set(field, entry.value.null)
     entries.set(field, entry.value.entry)
   }
-  return ok({ name, fields, order, sealed, passthrough, entries })
+  return ok({ name, fields, order, ciphertextFields, passthrough, entries })
 }
 
 /** The plan entry of an encrypted field, and its null mode. */
-function sealedEntry(
+function ciphertextEntry(
   declared: object,
   name: string,
   field: string,

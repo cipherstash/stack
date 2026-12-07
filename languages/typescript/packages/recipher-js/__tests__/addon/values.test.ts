@@ -705,7 +705,8 @@ describe('a ciphertext read back with a kind', () => {
 
   it('refuses something that is not a kind', () => {
     const bytes = new Uint8Array(4)
-    // A kind is plain data, so this compiles. The binding checks the name.
+    // A kind is plain data, so this compiles. The language adapter checks the
+    // name.
     const result = Ciphertext.fromBytes(bytes, { name: 'nothing' })
     expect(result.err()?.code).toBe('recipher_js::not_a_kind')
   })

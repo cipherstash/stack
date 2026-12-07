@@ -43,7 +43,7 @@ function readRecord(
   compiled: Compiled,
   record: unknown,
 ): Result<ReadRecord, RecipherError> {
-  const { name, sealed, passthrough } = compiled
+  const { name, ciphertextFields, passthrough } = compiled
   if (typeof record !== 'object' || record === null || Array.isArray(record)) {
     return err(refusal(RECORD, 'a record is an object of its fields', name))
   }
@@ -51,7 +51,7 @@ function readRecord(
     const source = bare()
     const kept = bare()
     for (const key of Object.keys(record)) {
-      if (!sealed.has(key) && !passthrough.has(key)) {
+      if (!ciphertextFields.has(key) && !passthrough.has(key)) {
         return err(
           refusal(
             RECORD,
@@ -62,7 +62,7 @@ function readRecord(
         )
       }
     }
-    for (const field of sealed.keys()) {
+    for (const field of ciphertextFields.keys()) {
       if (Object.hasOwn(record, field)) {
         source[field] = Reflect.get(record, field)
       }
@@ -188,7 +188,7 @@ function encryptedField(
   if (outputs !== undefined) {
     return ok(outputs)
   }
-  return compiled.sealed.get(field) === 'sql'
+  return compiled.ciphertextFields.get(field) === 'sql'
     ? ok(null)
     : err(unsupportedShape())
 }

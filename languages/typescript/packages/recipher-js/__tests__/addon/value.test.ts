@@ -148,9 +148,9 @@ describe('failures are values', () => {
 })
 
 describe('a method called without its object throws a TypeError', () => {
-  // The JavaScript engine checks a native method's object before any of
-  // the binding's code runs, so this is the one case that throws rather than
-  // returning an Err. A static method has no object, and works on its own.
+  // The JavaScript engine checks a native method's object before any of the
+  // language adapter's code runs. So this is the one case that throws, and
+  // does not return an Err. A static method has no object, and works on its own.
   it('an instance method taken off its object throws, synchronously', async () => {
     const c = await cipher()
     const keyset = c.defaultKeyset()

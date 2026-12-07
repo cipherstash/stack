@@ -71,9 +71,9 @@ export function nullable<K extends Kind>(kind: K): Nullable<K> {
 }
 
 /**
- * The name of a kind, read without throwing. A value that is not an object,
- * and an object whose `name` getter throws, have no name. The binding refuses
- * a kind with no name.
+ * The name of a kind, read without throwing. A value that is not an object, and
+ * an object whose `name` getter throws, have no name. The language adapter
+ * refuses a kind with no name.
  */
 function nameOf(kind: unknown): unknown {
   if (typeof kind !== 'object' || kind === null) {

@@ -1,6 +1,6 @@
 [package]
 name = "recipher-js"
-description = "The Node language binding of @cipherstash/recipher: native handles over stack-encrypt, for the classes its TypeScript exports"
+description = "The Node language adapter of @cipherstash/recipher: native handles over stack-encrypt, for the classes its TypeScript exports"
 version = "0.0.0"
 edition.workspace = true
 # Literal, not inherited: scripts/__tests__/cargo-publish-opt-out.test.mjs
@@ -21,8 +21,8 @@ testing = ["stack-encrypt/test-support"]
 
 [dependencies]
 # The engine, by path, so a build carries the engine of its own commit.
-# `dynamic` is the runtime value model a binding speaks. `http` builds a
-# cipher over ZeroKMS from the credentials it detects.
+# `dynamic` is the runtime value model a language adapter speaks. `http` builds
+# a cipher over ZeroKMS from the credentials it detects.
 stack-encrypt = { path = "../../../../../packages/stack-encrypt", default-features = false, features = ["dynamic", "http"] }
 # The auth strategy the detected cipher's key source is generic over.
 stack-auth = { path = "../../../../../packages/stack-auth", default-features = false, features = ["http"] }
@@ -47,8 +47,8 @@ miette = "7.5.0"
 thiserror = "1.0.56"
 # For the structured fields of an engine error (`ErrorPayload::payload`).
 serde_json = "1"
-# Deserialises the kind passed to `Ciphertext.fromBytes`. The binding reads
-# the kind from its frame, through the frame's serde support.
+# Deserialises the kind passed to `Ciphertext.fromBytes`. The language adapter
+# reads the kind from its frame, through the frame's serde support.
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

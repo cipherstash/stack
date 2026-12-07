@@ -2,7 +2,7 @@
  * The values the SDK encrypts, and the types they decrypt to.
  *
  * A value's type decides how it is encrypted. The value bridge defines the
- * mapping. The value bridge is the part of the language binding that converts
+ * mapping. The value bridge is the part of the language adapter that converts
  * JavaScript values.
  *
  * | Value | Encrypted as | Decrypts as |
@@ -36,7 +36,7 @@
  * object in the engine's own format, is not built yet. The engine is Stack
  * Encrypt, CipherStash's encryption engine.
  *
- * The language binding defines `json` and the wrapper classes: `RcDate`,
+ * The language adapter defines `json` and the wrapper classes: `RcDate`,
  * `RcTimestamp`, `RcDecimal`, and `RcUuid`. A wrapper class represents a
  * type that JavaScript does not have. Make an instance with the class's
  * static `from(text)`, which returns a `Result`: `RcDate.from('2026-11-23')`.
@@ -49,9 +49,9 @@
  * one anyway, from JavaScript or past a cast, it throws a `TypeError` that
  * names `from`. A decrypted value is an instance of the same classes.
  *
- * When the binding did not load, this module exports stand-ins instead. A
- * stand-in's `from` returns the `Err` that says why the binding did not load,
- * and its `new` throws as the class's does.
+ * When the language adapter did not load, this module exports stand-ins
+ * instead. A stand-in's `from` returns the `Err` that says why the language
+ * adapter did not load, and its `new` throws as the class's does.
  */
 import { binding } from './binding'
 import type { RecipherError } from './error'
@@ -90,9 +90,9 @@ export interface WrapperClass<W> {
 type WrapperName = 'RcDate' | 'RcTimestamp' | 'RcDecimal' | 'RcUuid'
 
 /**
- * A stand-in for the wrapper class `name`, for when the language binding did not
- * load. `from` returns an `Err` of `error`, the reason the binding did not
- * load. `new` throws the `TypeError` that the class's `new` throws. The
+ * A stand-in for the wrapper class `name`, for when the language adapter did
+ * not load. `from` returns an `Err` of `error`, the reason the language adapter
+ * did not load. `new` throws the `TypeError` that the class's `new` throws. The
  * class and its prototype are frozen, and no value is an instance of it.
  */
 export function standInWrapper<W>(
@@ -116,22 +116,23 @@ export function standInWrapper<W>(
 }
 
 /**
- * The class that the language binding defines. When the binding did not load, a
- * stand-in class instead.
+ * The class that the language adapter defines. When the language adapter did
+ * not load, a stand-in class instead.
  */
 function wrapperClass<W>(name: WrapperName): WrapperClass<W> {
   if (binding.isOk()) {
-    // The binding exports each class under its name (`crate/src/lib.rs`).
-    // napi-rs does not declare these classes, so this code gives them types.
+    // The language adapter exports each class under its name
+    // (`crate/src/lib.rs`). napi-rs does not declare these classes, so this
+    // code gives them types.
     return Reflect.get(binding.value, name) as WrapperClass<W>
   }
   return standInWrapper(name, binding.error)
 }
 
-// A class is a constant and a type of one name. The binding's declarations
-// name the types, so `./value-types` declares them. A module cannot export a
-// type from another module and a constant under the same name. So each
-// constant here has its type beside it.
+// A class is a constant and a type of one name. The language adapter's
+// declarations name the types, so `./value-types` declares them. A module
+// cannot export a type from another module and a constant under the same name.
+// So each constant here has its type beside it.
 
 /** A calendar date, such as `RcDate.from('2026-11-23')`. */
 export const RcDate: WrapperClass<RcDate> = wrapperClass('RcDate')
@@ -199,7 +200,7 @@ export const json: JsonFunction = binding.isOk()
   ? binding.value.json
   : standInJson
 
-/** The stand-in for `json` when the language binding did not load. */
+/** The stand-in for `json` when the language adapter did not load. */
 function standInJson(): Json {
   // biome-ignore lint/plugin: a stand-in `Json`. `encrypt` refuses it with the load error.
   return Object.freeze({ toString: () => 'Json(***)' }) as unknown as Json

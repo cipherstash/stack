@@ -27,8 +27,8 @@ use crate::ciphertext::{Ciphertext, Declared};
 use crate::error::{Error, RecipherErrorFields};
 use crate::js;
 use crate::json::Json;
-use crate::outcome::{not_made, refused, spawn, Outcome};
 use crate::record::RecordPlan;
+use crate::result::{not_made, refused, spawn, NativeResult};
 
 /// The engine's cipher, with the key source it was built with. A napi class
 /// cannot be generic, so each key source is one variant.
@@ -204,7 +204,7 @@ impl Keyset {
                             .map_err(not_made)?
                             .to_unknown())
                     })
-                    .collect::<Outcome<Vec<_>>>()?;
+                    .collect::<NativeResult<Vec<_>>>()?;
                 if many {
                     return instances.into_unknown(env).map_err(not_made);
                 }
@@ -294,10 +294,10 @@ impl Keyset {
 /// The test cipher needs no credentials and makes no request. Anyone who
 /// knows the seed can derive its keys.
 ///
-/// Only the debug build of the binding has the test cipher. In any other
-/// build, the promise resolves to a failure with the code
-/// `recipher_js::no_testing`. A seed that is not 32 bytes is a failure with
-/// the code `recipher_js::testing_seed`. The promise does not reject.
+/// Only the debug build of the language adapter has the test cipher. In any
+/// other build, the promise resolves to a failure with the code
+/// `recipher_js::no_testing`. A seed that is not 32 bytes is a failure with the
+/// code `recipher_js::testing_seed`. The promise does not reject.
 ///
 /// Call `testCipher()` from `@cipherstash/recipher/testing` rather than
 /// this function.
@@ -338,7 +338,7 @@ fn testing(env: &Env, _seed: [u8; 32]) -> napi::Result<PromiseRaw<'_, Object<'_>
 }
 
 /// Returns the JavaScript value of a new cipher.
-fn cipher_value(env: &Env, engine: Engine) -> Outcome<Unknown<'_>> {
+fn cipher_value(env: &Env, engine: Engine) -> NativeResult<Unknown<'_>> {
     Ok(Cipher {
         engine: Arc::new(engine),
     }
@@ -389,13 +389,13 @@ fn open<'e>(
                 .into_iter()
                 .zip(&ciphertexts)
                 .map(|(value, ciphertext)| ciphertext.opened(value))
-                .collect::<Outcome<Vec<_>>>()
+                .collect::<NativeResult<Vec<_>>>()
         },
         move |env, opened| {
             let mut values = opened
                 .into_iter()
                 .map(|value| js::build_opened(env, value))
-                .collect::<Outcome<Vec<_>>>()?;
+                .collect::<NativeResult<Vec<_>>>()?;
             if many {
                 return values.into_unknown(env).map_err(not_made);
             }
@@ -410,7 +410,7 @@ pub(crate) async fn open_in(
     engine: &Engine,
     sealed: Vec<stack_encrypt::Ciphertext>,
     confined: Confined,
-) -> Outcome<Vec<OwnedFrame>> {
+) -> NativeResult<Vec<OwnedFrame>> {
     with_engine!(engine, |cipher| match confined {
         Confined::No => unseal(&**cipher, sealed).await,
         Confined::ToDefault => unseal(&cipher.default_keyset(), sealed).await,
@@ -461,7 +461,7 @@ fn one_value(
     env: &Env,
     value: Unknown<'_>,
     declared: Option<Declared>,
-) -> Outcome<(Sealable, Option<Declared>)> {
+) -> NativeResult<(Sealable, Option<Declared>)> {
     let kind = declared.map(|declared| declared.kind);
     if let Some(text) = Json::of(env, value) {
         if kind.is_some_and(|kind| kind != ValueKind::Json) {
@@ -532,7 +532,7 @@ fn unsafe_number(value: Unknown<'_>) -> bool {
 pub(crate) async fn seal<K>(
     keyset: &KeysetCipher<'_, K>,
     values: Vec<Sealable>,
-) -> Outcome<Vec<stack_encrypt::Ciphertext>>
+) -> NativeResult<Vec<stack_encrypt::Ciphertext>>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {
@@ -543,7 +543,7 @@ where
             value::encrypt(keyset, sealable.value.frame(), kind)
                 .map_err(|error| refusal(&error, sealable.kind))
         })
-        .collect::<Outcome<Vec<_>>>()?;
+        .collect::<NativeResult<Vec<_>>>()?;
     // The engine has read every value. `drop` wipes the frames, so no value
     // stays in a frame during the key request.
     drop(values);
@@ -593,7 +593,7 @@ fn refusal(
 pub(crate) async fn unseal<'c, K>(
     cipher: impl Into<CipherRef<'c, K>>,
     sealed: Vec<stack_encrypt::Ciphertext>,
-) -> Outcome<Vec<OwnedFrame>>
+) -> NativeResult<Vec<OwnedFrame>>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {

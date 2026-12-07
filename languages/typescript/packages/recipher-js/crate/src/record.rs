@@ -28,7 +28,7 @@ use vitaminc_protected::{OpaqueDebug, Protected};
 use crate::cipher::{Confined, Engine};
 use crate::error::{Error, RecipherErrorFields};
 use crate::js;
-use crate::outcome::{not_made, refused, settle, spawn, Outcome};
+use crate::result::{not_made, refused, settle, spawn, NativeResult};
 
 /// The native handle of a record plan that stack-encrypt has read and
 /// checked. The package makes one for each record declaration, and reuses
@@ -73,7 +73,7 @@ impl RecordPlan {
 ///
 /// Returns the value bridge's error for a value it cannot read, and
 /// stack-encrypt's error for a plan it refuses.
-fn plan_of(env: &Env, plan: Unknown<'_>) -> Outcome<Plan> {
+fn plan_of(env: &Env, plan: Unknown<'_>) -> NativeResult<Plan> {
     let frame = js::read(env, plan)?.into_buffer();
     Plan::from_frame(frame.as_protected_ref()).map_err(|error| RecipherErrorFields::engine(&error))
 }
@@ -160,7 +160,7 @@ pub(crate) fn decrypt<'e>(
 /// passthrough holds plaintext, and a buffer that grew would leave a copy
 /// of it behind. A buffer that a failed write leaves part-written is
 /// wiped.
-fn encode(tree: &StackCipherText) -> Outcome<Vec<u8>> {
+fn encode(tree: &StackCipherText) -> NativeResult<Vec<u8>> {
     let len = encoded_ciphertext_len(tree).map_err(|_| Error::BuildValue)?;
     let mut out = Vec::with_capacity(len);
     if encode_ciphertext(tree, &mut out).is_err() {
@@ -179,7 +179,7 @@ fn encode(tree: &StackCipherText) -> Outcome<Vec<u8>> {
 /// malformed tree is reported as malformed, even when a leaf before the
 /// fault is not in the sealed format. Otherwise, a refused leaf is
 /// reported with its own error.
-fn decode(bytes: &[u8]) -> Outcome<StackCipherText> {
+fn decode(bytes: &[u8]) -> NativeResult<StackCipherText> {
     decode_ciphertext_with(bytes, SealedValue::from_bytes).map_err(|error| match error {
         DecodeError::Malformed => Error::NotATree.into(),
         DecodeError::RefusedLeaf(error) => {

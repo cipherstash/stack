@@ -1,8 +1,8 @@
 /**
- * The record calls over a fake language binding: each declaration's plan,
- * the records sent to the binding, and the encrypted records made from
- * its trees.
- * None of these tests needs the native build.
+ * The record calls over a fake language adapter. The tests check each
+ * declaration's plan and the records sent to the language adapter. They
+ * also check the encrypted records made from its trees. None of these tests
+ * needs the native build.
  * `record.binding.test.ts` runs the same calls on stack-encrypt.
  */
 import { inspect } from 'node:util'
@@ -22,7 +22,7 @@ import {
 type Cipher = typeof import('../cipher')
 type RecordModule = typeof import('./index')
 
-/** A plan entry, as the package writes it for the binding. */
+/** A plan entry, as the package writes it for the language adapter. */
 interface Entry {
   context: string[]
   outputs: string[]
@@ -30,13 +30,13 @@ interface Entry {
   null?: string
 }
 
-/** The bytes the fake binding seals `field` to. */
+/** The bytes the fake language adapter seals `field` to. */
 const leafOf = (field: string) => new TextEncoder().encode(`c:${field}`)
-/** The bytes of the fake binding's term for `output` of `field`. */
+/** The bytes of the fake language adapter's term for `output` of `field`. */
 const termOf = (field: string, output: string) =>
   new TextEncoder().encode(`${output}:${field}`)
 
-/** The tree the fake binding returns for one source record. */
+/** The tree the fake language adapter returns for one source record. */
 function recordTree(
   plan: Record<string, Entry>,
   source: Record<string, unknown>,
@@ -116,9 +116,9 @@ const FAILED = {
 } as const
 
 /**
- * A fake binding. Its plan handle keeps the plan object. Its keyset makes
- * a tree from the source records, and its decrypt opens each ciphertext to
- * the text `opened:<field>`.
+ * A fake language adapter. Its plan handle keeps the plan object. Its keyset
+ * makes a tree from the source records, and its decrypt opens each ciphertext
+ * to the text `opened:<field>`.
  */
 function fakeBinding(options: { dropRow?: boolean } = {}) {
   const calls: { name: string; args: unknown[] }[] = []
@@ -195,16 +195,16 @@ afterEach(() => {
   vi.doUnmock('../binding')
 })
 
-/** A cipher and the user record, over a fresh fake binding. */
+/** A cipher and the user record, over a fresh fake language adapter. */
 async function setUp(options: { dropRow?: boolean } = {}) {
   const fake = fakeBinding(options)
   const module = await over(ok(fake.binding))
-  const { encrypt, passthrough, record } = module
+  const { ciphertext, passthrough, record } = module
   const UserRecord = record('users', {
     id: passthrough<bigint>(),
-    email: encrypt(kinds.string, { index: ['equality'] }),
-    age: encrypt(kinds.int32, { index: ['equality', 'ore'] }),
-    notes: encrypt(kinds.string, { null: 'sql' }),
+    email: ciphertext(kinds.string, { index: ['equality'] }),
+    age: ciphertext(kinds.int32, { index: ['equality', 'ore'] }),
+    notes: ciphertext(kinds.string, { null: 'sql' }),
   })
   const cipher = (await module.Cipher.create()).unwrap()
   return { ...fake, module, UserRecord, cipher, keyset: cipher.defaultKeyset() }
@@ -246,7 +246,7 @@ describe('a declaration', () => {
     const loose = {
       type: 'record',
       name: 'loose',
-      fields: { email: { type: 'sealed', kind: kinds.string, index: [] } },
+      fields: { email: { type: 'ciphertext', kind: kinds.string, index: [] } },
     } as const
     await keyset.encrypt({ email: 'a' }, { record: loose })
     await keyset.encrypt({ email: 'b' }, { record: loose })
@@ -256,7 +256,7 @@ describe('a declaration', () => {
   it('names the declaration when stack-encrypt refuses its plan', async () => {
     const { module, keyset } = await setUp()
     const bad = module.record('bad', {
-      x: module.encrypt({ name: 'bad' } as never),
+      x: module.ciphertext({ name: 'bad' } as never),
     })
     const refused = await keyset.encrypt({ x: 'a' } as never, { record: bad })
     expect(refused.err()?.code).toBe('stack_encrypt::plan')
@@ -276,7 +276,7 @@ describe('a declaration', () => {
         {
           type: 'record',
           name: 't',
-          fields: { a: { type: 'sealed', kind: nullable(kinds.int64) } },
+          fields: { a: { type: 'ciphertext', kind: nullable(kinds.int64) } },
         },
         'a',
       ],
@@ -285,7 +285,7 @@ describe('a declaration', () => {
           type: 'record',
           name: 't',
           fields: {
-            a: { type: 'sealed', kind: kinds.string, index: ['hash'] },
+            a: { type: 'ciphertext', kind: kinds.string, index: ['hash'] },
           },
         },
         'a',
@@ -295,7 +295,7 @@ describe('a declaration', () => {
           type: 'record',
           name: 't',
           fields: {
-            a: { type: 'sealed', kind: kinds.string, index: ['toString'] },
+            a: { type: 'ciphertext', kind: kinds.string, index: ['toString'] },
           },
         },
         'a',
@@ -311,7 +311,7 @@ describe('a declaration', () => {
   it('is checked by Cipher.create before it looks for credentials', async () => {
     const { module, named } = await setUp()
     const bad = module.record('bad', {
-      x: module.encrypt({ name: 'bad' } as never),
+      x: module.ciphertext({ name: 'bad' } as never),
     })
     const before = named('Cipher.create').length
     const made = await module.Cipher.create({ records: [bad] })
@@ -323,7 +323,7 @@ describe('a declaration', () => {
 })
 
 describe('a record', () => {
-  it('reaches the binding without its passthrough fields', async () => {
+  it('reaches the language adapter without its passthrough fields', async () => {
     const { UserRecord, keyset, named } = await setUp()
     await keyset.encrypt(user, { record: UserRecord })
     const [source] = named('encryptRecord')[0] ?? []
@@ -361,7 +361,7 @@ describe('a record', () => {
     expect(named('encryptRecord')).toHaveLength(1)
   })
 
-  it('that does not fit its declaration is refused before the binding', async () => {
+  it('that does not fit its declaration is refused before the language adapter', async () => {
     const { UserRecord, keyset, named } = await setUp()
     const { id: _, ...noId } = user
     const getter = Object.defineProperty({ ...user }, 'email', {
@@ -416,7 +416,7 @@ describe('a field name', () => {
     const { module } = await setUp()
     for (const name of ['__proto__', 'constructor', 'prototype']) {
       for (const field of [
-        module.encrypt(kinds.string),
+        module.ciphertext(kinds.string),
         module.passthrough<string>(),
       ]) {
         const fields = Object.defineProperty({}, name, {
@@ -433,8 +433,8 @@ describe('a field name', () => {
   it('that Object.prototype has is null when its value is SQL null', async () => {
     const { module, cipher } = await setUp()
     const Odd = module.record('odd', {
-      toString: module.encrypt(kinds.string, { null: 'sql' }),
-      valueOf: module.encrypt(kinds.string, { null: 'sql' }),
+      toString: module.ciphertext(kinds.string, { null: 'sql' }),
+      valueOf: module.ciphertext(kinds.string, { null: 'sql' }),
     })
     const record = await cipher.decrypt(
       { toString: null, valueOf: { ciphertext: leafOf('valueOf') } },
@@ -454,7 +454,9 @@ describe('the plan cache', () => {
   it('reads again a declaration whose kind is not frozen', async () => {
     const { module, keyset, named } = await setUp()
     const kind = { ...kinds.string }
-    const Loose = module.record('loose', { a: module.encrypt(kind as never) })
+    const Loose = module.record('loose', {
+      a: module.ciphertext(kind as never),
+    })
     await keyset.encrypt({ a: 'x' } as never, { record: Loose })
     await keyset.encrypt({ a: 'x' } as never, { record: Loose })
     expect(named('RecordPlan.read')).toHaveLength(2)
@@ -462,7 +464,7 @@ describe('the plan cache', () => {
 
   it('reads again a declaration with a getter', async () => {
     const { module, keyset, named } = await setUp()
-    const field = module.encrypt(kinds.string)
+    const field = module.ciphertext(kinds.string)
     const fields = Object.freeze(
       Object.defineProperty({}, 'a', { get: () => field, enumerable: true }),
     )
@@ -538,7 +540,7 @@ describe('a encrypted record', () => {
     notes: null,
   }
 
-  it('reaches the binding as each field ciphertext, without terms', async () => {
+  it('reaches the language adapter as each field ciphertext, without terms', async () => {
     const { UserRecord, cipher, named } = await setUp()
     const opened = (
       await cipher.decrypt({ ...encrypted, extra: 'ignored' } as never, {
@@ -582,7 +584,7 @@ describe('a encrypted record', () => {
     )
   })
 
-  it('that does not fit its declaration is refused before the binding', async () => {
+  it('that does not fit its declaration is refused before the language adapter', async () => {
     const { UserRecord, cipher, named } = await setUp()
     const { id: _, ...noId } = encrypted
     const cases: [unknown, string | undefined][] = [
@@ -603,7 +605,7 @@ describe('a encrypted record', () => {
   })
 })
 
-describe('the record calls when the binding did not load', () => {
+describe('the record calls when the language adapter did not load', () => {
   it('return the load error', async () => {
     const error = new RecipherError({
       code: 'recipher_js::load',
@@ -611,7 +613,7 @@ describe('the record calls when the binding did not load', () => {
     })
     const module = await over(err(error))
     const UserRecord = module.record('users', {
-      email: module.encrypt(kinds.string),
+      email: module.ciphertext(kinds.string),
     })
     expect(module.checkDeclarations([UserRecord]).err()).toBe(error)
   })

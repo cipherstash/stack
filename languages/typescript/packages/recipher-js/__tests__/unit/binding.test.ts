@@ -1,6 +1,6 @@
 /**
  * The loader, against fake native builds: none of these tests needs the
- * language binding.
+ * language adapter.
  */
 import { describe, expect, it } from 'vitest'
 import { BINDING_INTERFACE, load } from '../../src/binding'

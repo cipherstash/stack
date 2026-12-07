@@ -269,8 +269,8 @@ Only `unwrap` and `expect` throw.
 The other calls return an `Err` in these cases too:
 
 - an argument of the wrong type, or a missing argument;
-- a language binding that did not load.
-  The language binding is the compiled Rust code that Node loads.
+- a language adapter that did not load.
+  The language adapter is the compiled Rust code that Node loads.
 
 Two kinds of call throw.
 
@@ -333,37 +333,37 @@ const cipher = (await testCipher()).unwrap()
 A test cipher needs no credentials and makes no network requests.
 The test cipher derives its keys from a public seed.
 Never use a test cipher for data you keep.
-Only the debug build of the binding has the test cipher.
+Only the debug build of the language adapter has the test cipher.
 The `build:debug` script makes that build.
 
 ## How it is built
 
 The package has two layers:
 
-- the language binding, compiled Rust code that Node loads;
+- the language adapter, compiled Rust code that Node loads;
 - the package's TypeScript, with the classes an application uses.
 
-The language binding is the `recipher-js` crate in `crate/`.
+The language adapter is the `recipher-js` crate in `crate/`.
 It is a napi-rs 3 module that calls stack-encrypt.
 napi-rs is a Rust framework for writing Node modules in Rust.
-The binding reads and builds JavaScript values only through the value bridge beside it.
+The language adapter reads and builds JavaScript values only through the value bridge beside it.
 The value bridge is the `recipher-value-napi` crate in `value-napi/`.
 
-The binding has native handles for a cipher, a keyset, a ciphertext, and a JSON document, and a few plain calls on them.
+The language adapter has native handles for a cipher, a keyset, a ciphertext, and a JSON document, and a few plain calls on them.
 A call that can fail returns a `Native.Result`, a plain object: `{ ok: true, value }` or `{ ok: false, error }`.
-The binding makes none of the package's classes.
+The language adapter makes none of the package's classes.
 
 `Cipher` and `Keyset` are TypeScript classes in `src/cipher.ts`.
 Each keeps its native handle in a private field.
-Each method calls the binding and turns its `Native.Result` into the package's `Result`.
+Each method calls the language adapter and turns its `Native.Result` into the package's `Result`.
 The method signatures, with their overloads, are written in TypeScript there.
 
-A ciphertext is the binding's own object, because it is an opaque handle.
+A ciphertext is the language adapter's own object, because it is an opaque handle.
 `Ciphertext` in `src/cipher.ts` gives it `fromBytes` and `instanceof`.
-The unit tests run these classes over a fake binding, so they need no Rust.
+The unit tests run these classes over a fake language adapter, so they need no Rust.
 
-napi-rs's command-line tool builds the binding.
-The tool also writes the binding's TypeScript declarations to `native.d.ts`, from the Rust.
+napi-rs's command-line tool builds the language adapter.
+The tool also writes the language adapter's TypeScript declarations to `native.d.ts`, from the Rust.
 Those declarations are internal: the package's own types are the TypeScript classes.
 `native.d.ts` is committed.
 
@@ -374,21 +374,21 @@ The header does three things:
 - it gives a ciphertext its type parameter;
 - it marks `Json` so that no other object type-checks as one.
 
-The modules that the header imports types from never load the binding, so the declarations never import themselves.
+The modules that the header imports types from never load the language adapter, so the declarations never import themselves.
 
 The package's `build` and `test` scripts never run cargo.
 
 | Script | What it does |
 |---|---|
 | `build` | Builds the TypeScript, with tsup. |
-| `test` | Runs the suites that need no binding, and the typecheck with the type tests. |
-| `build:debug` | Builds the binding, with the test cipher, as `recipher.node`, and writes `native.d.ts`. Needs Rust. |
-| `build:native` | Builds the release binding, without the test cipher. Needs Rust. |
-| `test:addon` | Runs `build`, then the suites that load the binding. Run `build:debug` first. |
+| `test` | Runs the suites that need no native build, and the typecheck with the type tests. |
+| `build:debug` | Builds the language adapter, with the test cipher, as `recipher.node`, and writes `native.d.ts`. Needs Rust. |
+| `build:native` | Builds the release build of the language adapter, without the test cipher. Needs Rust. |
+| `test:addon` | Runs `build`, then the suites that load the language adapter. Run `build:debug` first. |
 | `test:cargo` | Runs `cargo test`, `cargo fmt --check`, and clippy over the crate. |
 
-The binding is loaded when the package is imported.
-The ECMAScript module (ESM) build and the CommonJS build load the same binding, so they share its handles.
+The language adapter is loaded when the package is imported.
+The ECMAScript module (ESM) build and the CommonJS build load the same language adapter, so they share its handles.
 Each build has its own `Cipher` and `Keyset` classes.
 The `instanceof` check is true for an instance from either build.
 
@@ -399,12 +399,12 @@ A record declaration says how each field is encrypted: encrypted, encrypted with
 `record(..)` makes a declaration, once.
 
 ```ts
-import { encrypt, kinds, passthrough, record } from '@cipherstash/recipher'
+import { ciphertext, kinds, passthrough, record } from '@cipherstash/recipher'
 
 export const UserRecord = record('users', {
   id: passthrough<bigint>(),
-  email: encrypt(kinds.string, { index: ['equality'] }),
-  age: encrypt(kinds.int32, { index: ['equality'], null: 'sealed' }),
+  email: ciphertext(kinds.string, { index: ['equality'] }),
+  age: ciphertext(kinds.int32, { index: ['equality'], null: 'sealed' }),
 })
 
 const user = { id: 1n, email: 'ada@example.com', age: 36n }

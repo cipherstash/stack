@@ -1,15 +1,15 @@
 /**
  * The `Cipher`, `Keyset`, and `Ciphertext` classes.
  *
- * `Cipher` and `Keyset` are TypeScript classes over the language binding's
- * native handles. Each holds its handle in a private field, calls the
- * binding, and turns the binding's `Native.Result` into a `Result`. A ciphertext is
- * the binding's own object, because it is an opaque handle with nothing to
- * shape. `Ciphertext` here gives it its static `fromBytes` and its
- * `instanceof`.
+ * `Cipher` and `Keyset` are TypeScript classes over the language adapter's
+ * native handles. Each holds its handle in a private field, calls the language
+ * adapter, and turns the language adapter's `Native.Result` into a `Result`. A
+ * ciphertext is the language adapter's own object, because it is an opaque
+ * handle with nothing to shape. `Ciphertext` here gives it its static
+ * `fromBytes` and its `instanceof`.
  *
- * When the binding did not load, every call resolves to the `Err` that says
- * why, and `instanceof Ciphertext` is false for every value.
+ * When the language adapter did not load, every call resolves to the `Err`
+ * that says why. `instanceof Ciphertext` is then false for every value.
  */
 import type * as Native from '../native'
 import { binding } from './binding'
@@ -18,6 +18,7 @@ import type { Declared, EncryptOptions, Kind, OpenedAs, ReadAs } from './kinds'
 import { settled } from './native-result'
 import {
   type CipherOptions,
+  type CiphertextFieldName,
   checkCipherOptions,
   decryptRecord,
   type Encrypted,
@@ -27,7 +28,6 @@ import {
   type Plaintext,
   type RecordDeclaration,
   type RecordOptions,
-  type SealedFieldName,
 } from './record'
 import { err, hasBrand, type Result } from './result'
 import type { Opened, OpenedScalar, Value } from './value-types'
@@ -193,11 +193,11 @@ export class Cipher {
     encrypted: readonly NoInfer<Encrypted<R>>[],
     options: RecordOptions<R>,
   ): Promise<Result<Plaintext<R>[], RecipherError>>
-  decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+  decrypt<R extends RecordDeclaration, const F extends CiphertextFieldName<R>>(
     encrypted: NoInfer<Encrypted<R>[F]>,
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F], RecipherError>>
-  decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+  decrypt<R extends RecordDeclaration, const F extends CiphertextFieldName<R>>(
     encrypted: readonly NoInfer<Encrypted<R>[F]>[],
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F][], RecipherError>>
@@ -312,11 +312,11 @@ export class Keyset {
     records: readonly NoInfer<Plaintext<R>>[],
     options: RecordOptions<R>,
   ): Promise<Result<Encrypted<R>[], RecipherError>>
-  encrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+  encrypt<R extends RecordDeclaration, const F extends CiphertextFieldName<R>>(
     value: NoInfer<Plaintext<R>[F]>,
     options: FieldOptions<R, F>,
   ): Promise<Result<Encrypted<R>[F], RecipherError>>
-  encrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+  encrypt<R extends RecordDeclaration, const F extends CiphertextFieldName<R>>(
     values: readonly NoInfer<Plaintext<R>[F]>[],
     options: FieldOptions<R, F>,
   ): Promise<Result<Encrypted<R>[F][], RecipherError>>
@@ -343,8 +343,8 @@ export class Keyset {
     if (options.length === 1 && isRecordCall(first)) {
       return encryptRecord(native, values, first as object)
     }
-    // The binding tells no options from options given as `undefined`, so
-    // only the arguments the caller gave are passed on.
+    // The language adapter tells no options from options given as
+    // `undefined`, so only the arguments the caller gave are passed on.
     return settle(native.encrypt(values, ...options), (value) => value)
   }
 
@@ -369,11 +369,11 @@ export class Keyset {
     encrypted: readonly NoInfer<Encrypted<R>>[],
     options: RecordOptions<R>,
   ): Promise<Result<Plaintext<R>[], RecipherError>>
-  decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+  decrypt<R extends RecordDeclaration, const F extends CiphertextFieldName<R>>(
     encrypted: NoInfer<Encrypted<R>[F]>,
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F], RecipherError>>
-  decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+  decrypt<R extends RecordDeclaration, const F extends CiphertextFieldName<R>>(
     encrypted: readonly NoInfer<Encrypted<R>[F]>[],
     options: FieldOptions<R, F>,
   ): Promise<Result<Plaintext<R>[F][], RecipherError>>
@@ -406,8 +406,8 @@ export type CipherClass = typeof Cipher
 export type KeysetClass = typeof Keyset
 
 /**
- * The `Ciphertext` class's type. A ciphertext is the binding's own object,
- * so the class has only its static side: `fromBytes` and `instanceof`.
+ * The `Ciphertext` class's type. A ciphertext is the language adapter's own
+ * object, so the class has only its static side: `fromBytes` and `instanceof`.
  */
 export interface CiphertextClass {
   /** The class's name, `'Ciphertext'`. */

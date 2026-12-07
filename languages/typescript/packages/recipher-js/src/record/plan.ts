@@ -1,7 +1,7 @@
 /**
  * Plans: stack-encrypt's description of how to encrypt each field of a
  * record. This module turns a declaration into a plan object, and the
- * language binding reads it with `RecordPlan.read`. stack-encrypt checks
+ * language adapter reads it with `RecordPlan.read`. stack-encrypt checks
  * the plan then.
  *
  * The package reads each frozen declaration once, at the first of these
@@ -28,7 +28,7 @@ export interface Compiled {
   /** Every field's name, in the declaration's order. */
   readonly order: readonly string[]
   /** Each encrypted field's null mode, by name. */
-  readonly sealed: ReadonlyMap<string, NullMode | undefined>
+  readonly ciphertextFields: ReadonlyMap<string, NullMode | undefined>
   /** The passthrough fields' names. */
   readonly passthrough: ReadonlySet<string>
   /** Each encrypted field's entry in a plan, by name. */
@@ -102,12 +102,13 @@ function compile(declaration: unknown): Result<Compiled, RecipherError> {
     if (read.isErr()) {
       return err(read.error)
     }
-    const { name, fields, order, sealed, passthrough, entries } = read.value
+    const { name, fields, order, ciphertextFields, passthrough, entries } =
+      read.value
     frozen = deeplyFrozen(declaration as object, fields)
     compiled = readPlan(Object.fromEntries(entries), name).map((plan) => ({
       name,
       order,
-      sealed,
+      ciphertextFields,
       passthrough,
       entries,
       plan,
@@ -125,7 +126,7 @@ function compile(declaration: unknown): Result<Compiled, RecipherError> {
   return compiled
 }
 
-/** The binding's plan of `plan`, a plan object of the declaration `name`. */
+/** The language adapter's plan of `plan`, a plan object of the declaration `name`. */
 function readPlan(
   plan: object,
   name: string,
@@ -158,7 +159,7 @@ export function fieldPlan(
  *
  * The `Err` is the first refusal. The error's `record` names the
  * declaration, and its `field` names the field, where there is one. When the language
- * binding did not load, the `Err` says why.
+ * adapter did not load, the `Err` says why.
  */
 export function checkDeclarations(
   declarations: readonly RecordDeclaration[],
@@ -231,11 +232,11 @@ export function readOptions(
   if (compiled.isErr()) {
     return err(compiled.error)
   }
-  const { name, sealed, passthrough } = compiled.value
+  const { name, ciphertextFields, passthrough } = compiled.value
   if (field === undefined) {
     return ok({ compiled: compiled.value, field: undefined })
   }
-  if (typeof field !== 'string' || !sealed.has(field)) {
+  if (typeof field !== 'string' || !ciphertextFields.has(field)) {
     const message =
       typeof field === 'string' && passthrough.has(field)
         ? 'the field is passed through, so it has no ciphertext'

@@ -7,8 +7,8 @@ import { inspect } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import {
   checkDeclarations,
+  ciphertext,
   type Encrypted,
-  encrypt,
   kinds,
   passthrough,
   record,
@@ -17,11 +17,11 @@ import { testCipher } from '../testing'
 
 const UserRecord = record('users', {
   id: passthrough<bigint>(),
-  email: encrypt(kinds.string, { index: ['equality'] }),
-  name: encrypt(kinds.string, { index: ['match'] }),
-  age: encrypt(kinds.int32, { index: ['equality', 'ore'] }),
-  rank: encrypt(kinds.int16, { index: ['equality'], null: 'sealed' }),
-  notes: encrypt(kinds.string, { null: 'sql' }),
+  email: ciphertext(kinds.string, { index: ['equality'] }),
+  name: ciphertext(kinds.string, { index: ['match'] }),
+  age: ciphertext(kinds.int32, { index: ['equality', 'ore'] }),
+  rank: ciphertext(kinds.int16, { index: ['equality'], null: 'sealed' }),
+  notes: ciphertext(kinds.string, { null: 'sql' }),
 })
 
 const user = {
@@ -108,7 +108,7 @@ describe('a record', () => {
     const { cipher } = await keyset()
     const Notes = record('notes', {
       id: passthrough<bigint>(),
-      body: encrypt(kinds.string, { null: 'sql' }),
+      body: ciphertext(kinds.string, { null: 'sql' }),
     })
     const opened = await cipher.decrypt(
       { id: 1n, body: null },
@@ -190,11 +190,11 @@ describe('an encrypted record', () => {
     const { cipher, keyset: k } = await keyset()
     const Other = record('others', {
       id: passthrough<bigint>(),
-      email: encrypt(kinds.string, { index: ['equality'] }),
-      name: encrypt(kinds.string, { index: ['match'] }),
-      age: encrypt(kinds.int32, { index: ['equality', 'ore'] }),
-      rank: encrypt(kinds.int16, { index: ['equality'], null: 'sealed' }),
-      notes: encrypt(kinds.string, { null: 'sql' }),
+      email: ciphertext(kinds.string, { index: ['equality'] }),
+      name: ciphertext(kinds.string, { index: ['match'] }),
+      age: ciphertext(kinds.int32, { index: ['equality', 'ore'] }),
+      rank: ciphertext(kinds.int16, { index: ['equality'], null: 'sealed' }),
+      notes: ciphertext(kinds.string, { null: 'sql' }),
     })
     const encrypted = (await k.encrypt(user, { record: UserRecord })).unwrap()
     const opened = await cipher.decrypt(encrypted, { record: Other })
@@ -205,7 +205,7 @@ describe('an encrypted record', () => {
 describe('a declaration', () => {
   it('that stack-encrypt refuses is an Err that names the declaration', () => {
     const Bad = record('flags', {
-      on: encrypt(kinds.boolean, { index: ['ore'] }),
+      on: ciphertext(kinds.boolean, { index: ['ore'] }),
     })
     const refused = checkDeclarations([Bad])
     expect(refused.err()?.record).toBe('flags')
@@ -216,7 +216,7 @@ describe('a declaration', () => {
   it('that stack-encrypt refuses stops Cipher.create first', async () => {
     const { Cipher } = await import('../index')
     const Bad = record('flags', {
-      on: encrypt(kinds.boolean, { index: ['ore'] }),
+      on: ciphertext(kinds.boolean, { index: ['ore'] }),
     })
     const made = await Cipher.create({ records: [Bad] })
     expect(made.err()?.record).toBe('flags')

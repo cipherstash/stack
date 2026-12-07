@@ -11,17 +11,17 @@ import type {
   RecipherError,
   Result,
 } from '../index'
-import { encrypt, kinds, nullable, passthrough, record } from '../index'
+import { ciphertext, kinds, nullable, passthrough, record } from '../index'
 
 type Exact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 function check<_ extends true>(): void {}
 
 const UserRecord = record('users', {
   id: passthrough<bigint>(),
-  email: encrypt(kinds.string, { index: ['equality'] }),
-  name: encrypt(kinds.string, { index: ['match'] }),
-  age: encrypt(kinds.int32, { index: ['equality', 'ore'] }),
-  notes: encrypt(kinds.string),
+  email: ciphertext(kinds.string, { index: ['equality'] }),
+  name: ciphertext(kinds.string, { index: ['match'] }),
+  age: ciphertext(kinds.int32, { index: ['equality', 'ore'] }),
+  notes: ciphertext(kinds.string),
 })
 
 // The plaintext record: an integer field is a bigint at every width.
@@ -35,8 +35,8 @@ check<
 // A field that accepts a null may be null. A sealed null is encrypted like a
 // value. A SQL null is a null in the encrypted record.
 const withNulls = record('n', {
-  sealed: encrypt(kinds.int64, { index: ['equality'], null: 'sealed' }),
-  sql: encrypt(kinds.string, { null: 'sql' }),
+  sealed: ciphertext(kinds.int64, { index: ['equality'], null: 'sealed' }),
+  sql: ciphertext(kinds.string, { null: 'sql' }),
 })
 check<
   Exact<
@@ -47,9 +47,9 @@ check<
 // A field's kind is not `nullable(..)`: the null mode says whether the
 // field takes a null.
 // @ts-expect-error: a field's kind is not nullable(..).
-void encrypt(nullable(kinds.int64))
+void ciphertext(nullable(kinds.int64))
 // @ts-expect-error: a field's kind is not nullable(..).
-void encrypt(nullable(kinds.string), { null: 'sql' })
+void ciphertext(nullable(kinds.string), { null: 'sql' })
 declare const encryptedNullable: Encrypted<typeof withNulls>
 check<Exact<typeof encryptedNullable.sealed.equality, Uint8Array>>()
 // @ts-expect-error: a SQL null field may be null in the encrypted record.
@@ -68,13 +68,13 @@ void encrypted.name.equality
 
 // Each kind's type.
 const all = record('all', {
-  flag: encrypt(kinds.boolean),
-  real: encrypt(kinds.float32),
-  price: encrypt(kinds.decimal),
-  day: encrypt(kinds.date),
-  at: encrypt(kinds.timestamp),
-  blob: encrypt(kinds.bytes),
-  small: encrypt(kinds.uint8),
+  flag: ciphertext(kinds.boolean),
+  real: ciphertext(kinds.float32),
+  price: ciphertext(kinds.decimal),
+  day: ciphertext(kinds.date),
+  at: ciphertext(kinds.timestamp),
+  blob: ciphertext(kinds.bytes),
+  small: ciphertext(kinds.uint8),
 })
 check<
   Exact<
@@ -214,8 +214,8 @@ check<Exact<typeof ages, Result<bigint[], RecipherError>>>()
 {
   const UserRecord = record('users', {
     id: passthrough<bigint>(),
-    email: encrypt(kinds.string, { index: ['equality'] }),
-    age: encrypt(kinds.int32, { index: ['equality'], null: 'sealed' }),
+    email: ciphertext(kinds.string, { index: ['equality'] }),
+    age: ciphertext(kinds.int32, { index: ['equality'], null: 'sealed' }),
   })
   const user = { id: 1n, email: 'ada@example.com', age: 36n }
   const encrypted = await keyset.encrypt(user, { record: UserRecord })
@@ -240,4 +240,4 @@ check<Exact<typeof ages, Result<bigint[], RecipherError>>>()
 // A declaration is plain data, read by any library.
 check<Exact<typeof UserRecord.type, 'record'>>()
 check<Exact<typeof UserRecord.name, 'users'>>()
-check<Exact<typeof UserRecord.fields.email.type, 'sealed'>>()
+check<Exact<typeof UserRecord.fields.email.type, 'ciphertext'>>()

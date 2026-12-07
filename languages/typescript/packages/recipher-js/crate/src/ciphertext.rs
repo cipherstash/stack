@@ -17,7 +17,7 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::error::{Error, RecipherErrorFields};
 use crate::js;
-use crate::outcome::{failed, not_made, settle, Outcome};
+use crate::result::{failed, not_made, settle, NativeResult};
 
 /// One encrypted value: the engine's opaque ciphertext of the whole value,
 /// with its own data key. A data key is the key that encrypts one value.
@@ -62,8 +62,8 @@ impl Declared {
     }
 }
 
-/// A decrypted value, before the binding builds it in JavaScript. Both forms
-/// are plaintext. Both are wiped when they drop.
+/// A decrypted value, before the language adapter builds it in JavaScript. Both
+/// forms are plaintext. Both are wiped when they drop.
 #[derive(OpaqueDebug)]
 pub(crate) enum Opened {
     /// A value of the engine's value model, in a frame.
@@ -105,7 +105,7 @@ impl Ciphertext {
     /// nullable. Returns `recipher_js::opened_type` for a value encrypted as
     /// another type. Returns `recipher_js::not_a_document` for a JSON kind
     /// whose value is not a JSON document.
-    pub(crate) fn opened(&self, value: OwnedFrame) -> Outcome<Opened> {
+    pub(crate) fn opened(&self, value: OwnedFrame) -> NativeResult<Opened> {
         opened_as(self.opens_as, value)
     }
 }
@@ -132,12 +132,12 @@ impl Ciphertext {
         let Some(bytes) = bytes_of(bytes) else {
             return failed(env, Error::NotBytes.into());
         };
-        let outcome = kind_of(env, kind).and_then(|opens_as| {
+        let result = kind_of(env, kind).and_then(|opens_as| {
             stack_encrypt::Ciphertext::from_bytes(&bytes)
                 .map(|sealed| Ciphertext::new(sealed, opens_as))
                 .map_err(|error| RecipherErrorFields::engine(&error))
         });
-        settle(env, outcome, |env, ciphertext| {
+        settle(env, result, |env, ciphertext| {
             Ok(ciphertext
                 .into_instance(env)
                 .map_err(not_made)?
@@ -212,7 +212,7 @@ fn given(value: Option<Unknown<'_>>) -> Option<Unknown<'_>> {
 
 /// Returns the kind that `value` names, or `None` when `value` is absent or
 /// `undefined`.
-fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<Declared>> {
+fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> NativeResult<Option<Declared>> {
     let Some(value) = given(value) else {
         return Ok(None);
     };
@@ -232,9 +232,9 @@ fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> Outcome<Option<Declared>> {
 ///   key is `kind`, `null` included;
 /// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
 ///   `nullable(..)` of one.
-pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> Outcome<Option<Declared>> {
-    // A missing argument reaches the binding as `undefined`. `null` is read,
-    // and refused like any other value that is not `{ kind }`.
+pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> NativeResult<Option<Declared>> {
+    // A missing argument reaches the language adapter as `undefined`. `null` is
+    // read, and refused like any other value that is not `{ kind }`.
     let Some(value) = given(Some(value)) else {
         return Ok(None);
     };
@@ -249,7 +249,7 @@ pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> Outcome<Option<Dec
 
 /// Returns the kind that `argument` names, when it is one of `kinds`, or
 /// `nullable(..)` of one.
-fn named(argument: &KindArgument) -> Outcome<Declared> {
+fn named(argument: &KindArgument) -> NativeResult<Declared> {
     let kind = argument
         .name
         .parse::<ValueKind>()
@@ -265,10 +265,10 @@ fn named(argument: &KindArgument) -> Outcome<Declared> {
 /// Returns whether a stored ciphertext can be read as `kind`: whether
 /// `kind` is one of the package's `kinds`.
 ///
-/// The engine has names for more kinds than the package exports. The list
-/// here is the kinds a ciphertext decrypts as, so a kind the engine adds is
-/// refused until the package has it. A suite that loads the binding checks
-/// the list against `kinds`.
+/// The engine has names for more kinds than the package exports. The list here
+/// is the kinds a ciphertext decrypts as, so a kind the engine adds is refused
+/// until the package has it. A suite that loads the language adapter checks the
+/// list against `kinds`.
 fn readable(kind: ValueKind) -> bool {
     integer(kind)
         || matches!(
@@ -317,7 +317,7 @@ pub(crate) fn fixed_width(kind: ValueKind) -> bool {
 /// A value of that kind is returned unchanged. The engine's `read` converts
 /// an integer to another integer width, or a float to another float width,
 /// when the conversion is exact. Any other value is refused.
-fn as_kind(kind: ValueKind, value: OwnedFrame) -> Outcome<OwnedFrame> {
+fn as_kind(kind: ValueKind, value: OwnedFrame) -> NativeResult<OwnedFrame> {
     let refused = || RecipherErrorFields::from(Error::OpenedType { kind });
     let opened = value.frame().kind();
     if opened == Some(kind) {
@@ -333,7 +333,7 @@ fn as_kind(kind: ValueKind, value: OwnedFrame) -> Outcome<OwnedFrame> {
 }
 
 /// Returns a decrypted value as `opens_as`, for [`Ciphertext::opened`].
-fn opened_as(opens_as: Option<Declared>, value: OwnedFrame) -> Outcome<Opened> {
+fn opened_as(opens_as: Option<Declared>, value: OwnedFrame) -> NativeResult<Opened> {
     let Some(declared) = opens_as else {
         return Ok(Opened::Value(value));
     };

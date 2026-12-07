@@ -31,41 +31,44 @@ export type Index = 'equality' | 'match' | 'ore' | 'ope'
 export type NullMode = 'sealed' | 'sql'
 
 /**
- * A field that is encrypted, and indexed if it names indexes. The code calls
- * an encrypted field a sealed field.
+ * Declares an encrypted field. stack-encrypt encrypts the field's value to
+ * a ciphertext. It also derives a term for each index the declaration
+ * names. Make one with `ciphertext(..)`.
  */
-export interface SealedField<
+export interface CiphertextDeclaration<
   K extends Kind = Kind,
   I extends readonly Index[] = readonly Index[],
   N extends NullMode | undefined = NullMode | undefined,
 > {
-  readonly type: 'sealed'
+  readonly type: 'ciphertext'
   readonly kind: K
   readonly index: I
   readonly null?: N
 }
 
 /**
- * A field kept as it is: **not encrypted and not authenticated.** Anyone
- * with the encrypted record can read the field, change it, or remove it.
- * The encrypted fields still decrypt after that. Use a passthrough field
- * only for values that are not secret. Treat the value read back as
- * untrusted.
+ * Declares a field that is kept as it is: **not encrypted and not
+ * authenticated.** Make one with `passthrough()`.
+ *
+ * Anyone with the encrypted record can read the field, change it, or
+ * remove it. The encrypted fields still decrypt after that. Use a
+ * passthrough field only for values that are not secret. Treat the value
+ * read back as untrusted.
  *
  * A passthrough value never reaches stack-encrypt. The package copies it
  * from the record to the encrypted record, and back.
  */
-export interface PassthroughField<T = unknown> {
+export interface PassthroughDeclaration<T = unknown> {
   readonly type: 'passthrough'
   /** Stores `T` for the type checker. The property never exists at run time. */
   readonly __value?: T
 }
 
 /** The declaration of a field of a record. */
-export type Field = SealedField | PassthroughField
+export type FieldDeclaration = CiphertextDeclaration | PassthroughDeclaration
 
 /** Options for an encrypted field. */
-export interface SealedOptions<
+export interface CiphertextOptions<
   I extends readonly Index[],
   N extends NullMode | undefined,
 > {
@@ -81,8 +84,8 @@ export interface SealedOptions<
 /** A record declaration: a plain, frozen object, made by `record(..)`. */
 export interface RecordDeclaration<
   Name extends string = string,
-  F extends { readonly [field: string]: Field } = {
-    readonly [field: string]: Field
+  F extends { readonly [field: string]: FieldDeclaration } = {
+    readonly [field: string]: FieldDeclaration
   },
 > {
   /**
@@ -104,13 +107,13 @@ export interface RecordDeclaration<
 export type Plaintext<R> =
   R extends RecordDeclaration<string, infer F>
     ? {
-        -readonly [P in keyof F]: F[P] extends SealedField<
+        -readonly [P in keyof F]: F[P] extends CiphertextDeclaration<
           infer K,
           readonly Index[],
           infer N
         >
           ? ValueOf<K> | (N extends NullMode ? null : never)
-          : F[P] extends PassthroughField<infer T>
+          : F[P] extends PassthroughDeclaration<infer T>
             ? T
             : never
       }
@@ -130,23 +133,23 @@ export type EncryptedField<I extends readonly Index[] = readonly Index[]> = {
 export type Encrypted<R> =
   R extends RecordDeclaration<string, infer F>
     ? {
-        readonly [P in keyof F]: F[P] extends SealedField<
+        readonly [P in keyof F]: F[P] extends CiphertextDeclaration<
           Kind,
           infer I,
           infer N
         >
           ? EncryptedField<I> | (N extends 'sql' ? null : never)
-          : F[P] extends PassthroughField<infer T>
+          : F[P] extends PassthroughDeclaration<infer T>
             ? T
             : never
       }
     : never
 
 /** The names of the encrypted fields of the declaration `R`. */
-export type SealedFieldName<R> =
+export type CiphertextFieldName<R> =
   R extends RecordDeclaration<string, infer F>
     ? {
-        [P in keyof F]: F[P] extends SealedField ? P : never
+        [P in keyof F]: F[P] extends CiphertextDeclaration ? P : never
       }[keyof F] &
         string
     : never
@@ -176,7 +179,7 @@ export interface RecordOptions<R extends RecordDeclaration> {
  */
 export interface FieldOptions<
   R extends RecordDeclaration,
-  F extends SealedFieldName<R>,
+  F extends CiphertextFieldName<R>,
 > {
   /** The declaration of the field's record, from `record(..)`. */
   readonly record: R

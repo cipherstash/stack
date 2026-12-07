@@ -27,7 +27,7 @@ function fieldNode(
   value: unknown,
 ): Result<CipherTextNode | undefined, RecipherError> {
   if (value === null || value === undefined) {
-    return compiled.sealed.get(field) === 'sql'
+    return compiled.ciphertextFields.get(field) === 'sql'
       ? ok(undefined)
       : err(
           refusal(

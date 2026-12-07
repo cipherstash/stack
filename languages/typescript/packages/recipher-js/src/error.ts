@@ -1,12 +1,12 @@
 /**
  * `RecipherError`: the error that a failed call returns, as a value.
  *
- * The language binding is the compiled Rust code that this package loads. The
- * binding defines the error's fields (`RecipherErrorFields`, in the generated
- * `native.d.ts`), and every error the binding reports. A failed call of
- * the binding returns those fields, and the package makes the error from
- * them. This class is written in TypeScript because an error must
- * still exist when the binding did not load.
+ * The language adapter is the compiled Rust code that this package loads. The
+ * language adapter defines the error's fields (`RecipherErrorFields`, in the
+ * generated `native.d.ts`), and every error the language adapter reports. A
+ * failed call of the language adapter returns those fields, and the package
+ * makes the error from them. This class is written in TypeScript because an
+ * error must still exist when the language adapter did not load.
  */
 import type { ErrorCause, RecipherErrorFields, Severity } from '../native'
 import { hasBrand } from './result'
@@ -22,8 +22,8 @@ export type { ErrorCause, RecipherErrorFields, Severity }
  *   - the engine's error code, such as `stack_encrypt::aead`. The engine is
  *     Stack Encrypt, CipherStash's encryption engine;
  *   - the value bridge's code for a scalar it refused, such as
- *     `ERR_INTEGER_RANGE`. The value bridge is the part of the binding that
- *     converts JavaScript values;
+ *     `ERR_INTEGER_RANGE`. The value bridge is the part of the language adapter
+ *     that converts JavaScript values;
  *   - the SDK's own code, such as `recipher_js::not_a_ciphertext`.
  * - `message` says what went wrong, in one line.
  * - `help` says what to do about the failure, when the error has that
@@ -94,9 +94,9 @@ const ERROR_BRAND = Symbol.for('@cipherstash/recipher.RecipherError')
 Object.defineProperty(RecipherError.prototype, ERROR_BRAND, { value: true })
 
 /**
- * An error that the TypeScript makes itself. The TypeScript makes one when
- * the binding did not load, or is not one this TypeScript can call. Every
- * other error holds the fields the binding reported.
+ * An error that the TypeScript makes itself. The TypeScript makes one when the
+ * language adapter did not load, or is not one this TypeScript can call. Every
+ * other error holds the fields the language adapter reported.
  */
 export function sdkError(code: string, message: string): RecipherError {
   return new RecipherError({ code, message })

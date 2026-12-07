@@ -1,25 +1,25 @@
 /**
- * Loads the language binding: the compiled Rust code that Node loads from
- * `recipher.node`. napi-rs is the Rust framework the binding is written
- * with, and it writes the binding's declarations to `native.d.ts`. Those
- * declarations are internal to the package.
+ * Loads the language adapter: the compiled Rust code that Node loads from
+ * `recipher.node`. The language adapter is written with napi-rs, a Rust
+ * framework. napi-rs writes the language adapter's declarations to
+ * `native.d.ts`. Those declarations are internal to the package.
  *
- * The binding has native handles and plain calls on them. Each call that
- * can fail returns a `Native.Result`, a plain object that `settled` in
+ * The language adapter has native handles and plain calls on them. Each call
+ * that can fail returns a `Native.Result`, a plain object that `settled` in
  * `./native-result` turns into a `Result`. The classes an application uses are
  * the TypeScript classes in `./cipher`, over those handles.
  *
- * The binding needs one thing from this module: the factory that the
+ * The language adapter needs one thing from this module: the factory that the
  * wrapper classes' static `from(text)` calls (`installWrapperFrom`). Node
- * loads the binding once per process, and the ECMAScript module (ESM)
+ * loads the language adapter once per process, and the ECMAScript module (ESM)
  * build and the CommonJS build of this package share it. The first build
- * to load installs its factory, and the binding keeps it.
+ * to load installs its factory, and the language adapter keeps it.
  *
- * The binding is loaded when this module is imported. If it does not
- * load, every call returns an `Err` and none throws. The same happens when
- * the binding reports a binding interface version other than this
- * TypeScript's. The binding interface version is a number that the binding
- * and this TypeScript both state. The two numbers must match.
+ * The language adapter is loaded when this module is imported. If it does not
+ * load, every call returns an `Err` and none throws. The same happens when the
+ * language adapter reports a binding interface version other than this
+ * TypeScript's. The binding interface version is a number that the language
+ * adapter and this TypeScript both state. The two numbers must match.
  */
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -30,20 +30,22 @@ import { settled } from './native-result'
 import { err, ok, type Result } from './result'
 
 /**
- * The binding interface version of this TypeScript. The binding must report
- * the same number, `BINDING_INTERFACE` in `crate/src/lib.rs`. So `load`
- * refuses a binding built from older or newer code, instead of calling a
- * method whose arguments or result changed shape. Add 1 to the number here
- * and in the crate when a class, a method, or a returned value of the binding
- * changes shape after a release. A change between releases needs no new
- * number, because no binding was released with the old shape.
+ * The binding interface version of this TypeScript. The language adapter must
+ * report the same number, `BINDING_INTERFACE` in `crate/src/lib.rs`. So `load`
+ * refuses a language adapter built from older or newer code, instead of calling
+ * a method whose arguments or result changed shape.
+ *
+ * After a release, add 1 to the number here and in the crate when the
+ * language adapter changes shape. A changed class, method or returned value
+ * is a change of shape. A change between releases needs no new number,
+ * because no language adapter was released with the old shape.
  */
 export const BINDING_INTERFACE = 1
 
-/** The language binding's exports, as `native.d.ts` declares them. */
+/** The language adapter's exports, as `native.d.ts` declares them. */
 export type Binding = typeof Native
 
-/** The exports that `load` checks the binding has. */
+/** The exports that `load` checks the language adapter has. */
 const EXPORTS = [
   'Cipher',
   'Keyset',
@@ -62,10 +64,10 @@ const EXPORTS = [
 ] as const
 
 /**
- * Load the language binding at `path` with `require`. Then check that this
- * TypeScript can call it: the binding must export every name in
- * `EXPORTS`, and report the binding interface version `BINDING_INTERFACE`.
- * Then give the binding the factory for the wrapper classes, and freeze its
+ * Load the language adapter at `path` with `require`. Then check that this
+ * TypeScript can call it: the language adapter must export every name in
+ * `EXPORTS`, and report the binding interface version `BINDING_INTERFACE`. Then
+ * give the language adapter the factory for the wrapper classes, and freeze its
  * classes.
  */
 export function load(
@@ -141,7 +143,10 @@ export function load(
   return ok(binding)
 }
 
-/** This package's language binding, loaded once, when this module is imported. */
+/**
+ * This package's language adapter, loaded once, when this module is
+ * imported.
+ */
 export const binding: Result<Binding, RecipherError> = load(
   createRequire(import.meta.url),
   join(dirname(fileURLToPath(import.meta.url)), '..', 'recipher.node'),

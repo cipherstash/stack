@@ -23,9 +23,9 @@
 //! [`RecipherErrorFields`]. So a call that reads a value returns a failure
 //! instead of throwing.
 //!
-//! When an application's getter throws, the binding catches the exception
-//! and drops it without copying it. The exception's message may contain
-//! the value.
+//! When an application's getter throws, the language adapter catches the
+//! exception and drops it without copying it. The exception's message may
+//! contain the value.
 
 use napi::bindgen_prelude::{FromNapiValue, JsObjectValue, JsValue, Object, Unknown};
 use napi::{Env, Status, ValueType};
@@ -36,7 +36,7 @@ use vitaminc_protected::Buffer;
 
 use crate::ciphertext::Opened;
 use crate::error::{Error, RecipherErrorFields};
-use crate::outcome::settle;
+use crate::result::settle;
 
 /// Reads a JavaScript value into a frame of the engine's value model.
 ///
@@ -177,9 +177,9 @@ fn not_built(env: &Env, fault: &JsFault) -> RecipherErrorFields {
     }
 }
 
-/// Gives the wrapper classes the factory that their static `from(text)`
-/// calls. The package's TypeScript calls this once, when it loads the
-/// binding. Its factory calls [`wrapper_from`] and turns the outcome into a
+/// Gives the wrapper classes the factory that their static `from(text)` calls.
+/// The package's TypeScript calls this once, when it loads the language
+/// adapter. Its factory calls [`wrapper_from`] and turns the result into a
 /// `Result`, so `RcDate.from(text)` returns a `Result` and never throws.
 ///
 /// Returns `true` when the factory was installed. Returns `false` when this
@@ -192,10 +192,11 @@ pub fn install_wrapper_from(env: Env, factory: Unknown<'_>) -> napi::Result<bool
     Wrappers::get(&env)?.install_from(factory)
 }
 
-/// Returns the outcome of `from(text)` on the wrapper class `name`: a new
-/// instance, or a failure with the code the value bridge gives an instance
-/// holding that text when it is encrypted, such as `ERR_INVALID_DATE`. So
-/// `RcDate.from(text)` refuses what `encrypt` would refuse.
+/// Returns the result of `from(text)` on the wrapper class `name`. The
+/// result is a new instance, or a failure. The failure has the code that
+/// the value bridge gives when it encrypts an instance with that text, such
+/// as `ERR_INVALID_DATE`. So `RcDate.from(text)` refuses what `encrypt`
+/// would refuse.
 ///
 /// Throws a `TypeError` when `name` is not the name of a wrapper class.
 /// Only the factory calls this, with the name of the class whose `from`

@@ -4,14 +4,14 @@
  * encrypted with indexes, or passed through unencrypted.
  *
  * ```ts
- * import { encrypt, kinds, passthrough, record } from '@cipherstash/recipher'
+ * import { ciphertext, kinds, passthrough, record } from '@cipherstash/recipher'
  *
  * export const UserRecord = record('users', {
  *   id: passthrough<bigint>(),
- *   email: encrypt(kinds.string, { index: ['equality'] }),
- *   name: encrypt(kinds.string, { index: ['match'] }),
- *   age: encrypt(kinds.int32, { index: ['equality'], null: 'sealed' }),
- *   notes: encrypt(kinds.string, { null: 'sql' }),
+ *   email: ciphertext(kinds.string, { index: ['equality'] }),
+ *   name: ciphertext(kinds.string, { index: ['match'] }),
+ *   age: ciphertext(kinds.int32, { index: ['equality'], null: 'sealed' }),
+ *   notes: ciphertext(kinds.string, { null: 'sql' }),
  * })
  * ```
  *
@@ -25,7 +25,7 @@
  * uses only the files before it.
  */
 
-export { encrypt, passthrough, record } from './declaration'
+export { ciphertext, passthrough, record } from './declaration'
 export { decryptRecord, type RecordOpener } from './decrypt'
 export { encryptRecord } from './encrypt'
 export {
@@ -35,17 +35,17 @@ export {
 } from './plan'
 export type {
   CipherOptions,
+  CiphertextDeclaration,
+  CiphertextFieldName,
+  CiphertextOptions,
   Encrypted,
   EncryptedField,
-  Field,
+  FieldDeclaration,
   FieldOptions,
   Index,
   NullMode,
-  PassthroughField,
+  PassthroughDeclaration,
   Plaintext,
   RecordDeclaration,
   RecordOptions,
-  SealedField,
-  SealedFieldName,
-  SealedOptions,
 } from './types'
