@@ -25,8 +25,9 @@ describe('RecipherError', () => {
     )
   })
 
-  it('keeps the help, URL, fields and causes the binding gives it', () => {
-    // `settled` calls the constructor with the fields the binding reported.
+  it('keeps the help, URL, fields and causes the language adapter gives it', () => {
+    // `settled` calls the constructor with the fields the language adapter
+    // reported.
     const error = new RecipherError({
       code: 'stack_kms::x',
       message: 'refused',
@@ -53,7 +54,7 @@ describe('RecipherError', () => {
     expect(Object.isFrozen(error.causes)).toBe(true)
   })
 
-  it('defaults what the binding leaves out', () => {
+  it('defaults what the language adapter leaves out', () => {
     const error = new RecipherError({ code: 'stack_kms::x', message: 'm' })
     expect(error.help).toBeUndefined()
     expect(error.url).toBeUndefined()

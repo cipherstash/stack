@@ -3,11 +3,12 @@
  *
  * - The ECMAScript module (ESM) build and the CommonJS build in one process.
  *   An application imports the package, and a dependency requires it. Both
- *   builds load the same language binding. Each build has its own classes,
+ *   builds load the same language adapter. Each build has its own classes,
  *   and each recognises the other's. A ciphertext from either build
  *   decrypts in the other.
  * - The package with no native build at all.
- * - The built declarations, which must name nothing of the binding's.
+ * - The built declarations. They must name nothing of the language
+ *   adapter's.
  *
  * The first two cases run the built `dist/` in a Node process of its own.
  * `test:addon` builds `dist/` first.
@@ -148,11 +149,11 @@ describe('the ESM and CommonJS builds in one process', () => {
   })
 })
 
-// A worker thread has a JavaScript environment of its own. It loads its
-// own copy of the package, with its own Result classes. The binding keeps
-// separate state for it, such as the wrapper classes' factory. The main
-// thread loads the package first. So a worker that relied on the main
-// thread's setup would fail here.
+// A worker thread has a JavaScript environment of its own. It loads its own
+// copy of the package, with its own Result classes. The language adapter keeps
+// separate state for it, such as the wrapper classes' factory. The main thread
+// loads the package first. So a worker that relied on the main thread's setup
+// would fail here.
 const WORKER = `
 import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
@@ -218,7 +219,7 @@ describe('a worker thread', () => {
 })
 
 describe('the built declarations', () => {
-  it("name none of the language binding's calls or types", () => {
+  it("name none of the language adapter's calls or types", () => {
     const dir = fileURLToPath(new URL('../../dist', import.meta.url))
     const declarations = readdirSync(dir).filter((file) =>
       /\.d\.c?ts$/.test(file),

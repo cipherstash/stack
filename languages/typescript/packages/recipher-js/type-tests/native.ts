@@ -1,9 +1,9 @@
-// Compile-time tests: `pnpm run typecheck` compiles this file and nothing
-// runs it. `Cipher` and `Keyset` are TypeScript classes over the language
-// binding, whose own declarations napi-rs generates in `native.d.ts`. These
-// check that the exported signatures say what the API promises, and that
-// none of the binding's outcomes reaches them. Each `@ts-expect-error` is a
-// line that must not compile.
+// Compile-time tests: `pnpm run typecheck` compiles this file and nothing runs
+// it. `Cipher` and `Keyset` are TypeScript classes over the language adapter,
+// whose own declarations napi-rs generates in `native.d.ts`. These check that
+// the exported signatures say what the API promises, and that none of the
+// language adapter's outcomes reaches them. Each `@ts-expect-error` is a line
+// that must not compile.
 import type * as Native from '../native'
 import {
   Cipher,
@@ -26,10 +26,10 @@ type Equal<A, B> =
     ? true
     : false
 
-// The public types are the package's own, not the binding's.
+// The public types are the package's own, not the language adapter's.
 check<Equal<Cipher, Native.Cipher> extends true ? false : true>()
 check<Equal<Keyset, Native.Keyset> extends true ? false : true>()
-// The binding's ciphertext is a public `Ciphertext`, of any type.
+// The language adapter's ciphertext is a public `Ciphertext`, of any type.
 declare const native: Native.Ciphertext
 const asPublic: Ciphertext<number> = native
 void asPublic

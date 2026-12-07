@@ -35,9 +35,9 @@ export interface TestCipherOptions {
  *
  * Resolves to an `Err` with the code `recipher_js::testing_seed` in these
  * cases: the seed is not 32 bytes, `options` is not an object, or reading
- * `options.seed` throws. Resolves to an
- * `Err` with the code `recipher_js::no_testing` when the language binding has no
- * test cipher. Only the debug build of the binding (`build:debug`) has one.
+ * `options.seed` throws. Resolves to an `Err` with the code
+ * `recipher_js::no_testing` when the language adapter has no test cipher. Only
+ * the debug build of the language adapter (`build:debug`) has one.
  */
 export async function testCipher(
   options?: TestCipherOptions | null,
@@ -47,14 +47,15 @@ export async function testCipher(
     if (options === undefined || options === null) {
       seed = new Uint8Array(32).fill(DEFAULT_SEED_BYTE)
     } else if (typeof options !== 'object') {
-      // A number, string or other primitive is not options. `undefined` is
-      // not a seed, so the binding refuses it with `recipher_js::testing_seed`.
+      // A number, string or other primitive is not options. `undefined` is not
+      // a seed, so the language adapter refuses it with
+      // `recipher_js::testing_seed`.
       seed = undefined
     } else {
       seed = options.seed ?? new Uint8Array(32).fill(DEFAULT_SEED_BYTE)
     }
   } catch {
-    // `undefined` is not a seed, so the binding refuses it with
+    // `undefined` is not a seed, so the language adapter refuses it with
     // `recipher_js::testing_seed`.
     seed = undefined
   }

@@ -1,8 +1,8 @@
 /**
- * Records through the language binding: the binding's `encryptRecord`
+ * Records through the language adapter: the language adapter's `encryptRecord`
  * returns a ciphertext tree, the TypeScript reader reads it, and its
  * `decryptRecord` takes it back. The package's classes do not have the two
- * calls yet, so these tests call the binding's handles.
+ * calls yet, so these tests call the language adapter's handles.
  */
 import { describe, expect, it } from 'vitest'
 import type * as Native from '../../native'
@@ -26,7 +26,10 @@ async function testHandle(): Promise<Native.Cipher> {
   return settled(await binding.unwrap().createTesting(seed)).unwrap()
 }
 
-/** The binding's two record calls, with their native results as `Result`s. */
+/**
+ * The language adapter's two record calls, with their native results as
+ * `Result`s.
+ */
 const calls = (cipher: Native.Cipher) => ({
   encryptRecord: async (
     record: unknown,

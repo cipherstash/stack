@@ -1,13 +1,17 @@
 /**
- * The stand-in wrapper classes. The stand-ins replace the binding's classes
- * when the binding did not load. None of these tests needs the binding.
+ * The stand-in wrapper classes. The stand-ins replace the language adapter's
+ * classes when the language adapter did not load. None of these tests needs the
+ * language adapter.
  */
 import { describe, expect, it } from 'vitest'
 import { sdkError } from '../../src/error'
 import { standInWrapper } from '../../src/values'
 
 const NAMES = ['RcDate', 'RcTimestamp', 'RcDecimal', 'RcUuid'] as const
-const LOAD_ERROR = sdkError('recipher_js::load', 'the binding did not load')
+const LOAD_ERROR = sdkError(
+  'recipher_js::load',
+  'the language adapter did not load',
+)
 
 describe('a stand-in wrapper class', () => {
   it('has the name of the class it stands in for', () => {

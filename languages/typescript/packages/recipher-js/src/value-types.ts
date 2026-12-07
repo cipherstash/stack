@@ -1,10 +1,10 @@
 /**
  * The types of the values the SDK encrypts, and of what they decrypt to.
  *
- * This module contains types only, and imports nothing. The binding's
- * generated declarations (`native.d.ts`) name these types in their
- * signatures. If a module here loaded the binding, the declarations would
- * import themselves.
+ * This module contains types only, and imports nothing. The language adapter's
+ * generated declarations (`native.d.ts`) name these types in their signatures.
+ * If a module here loaded the language adapter, the declarations would import
+ * themselves.
  */
 
 declare const wrapper: unique symbol

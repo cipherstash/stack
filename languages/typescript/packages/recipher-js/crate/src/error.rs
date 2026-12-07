@@ -1,5 +1,5 @@
-//! Every failure the binding reports, in the form of the object JavaScript
-//! receives.
+//! Every failure the language adapter reports, in the form of the object
+//! JavaScript receives.
 //!
 //! Each error is a miette diagnostic: an error with a code, a message and
 //! optional help. An error comes from one of three places:
@@ -14,13 +14,12 @@
 //! help, documentation URL, severity, structured fields and causes. No
 //! error here contains a plaintext, a key, a token or a ciphertext.
 //!
-//! A cause is an error that led to another error. For a cause that is one
-//! of CipherStash's own diagnostics, the failure includes its code and
-//! message. A diagnostic is CipherStash's own when its code is in one of
-//! [`OWN_CODES`]. Any other cause, a diagnostic of another library
-//! included, is reported as [`UNDESCRIBED_CAUSE`] and nothing else. Its
-//! message is text that CipherStash does not control, so the binding never
-//! copies it.
+//! A cause is an error that led to another error. For a cause that is one of
+//! CipherStash's own diagnostics, the failure includes its code and message. A
+//! diagnostic is CipherStash's own when its code is in one of [`OWN_CODES`].
+//! Any other cause, a diagnostic of another library included, is reported as
+//! [`UNDESCRIBED_CAUSE`] and nothing else. Its message is text that CipherStash
+//! does not control, so the language adapter never copies it.
 
 use std::error::Error as StdError;
 
@@ -31,8 +30,8 @@ use stack_encrypt::ErrorPayload;
 
 use crate::ciphertext::Declared;
 
-/// The SDK's own errors. They cover what the binding refuses before the
-/// engine reads it, and what goes wrong between the engine and JavaScript.
+/// The SDK's own errors. They cover what the language adapter refuses before
+/// the engine reads it, and what goes wrong between the engine and JavaScript.
 #[derive(Debug, thiserror::Error, Diagnostic)]
 pub(crate) enum Error {
     /// `undefined` given as a value.
@@ -52,7 +51,8 @@ pub(crate) enum Error {
     #[error("the value cannot be encrypted: it is not one the engine reads")]
     #[diagnostic(code(recipher_js::value))]
     Value,
-    /// A getter in the application threw while the binding read the value.
+    /// A getter in the application threw while the language adapter read the
+    /// value.
     #[error(
         "reading the value threw. The thrown error is not kept, because its message may hold the value"
     )]
@@ -162,10 +162,10 @@ pub(crate) enum Error {
         help("Build it with `pnpm --filter @cipherstash/recipher build:debug`.")
     )]
     NoTesting,
-    /// A call whose engine work returned no result.
-    #[error("the engine returned no result")]
+    /// A call whose stack-encrypt work returned no result.
+    #[error("stack-encrypt returned no result")]
     #[diagnostic(
-        code(recipher_js::outcome),
+        code(recipher_js::no_result),
         help("Report this as a bug in @cipherstash/recipher.")
     )]
     NoResult,
@@ -279,9 +279,9 @@ pub struct ErrorCause {
 /// The message reported for a cause from another library.
 pub const UNDESCRIBED_CAUSE: &str = "an error from another library";
 
-/// The most causes the binding reads from a cause chain. A chain this long
-/// is a loop or a bug. The limit means a looping chain cannot make the walk
-/// run forever.
+/// The most causes the language adapter reads from a cause chain. A chain this
+/// long is a loop or a bug. The limit means a looping chain cannot make the
+/// walk run forever.
 const MAX_CAUSES: usize = 16;
 
 /// The code prefixes of CipherStash's own diagnostics: the engine's
@@ -370,8 +370,8 @@ impl RecipherErrorFields {
     ) -> Self {
         let fields = payload.unwrap_or_default();
         Self {
-            // Every error the binding reports has a code, so JavaScript never
-            // receives this fallback.
+            // Every error the language adapter reports has a code, so
+            // JavaScript never receives this fallback.
             code: error.code().map_or_else(
                 || "recipher_js::unknown".to_owned(),
                 |code| code.to_string(),

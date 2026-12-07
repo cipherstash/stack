@@ -1,6 +1,6 @@
-//! The Node language binding of `@cipherstash/recipher`.
+//! The Node language adapter of `@cipherstash/recipher`.
 //!
-//! The binding is a thin layer over stack-encrypt. It has the native
+//! The language adapter is a thin layer over stack-encrypt. It has the native
 //! handles [`Cipher`], [`Keyset`], [`Ciphertext`], and [`Json`], and a few
 //! plain calls on them. The package's TypeScript defines the classes an
 //! application uses, with their types, over these handles. stack-encrypt
@@ -12,22 +12,23 @@
 //! and builds JavaScript values only through the `recipher-value-napi`
 //! crate. The `js` module does that.
 //!
-//! # Outcomes
+//! # Results
 //!
-//! A call that can fail returns an outcome instead of throwing:
-//! `{ ok: true, value }` or `{ ok: false, error }`, where `error` holds the
-//! fields of a `RecipherError`. An asynchronous call resolves to an
-//! outcome, and does not reject. The package's TypeScript turns each
-//! outcome into its `Result` class. The `outcome` module builds them.
+//! A call that can fail returns a result object instead of throwing:
+//! `{ ok: true, value }` or `{ ok: false, error }`. The `error` has the
+//! fields of a `RecipherError`. An asynchronous call resolves to a result
+//! object, and does not reject. The package's TypeScript declares the object as
+//! `Native.Result`, and turns each one into its `Result` class. The
+//! `result` module builds them.
 //!
-//! Every argument arrives as an untyped JavaScript value, and the binding
-//! checks it. So a value of the wrong type gives a failed outcome, not an
-//! exception.
+//! Every argument arrives as an untyped JavaScript value, and the language
+//! adapter checks it. So a value of the wrong type gives a failed result, not
+//! an exception.
 //!
-//! One call of the binding's throws: a method called without its object.
-//! The JavaScript engine checks the object and throws a `TypeError` before
-//! any of the binding's code runs. The package's classes never call a
-//! method that way.
+//! One call of the language adapter's throws: a method called without its
+//! object. The JavaScript engine checks the object and throws a `TypeError`
+//! before any of the language adapter's code runs. The package's classes never
+//! call a method that way.
 //!
 //! The wrapper classes are `RcDate`, `RcTimestamp`, `RcDecimal`, and
 //! `RcUuid`. The value bridge defines them in JavaScript. An application
@@ -39,12 +40,12 @@
 //! # The interface number
 //!
 //! [`binding_interface`] returns [`BINDING_INTERFACE`]. That number is the
-//! version of the interface that the package's TypeScript calls. The
-//! TypeScript states the same number, as `BINDING_INTERFACE` in
-//! `src/binding.ts`, and refuses a binding build that returns another one.
-//! So a binding built from older or newer code fails when it loads, with the
-//! code `recipher_js::binding_interface`. The build does not fail later, on
-//! a call whose arguments or result changed shape.
+//! version of the interface that the package's TypeScript calls. The TypeScript
+//! states the same number, as `BINDING_INTERFACE` in `src/binding.ts`, and
+//! refuses a language adapter build that returns another one. So a language
+//! adapter built from older or newer code fails when it loads, with the code
+//! `recipher_js::binding_interface`. The build does not fail later, on a call
+//! whose arguments or result changed shape.
 //!
 //! Add 1 to the number in both places when a class, a method, or a
 //! returned value changes shape after a release. A change between releases
@@ -66,8 +67,8 @@ mod ciphertext;
 mod error;
 mod js;
 mod json;
-mod outcome;
 mod record;
+mod result;
 
 #[cfg(all(test, feature = "testing"))]
 mod engine_tests;
@@ -83,11 +84,11 @@ use napi::Env;
 use napi_derive::napi;
 
 /// The version of the interface between the package's TypeScript and this
-/// binding build.
+/// build of the language adapter.
 pub const BINDING_INTERFACE: u32 = 1;
 
 /// Returns the version of the interface between the package's TypeScript
-/// and this binding build. The TypeScript refuses a build that returns
+/// and this language adapter build. The TypeScript refuses a build that returns
 /// another version.
 #[napi]
 pub fn binding_interface() -> u32 {
@@ -95,9 +96,9 @@ pub fn binding_interface() -> u32 {
 }
 
 /// Exports the value bridge's wrapper classes: `RcDate`, `RcTimestamp`,
-/// `RcDecimal`, and `RcUuid`. Each class represents a type that JavaScript
-/// does not have. The binding exports the classes so that JavaScript can make
-/// instances with their static `from(text)`. A decrypted value is then an
+/// `RcDecimal`, and `RcUuid`. Each class represents a type that JavaScript does
+/// not have. The language adapter exports the classes so that JavaScript can
+/// make instances with their static `from(text)`. A decrypted value is then an
 /// instance of the same classes.
 // napi's module registration calls this function. `clippy --all-targets`
 // also builds the crate as a test, where nothing calls it.

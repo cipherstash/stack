@@ -20,10 +20,10 @@
  * with an argument of the wrong type is an `Err`, not an exception.
  *
  * One exception is a method called without its object, as in
- * `stored.map(cipher.decrypt)`. The method throws a `TypeError` when it
- * reads its object's private native handle, before it calls the binding.
- * Call each method on its object:
- * `stored.map((ciphertext) => cipher.decrypt(ciphertext))`.
+ * `stored.map(cipher.decrypt)`. The method throws a `TypeError` when it reads
+ * its object's private native handle, before it calls the language adapter.
+ * Call each method on its object: `stored.map((ciphertext) =>
+ * cipher.decrypt(ciphertext))`.
  *
  * A class whose type has no constructor throws when `new` is called on it
  * anyway, from JavaScript or past a cast. Those classes are `Cipher`,

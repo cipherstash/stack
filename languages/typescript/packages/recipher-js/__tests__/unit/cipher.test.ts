@@ -1,6 +1,6 @@
 /**
  * The `Cipher`, `Keyset`, and `Ciphertext` classes, over a fake language
- * binding: none of these tests needs the native build.
+ * adapter: none of these tests needs the native build.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RecipherError } from '../../src/error'
@@ -13,7 +13,7 @@ const FAILED = {
   error: { code: 'stack_encrypt::refused', message: 'refused', fields: {} },
 } as const
 
-/** A fake binding that records each call's arguments. */
+/** A fake language adapter that records each call's arguments. */
 function fakeBinding() {
   const calls: { name: string; args: unknown[] }[] = []
   const record =
@@ -63,7 +63,7 @@ afterEach(() => {
   vi.doUnmock('../../src/binding')
 })
 
-describe('the classes over a binding', () => {
+describe('the classes over a language adapter', () => {
   it('make a cipher, and a keyset from it, from the native results', async () => {
     const { binding } = fakeBinding()
     const { Cipher, Keyset } = await classesOver(ok(binding))
@@ -102,7 +102,7 @@ describe('the classes over a binding', () => {
     expect(args('fromBytes')).toEqual([[new Uint8Array(1)]])
   })
 
-  it('recognise the binding ciphertext, and nothing else', async () => {
+  it('recognise the language adapter ciphertext, and nothing else', async () => {
     const { binding, NativeCiphertext } = fakeBinding()
     const { Ciphertext } = await classesOver(ok(binding))
     const read = Ciphertext.fromBytes(new Uint8Array(1)).unwrap()
@@ -159,7 +159,7 @@ describe('the classes over a binding', () => {
   })
 })
 
-describe('the classes when the binding did not load', () => {
+describe('the classes when the language adapter did not load', () => {
   const error = new RecipherError({
     code: 'recipher_js::load',
     message: 'did not load',

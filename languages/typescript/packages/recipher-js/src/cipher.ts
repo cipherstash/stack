@@ -1,15 +1,15 @@
 /**
  * The `Cipher`, `Keyset`, and `Ciphertext` classes.
  *
- * `Cipher` and `Keyset` are TypeScript classes over the language binding's
- * native handles. Each holds its handle in a private field, calls the
- * binding, and turns the binding's `Native.Result` into a `Result`. A ciphertext is
- * the binding's own object, because it is an opaque handle with nothing to
- * shape. `Ciphertext` here gives it its static `fromBytes` and its
- * `instanceof`.
+ * `Cipher` and `Keyset` are TypeScript classes over the language adapter's
+ * native handles. Each holds its handle in a private field, calls the language
+ * adapter, and turns the language adapter's `Native.Result` into a `Result`. A
+ * ciphertext is the language adapter's own object, because it is an opaque
+ * handle with nothing to shape. `Ciphertext` here gives it its static
+ * `fromBytes` and its `instanceof`.
  *
- * When the binding did not load, every call resolves to the `Err` that says
- * why, and `instanceof Ciphertext` is false for every value.
+ * When the language adapter did not load, every call resolves to the `Err`
+ * that says why. `instanceof Ciphertext` is then false for every value.
  */
 import type * as Native from '../native'
 import { binding } from './binding'
@@ -254,8 +254,8 @@ export class Keyset {
     values: unknown,
     ...options: [unknown?]
   ): Promise<Result<unknown, RecipherError>> {
-    // The binding tells no options from options given as `undefined`, so
-    // only the arguments the caller gave are passed on.
+    // The language adapter tells no options from options given as `undefined`,
+    // so only the arguments the caller gave are passed on.
     return settle(this.#native.encrypt(values, ...options), (value) => value)
   }
 
@@ -290,8 +290,8 @@ export type CipherClass = typeof Cipher
 export type KeysetClass = typeof Keyset
 
 /**
- * The `Ciphertext` class's type. A ciphertext is the binding's own object,
- * so the class has only its static side: `fromBytes` and `instanceof`.
+ * The `Ciphertext` class's type. A ciphertext is the language adapter's own
+ * object, so the class has only its static side: `fromBytes` and `instanceof`.
  */
 export interface CiphertextClass {
   /** The class's name, `'Ciphertext'`. */
