@@ -1,7 +1,7 @@
 /**
  * Plans: stack-encrypt's description of how to encrypt each field of a
  * record. This module turns a declaration into a plan object, and the
- * language adapter reads it with `RecordPlan.read`. stack-encrypt checks
+ * adapter reads it with `RecordPlan.read`. stack-encrypt checks
  * the plan then.
  *
  * The package reads each frozen declaration once, at the first of these
@@ -14,7 +14,7 @@
  * This module also reads the options of a record call.
  */
 import type * as Native from '../../native'
-import { binding } from '../binding'
+import { adapter } from '../adapter'
 import { RecipherError } from '../error'
 import { settled } from '../native-result'
 import { err, ok, type Result } from '../result'
@@ -86,8 +86,8 @@ function deeplyFrozen(declaration: object, fields: object): boolean {
 
 /** Reads `declaration` and its plan, from the cache when it is frozen. */
 function compile(declaration: unknown): Result<Compiled, RecipherError> {
-  if (binding.isErr()) {
-    return err(binding.error)
+  if (adapter.isErr()) {
+    return err(adapter.error)
   }
   if (typeof declaration === 'object' && declaration !== null) {
     const cached = compiledDeclarations.get(declaration)
@@ -126,15 +126,15 @@ function compile(declaration: unknown): Result<Compiled, RecipherError> {
   return compiled
 }
 
-/** The language adapter's plan of `plan`, a plan object of the declaration `name`. */
+/** The adapter's plan of `plan`, a plan object of the declaration `name`. */
 function readPlan(
   plan: object,
   name: string,
 ): Result<Native.RecordPlan, RecipherError> {
-  if (binding.isErr()) {
-    return err(binding.error)
+  if (adapter.isErr()) {
+    return err(adapter.error)
   }
-  return settled(binding.value.RecordPlan.read(plan)).mapErr((error) =>
+  return settled(adapter.value.RecordPlan.read(plan)).mapErr((error) =>
     inRecord(error, name),
   )
 }

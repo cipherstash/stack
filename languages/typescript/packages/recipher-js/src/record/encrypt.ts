@@ -18,6 +18,7 @@ import {
   type SequenceReader,
   unsupportedShape,
 } from '../tree'
+import type { RecordFields } from '../value-types'
 import { inRecord, RECORD, refusal } from './errors'
 import { bare, type Compiled, fieldPlan, readOptions } from './plan'
 
@@ -233,8 +234,11 @@ export async function encryptRecord(
     records.push(record.value)
   }
   const sources = records.map((record) => record.source)
+  const [first] = sources
+  // The overloads let only the values of the declaration's fields reach
+  // this call. The adapter checks each value at run time.
   const result = await keyset.encryptRecord(
-    many ? sources : sources[0],
+    (many ? sources : first) as RecordFields | readonly RecordFields[],
     plan.value,
   )
   const tree = settled(result).mapErr((error) => inRecord(error, compiled.name))

@@ -48,7 +48,7 @@ impl RecordPlan {
     /// Fails with the value bridge's error for a value it cannot read, and
     /// with stack-encrypt's error for a plan it refuses. This method does
     /// not throw.
-    #[napi(ts_args_type = "plan: unknown", ts_return_type = "Result<RecordPlan>")]
+    #[napi(ts_args_type = "plan: object", ts_return_type = "Result<RecordPlan>")]
     pub fn read<'e>(env: &'e Env, plan: Unknown<'_>) -> napi::Result<Object<'e>> {
         settle(env, plan_of(env, plan), |env, plan| {
             Ok(RecordPlan {

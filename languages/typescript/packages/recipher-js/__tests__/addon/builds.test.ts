@@ -3,7 +3,7 @@
  *
  * - The ECMAScript module (ESM) build and the CommonJS build in one process.
  *   An application imports the package, and a dependency requires it. Both
- *   builds load the same language adapter. Each build has its own classes,
+ *   builds load the same adapter. Each build has its own classes,
  *   and each recognises the other's. A ciphertext from either build
  *   decrypts in the other.
  * - The package with no native build at all.
@@ -150,7 +150,7 @@ describe('the ESM and CommonJS builds in one process', () => {
 })
 
 // A worker thread has a JavaScript environment of its own. It loads its own
-// copy of the package, with its own Result classes. The language adapter keeps
+// copy of the package, with its own Result classes. The adapter keeps
 // separate state for it, such as the wrapper classes' factory. The main thread
 // loads the package first. So a worker that relied on the main thread's setup
 // would fail here.
@@ -219,7 +219,7 @@ describe('a worker thread', () => {
 })
 
 describe('the built declarations', () => {
-  it("name none of the language adapter's calls or types", () => {
+  it("name none of the adapter's calls or types", () => {
     const dir = fileURLToPath(new URL('../../dist', import.meta.url))
     const declarations = readdirSync(dir).filter((file) =>
       /\.d\.c?ts$/.test(file),
@@ -235,7 +235,7 @@ describe('the built declarations', () => {
         'installWrapperFrom',
         'wrapperFrom',
         'createTesting',
-        'bindingInterface',
+        'adapterInterface',
       ]) {
         expect(text.includes(name), `${file} names ${name}`).toBe(false)
       }

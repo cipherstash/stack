@@ -21,7 +21,7 @@
  *
  * One exception is a method called without its object, as in
  * `stored.map(cipher.decrypt)`. The method throws a `TypeError` when it reads
- * its object's private native handle, before it calls the language adapter.
+ * its object's private native handle, before it calls the adapter.
  * Call each method on its object: `stored.map((ciphertext) =>
  * cipher.decrypt(ciphertext))`.
  *

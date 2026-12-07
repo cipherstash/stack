@@ -46,7 +46,7 @@ describe('the scripts root `pnpm test` and `pnpm build` reach', () => {
     const include = config.test?.include ?? []
     const exclude = config.test?.exclude ?? []
     expect(include.some((glob) => glob.includes('__tests__/addon'))).toBe(false)
-    expect(exclude).toContain('src/**/*.binding.test.ts')
+    expect(exclude).toContain('src/**/*.adapter.test.ts')
     for (const script of reachable('test')) {
       expect(scripts[script]).not.toContain('vitest.addon.config.ts')
     }

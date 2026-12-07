@@ -1,13 +1,13 @@
 /**
- * Records through the language adapter: the language adapter's `encryptRecord`
+ * Records through the adapter: the adapter's `encryptRecord`
  * returns a ciphertext tree, the TypeScript reader reads it, and its
- * `decryptRecord` takes it back. These tests call the language adapter's
- * handles with plan objects written by hand. `record.binding.test.ts` tests
+ * `decryptRecord` takes it back. These tests call the adapter's
+ * handles with plan objects written by hand. `record.adapter.test.ts` tests
  * the package's record calls.
  */
 import { describe, expect, it } from 'vitest'
 import type * as Native from '../../native'
-import { binding } from '../binding'
+import { adapter } from '../adapter'
 import type { RecipherError } from '../error'
 import { settled } from '../native-result'
 import { err, ok, type Result } from '../result'
@@ -20,31 +20,32 @@ import {
   type SequenceReader,
   type Visitor,
 } from '../tree'
+import type { OpenedRecord, RecordFields } from '../value-types'
 
 /** The test cipher's handle, made with the default test seed. */
 async function testHandle(): Promise<Native.Cipher> {
   const seed = new Uint8Array(32).fill(0x2a)
-  return settled(await binding.unwrap().createTesting(seed)).unwrap()
+  return settled(await adapter.unwrap().createTesting(seed)).unwrap()
 }
 
-/** The language adapter's plan handle of a plan object. */
+/** The adapter's plan handle of a plan object. */
 const planOf = (plan: object): Native.RecordPlan =>
-  settled(binding.unwrap().RecordPlan.read(plan)).unwrap()
+  settled(adapter.unwrap().RecordPlan.read(plan)).unwrap()
 
 /**
- * The language adapter's two record calls, with their native results as
+ * The adapter's two record calls, with their native results as
  * `Result`s.
  */
 const calls = (cipher: Native.Cipher) => ({
   encryptRecord: async (
-    record: unknown,
+    record: RecordFields | readonly RecordFields[],
     plan: object,
   ): Promise<Result<Uint8Array, RecipherError>> =>
     settled(await cipher.defaultKeyset().encryptRecord(record, planOf(plan))),
   decryptRecord: async (
     tree: Uint8Array,
     plan: object,
-  ): Promise<Result<unknown, RecipherError>> =>
+  ): Promise<Result<OpenedRecord | OpenedRecord[], RecipherError>> =>
     settled(await cipher.decryptRecord(tree, planOf(plan))),
 })
 

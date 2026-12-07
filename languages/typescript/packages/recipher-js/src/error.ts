@@ -1,15 +1,16 @@
 /**
  * `RecipherError`: the error that a failed call returns, as a value.
  *
- * The language adapter is the compiled Rust code that this package loads. The
- * language adapter defines the error's fields (`RecipherErrorFields`, in the
- * generated `native.d.ts`), and every error the language adapter reports. A
- * failed call of the language adapter returns those fields, and the package
+ * The adapter is the compiled Rust code that this package loads. The
+ * adapter defines the error's fields (`RecipherErrorFields`, in the
+ * generated `native.d.ts`), and every error the adapter reports. A
+ * failed call of the adapter returns those fields, and the package
  * makes the error from them. This class is written in TypeScript because an
- * error must still exist when the language adapter did not load.
+ * error must still exist when the adapter did not load.
  */
 import type { ErrorCause, RecipherErrorFields, Severity } from '../native'
 import { hasBrand } from './result'
+import type { JsonValue } from './value-types'
 
 export type { ErrorCause, RecipherErrorFields, Severity }
 
@@ -22,7 +23,7 @@ export type { ErrorCause, RecipherErrorFields, Severity }
  *   - the engine's error code, such as `stack_encrypt::aead`. The engine is
  *     Stack Encrypt, CipherStash's encryption engine;
  *   - the value bridge's code for a scalar it refused, such as
- *     `ERR_INTEGER_RANGE`. The value bridge is the part of the language adapter
+ *     `ERR_INTEGER_RANGE`. The value bridge is the part of the adapter
  *     that converts JavaScript values;
  *   - the SDK's own code, such as `recipher_js::not_a_ciphertext`.
  * - `message` says what went wrong, in one line.
@@ -59,7 +60,7 @@ export class RecipherError {
   readonly help: string | undefined
   readonly url: string | undefined
   readonly severity: Severity
-  readonly fields: Readonly<Record<string, unknown>>
+  readonly fields: Readonly<Record<string, JsonValue>>
   readonly causes: readonly ErrorCause[]
   readonly field: string | undefined
   readonly record: string | undefined
@@ -95,8 +96,8 @@ Object.defineProperty(RecipherError.prototype, ERROR_BRAND, { value: true })
 
 /**
  * An error that the TypeScript makes itself. The TypeScript makes one when the
- * language adapter did not load, or is not one this TypeScript can call. Every
- * other error holds the fields the language adapter reported.
+ * adapter did not load, or is not one this TypeScript can call. Every
+ * other error holds the fields the adapter reported.
  */
 export function sdkError(code: string, message: string): RecipherError {
   return new RecipherError({ code, message })

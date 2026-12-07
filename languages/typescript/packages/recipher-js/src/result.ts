@@ -67,7 +67,7 @@ interface Methods<T, E> {
  * The brands that `instanceof` checks. The ESM and the CommonJS builds of this
  * package each have their own `Ok` and `Err` classes. A `Result` from one build
  * can reach code that imported the other. For example, `RcDate.from(text)`
- * returns a `Result` of the build that loaded the language adapter first. A
+ * returns a `Result` of the build that loaded the adapter first. A
  * brand from `Symbol.for` is the same in both builds, so `instanceof` agrees
  * whichever build made the value.
  */

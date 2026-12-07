@@ -5,7 +5,7 @@
 //! `{ ok: false, error }` for a failure. The `error` has the fields of a
 //! `RecipherError`. The package's TypeScript declares that object as
 //! `Native.Result`, and turns each one into its `Result` class, `Ok` or
-//! `Err`. The language adapter builds no class of the package's, so it
+//! `Err`. The adapter builds no class of the package's, so it
 //! needs nothing from the package when it loads.
 //!
 //! A call never throws for a failure it can describe. It throws only when
@@ -19,7 +19,7 @@ use napi::Env;
 
 use crate::error::{Error, RecipherErrorFields};
 
-/// The result of a call's work, before the language adapter builds it into
+/// The result of a call's work, before the adapter builds it into
 /// a JavaScript `Native.Result`.
 pub(crate) type NativeResult<T> = Result<T, RecipherErrorFields>;
 

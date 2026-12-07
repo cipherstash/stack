@@ -1,9 +1,9 @@
 /**
- * The record calls over a fake language adapter. The tests check each
- * declaration's plan and the records sent to the language adapter. They
+ * The record calls over a fake adapter. The tests check each
+ * declaration's plan and the records sent to the adapter. They
  * also check the encrypted records made from its trees. None of these tests
  * needs the native build.
- * `record.binding.test.ts` runs the same calls on stack-encrypt.
+ * `record.adapter.test.ts` runs the same calls on stack-encrypt.
  */
 import { inspect } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -22,7 +22,7 @@ import {
 type Cipher = typeof import('../cipher')
 type RecordModule = typeof import('./index')
 
-/** A plan entry, as the package writes it for the language adapter. */
+/** A plan entry, as the package writes it for the adapter. */
 interface Entry {
   context: string[]
   outputs: string[]
@@ -30,13 +30,13 @@ interface Entry {
   null?: string
 }
 
-/** The bytes the fake language adapter seals `field` to. */
+/** The bytes the fake adapter seals `field` to. */
 const leafOf = (field: string) => new TextEncoder().encode(`c:${field}`)
-/** The bytes of the fake language adapter's term for `output` of `field`. */
+/** The bytes of the fake adapter's term for `output` of `field`. */
 const termOf = (field: string, output: string) =>
   new TextEncoder().encode(`${output}:${field}`)
 
-/** The tree the fake language adapter returns for one source record. */
+/** The tree the fake adapter returns for one source record. */
 function recordTree(
   plan: Record<string, Entry>,
   source: Record<string, unknown>,
@@ -116,11 +116,11 @@ const FAILED = {
 } as const
 
 /**
- * A fake language adapter. Its plan handle keeps the plan object. Its keyset
+ * A fake adapter. Its plan handle keeps the plan object. Its keyset
  * makes a tree from the source records, and its decrypt opens each ciphertext
  * to the text `opened:<field>`.
  */
-function fakeBinding(options: { dropRow?: boolean } = {}) {
+function fakeAdapter(options: { dropRow?: boolean } = {}) {
   const calls: { name: string; args: unknown[] }[] = []
   const record =
     (name: string, result: (args: unknown[]) => unknown) =>
@@ -168,7 +168,7 @@ function fakeBinding(options: { dropRow?: boolean } = {}) {
     defaultKeyset = () => new NativeKeyset()
     decryptRecord = decryptRecord('cipher.decryptRecord')
   }
-  const binding = {
+  const adapter = {
     Cipher: {
       create: record('Cipher.create', () =>
         Promise.resolve({ ok: true, value: new NativeCipher() }),
@@ -178,13 +178,13 @@ function fakeBinding(options: { dropRow?: boolean } = {}) {
   }
   const named = (name: string) =>
     calls.filter((call) => call.name === name).map((call) => call.args)
-  return { binding, named }
+  return { adapter, named }
 }
 
 /** The package's classes and record module over `loaded`, imported fresh. */
 async function over(loaded: unknown): Promise<Cipher & RecordModule> {
   vi.resetModules()
-  vi.doMock('../binding', () => ({ binding: loaded }))
+  vi.doMock('../adapter', () => ({ adapter: loaded }))
   return {
     ...(await import('../cipher')),
     ...(await import('./index')),
@@ -192,13 +192,13 @@ async function over(loaded: unknown): Promise<Cipher & RecordModule> {
 }
 
 afterEach(() => {
-  vi.doUnmock('../binding')
+  vi.doUnmock('../adapter')
 })
 
-/** A cipher and the user record, over a fresh fake language adapter. */
+/** A cipher and the user record, over a fresh fake adapter. */
 async function setUp(options: { dropRow?: boolean } = {}) {
-  const fake = fakeBinding(options)
-  const module = await over(ok(fake.binding))
+  const fake = fakeAdapter(options)
+  const module = await over(ok(fake.adapter))
   const { ciphertext, passthrough, record } = module
   const UserRecord = record('users', {
     id: passthrough<bigint>(),
@@ -323,7 +323,7 @@ describe('a declaration', () => {
 })
 
 describe('a record', () => {
-  it('reaches the language adapter without its passthrough fields', async () => {
+  it('reaches the adapter without its passthrough fields', async () => {
     const { UserRecord, keyset, named } = await setUp()
     await keyset.encrypt(user, { record: UserRecord })
     const [source] = named('encryptRecord')[0] ?? []
@@ -361,7 +361,7 @@ describe('a record', () => {
     expect(named('encryptRecord')).toHaveLength(1)
   })
 
-  it('that does not fit its declaration is refused before the language adapter', async () => {
+  it('that does not fit its declaration is refused before the adapter', async () => {
     const { UserRecord, keyset, named } = await setUp()
     const { id: _, ...noId } = user
     const getter = Object.defineProperty({ ...user }, 'email', {
@@ -540,7 +540,7 @@ describe('a encrypted record', () => {
     notes: null,
   }
 
-  it('reaches the language adapter as each field ciphertext, without terms', async () => {
+  it('reaches the adapter as each field ciphertext, without terms', async () => {
     const { UserRecord, cipher, named } = await setUp()
     const opened = (
       await cipher.decrypt({ ...encrypted, extra: 'ignored' } as never, {
@@ -584,7 +584,7 @@ describe('a encrypted record', () => {
     )
   })
 
-  it('that does not fit its declaration is refused before the language adapter', async () => {
+  it('that does not fit its declaration is refused before the adapter', async () => {
     const { UserRecord, cipher, named } = await setUp()
     const { id: _, ...noId } = encrypted
     const cases: [unknown, string | undefined][] = [
@@ -605,7 +605,7 @@ describe('a encrypted record', () => {
   })
 })
 
-describe('the record calls when the language adapter did not load', () => {
+describe('the record calls when the adapter did not load', () => {
   it('return the load error', async () => {
     const error = new RecipherError({
       code: 'recipher_js::load',

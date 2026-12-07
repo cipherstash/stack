@@ -3,7 +3,7 @@
  * `ciphertext(..)` and `passthrough()`. A declaration is plain, frozen data.
  *
  * This module also reads a declaration into the entries of stack-encrypt's
- * plan. It checks only what it needs for that. The language adapter gives
+ * plan. It checks only what it needs for that. The adapter gives
  * the plan to stack-encrypt, and stack-encrypt checks the rest.
  */
 
@@ -100,7 +100,7 @@ const PROTOTYPE_NAMES: ReadonlySet<string> = new Set([
 /**
  * Reads a declaration: its name, and each field's declaration. Checks only
  * what this module needs to read the declaration. stack-encrypt checks the
- * rest when the language adapter reads the plan.
+ * rest when the adapter reads the plan.
  */
 export function readDeclaration(
   declaration: unknown,

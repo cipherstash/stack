@@ -8,12 +8,13 @@ The second part applies to the Go SDK.
 ## Terms
 
 - **Engine:** the Rust code that encrypts, decrypts and derives search terms.
-- **Binding:** the FFI or WASI interface between the engine and a target language.
+- **Language adapter:** the FFI or WASI layer between the engine and a target language.
+  Where the text is about one SDK's own language adapter, call it the **adapter**.
 - **Language SDK:** what users of the target language work with day to day.
 - **Declaration:** the statement of how each field is encrypted: its context, and its indexes.
   The engine calls a saved declaration a plan.
 
-How to build the binding itself, what crosses it and how to prove it, is the guide in `packages/stack-encrypt/docs/language-integration.md` (`stack_encrypt::dynamic::guide` in the crate documentation).
+How to build a language adapter, what crosses it and how to prove it, is the guide in `packages/stack-encrypt/docs/language-integration.md` (`stack_encrypt::dynamic::guide` in the crate documentation).
 
 ## When two principles disagree
 
@@ -29,7 +30,7 @@ Apply them in this order:
 ### 1. One engine, and the SDK never executes
 
 All encryption, decryption and term derivation happens in the engine.
-An SDK declares what to do and sends that across the binding as data.
+An SDK declares what to do and sends that across its adapter as data.
 An SDK does not have its own loop over fields, its own batching, or its own sealing.
 
 - An SDK sends the whole value and the whole declaration, and the engine returns the whole value.

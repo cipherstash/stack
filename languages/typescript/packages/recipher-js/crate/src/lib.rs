@@ -1,6 +1,6 @@
 //! The Node language adapter of `@cipherstash/recipher`.
 //!
-//! The language adapter is a thin layer over stack-encrypt. It has the native
+//! The adapter is a thin layer over stack-encrypt. It has the native
 //! handles [`Cipher`], [`Keyset`], [`Ciphertext`], [`RecordPlan`] and
 //! [`Json`], and a few
 //! plain calls on them. The package's TypeScript defines the classes an
@@ -26,9 +26,9 @@
 //! adapter checks it. So a value of the wrong type gives a failed result, not
 //! an exception.
 //!
-//! One call of the language adapter's throws: a method called without its
+//! One call of the adapter's throws: a method called without its
 //! object. The JavaScript engine checks the object and throws a `TypeError`
-//! before any of the language adapter's code runs. The package's classes never
+//! before any of the adapter's code runs. The package's classes never
 //! call a method that way.
 //!
 //! The wrapper classes are `RcDate`, `RcTimestamp`, `RcDecimal`, and
@@ -40,12 +40,12 @@
 //!
 //! # The interface number
 //!
-//! [`binding_interface`] returns [`BINDING_INTERFACE`]. That number is the
+//! [`adapter_interface`] returns [`ADAPTER_INTERFACE`]. That number is the
 //! version of the interface that the package's TypeScript calls. The TypeScript
-//! states the same number, as `BINDING_INTERFACE` in `src/binding.ts`, and
-//! refuses a language adapter build that returns another one. So a language
+//! states the same number, as `ADAPTER_INTERFACE` in `src/adapter.ts`, and
+//! refuses an adapter build that returns another one. So an
 //! adapter built from older or newer code fails when it loads, with the code
-//! `recipher_js::binding_interface`. The build does not fail later, on a call
+//! `recipher_js::adapter_interface`. The build does not fail later, on a call
 //! whose arguments or result changed shape.
 //!
 //! Add 1 to the number in both places when a class, a method, or a
@@ -86,20 +86,20 @@ use napi::Env;
 use napi_derive::napi;
 
 /// The version of the interface between the package's TypeScript and this
-/// build of the language adapter.
-pub const BINDING_INTERFACE: u32 = 1;
+/// build of the adapter.
+pub const ADAPTER_INTERFACE: u32 = 1;
 
 /// Returns the version of the interface between the package's TypeScript
-/// and this language adapter build. The TypeScript refuses a build that returns
+/// and this adapter build. The TypeScript refuses a build that returns
 /// another version.
 #[napi]
-pub fn binding_interface() -> u32 {
-    BINDING_INTERFACE
+pub fn adapter_interface() -> u32 {
+    ADAPTER_INTERFACE
 }
 
 /// Exports the value bridge's wrapper classes: `RcDate`, `RcTimestamp`,
 /// `RcDecimal`, and `RcUuid`. Each class represents a type that JavaScript does
-/// not have. The language adapter exports the classes so that JavaScript can
+/// not have. The adapter exports the classes so that JavaScript can
 /// make instances with their static `from(text)`. A decrypted value is then an
 /// instance of the same classes.
 // napi's module registration calls this function. `clippy --all-targets`
