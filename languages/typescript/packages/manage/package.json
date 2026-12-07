@@ -65,6 +65,15 @@
     "@cipherstash/auth": "workspace:*",
     "effect": "^4.1.7"
   },
+  "//optionalDependencies": "@cipherstash/auth ships its per-platform native bindings as optional peerDependencies, which npm and pnpm do not install. Declared here, the package manager installs the one matching the host's os/cpu, so the default AutoStrategy.detect() works after a plain install. Same as @cipherstash/stack.",
+  "optionalDependencies": {
+    "@cipherstash/auth-darwin-arm64": "workspace:*",
+    "@cipherstash/auth-darwin-x64": "workspace:*",
+    "@cipherstash/auth-linux-arm64-gnu": "workspace:*",
+    "@cipherstash/auth-linux-x64-gnu": "workspace:*",
+    "@cipherstash/auth-linux-x64-musl": "workspace:*",
+    "@cipherstash/auth-win32-x64-msvc": "workspace:*"
+  },
   "devDependencies": {
     "@effect/openapi-generator": "4.1.7",
     "@effect/platform-node": "4.1.7",

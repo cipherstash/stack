@@ -19,11 +19,7 @@
 
     "strict": true,
     "skipLibCheck": true,
-    "noFallthroughCasesInSwitch": true,
-
-    "paths": {
-      "@/*": ["./src/*"]
-    }
+    "noFallthroughCasesInSwitch": true
   },
   // The `typecheck` gate must compile source, not build output. TypeScript's
   // default `exclude` covers `node_modules` but NOT `dist`, and specifying

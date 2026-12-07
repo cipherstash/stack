@@ -37,6 +37,7 @@ import * as Cts from './generated/cts.generated.js'
 import { operations } from './generated/operations.generated.js'
 import { payloadSchemas } from './generated/schemas.generated.js'
 import * as ZeroKms from './generated/zerokms.generated.js'
+import type { Kind } from './method.js'
 
 /** Options for a management client. */
 export interface ManageOptions {
@@ -593,7 +594,7 @@ const call = (
  * Builds the API object: one method per operation in the manifest. `wrap`
  * decides what a method returns.
  */
-export const buildApi = <K extends 'effect' | 'promise'>(
+export const buildApi = <K extends Kind>(
   options: ManageOptions = {},
   wrap: (effect: Effect.Effect<unknown, ManageError>) => unknown,
 ): ManageApi<K> => {
