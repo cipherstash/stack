@@ -1,23 +1,23 @@
 /**
  * The `Cipher`, `Keyset`, and `Ciphertext` classes.
  *
- * `Cipher` and `Keyset` are TypeScript classes over the language adapter's
+ * `Cipher` and `Keyset` are TypeScript classes over the adapter's
  * native handles. Each holds its handle in a private field, calls the language
- * adapter, and turns the language adapter's `Native.Result` into a `Result`. A
- * ciphertext is the language adapter's own object, because it is an opaque
+ * adapter, and turns the adapter's `Native.Result` into a `Result`. A
+ * ciphertext is the adapter's own object, because it is an opaque
  * handle with nothing to shape. `Ciphertext` here gives it its static
  * `fromBytes` and its `instanceof`.
  *
- * When the language adapter did not load, every call resolves to the `Err`
+ * When the adapter did not load, every call resolves to the `Err`
  * that says why. `instanceof Ciphertext` is then false for every value.
  */
 import type * as Native from '../native'
-import { binding } from './binding'
+import { adapter } from './adapter'
 import type { RecipherError } from './error'
 import type { Declared, EncryptOptions, Kind, OpenedAs, ReadAs } from './kinds'
 import { settled } from './native-result'
 import { err, hasBrand, type Result } from './result'
-import type { Opened, OpenedScalar, Value } from './value-types'
+import type { Encryptable, Opened, OpenedScalar, Value } from './value-types'
 
 /**
  * One encrypted value: opaque bytes, encrypted with a data key of its own.
@@ -125,10 +125,10 @@ export class Cipher {
    * The promise does not reject.
    */
   static create(): Promise<Result<Cipher, RecipherError>> {
-    if (binding.isErr()) {
-      return Promise.resolve(err(binding.error))
+    if (adapter.isErr()) {
+      return Promise.resolve(err(adapter.error))
     }
-    return settle(binding.value.Cipher.create(), makeCipher)
+    return settle(adapter.value.Cipher.create(), makeCipher)
   }
 
   /**
@@ -155,7 +155,9 @@ export class Cipher {
   decrypt<T>(
     ciphertexts: readonly Ciphertext<T>[],
   ): Promise<Result<T[], RecipherError>>
-  decrypt(ciphertexts: unknown): Promise<Result<unknown, RecipherError>> {
+  decrypt(
+    ciphertexts: Ciphertext<unknown> | readonly Ciphertext<unknown>[],
+  ): Promise<Result<unknown, RecipherError>> {
     return settle(this.#native.decrypt(ciphertexts), (value) => value)
   }
 
@@ -251,10 +253,10 @@ export class Keyset {
     options: EncryptOptions<K>,
   ): Promise<Result<Ciphertext<OpenedAs<K, V>>[], RecipherError>>
   encrypt(
-    values: unknown,
-    ...options: [unknown?]
+    values: Encryptable | readonly Encryptable[],
+    ...options: [EncryptOptions?]
   ): Promise<Result<unknown, RecipherError>> {
-    // The language adapter tells no options from options given as `undefined`,
+    // The adapter tells no options from options given as `undefined`,
     // so only the arguments the caller gave are passed on.
     return settle(this.#native.encrypt(values, ...options), (value) => value)
   }
@@ -269,7 +271,9 @@ export class Keyset {
   decrypt<T>(
     ciphertexts: readonly Ciphertext<T>[],
   ): Promise<Result<T[], RecipherError>>
-  decrypt(ciphertexts: unknown): Promise<Result<unknown, RecipherError>> {
+  decrypt(
+    ciphertexts: Ciphertext<unknown> | readonly Ciphertext<unknown>[],
+  ): Promise<Result<unknown, RecipherError>> {
     return settle(this.#native.decrypt(ciphertexts), (value) => value)
   }
 
@@ -290,7 +294,7 @@ export type CipherClass = typeof Cipher
 export type KeysetClass = typeof Keyset
 
 /**
- * The `Ciphertext` class's type. A ciphertext is the language adapter's own
+ * The `Ciphertext` class's type. A ciphertext is the adapter's own
  * object, so the class has only its static side: `fromBytes` and `instanceof`.
  */
 export interface CiphertextClass {
@@ -336,13 +340,13 @@ function fromBytes<K extends Kind>(
 ): Result<Ciphertext<ReadAs<K>>, RecipherError>
 function fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>
 function fromBytes(
-  bytes: unknown,
-  ...kind: [unknown?]
+  bytes: Uint8Array,
+  ...kind: [Kind?]
 ): Result<Ciphertext, RecipherError> {
-  if (binding.isErr()) {
-    return err(binding.error)
+  if (adapter.isErr()) {
+    return err(adapter.error)
   }
-  return settled(binding.value.Ciphertext.fromBytes(bytes, ...kind))
+  return settled(adapter.value.Ciphertext.fromBytes(bytes, ...kind))
 }
 
 /** A ciphertext of any type. The class below shadows the name `Ciphertext`. */
@@ -364,7 +368,7 @@ const CiphertextClassValue = class Ciphertext {
   static readonly fromBytes = fromBytes
 
   static [Symbol.hasInstance](value: unknown): value is AnyCiphertext {
-    return binding.isOk() && value instanceof binding.value.Ciphertext
+    return adapter.isOk() && value instanceof adapter.value.Ciphertext
   }
 }
 // Frozen after the class is made. The built package adds `fromBytes` to
@@ -379,10 +383,10 @@ export const Ciphertext: CiphertextClass = CiphertextClassValue
  * it.
  */
 export function createTesting(
-  seed: unknown,
+  seed: Uint8Array,
 ): Promise<Result<Cipher, RecipherError>> {
-  if (binding.isErr()) {
-    return Promise.resolve(err(binding.error))
+  if (adapter.isErr()) {
+    return Promise.resolve(err(adapter.error))
   }
-  return settle(binding.value.createTesting(seed), makeCipher)
+  return settle(adapter.value.createTesting(seed), makeCipher)
 }

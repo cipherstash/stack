@@ -13,8 +13,8 @@ const FAILED = {
   error: { code: 'stack_encrypt::refused', message: 'refused', fields: {} },
 } as const
 
-/** A fake language adapter that records each call's arguments. */
-function fakeBinding() {
+/** A fake adapter that records each call's arguments. */
+function fakeAdapter() {
   const calls: { name: string; args: unknown[] }[] = []
   const record =
     (name: string, result: (args: unknown[]) => unknown) =>
@@ -35,7 +35,7 @@ function fakeBinding() {
     decrypt = record('cipher.decrypt', () => Promise.resolve(FAILED))
   }
   class NativeCiphertext {}
-  const binding = {
+  const adapter = {
     Cipher: {
       create: record('create', () =>
         Promise.resolve({ ok: true, value: new NativeCipher() }),
@@ -49,24 +49,24 @@ function fakeBinding() {
     }),
     createTesting: record('createTesting', () => Promise.resolve(FAILED)),
   }
-  return { binding, calls, NativeCiphertext }
+  return { adapter, calls, NativeCiphertext }
 }
 
 /** The classes over `loaded`, imported fresh. */
 async function classesOver(loaded: unknown): Promise<Classes> {
   vi.resetModules()
-  vi.doMock('../../src/binding', () => ({ binding: loaded }))
+  vi.doMock('../../src/adapter', () => ({ adapter: loaded }))
   return import('../../src/cipher')
 }
 
 afterEach(() => {
-  vi.doUnmock('../../src/binding')
+  vi.doUnmock('../../src/adapter')
 })
 
-describe('the classes over a language adapter', () => {
+describe('the classes over an adapter', () => {
   it('make a cipher, and a keyset from it, from the native results', async () => {
-    const { binding } = fakeBinding()
-    const { Cipher, Keyset } = await classesOver(ok(binding))
+    const { adapter } = fakeAdapter()
+    const { Cipher, Keyset } = await classesOver(ok(adapter))
     const made = await Cipher.create()
     expect(made).toBeInstanceOf(Ok)
     const cipher = made.unwrap()
@@ -77,8 +77,8 @@ describe('the classes over a language adapter', () => {
   })
 
   it('turn a failed native result into an Err of a RecipherError', async () => {
-    const { binding } = fakeBinding()
-    const { Cipher } = await classesOver(ok(binding))
+    const { adapter } = fakeAdapter()
+    const { Cipher } = await classesOver(ok(adapter))
     const cipher = (await Cipher.create()).unwrap()
     const opened = await cipher.decrypt([])
     expect(opened).toBeInstanceOf(Err)
@@ -90,8 +90,8 @@ describe('the classes over a language adapter', () => {
   })
 
   it('pass on only the arguments the caller gave', async () => {
-    const { binding, calls } = fakeBinding()
-    const { Cipher, Ciphertext } = await classesOver(ok(binding))
+    const { adapter, calls } = fakeAdapter()
+    const { Cipher, Ciphertext } = await classesOver(ok(adapter))
     const keyset = (await Cipher.create()).unwrap().defaultKeyset()
     await keyset.encrypt('a')
     await keyset.encrypt('a', { kind: 'string' } as never)
@@ -102,9 +102,9 @@ describe('the classes over a language adapter', () => {
     expect(args('fromBytes')).toEqual([[new Uint8Array(1)]])
   })
 
-  it('recognise the language adapter ciphertext, and nothing else', async () => {
-    const { binding, NativeCiphertext } = fakeBinding()
-    const { Ciphertext } = await classesOver(ok(binding))
+  it('recognise the adapter ciphertext, and nothing else', async () => {
+    const { adapter, NativeCiphertext } = fakeAdapter()
+    const { Ciphertext } = await classesOver(ok(adapter))
     const read = Ciphertext.fromBytes(new Uint8Array(1)).unwrap()
     expect(read).toBeInstanceOf(NativeCiphertext)
     expect(read instanceof Ciphertext).toBe(true)
@@ -112,8 +112,8 @@ describe('the classes over a language adapter', () => {
   })
 
   it('have no public constructor', async () => {
-    const { binding } = fakeBinding()
-    const { Cipher, Keyset, Ciphertext } = await classesOver(ok(binding))
+    const { adapter } = fakeAdapter()
+    const { Cipher, Keyset, Ciphertext } = await classesOver(ok(adapter))
     const construct = (cls: unknown) => () =>
       Reflect.construct(cls as new () => object, [])
     expect(construct(Cipher)).toThrow(/Cipher.create\(\)/)
@@ -123,15 +123,15 @@ describe('the classes over a language adapter', () => {
   })
 
   it('recognise an instance by its own brand, not its prototype', async () => {
-    const { binding } = fakeBinding()
-    const { Cipher, Keyset } = await classesOver(ok(binding))
+    const { adapter } = fakeAdapter()
+    const { Cipher, Keyset } = await classesOver(ok(adapter))
     expect(Object.create(Cipher.prototype) instanceof Cipher).toBe(false)
     expect(Object.create(Keyset.prototype) instanceof Keyset).toBe(false)
   })
 
   it('throw a TypeError for a method taken off its object', async () => {
-    const { binding } = fakeBinding()
-    const { Cipher } = await classesOver(ok(binding))
+    const { adapter } = fakeAdapter()
+    const { Cipher } = await classesOver(ok(adapter))
     const cipher = (await Cipher.create()).unwrap()
     const keyset = cipher.defaultKeyset()
     const { decrypt } = cipher
@@ -142,8 +142,8 @@ describe('the classes over a language adapter', () => {
   })
 
   it('are frozen, as are their instances', async () => {
-    const { binding } = fakeBinding()
-    const { Cipher, Keyset, Ciphertext } = await classesOver(ok(binding))
+    const { adapter } = fakeAdapter()
+    const { Cipher, Keyset, Ciphertext } = await classesOver(ok(adapter))
     const cipher = (await Cipher.create()).unwrap()
     for (const value of [
       Cipher,
@@ -159,7 +159,7 @@ describe('the classes over a language adapter', () => {
   })
 })
 
-describe('the classes when the language adapter did not load', () => {
+describe('the classes when the adapter did not load', () => {
   const error = new RecipherError({
     code: 'recipher_js::load',
     message: 'did not load',

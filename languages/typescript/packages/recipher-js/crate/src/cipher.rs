@@ -103,8 +103,8 @@ impl Cipher {
     /// argument, or an element, that is not a ciphertext. The promise does
     /// not reject.
     #[napi(
-        ts_args_type = "ciphertexts: unknown",
-        ts_return_type = "Promise<Result<unknown>>"
+        ts_args_type = "ciphertexts: Ciphertext | readonly Ciphertext[]",
+        ts_return_type = "Promise<Result<OpenedValue | OpenedValue[]>>"
     )]
     pub fn decrypt<'e>(
         &self,
@@ -128,8 +128,8 @@ impl Cipher {
     /// that does not fit the tree is Stack Encrypt's error. The promise
     /// does not reject.
     #[napi(
-        ts_args_type = "tree: unknown, plan: unknown",
-        ts_return_type = "Promise<Result<unknown>>"
+        ts_args_type = "tree: Uint8Array, plan: object",
+        ts_return_type = "Promise<Result<OpenedRecord | OpenedRecord[]>>"
     )]
     pub fn decrypt_record<'e>(
         &self,
@@ -156,8 +156,8 @@ impl Keyset {
     /// Every refusal is a failure with its code, before any key is
     /// requested. The promise does not reject.
     #[napi(
-        ts_args_type = "values: unknown, options?: unknown",
-        ts_return_type = "Promise<Result<unknown>>"
+        ts_args_type = "values: Encryptable | readonly Encryptable[], options?: EncryptOptions",
+        ts_return_type = "Promise<Result<Ciphertext | Ciphertext[]>>"
     )]
     pub fn encrypt<'e>(
         &self,
@@ -217,8 +217,8 @@ impl Keyset {
     /// `stack_encrypt::foreign_keyset`, before any key is requested. The
     /// promise does not reject.
     #[napi(
-        ts_args_type = "ciphertexts: unknown",
-        ts_return_type = "Promise<Result<unknown>>"
+        ts_args_type = "ciphertexts: Ciphertext | readonly Ciphertext[]",
+        ts_return_type = "Promise<Result<OpenedValue | OpenedValue[]>>"
     )]
     pub fn decrypt<'e>(
         &self,
@@ -249,7 +249,7 @@ impl Keyset {
     /// field of an integer type: pass that integer as a `bigint`. The
     /// promise does not reject.
     #[napi(
-        ts_args_type = "record: unknown, plan: unknown",
+        ts_args_type = "record: RecordFields | readonly RecordFields[], plan: object",
         ts_return_type = "Promise<Result<Uint8Array>>"
     )]
     pub fn encrypt_record<'e>(
@@ -276,7 +276,7 @@ impl Keyset {
 /// The test cipher needs no credentials and makes no request. Anyone who
 /// knows the seed can derive its keys.
 ///
-/// Only the debug build of the language adapter has the test cipher. In any
+/// Only the debug build of the adapter has the test cipher. In any
 /// other build, the promise resolves to a failure with the code
 /// `recipher_js::no_testing`. A seed that is not 32 bytes is a failure with the
 /// code `recipher_js::testing_seed`. The promise does not reject.
@@ -284,7 +284,7 @@ impl Keyset {
 /// Call `testCipher()` from `@cipherstash/recipher/testing` rather than
 /// this function.
 #[napi(
-    ts_args_type = "seed: unknown",
+    ts_args_type = "seed: Uint8Array",
     ts_return_type = "Promise<Result<Cipher>>"
 )]
 pub fn create_testing<'e>(

@@ -23,7 +23,7 @@
 //! [`RecipherErrorFields`]. So a call that reads a value returns a failure
 //! instead of throwing.
 //!
-//! When an application's getter throws, the language adapter catches the
+//! When an application's getter throws, the adapter catches the
 //! exception and drops it without copying it. The exception's message may
 //! contain the value.
 
@@ -185,9 +185,9 @@ fn not_built(env: &Env, fault: &JsFault) -> RecipherErrorFields {
 /// Returns `true` when the factory was installed. Returns `false` when this
 /// JavaScript environment already has one, and keeps the one it has. That
 /// happens when both the ESM and the CommonJS builds of the package load,
-/// because the two builds share one binding. A `factory` that is not a
+/// because the two builds share one adapter. A `factory` that is not a
 /// function is not installed.
-#[napi(ts_args_type = "factory: (name: string, text: unknown) => unknown")]
+#[napi(ts_args_type = "factory: (name: WrapperName, text: string) => object")]
 pub fn install_wrapper_from(env: Env, factory: Unknown<'_>) -> napi::Result<bool> {
     Wrappers::get(&env)?.install_from(factory)
 }
@@ -202,8 +202,8 @@ pub fn install_wrapper_from(env: Env, factory: Unknown<'_>) -> napi::Result<bool
 /// Only the factory calls this, with the name of the class whose `from`
 /// was called.
 #[napi(
-    ts_args_type = "name: string, text: unknown",
-    ts_return_type = "Result<unknown>"
+    ts_args_type = "name: WrapperName, text: string",
+    ts_return_type = "Result<RcDate | RcTimestamp | RcDecimal | RcUuid>"
 )]
 pub fn wrapper_from<'e>(env: &'e Env, name: String, text: Unknown<'e>) -> napi::Result<Object<'e>> {
     let wrapper = Wrapper::from_class_name(&name)

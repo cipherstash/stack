@@ -1,12 +1,12 @@
 /**
- * Records through the language adapter: the language adapter's `encryptRecord`
+ * Records through the adapter: the adapter's `encryptRecord`
  * returns a ciphertext tree, the TypeScript reader reads it, and its
  * `decryptRecord` takes it back. The package's classes do not have the two
- * calls yet, so these tests call the language adapter's handles.
+ * calls yet, so these tests call the adapter's handles.
  */
 import { describe, expect, it } from 'vitest'
 import type * as Native from '../../native'
-import { binding } from '../../src/binding'
+import { adapter } from '../../src/adapter'
 import type { RecipherError } from '../../src/error'
 import { settled } from '../../src/native-result'
 import { err, ok, type Result } from '../../src/result'
@@ -19,27 +19,28 @@ import {
   type SequenceReader,
   type Visitor,
 } from '../../src/tree'
+import type { OpenedRecord, RecordFields } from '../../src/value-types'
 
 /** The test cipher's handle, made with the default test seed. */
 async function testHandle(): Promise<Native.Cipher> {
   const seed = new Uint8Array(32).fill(0x2a)
-  return settled(await binding.unwrap().createTesting(seed)).unwrap()
+  return settled(await adapter.unwrap().createTesting(seed)).unwrap()
 }
 
 /**
- * The language adapter's two record calls, with their native results as
+ * The adapter's two record calls, with their native results as
  * `Result`s.
  */
 const calls = (cipher: Native.Cipher) => ({
   encryptRecord: async (
-    record: unknown,
+    record: RecordFields | readonly RecordFields[],
     plan: object,
   ): Promise<Result<Uint8Array, RecipherError>> =>
     settled(await cipher.defaultKeyset().encryptRecord(record, plan)),
   decryptRecord: async (
     tree: Uint8Array,
     plan: object,
-  ): Promise<Result<unknown, RecipherError>> =>
+  ): Promise<Result<OpenedRecord | OpenedRecord[], RecipherError>> =>
     settled(await cipher.decryptRecord(tree, plan)),
 })
 

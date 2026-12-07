@@ -62,7 +62,7 @@ impl Declared {
     }
 }
 
-/// A decrypted value, before the language adapter builds it in JavaScript. Both
+/// A decrypted value, before the adapter builds it in JavaScript. Both
 /// forms are plaintext. Both are wiped when they drop.
 #[derive(OpaqueDebug)]
 pub(crate) enum Opened {
@@ -121,7 +121,7 @@ impl Ciphertext {
     /// `Uint8Array`, and with `recipher_js::not_a_kind` for any other kind.
     /// A failure does not quote the bytes. This method does not throw.
     #[napi(
-        ts_args_type = "bytes: unknown, kind?: unknown",
+        ts_args_type = "bytes: Uint8Array, kind?: Kind",
         ts_return_type = "Result<Ciphertext>"
     )]
     pub fn from_bytes<'e>(
@@ -233,7 +233,7 @@ fn kind_of(env: &Env, value: Option<Unknown<'_>>) -> NativeResult<Option<Declare
 /// - `recipher_js::not_a_kind`, when the kind is not one of `kinds`, or
 ///   `nullable(..)` of one.
 pub(crate) fn declared_kind(env: &Env, value: Unknown<'_>) -> NativeResult<Option<Declared>> {
-    // A missing argument reaches the language adapter as `undefined`. `null` is
+    // A missing argument reaches the adapter as `undefined`. `null` is
     // read, and refused like any other value that is not `{ kind }`.
     let Some(value) = given(Some(value)) else {
         return Ok(None);
@@ -267,7 +267,7 @@ fn named(argument: &KindArgument) -> NativeResult<Declared> {
 ///
 /// The engine has names for more kinds than the package exports. The list here
 /// is the kinds a ciphertext decrypts as, so a kind the engine adds is refused
-/// until the package has it. A suite that loads the language adapter checks the
+/// until the package has it. A suite that loads the adapter checks the
 /// list against `kinds`.
 fn readable(kind: ValueKind) -> bool {
     integer(kind)

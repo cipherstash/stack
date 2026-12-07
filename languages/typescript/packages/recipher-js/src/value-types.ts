@@ -1,9 +1,9 @@
 /**
  * The types of the values the SDK encrypts, and of what they decrypt to.
  *
- * This module contains types only, and imports nothing. The language adapter's
+ * This module contains types only, and imports nothing. The adapter's
  * generated declarations (`native.d.ts`) name these types in their signatures.
- * If a module here loaded the language adapter, the declarations would import
+ * If a module here loaded the adapter, the declarations would import
  * themselves.
  */
 
@@ -159,3 +159,26 @@ export type Opened<V> = V extends string
  * Rust's `encrypt_tree` wrote.
  */
 export type OpenedScalar = Opened<Scalar> | null
+
+/** Any type that a ciphertext decrypts to: a scalar, a JSON document, or `null`. */
+export type OpenedValue = OpenedScalar | OpenedJson
+
+/**
+ * Any value that `encrypt` takes, with or without a kind declared. It adds
+ * the two values that only a declared kind allows to `Value`: an `RcUuid`
+ * and `null`.
+ */
+export type Encryptable = Value | RcUuid | null
+
+/** A record to encrypt: each field's value, by the field's name. */
+export interface RecordFields {
+  readonly [field: string]: Encryptable
+}
+
+/** A decrypted record: each field's value, by the field's name. */
+export interface OpenedRecord {
+  [field: string]: OpenedValue
+}
+
+/** The name of a wrapper class that the adapter defines. */
+export type WrapperName = 'RcDate' | 'RcTimestamp' | 'RcDecimal' | 'RcUuid'

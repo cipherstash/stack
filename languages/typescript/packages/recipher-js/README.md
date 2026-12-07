@@ -269,8 +269,8 @@ Only `unwrap` and `expect` throw.
 The other calls return an `Err` in these cases too:
 
 - an argument of the wrong type, or a missing argument;
-- a language adapter that did not load.
-  The language adapter is the compiled Rust code that Node loads.
+- an adapter that did not load.
+  The adapter is the compiled Rust code that Node loads.
 
 Two kinds of call throw.
 
@@ -333,37 +333,37 @@ const cipher = (await testCipher()).unwrap()
 A test cipher needs no credentials and makes no network requests.
 The test cipher derives its keys from a public seed.
 Never use a test cipher for data you keep.
-Only the debug build of the language adapter has the test cipher.
+Only the debug build of the adapter has the test cipher.
 The `build:debug` script makes that build.
 
 ## How it is built
 
 The package has two layers:
 
-- the language adapter, compiled Rust code that Node loads;
+- the adapter, compiled Rust code that Node loads;
 - the package's TypeScript, with the classes an application uses.
 
-The language adapter is the `recipher-js` crate in `crate/`.
+The adapter is the `recipher-js` crate in `crate/`.
 It is a napi-rs 3 module that calls stack-encrypt.
 napi-rs is a Rust framework for writing Node modules in Rust.
-The language adapter reads and builds JavaScript values only through the value bridge beside it.
+The adapter reads and builds JavaScript values only through the value bridge beside it.
 The value bridge is the `recipher-value-napi` crate in `value-napi/`.
 
-The language adapter has native handles for a cipher, a keyset, a ciphertext, and a JSON document, and a few plain calls on them.
+The adapter has native handles for a cipher, a keyset, a ciphertext, and a JSON document, and a few plain calls on them.
 A call that can fail returns a `Native.Result`, a plain object: `{ ok: true, value }` or `{ ok: false, error }`.
-The language adapter makes none of the package's classes.
+The adapter makes none of the package's classes.
 
 `Cipher` and `Keyset` are TypeScript classes in `src/cipher.ts`.
 Each keeps its native handle in a private field.
-Each method calls the language adapter and turns its `Native.Result` into the package's `Result`.
+Each method calls the adapter and turns its `Native.Result` into the package's `Result`.
 The method signatures, with their overloads, are written in TypeScript there.
 
-A ciphertext is the language adapter's own object, because it is an opaque handle.
+A ciphertext is the adapter's own object, because it is an opaque handle.
 `Ciphertext` in `src/cipher.ts` gives it `fromBytes` and `instanceof`.
-The unit tests run these classes over a fake language adapter, so they need no Rust.
+The unit tests run these classes over a fake adapter, so they need no Rust.
 
-napi-rs's command-line tool builds the language adapter.
-The tool also writes the language adapter's TypeScript declarations to `native.d.ts`, from the Rust.
+napi-rs's command-line tool builds the adapter.
+The tool also writes the adapter's TypeScript declarations to `native.d.ts`, from the Rust.
 Those declarations are internal: the package's own types are the TypeScript classes.
 `native.d.ts` is committed.
 
@@ -374,7 +374,7 @@ The header does three things:
 - it gives a ciphertext its type parameter;
 - it marks `Json` so that no other object type-checks as one.
 
-The modules that the header imports types from never load the language adapter, so the declarations never import themselves.
+The modules that the header imports types from never load the adapter, so the declarations never import themselves.
 
 The package's `build` and `test` scripts never run cargo.
 
@@ -382,13 +382,13 @@ The package's `build` and `test` scripts never run cargo.
 |---|---|
 | `build` | Builds the TypeScript, with tsup. |
 | `test` | Runs the suites that need no native build, and the typecheck with the type tests. |
-| `build:debug` | Builds the language adapter, with the test cipher, as `recipher.node`, and writes `native.d.ts`. Needs Rust. |
-| `build:native` | Builds the release build of the language adapter, without the test cipher. Needs Rust. |
-| `test:addon` | Runs `build`, then the suites that load the language adapter. Run `build:debug` first. |
+| `build:debug` | Builds the adapter, with the test cipher, as `recipher.node`, and writes `native.d.ts`. Needs Rust. |
+| `build:native` | Builds the release build of the adapter, without the test cipher. Needs Rust. |
+| `test:addon` | Runs `build`, then the suites that load the adapter. Run `build:debug` first. |
 | `test:cargo` | Runs `cargo test`, `cargo fmt --check`, and clippy over the crate. |
 
-The language adapter is loaded when the package is imported.
-The ECMAScript module (ESM) build and the CommonJS build load the same language adapter, so they share its handles.
+The adapter is loaded when the package is imported.
+The ECMAScript module (ESM) build and the CommonJS build load the same adapter, so they share its handles.
 Each build has its own `Cipher` and `Keyset` classes.
 The `instanceof` check is true for an instance from either build.
 

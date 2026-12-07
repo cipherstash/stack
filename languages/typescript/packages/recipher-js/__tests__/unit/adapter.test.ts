@@ -1,9 +1,9 @@
 /**
  * The loader, against fake native builds: none of these tests needs the
- * language adapter.
+ * adapter.
  */
 import { describe, expect, it } from 'vitest'
-import { BINDING_INTERFACE, load } from '../../src/binding'
+import { ADAPTER_INTERFACE, load } from '../../src/adapter'
 import { RecipherError } from '../../src/error'
 import { Err, Ok } from '../../src/result'
 
@@ -14,7 +14,7 @@ function fakeBuild(overrides: Record<string, unknown> = {}) {
     Keyset: class {},
     Ciphertext: class {},
     Json: class {},
-    bindingInterface: () => BINDING_INTERFACE,
+    adapterInterface: () => ADAPTER_INTERFACE,
     createTesting: () => Promise.resolve('cipher'),
     installWrapperFrom: () => true,
     wrapperFrom: () => ({ ok: true, value: 'made' }),
@@ -30,7 +30,7 @@ function fakeBuild(overrides: Record<string, unknown> = {}) {
 const requiring = (exported: unknown) => () => exported
 
 describe('load', () => {
-  it('loads a build that implements this binding interface', () => {
+  it('loads a build that implements this adapter interface', () => {
     expect(load(requiring(fakeBuild()), '/x/recipher.node').isOk()).toBe(true)
   })
 
@@ -49,7 +49,7 @@ describe('load', () => {
       'Keyset',
       'Ciphertext',
       'Json',
-      'bindingInterface',
+      'adapterInterface',
       'createTesting',
       'installWrapperFrom',
       'wrapperFrom',
@@ -70,21 +70,21 @@ describe('load', () => {
 
   it('is an Err when the build implements another interface', () => {
     const loaded = load(
-      requiring(fakeBuild({ bindingInterface: () => BINDING_INTERFACE + 1 })),
+      requiring(fakeBuild({ adapterInterface: () => ADAPTER_INTERFACE + 1 })),
       '/x/recipher.node',
     )
-    expect(loaded.err()?.code).toBe('recipher_js::binding_interface')
+    expect(loaded.err()?.code).toBe('recipher_js::adapter_interface')
     const throwing = load(
       requiring(
         fakeBuild({
-          bindingInterface: () => {
+          adapterInterface: () => {
             throw new Error('x')
           },
         }),
       ),
       '/x/recipher.node',
     )
-    expect(throwing.err()?.code).toBe('recipher_js::binding_interface')
+    expect(throwing.err()?.code).toBe('recipher_js::adapter_interface')
   })
 })
 

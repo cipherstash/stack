@@ -6,7 +6,7 @@ export default defineConfig({
   // One copy of each class across the two entries, in CommonJS too, so a
   // cipher from `./testing` is the `Cipher` the root entry exports.
   splitting: true,
-  // `import.meta.url` in the CommonJS build, for the language adapter's path.
+  // `import.meta.url` in the CommonJS build, for the adapter's path.
   shims: true,
   sourcemap: true,
   dts: true,

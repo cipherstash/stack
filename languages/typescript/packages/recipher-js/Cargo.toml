@@ -7,7 +7,7 @@
 # It has two crates. `crate` (crate `recipher-js`) is the napi-rs 3 module: it
 # defines the classes the TypeScript exports and runs every operation
 # through the engine. `value-napi` (crate `recipher-value-napi`) is the value
-# bridge the binding reads and builds every JavaScript value through.
+# bridge the adapter reads and builds every JavaScript value through.
 #
 # The package's `build` and `test` scripts never run cargo. `build:native`,
 # `build:debug` and `test:cargo` do.
