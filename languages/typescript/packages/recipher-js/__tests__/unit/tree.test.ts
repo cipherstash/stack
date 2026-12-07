@@ -3,6 +3,7 @@
  * against random trees and random bytes.
  */
 import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { RecipherError } from '../../src/error'
 import { err, ok, type Result } from '../../src/result'
@@ -349,6 +350,23 @@ describe('a visitor', () => {
     bytes.fill(0)
     expect(leaf).toEqual({ kind: 'sealed', leaf: Uint8Array.of(7, 8) })
   })
+
+  it('reads and writes bytes made in another JavaScript environment', () => {
+    const written = encodeCipherText({
+      kind: 'sealed',
+      leaf: Uint8Array.of(7, 8),
+    }).unwrap()
+    // `vm` makes a context with its own globals, so its Uint8Array is not
+    // this one's, and `instanceof Uint8Array` is false for its bytes.
+    const foreign: Uint8Array = runInNewContext('new Uint8Array(bytes)', {
+      bytes: Array.from(written),
+    })
+    expect(foreign instanceof Uint8Array).toBe(false)
+    const node = decodeCipherText(foreign, tree).unwrap()
+    expect(node.kind === 'sealed' && Array.from(node.leaf)).toEqual([7, 8])
+    const leaf: Uint8Array = runInNewContext('new Uint8Array([7, 8])')
+    expect(encodeCipherText({ kind: 'sealed', leaf }).unwrap()).toEqual(written)
+  })
 })
 
 describe('DefaultVisitor', () => {
@@ -588,7 +606,9 @@ describe('the depth limit of a passthrough', () => {
 
 describe('the reader on a value that is not bytes', () => {
   it('returns an Err, and does not throw', () => {
-    for (const bytes of [null, undefined, 7, 'ab', [0, 1], {}]) {
+    const named = { [Symbol.toStringTag]: 'Uint8Array', length: 0 }
+    const view = new DataView(new ArrayBuffer(2))
+    for (const bytes of [null, undefined, 7, 'ab', [0, 1], {}, named, view]) {
       expect(
         codeOf(decodeCipherText(bytes as unknown as Uint8Array, tree)),
       ).toBe(MALFORMED_TREE)

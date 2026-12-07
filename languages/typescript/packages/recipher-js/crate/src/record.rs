@@ -19,6 +19,7 @@ use stack_encrypt::dynamic::frame::{
 };
 use stack_encrypt::dynamic::record::{self, Plan};
 use stack_encrypt::{AsProtectedRef, ErrorPayload, SealedValue, StackCipherText};
+use vitaminc_protected::Protected;
 
 use crate::cipher::Engine;
 use crate::error::{Error, RecipherErrorFields};
@@ -80,10 +81,12 @@ pub(crate) fn decrypt<'e>(
     tree: Unknown<'_>,
     plan: Unknown<'_>,
 ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
-    let Some(bytes) = crate::ciphertext::bytes_of(tree) else {
+    // The bytes hold each passthrough's plaintext, so the copy is wiped
+    // when it is dropped.
+    let Some(bytes) = crate::ciphertext::bytes_of(tree).map(Protected::from) else {
         return refused(env, Error::NotATree.into());
     };
-    let tree = match decode(&bytes) {
+    let tree = match decode(bytes.as_protected_ref().risky_ref()) {
         Ok(tree) => tree,
         Err(error) => return refused(env, error),
     };
@@ -109,11 +112,15 @@ pub(crate) fn decrypt<'e>(
 
 /// Writes a tree as transport bytes, in a buffer of exactly its length. A
 /// passthrough holds plaintext, and a buffer that grew would leave a copy
-/// of it behind.
+/// of it behind. A buffer that a failed write leaves part-written is
+/// wiped.
 fn encode(tree: &StackCipherText) -> Outcome<Vec<u8>> {
     let len = encoded_ciphertext_len(tree).map_err(|_| Error::BuildValue)?;
     let mut out = Vec::with_capacity(len);
-    encode_ciphertext(tree, &mut out).map_err(|_| Error::BuildValue)?;
+    if encode_ciphertext(tree, &mut out).is_err() {
+        drop(Protected::from(out));
+        return Err(Error::BuildValue.into());
+    }
     Ok(out)
 }
 

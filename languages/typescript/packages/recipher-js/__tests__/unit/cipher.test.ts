@@ -118,7 +118,15 @@ describe('the classes over a binding', () => {
       Reflect.construct(cls as new () => object, [])
     expect(construct(Cipher)).toThrow(/Cipher.create\(\)/)
     expect(construct(Keyset)).toThrow(/cipher.defaultKeyset\(\)/)
-    expect(construct(Ciphertext)).toThrow(TypeError)
+    expect(construct(Ciphertext)).toThrow(/Ciphertext.fromBytes/)
+    expect(typeof Ciphertext).toBe('function')
+  })
+
+  it('recognise an instance by its own brand, not its prototype', async () => {
+    const { binding } = fakeBinding()
+    const { Cipher, Keyset } = await classesOver(ok(binding))
+    expect(Object.create(Cipher.prototype) instanceof Cipher).toBe(false)
+    expect(Object.create(Keyset.prototype) instanceof Keyset).toBe(false)
   })
 
   it('throw a TypeError for a method taken off its object', async () => {

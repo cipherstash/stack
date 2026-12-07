@@ -310,7 +310,7 @@ export function decodeCipherText<T>(
   bytes: Uint8Array,
   visitor: Visitor<T>,
 ): Result<T, RecipherError> {
-  if (!(bytes instanceof Uint8Array)) {
+  if (!isUint8Array(bytes)) {
     return err(malformed())
   }
   try {
@@ -774,9 +774,21 @@ function encodeNode(w: Writer, node: CipherTextNode, depth: number): void {
   }
 }
 
+/**
+ * Whether `value` is a `Uint8Array` or a `Buffer`, from this JavaScript
+ * environment or another one, such as a `vm` context. `instanceof` is true
+ * only for this environment's.
+ */
+export function isUint8Array(value: unknown): value is Uint8Array {
+  return (
+    ArrayBuffer.isView(value) &&
+    Object.prototype.toString.call(value) === '[object Uint8Array]'
+  )
+}
+
 /** Returns `value` when it is a `Uint8Array`. */
 function bytesOf(value: unknown): Uint8Array {
-  if (!(value instanceof Uint8Array)) {
+  if (!isUint8Array(value)) {
     throw new Unencodable('a node holds bytes that are not a Uint8Array')
   }
   return value

@@ -47,9 +47,19 @@ declare const opens: unique symbol
 /** The token that only this module holds. The constructors require it. */
 const MAKE: unique symbol = Symbol('make')
 
-/** The brands that `instanceof` checks, the same in both builds. */
+/**
+ * The brands that `instanceof` checks, the same in both builds. Each
+ * instance has its brand as its own property, so an object made from the
+ * prototype alone, as `Object.create(Cipher.prototype)` makes, has none.
+ */
 const CIPHER_BRAND = Symbol.for('@cipherstash/recipher.Cipher')
 const KEYSET_BRAND = Symbol.for('@cipherstash/recipher.Keyset')
+
+/** Gives `instance` its brand, and freezes it. */
+function brand(instance: object, symbol: symbol): void {
+  Object.defineProperty(instance, symbol, { value: true })
+  Object.freeze(instance)
+}
 
 /** Throws the `TypeError` for `new` called on a class with no constructor. */
 function noConstructor(name: string, make: string): never {
@@ -89,7 +99,7 @@ export class Cipher {
       noConstructor('Cipher', 'Cipher.create()')
     }
     this.#native = native
-    Object.freeze(this)
+    brand(this, CIPHER_BRAND)
   }
 
   static {
@@ -174,7 +184,7 @@ export class Keyset {
       noConstructor('Keyset', 'cipher.defaultKeyset()')
     }
     this.#native = native
-    Object.freeze(this)
+    brand(this, KEYSET_BRAND)
   }
 
   static {
@@ -269,11 +279,7 @@ export class Keyset {
   }
 }
 
-for (const [cls, brand] of [
-  [Cipher, CIPHER_BRAND],
-  [Keyset, KEYSET_BRAND],
-] as const) {
-  Object.defineProperty(cls.prototype, brand, { value: true })
+for (const cls of [Cipher, Keyset]) {
   Object.freeze(cls.prototype)
   Object.freeze(cls)
 }
@@ -288,8 +294,8 @@ export type KeysetClass = typeof Keyset
  * so the class has only its static side: `fromBytes` and `instanceof`.
  */
 export interface CiphertextClass {
-  /** The class's name. */
-  readonly name: 'Ciphertext'
+  /** The class's name, `'Ciphertext'`. */
+  readonly name: string
   /**
    * Reads a ciphertext from stored bytes. The bytes are a `Uint8Array`
    * or a `Buffer`. This method checks only the format of the bytes.
@@ -339,14 +345,33 @@ function fromBytes(
   return settled(binding.value.Ciphertext.fromBytes(bytes, ...kind))
 }
 
-/** The `Ciphertext` class: `Ciphertext.fromBytes` and `instanceof`. */
-export const Ciphertext: CiphertextClass = Object.freeze({
-  name: 'Ciphertext',
-  fromBytes,
-  [Symbol.hasInstance](value: unknown): value is Ciphertext {
+/** A ciphertext of any type. The class below shadows the name `Ciphertext`. */
+type AnyCiphertext = Ciphertext
+
+/**
+ * The `Ciphertext` class: `Ciphertext.fromBytes` and `instanceof`. It is a
+ * class with no instances of its own, so `typeof Ciphertext` is
+ * `'function'`, and `new` throws a `TypeError`.
+ */
+const CiphertextClassValue = class Ciphertext {
+  private constructor() {
+    noConstructor(
+      'Ciphertext',
+      'keyset.encrypt(..) or Ciphertext.fromBytes(..)',
+    )
+  }
+
+  static readonly fromBytes = fromBytes
+
+  static [Symbol.hasInstance](value: unknown): value is AnyCiphertext {
     return binding.isOk() && value instanceof binding.value.Ciphertext
-  },
-} as const)
+  }
+}
+// Frozen after the class is made. The built package adds `fromBytes` to
+// the class after the class body runs, so a freeze in the body refuses it.
+Object.freeze(CiphertextClassValue.prototype)
+Object.freeze(CiphertextClassValue)
+export const Ciphertext: CiphertextClass = CiphertextClassValue
 
 /**
  * Makes a test cipher from a 32-byte seed. `testCipher()` from

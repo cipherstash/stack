@@ -148,10 +148,11 @@ describe('the ESM and CommonJS builds in one process', () => {
   })
 })
 
-// A worker thread loads the binding in a JavaScript environment of its own,
-// which needs its own Result classes. The main thread loads the package
-// first, so a worker that used the main thread's classes, or none, would
-// fail here.
+// A worker thread has a JavaScript environment of its own. It loads its
+// own copy of the package, with its own Result classes. The binding keeps
+// separate state for it, such as the wrapper classes' factory. The main
+// thread loads the package first. So a worker that relied on the main
+// thread's setup would fail here.
 const WORKER = `
 import { pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
