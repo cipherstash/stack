@@ -4,7 +4,7 @@ Date: 2026-11-22. Revised 2026-11-23: the SDK is a general-purpose core
 with EQL as an extension, and the work is in three phases. Revised
 2026-11-29: the value rules now match the code of #1775 and #1996. Revised
 again that day: a record's declaration holds Stack Encrypt's plan, and the
-language binding only reads it.
+language adapter only reads it.
 
 Status: in progress. Steps 1 and 2 of the build order are built, in #1774
 and #1775. Step 3 and the UUID are in open pull requests: #1776 and #1996.
@@ -74,22 +74,22 @@ A program that wants PostgreSQL to compare encrypted values adds the EQL
 extension.
 
 Stack Encrypt does all the work, and that code exists once. The SDK sends
-a plan and values across a language binding, and Stack Encrypt returns
+a plan and values across a language adapter, and Stack Encrypt returns
 ciphertexts, terms, and values. A plan is Stack Encrypt's description of how
 to encrypt each field of a record: see [A record](#a-record). The bytes are
 the same as Go's and Rust's for the same plan, because they run the same
 code.
 
-The language binding is thin. A small team cannot maintain the same
-behaviour written again in each language. Three rules keep the binding
+The language adapter is thin. A small team cannot maintain the same
+behaviour written again in each language. Three rules keep the language adapter
 thin:
 
-- **The binding does not repeat Stack Encrypt.** It does not read a plan,
+- **The language adapter does not repeat Stack Encrypt.** It does not read a plan,
   check a row, convert a value to its field's kind, or build the encrypted
   form itself. It calls `stack_encrypt::dynamic` for each of those.
 - **A gap is fixed in Stack Encrypt.** When the SDK needs something that
   `dynamic` cannot do, the change goes into Stack Encrypt, where every SDK
-  gets it. The binding does not work around the gap.
+  gets it. The language adapter does not work around the gap.
 - **Stack Encrypt's names are not renamed.** A plan's outputs are named
   `c`, `eq`, `match`, `ore`, `ope`, and `passthrough`. The SDK uses those
   names. If a name is hard to read, an alias is added to Stack Encrypt's
@@ -185,15 +185,15 @@ phase 1 when it lands.
 | #1678 (JSON Schemas and a protocol version) | Open | Nothing in phase 1. Phase 3 checks the plan that `record()` writes against the schema. |
 
 The record step found two gaps in Stack Encrypt. Each is fixed in Stack
-Encrypt. The binding works around neither:
+Encrypt. The language adapter works around neither:
 
 - **One field of a plan (#2028).** No call encrypts or decrypts one field of a
   plan. A row that lacks a field is refused. `{ record, field }` needs
   this call.
 - **Serde for the encrypted tree (#2029).** The tree that a record encrypts to
   (`StackCipherText`) cannot be serialised. Only its leaves can. So each
-  binding writes its own conversion: the Go guest has `encode_tree` and
-  `decode_tree`. With serde on the tree, the binding writes it to a frame,
+  language adapter writes its own conversion: the Go guest has `encode_tree` and
+  `decode_tree`. With serde on the tree, the language adapter writes it to a frame,
   and the value bridge builds the JavaScript value from the frame.
 
 Phase 2 waits for Stack Encrypt to have ADR-0016:
@@ -222,17 +222,17 @@ compatibility promise:
 The rest of the milestone *Stable Stack Encrypt Rust release* does not
 block this plan. The Go-only issues, the internal ones (#1458, #1676,
 #1670, #1671, #1063, #1684) and the typed Rust ones (#1668, #1569, #1570)
-do not change a binding. #1572 is to be rewritten or closed by ADR-0016. #1479 (the TypeScript conformance runner) is part of this plan.
+do not change a language adapter. #1572 is to be rewritten or closed by ADR-0016. #1479 (the TypeScript conformance runner) is part of this plan.
 #561 and #1565 are answered by this design.
 
 ## Packages and build targets
 
-The SDK has two Rust crates: the language binding for Node, and the value bridge it
+The SDK has two Rust crates: the language adapter for Node, and the value bridge it
 converts values with.
 
 | Path | Name | What it is |
 |---|---|---|
-| `languages/typescript/packages/recipher-js/crate` | crate `recipher-js` | Rust, napi-rs 3. The language binding for Node. It defines the classes TypeScript uses, runs every operation through Stack Encrypt, and maps errors. It depends on `stack-encrypt` (`dynamic`) by path, and converts values with `recipher-value-napi`. |
+| `languages/typescript/packages/recipher-js/crate` | crate `recipher-js` | Rust, napi-rs 3. The language adapter for Node: native handles, and plain calls on them. It runs every operation through Stack Encrypt, and maps errors. It depends on `stack-encrypt` (`dynamic`) by path, and converts values with `recipher-value-napi`. |
 | `languages/typescript/packages/recipher-js/value-napi` | crate `recipher-value-napi` | Rust, napi-rs 3. The value bridge: reads a JavaScript value into vitaminc's plaintext model, and builds one from it. Not published. |
 | `languages/typescript/packages/recipher-js` | npm `@cipherstash/recipher` | The core SDK, its types and the loaders. Its builds hold no EQL type (`NoTargets`). |
 | `languages/typescript/packages/recipher-js/platforms/*` | npm `@cipherstash/recipher-<platform>` | One package per Node platform, holding its `.node` file. |
@@ -262,7 +262,7 @@ bundler can drop an import that is used only for its side effect.
 
 **Versions.** The core and EQL are released apart. Several versions of
 `@cipherstash/eql` work with one version of `@cipherstash/recipher`. What
-they share is the binding interface: the functions the core's TypeScript
+they share is the adapter interface: the functions the core's TypeScript
 calls on a build. The interface has a version number. Each build reports
 the number it implements, and `Cipher.create` refuses a build with another
 number. A change to EQL's SQL changes `eql-bindings` with it, so those two
@@ -274,25 +274,40 @@ step 6 cannot use napi, so it needs a crate of its own. The code the two
 builds share moves into a common crate then, when both exist and what
 they share can be seen.
 
-**Rust defines the API, and TypeScript does not copy it.** `Cipher`,
-`Keyset` and `Ciphertext` are napi classes written in Rust. napi-rs
-generates their TypeScript types, and the generated file is committed and
-checked for drift in CI, as `@cipherstash/auth`'s `native.d.ts` is. There
-is no hand-written description of the native interface, and no TypeScript
-class that wraps a native one. Each native method returns the `Result`
-itself: the package's TypeScript hands the binding its `Ok`, `Err` and
-`RecipherError` classes once, when it loads the binding, and Rust builds
-`new Ok(value)` or `new Err(error)`. Each method's public signature is
-written in Rust, in napi-rs's `ts_type` attribute, one overload per line,
-and the generated `native.d.ts` is the public type. A small header that
-napi-rs puts at the top of that file gives `Ciphertext` its type
-parameter. TypeScript holds only what Rust cannot express:
+**TypeScript defines the API, over a thin language adapter.** The
+language adapter has native handles for a cipher, a keyset, a ciphertext,
+a record plan and a JSON document, and plain calls on them. A call that
+can fail returns a plain object, `{ ok: true, value }` or
+`{ ok: false, error }`. The language adapter builds none of the package's
+classes.
+
+napi-rs generates the language adapter's declarations in `native.d.ts`.
+That file is committed, checked for drift in CI, and internal to the
+package. Each native signature is written in Rust, in napi-rs's
+`ts_args_type` and `ts_return_type` attributes, with precise types and
+never `unknown`.
+
+`Cipher` and `Keyset` are TypeScript classes. Each keeps its native handle
+in a private field, calls the language adapter, and turns the plain result
+into a `Result`. The package exports their types and not the classes, so
+an application has no constructor to call: `Cipher.create()` makes a
+cipher. A ciphertext stays the language adapter's own object, because it
+is an opaque handle.
+
+TypeScript has:
 
 - `Result` and its methods, because `isOk()` narrows a type;
-- the types of a declaration, such as `Plaintext<..>` and `Stored<..>`,
-  and the compile-time checks of a query, which the signatures in Rust
-  name;
-- the loader, and stand-in classes for when the binding did not load.
+- the classes, with their signatures and overloads. The compiler checks
+  each overload against its implementation;
+- what a record needs: the field types, the reader of a ciphertext tree,
+  and the visitors that build each stored value. See
+  [A record](#a-record);
+- the loader, and what stands in for the language adapter when it did not
+  load.
+
+The wasm build provides the same calls as the native one, so the classes
+and the record code are written once. The unit tests run the classes over
+a fake language adapter, with no Rust build.
 
 **The crate uses Stack Encrypt's and vitaminc's types.** It does not wrap
 `ValueFrame`, a ciphertext or an error in a type of its own. A type that
@@ -464,7 +479,7 @@ const opened = await cipher.decrypt(stored, { record: UserRecord }).unwrap();
   }
   ```
 
-  There is no second format. The binding has no declaration type of its
+  There is no second format. The language adapter has no declaration type of its
   own, and builds no plan by hand.
 - **The user never sees the plan.** A program calls `record`, `encrypt`,
   and `passthrough`. The program passes the declaration to a call. The
@@ -472,10 +487,10 @@ const opened = await cipher.decrypt(stored, { record: UserRecord }).unwrap();
   fields. It does not show the plan. The plan still shapes the API: each
   option of `encrypt(..)` is an option that a plan has, under the plan's
   name for it.
-- **The binding reads the plan and calls Stack Encrypt.** The value bridge
+- **The language adapter reads the plan and calls Stack Encrypt.** The value bridge
   converts the plan object to a frame, as it converts any value, so
   TypeScript writes no frame. `Plan::from_frame` reads the frame.
-  `dynamic::Planned` encrypts and decrypts the rows. The binding keeps
+  `dynamic::Planned` encrypts and decrypts the rows. The language adapter keeps
   each plan it has read, keyed by the plan's bytes, so each plan is read
   once.
 - **Stack Encrypt checks the plan and each row.**
@@ -486,13 +501,13 @@ const opened = await cipher.decrypt(stored, { record: UserRecord }).unwrap();
   field that the plan does not name. It also refuses a missing field,
   unless the field stores a null as SQL `NULL`. So a field that is not
   encrypted must be declared as a passthrough. Stack Encrypt also converts
-  each value to its field's kind. The binding makes none of these checks
+  each value to its field's kind. The language adapter makes none of these checks
   itself.
 - **An encrypted row is Stack Encrypt's representation, unchanged.** Each
   encrypted field is an object with one property for each output, under
   the plan's names. `c` is the ciphertext. `eq`, `match`, `ore`, and `ope`
   are the indexes that the field declares. Each is opaque bytes. A
-  passthrough field keeps its value. The binding renames nothing.
+  passthrough field keeps its value. The language adapter renames nothing.
 - **The compiler checks the row.** `Plaintext<typeof UserRecord>` is
   `{ id: bigint; email: string; name: string; age: bigint; notes: string }`.
   A row of another shape does not compile. `Stored<typeof UserRecord>` is
@@ -517,7 +532,7 @@ const opened = await cipher.decrypt(email, { record: UserRecord, field: "email" 
 ```
 
 Stack Encrypt has no call for one field of a plan yet (#2028). These two calls
-wait for it. The binding does not build a second plan for each field.
+wait for it. The language adapter does not build a second plan for each field.
 
 ### Search terms
 
@@ -701,7 +716,7 @@ So no JSON text of a row crosses the boundary.
   as `RcDecimal.from("1.50")`. `from` checks the text and returns a
   `Result`. Each instance holds its text and is frozen. The classes have
   no public constructor. The core package re-exports the
-  four the binding defines. The classes were renamed in #1775 to
+  four the language adapter defines. The classes were renamed in #1775 to
   `RcDate`, `RcTimestamp`, `RcDecimal`, and `RcUuid`. vitaminc's own
   bridge names them `VcDate`, `VcTimestamp`, `VcDecimal`, and `VcUuid`.
 - **The bridge's safety rules apply.** Only a plain object is read, by its
@@ -915,10 +930,9 @@ const stored = await keyset
 - **Awaiting a pending result never rejects.** `await x` gives a `Result`.
   Only `unwrap` and `expect` reject, on an `Err`, as they throw on a
   `Result`.
-- **The binding returns the pending result itself.** No TypeScript code
-  wraps a native method. The package's TypeScript hands the binding the
-  pending-result class when it loads the binding, as it hands over `Ok`
-  and `Err`.
+- **The package's TypeScript makes the pending result**, as it makes
+  each `Result`. The language adapter returns a promise of a plain result
+  object.
 - **A call that does not wait returns a plain `Result`:**
   `Ciphertext.fromBytes`, `RcDate.from`, and the other factories.
 - **`Result` is the core's own type**, with no dependency, so it can stay
@@ -944,7 +958,7 @@ const stored = await keyset
   with a Stack Encrypt code when Stack Encrypt takes the name `recipher`. The
   value bridge says which rule a refused value broke as a typed value, so
   nothing reads the wording of a message.
-- **Nothing else escapes as an exception.** A failure in the binding,
+- **Nothing else escapes as an exception.** A failure in the language adapter,
   such as a build that does not load, is an `Err` too. A test passes each
   call a wrong argument and a failing key service, and asserts that none
   throws or rejects. Another asserts that a method called without its
@@ -1080,7 +1094,7 @@ these rules are checked then.
   key service and an aborted signal. Each must resolve to an `Err`. A
   method called without its object is the exception: it throws a
   `TypeError`, and a test says so.
-- **Extension versions.** A build with another binding interface number is
+- **Extension versions.** A build with another adapter interface number is
   refused by `Cipher.create`, and two EQL builds with the same number both
   load.
 - **Edge runtime.** Each package's wasm build runs one encrypt, query and
@@ -1104,7 +1118,7 @@ The packages follow `@cipherstash/auth`:
   SQL and the bindings for it ship together, in one EQL release.
 - `@cipherstash/recipher` has its own version. An EQL release is built
   against one version of Stack Encrypt, and works with every core version that has the same
-  binding interface number. The peer dependency of `@cipherstash/eql` names
+  adapter interface number. The peer dependency of `@cipherstash/eql` names
   that range. A new EQL release is needed for the core only when the
   interface number changes.
 - Each package gets a changeset like any other workspace package.
@@ -1230,10 +1244,11 @@ Decided on 2026-11-23:
   type, with Rust's methods.
 - Phase 1 ends with a pre-release on npm.
 - The SDK has two Rust crates until the wasm build needs more. The two
-  are the language binding and the value bridge.
+  are the language adapter and the value bridge.
 - Rust defines the classes and napi-rs generates their types. TypeScript
   keeps `Result` and the declaration types. (The typed signatures moved
-  into Rust's `ts_type` attributes on 2026-11-25.)
+  into Rust's `ts_type` attributes on 2026-11-25.) Replaced on
+  2026-12-07: see below.
 - A context follows ADR-0016: policies, labels and partitions, with Stack
   Encrypt's wire names. Parts attach to the keyset with `with(..)`.
 
@@ -1253,12 +1268,12 @@ Decided on 2026-11-25:
   Everything else, a wrong argument included, is an `Err`. So Rust
   returns each `Result` itself, and the TypeScript layer that wrapped
   each native method, and the hand-written interfaces that typed it, are
-  gone.
+  gone. The last sentence was replaced on 2026-12-07: see below.
 
 Decided on 2026-11-29:
 
-- The language binding is thin. `record()` writes Stack Encrypt's plan,
-  and the binding reads it and calls `dynamic`. A gap is fixed in Stack
+- The language adapter is thin. `record()` writes Stack Encrypt's plan,
+  and the language adapter reads it and calls `dynamic`. A gap is fixed in Stack
   Encrypt. The rules are in [What it is](#what-it-is).
 - Stack Encrypt's names for a plan's outputs are used as they are. An
   alias is a change to Stack Encrypt's plan.
@@ -1266,6 +1281,30 @@ Decided on 2026-11-29:
   EQL types are optional, and `@cipherstash/eql` defines them. The design
   is in [The EQL extension](#the-eql-extension). The record pull request
   does not include them.
+
+Decided on 2026-12-07:
+
+- The Rust layer between JavaScript and Stack Encrypt is the language
+  adapter. This plan no longer calls it a binding.
+- TypeScript defines `Cipher` and `Keyset`, over a thin language adapter.
+  The language adapter returns plain result objects, and the TypeScript
+  makes each `Result`. The reasons:
+  - Security is about even. Plaintext is in the same places, and a
+    caller's code never runs inside a native callback.
+  - Performance is about even: one promise step and one small object for
+    each call, next to a key request.
+  - Maintainability is better. The record code is written once for the
+    native and wasm builds, and its tests need no Rust.
+  - Developer experience is better. The compiler checks the overloads,
+    and go-to-definition lands in real code.
+- The package exports `Cipher` and `Keyset` as types, and not as classes.
+  Stack Encrypt's Rust API has no public constructor for either. A type
+  with no class is the closest that TypeScript has to that.
+- The language adapter's declarations name precise types, never
+  `unknown`.
+- The language adapter's error codes are Stack Encrypt's. A code of the
+  SDK's own is a stated exception.
+- `keyset.encrypt(value)`, with no record, stays in the SDK.
 
 ## What was checked
 
@@ -1351,7 +1390,7 @@ Read on 2026-11-23, in `cipherstash/vitaminc` at `222f1ad39`:
 Found by steps 1 to 3, in #1774 at `872ff2ea2`, #1775 at `30f1d26fd` and
 #1776 at `17a20ffa8`:
 
-- Stack Encrypt's pending calls are `Send`. The binding runs them with napi's
+- Stack Encrypt's pending calls are `Send`. The language adapter runs them with napi's
   `spawn_future_with_callback`, which requires it, for a value and for a
   `Planned` call (`crate/src/cipher.rs`).
 - The value bridge builds against the vitaminc 0.10.0 crates Stack Encrypt
@@ -1361,7 +1400,7 @@ Found by steps 1 to 3, in #1774 at `872ff2ea2`, #1775 at `30f1d26fd` and
   bytes decrypts as the `OpaqueBlob`. So a binding reaches the format by
   writing the blob itself. See [A file, and a whole object](#a-file-and-a-whole-object).
 - Stack Encrypt's dynamic value model had no UUID at those commits. The
-  model has one now (#1929). #1996 makes the binding use it. See
+  model has one now (#1929). #1996 makes the language adapter use it. See
   [Values](#values).
 - Stack Encrypt reads a plan from a frame (`Plan::from_frame`), and
   the Go guest calls it (`languages/golang/encrypt/guest/src/ops.rs`).
