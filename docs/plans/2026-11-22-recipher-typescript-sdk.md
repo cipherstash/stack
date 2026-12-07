@@ -196,7 +196,7 @@ converts values with.
 
 | Path | Name | What it is |
 |---|---|---|
-| `languages/typescript/packages/recipher-js/crate` | crate `recipher-js` | Rust, napi-rs 3. The Node addon. It defines the classes TypeScript uses, runs every operation through the engine, and maps errors. It depends on `stack-encrypt` (`dynamic`) by path, and converts values with `recipher-value-napi`. |
+| `languages/typescript/packages/recipher-js/crate` | crate `recipher-js` | Rust, napi-rs 3. The Node language binding: native handles and plain calls on them, which run every operation through the engine and map errors. It depends on `stack-encrypt` (`dynamic`) by path, and converts values with `recipher-value-napi`. |
 | `languages/typescript/packages/recipher-js/value-napi` | crate `recipher-value-napi` | Rust, napi-rs 3. The value bridge: reads a JavaScript value into vitaminc's plaintext model, and builds one from it. Not published. |
 | `languages/typescript/packages/recipher-js` | npm `@cipherstash/recipher` | The core SDK, its types and the loaders. Its builds hold no EQL type (`NoTargets`). |
 | `languages/typescript/packages/recipher-js/platforms/*` | npm `@cipherstash/recipher-<platform>` | One package per Node platform, holding its `.node` file. |
@@ -238,19 +238,28 @@ step 6 cannot use napi, so it needs a crate of its own. The code the two
 builds share moves into a common crate then, when both exist and what
 they share can be seen.
 
-**Rust defines the API, and TypeScript does not copy it.** `Cipher`,
-`Keyset` and `Ciphertext` are napi classes written in Rust. napi-rs
-generates their TypeScript types, and the generated file is committed and
-checked for drift in CI, as `@cipherstash/auth`'s `native.d.ts` is. There
-is no hand-written description of the native interface, and no TypeScript
-class that wraps a native one. TypeScript holds only what Rust cannot
-express:
+**TypeScript defines the API, over a thin binding.** The binding has native
+handles for a cipher, a keyset, a ciphertext and a JSON document, and plain
+calls on them. A call that can fail returns a plain outcome,
+`{ ok: true, value }` or `{ ok: false, error }`, and builds none of the
+package's classes. napi-rs generates the binding's declarations. They are
+committed, checked for drift in CI, and internal to the package.
+
+`Cipher` and `Keyset` are TypeScript classes. Each keeps its native handle
+in a private field, calls the binding, and turns the outcome into a
+`Result`. A ciphertext stays the binding's own object, because it is an
+opaque handle. TypeScript holds:
 
 - `Result` and its methods, because `isOk()` narrows a type;
-- the types of a declaration, such as `Plaintext<..>` and `Stored<..>`,
-  and the compile-time checks of a query;
-- the typed signatures over the Rust methods, such as one value in and
-  one out, an array in and an array out.
+- the classes, with their signatures and overloads, checked by the
+  compiler against their implementation;
+- the record logic: declaration types such as `Plaintext<..>` and
+  `Stored<..>`, the stored row built from a ciphertext tree, and the
+  compile-time checks of a query.
+
+The wasm build provides the same calls as the native one, so the classes
+and the record logic are written once. The unit tests run the classes
+over a fake binding, with no Rust build.
 
 **The crate uses the engine's and vitaminc's types.** It does not wrap
 `ValueFrame`, a ciphertext or an error in a type of its own. A type that
@@ -1062,6 +1071,7 @@ Decided on 2026-11-23:
   needs more.
 - Rust defines the classes and napi-rs generates their types. TypeScript
   keeps `Result`, the declaration types and the typed signatures.
+  Replaced on 2026-12-07: see below.
 - A context follows ADR-0016: policies, labels and partitions, with the
   engine's wire names. Parts attach to the keyset with `with(..)`.
 
@@ -1075,6 +1085,24 @@ Decided on 2026-11-25:
   added by the SDK. A refusal's reason is in `fields`.
 - An error has no `kind`. A caller switches on `code`, as in every
   language SDK, so no grouping has to be kept in step across languages.
+
+Decided on 2026-12-07:
+
+- TypeScript defines `Cipher` and `Keyset`, over a thin binding. The
+  binding returns plain outcomes, and the TypeScript makes each `Result`.
+  The reasons, against security, performance, maintainability and
+  developer experience:
+  - Security is about even. Plaintext is in the same places, and a
+    caller's code never runs inside a native callback.
+  - Performance is about even: one promise step and one small object per
+    call, next to a key request.
+  - Maintainability is better. The record logic is written once for the
+    native and wasm builds. Its tests need no Rust.
+  - Developer experience is better. The compiler checks the overloads,
+    and go-to-definition lands in real code.
+- A record is one entry point for each direction:
+  `keyset.encrypt(row, { record })` and `cipher.decrypt(stored, { record })`.
+  `{ record, field }` encrypts one field's value.
 
 ## What was checked
 
