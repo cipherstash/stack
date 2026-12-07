@@ -9,15 +9,19 @@ import (
 	"math/big"
 	"slices"
 	"testing"
+
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
-// Unmarshal and UnmarshalCipherText decode input that can be hostile: any
-// bytes from the guest or from a database column. The fuzz targets check two
-// things:
+// Unmarshal and DecodeCipherText decode input that can be hostile: any
+// bytes from the guest or from a database column. The fuzz targets check
+// three things:
 //
 //   - A decoder never panics.
 //   - Any input that a decoder accepts encodes again as the same bytes. See
 //     requireCanonical.
+//   - The tree reader takes or refuses the same bytes, whichever nodes its
+//     visitor reads. See FuzzDecodeCipherText.
 //
 // An error is an acceptable result.
 //
@@ -318,6 +322,16 @@ func FuzzUnmarshal(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		v, err := Unmarshal(data)
+		// checkValue, which skips a passthrough no visitor reads, refuses
+		// exactly what the decoder refuses.
+		check := &reader{buf: data}
+		errCheck := checkValue(check, 0)
+		if errCheck == nil && !check.finished() {
+			errCheck = ErrMalformed
+		}
+		if (err == nil) != (errCheck == nil) {
+			t.Fatalf("checkValue and Unmarshal disagree on %x: %v, %v", data, errCheck, err)
+		}
 		if err != nil {
 			return
 		}
@@ -338,7 +352,68 @@ func FuzzUnmarshal(f *testing.F) {
 	})
 }
 
-func FuzzUnmarshalCipherText(f *testing.F) {
+// halfVisitor reads the first element of each sequence and every other
+// entry of each map, the first included. It leaves the rest to the reader.
+type halfVisitor struct{ DefaultVisitor[struct{}] }
+
+func (halfVisitor) Sealed([]byte) (struct{}, error)           { return struct{}{}, nil }
+func (halfVisitor) EmptySequence([]byte) (struct{}, error)    { return struct{}{}, nil }
+func (halfVisitor) EmptyMap([]byte) (struct{}, error)         { return struct{}{}, nil }
+func (halfVisitor) Passthrough(value.Plain) (struct{}, error) { return struct{}{}, nil }
+func (halfVisitor) Term(Term) (struct{}, error)               { return struct{}{}, nil }
+
+func (h halfVisitor) Sequence(s *SequenceReader) (struct{}, error) {
+	_, _, err := NextElement(s, h)
+	return struct{}{}, err
+}
+
+func (h halfVisitor) Map(m *MapReader) (struct{}, error) {
+	for i := 0; ; i++ {
+		_, ok, err := m.NextKey()
+		if err != nil || !ok {
+			return struct{}{}, err
+		}
+		if i%2 == 0 {
+			if _, err := NextValue(m, h); err != nil {
+				return struct{}{}, err
+			}
+		}
+	}
+}
+
+// FuzzDecodeCipherText reads hostile bytes with three visitors: one that
+// reads every node, one that reads only the root, and halfVisitor. The
+// reader must never panic. The three must agree: each takes the bytes, or
+// each refuses them with ErrMalformed. A child a visitor skips is held to
+// the same rules as one it reads.
+func FuzzDecodeCipherText(f *testing.F) {
+	f.Add([]byte{0x01, 1, 0, 0, 0, 0xAB})                                     // a sealed leaf
+	f.Add([]byte{0x03, 2, 0, 0, 0, 0x01, 1, 0, 0, 0, 0xAB, 0x08, 0, 0, 0, 0}) // [leaf, term]
+	f.Add([]byte{0x04, 2, 0, 0, 0, 1, 0, 0, 0, 'a', 0x06, 0, 0, 0, 0, 1, 0, 0, 0, 'b', 0x07, 0, 0, 0, 0})
+	f.Add([]byte{0x04, 2, 0, 0, 0, 1, 0, 0, 0, 'a', 0x08, 0, 0, 0, 0, 1, 0, 0, 0, 'a', 0x08, 0, 0, 0, 0}) // repeated key
+	f.Add([]byte{0x05, 1, 0, 0, 0, 0x00})                                                                 // passthrough(null)
+	addCorpusSeeds(f, func(raw []byte) []byte {
+		return append(binary.LittleEndian.AppendUint32([]byte{0x05}, uint32(len(raw))), raw...)
+	})
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		_, errTree := DecodeCipherText[any](data, treeVisitor{})
+		_, errSkim := DecodeCipherText(data, skimVisitor{})
+		_, errHalf := DecodeCipherText(data, halfVisitor{})
+		for _, err := range []error{errTree, errSkim, errHalf} {
+			if err != nil && err != ErrMalformed {
+				t.Fatalf("a refusal is ErrMalformed, got %v", err)
+			}
+		}
+		if (errTree == nil) != (errSkim == nil) || (errTree == nil) != (errHalf == nil) {
+			t.Fatalf("the visitors disagree on %x: every node %v, the root %v, every other child %v", data, errTree, errSkim, errHalf)
+		}
+	})
+}
+
+// FuzzCipherTextRoundTrip reads a tree with a visitor that builds every
+// node, and writes it back. The bytes must come back in canonical form.
+func FuzzCipherTextRoundTrip(f *testing.F) {
 	f.Add([]byte{0x01, 1, 0, 0, 0, 0xAB})                                    // ctSingle leaf
 	f.Add([]byte{0x02, 1, 0, 0, 0, 0xAB})                                    // 0x02 is not a tag: malformed
 	f.Add([]byte{0x03, 1, 0, 0, 0, 0x01, 1, 0, 0, 0, 0xAB})                  // ctSeq[leaf]
@@ -358,11 +433,11 @@ func FuzzUnmarshalCipherText(f *testing.F) {
 	})
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		v, err := UnmarshalCipherText(testLeaves(), data)
+		v, err := unmarshalTree(data)
 		if err != nil {
 			return
 		}
-		out, err := MarshalCipherText(testLeaves(), v)
+		out, err := EncodeCipherText(testLeaves(), v)
 		if err != nil {
 			t.Fatalf("accepted ciphertext decode failed to re-encode: %v (value %#v)", err, v)
 		}

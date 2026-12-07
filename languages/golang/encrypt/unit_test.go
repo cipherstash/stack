@@ -15,7 +15,6 @@ import (
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
 
 	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
-	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
 // Pure Go: no guest needed.
@@ -147,23 +146,22 @@ func TestTermsAndLeavesScanAndValue(t *testing.T) {
 	}
 }
 
-func TestLeafSetKeepsStackEncryptLeavesDistinct(t *testing.T) {
-	ct := map[string]any{
-		"a": Ciphertext{1},
-		"c": otherLeaf{kind: frame.LeafEmptySeq, bytes: []byte{3}},
-		"d": otherLeaf{kind: frame.LeafEmptyMap, bytes: []byte{4}},
-		"p": value.Plain{V: "clear"},
-	}
-	encoded, err := marshalCipherText(ct)
+// The SDK's LeafSet writes a Ciphertext as a sealed leaf, and refuses
+// other bytes as plaintext that is not marked.
+func TestLeafSetWritesACiphertextAsASealedLeaf(t *testing.T) {
+	encoded, err := marshalCipherText(Ciphertext{1, 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	back, err := unmarshalCipherText(encoded)
+	got, err := frame.DecodeCipherText(encoded, oneLeaf{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(back, ct) {
-		t.Fatalf("round trip %#v", back)
+	if !bytes.Equal(got, Ciphertext{1, 2}) {
+		t.Fatalf("read back %v, want [1 2]", got)
+	}
+	if _, err := marshalCipherText([]byte{1}); err == nil {
+		t.Fatal("bytes that are not a Ciphertext must be refused as plaintext that is not marked")
 	}
 }
 

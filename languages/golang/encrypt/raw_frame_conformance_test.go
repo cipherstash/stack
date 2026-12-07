@@ -92,7 +92,7 @@ func TestRawFrameConformance(t *testing.T) {
 			if c.Class == "transport" {
 				want = corpus.BoundaryError
 				// The host's own tree codec refuses what the guest's does.
-				if _, err := encrypt.UnmarshalCipherTextForTest(frame); err == nil {
+				if err := encrypt.DecodeCipherTextForTest(frame); err == nil {
 					t.Fatal("a transport refusal requires a frame the codec refuses")
 				}
 			}

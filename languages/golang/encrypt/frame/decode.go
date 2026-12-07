@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
@@ -61,6 +62,79 @@ func decodeValue(r *reader, depth int) (any, error) {
 		return nil, err
 	}
 	return decodeTagged(r, tag, depth)
+}
+
+// checkValue reads one value at depth and refuses what decodeValue
+// refuses. It builds no Go value for a string, bytes, an array or an
+// object, so a value no caller reads is not copied. Every other tag is a
+// scalar, an envelope or a typed null: decodeTagged decodes it, and the
+// result is dropped.
+func checkValue(r *reader, depth int) error {
+	if depth > maxDepth {
+		return ErrMalformed
+	}
+	tag, err := r.byteTag()
+	if err != nil {
+		return err
+	}
+	switch tag {
+	case tagString:
+		n, err := r.count()
+		if err != nil {
+			return err
+		}
+		s, err := r.take(n)
+		if err != nil {
+			return err
+		}
+		if !utf8.Valid(s) {
+			return ErrMalformed
+		}
+		return nil
+	case tagBytes:
+		n, err := r.count()
+		if err != nil {
+			return err
+		}
+		_, err = r.take(n)
+		return err
+	case tagArray:
+		n, err := r.count()
+		if err != nil {
+			return err
+		}
+		for range n {
+			if err := checkValue(r, depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	case tagObject:
+		n, err := r.count()
+		if err != nil {
+			return err
+		}
+		seen := make(map[string]struct{}, eagerCap(n))
+		for range n {
+			key, err := r.str()
+			if err != nil {
+				return err
+			}
+			if _, dup := seen[key]; dup {
+				return ErrMalformed
+			}
+			seen[key] = struct{}{}
+			if err := checkValue(r, depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	case tagPassthrough:
+		return checkValue(r, depth+1)
+	default:
+		_, err := decodeTagged(r, tag, depth)
+		return err
+	}
 }
 
 // decodeTagged decodes a node. The caller has already read the tag of the

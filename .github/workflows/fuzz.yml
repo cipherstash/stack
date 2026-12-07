@@ -271,7 +271,8 @@ jobs:
           - { target: FuzzGuestBufferRegistry,  slug: encrypt-buffer-registry, guest: "wasm:guest:build:deterministic" }
           - { target: FuzzAuthGuestExportPairs, slug: auth-export-pairs,       guest: "wasm:auth-guest:build" }
           - { target: FuzzUnmarshal,            slug: frame-value,             guest: "" }
-          - { target: FuzzUnmarshalCipherText,  slug: frame-ciphertext,        guest: "" }
+          - { target: FuzzCipherTextRoundTrip,  slug: frame-ciphertext,        guest: "" }
+          - { target: FuzzDecodeCipherText,     slug: frame-tree-reader,       guest: "" }
           - { target: FuzzUnmarshalStorage,     slug: frame-storage,           guest: "" }
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6

@@ -291,14 +291,11 @@ func (e Encoder) Passthrough() Encoder {
 }
 
 // Seq starts a sequence. Call Elem once for each element, then call End.
+// The limit on depth applies to each element, where Elem is called.
 func (e Encoder) Seq() *SeqEncoder {
 	e = e.orDead()
 	s := &SeqEncoder{st: e.st, depth: e.depth + 1, done: e.done}
 	if e.dead() {
-		return s
-	}
-	if e.depth+1 > maxDepth {
-		e.st.fail(ErrTooDeep)
 		return s
 	}
 	e.push(tagArray)
@@ -309,15 +306,12 @@ func (e Encoder) Seq() *SeqEncoder {
 
 // Map starts a map with string keys. Call Field once for each entry, then
 // call End. The entries are encoded in the order of the Field calls. Each
-// key must be valid UTF-8.
+// key must be valid UTF-8. The limit on depth applies to each entry's
+// value, where Field is called.
 func (e Encoder) Map() *MapEncoder {
 	e = e.orDead()
 	m := &MapEncoder{st: e.st, depth: e.depth + 1, done: e.done}
 	if e.dead() {
-		return m
-	}
-	if e.depth+1 > maxDepth {
-		e.st.fail(ErrTooDeep)
 		return m
 	}
 	e.push(tagObject)
@@ -361,6 +355,10 @@ func (s *SeqEncoder) checkPrev() {
 func (s *SeqEncoder) Elem() Encoder {
 	if s.st.err == nil {
 		s.checkPrev()
+		if s.st.err == nil && s.depth > maxDepth {
+			// The element is one level below the sequence, past the limit.
+			s.st.fail(ErrTooDeep)
+		}
 		if s.st.err == nil {
 			s.count++
 		}
@@ -448,6 +446,10 @@ func (m *MapEncoder) checkPrev() {
 func (m *MapEncoder) Field(key string) Encoder {
 	if m.st.err == nil {
 		m.checkPrev()
+	}
+	if m.st.err == nil && m.depth > maxDepth {
+		// The value is one level below the map, past the limit.
+		m.st.fail(ErrTooDeep)
 	}
 	if m.st.err == nil {
 		if !utf8.ValidString(key) {
@@ -679,6 +681,15 @@ func encodeReflect(enc Encoder, rv reflect.Value) {
 			} else {
 				enc.Null()
 			}
+			return
+		}
+		// The value an interface holds is written into the same slot, at
+		// the same depth. An element of a []any is such an interface.
+		// Counting it too would halve the depth a []any can reach. An
+		// interface cannot hold itself except through a pointer, a slice or
+		// a map. Each of those counts.
+		if rv.Kind() == reflect.Interface {
+			encodeReflect(enc, rv.Elem())
 			return
 		}
 		// Count the dereference as one level of depth. A dereference writes
