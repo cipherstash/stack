@@ -218,7 +218,7 @@ describe('a worker thread', () => {
 })
 
 describe('the built declarations', () => {
-  it("name none of the language binding's calls or outcomes", () => {
+  it("name none of the language binding's calls or types", () => {
     const dir = fileURLToPath(new URL('../../dist', import.meta.url))
     const declarations = readdirSync(dir).filter((file) =>
       /\.d\.c?ts$/.test(file),
@@ -227,7 +227,8 @@ describe('the built declarations', () => {
     for (const file of declarations) {
       const text = readFileSync(join(dir, file), 'utf8')
       for (const name of [
-        'Outcome',
+        'Native.',
+        '../native',
         'encryptRecord',
         'decryptRecord',
         'installWrapperFrom',

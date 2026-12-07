@@ -77,7 +77,7 @@ impl Cipher {
     /// Makes a cipher that gets its keys from ZeroKMS, with the credentials
     /// stack-encrypt detects. Resolves to stack-encrypt's error when it
     /// cannot. The promise does not reject.
-    #[napi(ts_return_type = "Promise<Outcome<Cipher>>")]
+    #[napi(ts_return_type = "Promise<Result<Cipher>>")]
     pub fn create(env: &Env) -> napi::Result<PromiseRaw<'_, Object<'_>>> {
         spawn(
             env,
@@ -105,7 +105,7 @@ impl Cipher {
     /// not reject.
     #[napi(
         ts_args_type = "ciphertexts: unknown",
-        ts_return_type = "Promise<Outcome<unknown>>"
+        ts_return_type = "Promise<Result<unknown>>"
     )]
     pub fn decrypt<'e>(
         &self,
@@ -130,7 +130,7 @@ impl Cipher {
     /// does not reject.
     #[napi(
         ts_args_type = "tree: unknown, plan: RecordPlan",
-        ts_return_type = "Promise<Outcome<unknown>>"
+        ts_return_type = "Promise<Result<unknown>>"
     )]
     pub fn decrypt_record<'e>(
         &self,
@@ -158,7 +158,7 @@ impl Keyset {
     /// requested. The promise does not reject.
     #[napi(
         ts_args_type = "values: unknown, options?: unknown",
-        ts_return_type = "Promise<Outcome<unknown>>"
+        ts_return_type = "Promise<Result<unknown>>"
     )]
     pub fn encrypt<'e>(
         &self,
@@ -219,7 +219,7 @@ impl Keyset {
     /// promise does not reject.
     #[napi(
         ts_args_type = "ciphertexts: unknown",
-        ts_return_type = "Promise<Outcome<unknown>>"
+        ts_return_type = "Promise<Result<unknown>>"
     )]
     pub fn decrypt<'e>(
         &self,
@@ -251,7 +251,7 @@ impl Keyset {
     /// promise does not reject.
     #[napi(
         ts_args_type = "record: unknown, plan: RecordPlan",
-        ts_return_type = "Promise<Outcome<Uint8Array>>"
+        ts_return_type = "Promise<Result<Uint8Array>>"
     )]
     pub fn encrypt_record<'e>(
         &self,
@@ -268,7 +268,7 @@ impl Keyset {
     /// before any key is requested. The promise does not reject.
     #[napi(
         ts_args_type = "tree: unknown, plan: RecordPlan",
-        ts_return_type = "Promise<Outcome<unknown>>"
+        ts_return_type = "Promise<Result<unknown>>"
     )]
     pub fn decrypt_record<'e>(
         &self,
@@ -303,7 +303,7 @@ impl Keyset {
 /// this function.
 #[napi(
     ts_args_type = "seed: unknown",
-    ts_return_type = "Promise<Outcome<Cipher>>"
+    ts_return_type = "Promise<Result<Cipher>>"
 )]
 pub fn create_testing<'e>(
     env: &'e Env,

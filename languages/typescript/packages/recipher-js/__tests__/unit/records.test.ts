@@ -122,10 +122,10 @@ const FAILED = {
 function fakeBinding(options: { dropRow?: boolean } = {}) {
   const calls: { name: string; args: unknown[] }[] = []
   const record =
-    (name: string, outcome: (args: unknown[]) => unknown) =>
+    (name: string, result: (args: unknown[]) => unknown) =>
     (...args: unknown[]) => {
       calls.push({ name, args })
-      return outcome(args)
+      return result(args)
     }
   const read = record('RecordPlan.read', ([plan]) =>
     Object.values(plan as object).some((entry: Entry) => entry.type === 'bad')

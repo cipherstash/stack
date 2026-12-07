@@ -41,7 +41,7 @@ import type * as Native from '../native'
 import { binding } from './binding'
 import { RecipherError } from './error'
 import type { Kind } from './kinds'
-import { type Outcome, settled } from './outcome'
+import { settled } from './native-result'
 import type {
   Field,
   Index,
@@ -772,13 +772,11 @@ export async function encryptRecord(
     rows.push(row.value)
   }
   const sources = rows.map((row) => row.source)
-  const outcome = await keyset.encryptRecord(
+  const result = await keyset.encryptRecord(
     many ? sources : sources[0],
     plan.value,
   )
-  const tree = settled(outcome).mapErr((error) =>
-    inRecord(error, compiled.name),
-  )
+  const tree = settled(result).mapErr((error) => inRecord(error, compiled.name))
   if (tree.isErr()) {
     return err(tree.error)
   }
@@ -951,7 +949,7 @@ interface RecordOpener {
   decryptRecord(
     tree: unknown,
     plan: Native.RecordPlan,
-  ): Promise<Outcome<unknown>>
+  ): Promise<Native.Result<unknown>>
 }
 
 /**
@@ -994,8 +992,8 @@ export async function decryptRecord(
   if (tree.isErr()) {
     return err(tree.error)
   }
-  const outcome = await opener.decryptRecord(tree.value, plan.value)
-  const opened = settled(outcome).mapErr((error) =>
+  const result = await opener.decryptRecord(tree.value, plan.value)
+  const opened = settled(result).mapErr((error) =>
     inRecord(error, compiled.name),
   )
   if (opened.isErr()) {

@@ -122,7 +122,7 @@ impl Ciphertext {
     /// A failure does not quote the bytes. This method does not throw.
     #[napi(
         ts_args_type = "bytes: unknown, kind?: unknown",
-        ts_return_type = "Outcome<Ciphertext>"
+        ts_return_type = "Result<Ciphertext>"
     )]
     pub fn from_bytes<'e>(
         env: &'e Env,

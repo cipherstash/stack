@@ -3,9 +3,9 @@
  *
  * The language binding is the compiled Rust code that this package loads. The
  * binding defines the error's fields (`RecipherErrorFields`, in the generated
- * `native.d.ts`), and every error the binding reports. A failed outcome of
- * the binding holds those fields, and `settled` in `./outcome` makes the
- * error from them. This class is written in TypeScript because an error must
+ * `native.d.ts`), and every error the binding reports. A failed call of
+ * the binding returns those fields, and the package makes the error from
+ * them. This class is written in TypeScript because an error must
  * still exist when the binding did not load.
  */
 import type { ErrorCause, RecipherErrorFields, Severity } from '../native'

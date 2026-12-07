@@ -202,7 +202,7 @@ pub fn install_wrapper_from(env: Env, factory: Unknown<'_>) -> napi::Result<bool
 /// was called.
 #[napi(
     ts_args_type = "name: string, text: unknown",
-    ts_return_type = "Outcome<unknown>"
+    ts_return_type = "Result<unknown>"
 )]
 pub fn wrapper_from<'e>(env: &'e Env, name: String, text: Unknown<'e>) -> napi::Result<Object<'e>> {
     let wrapper = Wrapper::from_class_name(&name)

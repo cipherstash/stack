@@ -3,7 +3,7 @@
  *
  * `Cipher` and `Keyset` are TypeScript classes over the language binding's
  * native handles. Each holds its handle in a private field, calls the
- * binding, and turns the binding's outcome into a `Result`. A ciphertext is
+ * binding, and turns the binding's `Native.Result` into a `Result`. A ciphertext is
  * the binding's own object, because it is an opaque handle with nothing to
  * shape. `Ciphertext` here gives it its static `fromBytes` and its
  * `instanceof`.
@@ -15,7 +15,7 @@ import type * as Native from '../native'
 import { binding } from './binding'
 import type { RecipherError } from './error'
 import type { Declared, EncryptOptions, Kind, OpenedAs, ReadAs } from './kinds'
-import { type Outcome, settled } from './outcome'
+import { settled } from './native-result'
 import {
   checkCipherOptions,
   decryptRecord,
@@ -83,12 +83,12 @@ function noConstructor(name: string, make: string): never {
   )
 }
 
-/** The `Result` of a promised outcome, with its value made into `T`. */
+/** The `Result` of a promised `Native.Result`, with its value made into `T`. */
 function settle<N, T>(
-  pending: Promise<Outcome<N>>,
+  pending: Promise<Native.Result<N>>,
   make: (value: N) => T,
 ): Promise<Result<T, RecipherError>> {
-  return pending.then((outcome) => settled(outcome).map(make))
+  return pending.then((result) => settled(result).map(make))
 }
 
 let makeCipher: (native: Native.Cipher) => Cipher

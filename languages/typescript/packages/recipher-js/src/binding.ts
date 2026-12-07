@@ -5,8 +5,8 @@
  * declarations are internal to the package.
  *
  * The binding has native handles and plain calls on them. Each call that
- * can fail returns an outcome, a plain object that `settled` in
- * `./outcome` turns into a `Result`. The classes an application uses are
+ * can fail returns a `Native.Result`, a plain object that `settled` in
+ * `./native-result` turns into a `Result`. The classes an application uses are
  * the TypeScript classes in `./cipher`, over those handles.
  *
  * The binding needs one thing from this module: the factory that the
@@ -26,7 +26,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type * as Native from '../native'
 import { type RecipherError, sdkError } from './error'
-import { settled } from './outcome'
+import { settled } from './native-result'
 import { err, ok, type Result } from './result'
 
 /**

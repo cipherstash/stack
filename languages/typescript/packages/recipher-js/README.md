@@ -350,12 +350,12 @@ The binding reads and builds JavaScript values only through the value bridge bes
 The value bridge is the `recipher-value-napi` crate in `value-napi/`.
 
 The binding has native handles for a cipher, a keyset, a ciphertext, and a JSON document, and a few plain calls on them.
-A call that can fail returns an outcome, a plain object: `{ ok: true, value }` or `{ ok: false, error }`.
+A call that can fail returns a `Native.Result`, a plain object: `{ ok: true, value }` or `{ ok: false, error }`.
 The binding makes none of the package's classes.
 
 `Cipher` and `Keyset` are TypeScript classes in `src/cipher.ts`.
 Each keeps its native handle in a private field.
-Each method calls the binding and turns the outcome into a `Result`.
+Each method calls the binding and turns its `Native.Result` into the package's `Result`.
 The method signatures, with their overloads, are written in TypeScript there.
 
 A ciphertext is the binding's own object, because it is an opaque handle.
