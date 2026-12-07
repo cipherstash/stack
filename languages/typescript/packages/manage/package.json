@@ -1,0 +1,81 @@
+{
+  "name": "@cipherstash/manage",
+  "version": "0.0.0",
+  "description": "TypeScript management SDK for CipherStash: workspaces, access keys, members, OIDC providers, keysets and clients.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cipherstash/stack.git",
+    "directory": "languages/typescript/packages/manage"
+  },
+  "keywords": [
+    "cipherstash",
+    "management",
+    "sdk",
+    "zerokms",
+    "effect"
+  ],
+  "license": "MIT",
+  "author": "CipherStash <humans@cipherstash.com>",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./effect": {
+      "import": {
+        "types": "./dist/effect.d.ts",
+        "default": "./dist/effect.js"
+      },
+      "require": {
+        "types": "./dist/effect.d.cts",
+        "default": "./dist/effect.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "codegen": "node scripts/codegen.mjs",
+    "codegen:check": "node scripts/codegen.mjs --check",
+    "spec:fetch": "node scripts/fetch-specs.mjs"
+  },
+  "dependencies": {
+    "@byteslice/result": "^0.3.0",
+    "@cipherstash/auth": "workspace:*",
+    "effect": "^4.1.7"
+  },
+  "devDependencies": {
+    "@effect/openapi-generator": "4.1.7",
+    "@effect/platform-node": "4.1.7",
+    "tsup": "catalog:repo",
+    "typescript": "catalog:repo",
+    "vitest": "catalog:repo"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

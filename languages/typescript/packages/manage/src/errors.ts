@@ -1,0 +1,407 @@
+/**
+ * The errors a management call can fail with.
+ *
+ * The two OpenAPI documents declare almost every error response with a status
+ * and a one-line description and no body, so a generated client can say "401"
+ * and nothing else. The services do send bodies: ZeroKMS sends
+ * `{ error, error_description }` JSON and CTS mostly sends a plain-text
+ * sentence. `fromResponse` reads whichever arrives, adds the description the
+ * document gives that status on that operation, and sorts the result into one
+ * of the classes below so a caller can branch on `_tag` (or `type`) and print
+ * `message` as it is.
+ */
+import type { AuthErrorCode } from '@cipherstash/auth'
+import * as Data from 'effect/Data'
+
+export type Service = 'cts' | 'zerokms'
+
+/** Which call failed. Present on every error. */
+export interface OperationRef {
+  /** The service the call went to. */
+  readonly service: Service
+  /** The SDK method, for example `keysets.create`. */
+  readonly operation: string
+  readonly method: string
+  readonly path: string
+}
+
+interface HttpFailure extends OperationRef {
+  /** The HTTP status the service answered with. */
+  readonly status: number
+  /**
+   * A machine-readable code from the response body, when it had one: the
+   * `cs_code` field, or else the `error` field (for example `missing_token`).
+   */
+  readonly code: string | undefined
+  /** What the service said, when it said anything. */
+  readonly detail: string | undefined
+  /** What the API reference says this status means for this operation. */
+  readonly description: string | undefined
+  /** Whether the API reference lists this status for this operation. */
+  readonly documented: boolean
+  /** A sentence that is safe to show a person. */
+  readonly message: string
+}
+
+/** The request was not sent: the input does not match the API's schema. */
+export class ValidationError extends Data.TaggedError('ValidationError')<
+  OperationRef & {
+    readonly message: string
+    /** One line per problem, each starting with the path of the field. */
+    readonly issues: ReadonlyArray<string>
+  }
+> {
+  readonly type = 'VALIDATION' as const
+  readonly retryable = false
+}
+
+/** No token could be obtained, so the request was not sent. */
+export class AuthenticationError extends Data.TaggedError(
+  'AuthenticationError',
+)<
+  OperationRef & {
+    readonly message: string
+    /** The `@cipherstash/auth` error code, for example `NOT_AUTHENTICATED`. */
+    readonly reason: AuthErrorCode | undefined
+    /** Guidance from `@cipherstash/auth`, when it gave any. */
+    readonly help: string | undefined
+    readonly cause: unknown
+  }
+> {
+  readonly type = 'AUTHENTICATION' as const
+  readonly retryable = false
+}
+
+/** 400 or 422: the service rejected the request as invalid. */
+export class InvalidRequestError extends Data.TaggedError(
+  'InvalidRequestError',
+)<HttpFailure> {
+  readonly type = 'INVALID_REQUEST' as const
+  readonly retryable = false
+}
+
+/** 401: the service did not accept the token. */
+export class UnauthorizedError extends Data.TaggedError(
+  'UnauthorizedError',
+)<HttpFailure> {
+  readonly type = 'UNAUTHORIZED' as const
+  readonly retryable = false
+}
+
+/** 402: the workspace is over its usage limit, or its organisation is not provisioned. */
+export class UsageLimitError extends Data.TaggedError(
+  'UsageLimitError',
+)<HttpFailure> {
+  readonly type = 'USAGE_LIMIT' as const
+  readonly retryable = false
+}
+
+/** 403: the credential is valid but may not do this. */
+export class ForbiddenError extends Data.TaggedError(
+  'ForbiddenError',
+)<HttpFailure> {
+  readonly type = 'FORBIDDEN' as const
+  readonly retryable = false
+}
+
+/** 404: the thing the request names does not exist in this workspace. */
+export class NotFoundError extends Data.TaggedError(
+  'NotFoundError',
+)<HttpFailure> {
+  readonly type = 'NOT_FOUND' as const
+  readonly retryable = false
+}
+
+/** 409 or 412: the request conflicts with what already exists. */
+export class ConflictError extends Data.TaggedError(
+  'ConflictError',
+)<HttpFailure> {
+  readonly type = 'CONFLICT' as const
+  readonly retryable = false
+}
+
+/** 429: too many requests. */
+export class RateLimitedError extends Data.TaggedError('RateLimitedError')<
+  HttpFailure & {
+    /** Seconds to wait, from the `Retry-After` header, when it was sent. */
+    readonly retryAfterSeconds: number | undefined
+  }
+> {
+  readonly type = 'RATE_LIMITED' as const
+  readonly retryable = true
+}
+
+/** 5xx: the service failed. */
+export class ServerError extends Data.TaggedError('ServerError')<HttpFailure> {
+  readonly type = 'SERVER_ERROR' as const
+  /** True for 502, 503 and 504, where the request did not reach a handler. */
+  get retryable(): boolean {
+    return this.status === 502 || this.status === 503 || this.status === 504
+  }
+}
+
+/** Any other status the API reference does not account for. */
+export class UnexpectedStatusError extends Data.TaggedError(
+  'UnexpectedStatusError',
+)<HttpFailure> {
+  readonly type = 'UNEXPECTED_STATUS' as const
+  readonly retryable = false
+}
+
+/** The request did not get an answer: DNS, connection, TLS, or an aborted body. */
+export class NetworkError extends Data.TaggedError('NetworkError')<
+  OperationRef & { readonly message: string; readonly cause: unknown }
+> {
+  readonly type = 'NETWORK' as const
+  readonly retryable = true
+}
+
+/** The call took longer than the configured timeout. */
+export class TimeoutError extends Data.TaggedError('TimeoutError')<
+  OperationRef & { readonly message: string; readonly timeoutMs: number }
+> {
+  readonly type = 'TIMEOUT' as const
+  readonly retryable = true
+}
+
+/**
+ * The service answered with success, but the body does not match the schema
+ * this SDK was generated from. The call may have taken effect. Upgrading
+ * `@cipherstash/manage` is the usual fix.
+ */
+export class ResponseDecodeError extends Data.TaggedError(
+  'ResponseDecodeError',
+)<
+  OperationRef & {
+    readonly message: string
+    readonly status: number | undefined
+    readonly issues: ReadonlyArray<string>
+    readonly cause: unknown
+  }
+> {
+  readonly type = 'RESPONSE_DECODE' as const
+  readonly retryable = false
+}
+
+/** Every error a management call can fail with. */
+export type ManageError =
+  | ValidationError
+  | AuthenticationError
+  | InvalidRequestError
+  | UnauthorizedError
+  | UsageLimitError
+  | ForbiddenError
+  | NotFoundError
+  | ConflictError
+  | RateLimitedError
+  | ServerError
+  | UnexpectedStatusError
+  | NetworkError
+  | TimeoutError
+  | ResponseDecodeError
+
+/** The `type` of every {@link ManageError}. */
+export type ManageErrorType = ManageError['type']
+
+const TAGS: ReadonlySet<string> = new Set<ManageError['_tag']>([
+  'ValidationError',
+  'AuthenticationError',
+  'InvalidRequestError',
+  'UnauthorizedError',
+  'UsageLimitError',
+  'ForbiddenError',
+  'NotFoundError',
+  'ConflictError',
+  'RateLimitedError',
+  'ServerError',
+  'UnexpectedStatusError',
+  'NetworkError',
+  'TimeoutError',
+  'ResponseDecodeError',
+])
+
+/** Whether `u` is one of this package's errors. */
+export const isManageError = (u: unknown): u is ManageError =>
+  typeof u === 'object' &&
+  u !== null &&
+  '_tag' in u &&
+  typeof u._tag === 'string' &&
+  TAGS.has(u._tag) &&
+  'operation' in u
+
+// ---------------------------------------------------------------------------
+// Reading an error response
+// ---------------------------------------------------------------------------
+
+/** What an error response body said, in whatever form it arrived. */
+export interface ErrorBody {
+  readonly code: string | undefined
+  readonly detail: string | undefined
+}
+
+const MAX_DETAIL = 500
+
+const text = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+
+const clip = (value: string): string =>
+  value.length > MAX_DETAIL ? `${value.slice(0, MAX_DETAIL)}…` : value
+
+/**
+ * Reads an error body. Understands the OAuth-style JSON both services use
+ * (`error`, `error_description`, `cs_code`), the common `message` and `detail`
+ * fields, and plain text. HTML is dropped: it is a proxy's error page, and
+ * nothing in it helps the caller.
+ */
+export const parseErrorBody = (
+  raw: string,
+  contentType: string | undefined,
+): ErrorBody => {
+  const body = raw.trim()
+  if (body === '') return { code: undefined, detail: undefined }
+
+  const looksJson =
+    contentType?.includes('json') === true ||
+    body.startsWith('{') ||
+    body.startsWith('"')
+  if (looksJson) {
+    try {
+      const parsed: unknown = JSON.parse(body)
+      if (typeof parsed === 'string') {
+        return { code: undefined, detail: clip(parsed) }
+      }
+      if (typeof parsed === 'object' && parsed !== null) {
+        const fields = parsed as Record<string, unknown>
+        const detail =
+          text(fields.error_description) ??
+          text(fields.message) ??
+          text(fields.detail)
+        return {
+          code: text(fields.cs_code) ?? text(fields.error) ?? text(fields.code),
+          detail: detail === undefined ? undefined : clip(detail),
+        }
+      }
+    } catch {
+      // Not JSON after all. Fall through and treat it as text.
+    }
+  }
+
+  if (
+    contentType?.includes('html') === true ||
+    /^<(!doctype|html)/i.test(body)
+  ) {
+    return { code: undefined, detail: undefined }
+  }
+  return { code: undefined, detail: clip(body) }
+}
+
+const STATUS_TEXT: Readonly<Record<number, string>> = {
+  400: 'Bad request',
+  401: 'Unauthorized',
+  402: 'Payment required',
+  403: 'Forbidden',
+  404: 'Not found',
+  409: 'Conflict',
+  412: 'Precondition failed',
+  422: 'Unprocessable',
+  429: 'Too many requests',
+  500: 'Internal server error',
+  502: 'Bad gateway',
+  503: 'Service unavailable',
+  504: 'Gateway timeout',
+}
+
+const HINTS: Readonly<Record<number, string>> = {
+  401: 'Check that the credential is for this workspace and has not been revoked.',
+  403: 'The credential is valid but its role does not allow this. Use an access key or a login with the role the operation needs.',
+  429: 'Wait before sending more requests.',
+}
+
+const sentence = (value: string): string =>
+  /[.!?]$/.test(value) ? value : `${value}.`
+
+/** The message for an HTTP failure: what failed, what the service said, what the reference says, what to do. */
+export const describeHttpFailure = (
+  ref: OperationRef,
+  status: number,
+  body: ErrorBody,
+  description: string | undefined,
+): string => {
+  const parts = [
+    `${ref.operation} failed with ${status} ${STATUS_TEXT[status] ?? 'error'} from ${ref.service === 'cts' ? 'CTS' : 'ZeroKMS'}.`,
+  ]
+  if (body.detail !== undefined) parts.push(sentence(body.detail))
+  // The reference's line adds the operation-specific cause ("the device
+  // already has a client in this workspace"). Skip it when it is empty or
+  // only restates the status.
+  if (description !== undefined && description !== '') {
+    const restatesStatus =
+      description.toLowerCase() === (STATUS_TEXT[status] ?? '').toLowerCase()
+    if (!restatesStatus && description !== body.detail) {
+      parts.push(sentence(description))
+    }
+  }
+  const hint = HINTS[status]
+  if (hint !== undefined) parts.push(hint)
+  return parts.join(' ')
+}
+
+/** Builds the error for a response with a 4xx or 5xx status. */
+export const fromResponse = (
+  ref: OperationRef,
+  response: {
+    readonly status: number
+    readonly body: string
+    readonly contentType: string | undefined
+    readonly retryAfter: string | undefined
+  },
+  /** The error statuses the API reference lists for this operation. */
+  documentedErrors: Readonly<Record<string, string>>,
+): ManageError => {
+  const { status } = response
+  const body = parseErrorBody(response.body, response.contentType)
+  const documented = String(status) in documentedErrors
+  const description = documentedErrors[String(status)] || undefined
+  const fields: HttpFailure = {
+    ...ref,
+    status,
+    code: body.code,
+    detail: body.detail,
+    description,
+    documented,
+    message: describeHttpFailure(ref, status, body, description),
+  }
+
+  switch (status) {
+    case 400:
+    case 422:
+      return new InvalidRequestError(fields)
+    case 401:
+      return new UnauthorizedError(fields)
+    case 402:
+      return new UsageLimitError(fields)
+    case 403:
+      return new ForbiddenError(fields)
+    case 404:
+      return new NotFoundError(fields)
+    case 409:
+    case 412:
+      return new ConflictError(fields)
+    case 429: {
+      const seconds = Number(response.retryAfter)
+      return new RateLimitedError({
+        ...fields,
+        retryAfterSeconds:
+          response.retryAfter !== undefined &&
+          Number.isFinite(seconds) &&
+          seconds >= 0
+            ? seconds
+            : undefined,
+      })
+    }
+    default:
+      return status >= 500
+        ? new ServerError(fields)
+        : new UnexpectedStatusError(fields)
+  }
+}
