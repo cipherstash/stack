@@ -79,34 +79,30 @@ const (
 	LeafEmptyMap
 )
 
-// LeafSet converts between the caller's sealed-leaf types and the leaves of
-// the ciphertext encoding, in both directions. The caller defines its own
-// leaf types, so a leaf that one cipher sealed is never used as the leaf of
-// another. The caller gives the codec two functions:
+// LeafSet names the caller's sealed-leaf types to [EncodeCipherText]. The
+// caller defines its own leaf types, so a leaf that one cipher sealed is
+// never used as the leaf of another.
 //
-//   - Classify reports whether v is one of the caller's leaf values. If v is
-//     one, Classify returns its kind and its bytes. The codec never passes
-//     one of its own node types to Classify: []any, map[string]any, Plain,
-//     or Term. A LeafSet therefore cannot treat a subtree as one leaf. The
-//     encoder refuses a value that Classify does not accept, as plaintext
-//     that is not marked.
-//   - Make builds the caller's leaf value for a kind that the decoder read.
-//     The byte slice is newly allocated, and Make owns it. Make returns nil
-//     to refuse the kind. The decoder then returns an error. A LeafSet that
-//     builds only some kinds therefore fails with an error, and never puts a
-//     nil node into the decoded tree.
+// Classify reports whether v is one of the caller's leaf values. If v is
+// one, Classify returns its kind and its bytes. The codec never passes one
+// of its own node types to Classify: []any, map[string]any, Plain, or
+// Term. A LeafSet therefore cannot treat a subtree as one leaf. The encoder
+// refuses a value that Classify does not accept, as plaintext that is not
+// marked.
+//
+// To read a tree back, give [DecodeCipherText] a [Visitor]. Its Sealed,
+// EmptySequence and EmptyMap methods build the caller's leaf values.
 type LeafSet struct {
 	Classify func(v any) (LeafKind, []byte, bool)
-	Make     func(kind LeafKind, bytes []byte) any
 }
 
-// check refuses a LeafSet that has a nil function. The check runs before the
-// codec encodes or decodes anything. The error then names the mistake.
-// Without check, the mistake would be a nil-function panic part of the way
-// through a tree.
+// check refuses a LeafSet with no Classify function. The check runs before
+// the encoder writes anything. The error then names the mistake. Without
+// check, the mistake would be a nil-function panic part of the way through
+// a tree.
 func (l LeafSet) check() error {
-	if l.Classify == nil || l.Make == nil {
-		return errors.New("frame: LeafSet must define both Classify and Make")
+	if l.Classify == nil {
+		return errors.New("frame: LeafSet must define Classify")
 	}
 	return nil
 }
@@ -148,37 +144,20 @@ func leafKind(tag byte) (LeafKind, bool) {
 	return 0, false
 }
 
-// MarshalCipherText encodes a ciphertext tree as transport bytes. The leaves
-// argument identifies the caller's sealed-leaf types. MarshalCipherText
+// EncodeCipherText encodes a ciphertext tree as transport bytes. The leaves
+// argument identifies the caller's sealed-leaf types. EncodeCipherText
 // refuses a plaintext value that is not marked. A passthrough value must be
 // wrapped in Plain, so no value is left unencrypted by accident.
-func MarshalCipherText(leaves LeafSet, v any) ([]byte, error) {
+//
+// [DecodeCipherText] reads the bytes back with a [Visitor].
+func EncodeCipherText(leaves LeafSet, v any) ([]byte, error) {
 	if err := leaves.check(); err != nil {
 		return nil, err
 	}
-	return encodeCipherText(leaves, nil, v, 0)
+	return encodeNode(leaves, nil, v, 0)
 }
 
-// UnmarshalCipherText decodes the transport bytes of a ciphertext into the
-// tree of Go values described above. The Make function of leaves builds each
-// leaf node. UnmarshalCipherText returns ErrMalformed if any bytes are left
-// after the tree.
-func UnmarshalCipherText(leaves LeafSet, buf []byte) (any, error) {
-	if err := leaves.check(); err != nil {
-		return nil, err
-	}
-	r := &reader{buf: buf}
-	ct, err := decodeCipherText(leaves, r, 0)
-	if err != nil {
-		return nil, err
-	}
-	if !r.finished() {
-		return nil, ErrMalformed
-	}
-	return ct, nil
-}
-
-func encodeCipherText(leaves LeafSet, out []byte, v any, depth int) ([]byte, error) {
+func encodeNode(leaves LeafSet, out []byte, v any, depth int) ([]byte, error) {
 	if depth > maxDepth {
 		return nil, ErrTooDeep
 	}
@@ -193,7 +172,7 @@ func encodeCipherText(leaves LeafSet, out []byte, v any, depth int) ([]byte, err
 			return nil, err
 		}
 		for _, item := range n {
-			if out, err = encodeCipherText(leaves, out, item, depth+1); err != nil {
+			if out, err = encodeNode(leaves, out, item, depth+1); err != nil {
 				return nil, err
 			}
 		}
@@ -213,7 +192,7 @@ func encodeCipherText(leaves LeafSet, out []byte, v any, depth int) ([]byte, err
 			if out, err = appendChunk(out, []byte(k)); err != nil {
 				return nil, err
 			}
-			if out, err = encodeCipherText(leaves, out, n[k], depth+1); err != nil {
+			if out, err = encodeNode(leaves, out, n[k], depth+1); err != nil {
 				return nil, err
 			}
 		}
@@ -263,107 +242,5 @@ func encodeCipherText(leaves LeafSet, out []byte, v any, depth int) ([]byte, err
 			return appendChunk(out, bytes)
 		}
 		return nil, fmt.Errorf("frame: %T is not a ciphertext node; wrap a passthrough value in Plain", v)
-	}
-}
-
-func decodeCipherText(leaves LeafSet, r *reader, depth int) (any, error) {
-	if depth > maxDepth {
-		return nil, ErrMalformed
-	}
-	tag, err := r.byteTag()
-	if err != nil {
-		return nil, err
-	}
-	if kind, ok := leafKind(tag); ok {
-		n, err := r.count()
-		if err != nil {
-			return nil, err
-		}
-		s, err := r.take(n)
-		if err != nil {
-			return nil, err
-		}
-		leaf := make([]byte, len(s))
-		copy(leaf, s)
-		node := leaves.Make(kind, leaf)
-		if node == nil {
-			// A LeafSet that builds no value for this kind is a mistake in
-			// the caller. The input is not malformed, so the error names the
-			// mistake. A nil node in the tree would fail only later,
-			// somewhere in the caller's code.
-			return nil, fmt.Errorf("frame: LeafSet.Make returned no value for LeafKind %d", kind)
-		}
-		return node, nil
-	}
-	switch tag {
-	case ctSeq:
-		n, err := r.count()
-		if err != nil {
-			return nil, err
-		}
-		items := make([]any, 0, eagerCap(n))
-		for range n {
-			item, err := decodeCipherText(leaves, r, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			items = append(items, item)
-		}
-		return items, nil
-	case ctMap:
-		n, err := r.count()
-		if err != nil {
-			return nil, err
-		}
-		fields := make(map[string]any, eagerCap(n))
-		for range n {
-			key, err := r.str()
-			if err != nil {
-				return nil, err
-			}
-			if _, dup := fields[key]; dup {
-				return nil, ErrMalformed
-			}
-			node, err := decodeCipherText(leaves, r, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			fields[key] = node
-		}
-		return fields, nil
-	case ctPassthrough:
-		// A passthrough node is a length, then exactly one plaintext value
-		// node in that many bytes. The value is decoded one level deeper.
-		n, err := r.count()
-		if err != nil {
-			return nil, err
-		}
-		s, err := r.take(n)
-		if err != nil {
-			return nil, err
-		}
-		inner := &reader{buf: s}
-		v, err := decodeValue(inner, depth+1)
-		if err != nil {
-			return nil, err
-		}
-		if !inner.finished() {
-			return nil, ErrMalformed
-		}
-		return value.Plain{V: v}, nil
-	case ctTerm:
-		n, err := r.count()
-		if err != nil {
-			return nil, err
-		}
-		s, err := r.take(n)
-		if err != nil {
-			return nil, err
-		}
-		term := make(Term, len(s))
-		copy(term, s)
-		return term, nil
-	default:
-		return nil, ErrMalformed
 	}
 }

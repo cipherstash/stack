@@ -6,8 +6,9 @@
 //! value another binding seals opens as a jiff value in Rust. Every
 //! malformed vector is refused, every normalized vector reads
 //! and writes back as its canonical bytes, every ciphertext vector
-//! decodes and writes back byte for byte, and every malformed ciphertext is
-//! refused by the ciphertext codec.
+//! decodes and writes back byte for byte and is refused when cut short at
+//! any byte, and every malformed ciphertext is refused by the ciphertext
+//! codec.
 //!
 //! `recipher-aead`'s ADR 0001 section 3
 //! (`packages/recipher-aead/docs/adr/0001-describe-plaintext-once-and-consume-it-with-sinks.md`)
@@ -250,5 +251,23 @@ fn every_ciphertext_vector_decodes_and_encodes_back_to_its_bytes() {
         let mut out = Vec::new();
         encode_ciphertext(&tree, &mut out).expect("encodes");
         assert_eq!(out, bytes, "{}", row["name"]);
+    }
+}
+
+#[test]
+fn every_truncated_ciphertext_vector_is_refused() {
+    let corpus = corpus();
+    let rows = corpus["ciphertext_vectors"]
+        .as_array()
+        .expect("ciphertext_vectors");
+    for row in rows {
+        let bytes = unhex(row["transport"].as_str().expect("transport"));
+        for len in 0..bytes.len() {
+            assert!(
+                decode_ciphertext::<Vec<u8>>(&bytes[..len]).is_err(),
+                "{} cut to {len} bytes",
+                row["name"]
+            );
+        }
     }
 }

@@ -41,6 +41,20 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Added
 
+- **`frame.DecodeCipherText` reads a ciphertext tree with a visitor.**
+  A type that is built from a ciphertext tree implements `frame.Visitor`:
+  one method for each kind of node it stores. The type embeds
+  `frame.DefaultVisitor`. That default refuses every other kind with
+  `frame.ErrUnsupportedShape`. The reader builds no tree of its own.
+  - A visitor reads a sequence with `frame.NextElement`, and a map with
+    `MapReader.NextKey` and `frame.NextValue`, in the order they were
+    written. The reader skips
+    each child that the visitor does not read.
+  - The reader checks the whole tree before it calls a visitor, and holds
+    a child it skips to the same rules as one it reads. Bad bytes are
+    `frame.ErrMalformed`.
+  - The SDK reads the answer of an encrypt call with visitors, with no
+    tree in between.
 - **A match index takes its options.** `encrypt.Match` takes the options
   of Stack Encrypt's match index, by its names: `encrypt.MatchNgram` or
   `encrypt.MatchStandard` (the tokenizer), `encrypt.MatchDowncase`,
@@ -119,17 +133,23 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   itself has to change. The sealed values and the terms are the same bytes
   as before.
   - Stack Encrypt now writes each index output (`eq`, `match`, `ore`,
-    `ope`) as a term node. `frame.UnmarshalCipherText` returns a term node
-    as the new type `frame.Term`. A `frame.Term` has the term's bytes.
+    `ope`) as a term node. A visitor reads it with its `Term` method, as
+    the new type `frame.Term`. A `frame.Term` has the term's bytes.
     Before, an index output came back as a `value.Plain` of bytes.
   - `frame.MarshalCipherText` writes a `frame.Term` as kind `0x08`, then a
     `u32` length and the bytes.
   - A passthrough node now gives the length of its frame before the frame.
     The decoder refuses a passthrough whose frame ends early or leaves
     bytes over.
-  - Code that walks a decoded tree needs a case for `frame.Term`.
+  - A visitor that reads index outputs needs a `Term` method.
   - A diagnostic's `Found` can be `"term"`, for a search term where a
     sealed value must be.
+- **`frame.MarshalCipherText` is now `frame.EncodeCipherText`.** The
+  function takes the same arguments and writes the same bytes.
+- **`frame.UnmarshalCipherText` and `frame.LeafSet.Make` are removed.**
+  Read a ciphertext tree with `frame.DecodeCipherText` and a visitor that
+  builds the values you need. A `LeafSet` now has only `Classify`, for
+  `EncodeCipherText`.
 - **A `TextMatch` field stores text that cuts no token.** Such text is an
   empty string, one letter, or separators alone. Before, `Encrypt` refused
   it with `ErrTerm`. Now the value is stored with an empty match filter, as
@@ -247,6 +267,13 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Fixed
 
+- **A `[]any` nested more than 64 levels deep now encodes.** The frame
+  encoder counted each element of a `[]any` as one level, and the `[]any`
+  as another. So it refused a value nested past 64 levels. The decoders, in
+  Go and in Rust, read values nested to 128 levels. A passthrough value
+  that the SDK read could then fail to encode again. The encoder also
+  refused an empty sequence or map at the deepest level. Now the encoder
+  takes what the decoders take.
 - **Other calls no longer wait behind a token refresh** (#1958). An
   `auth.Strategy` is shared by every encrypt and decrypt in a process, and
   about once every 15 minutes its token is refreshed with the token

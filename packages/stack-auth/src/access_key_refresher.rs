@@ -1238,22 +1238,30 @@ mod tests {
         assert_eq!(stats.total(), 0, "no auth requests should be made");
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[tokio::test(start_paused = true)]
     async fn test_stress_expiring_but_usable_non_blocking() {
-        let state = DelayedAuthState {
-            counting: CountingState::new(),
-            delay: Duration::from_millis(500),
-        };
-        let (base_url, stats) = start_axum_server(state).await;
+        use crate::transport::{HttpRequest, HttpResponse, HttpTransport};
 
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
+        // Hold every exchange indefinitely. A caller that starts or waits
+        // for a refresh cannot finish; the timeout below is virtual time,
+        // not a bound on the machine's speed.
+        struct GatedTransport(AtomicUsize);
+        impl HttpTransport for GatedTransport {
+            async fn send(
+                &self,
+                _: HttpRequest,
+            ) -> Result<HttpResponse, crate::error::RequestError> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                std::future::pending().await
+            }
+        }
+        let transport = Arc::new(GatedTransport(AtomicUsize::new(0)));
+        let clock = crate::clock::TestClock::new(1_000_000);
         let expiring_token = Token {
             access_token: SecretToken::new("still-usable"),
             token_type: "Bearer".to_string(),
-            expires_at: now + 30,
+            // Inside the refresh window, above the 30-second refresh floor.
+            expires_at: clock.now() + 60,
             refresh_token: None,
             region: None,
             client_id: None,
@@ -1262,50 +1270,33 @@ mod tests {
         };
         let refresher = AccessKeyRefresher::new(
             SecretToken::new("test-access-key"),
-            base_url,
+            "https://cts.example.com/".parse().unwrap(),
             None,
-            default_transport(),
+            crate::transport::share(transport.clone()),
         );
-        let strategy = Arc::new(AutoRefresh::with_token(refresher, expiring_token));
+        let strategy = Arc::new(AutoRefresh::with_token_and_clock(
+            refresher,
+            expiring_token,
+            clock.shared(),
+        ));
 
-        let start = Instant::now();
         let mut handles = Vec::with_capacity(CONCURRENCY);
         for _ in 0..CONCURRENCY {
             let s = Arc::clone(&strategy);
-            handles.push(tokio::spawn(async move {
-                let call_start = Instant::now();
-                let token = s.get_token().await.unwrap();
-                (token, call_start.elapsed())
-            }));
+            handles.push(tokio::spawn(async move { s.get_token().await.unwrap() }));
         }
-
-        let results: Vec<_> = {
-            let mut results = Vec::with_capacity(handles.len());
+        tokio::time::timeout(Duration::from_secs(1), async {
             for handle in handles {
-                results.push(handle.await.unwrap());
+                assert_eq!(handle.await.unwrap().as_str(), "still-usable");
             }
-            results
-        };
-        let _elapsed = start.elapsed();
-
-        for (token, _) in &results {
-            assert!(
-                token.as_str() == "still-usable" || token.as_str() == "refreshed-token",
-                "unexpected token: {}",
-                token.as_str()
-            );
-        }
-
-        // Every caller is fast: the token still works, so the refresh is
-        // the background task's, and no caller starts or waits for it.
-        let fast_callers = results
-            .iter()
-            .filter(|(_, dur)| *dur < Duration::from_millis(100))
-            .count();
-        assert_eq!(fast_callers, CONCURRENCY, "every caller should be fast");
-
-        assert!(stats.peak() <= 1, "peak concurrency to auth endpoint");
-        assert!(stats.total() <= 1, "total auth requests");
+        })
+        .await
+        .expect("callers must finish while the refresh transport is gated");
+        assert_eq!(
+            transport.0.load(Ordering::SeqCst),
+            0,
+            "no caller should start a refresh"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

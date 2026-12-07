@@ -273,13 +273,13 @@ func TestCipherTextPassthroughTransportRoundTrip(t *testing.T) {
 		"id":    value.Plain{V: int64(42)},
 		"email": sealed{9, 9, 9},
 	}
-	buf, err := MarshalCipherText(testLeaves(), ct)
+	buf, err := EncodeCipherText(testLeaves(), ct)
 	if err != nil {
-		t.Fatalf("MarshalCipherText: %v", err)
+		t.Fatalf("EncodeCipherText: %v", err)
 	}
-	got, err := UnmarshalCipherText(testLeaves(), buf)
+	got, err := unmarshalTree(buf)
 	if err != nil {
-		t.Fatalf("UnmarshalCipherText: %v", err)
+		t.Fatalf("decode: %v", err)
 	}
 	if !reflect.DeepEqual(got, ct) {
 		t.Fatalf("got %#v, want %#v", got, ct)
@@ -301,14 +301,14 @@ func TestCipherTextTermAndPassthroughBytes(t *testing.T) {
 		{"term in a map", map[string]any{"eq": Term{1}}, []byte{0x04, 1, 0, 0, 0, 2, 0, 0, 0, 'e', 'q', 0x08, 1, 0, 0, 0, 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			buf, err := MarshalCipherText(testLeaves(), tc.tree)
+			buf, err := EncodeCipherText(testLeaves(), tc.tree)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(buf, tc.want) {
 				t.Fatalf("got %x, want %x", buf, tc.want)
 			}
-			got, err := UnmarshalCipherText(testLeaves(), buf)
+			got, err := unmarshalTree(buf)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -321,7 +321,7 @@ func TestCipherTextTermAndPassthroughBytes(t *testing.T) {
 
 // The decoder refuses a passthrough whose length does not hold exactly one
 // value, and a term whose length runs past the end.
-func TestUnmarshalCipherTextRefusesBadLengths(t *testing.T) {
+func TestDecodeCipherTextRefusesBadLengths(t *testing.T) {
 	for name, buf := range map[string][]byte{
 		"passthrough without a length":    {0x05, 0x00},
 		"passthrough length short":        {0x05, 1, 0, 0, 0, 0x04, 1, 0, 0, 0},
@@ -331,7 +331,7 @@ func TestUnmarshalCipherTextRefusesBadLengths(t *testing.T) {
 		"term past the end":               {0x08, 3, 0, 0, 0, 0xAB},
 		"term with no length":             {0x08, 1, 0},
 	} {
-		if _, err := UnmarshalCipherText(testLeaves(), buf); err != ErrMalformed {
+		if _, err := unmarshalTree(buf); err != ErrMalformed {
 			t.Errorf("%s: got %v, want ErrMalformed", name, err)
 		}
 	}
@@ -342,13 +342,13 @@ func TestCipherTextTransportRoundTrip(t *testing.T) {
 		"a": sealed{9, 9, 9},
 		"b": []any{sealed{1}, sealedEmptySeq{2}},
 	}
-	buf, err := MarshalCipherText(testLeaves(), ct)
+	buf, err := EncodeCipherText(testLeaves(), ct)
 	if err != nil {
-		t.Fatalf("MarshalCipherText: %v", err)
+		t.Fatalf("EncodeCipherText: %v", err)
 	}
-	got, err := UnmarshalCipherText(testLeaves(), buf)
+	got, err := unmarshalTree(buf)
 	if err != nil {
-		t.Fatalf("UnmarshalCipherText: %v", err)
+		t.Fatalf("decode: %v", err)
 	}
 	if !reflect.DeepEqual(got, ct) {
 		t.Fatalf("got %#v, want %#v", got, ct)
@@ -359,10 +359,10 @@ func TestCipherTextTransportRoundTrip(t *testing.T) {
 // belongs. A passthrough value must be wrapped in Plain, so no value is left
 // unencrypted by accident.
 func TestCipherTextRejectsBarePlaintext(t *testing.T) {
-	if _, err := MarshalCipherText(testLeaves(), map[string]any{"x": "oops"}); err == nil {
+	if _, err := EncodeCipherText(testLeaves(), map[string]any{"x": "oops"}); err == nil {
 		t.Fatal("bare plaintext in ciphertext position must be rejected")
 	}
-	if _, err := MarshalCipherText(testLeaves(), []byte{1, 2, 3}); err == nil {
+	if _, err := EncodeCipherText(testLeaves(), []byte{1, 2, 3}); err == nil {
 		t.Fatal("bare []byte must be rejected (use a leaf type or Plain)")
 	}
 }
@@ -415,13 +415,13 @@ func TestObjectReencodesWithObjectFraming(t *testing.T) {
 // when it is encoded and decoded as passthrough.
 func TestCipherTextPassthroughObjectRoundTrip(t *testing.T) {
 	o := value.Object{{Key: "id", Value: int64(42)}}
-	buf, err := MarshalCipherText(testLeaves(), value.Plain{V: o})
+	buf, err := EncodeCipherText(testLeaves(), value.Plain{V: o})
 	if err != nil {
-		t.Fatalf("MarshalCipherText: %v", err)
+		t.Fatalf("EncodeCipherText: %v", err)
 	}
-	got, err := UnmarshalCipherText(testLeaves(), buf)
+	got, err := unmarshalTree(buf)
 	if err != nil {
-		t.Fatalf("UnmarshalCipherText: %v", err)
+		t.Fatalf("decode: %v", err)
 	}
 	if !reflect.DeepEqual(got, value.Plain{V: o}) {
 		t.Fatalf("got %#v, want Plain{V: %#v}", got, o)
@@ -478,17 +478,17 @@ func TestMarshalRejectsPointerCycle(t *testing.T) {
 	}
 }
 
-// MarshalCipherText must refuse a passthrough value that is deeper than the
-// depth limit. Otherwise it would write bytes that UnmarshalCipherText
-// always refuses.
-func TestMarshalCipherTextRejectsPassthroughBeyondDepthBudget(t *testing.T) {
+// EncodeCipherText must refuse a passthrough value that is deeper than the
+// depth limit. Otherwise it would write bytes that DecodeCipherText always
+// refuses.
+func TestEncodeCipherTextRejectsPassthroughBeyondDepthBudget(t *testing.T) {
 	// 129 nested []any put the value inside the Plain deeper than maxDepth
 	// (128).
 	var deep any = value.Plain{V: int64(1)}
 	for range 129 {
 		deep = []any{deep}
 	}
-	if _, err := MarshalCipherText(testLeaves(), deep); !errors.Is(err, ErrTooDeep) {
+	if _, err := EncodeCipherText(testLeaves(), deep); !errors.Is(err, ErrTooDeep) {
 		t.Fatalf("over-deep passthrough must be rejected with ErrTooDeep at encode time, got %v", err)
 	}
 
@@ -498,12 +498,12 @@ func TestMarshalCipherTextRejectsPassthroughBeyondDepthBudget(t *testing.T) {
 	for range 127 {
 		ok = []any{ok}
 	}
-	buf, err := MarshalCipherText(testLeaves(), ok)
+	buf, err := EncodeCipherText(testLeaves(), ok)
 	if err != nil {
-		t.Fatalf("MarshalCipherText at the bound: %v", err)
+		t.Fatalf("EncodeCipherText at the bound: %v", err)
 	}
-	if _, err := UnmarshalCipherText(testLeaves(), buf); err != nil {
-		t.Fatalf("UnmarshalCipherText at the bound: %v", err)
+	if _, err := unmarshalTree(buf); err != nil {
+		t.Fatalf("decode at the bound: %v", err)
 	}
 }
 
@@ -527,12 +527,12 @@ func ctEntry(key string) []byte {
 
 // decodeCipherText refuses a duplicate map key. A Go map cannot have one, so
 // only bytes built by hand or written by another language can contain one.
-func TestUnmarshalCipherTextRejectsDuplicateKey(t *testing.T) {
+func TestDecodeCipherTextRejectsDuplicateKey(t *testing.T) {
 	dup := []byte{0x04} // ctMap
 	dup = append(dup, u32le(2)...)
 	dup = append(dup, ctEntry("a")...)
 	dup = append(dup, ctEntry("a")...)
-	if _, err := UnmarshalCipherText(testLeaves(), dup); err == nil {
+	if _, err := unmarshalTree(dup); err == nil {
 		t.Fatal("duplicate ciphertext map key must be rejected")
 	}
 
@@ -541,7 +541,7 @@ func TestUnmarshalCipherTextRejectsDuplicateKey(t *testing.T) {
 	ok = append(ok, u32le(2)...)
 	ok = append(ok, ctEntry("a")...)
 	ok = append(ok, ctEntry("b")...)
-	if _, err := UnmarshalCipherText(testLeaves(), ok); err != nil {
+	if _, err := unmarshalTree(ok); err != nil {
 		t.Fatalf("distinct keys should decode: %v", err)
 	}
 }
@@ -581,10 +581,10 @@ func TestUnmarshalRejectsArrayAndObjectBombs(t *testing.T) {
 	}
 }
 
-// UnmarshalCipherText has its own depth limit, check on hostile counts, and
-// check for bytes after the tree. The recursion of UnmarshalCipherText is
-// separate from that of the value decoder.
-func TestUnmarshalCipherTextRejectsMalformed(t *testing.T) {
+// DecodeCipherText has its own depth limit, check on hostile counts, and
+// check for bytes after the tree. Its recursion is separate from that of
+// the value decoder.
+func TestDecodeCipherTextRejectsMalformed(t *testing.T) {
 	// Too deep: 130 nested ctSeq nodes of one element each.
 	var deep []byte
 	for range 130 {
@@ -592,24 +592,24 @@ func TestUnmarshalCipherTextRejectsMalformed(t *testing.T) {
 		deep = append(deep, u32le(1)...)
 	}
 	deep = append(deep, ctEntry("")[4:]...) // a bare ctSingle leaf
-	if _, err := UnmarshalCipherText(testLeaves(), deep); err == nil {
+	if _, err := unmarshalTree(deep); err == nil {
 		t.Fatal("ciphertext depth bomb must be rejected")
 	}
 
 	// A hostile count.
-	if _, err := UnmarshalCipherText(testLeaves(), []byte{0x03, 0xFF, 0xFF, 0xFF, 0xFF}); err == nil {
+	if _, err := unmarshalTree([]byte{0x03, 0xFF, 0xFF, 0xFF, 0xFF}); err == nil {
 		t.Fatal("hostile ciphertext count must be rejected")
 	}
 
 	// Bytes after a complete node.
 	leaf := append([]byte{0x01}, u32le(1)...)
 	leaf = append(leaf, 0xAB, 0xFF) // one extra byte
-	if _, err := UnmarshalCipherText(testLeaves(), leaf); err == nil {
+	if _, err := unmarshalTree(leaf); err == nil {
 		t.Fatal("trailing bytes must be rejected")
 	}
 
 	// An unknown tag.
-	if _, err := UnmarshalCipherText(testLeaves(), []byte{0x7F}); err == nil {
+	if _, err := unmarshalTree([]byte{0x7F}); err == nil {
 		t.Fatal("unknown ciphertext tag must be rejected")
 	}
 }
@@ -647,6 +647,50 @@ func TestMarshalRejectsDepthBomb(t *testing.T) {
 	}
 	if _, err := Marshal(v); err == nil {
 		t.Fatal("over-deep value must be rejected at encode time")
+	}
+}
+
+// A value nested to the limit encodes, as the decoders read it. Each
+// element of a []any is an interface, and the interface adds no level of
+// its own. An empty sequence or map is a value too: it may be at the
+// limit, and one level past it is refused.
+func TestMarshalTakesAnyNestedToTheLimit(t *testing.T) {
+	cases := []struct {
+		name  string
+		inner any
+	}{
+		{"a nil", nil},
+		{"an empty sequence", []any{}},
+		{"an empty map", map[string]any{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			v := tc.inner
+			for range maxDepth {
+				v = []any{v}
+			}
+			buf, err := Marshal(v)
+			if err != nil {
+				t.Fatalf("Marshal at the limit: %v", err)
+			}
+			back, err := Unmarshal(buf)
+			if err != nil {
+				t.Fatalf("Unmarshal at the limit: %v", err)
+			}
+			again, err := Marshal(back)
+			if err != nil {
+				t.Fatalf("Marshal of the value read back: %v", err)
+			}
+			if !bytes.Equal(again, buf) {
+				t.Fatal("the value read back encodes to other bytes")
+			}
+			if _, err := Marshal([]any{v}); !errors.Is(err, ErrTooDeep) {
+				t.Fatalf("one level past the limit: got %v, want ErrTooDeep", err)
+			}
+			if _, err := Marshal(map[string]any{"k": v}); !errors.Is(err, ErrTooDeep) {
+				t.Fatalf("one level past the limit, in a map: got %v, want ErrTooDeep", err)
+			}
+		})
 	}
 }
 
@@ -772,15 +816,15 @@ func (unclosedRoot) EncryptValue(enc Encoder) error {
 
 // encodeCipherText requires exactly one value inside a Plain, as Marshal
 // requires exactly one value at the root. Without the rule, a bad value
-// would be written as bytes that UnmarshalCipherText refuses later, with
+// would be written as bytes that DecodeCipherText refuses later, with
 // only ErrMalformed.
-func TestMarshalCipherTextRejectsPayloadMiscount(t *testing.T) {
+func TestEncodeCipherTextRejectsPayloadMiscount(t *testing.T) {
 	for _, v := range []any{
 		value.Plain{V: rootMiscount{writes: 0}},
 		value.Plain{V: rootMiscount{writes: 2}},
 		value.Plain{V: unclosedRoot{}},
 	} {
-		if _, err := MarshalCipherText(testLeaves(), v); err == nil {
+		if _, err := EncodeCipherText(testLeaves(), v); err == nil {
 			t.Fatalf("malformed passthrough payload %#v must fail the encode", v)
 		}
 	}
@@ -901,9 +945,8 @@ func TestEndReturnsFirstEncodeErrorNotContainerScoped(t *testing.T) {
 	}
 }
 
-// A caller's LeafSet encodes and decodes the caller's own leaf types. The
-// ciphertext codec takes a LeafSet for this reason. A leaf must decode as
-// the caller's type, never as the type of another LeafSet.
+// A caller's LeafSet encodes the caller's own leaf types. A LeafSet changes
+// only which Go types are leaves, never the bytes.
 type otherSealed []byte
 
 var otherLeaves = LeafSet{
@@ -913,83 +956,39 @@ var otherLeaves = LeafSet{
 		}
 		return 0, nil, false
 	},
-	Make: func(kind LeafKind, bytes []byte) any {
-		if kind == LeafSingle {
-			return otherSealed(bytes)
-		}
-		return nil
-	},
 }
 
 func TestCipherTextLeafSetKeepsBindingTypesDistinct(t *testing.T) {
 	ct := map[string]any{"email": otherSealed{9, 9, 9}}
-	buf, err := MarshalCipherText(otherLeaves, ct)
+	buf, err := EncodeCipherText(otherLeaves, ct)
 	if err != nil {
-		t.Fatalf("MarshalCipherText: %v", err)
-	}
-	got, err := UnmarshalCipherText(otherLeaves, buf)
-	if err != nil {
-		t.Fatalf("UnmarshalCipherText: %v", err)
-	}
-	if !reflect.DeepEqual(got, ct) {
-		t.Fatalf("got %#v, want %#v", got, ct)
+		t.Fatalf("EncodeCipherText: %v", err)
 	}
 
-	// Every LeafSet produces the same bytes, and only the Go types differ.
-	// The same buffer therefore decodes to the test leaf types with
-	// testLeaves. A LeafSet therefore changes only the Go types that are
-	// built, never the encoding.
-	asVC, err := UnmarshalCipherText(testLeaves(), buf)
+	// Every LeafSet writes the same bytes for a leaf of the same kind.
+	same, err := EncodeCipherText(testLeaves(), map[string]any{"email": sealed{9, 9, 9}})
 	if err != nil {
-		t.Fatalf("UnmarshalCipherText(testLeaves): %v", err)
+		t.Fatalf("EncodeCipherText(testLeaves): %v", err)
 	}
-	want := map[string]any{"email": sealed{9, 9, 9}}
-	if !reflect.DeepEqual(asVC, want) {
-		t.Fatalf("got %#v, want %#v", asVC, want)
+	if !bytes.Equal(buf, same) {
+		t.Fatalf("got %x, want %x", buf, same)
 	}
 
 	// A LeafSet treats a leaf type that it does not accept as plaintext that
 	// is not marked. The encoder refuses the value, and does not write it as
 	// passthrough.
-	if _, err := MarshalCipherText(testLeaves(), ct); err == nil {
+	if _, err := EncodeCipherText(testLeaves(), ct); err == nil {
 		t.Fatal("a leaf type outside the LeafSet must be rejected as bare plaintext")
 	}
 }
 
-func TestCipherTextRejectsPartialLeafSet(t *testing.T) {
-	for _, l := range []LeafSet{
-		{},
-		{Classify: otherLeaves.Classify},
-		{Make: otherLeaves.Make},
-	} {
-		if _, err := MarshalCipherText(l, otherSealed{1}); err == nil {
-			t.Fatal("a LeafSet missing Classify or Make must be rejected")
-		}
-		if _, err := UnmarshalCipherText(l, []byte{0x01, 1, 0, 0, 0, 0xAB}); err == nil {
-			t.Fatal("a LeafSet missing Classify or Make must be rejected")
-		}
+func TestCipherTextRejectsALeafSetWithNoClassify(t *testing.T) {
+	if _, err := EncodeCipherText(LeafSet{}, otherSealed{1}); err == nil {
+		t.Fatal("a LeafSet missing Classify must be rejected")
 	}
 }
 
-func TestCipherTextMakeMustMaterializeDecodedKind(t *testing.T) {
-	// otherLeaves builds only a LeafSingle. Bytes that contain the
-	// authenticated marker for an absent value must fail with an error that
-	// names the cause. The bytes must never decode to a nil node. Such a
-	// node would fail only later, in the caller's code.
-	none := []byte{0x02, 0, 0, 0, 0}
-	if _, err := UnmarshalCipherText(otherLeaves, none); err == nil {
-		t.Fatal("a kind the LeafSet does not materialize must be rejected")
-	}
-
-	// The test LeafSet also refuses a kind that it does not list, and builds
-	// no leaf for it. The function leafTag refuses the same kind when it
-	// encodes.
-	if got := testLeaves().Make(LeafKind(9), []byte{1}); got != nil {
-		t.Fatalf("an unknown LeafKind must not materialize, got %#v", got)
-	}
-}
-
-func TestMarshalCipherTextRejectsOutOfRangeLeafKind(t *testing.T) {
+func TestEncodeCipherTextRejectsOutOfRangeLeafKind(t *testing.T) {
 	// The encoder has the matching check. When Classify returns a kind that
 	// the tag table does not have, the encoder refuses the leaf before it
 	// writes any tag. A kind added later therefore cannot be encoded without
@@ -1001,30 +1000,28 @@ func TestMarshalCipherTextRejectsOutOfRangeLeafKind(t *testing.T) {
 			}
 			return 0, nil, false
 		},
-		Make: otherLeaves.Make,
 	}
-	if _, err := MarshalCipherText(badLeaves, otherSealed{1, 2, 3}); err == nil {
+	if _, err := EncodeCipherText(badLeaves, otherSealed{1, 2, 3}); err == nil {
 		t.Fatal("a Classify returning an out-of-range LeafKind must be rejected")
 	}
 }
 
 func TestCipherTextRoundTripsAllLeafKinds(t *testing.T) {
 	// The test uses every kind in the tag table, so it runs every case of
-	// Classify and Make. Two cases that are swapped fail here, and not at
-	// some later decrypt. An example is a Make that builds the empty-map
-	// marker where the empty-sequence marker belongs.
+	// Classify and of the decoder's leaf methods. Two cases that are
+	// swapped fail here, and not at some later decrypt.
 	ct := map[string]any{
 		"single":   sealed{9, 9, 9},
 		"emptySeq": sealedEmptySeq{7},
 		"emptyMap": sealedEmptyMap{8},
 	}
-	buf, err := MarshalCipherText(testLeaves(), ct)
+	buf, err := EncodeCipherText(testLeaves(), ct)
 	if err != nil {
-		t.Fatalf("MarshalCipherText: %v", err)
+		t.Fatalf("EncodeCipherText: %v", err)
 	}
-	got, err := UnmarshalCipherText(testLeaves(), buf)
+	got, err := unmarshalTree(buf)
 	if err != nil {
-		t.Fatalf("UnmarshalCipherText: %v", err)
+		t.Fatalf("decode: %v", err)
 	}
 	if !reflect.DeepEqual(got, ct) {
 		t.Fatalf("got %#v, want %#v", got, ct)
@@ -1050,7 +1047,7 @@ func TestLeafTagsHasNoUnwiredKinds(t *testing.T) {
 	if _, ok := leafKind(0); ok {
 		t.Fatal("tag 0x00 is not a ciphertext tag and must not map to a kind")
 	}
-	if _, err := UnmarshalCipherText(testLeaves(), []byte{0x00, 0, 0, 0, 0}); err == nil {
+	if _, err := unmarshalTree([]byte{0x00, 0, 0, 0, 0}); err == nil {
 		t.Fatal("a 0x00 tag must be rejected on the wire")
 	}
 }

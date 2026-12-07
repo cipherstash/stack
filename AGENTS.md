@@ -887,8 +887,9 @@ replays their seeds, and `mise run go:fuzz` fuzzes them (nightly in
 The AEAD crates have no fuzz targets of their own. stack-encrypt's targets
 (`check_record`, `term_decode`) reach parts of them, and `fuzz.yml` replays
 those when the AEAD crates change. Go fuzzes the decoders of its frame codec
-with three targets in `languages/golang/encrypt/frame`: `FuzzUnmarshal`,
-`FuzzUnmarshalCipherText`, and `FuzzUnmarshalStorage`. `go test` replays
+with four targets in `languages/golang/encrypt/frame`: `FuzzUnmarshal`,
+`FuzzUnmarshalCipherText`, `FuzzDecodeCipherText`, and
+`FuzzUnmarshalStorage`. `go test` replays
 their seeds, and the nightly `go-fuzz-campaign` job fuzzes them.
 `recipher-normalize`, `vitaminc-prf` and `vitaminc-ore` have no fuzz
 targets either. `fuzz.yml` replays stack-encrypt's targets when they change

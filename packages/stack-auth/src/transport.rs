@@ -538,9 +538,10 @@ pub(crate) fn default_transport() -> SharedTransport {
 
 /// Create a [`reqwest::Client`] with standard timeouts.
 ///
-/// In test builds, timeouts are omitted so that `tokio::test(start_paused = true)`
-/// does not auto-advance time past the connect timeout before the mock server
-/// can respond. On wasm32, reqwest's fetch backend doesn't expose
+/// Test builds omit client timeouts. This does not make real I/O safe under
+/// Tokio's paused clock: any other timer can advance before a socket replies.
+/// Use an in-process transport for paused-time tests, and the real clock for
+/// HTTP tests. On wasm32, reqwest's fetch backend doesn't expose
 /// `connect_timeout`/`pool_*` — the host runtime owns those concerns.
 #[cfg(all(feature = "http", any(test, feature = "test-utils")))]
 fn http_client() -> reqwest::Client {

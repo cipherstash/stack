@@ -55,7 +55,13 @@ language writes back) and `reencode_value` (the host value it reads as).
 its leaves, passthroughs and terms. Map keys are in sorted order, so every
 language writes the same bytes back.
 
-`ciphertext_malformed`: `transport` bytes of a ciphertext tree.
+`ciphertext_malformed`: `transport` bytes of a ciphertext tree. A row
+whose fault is inside the frame of a passthrough node has
+`"inside_passthrough": true`. A reader finds that fault only when it
+decodes the frame. Every other row is refused from the tree's own bytes.
+
+Every reader of `ciphertext_vectors` also refuses each vector cut short:
+any run of bytes from its start that stops before its last byte.
 
 ## Host projections
 

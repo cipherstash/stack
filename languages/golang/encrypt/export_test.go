@@ -265,10 +265,27 @@ func (f *observedEncryptCall) Call(ctx context.Context, params ...uint64) ([]uin
 	return f.Function.Call(ctx, params...)
 }
 
-// UnmarshalCipherTextForTest decodes a stored batch with the host's tree
-// codec, so a test can show that a frame the guest refuses is one the host
-// could never have written either.
-func UnmarshalCipherTextForTest(buf []byte) (any, error) { return unmarshalCipherText(buf) }
+// DecodeCipherTextForTest reads a stored batch with the host's tree
+// decoder, and returns its error: ErrMalformed for bytes the decoder
+// refuses. The visitor accepts every kind of node, so a tree that is whole
+// is never refused for its shape.
+func DecodeCipherTextForTest(buf []byte) error {
+	_, err := frame.DecodeCipherText(buf, anyNode{})
+	return err
+}
+
+// anyNode accepts every kind of node. DecodeCipherText checks the whole
+// tree before it calls a visitor, and skips the children anyNode does not
+// read.
+type anyNode struct{ frame.DefaultVisitor[struct{}] }
+
+func (anyNode) Sealed([]byte) (struct{}, error)                  { return struct{}{}, nil }
+func (anyNode) EmptySequence([]byte) (struct{}, error)           { return struct{}{}, nil }
+func (anyNode) EmptyMap([]byte) (struct{}, error)                { return struct{}{}, nil }
+func (anyNode) Passthrough(value.Plain) (struct{}, error)        { return struct{}{}, nil }
+func (anyNode) Term(frame.Term) (struct{}, error)                { return struct{}{}, nil }
+func (anyNode) Sequence(*frame.SequenceReader) (struct{}, error) { return struct{}{}, nil }
+func (anyNode) Map(*frame.MapReader) (struct{}, error)           { return struct{}{}, nil }
 
 // RecordedRequest is one request a client sent to ZeroKMS: its URL path and
 // its body.
