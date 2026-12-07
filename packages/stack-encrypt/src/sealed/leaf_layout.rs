@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::array;
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
 
-/// The first byte of every [`LocalCipherText`]: the version of its layout.
+/// The first byte of every [`CipherText`]: the version of its layout.
 ///
 /// The version covers the layout of the leaf and the way its AAD is
 /// derived. A leaf of any other version is refused.
@@ -31,9 +31,9 @@ pub(crate) const WIRE_VERSION: u8 = 2;
 /// A sealed leaf: `version(1) ‖ nonce ‖ ciphertext ‖ tag`.
 #[derive(OpaqueDebug, Serialize, Deserialize)]
 #[serde(transparent)]
-pub(crate) struct LocalCipherText(Bytes);
+pub(crate) struct CipherText(Bytes);
 
-impl LocalCipherText {
+impl CipherText {
     /// Consume the leaf and begin reading it, version first.
     /// Authentication is the cipher's job.
     pub(crate) fn into_reader(self) -> CipherTextReader {
@@ -50,15 +50,15 @@ impl LocalCipherText {
     }
 }
 
-impl AsRef<[u8]> for LocalCipherText {
+impl AsRef<[u8]> for CipherText {
     fn as_ref(&self) -> &[u8] {
         self.0.as_ref()
     }
 }
 
-impl From<Vec<u8>> for LocalCipherText {
+impl From<Vec<u8>> for CipherText {
     fn from(bytes: Vec<u8>) -> Self {
-        LocalCipherText(Bytes::from(bytes))
+        CipherText(Bytes::from(bytes))
     }
 }
 
@@ -123,7 +123,7 @@ pub(crate) struct EncryptedWithTag<const N: usize, E> {
 }
 
 impl<const N: usize, E> EncryptedWithTag<N, E> {
-    pub(crate) fn build(self) -> Result<LocalCipherText, E> {
+    pub(crate) fn build(self) -> Result<CipherText, E> {
         // SAFETY: `self.bytes` is the ciphertext and tag that the closure
         // returned, not plaintext, so taking it out of `Protected` exposes
         // no secret. The leaf is the result of the seal.
@@ -132,7 +132,7 @@ impl<const N: usize, E> EncryptedWithTag<N, E> {
         bytes.extend([WIRE_VERSION]);
         bytes.extend(self.nonce.into_inner());
         bytes.extend(inner);
-        Ok(LocalCipherText(bytes.freeze()))
+        Ok(CipherText(bytes.freeze()))
     }
 }
 

@@ -1,6 +1,6 @@
 //! The sealed leaf: [`SealedValue`], and its byte layout.
 
-use crate::sealed::leaf_layout::LocalCipherText;
+use crate::sealed::leaf_layout::CipherText;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -75,7 +75,7 @@ pub struct SealedValue {
     pub(crate) tag: Vec<u8>,
     /// The leaf sealed with AES-256-GCM under the data key:
     /// `version ‖ nonce ‖ ciphertext ‖ gcm_tag`.
-    pub(crate) ciphertext: LocalCipherText,
+    pub(crate) ciphertext: CipherText,
 }
 
 /// A [`SealedValue`] byte encoding failed to encode or decode. Purely
@@ -195,7 +195,7 @@ impl SealedValue {
             keyset_id,
             iv,
             tag: tag.to_vec(),
-            ciphertext: LocalCipherText::from(ciphertext.to_vec()),
+            ciphertext: CipherText::from(ciphertext.to_vec()),
         })
     }
 
@@ -225,7 +225,7 @@ impl SealedValue {
             keyset_id,
             iv,
             tag,
-            ciphertext: LocalCipherText::from(ciphertext),
+            ciphertext: CipherText::from(ciphertext),
         })
     }
 
@@ -268,7 +268,7 @@ impl Clone for SealedValue {
             keyset_id: self.keyset_id,
             iv: self.iv,
             tag: self.tag.clone(),
-            ciphertext: LocalCipherText::from(self.ciphertext.as_ref().to_vec()),
+            ciphertext: CipherText::from(self.ciphertext.as_ref().to_vec()),
         }
     }
 }
@@ -309,7 +309,7 @@ struct SealedValueRepr {
     keyset_id: Uuid,
     iv: stack_kms::Iv,
     tag: Vec<u8>,
-    ciphertext: LocalCipherText,
+    ciphertext: CipherText,
 }
 
 impl TryFrom<SealedValueRepr> for SealedValue {

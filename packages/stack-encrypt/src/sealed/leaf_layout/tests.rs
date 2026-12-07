@@ -1,6 +1,6 @@
 use super::*;
 
-fn written(nonce: [u8; 12], plaintext: Vec<u8>) -> LocalCipherText {
+fn written(nonce: [u8; 12], plaintext: Vec<u8>) -> CipherText {
     CipherTextBuilder::new()
         .append_nonce(Nonce::new(nonce))
         .append_target_plaintext(plaintext)
@@ -57,20 +57,17 @@ fn a_written_leaf_reads_back_in_the_same_order() {
 fn wire_version_reads_the_first_byte() {
     // A byte other than WIRE_VERSION shows the peek reads the buffer, and
     // does not return a constant.
+    assert_eq!(CipherText::from(vec![7u8, 0, 0]).wire_version(), Some(7));
     assert_eq!(
-        LocalCipherText::from(vec![7u8, 0, 0]).wire_version(),
-        Some(7)
-    );
-    assert_eq!(
-        LocalCipherText::from(vec![WIRE_VERSION]).wire_version(),
+        CipherText::from(vec![WIRE_VERSION]).wire_version(),
         Some(WIRE_VERSION)
     );
-    assert_eq!(LocalCipherText::from(Vec::new()).wire_version(), None);
+    assert_eq!(CipherText::from(Vec::new()).wire_version(), None);
 }
 
 #[test]
 fn a_leafs_debug_output_shows_none_of_its_bytes() {
-    let leaf = LocalCipherText::from(vec![0xAB; 4]);
+    let leaf = CipherText::from(vec![0xAB; 4]);
     let shown = format!("{leaf:?}");
     assert!(
         !shown.contains("171") && !shown.to_lowercase().contains("ab"),

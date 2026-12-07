@@ -19,7 +19,7 @@ use vitaminc::random::SafeRand;
 use vitaminc_hmac::HmacSha256Prf;
 
 use crate::cipher::aes::{self, CipherKey, Nonces};
-use crate::sealed::leaf_layout::LocalCipherText;
+use crate::sealed::leaf_layout::CipherText;
 use vitaminc_prf::{BlockVisitor, IntoPrfContext, PrfValue};
 use vitaminc_protected::{AsProtectedRef, Controlled, Protected};
 use zeroize::Zeroizing;
@@ -1323,7 +1323,7 @@ fn open_entry(
         children,
     );
     let plaintext =
-        aes::open(cipher, LocalCipherText::from(entry.c.clone()), &aad).map_err(|_| Error::Aead)?;
+        aes::open(cipher, CipherText::from(entry.c.clone()), &aad).map_err(|_| Error::Aead)?;
     decode_node(&plaintext)
 }
 

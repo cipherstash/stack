@@ -125,7 +125,7 @@ pub(crate) fn children_of(
 mod tests {
     use super::*;
     use crate::cipher::aes::{self, CipherKey, Nonces};
-    use crate::sealed::leaf_layout::LocalCipherText;
+    use crate::sealed::leaf_layout::CipherText;
     use recipher_aead::Context;
     use vitaminc_protected::Protected;
 
@@ -164,7 +164,7 @@ mod tests {
         for at in five.as_ref().len() - AEAD_TAG_LEN..five.as_ref().len() {
             let mut bytes = five.as_ref().to_vec();
             bytes[at] ^= 1;
-            assert!(aes::open(&cipher, LocalCipherText::from(bytes), &aad).is_err());
+            assert!(aes::open(&cipher, CipherText::from(bytes), &aad).is_err());
         }
     }
 

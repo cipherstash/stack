@@ -29,7 +29,7 @@ pub(crate) use nonce::{Nonce, Nonces};
 #[cfg(any(target_arch = "wasm32", stack_encrypt_rust_crypto))]
 pub(crate) use rust_crypto::CipherKey;
 
-use crate::sealed::leaf_layout::{CipherTextBuilder, LocalCipherText, WIRE_VERSION};
+use crate::sealed::leaf_layout::{CipherText, CipherTextBuilder, WIRE_VERSION};
 use recipher_aead::{Context, Plaintext, Unspecified};
 
 /// The length of an AES-256-GCM nonce, in bytes.
@@ -47,7 +47,7 @@ pub(crate) fn seal(
     nonces: &mut Nonces,
     plaintext: Plaintext,
     aad: &Context<'_>,
-) -> Result<LocalCipherText, Unspecified> {
+) -> Result<CipherText, Unspecified> {
     let aad = aad.for_leaf(WIRE_VERSION);
 
     CipherTextBuilder::new()
@@ -65,7 +65,7 @@ pub(crate) fn seal(
 /// refused before anything else is read. Only the current version opens.
 pub(crate) fn open(
     key: &CipherKey,
-    leaf: LocalCipherText,
+    leaf: CipherText,
     aad: &Context<'_>,
 ) -> Result<Plaintext, Unspecified> {
     let (nonce, reader) = leaf

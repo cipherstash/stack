@@ -10,7 +10,7 @@ fn aad() -> Context<'static> {
     Context::from_encoded(b"ctx".as_slice())
 }
 
-fn sealed(key: &CipherKey, plaintext: &[u8], aad: &Context<'_>) -> LocalCipherText {
+fn sealed(key: &CipherKey, plaintext: &[u8], aad: &Context<'_>) -> CipherText {
     let mut nonces = Nonces::new().expect("seeded");
     seal(key, &mut nonces, Protected::new(plaintext.to_vec()), aad).expect("sealed")
 }
@@ -62,7 +62,7 @@ fn a_leaf_with_a_changed_version_does_not_open() {
     let key = key(6);
     let mut bytes = sealed(&key, b"x", &aad()).as_ref().to_vec();
     bytes[0] ^= 0x02;
-    assert!(open(&key, LocalCipherText::from(bytes), &aad()).is_err());
+    assert!(open(&key, CipherText::from(bytes), &aad()).is_err());
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn a_change_to_any_byte_stops_the_leaf_opening() {
         let mut changed = bytes.clone();
         changed[index] ^= 1;
         assert!(
-            open(&key, LocalCipherText::from(changed), &aad()).is_err(),
+            open(&key, CipherText::from(changed), &aad()).is_err(),
             "a change at byte {index} should be refused"
         );
     }
@@ -84,7 +84,7 @@ fn a_truncated_or_extended_leaf_does_not_open() {
     let key = key(8);
     let bytes = sealed(&key, b"hello", &aad()).as_ref().to_vec();
     for len in 0..bytes.len() {
-        let leaf = LocalCipherText::from(bytes[..len].to_vec());
+        let leaf = CipherText::from(bytes[..len].to_vec());
         assert!(
             open(&key, leaf, &aad()).is_err(),
             "{len} bytes should be refused"
@@ -92,7 +92,7 @@ fn a_truncated_or_extended_leaf_does_not_open() {
     }
     let mut extended = bytes;
     extended.push(0);
-    assert!(open(&key, LocalCipherText::from(extended), &aad()).is_err());
+    assert!(open(&key, CipherText::from(extended), &aad()).is_err());
 }
 
 #[test]
@@ -136,14 +136,14 @@ mod version_1 {
         // would open as "hello".
         let key = key(10);
         let leaf = sealed_as_version_1(&key, b"\nhello", &Context::empty());
-        assert!(open(&key, LocalCipherText::from(leaf), &Context::empty()).is_err());
+        assert!(open(&key, CipherText::from(leaf), &Context::empty()).is_err());
     }
 
     #[test]
     fn a_tagged_leaf_is_refused() {
         let key = key(11);
         let leaf = sealed_as_version_1(&key, &[tags::STRING, b'h', b'i'], &aad());
-        assert!(open(&key, LocalCipherText::from(leaf), &aad()).is_err());
+        assert!(open(&key, CipherText::from(leaf), &aad()).is_err());
     }
 }
 
