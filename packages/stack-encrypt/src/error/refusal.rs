@@ -914,6 +914,9 @@ reasons! {
         NoOutputs => "no_outputs", "no outputs";
         /// A field names one output, or one index, twice.
         DuplicateOutput => "duplicate_output", "an output is named twice";
+        /// A field asks for its label with no ciphertext. A label is the
+        /// context of a ciphertext.
+        LabelWithoutCiphertext => "label_without_ciphertext", r#"a "label" output with no "c" output"#;
         /// Two outputs answer one operator: `ore` beside `ope`, or two match
         /// indexes. A field declares at most one index per operator, as the
         /// typed plan does (`PlanError::IndexOverlap`).
@@ -1000,6 +1003,8 @@ reasons! {
         /// A stored `"passthrough"` or `"eql"` node is not a passthrough
         /// carrying a value of the kind it holds.
         NotPassthrough => "not_passthrough", "a node does not carry a value of the kind it holds";
+        /// A stored `"label"` node is not a label node with a label in it.
+        NotLabel => "not_label", r#"a "label" node is not a label"#;
         /// A plan takes its context from a field of each record, so a query on
         /// it has no context: the caller names the context, and sends the plan
         /// under it.

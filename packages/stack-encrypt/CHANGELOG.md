@@ -18,7 +18,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     tree's reader calls it. The default refuses the label.
   - A label needs no data key. It counts as nothing sealed.
   - A record or a row that is a label is refused, naming `Found::Label`.
-  - Nothing writes a label yet, and nothing reads one as context.
+- **A plan's field can ask for its label.** The new output `"label"`
+  (`Output::Label`) writes the field's label beside its ciphertext, as a
+  label node under the key `label`. The label is the context that the
+  field is sealed under, such as `users/email`.
+  - A field asks for `"label"` only with `"c"`. A plan that asks for it
+    alone is refused, with the reason `label_without_ciphertext`.
+  - Decrypt compares a stored label with the plan's label for the field.
+    A label that differs is refused with
+    `stack_encrypt::context_mismatch`, before any key is requested. That
+    happens whether or not the plan asks for the label.
+  - A `label` node that does not contain a label is refused, with the
+    reason `not_label`.
+  - Decrypt still takes its context from the plan. A stored label is only
+    compared.
 
 ### Changed
 

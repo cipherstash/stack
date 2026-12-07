@@ -25,6 +25,10 @@ use recipher_aead::IntoContext as _;
 /// [module docs](crate::dynamic::record#the-stored-record-is-wire-format)).
 pub const EQL_KEY: &str = "eql";
 
+/// The map key of a field's label: a label node with the context that the
+/// field is sealed under.
+pub const LABEL_KEY: &str = "label";
+
 /// What a plan field asks for.
 ///
 /// The keys are wire format twice over: they are how a binding spells an
@@ -41,6 +45,13 @@ pub enum Output {
     /// unauthenticated**, so the record is whole. A field's only output
     /// when it has it.
     Passthrough,
+    /// `"label"` — the field's own label, written beside its ciphertext as
+    /// a label node. The label is the context that the field is sealed
+    /// under. A field asks for it only with `"c"`.
+    ///
+    /// Decrypt compares a stored label with the plan's, and refuses a
+    /// field whose label differs.
+    Label,
 }
 
 impl Output {
@@ -51,6 +62,7 @@ impl Output {
         match s {
             "c" => Some(Output::Ciphertext),
             "passthrough" => Some(Output::Passthrough),
+            "label" => Some(Output::Label),
             _ => IndexSpec::parse(s).map(Output::Term),
         }
     }
@@ -61,6 +73,7 @@ impl Output {
             Output::Ciphertext => "c",
             Output::Term(kind) => kind.key(),
             Output::Passthrough => "passthrough",
+            Output::Label => LABEL_KEY,
         }
     }
 }
@@ -177,6 +190,11 @@ impl FieldPlan {
         }
         if outputs.contains(&Output::Passthrough) && outputs.len() > 1 {
             return Err(refuse(Reason::PassthroughWithOutputs));
+        }
+        // A label is the context of a ciphertext. With no ciphertext, it
+        // has nothing to be the context of.
+        if outputs.contains(&Output::Label) && !outputs.contains(&Output::Ciphertext) {
+            return Err(refuse(Reason::LabelWithoutCiphertext));
         }
         // At most one index per operator, as the typed plan refuses
         // (`PlanError::IndexOverlap`): `ore` beside `ope` would store a
@@ -370,7 +388,7 @@ impl FieldPlan {
             .iter()
             .filter_map(|output| match output {
                 Output::Term(index) => Some(index.clone()),
-                Output::Ciphertext | Output::Passthrough => None,
+                Output::Ciphertext | Output::Passthrough | Output::Label => None,
             })
             .collect()
     }
@@ -393,6 +411,10 @@ impl FieldPlan {
             name: self.name.clone(),
             verb: self.verb(),
             keys: self.indexes().iter().map(IndexSpec::key).collect(),
+            label: self
+                .outputs
+                .contains(&Output::Label)
+                .then(|| self.label.clone()),
             kind: self.field_type,
             null: self.null,
         }
@@ -1370,6 +1392,7 @@ enum OutputWire {
     #[serde(rename = "c")]
     Ciphertext,
     Passthrough,
+    Label,
     Eq,
     Match(Option<MatchWire>),
     Ore,
@@ -1388,6 +1411,7 @@ impl TryFrom<OutputWire> for Output {
         let index = match output {
             OutputWire::Ciphertext => return Ok(Output::Ciphertext),
             OutputWire::Passthrough => return Ok(Output::Passthrough),
+            OutputWire::Label => return Ok(Output::Label),
             OutputWire::Eq => IndexWire::Eq,
             OutputWire::Match(options) => IndexWire::Match(options),
             OutputWire::Ore => IndexWire::Ore,
