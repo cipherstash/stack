@@ -1,8 +1,9 @@
 /**
  * Records through the language binding: the binding's `encryptRecord`
  * returns a ciphertext tree, the TypeScript reader reads it, and its
- * `decryptRecord` takes it back. The package's classes do not have the two
- * calls yet, so these tests call the binding's handles.
+ * `decryptRecord` takes it back. These tests call the binding's handles
+ * with plan objects written by hand. `records.test.ts` tests the package's
+ * record calls.
  */
 import { describe, expect, it } from 'vitest'
 import type * as Native from '../../native'
@@ -26,18 +27,22 @@ async function testHandle(): Promise<Native.Cipher> {
   return settled(await binding.unwrap().createTesting(seed)).unwrap()
 }
 
+/** The binding's plan handle of a plan object. */
+const planOf = (plan: object): Native.RecordPlan =>
+  settled(binding.unwrap().RecordPlan.read(plan)).unwrap()
+
 /** The binding's two record calls, with their outcomes as `Result`s. */
 const calls = (cipher: Native.Cipher) => ({
   encryptRecord: async (
     record: unknown,
     plan: object,
   ): Promise<Result<Uint8Array, RecipherError>> =>
-    settled(await cipher.defaultKeyset().encryptRecord(record, plan)),
+    settled(await cipher.defaultKeyset().encryptRecord(record, planOf(plan))),
   decryptRecord: async (
     tree: Uint8Array,
     plan: object,
   ): Promise<Result<unknown, RecipherError>> =>
-    settled(await cipher.decryptRecord(tree, plan)),
+    settled(await cipher.decryptRecord(tree, planOf(plan))),
 })
 
 const plan = {

@@ -13,6 +13,7 @@ function fakeBuild(overrides: Record<string, unknown> = {}) {
     Cipher: class {},
     Keyset: class {},
     Ciphertext: class {},
+    RecordPlan: class {},
     Json: class {},
     bindingInterface: () => BINDING_INTERFACE,
     createTesting: () => Promise.resolve('cipher'),
@@ -48,6 +49,7 @@ describe('load', () => {
       'Cipher',
       'Keyset',
       'Ciphertext',
+      'RecordPlan',
       'Json',
       'bindingInterface',
       'createTesting',
@@ -138,6 +140,7 @@ describe('installWrapperFrom', () => {
       build.Cipher,
       build.Keyset,
       build.Ciphertext,
+      build.RecordPlan,
       build.Json,
     ]) {
       expect(Object.isFrozen(cls)).toBe(true)

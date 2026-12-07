@@ -65,7 +65,7 @@ export declare class Cipher {
    * that does not fit the tree is Stack Encrypt's error. The promise
    * does not reject.
    */
-  decryptRecord(tree: unknown, plan: unknown): Promise<Outcome<unknown>>
+  decryptRecord(tree: unknown, plan: RecordPlan): Promise<Outcome<unknown>>
   /** Returns the type's name. */
   toString(): string
 }
@@ -160,7 +160,34 @@ export declare class Keyset {
    * field of an integer type: pass that integer as a `bigint`. The
    * promise does not reject.
    */
-  encryptRecord(record: unknown, plan: unknown): Promise<Outcome<Uint8Array>>
+  encryptRecord(record: unknown, plan: RecordPlan): Promise<Outcome<Uint8Array>>
+  /**
+   * Decrypts a record from its ciphertext tree, as `cipher.decryptRecord`
+   * does, but only a record made under this keyset. A ciphertext of
+   * another keyset fails with the code `stack_encrypt::foreign_keyset`,
+   * before any key is requested. The promise does not reject.
+   */
+  decryptRecord(tree: unknown, plan: RecordPlan): Promise<Outcome<unknown>>
+  /** Returns the type's name. */
+  toString(): string
+}
+
+/**
+ * The native handle of a record plan that stack-encrypt has read and
+ * checked. The package makes one for each record declaration, and reuses
+ * it for every call with that declaration. napi-rs gives the handle no
+ * constructor.
+ */
+export declare class RecordPlan {
+  /**
+   * Reads a plan from a JavaScript object, through the value bridge, and
+   * checks it. The check needs no cipher and makes no request.
+   *
+   * Fails with the value bridge's error for a value it cannot read, and
+   * with stack-encrypt's error for a plan it refuses. This method does
+   * not throw.
+   */
+  static read(plan: unknown): Outcome<RecordPlan>
   /** Returns the type's name. */
   toString(): string
 }

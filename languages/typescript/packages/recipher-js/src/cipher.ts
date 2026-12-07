@@ -16,6 +16,21 @@ import { binding } from './binding'
 import type { RecipherError } from './error'
 import type { Declared, EncryptOptions, Kind, OpenedAs, ReadAs } from './kinds'
 import { type Outcome, settled } from './outcome'
+import {
+  checkCipherOptions,
+  decryptRecord,
+  encryptRecord,
+  isRecordCall,
+} from './record'
+import type {
+  CipherOptions,
+  FieldOptions,
+  Plaintext,
+  RecordDeclaration,
+  RecordOptions,
+  SealedFieldName,
+  Stored,
+} from './record-types'
 import { err, hasBrand, type Result } from './result'
 import type { Opened, OpenedScalar, Value } from './value-types'
 
@@ -122,11 +137,22 @@ export class Cipher {
    * - the credentials are refused;
    * - ZeroKMS refuses to load the default keyset.
    *
+   * `{ records }` checks each record declaration first, before the cipher
+   * looks for credentials. A declaration that stack-encrypt refuses is the
+   * `Err`, and names the record. Without this option, the `Err` comes from
+   * the first call that uses the declaration.
+   *
    * The promise does not reject.
    */
-  static create(): Promise<Result<Cipher, RecipherError>> {
+  static create(
+    options?: CipherOptions,
+  ): Promise<Result<Cipher, RecipherError>> {
     if (binding.isErr()) {
       return Promise.resolve(err(binding.error))
+    }
+    const checked = checkCipherOptions(options)
+    if (checked.isErr()) {
+      return Promise.resolve(err(checked.error))
     }
     return settle(binding.value.Cipher.create(), makeCipher)
   }
@@ -150,13 +176,43 @@ export class Cipher {
    * Resolves to an `Err` with the code `recipher_js::not_a_ciphertext`
    * when the argument, or an element of the array, is not a
    * `Ciphertext`. The promise does not reject.
+   *
+   * `{ record }` decrypts a stored row of the record, or an array of them,
+   * as `keyset.encrypt` returned them. `{ record, field }` decrypts the
+   * stored value of one encrypted field, or an array of them. The call
+   * reads only the fields the record declares. Node's `console.log` of a
+   * decrypted row names its fields and hides their values.
    */
   decrypt<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
   decrypt<T>(
     ciphertexts: readonly Ciphertext<T>[],
   ): Promise<Result<T[], RecipherError>>
-  decrypt(ciphertexts: unknown): Promise<Result<unknown, RecipherError>> {
-    return settle(this.#native.decrypt(ciphertexts), (value) => value)
+  decrypt<R extends RecordDeclaration>(
+    stored: NoInfer<Stored<R>>,
+    options: RecordOptions<R>,
+  ): Promise<Result<Plaintext<R>, RecipherError>>
+  decrypt<R extends RecordDeclaration>(
+    stored: readonly NoInfer<Stored<R>>[],
+    options: RecordOptions<R>,
+  ): Promise<Result<Plaintext<R>[], RecipherError>>
+  decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+    stored: NoInfer<Stored<R>[F]>,
+    options: FieldOptions<R, F>,
+  ): Promise<Result<Plaintext<R>[F], RecipherError>>
+  decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+    stored: readonly NoInfer<Stored<R>[F]>[],
+    options: FieldOptions<R, F>,
+  ): Promise<Result<Plaintext<R>[F][], RecipherError>>
+  decrypt(
+    ciphertexts: unknown,
+    ...options: [unknown?]
+  ): Promise<Result<unknown, RecipherError>> {
+    const native = this.#native
+    const [first] = options
+    if (options.length === 1 && isRecordCall(first)) {
+      return decryptRecord(native, ciphertexts, first as object)
+    }
+    return settle(native.decrypt(ciphertexts), (value) => value)
   }
 
   /** Returns the type's name. */
@@ -235,7 +291,36 @@ export class Keyset {
    * `nullable(..)` of a variable-width kind such as `kinds.string`, is an
    * `Err` with the code `recipher_js::null_value`. Store a value that is
    * not there as a database `NULL`. The promise does not reject.
+   *
+   * `{ record }` encrypts a row of a record, or an array of rows, and
+   * returns its stored row. The stored row has one object for each
+   * encrypted field: its `ciphertext`, and a term for each index the field
+   * declares, all as `Uint8Array`s. A passthrough field keeps its value.
+   * That value never reaches stack-encrypt.
+   *
+   * A row is an `Err` with the code `recipher_js::row` when it has a field
+   * the record does not declare. So is a row with no passthrough value.
+   *
+   * `{ record, field }` encrypts a value of one encrypted field, or an
+   * array of them, and returns its stored value. A field encrypted alone
+   * has the same context as in a whole row, so either call decrypts it.
    */
+  encrypt<R extends RecordDeclaration>(
+    row: NoInfer<Plaintext<R>>,
+    options: RecordOptions<R>,
+  ): Promise<Result<Stored<R>, RecipherError>>
+  encrypt<R extends RecordDeclaration>(
+    rows: readonly NoInfer<Plaintext<R>>[],
+    options: RecordOptions<R>,
+  ): Promise<Result<Stored<R>[], RecipherError>>
+  encrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+    value: NoInfer<Plaintext<R>[F]>,
+    options: FieldOptions<R, F>,
+  ): Promise<Result<Stored<R>[F], RecipherError>>
+  encrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+    values: readonly NoInfer<Plaintext<R>[F]>[],
+    options: FieldOptions<R, F>,
+  ): Promise<Result<Stored<R>[F][], RecipherError>>
   encrypt<V extends Value>(
     value: V,
   ): Promise<Result<Ciphertext<Opened<V>>, RecipherError>>
@@ -254,9 +339,14 @@ export class Keyset {
     values: unknown,
     ...options: [unknown?]
   ): Promise<Result<unknown, RecipherError>> {
+    const native = this.#native
+    const [first] = options
+    if (options.length === 1 && isRecordCall(first)) {
+      return encryptRecord(native, values, first as object)
+    }
     // The binding tells no options from options given as `undefined`, so
     // only the arguments the caller gave are passed on.
-    return settle(this.#native.encrypt(values, ...options), (value) => value)
+    return settle(native.encrypt(values, ...options), (value) => value)
   }
 
   /**
@@ -264,13 +354,40 @@ export class Keyset {
    * ciphertext of another keyset fails with the code
    * `stack_encrypt::foreign_keyset`, before any key is requested. The
    * promise does not reject.
+   *
+   * `{ record }` and `{ record, field }` decrypt stored rows and stored
+   * values, as `cipher.decrypt` does, made under this keyset.
    */
   decrypt<T>(ciphertext: Ciphertext<T>): Promise<Result<T, RecipherError>>
   decrypt<T>(
     ciphertexts: readonly Ciphertext<T>[],
   ): Promise<Result<T[], RecipherError>>
-  decrypt(ciphertexts: unknown): Promise<Result<unknown, RecipherError>> {
-    return settle(this.#native.decrypt(ciphertexts), (value) => value)
+  decrypt<R extends RecordDeclaration>(
+    stored: NoInfer<Stored<R>>,
+    options: RecordOptions<R>,
+  ): Promise<Result<Plaintext<R>, RecipherError>>
+  decrypt<R extends RecordDeclaration>(
+    stored: readonly NoInfer<Stored<R>>[],
+    options: RecordOptions<R>,
+  ): Promise<Result<Plaintext<R>[], RecipherError>>
+  decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+    stored: NoInfer<Stored<R>[F]>,
+    options: FieldOptions<R, F>,
+  ): Promise<Result<Plaintext<R>[F], RecipherError>>
+  decrypt<R extends RecordDeclaration, const F extends SealedFieldName<R>>(
+    stored: readonly NoInfer<Stored<R>[F]>[],
+    options: FieldOptions<R, F>,
+  ): Promise<Result<Plaintext<R>[F][], RecipherError>>
+  decrypt(
+    ciphertexts: unknown,
+    ...options: [unknown?]
+  ): Promise<Result<unknown, RecipherError>> {
+    const native = this.#native
+    const [first] = options
+    if (options.length === 1 && isRecordCall(first)) {
+      return decryptRecord(native, ciphertexts, first as object)
+    }
+    return settle(native.decrypt(ciphertexts), (value) => value)
   }
 
   /** Returns the type's name. */

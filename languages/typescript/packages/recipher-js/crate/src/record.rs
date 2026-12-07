@@ -1,9 +1,10 @@
-//! Records as ciphertext trees: `keyset.encryptRecord` and
-//! `cipher.decryptRecord`.
+//! Records as ciphertext trees: the [`RecordPlan`] handle,
+//! `keyset.encryptRecord`, and `decryptRecord` on a cipher or a keyset.
 //!
 //! A record is a JavaScript object of fields, or an array of them. A plan
 //! names each field, the context it is encrypted under, and its outputs:
-//! the sealed value, a passthrough, or search terms. `encryptRecord`
+//! the sealed value, a passthrough, or search terms. `RecordPlan.read`
+//! reads a plan once, and stack-encrypt checks it then. `encryptRecord`
 //! returns the record's ciphertext tree as transport bytes, which
 //! TypeScript reads with `decodeCipherText`. `decryptRecord` takes a tree
 //! back as transport bytes, and returns the record.
@@ -12,8 +13,11 @@
 
 use std::sync::Arc;
 
-use napi::bindgen_prelude::{Object, PromiseRaw, ToNapiValue, Uint8Array, Unknown};
+use napi::bindgen_prelude::{
+    JavaScriptClassExt, JsValue, Object, PromiseRaw, ToNapiValue, Uint8Array, Unknown,
+};
 use napi::Env;
+use napi_derive::napi;
 use stack_encrypt::dynamic::frame::{
     decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len, DecodeError,
 };
@@ -21,17 +25,54 @@ use stack_encrypt::dynamic::record::{self, Plan};
 use stack_encrypt::{AsProtectedRef, ErrorPayload, SealedValue, StackCipherText};
 use vitaminc_protected::Protected;
 
-use crate::cipher::Engine;
+use crate::cipher::{Confined, Engine};
 use crate::error::{Error, RecipherErrorFields};
 use crate::js;
-use crate::outcome::{not_made, refused, spawn, Outcome};
+use crate::outcome::{not_made, refused, settle, spawn, Outcome};
+
+/// The native handle of a record plan that stack-encrypt has read and
+/// checked. The package makes one for each record declaration, and reuses
+/// it for every call with that declaration. napi-rs gives the handle no
+/// constructor.
+#[napi]
+#[derive(Debug)]
+pub struct RecordPlan {
+    plan: Arc<Plan>,
+}
+
+#[napi]
+impl RecordPlan {
+    /// Reads a plan from a JavaScript object, through the value bridge, and
+    /// checks it. The check needs no cipher and makes no request.
+    ///
+    /// Fails with the value bridge's error for a value it cannot read, and
+    /// with stack-encrypt's error for a plan it refuses. This method does
+    /// not throw.
+    #[napi(ts_args_type = "plan: unknown", ts_return_type = "Outcome<RecordPlan>")]
+    pub fn read<'e>(env: &'e Env, plan: Unknown<'_>) -> napi::Result<Object<'e>> {
+        settle(env, plan_of(env, plan), |env, plan| {
+            Ok(RecordPlan {
+                plan: Arc::new(plan),
+            }
+            .into_instance(env)
+            .map_err(not_made)?
+            .to_unknown())
+        })
+    }
+
+    /// Returns the type's name.
+    #[napi(js_name = "toString")]
+    pub fn describe(&self) -> &'static str {
+        "RecordPlan"
+    }
+}
 
 /// Reads a plan from a JavaScript object, through the value bridge.
 ///
 /// # Errors
 ///
-/// Returns the value bridge's error for a value it cannot read, and Stack
-/// Encrypt's error for a plan it refuses.
+/// Returns the value bridge's error for a value it cannot read, and
+/// stack-encrypt's error for a plan it refuses.
 fn plan_of(env: &Env, plan: Unknown<'_>) -> Outcome<Plan> {
     let frame = js::read(env, plan)?.into_buffer();
     Plan::from_frame(frame.as_protected_ref()).map_err(|error| RecipherErrorFields::engine(&error))
@@ -43,12 +84,9 @@ pub(crate) fn encrypt<'e>(
     env: &'e Env,
     engine: &Arc<Engine>,
     source: Unknown<'_>,
-    plan: Unknown<'_>,
+    plan: &RecordPlan,
 ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
-    let plan = match plan_of(env, plan) {
-        Ok(plan) => plan,
-        Err(error) => return refused(env, error),
-    };
+    let plan = Arc::clone(&plan.plan);
     let source = match js::read(env, source) {
         Ok(source) => source,
         Err(error) => return refused(env, error),
@@ -73,13 +111,15 @@ pub(crate) fn encrypt<'e>(
     )
 }
 
-/// Decrypts the tree in `tree`, transport bytes, with `plan`, through the
-/// whole cipher. Returns a promise of the record.
+/// Decrypts the tree in `tree`, transport bytes, with `plan`. Returns a
+/// promise of the record. `confined` says whether the tree's ciphertexts may
+/// be from any of the cipher's keysets, or only from its default keyset.
 pub(crate) fn decrypt<'e>(
     env: &'e Env,
     engine: &Arc<Engine>,
     tree: Unknown<'_>,
-    plan: Unknown<'_>,
+    plan: &RecordPlan,
+    confined: Confined,
 ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
     // The bytes hold each passthrough's plaintext, so the copy is wiped
     // when it is dropped.
@@ -90,20 +130,26 @@ pub(crate) fn decrypt<'e>(
         Ok(tree) => tree,
         Err(error) => return refused(env, error),
     };
-    let plan = match plan_of(env, plan) {
-        Ok(plan) => plan,
-        Err(error) => return refused(env, error),
-    };
+    let plan = Arc::clone(&plan.plan);
     let engine = Arc::clone(engine);
     spawn(
         env,
         async move {
             crate::cipher::with_engine!(&*engine, |cipher| {
-                let pending = record::decrypt(&**cipher, tree, &plan, None)
-                    .map_err(|error| RecipherErrorFields::engine(&error))?;
-                pending
-                    .await
-                    .map_err(|error| RecipherErrorFields::engine(&error))
+                let opened = match confined {
+                    Confined::No => {
+                        record::decrypt(&**cipher, tree, &plan, None)
+                            .map_err(|error| RecipherErrorFields::engine(&error))?
+                            .await
+                    }
+                    Confined::ToDefault => {
+                        let keyset = cipher.default_keyset();
+                        record::decrypt(&keyset, tree, &plan, None)
+                            .map_err(|error| RecipherErrorFields::engine(&error))?
+                            .await
+                    }
+                };
+                opened.map_err(|error| RecipherErrorFields::engine(&error))
             })
         },
         js::build,

@@ -28,6 +28,7 @@ use crate::error::{Error, RecipherErrorFields};
 use crate::js;
 use crate::json::Json;
 use crate::outcome::{not_made, refused, spawn, Outcome};
+use crate::record::RecordPlan;
 
 /// The engine's cipher, with the key source it was built with. A napi class
 /// cannot be generic, so each key source is one variant.
@@ -128,16 +129,16 @@ impl Cipher {
     /// that does not fit the tree is Stack Encrypt's error. The promise
     /// does not reject.
     #[napi(
-        ts_args_type = "tree: unknown, plan: unknown",
+        ts_args_type = "tree: unknown, plan: RecordPlan",
         ts_return_type = "Promise<Outcome<unknown>>"
     )]
     pub fn decrypt_record<'e>(
         &self,
         env: &'e Env,
         tree: Unknown<'_>,
-        plan: Unknown<'_>,
+        plan: &RecordPlan,
     ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
-        crate::record::decrypt(env, &self.engine, tree, plan)
+        crate::record::decrypt(env, &self.engine, tree, plan, Confined::No)
     }
 
     /// Returns the type's name.
@@ -249,16 +250,33 @@ impl Keyset {
     /// field of an integer type: pass that integer as a `bigint`. The
     /// promise does not reject.
     #[napi(
-        ts_args_type = "record: unknown, plan: unknown",
+        ts_args_type = "record: unknown, plan: RecordPlan",
         ts_return_type = "Promise<Outcome<Uint8Array>>"
     )]
     pub fn encrypt_record<'e>(
         &self,
         env: &'e Env,
         record: Unknown<'_>,
-        plan: Unknown<'_>,
+        plan: &RecordPlan,
     ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
         crate::record::encrypt(env, &self.engine, record, plan)
+    }
+
+    /// Decrypts a record from its ciphertext tree, as `cipher.decryptRecord`
+    /// does, but only a record made under this keyset. A ciphertext of
+    /// another keyset fails with the code `stack_encrypt::foreign_keyset`,
+    /// before any key is requested. The promise does not reject.
+    #[napi(
+        ts_args_type = "tree: unknown, plan: RecordPlan",
+        ts_return_type = "Promise<Outcome<unknown>>"
+    )]
+    pub fn decrypt_record<'e>(
+        &self,
+        env: &'e Env,
+        tree: Unknown<'_>,
+        plan: &RecordPlan,
+    ) -> napi::Result<PromiseRaw<'e, Object<'e>>> {
+        crate::record::decrypt(env, &self.engine, tree, plan, Confined::ToDefault)
     }
 
     /// Returns the type's name.

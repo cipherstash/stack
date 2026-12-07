@@ -392,12 +392,71 @@ The ECMAScript module (ESM) build and the CommonJS build load the same binding, 
 Each build has its own `Cipher` and `Keyset` classes.
 The `instanceof` check is true for an instance from either build.
 
+## Records
+
+A record declares the fields of a row once.
+Each field is encrypted, encrypted with search indexes, or passed through as it is.
+
+```ts
+import { encrypt, kinds, passthrough, record } from '@cipherstash/recipher'
+
+export const UserRecord = record('users', {
+  id: passthrough<bigint>(),
+  email: encrypt(kinds.string, { index: ['equality'] }),
+  age: encrypt(kinds.int32, { index: ['equality'], null: 'sealed' }),
+})
+
+const user = { id: 1n, email: 'ada@example.com', age: 36n }
+const stored = await keyset.encrypt(user, { record: UserRecord })
+if (stored.isOk()) {
+  const opened = await cipher.decrypt(stored.value, { record: UserRecord })
+}
+
+// One field, for an update of that field.
+const email = await keyset.encrypt('ada@example.com', {
+  record: UserRecord,
+  field: 'email',
+})
+```
+
+- **The stored row has one object for each encrypted field.**
+  The object has the field's `ciphertext`, and a term for each index the field declares: `equality`, `match`, `ore` or `ope`.
+  Each is a `Uint8Array` to store in its own column.
+- **A passthrough field keeps its value.**
+  It is not encrypted and not authenticated, and it never reaches Stack Encrypt.
+  Use it only for values that are not secret.
+- **The compiler checks each row.**
+  `Plaintext<typeof UserRecord>` is the row's type.
+  `Stored<typeof UserRecord>` is the stored row's type.
+  A row of another shape does not compile.
+- **Nulls.** A field takes `null` only when it declares a null mode.
+  `null: 'sealed'` encrypts the null like a value, so the stored row does not show it.
+  It is for a field of fixed width whose only index is `equality`.
+  `null: 'sql'` stores `null` in place of the field's object.
+- **An array of rows is one call**, with one key request.
+  An array of values of one field is one call too.
+- **A field encrypted alone has the same context as in its row.**
+  `{ record, field }` decrypts the field's stored object, whichever call made it.
+- **The declaration is checked once.**
+  Stack Encrypt checks a declaration the first time a call uses it.
+  `Cipher.create({ records })` checks each one before it looks for credentials.
+  `checkDeclarations([..])` checks them with no credentials, for a test or a CI step.
+  A refusal is an `Err` whose `record` names the record.
+- **A decrypted row hides its values from `console.log`.**
+  Node's `inspect` prints its field names only.
+  `JSON.stringify` and a spread copy still show the values.
+
+A row with a field the record does not declare is an `Err` with the code `recipher_js::row`.
+So is a row with no value for a passthrough field.
+A stored row with no ciphertext for a field is an `Err` with the code `recipher_js::stored_row`.
+
 ## Ciphertext trees
 
 Stack Encrypt encrypts a record to a ciphertext tree.
 A tree has the record's sealed values, its passthrough values and its search terms.
 The tree crosses to TypeScript as transport bytes.
-No public call returns a tree yet: see [What is not here yet](#what-is-not-here-yet).
+The record calls read and write trees with the calls below.
+You need them only to build a stored format of your own.
 
 Read a tree with `decodeCipherText(tree, visitor)`.
 A visitor has one method for each kind of node: `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` and `term`.
@@ -418,9 +477,8 @@ A passthrough value is plaintext in the bytes.
 These features are not built yet:
 
 - `opaque(..)`, for a whole object;
-- records: `encrypt` and `decrypt` take one value, not a row;
-- stored types built from a record's tree;
-- search terms;
+- search terms for a query;
+- a JSON document as a record's field;
 - credentials passed in code;
 - named keysets;
 - audit metadata;

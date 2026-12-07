@@ -48,6 +48,7 @@ const EXPORTS = [
   'Cipher',
   'Keyset',
   'Ciphertext',
+  'RecordPlan',
   'Json',
   'bindingInterface',
   'createTesting',
@@ -131,6 +132,7 @@ export function load(
     binding.Cipher,
     binding.Keyset,
     binding.Ciphertext,
+    binding.RecordPlan,
     binding.Json,
   ]) {
     Object.freeze(cls.prototype)
