@@ -1,14 +1,10 @@
-//! Single opaque ciphertexts over the existing sealed-leaf storage format.
+//! The plaintext types that one [`Ciphertext`] encrypts and decrypts:
+//! [`OpaqueEncode`] and [`OpaqueDecode`].
 
-use crate::context::{OptionalContext, ScalarContext};
-use crate::target::{
-    DecryptFrom, DecryptSource, Decryption, EncryptInto, EncryptTarget, Encryption,
-};
 use crate::Pending;
-use crate::{CipherText, ContextPiece, Error, KeysetCipher, LeafBytesError, SealedValue};
+use crate::{CipherText, Ciphertext, ContextPiece, KeysetCipher, SealedValue};
 use recipher_aead::plaintext::Scalar;
 use recipher_aead::ScalarTarget;
-use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
 pub(crate) mod sealed {
@@ -67,7 +63,8 @@ pub(crate) mod sealed {
 ///
 /// A sequence is not a `Scalar`, so `Vec<u8>` is the only `Vec` that encrypts
 /// into one `Ciphertext`. A `Vec` of any other `OpaqueEncode` type encrypts
-/// element by element into a `Vec<Ciphertext>`, through [`EncryptInto`]. The
+/// element by element into a `Vec<Ciphertext>`, through
+/// [`EncryptInto`](crate::EncryptInto). The
 /// [crate docs on collections](crate#collections) explain how. `u8` is not an `OpaqueEncode` type,
 /// because Vitamin C encrypts a `Vec<u8>` as one byte string, not as a
 /// collection of bytes.
@@ -151,7 +148,8 @@ pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 /// [`KeysetCipher::decrypt_tree`] decrypts it.
 ///
 /// A column of ciphertexts is a `Vec<Ciphertext>`. A `Vec<Ciphertext>`
-/// decrypts into a `Vec` through [`DecryptFrom`]. The
+/// decrypts into a `Vec` through
+/// [`DecryptFrom`](crate::DecryptFrom). The
 /// [crate docs on collections](crate#collections) explain how.
 ///
 /// ```compile_fail,E0277
@@ -264,250 +262,6 @@ impl<P: ScalarTarget + Zeroize + Send + 'static> sealed::Decode for P {
 // compiler reports the bound below that failed, in Vitamin C's terms.
 #[diagnostic::do_not_recommend]
 impl<P: ScalarTarget + Zeroize + Send + 'static> OpaqueDecode for P {}
-
-/// One opaque ciphertext, with no exposed structural node variants.
-///
-/// Its bytes are exactly the existing [`SealedValue`] v1 envelope. Parsing
-/// validates the envelope shape, not authenticity; only decryption authenticates
-/// it. No new storage framing or cryptographic context is introduced.
-#[derive(Clone, OpaqueDebug)]
-pub struct Ciphertext(pub(crate) SealedValue);
-impl Ciphertext {
-    /// Encode the existing canonical sealed-leaf storage format.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.0.to_bytes()
-    }
-    /// Parse that format. Authentication occurs only when decrypting.
-    ///
-    /// # Errors
-    /// Rejects truncated envelopes, unsupported versions and invalid lengths.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, LeafBytesError> {
-        SealedValue::from_bytes(bytes).map(Self)
-    }
-    /// The key provider's tag carried by the envelope, read without
-    /// decrypting. This is the ZeroKMS key tag, not the AEAD tag, and it is
-    /// untrusted metadata until a successful opening.
-    pub fn key_tag(&self) -> &[u8] {
-        self.0.tag()
-    }
-    // Any tree other than one leaf is a shape refusal, not tampering.
-    pub(crate) fn from_tree(tree: crate::StackCipherText) -> Result<Self, Error> {
-        match tree {
-            CipherText::Single(leaf) => Ok(Self(leaf)),
-            _ => Err(Error::OpenedType {
-                expected: "a single ciphertext",
-            }),
-        }
-    }
-}
-/// The one sealed leaf, as a tree of leaves holds it. The bytes are the
-/// same: this is how a caller holding a `CipherText::Single` from
-/// [`KeysetCipher::encrypt_tree`] opens it through the owned API.
-impl From<SealedValue> for Ciphertext {
-    fn from(leaf: SealedValue) -> Self {
-        Self(leaf)
-    }
-}
-impl From<Ciphertext> for SealedValue {
-    fn from(ciphertext: Ciphertext) -> Self {
-        ciphertext.0
-    }
-}
-/// Human-readable formats store the canonical bytes as padded standard
-/// Base64; binary formats store them as bytes.
-impl serde::Serialize for Ciphertext {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let bytes = self.to_bytes();
-        if serializer.is_human_readable() {
-            serializer.serialize_str(&crate::index::json::base64(&bytes))
-        } else {
-            serializer.serialize_bytes(&bytes)
-        }
-    }
-}
-impl<'de> serde::Deserialize<'de> for Ciphertext {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> serde::de::Visitor<'de> for V {
-            type Value = Ciphertext;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a sealed ciphertext as Base64 text or bytes")
-            }
-            fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Ciphertext, E> {
-                let bytes = crate::index::json::unbase64(text).map_err(E::custom)?;
-                self.visit_bytes(&bytes)
-            }
-            fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> Result<Ciphertext, E> {
-                Ciphertext::from_bytes(bytes).map_err(E::custom)
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut seq: A,
-            ) -> Result<Ciphertext, A::Error> {
-                // The hint is a length the input declares, unchecked: a few
-                // bytes can declare billions. Reserve at most a typical
-                // envelope's worth and let a longer one grow as it is read.
-                let mut bytes = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(256));
-                while let Some(byte) = seq.next_element::<u8>()? {
-                    bytes.push(byte);
-                }
-                self.visit_bytes(&bytes)
-            }
-        }
-        if deserializer.is_human_readable() {
-            deserializer.deserialize_str(V)
-        } else {
-            deserializer.deserialize_bytes(V)
-        }
-    }
-}
-impl<S: OpaqueEncode> EncryptTarget<S> for Ciphertext {
-    type ContextInput = OptionalContext<ScalarContext>;
-    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
-    where
-        S: 's,
-    {
-        crate::target::scalar_ciphertext()
-    }
-}
-impl<P: OpaqueDecode> DecryptSource<P> for Ciphertext {
-    type ContextInput = OptionalContext<ScalarContext>;
-    fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<P, K> {
-        let context = context.piece();
-        Decryption::from_open(move |cipher| P::open(self.0, cipher, context))
-    }
-}
-/// A ciphertext is what a record decrypts. As a field of a derived record, it
-/// is the field that can be decrypted, beside any terms.
-impl crate::target::Decryptable for Ciphertext {
-    const DECRYPTABLE: bool = true;
-}
-impl<P: OpaqueDecode, Ctx: Into<OptionalContext<ScalarContext>>> crate::target::DecryptField<P, Ctx>
-    for Ciphertext
-{
-    fn decryption_field<K: 'static>(self, context: Ctx) -> Option<Decryption<P, K>> {
-        Some(self.decryption(context.into()))
-    }
-}
-impl<K: 'static> KeysetCipher<'_, K> {
-    /// Consume and encrypt a scalar as one opaque ciphertext with empty context.
-    /// The owned source is wiped before this returns the batched pending request.
-    ///
-    /// # Errors
-    /// Awaiting reports encoding, provider or encryption failures.
-    pub fn encrypt<S: OpaqueEncode>(&self, value: S) -> Pending<'_, Ciphertext, K> {
-        value.encrypt_into(self)
-    }
-    /// Consume and encrypt a scalar, authenticating the supplied context.
-    /// Context conversion preserves the existing canonical AAD encoding.
-    ///
-    /// # Errors
-    /// Awaiting reports invalid descriptors, encoding, provider or encryption failures.
-    pub fn encrypt_with_context<'c, S: OpaqueEncode>(
-        &self,
-        value: S,
-        context: impl crate::IntoContext<'c>,
-    ) -> Pending<'_, Ciphertext, K> {
-        value.encrypt_into_with_context(self, context)
-    }
-    /// Open a scalar sealed with empty context, constrained to this keyset.
-    /// The caller owns and is responsible for wiping the returned plaintext.
-    /// To have it wiped on drop, decrypt into a `Protected`:
-    /// `keyset.decrypt::<Protected<String>>(ciphertext)`.
-    ///
-    /// # Errors
-    /// Refuses foreign keysets before retrieval; also reports provider,
-    /// authentication and plaintext type errors.
-    ///
-    /// # Audit metadata
-    ///
-    /// ZeroKMS logs every key request with the identity that made it. To
-    /// provide additional context for the audit log, call `.audit(..)`
-    /// before you await the result. `.audit(..)` takes an
-    /// [`AuditMetadata`](crate::AuditMetadata): facts about the call, such
-    /// as its purpose or a request id.
-    ///
-    /// ```
-    /// use stack_encrypt::{AuditMetadata, Ciphertext, Controlled, Protected, StackCipher};
-    ///
-    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-    /// // the environment, or from the profile that `npx stash auth login` writes.
-    /// let cipher = StackCipher::builder()
-    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
-    /// let keyset = cipher.default_keyset();
-    /// let stored: Ciphertext = keyset.encrypt(String::from("sk_live_1234")).await?;
-    ///
-    /// let api_key: Protected<String> = keyset
-    ///     .decrypt(stored)
-    ///     .audit(
-    ///         AuditMetadata::new()
-    ///             .with("purpose", "list issues")
-    ///             .with("request_id", "req_01J9Z3"),
-    ///     )
-    ///     .await?;
-    /// assert_eq!(api_key.risky_ref(), "sk_live_1234");
-    /// # Ok::<(), stack_encrypt::Error>(())
-    /// # }).unwrap();
-    /// ```
-    ///
-    /// ZeroKMS records the facts as given and does not verify them. The
-    /// decrypt does not need them. The facts can differ from those sent
-    /// with the encrypt. ZeroKMS writes the facts to its logs, so do not
-    /// send plaintext or secrets.
-    pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
-        P::decrypt_from(ciphertext, self)
-    }
-    /// Open a scalar under the same context used when encrypting it.
-    ///
-    /// # Errors
-    /// Refuses foreign keysets before retrieval; wrong context or altered
-    /// ciphertext fails authentication. Provider and type errors propagate.
-    ///
-    /// # Audit metadata
-    ///
-    /// ZeroKMS logs every key request with the identity that made it. To
-    /// provide additional context for the audit log, call `.audit(..)`
-    /// before you await the result. `.audit(..)` takes an
-    /// [`AuditMetadata`](crate::AuditMetadata): facts about the call, such
-    /// as its purpose or a request id.
-    ///
-    /// ```
-    /// use stack_encrypt::{AuditMetadata, Ciphertext, StackCipher};
-    ///
-    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-    /// // the environment, or from the profile that `npx stash auth login` writes.
-    /// let cipher = StackCipher::builder()
-    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
-    /// let keyset = cipher.default_keyset();
-    /// let stored: Ciphertext = keyset.encrypt_with_context(42i64, "users/age").await?;
-    ///
-    /// let age: i64 = keyset
-    ///     .decrypt_with_context(stored, "users/age")
-    ///     .audit(AuditMetadata::new().with("purpose", "profile page"))
-    ///     .await?;
-    /// assert_eq!(age, 42);
-    /// # Ok::<(), stack_encrypt::Error>(())
-    /// # }).unwrap();
-    /// ```
-    ///
-    /// ZeroKMS records the facts as given and does not verify them. The
-    /// decrypt does not need them. The facts can differ from those sent
-    /// with the encrypt. ZeroKMS writes the facts to its logs, so do not
-    /// send plaintext or secrets.
-    pub fn decrypt_with_context<'c, P: OpaqueDecode>(
-        &self,
-        ciphertext: Ciphertext,
-        context: impl crate::IntoContext<'c>,
-    ) -> Pending<'_, P, K> {
-        P::decrypt_from_with_context(ciphertext, self, ScalarContext::from(context))
-    }
-}
 
 #[cfg(test)]
 mod tests {

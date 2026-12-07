@@ -1,8 +1,10 @@
 //! The sealed leaf: [`SealedValue`], and its byte layout.
 
 use crate::sealed::leaf_layout::CipherText;
+use crate::Error;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use vitaminc_protected::OpaqueDebug;
 
 /// A single sealed leaf: the ZeroKMS metadata needed to retrieve its data key
 /// (`iv`, `tag`) plus the leaf's bytes, sealed under that key.
@@ -329,5 +331,103 @@ impl TryFrom<SealedValueRepr> for SealedValue {
             tag,
             ciphertext,
         })
+    }
+}
+
+/// One opaque ciphertext, with no exposed structural node variants.
+///
+/// Its bytes are exactly the existing [`SealedValue`] v1 envelope. Parsing
+/// validates the envelope shape, not authenticity; only decryption authenticates
+/// it. No new storage framing or cryptographic context is introduced.
+#[derive(Clone, OpaqueDebug)]
+pub struct Ciphertext(pub(crate) SealedValue);
+impl Ciphertext {
+    /// Encode the existing canonical sealed-leaf storage format.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.0.to_bytes()
+    }
+    /// Parse that format. Authentication occurs only when decrypting.
+    ///
+    /// # Errors
+    /// Rejects truncated envelopes, unsupported versions and invalid lengths.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, LeafBytesError> {
+        SealedValue::from_bytes(bytes).map(Self)
+    }
+    /// The key provider's tag carried by the envelope, read without
+    /// decrypting. This is the ZeroKMS key tag, not the AEAD tag, and it is
+    /// untrusted metadata until a successful opening.
+    pub fn key_tag(&self) -> &[u8] {
+        self.0.tag()
+    }
+    // Any tree other than one leaf is a shape refusal, not tampering.
+    pub(crate) fn from_tree(tree: crate::StackCipherText) -> Result<Self, Error> {
+        match tree {
+            crate::StackCipherText::Single(leaf) => Ok(Self(leaf)),
+            _ => Err(Error::OpenedType {
+                expected: "a single ciphertext",
+            }),
+        }
+    }
+}
+/// The one sealed leaf, as a tree of leaves holds it. The bytes are the
+/// same: this is how a caller holding a `CipherText::Single` from
+/// [`KeysetCipher::encrypt_tree`](crate::KeysetCipher::encrypt_tree) opens it
+/// through the owned API.
+impl From<SealedValue> for Ciphertext {
+    fn from(leaf: SealedValue) -> Self {
+        Self(leaf)
+    }
+}
+impl From<Ciphertext> for SealedValue {
+    fn from(ciphertext: Ciphertext) -> Self {
+        ciphertext.0
+    }
+}
+/// Human-readable formats store the canonical bytes as padded standard
+/// Base64; binary formats store them as bytes.
+impl serde::Serialize for Ciphertext {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let bytes = self.to_bytes();
+        if serializer.is_human_readable() {
+            serializer.serialize_str(&crate::index::json::base64(&bytes))
+        } else {
+            serializer.serialize_bytes(&bytes)
+        }
+    }
+}
+impl<'de> serde::Deserialize<'de> for Ciphertext {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Ciphertext;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a sealed ciphertext as Base64 text or bytes")
+            }
+            fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Ciphertext, E> {
+                let bytes = crate::index::json::unbase64(text).map_err(E::custom)?;
+                self.visit_bytes(&bytes)
+            }
+            fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> Result<Ciphertext, E> {
+                Ciphertext::from_bytes(bytes).map_err(E::custom)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Ciphertext, A::Error> {
+                // The hint is a length the input declares, unchecked: a few
+                // bytes can declare billions. Reserve at most a typical
+                // envelope's worth and let a longer one grow as it is read.
+                let mut bytes = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(256));
+                while let Some(byte) = seq.next_element::<u8>()? {
+                    bytes.push(byte);
+                }
+                self.visit_bytes(&bytes)
+            }
+        }
+        if deserializer.is_human_readable() {
+            deserializer.deserialize_str(V)
+        } else {
+            deserializer.deserialize_bytes(V)
+        }
     }
 }

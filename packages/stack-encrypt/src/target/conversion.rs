@@ -2,9 +2,10 @@
 
 use super::{Decryption, Encryption, IndexSpec, Owned};
 use crate::cipher::CipherRef;
-use crate::context::{AcceptsContext, AllowsNoContext, ContextInput};
+use crate::context::{AcceptsContext, AllowsNoContext, ContextInput, ScalarContext};
 use crate::KeysetCipher;
 use crate::Pending;
+use crate::{Ciphertext, OpaqueDecode, OpaqueEncode};
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroize;
 
@@ -160,3 +161,123 @@ pub trait DecryptFrom: Zeroize + Sized + 'static {
     }
 }
 impl<P: Zeroize + 'static> DecryptFrom for P {}
+
+impl<K: 'static> KeysetCipher<'_, K> {
+    /// Consume and encrypt a scalar as one opaque ciphertext with empty context.
+    /// The owned source is wiped before this returns the batched pending request.
+    ///
+    /// # Errors
+    /// Awaiting reports encoding, provider or encryption failures.
+    pub fn encrypt<S: OpaqueEncode>(&self, value: S) -> Pending<'_, Ciphertext, K> {
+        value.encrypt_into(self)
+    }
+    /// Consume and encrypt a scalar, authenticating the supplied context.
+    /// Context conversion preserves the existing canonical AAD encoding.
+    ///
+    /// # Errors
+    /// Awaiting reports invalid descriptors, encoding, provider or encryption failures.
+    pub fn encrypt_with_context<'c, S: OpaqueEncode>(
+        &self,
+        value: S,
+        context: impl crate::IntoContext<'c>,
+    ) -> Pending<'_, Ciphertext, K> {
+        value.encrypt_into_with_context(self, context)
+    }
+    /// Open a scalar sealed with empty context, constrained to this keyset.
+    /// The caller owns and is responsible for wiping the returned plaintext.
+    /// To have it wiped on drop, decrypt into a `Protected`:
+    /// `keyset.decrypt::<Protected<String>>(ciphertext)`.
+    ///
+    /// # Errors
+    /// Refuses foreign keysets before retrieval; also reports provider,
+    /// authentication and plaintext type errors.
+    ///
+    /// # Audit metadata
+    ///
+    /// ZeroKMS logs every key request with the identity that made it. To
+    /// provide additional context for the audit log, call `.audit(..)`
+    /// before you await the result. `.audit(..)` takes an
+    /// [`AuditMetadata`](crate::AuditMetadata): facts about the call, such
+    /// as its purpose or a request id.
+    ///
+    /// ```
+    /// use stack_encrypt::{AuditMetadata, Ciphertext, Controlled, Protected, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
+    /// let cipher = StackCipher::builder()
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let stored: Ciphertext = keyset.encrypt(String::from("sk_live_1234")).await?;
+    ///
+    /// let api_key: Protected<String> = keyset
+    ///     .decrypt(stored)
+    ///     .audit(
+    ///         AuditMetadata::new()
+    ///             .with("purpose", "list issues")
+    ///             .with("request_id", "req_01J9Z3"),
+    ///     )
+    ///     .await?;
+    /// assert_eq!(api_key.risky_ref(), "sk_live_1234");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// ZeroKMS records the facts as given and does not verify them. The
+    /// decrypt does not need them. The facts can differ from those sent
+    /// with the encrypt. ZeroKMS writes the facts to its logs, so do not
+    /// send plaintext or secrets.
+    pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
+        P::decrypt_from(ciphertext, self)
+    }
+    /// Open a scalar under the same context used when encrypting it.
+    ///
+    /// # Errors
+    /// Refuses foreign keysets before retrieval; wrong context or altered
+    /// ciphertext fails authentication. Provider and type errors propagate.
+    ///
+    /// # Audit metadata
+    ///
+    /// ZeroKMS logs every key request with the identity that made it. To
+    /// provide additional context for the audit log, call `.audit(..)`
+    /// before you await the result. `.audit(..)` takes an
+    /// [`AuditMetadata`](crate::AuditMetadata): facts about the call, such
+    /// as its purpose or a request id.
+    ///
+    /// ```
+    /// use stack_encrypt::{AuditMetadata, Ciphertext, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
+    /// let cipher = StackCipher::builder()
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let stored: Ciphertext = keyset.encrypt_with_context(42i64, "users/age").await?;
+    ///
+    /// let age: i64 = keyset
+    ///     .decrypt_with_context(stored, "users/age")
+    ///     .audit(AuditMetadata::new().with("purpose", "profile page"))
+    ///     .await?;
+    /// assert_eq!(age, 42);
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// ZeroKMS records the facts as given and does not verify them. The
+    /// decrypt does not need them. The facts can differ from those sent
+    /// with the encrypt. ZeroKMS writes the facts to its logs, so do not
+    /// send plaintext or secrets.
+    pub fn decrypt_with_context<'c, P: OpaqueDecode>(
+        &self,
+        ciphertext: Ciphertext,
+        context: impl crate::IntoContext<'c>,
+    ) -> Pending<'_, P, K> {
+        P::decrypt_from_with_context(ciphertext, self, ScalarContext::from(context))
+    }
+}

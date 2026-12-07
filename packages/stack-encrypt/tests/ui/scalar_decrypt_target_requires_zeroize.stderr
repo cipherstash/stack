@@ -22,11 +22,11 @@ help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
-  --> src/sealed/ciphertext.rs
+note: required by a bound in `target::conversion::<impl KeysetCipher<'_, K>>::decrypt`
+  --> src/target/conversion.rs
    |
    |     pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
-   |                       ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
+   |                       ^^^^^^^^^^^^ required by this bound in `target::conversion::<impl KeysetCipher<'_, K>>::decrypt`
 
 error[E0277]: `uuid::Uuid` cannot be decrypted from one `Ciphertext`
   --> tests/ui/scalar_decrypt_target_requires_zeroize.rs:12:30
@@ -48,8 +48,8 @@ help: the trait `OpaqueDecode` is implemented for `OpaqueBlob<T>`
    |
    | impl<T: DeserializeOwned + Default + Zeroize + Send + 'static> OpaqueDecode for OpaqueBlob<T> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
-  --> src/sealed/ciphertext.rs
+note: required by a bound in `target::conversion::<impl KeysetCipher<'_, K>>::decrypt`
+  --> src/target/conversion.rs
    |
    |     pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
-   |                       ^^^^^^^^^^^^ required by this bound in `sealed::ciphertext::<impl KeysetCipher<'_, K>>::decrypt`
+   |                       ^^^^^^^^^^^^ required by this bound in `target::conversion::<impl KeysetCipher<'_, K>>::decrypt`

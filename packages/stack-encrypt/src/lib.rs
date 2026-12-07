@@ -719,7 +719,7 @@ pub mod error;
 pub mod sealed;
 pub use cipher::audit::{AuditMetadata, AuditValue, Audited};
 pub use cipher::credential::{KeySource, WithCredential};
-pub use sealed::{Ciphertext, OpaqueDecode, OpaqueEncode};
+pub use sealed::Ciphertext;
 /// The identity of a key source that has one of its own: an access key, a
 /// saved login, or a test double. It is stack-auth's type.
 ///
@@ -730,6 +730,7 @@ pub use sealed::{Ciphertext, OpaqueDecode, OpaqueEncode};
 /// key source.
 pub use stack_kms::OwnIdentity;
 pub use value::blob::{BlobError, OpaqueBlob};
+pub use value::{OpaqueDecode, OpaqueEncode};
 #[cfg(feature = "dynamic")]
 pub mod dynamic;
 #[cfg(any(test, feature = "eql-simulator"))]

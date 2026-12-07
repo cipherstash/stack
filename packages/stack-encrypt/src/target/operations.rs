@@ -25,8 +25,10 @@ use crate::context::{AcceptsContext, NoCallerContext, RequiredContext};
 use crate::context::{
     AeadContext, CallerContext, DeclaredContext, Extends, StoredContext, StoredParts,
 };
+use crate::context::{OptionalContext, ScalarContext};
 use crate::index::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
 use crate::Pending;
+use crate::{Ciphertext, OpaqueDecode, OpaqueEncode};
 use crate::{Error, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty, StackCipher, StackCipherText};
 use recipher_aead::EncryptRef;
 use stack_kms::MaybeSend;
@@ -1112,7 +1114,7 @@ pub fn scalar_ciphertext<'s, S: crate::OpaqueEncode, K: 'static>() -> Encryption
         build: Box::new(
             move |source, cipher, context: crate::context::OptionalContext<crate::context::ScalarContext>| {
                 let piece = context.piece();
-                crate::sealed::ciphertext::sealed::Encode::seal(source.borrowed(), cipher, piece.clone())
+                crate::value::opaque::sealed::Encode::seal(source.borrowed(), cipher, piece.clone())
                     .under_context(piece.clone(), piece)
             },
         ),
@@ -1742,6 +1744,34 @@ impl<P: crate::Decrypt + zeroize::Zeroize + Send + 'static> DecryptSource<P> for
     type ContextInput = RequiredContext<AeadContext>;
     fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<P, K> {
         open(self, context.into_inner())
+    }
+}
+impl<S: OpaqueEncode> EncryptTarget<S> for Ciphertext {
+    type ContextInput = OptionalContext<ScalarContext>;
+    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
+    where
+        S: 's,
+    {
+        crate::target::scalar_ciphertext()
+    }
+}
+impl<P: OpaqueDecode> DecryptSource<P> for Ciphertext {
+    type ContextInput = OptionalContext<ScalarContext>;
+    fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<P, K> {
+        let context = context.piece();
+        Decryption::from_open(move |cipher| P::open(self.0, cipher, context))
+    }
+}
+/// A ciphertext is what a record decrypts. As a field of a derived record, it
+/// is the field that can be decrypted, beside any terms.
+impl crate::target::Decryptable for Ciphertext {
+    const DECRYPTABLE: bool = true;
+}
+impl<P: OpaqueDecode, Ctx: Into<OptionalContext<ScalarContext>>> crate::target::DecryptField<P, Ctx>
+    for Ciphertext
+{
+    fn decryption_field<K: 'static>(self, context: Ctx) -> Option<Decryption<P, K>> {
+        Some(self.decryption(context.into()))
     }
 }
 impl<S: crate::Encrypt + EncryptRef + zeroize::Zeroize> EncryptTarget<S>

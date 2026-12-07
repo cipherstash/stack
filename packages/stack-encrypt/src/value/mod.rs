@@ -53,6 +53,9 @@
 //! `Uuid` does not compile.
 
 pub mod blob;
+pub(crate) mod opaque;
+
+pub use opaque::{OpaqueDecode, OpaqueEncode};
 
 /// A calendar date with no time of day and no time zone.
 ///
