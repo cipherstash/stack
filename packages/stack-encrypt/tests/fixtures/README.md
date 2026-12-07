@@ -216,44 +216,26 @@ runs; the frames and the terms must not. Do not edit the file by hand.
   every nanosecond).
   Each `term` equals the stored field's `eq`.
 
-# Stored-rows fixtures: `stored_rows_v1.json` and `stored_rows_v2.json` (FROZEN)
-
-The two versions differ only in how a term is held:
-
-- v1 holds each term as a passthrough of a bytes value: the frame tag
-  `0x0b`, a `u32` length and the term's bytes.
-- v2 holds each term as a term node, `{"term": hex}`.
-
-Everything below applies to both files. `write_stored_rows_v2` wrote v2
-once, as `write_stored_rows_v1` wrote v1. It is `#[ignore]`d and refuses to
-run when the file exists.
-
-**How v1 rows migrate.** v1 rows need no change. A v1 row opens as it
-did, because decrypt reads no index output. A v1 row that is encrypted
-again gets term nodes.
-
-How the check reads v1:
-
-- The check opens each v1 row as written.
-- The check compares a v1 row with the row sealed today. For that, each v1
-  term reads as the term node it maps to. Under an index output key,
-  `{"passthrough": "0b<length><bytes>"}` reads as `{"term": "<bytes>"}`.
-- Any other passthrough under an index output key fails the check. So the
-  mapping cannot hide a changed term.
-- `STACK_ENCRYPT_REFREEZE_ORDER_TERMS=1` writes a v1 order term back in
-  v1's form.
-
-The v2 `every_kind` case records the plan as a build declares it today. It
-has OPE twin fields for `amount`, `at` and `day`, and no order index on a
-`bytes` field.
+# Stored-rows fixture: `stored_rows_v1.json` (FROZEN)
 
 Rows the `next` build stored, which every later build must still read. The
 fixtures above prove that two authors of one record agree *today*, and are
 regenerated when the encoding moves. This one is the opposite: it is written
 once and **never regenerated**, and edited only as the exception below allows.
-A change that alters the bytes of a stored row (the leaf encoding, the AAD, a
-term derivation, the stored tree's shape) fails `tests/stored_rows.rs` instead
-of being regenerated away.
+A change to what is stored fails `tests/stored_rows.rs` instead of being
+regenerated away. What is stored is each sealed leaf's bytes, the AAD, each
+term's bytes and each map key.
+
+**The kind of node that contains a term is not stored.** A language stores
+each term's bytes apart from the ciphertext, under its own key. The file
+writes each term as a passthrough of a bytes value: the frame tag `0x0b`, a
+`u32` length and the term's bytes. A record written today has the same bytes
+in a term node.
+
+So the check reads each term in the file as the term node with the same
+bytes. It does this only under the index output keys `eq`, `match`, `ore` and
+`ope`. It fails on any other passthrough there, so the mapping cannot hide a
+changed term.
 
 `tests/stored_rows.rs` checks every case two ways:
 
@@ -345,8 +327,8 @@ was written.
 A `<node>` is one stored-tree node, an object with one key: `{"leaf": hex}`
 (a `SealedValue`'s frozen bytes), `{"seq": [<node>, ...]}`, `{"empty_seq":
 hex}`, `{"map": [[key, <node>], ...]}` (in stored order), `{"empty_map":
-hex}`, `{"passthrough": hex}` (the payload's frame) or `{"term": hex}` (a
-term's bytes, in v2). In v1 a term is a passthrough of its bytes.
+hex}`, or `{"passthrough": hex}` (the payload's frame; a term is a
+passthrough of its bytes).
 
 The cases:
 

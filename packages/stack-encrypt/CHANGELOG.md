@@ -13,10 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dynamic::record::encrypt` writes each index output, such as `eq`, as
   `CipherText::Term`. Before, a term was a passthrough of a bytes value.
   The term's bytes are the same. The `eql` output stays a passthrough.
-  - Rows written before open unchanged, because decrypt reads no index
-    output. A row that is encrypted again gets term nodes.
-  - `tests/fixtures/stored_rows_v2.json` records rows with term nodes.
-    `stored_rows_v1.json` is kept and still opens.
+  - What a language stores does not change. Each sealed leaf keeps its
+    bytes. Each term keeps its bytes too.
+  - A tree from an earlier build, with each term as a passthrough, still
+    decrypts, because decrypt reads no index output.
   - A term under a field's `c` output is refused, with the reason `term`.
     A record or a row that is a term is refused, naming `Found::Term`.
   - `sealed::transcode::Visitor` has a method `term` for a term's bytes.
