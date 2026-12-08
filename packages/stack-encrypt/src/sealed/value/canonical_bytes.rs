@@ -13,7 +13,7 @@
 //! The read checks the layout of the bytes only. The value is
 //! authenticated when it decrypts.
 
-use super::{LeafBytesError, SealedValue, SealedValueRepr};
+use super::{SealedValue, SealedValueError, SealedValueRepr};
 use crate::sealed::ciphertext::CipherText;
 use uuid::Uuid;
 
@@ -23,7 +23,7 @@ const IV_LEN: usize = 16;
 /// The canonical bytes of `value`: the frozen v1 byte layout.
 ///
 /// This cannot fail. Every way of building a [`SealedValue`] refuses a tag
-/// too long for the `u16` length field ([`LeafBytesError::TagTooLong`]).
+/// too long for the `u16` length field ([`SealedValueError::TagTooLong`]).
 pub(super) fn encode(value: &SealedValue) -> Vec<u8> {
     let mut out = Vec::with_capacity(encoded_len(value));
     write_fields(value, |bytes| out.extend_from_slice(bytes));
@@ -61,25 +61,25 @@ pub(super) fn write_fields(value: &SealedValue, mut write: impl FnMut(&[u8])) {
 ///
 /// # Errors
 ///
-/// [`LeafBytesError::UnknownVersion`] for another version byte, and
-/// [`LeafBytesError::Truncated`] for bytes that end before the layout does.
-pub(super) fn decode(bytes: &[u8]) -> Result<SealedValue, LeafBytesError> {
-    let (&version, rest) = bytes.split_first().ok_or(LeafBytesError::Truncated)?;
+/// [`SealedValueError::UnknownVersion`] for another version byte, and
+/// [`SealedValueError::Truncated`] for bytes that end before the layout does.
+pub(super) fn decode(bytes: &[u8]) -> Result<SealedValue, SealedValueError> {
+    let (&version, rest) = bytes.split_first().ok_or(SealedValueError::Truncated)?;
     if version != SealedValue::FORMAT_VERSION {
-        return Err(LeafBytesError::UnknownVersion(version));
+        return Err(SealedValueError::UnknownVersion(version));
     }
     if rest.len() < 16 + IV_LEN + 2 {
-        return Err(LeafBytesError::Truncated);
+        return Err(SealedValueError::Truncated);
     }
     let (keyset_bytes, rest) = rest.split_at(16);
-    let keyset_id = Uuid::from_slice(keyset_bytes).map_err(|_| LeafBytesError::Truncated)?;
+    let keyset_id = Uuid::from_slice(keyset_bytes).map_err(|_| SealedValueError::Truncated)?;
     let (iv_bytes, rest) = rest.split_at(IV_LEN);
     let mut iv: stack_kms::Iv = [0; IV_LEN];
     iv.copy_from_slice(iv_bytes);
     let (tag_len_bytes, rest) = rest.split_at(2);
     let tag_len = usize::from(u16::from_le_bytes([tag_len_bytes[0], tag_len_bytes[1]]));
     if rest.len() < tag_len {
-        return Err(LeafBytesError::Truncated);
+        return Err(SealedValueError::Truncated);
     }
     let (tag, ciphertext) = rest.split_at(tag_len);
     Ok(SealedValue {
@@ -231,7 +231,7 @@ mod tests {
         fn no_bytes_are_truncated() {
             assert_eq!(
                 decode(&[]).unwrap_err(),
-                LeafBytesError::Truncated,
+                SealedValueError::Truncated,
                 "an empty buffer has no version byte"
             );
         }
@@ -242,7 +242,7 @@ mod tests {
             bytes[0] = 2;
             assert_eq!(
                 decode(&bytes).unwrap_err(),
-                LeafBytesError::UnknownVersion(2),
+                SealedValueError::UnknownVersion(2),
                 "the version byte is checked first"
             );
         }
@@ -255,7 +255,7 @@ mod tests {
             bytes[1 + 16 + IV_LEN] = 200;
             assert_eq!(
                 decode(&bytes).unwrap_err(),
-                LeafBytesError::Truncated,
+                SealedValueError::Truncated,
                 "the tag length names more bytes than there are"
             );
         }

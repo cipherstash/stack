@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::diagnostic::is_code_of;
 use crate::index::{TermBytesError, TermError};
-use crate::{BlobError, Descriptor, Error, LabelError, LeafBytesError, PlanError};
+use crate::{BlobError, Descriptor, Error, LabelError, PlanError, SealedValueError};
 
 /// One row per variant of an enum, written `pattern => value`. The
 /// patterns are the arms of a match with no wildcard, so a variant with
@@ -92,9 +92,9 @@ fn every_variant() -> Vec<Row> {
         BlobError::Mismatch(_) => BlobError::Mismatch(storage_error(b"VCS\x01\x0a\x01\x00\x00\x00x")),
     ]));
     errors.extend(boxed(variants![
-        LeafBytesError::UnknownVersion(_) => LeafBytesError::UnknownVersion(9),
-        LeafBytesError::Truncated => LeafBytesError::Truncated,
-        LeafBytesError::TagTooLong(_) => LeafBytesError::TagTooLong(70_000),
+        SealedValueError::UnknownVersion(_) => SealedValueError::UnknownVersion(9),
+        SealedValueError::Truncated => SealedValueError::Truncated,
+        SealedValueError::TagTooLong(_) => SealedValueError::TagTooLong(70_000),
     ]));
     errors.extend(boxed(variants![
         TermError::Prf(_) => TermError::Prf(cause()),
@@ -436,14 +436,14 @@ fn every_payload() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
             json!({ "bound": 64 }),
         ),
         (
-            Box::new(LeafBytesError::UnknownVersion(9)),
+            Box::new(SealedValueError::UnknownVersion(9)),
             json!({ "version": 9 }),
         ),
         (
-            Box::new(LeafBytesError::TagTooLong(70_000)),
+            Box::new(SealedValueError::TagTooLong(70_000)),
             json!({ "len": 70_000 }),
         ),
-        (Box::new(LeafBytesError::Truncated), json!({})),
+        (Box::new(SealedValueError::Truncated), json!({})),
         (
             Box::new(TermError::Bytes(TermBytesError::OddMatchTermsLength(3))),
             json!({ "len": 3 }),

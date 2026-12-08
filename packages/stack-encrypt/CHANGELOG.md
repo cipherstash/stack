@@ -31,6 +31,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and `tag`, and the sealed bytes. Before, it printed the `iv` and the
     `tag` in full.
 
+- **Breaking: `LeafBytesError` is renamed `SealedValueError`.** Its
+  codes and two of its messages change too:
+
+  | Variant | Code before | Code now |
+  |---|---|---|
+  | `UnknownVersion` | `stack_encrypt::leaf_version` | `stack_encrypt::sealed_version` |
+  | `Truncated` | `stack_encrypt::leaf_truncated` | `stack_encrypt::sealed_truncated` |
+  | `TagTooLong` | `stack_encrypt::leaf_tag_too_long` | `stack_encrypt::sealed_tag_too_long` |
+
+  The messages say "sealed value" where they said "sealed-leaf".
+
 - **Breaking: the readers and the visitor are in `sealed`.** `Reader`,
   `Visitor`, `Transcode`, `SequenceReader` and `MapReader` were in
   `target::transcode` in 0.2.0. Name them as `stack_encrypt::sealed::Visitor`,
@@ -645,9 +656,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `OptionalContext`, `Parts`, `RequiredContext`, `ScalarContext`,
       `Scope`, `ScopePart`, `Scopes`, `StoredContext`, `StoredParts`
   - `blob` is now `value::blob`.
-  - `cipher::SealedValue`, `cipher::LeafBytesError` and
-    `cipher::StackCipherText` are now in `sealed`. The items of
-    `target::transcode` are now in `sealed`.
+  - `cipher::SealedValue` and `cipher::StackCipherText` are now in
+    `sealed`. `cipher::LeafBytesError` is now `sealed::SealedValueError`.
+    The items of `target::transcode` are now in `sealed`.
   - `keyset`, `audit` and `credential` are now `cipher::keyset`,
     `cipher::audit` and `cipher::credential`.
   - `target::CipherRef`, `target::PendingFuture`, `target::Request` and

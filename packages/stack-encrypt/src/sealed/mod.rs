@@ -5,7 +5,7 @@ pub(crate) mod ciphertext;
 mod value;
 
 pub use value::visitor::{MapReader, Reader, SequenceReader, Transcode, Visitor};
-pub use value::{LeafBytesError, SealedValue};
+pub use value::{SealedValue, SealedValueError};
 
 /// The recursive ciphertext container produced by [`StackCipher`](crate::StackCipher): vitaminc's
 /// ciphertext tree ([`Node`](recipher_aead::Node)) over [`SealedValue`] leaves. Its shape

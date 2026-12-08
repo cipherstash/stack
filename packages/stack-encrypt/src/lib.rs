@@ -761,7 +761,7 @@ pub use field_reference::{
     BetweenQuery, FieldQuery, FieldReference, Needs, QueryInput, Ready, ScopeInput,
 };
 pub use plan::PlanError;
-pub use sealed::{LeafBytesError, SealedValue, StackCipherText};
+pub use sealed::{SealedValue, SealedValueError, StackCipherText};
 // stack-kms is a public dependency: `StackCipher` is generic over its
 // `DataKeySource`, and `StackCipherBuilder::kms` takes its `StackKms`. It is
 // versioned on its own (release-plz.toml), so a caller reaches it through

@@ -123,7 +123,7 @@
       "class": "leaf",
       "retrievals": 0,
       "expected": {
-        "code": "stack_encrypt::leaf_version",
+        "code": "stack_encrypt::sealed_version",
         "fields": {
           "version": 9
         }
@@ -139,7 +139,7 @@
       "class": "leaf",
       "retrievals": 0,
       "expected": {
-        "code": "stack_encrypt::leaf_truncated",
+        "code": "stack_encrypt::sealed_truncated",
         "fields": {}
       }
     },

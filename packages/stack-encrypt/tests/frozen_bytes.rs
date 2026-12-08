@@ -26,7 +26,7 @@ use stack_encrypt::index::{
 };
 use stack_encrypt::nonempty;
 
-use stack_encrypt::{CipherText, EncryptInto, Error, LeafBytesError, SealedValue, StackCipher};
+use stack_encrypt::{CipherText, EncryptInto, Error, SealedValue, SealedValueError, StackCipher};
 use stack_kms::{
     DataKey, DataKeySource, DataKeyWithTag, FakeDataKeySource, GenerateKeyPayload, IdentifiedBy,
     IndexKey, IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
@@ -100,7 +100,7 @@ fn sealed_value_rejects_unknown_version() {
     bytes[0] = 2;
     assert!(matches!(
         SealedValue::from_bytes(&bytes),
-        Err(LeafBytesError::UnknownVersion(2))
+        Err(SealedValueError::UnknownVersion(2))
     ));
 }
 
@@ -117,7 +117,7 @@ fn sealed_value_rejects_truncation() {
         assert!(
             matches!(
                 SealedValue::from_bytes(&bytes[..len]),
-                Err(LeafBytesError::Truncated)
+                Err(SealedValueError::Truncated)
             ),
             "prefix of {len} bytes must be rejected"
         );
@@ -161,7 +161,7 @@ fn sealed_value_decodes_the_shortest_leaf_the_layout_allows() {
     assert!(
         matches!(
             SealedValue::from_bytes(&bytes[..bytes.len() - 1]),
-            Err(LeafBytesError::Truncated)
+            Err(SealedValueError::Truncated)
         ),
         "one byte short of the fixed-width fields should be truncated"
     );
@@ -200,7 +200,7 @@ fn sealed_value_rejects_oversized_tag_on_construction() {
     );
     assert!(matches!(
         result,
-        Err(LeafBytesError::TagTooLong(len)) if len == usize::from(u16::MAX) + 1
+        Err(SealedValueError::TagTooLong(len)) if len == usize::from(u16::MAX) + 1
     ));
 }
 

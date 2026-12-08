@@ -101,21 +101,21 @@ pub struct SealedValue {
 /// v1 encoding at all.
 #[derive(Debug, PartialEq, Eq, thiserror::Error, miette::Diagnostic)]
 #[non_exhaustive]
-pub enum LeafBytesError {
+pub enum SealedValueError {
     /// The leading version byte is not one this build knows how to parse.
     /// (A version this build *does* know, stamped on bytes sealed under a
     /// different version, passes here and fails authentication instead —
     /// the version byte is bound into the leaf AAD.)
-    #[error("unknown sealed-leaf format version {0}")]
+    #[error("unknown sealed value format version {0}")]
     #[diagnostic(
-        code(stack_encrypt::leaf_version),
+        code(stack_encrypt::sealed_version),
         help("The value was sealed by a newer build of stack-encrypt, or the bytes are not a sealed value.")
     )]
     UnknownVersion(u8),
     /// The buffer ends before the fixed-width fields, or before the key tag
     /// the `tag_len` field promises.
-    #[error("sealed-leaf bytes are truncated")]
-    #[diagnostic(code(stack_encrypt::leaf_truncated))]
+    #[error("sealed value bytes are truncated")]
+    #[diagnostic(code(stack_encrypt::sealed_truncated))]
     Truncated,
     /// The key tag does not fit the format's `u16` length field. Every
     /// construction site rejects an oversized tag — [`SealedValue::from_parts`]
@@ -124,11 +124,11 @@ pub enum LeafBytesError {
     /// of bytes) by failing the encrypt — so a live `SealedValue` always
     /// encodes.
     #[error("key tag of {0} bytes exceeds the format's u16 length field")]
-    #[diagnostic(code(stack_encrypt::leaf_tag_too_long))]
+    #[diagnostic(code(stack_encrypt::sealed_tag_too_long))]
     TagTooLong(usize),
 }
 
-impl crate::ErrorPayload for LeafBytesError {
+impl crate::ErrorPayload for SealedValueError {
     fn payload(&self) -> serde_json::Map<String, serde_json::Value> {
         use crate::diagnostic::payload;
         match self {
@@ -151,7 +151,7 @@ impl SealedValue {
     /// the format. The inverse of [`from_bytes`](Self::from_bytes).
     ///
     /// Infallible: every way of building a `SealedValue` rejects a tag too
-    /// long for the `u16` length field ([`LeafBytesError::TagTooLong`]), so a
+    /// long for the `u16` length field ([`SealedValueError::TagTooLong`]), so a
     /// value that exists always encodes.
     pub fn to_bytes(&self) -> Vec<u8> {
         canonical_bytes::encode(self)
@@ -160,15 +160,15 @@ impl SealedValue {
     /// Decode the frozen v1 byte layout — the inverse of
     /// [`to_bytes`](Self::to_bytes). Structural only: a decoded leaf is
     /// untrusted bytes until it decrypts.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, LeafBytesError> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, SealedValueError> {
         canonical_bytes::decode(bytes)
     }
 
     /// The one invariant that makes [`to_bytes`](Self::to_bytes) infallible:
     /// the key tag must fit the format's `u16` length field.
-    pub(crate) fn tag_fits_length_field(tag: &[u8]) -> Result<(), LeafBytesError> {
+    pub(crate) fn tag_fits_length_field(tag: &[u8]) -> Result<(), SealedValueError> {
         if tag.len() > usize::from(u16::MAX) {
-            return Err(LeafBytesError::TagTooLong(tag.len()));
+            return Err(SealedValueError::TagTooLong(tag.len()));
         }
         Ok(())
     }
@@ -176,7 +176,7 @@ impl SealedValue {
     /// Rebuild a leaf from its persisted parts — the inverse of
     /// [`into_parts`](Self::into_parts).
     ///
-    /// Fails with [`LeafBytesError::TagTooLong`] if `tag` does not fit the
+    /// Fails with [`SealedValueError::TagTooLong`] if `tag` does not fit the
     /// byte format's `u16` length field. Structural only: nothing about the
     /// parts is trusted until the leaf decrypts.
     pub fn from_parts(
@@ -184,7 +184,7 @@ impl SealedValue {
         iv: stack_kms::Iv,
         tag: Vec<u8>,
         ciphertext: Vec<u8>,
-    ) -> Result<Self, LeafBytesError> {
+    ) -> Result<Self, SealedValueError> {
         Self::tag_fits_length_field(&tag)?;
         Ok(Self {
             keyset_id,
@@ -268,7 +268,7 @@ impl recipher_frame::EncodeLeaf for SealedValue {
 /// [`SealedValue::from_bytes`] as a std conversion — the same decoder, for
 /// callers who prefer the std trait.
 impl TryFrom<&[u8]> for SealedValue {
-    type Error = LeafBytesError;
+    type Error = SealedValueError;
 
     fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
         Self::from_bytes(bytes)
@@ -304,7 +304,7 @@ pub(super) struct SealedValueRepr {
 }
 
 impl TryFrom<SealedValueRepr> for SealedValue {
-    type Error = LeafBytesError;
+    type Error = SealedValueError;
 
     fn try_from(repr: SealedValueRepr) -> Result<Self, Self::Error> {
         let SealedValueRepr {

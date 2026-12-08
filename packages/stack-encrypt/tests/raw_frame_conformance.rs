@@ -99,7 +99,7 @@ fn refusal(error: &impl ErrorPayload, want: &Refusal) -> Result<(), String> {
 /// The transport codec, read as the guest reads a stored record: each leaf
 /// in the frozen leaf byte format. A malformed tree is a transport refusal
 /// even when a leaf before the fault is not in that format.
-fn decode(bytes: &[u8]) -> Result<Result<StackCipherText, stack_encrypt::LeafBytesError>, ()> {
+fn decode(bytes: &[u8]) -> Result<Result<StackCipherText, stack_encrypt::SealedValueError>, ()> {
     match decode_ciphertext_with(bytes, SealedValue::from_bytes) {
         Ok(tree) => Ok(Ok(tree)),
         Err(DecodeError::RefusedLeaf(error)) => Ok(Err(error)),
@@ -107,7 +107,7 @@ fn decode(bytes: &[u8]) -> Result<Result<StackCipherText, stack_encrypt::LeafByt
     }
 }
 
-fn leaves(tree: Node<Vec<u8>>) -> Result<StackCipherText, stack_encrypt::LeafBytesError> {
+fn leaves(tree: Node<Vec<u8>>) -> Result<StackCipherText, stack_encrypt::SealedValueError> {
     Ok(match tree {
         CipherText::Single(leaf) => CipherText::Single(SealedValue::from_bytes(&leaf)?),
         CipherText::EmptySequence(leaf) => {

@@ -79,7 +79,7 @@ describe('one string, with no context', () => {
 describe('failures are values', () => {
   it('refuses bytes that are not a ciphertext, without quoting them', () => {
     const result = Ciphertext.fromBytes(new TextEncoder().encode('plain text'))
-    expect(result.err()?.code).toBe('stack_encrypt::leaf_version')
+    expect(result.err()?.code).toBe('stack_encrypt::sealed_version')
     expect(result.err()?.message).not.toContain('plain text')
   })
 
