@@ -427,6 +427,23 @@ async fn no_caller_context_preserves_the_declared_context() {
     assert_eq!(i32::decrypt_from(encrypted, &keyset).await.unwrap(), 42);
 }
 
+#[tokio::test]
+async fn debug_shows_the_keyset_and_hides_the_rest() {
+    let cipher = common::stack_cipher().await;
+    let sealed = cipher.default_keyset().encrypt(42i32).await.unwrap();
+    fn opaque<T: vitaminc_protected::OpaqueDebug>(_: &T) {}
+    opaque(&sealed);
+    let shown = format!("{sealed:?}");
+    assert!(
+        shown.contains("SealedValue { keyset_id: "),
+        "Debug should name the type and the keyset, got: {shown}"
+    );
+    assert!(
+        shown.ends_with(r#"iv: "***", tag: "***", ciphertext: "***" }"#),
+        "Debug should hide the key's IV, its tag and the sealed bytes, got: {shown}"
+    );
+}
+
 #[test]
 fn optional_context_records_presence() {
     assert!(OptionalContext::<u8>::omitted().into_inner().is_none());

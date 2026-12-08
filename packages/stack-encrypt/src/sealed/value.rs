@@ -4,6 +4,7 @@ use crate::sealed::ciphertext::CipherText;
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use vitaminc_protected::OpaqueDebug;
 
 /// A single sealed leaf: the ZeroKMS metadata needed to retrieve its data key
 /// (`iv`, `tag`) plus the leaf's bytes, sealed under that key.
@@ -66,10 +67,15 @@ use uuid::Uuid;
 /// of this crate. To serialise the canonical bytes instead, name
 /// [`canonical_bytes`](crate::sealed::canonical_bytes) on the field with
 /// `#[serde(with = ..)]`.
-#[derive(Debug, Serialize, Deserialize)]
+///
+/// `Debug` ([`OpaqueDebug`]) prints the keyset. It hides the sealed bytes.
+/// It also hides the ZeroKMS `iv` and `tag`. Those two retrieve the data
+/// key.
+#[derive(OpaqueDebug, Serialize, Deserialize)]
 #[serde(try_from = "SealedValueRepr")]
 pub struct SealedValue {
     /// The keyset the data key was minted under; retrieval names it.
+    #[non_sensitive]
     pub(crate) keyset_id: Uuid,
     /// ZeroKMS IV: identifies the data key for retrieval.
     pub(crate) iv: stack_kms::Iv,

@@ -1310,9 +1310,10 @@ mod given_a_decrypted_blob {
         let cipher = common::stack_cipher().await;
         let keyset = cipher.default_keyset();
         let ct = keyset.encrypt(blob).await.unwrap();
+        let shown = format!("{ct:?}");
         assert!(
-            format!("{ct:?}").contains("CipherText(\"***\")"),
-            "Debug of a sealed value should hide its sealed bytes"
+            shown.ends_with(r#"iv: "***", tag: "***", ciphertext: "***" }"#),
+            "Debug of a sealed value should hide its sealed bytes, got: {shown}"
         );
 
         let error = keyset.decrypt::<OpaqueBlob<Pair>>(ct).await.unwrap_err();

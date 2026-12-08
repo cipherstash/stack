@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     instead, put `#[serde(with = "stack_encrypt::sealed::canonical_bytes")]`
     on the field. A human-readable format, such as JSON, writes padded
     standard Base64 text. A binary format writes bytes.
+  - `Debug` of a `SealedValue` prints the keyset. It hides the ZeroKMS `iv`
+    and `tag`, and the sealed bytes. Before, it printed the `iv` and the
+    `tag` in full.
 
 - **Breaking: a record contains each search term as a term node.**
   `dynamic::record::encrypt` writes each index output, such as `eq`, as
