@@ -26,8 +26,8 @@ use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::kms::{DataKeySource, IndexKeySource};
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid};
 use stack_encrypt::{
-    AsProtectedRef as _, CipherRef, Ciphertext, ContextPiece, Decrypt as _, Encrypt as _, Error,
-    IntoContext, KeysetCipher, Pending, StackCipher,
+    AsProtectedRef as _, CipherRef, ContextPiece, Decrypt as _, Encrypt as _, Error, IntoContext,
+    KeysetCipher, Pending, SealedValue, StackCipher,
 };
 
 const PROFILE: &str = "single-value-v1";
@@ -180,7 +180,7 @@ fn seal<'a, K: 'static>(
     value: Frame<'_>,
     kind: Option<ValueKind>,
     context: &[String],
-) -> Result<Pending<'a, Ciphertext, K>, dynamic::Error> {
+) -> Result<Pending<'a, SealedValue, K>, dynamic::Error> {
     if context.is_empty() {
         single::encrypt(keyset, value, kind)
     } else {
@@ -197,7 +197,7 @@ fn seal_all<'a, K: 'static>(
     values: &[OwnedFrame],
     kinds: &[Option<ValueKind>],
     context: &[String],
-) -> Result<Pending<'a, Vec<Ciphertext>, K>, dynamic::Error> {
+) -> Result<Pending<'a, Vec<SealedValue>, K>, dynamic::Error> {
     let calls = values
         .iter()
         .zip(kinds)
@@ -208,7 +208,7 @@ fn seal_all<'a, K: 'static>(
 
 fn open<'a, K: 'static>(
     cipher: impl Into<CipherRef<'a, K>>,
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     kind: Option<ValueKind>,
     context: &[String],
 ) -> Pending<'a, OwnedFrame, K> {
@@ -224,7 +224,7 @@ fn open<'a, K: 'static>(
 /// then merges the calls into one key request.
 fn open_all<'a, K: 'static>(
     keyset: &'a KeysetCipher<'_, K>,
-    ciphertexts: Vec<Ciphertext>,
+    ciphertexts: Vec<SealedValue>,
     kinds: &[Option<ValueKind>],
     context: &[String],
 ) -> Pending<'a, Vec<OwnedFrame>, K> {
@@ -284,7 +284,7 @@ async fn typed_seal<K>(
     name: &str,
     stored: &OwnedFrame,
     context: &[String],
-) -> Option<Ciphertext>
+) -> Option<SealedValue>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {
@@ -309,7 +309,7 @@ where
 async fn typed_open<K>(
     keyset: &KeysetCipher<'_, K>,
     name: &str,
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     context: &[String],
 ) -> Option<OwnedFrame>
 where
@@ -433,7 +433,7 @@ async fn accepted(
         artifact.leaf, reference.leaf,
         "{id}: the plaintext the leaf is sealed with"
     );
-    let frozen = Ciphertext::from_bytes(&unhex(
+    let frozen = SealedValue::from_bytes(&unhex(
         reference
             .ciphertext
             .as_deref()

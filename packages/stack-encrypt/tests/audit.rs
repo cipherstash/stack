@@ -15,8 +15,8 @@ use stack_encrypt::kms::{
     IndexKey, IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
 };
 use stack_encrypt::{
-    nonempty, AuditMetadata, Ciphertext, Decrypt, DecryptFrom, DecryptSource, EncryptInto,
-    EncryptTarget, Error, Pending, StackCipher, StackCipherText,
+    nonempty, AuditMetadata, Decrypt, DecryptFrom, DecryptSource, EncryptInto, EncryptTarget,
+    Error, Pending, SealedValue, StackCipher, StackCipherText,
 };
 use uuid::Uuid;
 use zeroize::Zeroize;
@@ -122,7 +122,7 @@ async fn a_scalar_encrypt_and_decrypt_send_their_metadata() {
     let (cipher, source) = cipher().await;
     let keyset = cipher.default_keyset();
 
-    let stored: Ciphertext = keyset
+    let stored: SealedValue = keyset
         .encrypt(String::from("sk_live_1234"))
         .audit(AuditMetadata::new().with("purpose", "store api key"))
         .await
@@ -147,7 +147,7 @@ async fn no_metadata_sends_none() {
     let (cipher, source) = cipher().await;
     let keyset = cipher.default_keyset();
 
-    let stored: Ciphertext = keyset.encrypt(7i64).await.unwrap();
+    let stored: SealedValue = keyset.encrypt(7i64).await.unwrap();
     let back: i64 = keyset
         .decrypt(stored)
         .audit(AuditMetadata::new())
@@ -167,7 +167,7 @@ async fn decrypt_metadata_need_not_match_encrypt_metadata() {
     let (cipher, source) = cipher().await;
     let keyset = cipher.default_keyset();
 
-    let stored: Ciphertext = keyset
+    let stored: SealedValue = keyset
         .encrypt_with_context(42i64, "users/age")
         .audit(AuditMetadata::new().with("purpose", "signup"))
         .await
@@ -240,7 +240,7 @@ async fn a_zipped_call_sends_its_metadata_on_its_one_request() {
     let (cipher, source) = cipher().await;
     let keyset = cipher.default_keyset();
 
-    let _: (Ciphertext, Ciphertext) = keyset
+    let _: (SealedValue, SealedValue) = keyset
         .encrypt(1i64)
         .zip(keyset.encrypt(2i64))
         .audit(list_issues())

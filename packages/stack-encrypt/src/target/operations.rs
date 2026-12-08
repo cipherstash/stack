@@ -28,8 +28,8 @@ use crate::context::{
 use crate::context::{OptionalContext, ScalarContext};
 use crate::index::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
 use crate::Pending;
-use crate::{Ciphertext, OpaqueDecode, OpaqueEncode};
 use crate::{Error, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty, StackCipher, StackCipherText};
+use crate::{OpaqueDecode, OpaqueEncode, SealedValue};
 use recipher_aead::EncryptRef;
 use stack_kms::MaybeSend;
 use std::fmt;
@@ -1106,7 +1106,7 @@ where
 pub fn scalar_ciphertext<'s, S: crate::OpaqueEncode, K: 'static>() -> Encryption<
     's,
     S,
-    crate::Ciphertext,
+    crate::SealedValue,
     K,
     crate::context::OptionalContext<crate::context::ScalarContext>,
 > {
@@ -1746,7 +1746,7 @@ impl<P: crate::Decrypt + zeroize::Zeroize + Send + 'static> DecryptSource<P> for
         open(self, context.into_inner())
     }
 }
-impl<S: OpaqueEncode> EncryptTarget<S> for Ciphertext {
+impl<S: OpaqueEncode> EncryptTarget<S> for SealedValue {
     type ContextInput = OptionalContext<ScalarContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
     where
@@ -1755,20 +1755,20 @@ impl<S: OpaqueEncode> EncryptTarget<S> for Ciphertext {
         crate::target::scalar_ciphertext()
     }
 }
-impl<P: OpaqueDecode> DecryptSource<P> for Ciphertext {
+impl<P: OpaqueDecode> DecryptSource<P> for SealedValue {
     type ContextInput = OptionalContext<ScalarContext>;
     fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<P, K> {
         let context = context.piece();
-        Decryption::from_open(move |cipher| P::open(self.0, cipher, context))
+        Decryption::from_open(move |cipher| P::open(self, cipher, context))
     }
 }
 /// A ciphertext is what a record decrypts. As a field of a derived record, it
 /// is the field that can be decrypted, beside any terms.
-impl crate::target::Decryptable for Ciphertext {
+impl crate::target::Decryptable for SealedValue {
     const DECRYPTABLE: bool = true;
 }
 impl<P: OpaqueDecode, Ctx: Into<OptionalContext<ScalarContext>>> crate::target::DecryptField<P, Ctx>
-    for Ciphertext
+    for SealedValue
 {
     fn decryption_field<K: 'static>(self, context: Ctx) -> Option<Decryption<P, K>> {
         Some(self.decryption(context.into()))

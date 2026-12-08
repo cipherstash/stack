@@ -799,7 +799,7 @@ impl<K> StackCipher<K> {
     /// sealed under, and this opens leaves from any keyset the client is
     /// authorised for. To insist on one keyset, decrypt through its
     /// [`KeysetCipher::decrypt_tree`] instead. For an owned scalar
-    /// [`Ciphertext`](crate::Ciphertext), use [`DecryptFrom`](crate::DecryptFrom):
+    /// [`SealedValue`], use [`DecryptFrom`](crate::DecryptFrom):
     /// `i32::decrypt_from(ciphertext, &cipher)`.
     ///
     /// # Fan-out

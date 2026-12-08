@@ -4,7 +4,7 @@
 //! that field is a compile error at the `struct = ..` path, and the error
 //! names the field.
 use stack_encrypt::target::EncryptTarget;
-use stack_encrypt::Ciphertext;
+use stack_encrypt::SealedValue;
 
 #[derive(zeroize::Zeroize)]
 struct User {
@@ -15,7 +15,7 @@ struct User {
 #[derive(EncryptTarget)]
 #[stash(struct = User, scope = "users")]
 struct EncryptedUser {
-    email: Ciphertext,
+    email: SealedValue,
 }
 
 fn main() {}

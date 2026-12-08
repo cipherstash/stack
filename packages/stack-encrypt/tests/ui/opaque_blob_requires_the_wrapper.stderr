@@ -20,5 +20,5 @@ error[E0277]: the trait bound `for<'a> &'a Profile: Scalar` is not satisfied
 note: required by a bound in `target::conversion::<impl KeysetCipher<'_, K>>::encrypt`
   --> src/target/conversion.rs
    |
-   |     pub fn encrypt<S: OpaqueEncode>(&self, value: S) -> Pending<'_, Ciphertext, K> {
+   |     pub fn encrypt<S: OpaqueEncode>(&self, value: S) -> Pending<'_, SealedValue, K> {
    |                       ^^^^^^^^^^^^ required by this bound in `target::conversion::<impl KeysetCipher<'_, K>>::encrypt`

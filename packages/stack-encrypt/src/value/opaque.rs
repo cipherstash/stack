@@ -1,15 +1,15 @@
-//! The plaintext types that one [`Ciphertext`] encrypts and decrypts:
+//! The plaintext types that one [`SealedValue`] encrypts and decrypts:
 //! [`OpaqueEncode`] and [`OpaqueDecode`].
 
 use crate::Pending;
-use crate::{CipherText, Ciphertext, ContextPiece, KeysetCipher, SealedValue};
+use crate::{CipherText, ContextPiece, KeysetCipher, SealedValue};
 use recipher_aead::plaintext::Scalar;
 use recipher_aead::ScalarTarget;
 use zeroize::Zeroize;
 
 pub(crate) mod sealed {
     use crate::Pending;
-    use crate::{Ciphertext, ContextPiece, KeysetCipher, SealedValue, StackCipher};
+    use crate::{ContextPiece, KeysetCipher, SealedValue, StackCipher};
 
     /// How a value becomes one sealed leaf. Planning, and for a blob the
     /// encoding before it, runs synchronously inside this call, so the
@@ -19,7 +19,7 @@ pub(crate) mod sealed {
             &self,
             cipher: &'a KeysetCipher<'_, K>,
             context: ContextPiece<'static>,
-        ) -> Pending<'a, Ciphertext, K>;
+        ) -> Pending<'a, SealedValue, K>;
     }
 
     /// How one sealed leaf opens to a value. The leaf authenticates inside
@@ -33,7 +33,7 @@ pub(crate) mod sealed {
     }
 }
 
-/// A plaintext type that encrypts as one opaque [`Ciphertext`].
+/// A plaintext type that encrypts as one opaque [`SealedValue`].
 ///
 /// `OpaqueEncode` is implemented for every owned type `S` that meets two
 /// conditions:
@@ -62,8 +62,8 @@ pub(crate) mod sealed {
 /// ciphertext only by naming `OpaqueBlob`.
 ///
 /// A sequence is not a `Scalar`, so `Vec<u8>` is the only `Vec` that encrypts
-/// into one `Ciphertext`. A `Vec` of any other `OpaqueEncode` type encrypts
-/// element by element into a `Vec<Ciphertext>`, through
+/// into one `SealedValue`. A `Vec` of any other `OpaqueEncode` type encrypts
+/// element by element into a `Vec<SealedValue>`, through
 /// [`EncryptInto`](crate::EncryptInto). The
 /// [crate docs on collections](crate#collections) explain how. `u8` is not an `OpaqueEncode` type,
 /// because Vitamin C encrypts a `Vec<u8>` as one byte string, not as a
@@ -108,9 +108,9 @@ pub(crate) mod sealed {
 /// ```
 pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 
-/// A plaintext type that one opaque [`Ciphertext`] decrypts to.
+/// A plaintext type that one opaque [`SealedValue`] decrypts to.
 ///
-/// A `Ciphertext` contains one scalar. So `OpaqueDecode` is implemented for
+/// A `SealedValue` contains one scalar. So `OpaqueDecode` is implemented for
 /// every type that meets two conditions:
 ///
 /// - The type is built from one scalar. Vitamin C names such a type a
@@ -147,13 +147,13 @@ pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 /// [`StackCipherText`](crate::StackCipherText), and
 /// [`KeysetCipher::decrypt_tree`] decrypts it.
 ///
-/// A column of ciphertexts is a `Vec<Ciphertext>`. A `Vec<Ciphertext>`
+/// A column of ciphertexts is a `Vec<SealedValue>`. A `Vec<SealedValue>`
 /// decrypts into a `Vec` through
 /// [`DecryptFrom`](crate::DecryptFrom). The
 /// [crate docs on collections](crate#collections) explain how.
 ///
 /// ```compile_fail,E0277
-/// # fn example<K: 'static>(keyset: &stack_encrypt::KeysetCipher<'_, K>, ciphertext: stack_encrypt::Ciphertext) {
+/// # fn example<K: 'static>(keyset: &stack_encrypt::KeysetCipher<'_, K>, ciphertext: stack_encrypt::SealedValue) {
 /// // A ciphertext contains one scalar, never a sequence.
 /// let _ = keyset.decrypt::<Vec<String>>(ciphertext);
 /// # }
@@ -200,8 +200,8 @@ pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 /// bound, not a drop guard. Decrypt into a `Protected` to have it wiped on
 /// drop. A decrypted `OpaqueBlob<T>` also wipes its value on drop.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` cannot be decrypted from one `Ciphertext`",
-    label = "one `Ciphertext` decrypts into one owned value",
+    message = "`{Self}` cannot be decrypted from one `SealedValue`",
+    label = "one `SealedValue` decrypts into one owned value",
     note = "one value is a scalar, such as a `String`, a `bool`, a float, a `Vec<u8>`, or a \
             fixed-width integer other than `u8`. The docs of `OpaqueDecode` list every type \
             that is accepted.",
@@ -214,12 +214,12 @@ pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
             a later decrypt in the same call fails.",
     note = "the type must also be `Send` and `'static`. A `'static` type borrows no \
             data.",
-    note = "to decrypt a `Vec<Ciphertext>` into a `Vec`, with one element from each \
-            `Ciphertext`, use `DecryptFrom`.",
+    note = "to decrypt a `Vec<SealedValue>` into a `Vec`, with one element from each \
+            `SealedValue`, use `DecryptFrom`.",
     note = "to decrypt a sequence, a map, or a struct that derives `Decrypt`, use \
             `keyset.decrypt_tree`. `keyset.encrypt_tree` makes the tree of ciphertexts that it \
             reads.",
-    note = "to decrypt a whole `Deserialize` value from one `Ciphertext`, decrypt into \
+    note = "to decrypt a whole `Deserialize` value from one `SealedValue`, decrypt into \
             `OpaqueBlob<T>`. `T` must also implement `Default` and `Zeroize`."
 )]
 pub trait OpaqueDecode: sealed::Decode + Zeroize + Send + 'static {}
@@ -237,8 +237,8 @@ where
         &self,
         cipher: &'a KeysetCipher<'_, K>,
         context: ContextPiece<'static>,
-    ) -> Pending<'a, Ciphertext, K> {
-        crate::target::core::encrypt_opaque(self, cipher, context).try_map(Ciphertext::from_tree)
+    ) -> Pending<'a, SealedValue, K> {
+        crate::target::core::encrypt_opaque(self, cipher, context).try_map(SealedValue::from_tree)
     }
 }
 impl<S> OpaqueEncode for S
@@ -257,7 +257,7 @@ impl<P: ScalarTarget + Zeroize + Send + 'static> sealed::Decode for P {
     }
 }
 // `do_not_recommend` makes the compiler report a refused type against
-// `OpaqueDecode`. The message of `OpaqueDecode` says what one `Ciphertext`
+// `OpaqueDecode`. The message of `OpaqueDecode` says what one `SealedValue`
 // decrypts into, and what to use instead. Without the attribute, the
 // compiler reports the bound below that failed, in Vitamin C's terms.
 #[diagnostic::do_not_recommend]

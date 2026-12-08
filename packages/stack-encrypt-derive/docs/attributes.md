@@ -147,7 +147,7 @@ When the record is a field of another record, the outer field's context
 extends each of its fields' contexts. So the field's target must accept a
 context from the record. These targets accept one:
 
-- `Ciphertext`, whose input is `OptionalContext`.
+- `SealedValue`, whose input is `OptionalContext`.
 - A term, or an `Encrypted<Terms>`, whose input is
   `RequiredContext<CallerContext>`.
 - `StackCipherText`, whose input is `RequiredContext<AeadContext>`.
@@ -181,7 +181,7 @@ join, and sort on them. Mark those fields `#[stash(passthrough)]`:
 struct EncryptedUser {
     #[stash(passthrough)]
     id: u64,
-    name: Ciphertext,
+    name: SealedValue,
     email: SearchableEmail,
     #[stash(passthrough)]
     created_at: i64,
@@ -268,7 +268,7 @@ A hand-written target that will be a record field must implement
 ```rust
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
-use stack_encrypt::{Ciphertext, Controlled, DecryptFrom, EncryptInto, Protected, StackCipher};
+use stack_encrypt::{Controlled, DecryptFrom, EncryptInto, Protected, SealedValue, StackCipher};
 
 // The plaintext derives `Zeroize`. It derives no `Debug`, `Clone` or
 // `PartialEq`.
@@ -279,7 +279,7 @@ struct User { id: u64, name: String, email: String }
 /// term, under the one context that the record field supplies.
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(plaintext = String)]
-struct SearchableEmail { ciphertext: Ciphertext, equality: EqualityTerm }
+struct SearchableEmail { ciphertext: SealedValue, equality: EqualityTerm }
 
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(struct = User, scope = "users")]
@@ -287,7 +287,7 @@ struct SearchableUser {
     // Not encrypted and not authenticated.
     #[stash(passthrough)]
     id: u64,
-    name: Ciphertext,        // sealed under ("users", "name")
+    name: SealedValue,        // sealed under ("users", "name")
     email: SearchableEmail,  // derived under ("users", "email")
 }
 

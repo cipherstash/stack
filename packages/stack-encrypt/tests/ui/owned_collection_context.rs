@@ -4,9 +4,9 @@
 //! cannot be handed one.
 use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption};
 use stack_encrypt::context::{NoCallerContext, RequiredContext};
-use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto};
+use stack_encrypt::{SealedValue, DecryptFrom, EncryptInto};
 
-struct Required(Ciphertext);
+struct Required(SealedValue);
 impl EncryptTarget<i32> for Required {
     type ContextInput = RequiredContext<u64>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, i32, Self, K, Self::ContextInput> {

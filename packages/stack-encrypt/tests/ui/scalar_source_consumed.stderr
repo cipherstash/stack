@@ -3,8 +3,8 @@ error[E0382]: use of moved value: `value`
   |
 3 |     let value = String::from("secret");
   |         ----- move occurs because `value` has type `std::string::String`, which does not implement the `Copy` trait
-4 |     let _ = value.encrypt_into::<Ciphertext, _>(keyset);
-  |                   ------------------------------------- `value` moved due to this method call
+4 |     let _ = value.encrypt_into::<SealedValue, _>(keyset);
+  |                   -------------------------------------- `value` moved due to this method call
 5 |     drop(value);
   |          ^^^^^ value used here after move
   |
@@ -15,5 +15,5 @@ note: `encrypt_into` takes ownership of the receiver `self`, which moves `value`
   |                                        ^^^^
 help: you can `clone` the value and consume it, but this might not be your desired behavior
   |
-4 |     let _ = value.clone().encrypt_into::<Ciphertext, _>(keyset);
+4 |     let _ = value.clone().encrypt_into::<SealedValue, _>(keyset);
   |                  ++++++++

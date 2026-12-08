@@ -19,7 +19,7 @@
 use stack_auth::{CredentialPerCall, OidcFederationStrategy, OidcProvider};
 use stack_encrypt::kms::{SecretToken, StackKms};
 use stack_encrypt::{
-    nonempty, AuditMetadata, Ciphertext, EncryptInto, Error, Pending, StackCipher,
+    nonempty, AuditMetadata, SealedValue, EncryptInto, Error, Pending, StackCipher,
     StackCipherText,
 };
 
@@ -31,7 +31,7 @@ async fn with_a_provider<P: OidcProvider + 'static>(
 ) -> Result<(), Error> {
     let keyset = cipher.default_keyset();
     let email = String::from("bob@example.com");
-    let seal = || -> Pending<'_, Ciphertext, WithProvider<P>> { keyset.encrypt(1i64) };
+    let seal = || -> Pending<'_, SealedValue, WithProvider<P>> { keyset.encrypt(1i64) };
 
     let stored = seal().await?;
     let _: i64 = keyset.decrypt(stored).await?;
@@ -47,7 +47,7 @@ async fn with_a_credential_per_call(cipher: &StackCipher<PerCall>) -> Result<(),
     let keyset = cipher.default_keyset();
     let email = String::from("bob@example.com");
     let jwt = || SecretToken::new("header.payload.signature");
-    let seal = || -> Pending<'_, Ciphertext, PerCall> { keyset.encrypt(1i64) };
+    let seal = || -> Pending<'_, SealedValue, PerCall> { keyset.encrypt(1i64) };
 
     let stored = seal().with_credential(jwt()).await?;
     let _: i64 = keyset.decrypt(stored).with_credential(jwt()).await?;

@@ -1,7 +1,7 @@
 //! Encrypt a whole value as one ciphertext with [`OpaqueBlob`].
 //!
 //! Wrap a struct, map, or `Vec` in `OpaqueBlob` to encrypt all of it as one
-//! [`Ciphertext`], under one data key. Decrypt it by naming
+//! [`SealedValue`], under one data key. Decrypt it by naming
 //! `OpaqueBlob<T>` as the result type.
 //!
 //! You must name the wrapper. [`KeysetCipher::encrypt`] encrypts only a
@@ -71,13 +71,13 @@
 //! The two ways to combine `Vec` and `OpaqueBlob` give different results:
 //!
 //! - A `Vec<OpaqueBlob<T>>` is a collection of blobs. It encrypts into a
-//!   `Vec<Ciphertext>`, one ciphertext per element, through
+//!   `Vec<SealedValue>`, one ciphertext per element, through
 //!   [`EncryptInto`](crate::EncryptInto). The keys for every element are
 //!   requested together, and each element decrypts on its own. This suits
 //!   one blob per database row. The [crate docs on
 //!   collections](crate#collections) give the rules.
 //! - An `OpaqueBlob<Vec<T>>` is one blob that contains the whole `Vec`. It
-//!   encrypts into one `Ciphertext`.
+//!   encrypts into one `SealedValue`.
 //!
 //! # The stored format
 //!
@@ -382,7 +382,7 @@
 //! [`Error::Blob`]: crate::Error::Blob
 //! [`KeysetCipher::encrypt`]: crate::KeysetCipher::encrypt
 //! [`KeysetCipher::encrypt_tree`]: crate::KeysetCipher::encrypt_tree
-//! [`Ciphertext`]: crate::Ciphertext
+//! [`SealedValue`]: crate::SealedValue
 //! [`SealedValue`]: crate::SealedValue
 
 use recipher_frame::serde::PathSegment;
@@ -394,7 +394,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::value::opaque::sealed;
 use crate::Pending;
-use crate::{CipherText, Ciphertext, ContextPiece, KeysetCipher, OpaqueDecode, OpaqueEncode};
+use crate::{CipherText, ContextPiece, KeysetCipher, OpaqueDecode, OpaqueEncode};
 use crate::{SealedValue, StackCipher};
 
 /// The four bytes every blob starts with: `VCS`, then [`VERSION`]. Inside
@@ -405,7 +405,7 @@ pub const HEADER: [u8; 4] = storage::HEADER;
 /// reads. A blob of a later version is [`BlobError::UnsupportedVersion`].
 pub const VERSION: u8 = storage::VERSION;
 
-/// A whole value, encrypted as one opaque [`Ciphertext`].
+/// A whole value, encrypted as one opaque [`SealedValue`].
 ///
 /// Wrap the value to encrypt it (`keyset.encrypt(OpaqueBlob::new(v))`)
 /// and name the wrapper to decrypt it
@@ -520,7 +520,7 @@ impl<T: Serialize + Zeroize + Send + 'static> sealed::Encode for OpaqueBlob<T> {
         &self,
         cipher: &'a KeysetCipher<'_, K>,
         context: ContextPiece<'static>,
-    ) -> Pending<'a, Ciphertext, K> {
+    ) -> Pending<'a, SealedValue, K> {
         // Refuse a context no request could carry before the value is
         // encoded, as a scalar is: no plaintext copy is made for a request
         // that cannot be sent, and the refusal is the same as a scalar's.
@@ -536,7 +536,7 @@ impl<T: Serialize + Zeroize + Send + 'static> sealed::Encode for OpaqueBlob<T> {
         // this returns. The caller's source is wiped by the owned conversion
         // that called us.
         crate::target::core::encrypt_opaque(blob.as_protected_ref(), cipher, context)
-            .try_map(Ciphertext::from_tree)
+            .try_map(SealedValue::from_tree)
     }
 }
 impl<T: Serialize + Zeroize + Send + 'static> OpaqueEncode for OpaqueBlob<T> {}

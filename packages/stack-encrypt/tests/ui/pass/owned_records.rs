@@ -14,7 +14,7 @@ use stack_encrypt::index::{EqualityTerm, MatchTerms, OreTerm};
 use stack_encrypt::context::AeadContext;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{
-    nonempty, Ciphertext, DecryptFrom, EncryptInto, Encrypted, KeysetCipher, StackCipher,
+    nonempty, SealedValue, DecryptFrom, EncryptInto, Encrypted, KeysetCipher, StackCipher,
     StackCipherText,
 };
 use stack_kms::FakeDataKeySource;
@@ -27,7 +27,7 @@ struct Address {
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(struct = Address, scope = "addresses")]
 struct EncryptedAddress {
-    street: Ciphertext,
+    street: SealedValue,
 }
 
 #[derive(Clone, Zeroize)]
@@ -44,7 +44,7 @@ struct EncryptedUser {
     #[stash(passthrough)]
     id: u64,
     #[stash(from = name, identity = "full_name")]
-    full_name: Ciphertext,
+    full_name: SealedValue,
     email: SearchableEmail,
     address: EncryptedAddress,
     #[stash(passthrough, from = created)]
@@ -56,7 +56,7 @@ struct EncryptedUser {
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(plaintext = String)]
 struct SearchableEmail {
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     equality: EqualityTerm,
 }
 
@@ -84,7 +84,7 @@ struct Searchable {
 struct TextEq {
     #[stash(context_field)]
     identifier: &'static str,
-    c: Ciphertext,
+    c: SealedValue,
     hm: EqualityTerm,
 }
 

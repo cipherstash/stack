@@ -37,7 +37,7 @@ use crate::Encrypt;
 ///
 /// A `JsonPlaintext` encrypts as **one ciphertext**. It is a single value
 /// to the cipher, as a `String` is, so [`KeysetCipher::encrypt`] takes one
-/// and returns one [`Ciphertext`](crate::Ciphertext):
+/// and returns one [`SealedValue`](crate::SealedValue):
 ///
 /// ```
 /// # async fn example() -> Result<(), stack_encrypt::Error> {

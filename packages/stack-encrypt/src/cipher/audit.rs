@@ -517,7 +517,7 @@ impl<'de> Visitor<'de> for FactVisitor {
 /// Merge the calls first, then attach the metadata:
 ///
 /// ```
-/// use stack_encrypt::{AuditMetadata, Ciphertext, StackCipher};
+/// use stack_encrypt::{AuditMetadata, SealedValue, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
 /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -529,7 +529,7 @@ impl<'de> Visitor<'de> for FactVisitor {
 /// let keyset = cipher.default_keyset();
 /// let purpose = AuditMetadata::new().with("purpose", "import");
 ///
-/// let (first, second): (Ciphertext, Ciphertext) = keyset
+/// let (first, second): (SealedValue, SealedValue) = keyset
 ///     .encrypt(1i64)
 ///     .zip(keyset.encrypt(2i64))
 ///     .audit(purpose)
@@ -542,7 +542,7 @@ impl<'de> Visitor<'de> for FactVisitor {
 /// An audited call does not merge. The following code does not compile:
 ///
 /// ```compile_fail
-/// use stack_encrypt::{AuditMetadata, Ciphertext, StackCipher};
+/// use stack_encrypt::{AuditMetadata, SealedValue, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
 /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -554,7 +554,7 @@ impl<'de> Visitor<'de> for FactVisitor {
 /// let keyset = cipher.default_keyset();
 /// let purpose = AuditMetadata::new().with("purpose", "import");
 ///
-/// let (first, second): (Ciphertext, Ciphertext) = keyset
+/// let (first, second): (SealedValue, SealedValue) = keyset
 ///     .encrypt(1i64)
 ///     .audit(purpose)
 ///     .zip(keyset.encrypt(2i64))

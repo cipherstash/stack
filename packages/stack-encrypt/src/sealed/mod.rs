@@ -1,5 +1,5 @@
-//! What is stored: a [`Ciphertext`], a [`StackCipherText`] tree, and the
-//! sealed leaf they are made of, a [`SealedValue`].
+//! Encrypted output: one sealed value, a [`SealedValue`], and a
+//! [`StackCipherText`] tree of them.
 
 pub mod canonical_bytes;
 pub(crate) mod ciphertext;
@@ -23,4 +23,4 @@ pub mod transcode {
 }
 
 pub use tree::StackCipherText;
-pub use value::{Ciphertext, LeafBytesError, SealedValue};
+pub use value::{LeafBytesError, SealedValue};

@@ -11,18 +11,18 @@
 
 use stack_auth::{AccessKeyStrategy, OidcFederationStrategy, OidcProvider};
 use stack_encrypt::kms::{DeterministicSource, SecretToken, StackKms};
-use stack_encrypt::{Ciphertext, Pending};
+use stack_encrypt::{SealedValue, Pending};
 
-fn over_a_test_source(call: Pending<'_, Ciphertext, DeterministicSource>) {
+fn over_a_test_source(call: Pending<'_, SealedValue, DeterministicSource>) {
     let _ = call.with_credential(SecretToken::new("alice.jwt"));
 }
 
-fn over_an_access_key(call: Pending<'_, Ciphertext, StackKms<AccessKeyStrategy>>) {
+fn over_an_access_key(call: Pending<'_, SealedValue, StackKms<AccessKeyStrategy>>) {
     let _ = call.with_credential(SecretToken::new("alice.jwt"));
 }
 
 fn over_an_oidc_provider<P: OidcProvider + 'static>(
-    call: Pending<'_, Ciphertext, StackKms<OidcFederationStrategy<P>>>,
+    call: Pending<'_, SealedValue, StackKms<OidcFederationStrategy<P>>>,
 ) {
     let _ = call.with_credential(SecretToken::new("alice.jwt"));
 }

@@ -297,7 +297,7 @@ pub(crate) async fn load_index_key<K: KeySource<I>, I>(
 ///
 /// ```
 /// use stack_encrypt::kms::{FakeCredentialKeySource, SecretToken};
-/// use stack_encrypt::{Ciphertext, Controlled, Protected, StackCipher};
+/// use stack_encrypt::{Controlled, Protected, SealedValue, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
 /// // Once, at startup. No request is made, so no user is needed.
@@ -310,7 +310,7 @@ pub(crate) async fn load_index_key<K: KeySource<I>, I>(
 ///
 /// // Alice's request: the JWT comes from the request. Hers is the first
 /// // call, so it loads the default keyset, and then requests its key.
-/// let stored: Ciphertext = keyset
+/// let stored: SealedValue = keyset
 ///     .encrypt(String::from("sk_live_1234"))
 ///     .with_credential(SecretToken::new("alice.jwt"))
 ///     .await?;
@@ -335,7 +335,7 @@ pub(crate) async fn load_index_key<K: KeySource<I>, I>(
 ///
 /// ```compile_fail,E0277
 /// use stack_encrypt::kms::FakeCredentialKeySource;
-/// use stack_encrypt::{Ciphertext, StackCipher};
+/// use stack_encrypt::{SealedValue, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
 /// let cipher = StackCipher::builder()
@@ -345,7 +345,7 @@ pub(crate) async fn load_index_key<K: KeySource<I>, I>(
 /// let keyset = cipher.default_keyset();
 ///
 /// // No `.with_credential(..)`.
-/// let stored: Ciphertext = keyset.encrypt(String::from("sk_live_1234")).await?;
+/// let stored: SealedValue = keyset.encrypt(String::from("sk_live_1234")).await?;
 /// # Ok::<(), stack_encrypt::Error>(())
 /// # }).unwrap();
 /// ```
@@ -355,7 +355,7 @@ pub(crate) async fn load_index_key<K: KeySource<I>, I>(
 ///
 /// ```compile_fail,E0599
 /// use stack_encrypt::kms::{FakeCredentialKeySource, SecretToken};
-/// use stack_encrypt::{Ciphertext, StackCipher};
+/// use stack_encrypt::{SealedValue, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
 /// let cipher = StackCipher::builder()
@@ -364,7 +364,7 @@ pub(crate) async fn load_index_key<K: KeySource<I>, I>(
 ///     .await?;
 /// let keyset = cipher.default_keyset();
 ///
-/// let (first, second): (Ciphertext, Ciphertext) = keyset
+/// let (first, second): (SealedValue, SealedValue) = keyset
 ///     .encrypt(1i64)
 ///     .with_credential(SecretToken::new("alice.jwt"))
 ///     .zip(keyset.encrypt(2i64))

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use recipher_aead::seal::Cipher;
 use recipher_aead::{Context, FrameWriter, IntoContext, Unspecified};
-use stack_encrypt::{CipherText, Ciphertext, SealedValue, StackCipher, StackCipherText};
+use stack_encrypt::{CipherText, SealedValue, StackCipher, StackCipherText};
 use stack_kms::{
     DataKey, DataKeySource, DataKeyWithTag, GenerateKeyPayload, IdentifiedBy, IndexKey,
     IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
@@ -219,14 +219,13 @@ pub struct Parts {
 
 /// The parts of `ciphertext`, a ciphertext sealed under `context`. The kept
 /// keys in `keys` open its leaf.
-pub fn parts<'c>(keys: &Kept, ciphertext: Ciphertext, context: impl IntoContext<'c>) -> Parts {
+pub fn parts<'c>(keys: &Kept, ciphertext: SealedValue, context: impl IntoContext<'c>) -> Parts {
     let bytes = ciphertext.to_bytes();
     // The AEAD output of the leaf is the last part of the bytes: the nonce,
     // the encrypted plaintext, and the authentication tag.
-    let (_, _, _, sealed) = SealedValue::from(ciphertext.clone()).into_parts();
+    let (_, _, _, sealed) = ciphertext.clone().into_parts();
     let header = hex(&bytes[..bytes.len() - sealed.len()]);
-    let leaf = SealedValue::from(ciphertext);
-    let mut leaves = reveal(keys, CipherText::Single(leaf), context);
+    let mut leaves = reveal(keys, CipherText::Single(ciphertext), context);
     assert_eq!(leaves.len(), 1, "a ciphertext is one leaf");
     Parts {
         header,

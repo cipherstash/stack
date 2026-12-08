@@ -1,7 +1,7 @@
 //! Run with ZeroKMS credentials: `cargo run -p stack-encrypt --example scalar`.
 //! Authenticate with `npx stash auth login`, or configure the `CS_*` credentials
 //! described in the crate's quick start. Initialization fails without credentials.
-use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto, StackCipher};
+use stack_encrypt::{DecryptFrom, EncryptInto, SealedValue, StackCipher};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -10,7 +10,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let encrypted = keyset.encrypt(42i32).await?;
     let stored = encrypted.to_bytes();
-    let restored = Ciphertext::from_bytes(&stored)?;
+    let restored = SealedValue::from_bytes(&stored)?;
     let value: i32 = keyset.decrypt(restored).await?;
     assert_eq!(value, 42);
 
@@ -20,24 +20,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     assert_eq!(value, 42);
 
-    let encrypted: Ciphertext = 42i32.encrypt_into(&keyset).await?;
+    let encrypted: SealedValue = 42i32.encrypt_into(&keyset).await?;
     let value = i32::decrypt_from(encrypted, &keyset).await?;
     assert_eq!(value, 42);
 
-    let encrypted: Ciphertext = 42i32
+    let encrypted: SealedValue = 42i32
         .encrypt_into_with_context(&keyset, ("users", "age"))
         .await?;
     let value = i32::decrypt_from_with_context(encrypted, &keyset, ("users", "age")).await?;
     assert_eq!(value, 42);
 
     // A column of scalars: one logical batch, each element its own ciphertext.
-    let ages: Vec<Ciphertext> = vec![29i32, 34, 41].encrypt_into(&keyset).await?;
+    let ages: Vec<SealedValue> = vec![29i32, 34, 41].encrypt_into(&keyset).await?;
     let one: i32 = keyset.decrypt(ages[1].clone()).await?;
     assert_eq!(one, 34);
     let values = Vec::<i32>::decrypt_from(ages, &keyset).await?;
     assert_eq!(values, [29, 34, 41]);
 
-    let names: Vec<Ciphertext> = vec!["ada".to_owned(), "grace".to_owned()]
+    let names: Vec<SealedValue> = vec!["ada".to_owned(), "grace".to_owned()]
         .encrypt_into_with_context(&keyset, ("users", "name"))
         .await?;
     let names = Vec::<String>::decrypt_from_with_context(names, &keyset, ("users", "name")).await?;

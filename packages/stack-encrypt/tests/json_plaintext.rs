@@ -9,7 +9,9 @@ use stack_encrypt::context::CallerContext;
 use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{equality, Borrowed};
-use stack_encrypt::{nonempty, Ciphertext, Controlled, DecryptFrom, EncryptInto, Error, Protected};
+use stack_encrypt::{
+    nonempty, Controlled, DecryptFrom, EncryptInto, Error, Protected, SealedValue,
+};
 use zeroize::Zeroize;
 
 mod common;
@@ -55,7 +57,7 @@ mod given_a_document {
             .unwrap();
         assert_eq!(opened.value(), &profile());
 
-        let stored: Ciphertext = JsonPlaintext::from(profile())
+        let stored: SealedValue = JsonPlaintext::from(profile())
             .encrypt_into_with_context(&keyset, COLUMN)
             .await
             .unwrap();
@@ -352,7 +354,7 @@ mod given_a_ciphertext_that_is_not_a_document {
         ));
         let mut bytes = stored.to_bytes();
         *bytes.last_mut().unwrap() ^= 1;
-        let changed = Ciphertext::from_bytes(&bytes).unwrap();
+        let changed = SealedValue::from_bytes(&bytes).unwrap();
         assert!(matches!(
             keyset
                 .decrypt_with_context::<JsonPlaintext>(changed, COLUMN)

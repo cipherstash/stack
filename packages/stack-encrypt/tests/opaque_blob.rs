@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use stack_encrypt::value::blob::{HEADER, VERSION};
 use stack_encrypt::{
-    BlobError, CipherText, Ciphertext, Controlled, DecryptFrom, EncryptInto, Error, KeysetCipher,
-    OpaqueBlob, SealedValue,
+    BlobError, CipherText, Controlled, DecryptFrom, EncryptInto, Error, KeysetCipher, OpaqueBlob,
+    SealedValue,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -364,12 +364,12 @@ async fn fixed_cipher() -> stack_encrypt::StackCipher<FixedKeySource> {
 // ---------------------------------------------------------------------------
 
 /// Seal `bytes` as one bytes leaf through the structural writer, as the Go
-/// engine seals an opaque struct, and return it as a `Ciphertext`.
+/// engine seals an opaque struct, and return it as a `SealedValue`.
 async fn seal_bytes<K: stack_kms::DataKeySource + stack_kms::IndexKeySource + Sync + 'static>(
     keyset: &KeysetCipher<'_, K>,
     bytes: Vec<u8>,
     context: &'static str,
-) -> Ciphertext {
+) -> SealedValue {
     let tree = keyset
         .encrypt_tree(bytes, context)
         .await
@@ -377,7 +377,7 @@ async fn seal_bytes<K: stack_kms::DataKeySource + stack_kms::IndexKeySource + Sy
     let CipherText::Single(leaf) = tree else {
         panic!("a Vec<u8> should seal as one leaf")
     };
-    Ciphertext::from(leaf)
+    leaf
 }
 
 mod assertions {
@@ -429,7 +429,7 @@ mod round_trip {
         let cipher = common::stack_cipher().await;
         let keyset = cipher.default_keyset();
 
-        let ct: Ciphertext = OpaqueBlob::new(ada())
+        let ct: SealedValue = OpaqueBlob::new(ada())
             .encrypt_into_with_context(&keyset, ("users", "profile"))
             .await
             .unwrap();
@@ -443,7 +443,7 @@ mod round_trip {
             "the value should round trip with a context"
         );
 
-        let ct: Ciphertext = OpaqueBlob::new(ada()).encrypt_into(&keyset).await.unwrap();
+        let ct: SealedValue = OpaqueBlob::new(ada()).encrypt_into(&keyset).await.unwrap();
         let opened = OpaqueBlob::<Profile>::decrypt_from(ct, &keyset)
             .await
             .unwrap();
@@ -492,7 +492,7 @@ mod given_a_vec_of_blobs {
         let cipher = common::stack_cipher().await;
         let keyset = cipher.default_keyset();
 
-        let cts: Vec<Ciphertext> = blobs()
+        let cts: Vec<SealedValue> = blobs()
             .encrypt_into_with_context(&keyset, ("users", "profile"))
             .await
             .unwrap();
@@ -529,7 +529,7 @@ mod given_a_vec_of_blobs {
         let (cipher, generates, retrieves) = common::counting_cipher().await;
         let keyset = cipher.default_keyset();
 
-        let cts: Vec<Ciphertext> = blobs().encrypt_into(&keyset).await.unwrap();
+        let cts: Vec<SealedValue> = blobs().encrypt_into(&keyset).await.unwrap();
         assert_eq!(
             generates.load(Ordering::SeqCst),
             1,
@@ -623,7 +623,7 @@ mod stored_format {
             .await
             .unwrap();
         let bytes: Vec<u8> = cipher
-            .decrypt(CipherText::Single(SealedValue::from(ct)), "users/profile")
+            .decrypt(CipherText::Single(ct), "users/profile")
             .await
             .unwrap();
         assert_eq!(
@@ -669,12 +669,8 @@ mod stored_format {
         let cipher = fixed_cipher().await;
         let keyset = cipher.default_keyset();
         let bytes = unhex(PINNED_CIPHERTEXT);
-        let ct = Ciphertext::from_bytes(&bytes).unwrap();
-        assert_eq!(
-            ct.key_tag(),
-            FIXED_TAG,
-            "the key tag should be the fixed one"
-        );
+        let ct = SealedValue::from_bytes(&bytes).unwrap();
+        assert_eq!(ct.tag(), FIXED_TAG, "the key tag should be the fixed one");
         assert_eq!(
             ct.to_bytes(),
             bytes,
@@ -791,7 +787,7 @@ mod given_a_go_written_blob {
         };
 
         let opened = keyset
-            .decrypt_with_context::<OpaqueBlob<Profile>>(Ciphertext::from(leaf), ("users", "value"))
+            .decrypt_with_context::<OpaqueBlob<Profile>>(leaf, ("users", "value"))
             .await
             .unwrap();
 
@@ -810,7 +806,9 @@ mod given_a_go_written_blob {
 mod given_a_ciphertext_that_is_not_this_blob {
     use super::*;
 
-    async fn sealed_profile(keyset: &KeysetCipher<'_, stack_kms::FakeDataKeySource>) -> Ciphertext {
+    async fn sealed_profile(
+        keyset: &KeysetCipher<'_, stack_kms::FakeDataKeySource>,
+    ) -> SealedValue {
         keyset
             .encrypt_with_context(OpaqueBlob::new(ada()), "users/profile")
             .await
@@ -823,7 +821,7 @@ mod given_a_ciphertext_that_is_not_this_blob {
         let keyset = cipher.default_keyset();
         let mut bytes = sealed_profile(&keyset).await.to_bytes();
         *bytes.last_mut().unwrap() ^= 1;
-        let tampered = Ciphertext::from_bytes(&bytes).unwrap();
+        let tampered = SealedValue::from_bytes(&bytes).unwrap();
 
         let result = keyset
             .decrypt_with_context::<OpaqueBlob<Profile>>(tampered, "users/profile")
@@ -1313,8 +1311,8 @@ mod given_a_decrypted_blob {
         let keyset = cipher.default_keyset();
         let ct = keyset.encrypt(blob).await.unwrap();
         assert!(
-            format!("{ct:?}").ends_with("Ciphertext(\"***\")"),
-            "Debug of the ciphertext should hide it"
+            format!("{ct:?}").contains("CipherText(\"***\")"),
+            "Debug of a sealed value should hide its sealed bytes"
         );
 
         let error = keyset.decrypt::<OpaqueBlob<Pair>>(ct).await.unwrap_err();

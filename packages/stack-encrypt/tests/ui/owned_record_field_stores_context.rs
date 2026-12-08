@@ -4,7 +4,7 @@
 //! the field is a compile error.
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
-use stack_encrypt::Ciphertext;
+use stack_encrypt::SealedValue;
 
 /// A value that stores its context as text.
 #[derive(EncryptTarget, DecryptSource)]
@@ -12,7 +12,7 @@ use stack_encrypt::Ciphertext;
 struct Stored {
     #[stash(context_field)]
     column: String,
-    c: Ciphertext,
+    c: SealedValue,
     hm: EqualityTerm,
 }
 

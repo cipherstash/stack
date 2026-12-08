@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`SealedValue` is the one type for one sealed value.** The type
+  `Ciphertext` is removed. `keyset.encrypt` returns a `SealedValue`, and
+  `keyset.decrypt` takes one. A `SealedValue` is a target of `EncryptInto`
+  and a source of `DecryptFrom`. Call `tag()` where you called `key_tag()`.
+  The bytes that `to_bytes` returns do not change.
+  - The leaf of a `CipherText::Single` from `encrypt_tree` is a
+    `SealedValue`. So `keyset.decrypt` takes the leaf with no conversion.
+  - The `serde` form of a `SealedValue` does not change. That form is a
+    struct of the four parts. To write the bytes that `to_bytes` returns
+    instead, put `#[serde(with = "stack_encrypt::sealed::canonical_bytes")]`
+    on the field. A human-readable format, such as JSON, writes padded
+    standard Base64 text. A binary format writes bytes.
+
 - **Breaking: a record contains each search term as a term node.**
   `dynamic::record::encrypt` writes each index output, such as `eq`, as
   `CipherText::Term`. Before, a term was a passthrough of a bytes value.
@@ -48,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the code runs.
   - `dynamic::value::encrypt(&keyset, frame, kind)` takes a borrowed
     `Frame` and an optional declared `ValueKind`. The call returns a
-    `Ciphertext` that `keyset.decrypt::<T>` decrypts. So each language can
+    `SealedValue` that `keyset.decrypt::<T>` decrypts. So each language can
     decrypt what another language encrypted.
   - `dynamic::value::decrypt(cipher, ciphertext, kind)` decrypts a
     ciphertext into an `OwnedFrame` of one scalar. Pass `&keyset` to
@@ -501,7 +514,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dropped. Build one with `JsonPlaintext::from(value)` or
   `JsonPlaintext::parse(text)`, which applies the strict checks of
   `index::json::parse_text`, and read it with `value()`. It is a single value to
-  the cipher, so `keyset.encrypt(document)` returns one `Ciphertext`, and
+  the cipher, so `keyset.encrypt(document)` returns one `SealedValue`, and
   `keyset.decrypt::<JsonPlaintext>(ct)` opens it. A target with a
   ciphertext field takes it as a plaintext too.
   - The stored plaintext is the document's JSON text, sealed as one text
@@ -648,7 +661,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     are still at `dynamic::`, so code that uses those paths needs no
     change.
 
-- **A `Ciphertext` decrypts only into a type that is built from one scalar**
+- **A `SealedValue` decrypts only into a type that is built from one scalar**
   (#2009). `OpaqueDecode` was implemented for every `Decrypt` type that is
   `Zeroize`. So `keyset.decrypt::<Vec<String>>(ciphertext)` compiled,
   requested a key, decrypted, and only then failed with
@@ -656,7 +669,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contains one scalar. `OpaqueDecode` is now bounded on Vitamin C's
   `ScalarTarget`, so such a call does not compile.
   - The bound applies to `keyset.decrypt`, `keyset.decrypt_with_context`,
-    `T::decrypt_from(ciphertext, ..)`, and a `Ciphertext` field of a derived
+    `T::decrypt_from(ciphertext, ..)`, and a `SealedValue` field of a derived
     record.
   - Still accepted:
     - every scalar: `bool`, the fixed-width integers other than `u8`, the
@@ -681,11 +694,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `ScalarTarget` when it is built from one scalar. The compiler derives
     that from how the type decrypts.
   - The compile error names the type that you wrote, such as
-    `Vec<String>`. The error says what one `Ciphertext` decrypts into, and
+    `Vec<String>`. The error says what one `SealedValue` decrypts into, and
     what to use for the other types.
   - A sequence, a map, or a struct is stored as a tree of encrypted
     scalars: a `StackCipherText`. Decrypt one with `keyset.decrypt_tree`.
-  - A column of ciphertexts is a `Vec<Ciphertext>`. A `Vec<Ciphertext>`
+  - A column of ciphertexts is a `Vec<SealedValue>`. A `Vec<SealedValue>`
     still decrypts into a `Vec` with `Vec::<T>::decrypt_from`.
   - No stored byte changes. Every ciphertext that decrypted before still
     decrypts into the same type.
@@ -1640,7 +1653,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Records nest. The outer field's context extends the contexts of the
     inner record's fields.
   - A `#[stash(plaintext = String)]` record can be searched, for example a
-    `Ciphertext` beside an `EqualityTerm`. It can be a field of a `struct`
+    `SealedValue` beside an `EqualityTerm`. It can be a field of a `struct`
     record.
   - A `context_field` record stores its context, and decrypts under an
     `ExpectedContext`.
@@ -1661,7 +1674,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     decrypted are wiped.
   - `#[derive(DecryptSource)]` also implements `DecryptField`, so a
     record can be a field of another record.
-- **A `Ciphertext` decrypts into a `Protected`.** `OpaqueDecode` now covers
+- **A `SealedValue` decrypts into a `Protected`.** `OpaqueDecode` now covers
   every `Decrypt + Zeroize` type, not only the `FromScalar` ones. So
   `keyset.decrypt::<Protected<String>>(ct)` and
   `Protected::<i32>::decrypt_from_with_context(ct, &keyset, ctx)` work, and
@@ -1701,7 +1714,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the ciphertext's copy of the value when the context is refused.
   - `EqualityTerm`, `MatchTerms`, `OreTerm`, `OpeTerm`, and `OreBlockTerm`
     implement `EncryptTarget` alone.
-  - `Ciphertext` implements `Decryptable` and `DecryptField`, so it can be a
+  - `SealedValue` implements `Decryptable` and `DecryptField`, so it can be a
     record field.
 - **`DeclaredScopes`** is the input of a `struct` record, whose fields have
   their own contexts. The caller passes no context. A record that contains
@@ -1717,7 +1730,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Owned collections: `EncryptInto` encrypts a `Vec<S>` into a `Vec<T>`,
   and `DecryptFrom` decrypts it back** (#1482). `Vec<T>` implements
   `EncryptTarget<Vec<S>>` and `DecryptSource<Vec<P>>` for any owned element
-  target. For example, `vec![29i32, 34].encrypt_into::<Vec<Ciphertext>, _>(&keyset)`
+  target. For example, `vec![29i32, 34].encrypt_into::<Vec<SealedValue>, _>(&keyset)`
   needs no caller context, and `Vec::<i32>::decrypt_from(ciphertexts, &keyset)`
   decrypts the result.
   - A collection uses its element target's `ContextInput`. A collection of a
@@ -1746,7 +1759,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `keyset.encrypt` still takes a single value, and `encrypt_tree` is still
     the structural path.
 - **Byte strings encrypt as one value: `Vec<u8>` and `[u8; N]` encrypt into
-  one `Ciphertext`, and a `Vec<Vec<u8>>` encrypts into a `Vec<Ciphertext>`.** So
+  one `SealedValue`, and a `Vec<Vec<u8>>` encrypts into a `Vec<SealedValue>`.** So
   `keyset.encrypt(vec![1u8, 2, 3])` and
   `Vec::<u8>::decrypt_from(ciphertext, &keyset)` now compile. The structural
   API and the Go SDK already encrypted byte strings this way.
@@ -1760,7 +1773,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Your own type becomes an `OpaqueEncode` type if its borrow implements
     `Scalar` and the type implements `Zeroize`.
   - `u8` alone, and a `Vec` of any type other than `u8`, still do not encrypt
-    into one `Ciphertext`.
+    into one `SealedValue`.
 - **`ValueFrame` implements `PartialEq`, comparing frames in constant time.**
   Two frames are equal when their bytes are. So `34u32` and `34u64` are not
   equal. Two maps with their keys in a different order are not equal either. Frames
@@ -1768,7 +1781,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Equatable<Protected<Vec<u8>>>`. Until vitaminc-protected implements
   `ConstantTimeEq` for `Vec<u8>` (cipherstash/vitaminc#602), the bytes are
   compared through `TimingSafeEq`.
-- **`OpaqueBlob<T>` encrypts a whole value as one `Ciphertext`** (#1484).
+- **`OpaqueBlob<T>` encrypts a whole value as one `SealedValue`** (#1484).
   Use it to store a struct, map, or `Vec` as one ciphertext under one data
   key. Encrypt with `keyset.encrypt(OpaqueBlob::new(value))`, for any
   `Serialize + Zeroize` value. Decrypt with
@@ -1785,7 +1798,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`vcffi.MarshalStorage`). A Go-written opaque column opens in Rust, and
     a Rust-written one opens in Go, when the field types correspond. The
     `blob` module docs give the rules. Both test suites pin the same bytes.
-  - A `Vec<OpaqueBlob<T>>` encrypts into a `Vec<Ciphertext>`, one ciphertext
+  - A `Vec<OpaqueBlob<T>>` encrypts into a `Vec<SealedValue>`, one ciphertext
     per element, with every key requested together. An
     `OpaqueBlob<Vec<T>>` is one ciphertext.
   - There is still no `Serialize` fallback. A struct passed to `encrypt`
@@ -1868,10 +1881,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   No error names a text value or a map key. A mismatch's payload names the
   declared field. `blob_unsupported_version` includes the blob's version
   byte, and a mismatch can include the length of a sequence.
-- **`Ciphertext` converts to and from `SealedValue`.** The bytes are the
-  same. A `CipherText::Single` leaf from `encrypt_tree` decrypts through the
-  owned API, and an owned `Ciphertext` can give its leaf to the structural
-  API.
 - **The heap-hygiene tests cover blobs.** They check that encrypting a
   blob, decrypting one, and refusing one of another shape leave no
   plaintext on the heap. A new opt-in check, `watched_for_leaks`, also

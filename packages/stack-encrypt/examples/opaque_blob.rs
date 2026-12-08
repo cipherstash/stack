@@ -4,7 +4,7 @@
 //! Authenticate with `npx stash auth login`, or configure the `CS_*` credentials
 //! described in the crate's quick start. Initialization fails without credentials.
 use serde::{Deserialize, Serialize};
-use stack_encrypt::{BlobError, Ciphertext, Error, OpaqueBlob, StackCipher};
+use stack_encrypt::{BlobError, Error, OpaqueBlob, SealedValue, StackCipher};
 use zeroize::Zeroize;
 
 /// An ordinary application struct. `Serialize` and `Deserialize` give it a
@@ -51,7 +51,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Store and restore it like any other ciphertext.
     let stored = encrypted.to_bytes();
-    let restored = Ciphertext::from_bytes(&stored)?;
+    let restored = SealedValue::from_bytes(&stored)?;
 
     // Decrypt to the wrapper and take the value out. `into_inner` returns
     // a `Zeroizing<Profile>`, which derefs to the `Profile` and wipes it

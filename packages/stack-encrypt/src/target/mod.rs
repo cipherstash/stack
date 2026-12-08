@@ -21,7 +21,7 @@
 //!
 //! The core leaves implement both owned traits, with these context inputs:
 //!
-//! - [`Ciphertext`](crate::Ciphertext) takes an [`OptionalContext`](crate::context::OptionalContext). The
+//! - [`SealedValue`](crate::SealedValue) takes an [`OptionalContext`](crate::context::OptionalContext). The
 //!   empty context is a valid context.
 //! - [`StackCipherText`](crate::StackCipherText) and [`Encrypted<Terms>`]
 //!   require an [`AeadContext`](crate::context::AeadContext) to decrypt.

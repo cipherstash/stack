@@ -49,14 +49,14 @@ fn document(text: &str) -> Sealable {
 }
 
 /// Encrypts `values` through the crate, with the test keys.
-async fn sdk_seal(values: Vec<Sealable>) -> Vec<stack_encrypt::Ciphertext> {
+async fn sdk_seal(values: Vec<Sealable>) -> Vec<stack_encrypt::SealedValue> {
     seal(&engine().await.default_keyset(), values)
         .await
         .unwrap()
 }
 
 /// Decrypts `sealed` through the crate, with the test keys.
-async fn sdk_open(sealed: stack_encrypt::Ciphertext) -> OwnedFrame {
+async fn sdk_open(sealed: stack_encrypt::SealedValue) -> OwnedFrame {
     unseal(&engine().await, vec![sealed])
         .await
         .unwrap()
@@ -90,7 +90,7 @@ async fn the_sdk_opens_what_the_engine_sealed_of_every_type() {
     let decimal = Decimal::new(rust_decimal::Decimal::new(150, 2));
     let timestamp_frame = OwnedFrame::of(&timestamp).unwrap();
     let decimal_frame = OwnedFrame::of(&decimal).unwrap();
-    let cases: Vec<(stack_encrypt::Ciphertext, OwnedFrame)> = vec![
+    let cases: Vec<(stack_encrypt::SealedValue, OwnedFrame)> = vec![
         (
             keyset.encrypt("text".to_owned()).await.unwrap(),
             OwnedFrame::of("text").unwrap(),
@@ -111,7 +111,7 @@ async fn the_sdk_opens_what_the_engine_sealed_of_every_type() {
         (keyset.encrypt(decimal).await.unwrap(), decimal_frame),
     ];
     for (sealed, expected) in cases {
-        let stored = stack_encrypt::Ciphertext::from_bytes(&sealed.to_bytes()).unwrap();
+        let stored = stack_encrypt::SealedValue::from_bytes(&sealed.to_bytes()).unwrap();
         assert_eq!(sdk_open(stored).await.frame(), expected.frame());
     }
 }
@@ -135,7 +135,7 @@ async fn a_json_document_the_engine_sealed_opens_as_that_document() {
 /// Encrypts a document through the crate. `text` is the document's JSON
 /// text. `keyset.encrypt(json(..))` does the same, after the bridge has
 /// written the text.
-async fn sdk_seal_json(text: &str) -> stack_encrypt::Ciphertext {
+async fn sdk_seal_json(text: &str) -> stack_encrypt::SealedValue {
     sdk_seal(vec![document(text)]).await.remove(0)
 }
 
@@ -174,7 +174,7 @@ async fn an_altered_ciphertext_does_not_open() {
     let mut bytes = sdk_seal(vec![one("intact")]).await.remove(0).to_bytes();
     let last = bytes.len() - 1;
     bytes[last] ^= 0x01;
-    let altered = stack_encrypt::Ciphertext::from_bytes(&bytes).unwrap();
+    let altered = stack_encrypt::SealedValue::from_bytes(&bytes).unwrap();
     let error = unseal(&engine().await, vec![altered]).await.unwrap_err();
     assert_eq!(error.code, "stack_encrypt::aead");
     assert!(!error.message.contains("intact"));
@@ -411,10 +411,9 @@ async fn a_null_the_engine_sealed_opens_as_null_with_a_nullable_kind() {
             ValueKind::String,
         ),
     ] {
-        let stack_encrypt::CipherText::Single(leaf) = tree else {
+        let stack_encrypt::CipherText::Single(sealed) = tree else {
             panic!("a null seals as one leaf");
         };
-        let sealed = stack_encrypt::Ciphertext::from(leaf);
         let nullable = Declared {
             kind,
             nullable: true,

@@ -5,7 +5,7 @@ use crate::cipher::CipherRef;
 use crate::context::{AcceptsContext, AllowsNoContext, ContextInput, ScalarContext};
 use crate::KeysetCipher;
 use crate::Pending;
-use crate::{Ciphertext, OpaqueDecode, OpaqueEncode};
+use crate::{OpaqueDecode, OpaqueEncode, SealedValue};
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroize;
 
@@ -168,7 +168,7 @@ impl<K: 'static> KeysetCipher<'_, K> {
     ///
     /// # Errors
     /// Awaiting reports encoding, provider or encryption failures.
-    pub fn encrypt<S: OpaqueEncode>(&self, value: S) -> Pending<'_, Ciphertext, K> {
+    pub fn encrypt<S: OpaqueEncode>(&self, value: S) -> Pending<'_, SealedValue, K> {
         value.encrypt_into(self)
     }
     /// Consume and encrypt a scalar, authenticating the supplied context.
@@ -180,7 +180,7 @@ impl<K: 'static> KeysetCipher<'_, K> {
         &self,
         value: S,
         context: impl crate::IntoContext<'c>,
-    ) -> Pending<'_, Ciphertext, K> {
+    ) -> Pending<'_, SealedValue, K> {
         value.encrypt_into_with_context(self, context)
     }
     /// Open a scalar sealed with empty context, constrained to this keyset.
@@ -201,7 +201,7 @@ impl<K: 'static> KeysetCipher<'_, K> {
     /// as its purpose or a request id.
     ///
     /// ```
-    /// use stack_encrypt::{AuditMetadata, Ciphertext, Controlled, Protected, StackCipher};
+    /// use stack_encrypt::{AuditMetadata, Controlled, Protected, SealedValue, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
     /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -211,7 +211,7 @@ impl<K: 'static> KeysetCipher<'_, K> {
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
-    /// let stored: Ciphertext = keyset.encrypt(String::from("sk_live_1234")).await?;
+    /// let stored: SealedValue = keyset.encrypt(String::from("sk_live_1234")).await?;
     ///
     /// let api_key: Protected<String> = keyset
     ///     .decrypt(stored)
@@ -230,7 +230,7 @@ impl<K: 'static> KeysetCipher<'_, K> {
     /// decrypt does not need them. The facts can differ from those sent
     /// with the encrypt. ZeroKMS writes the facts to its logs, so do not
     /// send plaintext or secrets.
-    pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: Ciphertext) -> Pending<'_, P, K> {
+    pub fn decrypt<P: OpaqueDecode>(&self, ciphertext: SealedValue) -> Pending<'_, P, K> {
         P::decrypt_from(ciphertext, self)
     }
     /// Open a scalar under the same context used when encrypting it.
@@ -248,7 +248,7 @@ impl<K: 'static> KeysetCipher<'_, K> {
     /// as its purpose or a request id.
     ///
     /// ```
-    /// use stack_encrypt::{AuditMetadata, Ciphertext, StackCipher};
+    /// use stack_encrypt::{AuditMetadata, SealedValue, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
     /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -258,7 +258,7 @@ impl<K: 'static> KeysetCipher<'_, K> {
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
-    /// let stored: Ciphertext = keyset.encrypt_with_context(42i64, "users/age").await?;
+    /// let stored: SealedValue = keyset.encrypt_with_context(42i64, "users/age").await?;
     ///
     /// let age: i64 = keyset
     ///     .decrypt_with_context(stored, "users/age")
@@ -275,7 +275,7 @@ impl<K: 'static> KeysetCipher<'_, K> {
     /// send plaintext or secrets.
     pub fn decrypt_with_context<'c, P: OpaqueDecode>(
         &self,
-        ciphertext: Ciphertext,
+        ciphertext: SealedValue,
         context: impl crate::IntoContext<'c>,
     ) -> Pending<'_, P, K> {
         P::decrypt_from_with_context(ciphertext, self, ScalarContext::from(context))

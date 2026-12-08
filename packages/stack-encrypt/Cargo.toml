@@ -244,7 +244,8 @@ trybuild = "1"
 # stack-guest-abi takes it: `std` carries the failure persistence and the
 # ChaCha RNG the runs are seeded with, and nothing else is needed.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
-# A binary Serde format for `Ciphertext`'s bytes form (tests/scalar.rs).
+# A binary Serde format for the bytes form of `sealed::canonical_bytes`
+# (tests/scalar.rs).
 # Already in the graph through vitaminc-traits.
 rmp-serde = "1.3"
 

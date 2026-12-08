@@ -3,7 +3,7 @@ use stack_encrypt::context::{
     AcceptsContext, AllowsNoContext, OptionalContext, RequiredContext, ScalarContext,
 };
 use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption};
-use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto, Error};
+use stack_encrypt::{DecryptFrom, EncryptInto, Error, SealedValue};
 mod common;
 
 #[tokio::test]
@@ -14,7 +14,7 @@ async fn scalar_entry_points_cross_open_with_empty_and_supplied_context() {
     let value = i32::decrypt_from(ct, &keyset).await.unwrap();
     assert_eq!(value, 42);
 
-    let ct: Ciphertext = (-42i32).encrypt_into(&keyset).await.unwrap();
+    let ct: SealedValue = (-42i32).encrypt_into(&keyset).await.unwrap();
     assert_eq!(keyset.decrypt::<i32>(ct).await.unwrap(), -42);
 
     let ct = keyset
@@ -28,7 +28,7 @@ async fn scalar_entry_points_cross_open_with_empty_and_supplied_context() {
         42
     );
 
-    let ct: Ciphertext = 42i32
+    let ct: SealedValue = 42i32
         .encrypt_into_with_context(&keyset, ("users", "age"))
         .await
         .unwrap();
@@ -67,7 +67,7 @@ async fn rejects_wrong_context_type_and_tampered_ciphertext() {
     ));
     let mut bytes = ct.to_bytes();
     *bytes.last_mut().unwrap() ^= 1;
-    let tampered = Ciphertext::from_bytes(&bytes).unwrap();
+    let tampered = SealedValue::from_bytes(&bytes).unwrap();
     assert!(matches!(
         keyset
             .decrypt_with_context::<i32>(tampered, "users/age")
@@ -113,7 +113,7 @@ async fn a_scalar_decrypts_straight_into_a_protected() {
 
 #[tokio::test]
 async fn a_ciphertext_opens_as_a_nullable_target() {
-    // A `Ciphertext` contains one scalar, so its target must be built from one
+    // A `SealedValue` contains one scalar, so its target must be built from one
     // scalar. A sequence does not compile
     // (`tests/ui/scalar_decrypt_into_a_container.rs`). A nullable target
     // compiles. That target reads a value as present, and an encrypted null
@@ -133,7 +133,7 @@ async fn a_ciphertext_opens_as_a_nullable_target() {
     };
     assert_eq!(
         keyset
-            .decrypt_with_context::<Option<i32>>(Ciphertext::from(leaf), "users/age")
+            .decrypt_with_context::<Option<i32>>(leaf, "users/age")
             .await
             .unwrap(),
         None,
@@ -151,9 +151,9 @@ async fn scalar_storage_cross_opens_with_existing_leaf_format() {
         panic!("scalar leaf")
     };
     let bytes = leaf.to_bytes();
-    let ct = Ciphertext::from_bytes(&bytes).unwrap();
+    let ct = SealedValue::from_bytes(&bytes).unwrap();
     assert_eq!(ct.to_bytes(), bytes);
-    assert_eq!(ct.key_tag(), leaf.tag());
+    assert_eq!(ct.tag(), leaf.tag());
     assert_eq!(
         keyset
             .decrypt_with_context::<i32>(ct, "users/age")
@@ -187,7 +187,7 @@ async fn scalar_storage_cross_opens_with_existing_leaf_format() {
 }
 
 // A target author can require a context even for u64, which implements Default.
-struct BoundInteger(Ciphertext);
+struct BoundInteger(SealedValue);
 impl EncryptTarget<i32> for BoundInteger {
     type ContextInput = RequiredContext<u64>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, i32, Self, K, Self::ContextInput> {
@@ -301,7 +301,7 @@ impl Drop for Tracked {
         assert!(self.value.is_empty(), "owned source dropped without wiping");
     }
 }
-struct TrackedCiphertext(Ciphertext);
+struct TrackedCiphertext(SealedValue);
 impl EncryptTarget<Tracked> for TrackedCiphertext {
     type ContextInput = OptionalContext<ScalarContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, Tracked, Self, K, Self::ContextInput> {
@@ -392,7 +392,7 @@ async fn owned_source_is_guarded_during_context_conversion() {
     assert!(wiped.load(std::sync::atomic::Ordering::SeqCst));
 }
 
-struct FixedInteger(Ciphertext);
+struct FixedInteger(SealedValue);
 impl EncryptTarget<i32> for FixedInteger {
     type ContextInput = stack_encrypt::context::NoCallerContext;
     fn encryption<'s, K: 'static>() -> Encryption<'s, i32, Self, K, Self::ContextInput> {
@@ -427,20 +427,16 @@ async fn no_caller_context_preserves_the_declared_context() {
     assert_eq!(i32::decrypt_from(encrypted, &keyset).await.unwrap(), 42);
 }
 
-#[tokio::test]
-async fn debug_names_the_type_and_nothing_else() {
-    let cipher = common::stack_cipher().await;
-    let ct = cipher.default_keyset().encrypt(42i32).await.unwrap();
-    fn opaque<T: vitaminc_protected::OpaqueDebug>(_: &T) {}
-    opaque(&ct);
-    assert!(format!("{ct:?}").ends_with("Ciphertext(\"***\")"));
-}
-
 #[test]
 fn optional_context_records_presence() {
     assert!(OptionalContext::<u8>::omitted().into_inner().is_none());
     assert_eq!(OptionalContext::supplied(7u8).into_inner(), Some(7));
 }
+
+/// One sealed value, written as its canonical bytes.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+struct Canonical(#[serde(with = "stack_encrypt::sealed::canonical_bytes")] SealedValue);
 
 #[tokio::test]
 async fn serde_stores_base64_text_or_raw_bytes() {
@@ -454,18 +450,18 @@ async fn serde_stores_base64_text_or_raw_bytes() {
     let bytes = ct.to_bytes();
 
     // Human-readable: the canonical bytes as padded standard Base64.
-    let json = serde_json::to_value(&ct).unwrap();
+    let json = serde_json::to_value(Canonical(ct.clone())).unwrap();
     assert_eq!(
         json,
         serde_json::Value::String(Base64::encode_string(&bytes))
     );
-    let from_json: Ciphertext = serde_json::from_value(json).unwrap();
+    let Canonical(from_json) = serde_json::from_value(json).unwrap();
     assert_eq!(from_json.to_bytes(), bytes);
 
     // Binary: the raw bytes behind a MessagePack bin header of at most 3 bytes.
-    let packed = rmp_serde::to_vec(&ct).unwrap();
+    let packed = rmp_serde::to_vec(&Canonical(ct)).unwrap();
     assert!(packed.ends_with(&bytes) && packed.len() <= bytes.len() + 3);
-    let from_packed: Ciphertext = rmp_serde::from_slice(&packed).unwrap();
+    let Canonical(from_packed) = rmp_serde::from_slice(&packed).unwrap();
     assert_eq!(
         keyset
             .decrypt_with_context::<i32>(from_packed, "users/age")
@@ -475,21 +471,23 @@ async fn serde_stores_base64_text_or_raw_bytes() {
     );
     // A format that writes bytes as a sequence of integers reads back too.
     let as_seq = rmp_serde::to_vec(&bytes).unwrap();
-    let from_seq: Ciphertext = rmp_serde::from_slice(&as_seq).unwrap();
+    let Canonical(from_seq) = rmp_serde::from_slice(&as_seq).unwrap();
     assert_eq!(from_seq.to_bytes(), bytes);
 
     // A binary format that reads nothing but bytes, as bincode does.
-    let strict: Ciphertext = serde::Deserialize::deserialize(OnlyBytes(&bytes)).unwrap();
+    let Canonical(strict) = serde::Deserialize::deserialize(OnlyBytes(&bytes)).unwrap();
     assert_eq!(strict.to_bytes(), bytes);
 
-    assert!(serde_json::from_str::<Ciphertext>("\"not base64!\"").is_err());
+    assert!(serde_json::from_str::<Canonical>("\"not base64!\"").is_err());
     // A sequence declaring usize::MAX elements over three is an envelope
     // error, not an allocation of the declared length.
-    let lying: Result<Ciphertext, _> = serde::Deserialize::deserialize(LyingSeq(3));
+    let lying: Result<Canonical, _> = serde::Deserialize::deserialize(LyingSeq(3));
     assert!(lying.is_err());
 
     // A value of the wrong type names the form it should have had.
-    let wrong = serde_json::from_str::<Ciphertext>("42").unwrap_err();
+    let Err(wrong) = serde_json::from_str::<Canonical>("42") else {
+        panic!("a number is not a sealed value");
+    };
     assert!(
         wrong
             .to_string()
@@ -497,7 +495,7 @@ async fn serde_stores_base64_text_or_raw_bytes() {
         "{wrong}"
     );
     // Valid Base64, but too short to be an envelope.
-    assert!(serde_json::from_str::<Ciphertext>("\"AAAA\"").is_err());
+    assert!(serde_json::from_str::<Canonical>("\"AAAA\"").is_err());
 }
 
 /// A non-human-readable deserializer that answers only `deserialize_bytes`.
@@ -591,8 +589,8 @@ async fn opens_pinned_bytes_from_the_structural_writer() {
         .step_by(2)
         .map(|i| u8::from_str_radix(&PINNED_LEAF[i..i + 2], 16).unwrap())
         .collect();
-    let ct = Ciphertext::from_bytes(&bytes).unwrap();
-    assert_eq!(ct.key_tag(), FIXED_TAG);
+    let ct = SealedValue::from_bytes(&bytes).unwrap();
+    assert_eq!(ct.tag(), FIXED_TAG);
     assert_eq!(ct.to_bytes(), bytes);
     assert_eq!(
         keyset

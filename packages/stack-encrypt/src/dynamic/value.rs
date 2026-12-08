@@ -2,7 +2,7 @@
 //! runs.
 //!
 //! [`KeysetCipher::encrypt`] encrypts one value of a Rust type into one
-//! [`Ciphertext`]. [`KeysetCipher::decrypt`] decrypts that ciphertext into a
+//! [`SealedValue`]. [`KeysetCipher::decrypt`] decrypts that ciphertext into a
 //! Rust type. This documentation names those two methods the typed calls. A
 //! language binding has no Rust type to name. So this module has the same
 //! two operations for a value that arrives as a frame.
@@ -17,7 +17,7 @@
 //! - A *kind* is the name of what a value is, such as `string`, `int64`, or
 //!   `timestamp`. [`ValueKind`] lists the kinds.
 //! - A *leaf* is the encrypted form of one scalar or of one null. A
-//!   [`Ciphertext`] contains exactly one leaf.
+//!   [`SealedValue`] contains exactly one leaf.
 //! - A *context* is data that is authenticated with a value. The
 //!   ciphertext does not store the context, so decrypting needs the same
 //!   context.
@@ -98,7 +98,7 @@
 //!
 //! # What is refused
 //!
-//! A [`Ciphertext`] contains one scalar. So [`encrypt`] refuses an array, an
+//! A [`SealedValue`] contains one scalar. So [`encrypt`] refuses an array, an
 //! object, a passthrough, and a null. A passthrough is a value that a record
 //! stores without encrypting it. `encrypt` returns each refusal before it
 //! requests any key.
@@ -143,9 +143,9 @@ use crate::index::json::inputs::json_reason;
 use crate::index::json::JsonPlaintext;
 use crate::target::core::encrypt_opaque;
 use crate::Pending;
-use crate::{Ciphertext, ContextPiece, DecryptFrom, KeysetCipher};
+use crate::{ContextPiece, DecryptFrom, KeysetCipher, SealedValue};
 
-/// Encrypt the one scalar in `value` as one [`Ciphertext`], with the empty
+/// Encrypt the one scalar in `value` as one [`SealedValue`], with the empty
 /// context.
 ///
 /// [`KeysetCipher::decrypt`] and [`decrypt`] both decrypt the result. `kind`
@@ -265,7 +265,7 @@ pub fn encrypt<'a, K: 'static>(
     keyset: &'a KeysetCipher<'_, K>,
     value: Frame<'_>,
     kind: Option<ValueKind>,
-) -> Result<Pending<'a, Ciphertext, K>, Error> {
+) -> Result<Pending<'a, SealedValue, K>, Error> {
     seal(keyset, value, kind, ().into_context())
 }
 
@@ -310,11 +310,11 @@ pub fn encrypt_with_context<'a, 'c, K: 'static>(
     value: Frame<'_>,
     kind: Option<ValueKind>,
     context: impl IntoContext<'c>,
-) -> Result<Pending<'a, Ciphertext, K>, Error> {
+) -> Result<Pending<'a, SealedValue, K>, Error> {
     seal(keyset, value, kind, context.into_context().into_owned())
 }
 
-/// Decrypt a [`Ciphertext`] that was encrypted with the empty context. The
+/// Decrypt a [`SealedValue`] that was encrypted with the empty context. The
 /// result is a frame that contains the one scalar.
 ///
 /// `decrypt` decrypts a ciphertext from [`encrypt`] or from
@@ -438,7 +438,7 @@ pub fn encrypt_with_context<'a, 'c, K: 'static>(
 /// [`KeysetCipher::decrypt`]: crate::KeysetCipher::decrypt
 pub fn decrypt<'a, K: 'static>(
     cipher_ref: impl Into<CipherRef<'a, K>>,
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     kind: Option<ValueKind>,
 ) -> Pending<'a, OwnedFrame, K> {
     open(cipher_ref.into(), ciphertext, kind, ().into_context())
@@ -457,7 +457,7 @@ pub fn decrypt<'a, K: 'static>(
 /// [`KeysetCipher::decrypt_with_context`]: crate::KeysetCipher::decrypt_with_context
 pub fn decrypt_with_context<'a, 'c, K: 'static>(
     cipher_ref: impl Into<CipherRef<'a, K>>,
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     kind: Option<ValueKind>,
     context: impl IntoContext<'c>,
 ) -> Pending<'a, OwnedFrame, K> {
@@ -511,7 +511,7 @@ fn seal<'a, K: 'static>(
     value: Frame<'_>,
     kind: Option<ValueKind>,
     context: ContextPiece<'static>,
-) -> Result<Pending<'a, Ciphertext, K>, Error> {
+) -> Result<Pending<'a, SealedValue, K>, Error> {
     one_scalar(value)?;
     let sealed = match kind {
         None => encrypt_opaque(value, keyset, context),
@@ -530,7 +530,7 @@ fn seal<'a, K: 'static>(
             None => encrypt_opaque(value, keyset, context),
         },
     };
-    Ok(sealed.try_map(Ciphertext::from_tree))
+    Ok(sealed.try_map(SealedValue::from_tree))
 }
 
 /// Turn a refusal that the shared conversion made for a record field into
@@ -570,7 +570,7 @@ fn is_scalar_kind(kind: ValueKind) -> bool {
 /// typed call does. Then check the value against `kind`.
 fn open<'a, K: 'static>(
     cipher_ref: CipherRef<'a, K>,
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     kind: Option<ValueKind>,
     context: ContextPiece<'static>,
 ) -> Pending<'a, OwnedFrame, K> {

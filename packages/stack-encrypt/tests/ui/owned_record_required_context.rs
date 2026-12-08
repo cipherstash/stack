@@ -3,12 +3,12 @@
 //! context type implements `Default`.
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
-use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto};
+use stack_encrypt::{SealedValue, DecryptFrom, EncryptInto};
 
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(plaintext = String)]
 struct SearchableEmail {
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     equality: EqualityTerm,
 }
 

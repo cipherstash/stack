@@ -518,13 +518,13 @@ fn a_late_read_type_failure_leaves_no_plaintext_on_the_heap() {
 /// may still hold a value.
 #[test]
 fn an_owned_column_encrypted_leaves_no_plaintext_on_the_heap() {
-    use stack_encrypt::{Ciphertext, EncryptInto};
+    use stack_encrypt::{EncryptInto, SealedValue};
     let rt = runtime();
     let cipher = rt.block_on(common::stack_cipher());
     let keyset = cipher.default_keyset();
     let column = vec![marked("first"), marked("second"), marked("third")];
-    watched("Vec<String> -> Vec<Ciphertext>", || {
-        let sealed: Vec<Ciphertext> = rt
+    watched("Vec<String> -> Vec<SealedValue>", || {
+        let sealed: Vec<SealedValue> = rt
             .block_on(async { column.encrypt_into(&keyset).await })
             .unwrap();
         assert_eq!(sealed.len(), 3);
@@ -547,7 +547,7 @@ fn a_late_type_failure_in_an_owned_column_leaves_no_plaintext_on_the_heap() {
         ]
     });
     watched(
-        "late type failure in Vec<Ciphertext> -> Vec<String>",
+        "late type failure in Vec<SealedValue> -> Vec<String>",
         || {
             let result = rt.block_on(async { Vec::<String>::decrypt_from(column, &keyset).await });
             assert!(matches!(
@@ -598,11 +598,11 @@ fn a_late_failure_in_a_zip_of_decrypts_leaves_no_plaintext_on_the_heap() {
 /// zipped after the collection.
 #[test]
 fn a_late_failure_in_all_of_decrypts_leaves_no_plaintext_on_the_heap() {
-    use stack_encrypt::{Ciphertext, DecryptFrom, Pending};
+    use stack_encrypt::{DecryptFrom, Pending, SealedValue};
     let rt = runtime();
     let cipher = rt.block_on(common::stack_cipher());
     let keyset = cipher.default_keyset();
-    let column = || -> Vec<Ciphertext> {
+    let column = || -> Vec<SealedValue> {
         rt.block_on(async {
             vec![
                 keyset.encrypt(marked("first")).await.unwrap(),
@@ -611,7 +611,7 @@ fn a_late_failure_in_all_of_decrypts_leaves_no_plaintext_on_the_heap() {
             ]
         })
     };
-    let decrypts = |rows: Vec<Ciphertext>| {
+    let decrypts = |rows: Vec<SealedValue>| {
         rows.into_iter()
             .map(|row| String::decrypt_from(row, &keyset))
             .collect::<Vec<_>>()
@@ -721,7 +721,7 @@ fn a_late_failure_in_a_hand_written_zip_leaves_no_plaintext_on_the_heap() {
 
 /// A column a hand-written target opens with `Decryption::all`, one scalar
 /// ciphertext per row.
-struct Column(Vec<stack_encrypt::Ciphertext>);
+struct Column(Vec<stack_encrypt::SealedValue>);
 
 impl stack_encrypt::target::DecryptSource<Vec<String>> for Column {
     type ContextInput =
@@ -734,7 +734,7 @@ impl stack_encrypt::target::DecryptSource<Vec<String>> for Column {
         use stack_encrypt::target::{DecryptSource, Decryption};
         let _ = context;
         Decryption::all(self.0.into_iter().map(|row| {
-            <stack_encrypt::Ciphertext as DecryptSource<String>>::decryption(
+            <stack_encrypt::SealedValue as DecryptSource<String>>::decryption(
                 row,
                 AllowsNoContext::omitted(),
             )
@@ -854,7 +854,7 @@ fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() 
     use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms, OreTerm};
     use stack_encrypt::kms::{FakeCredentialKeySource, SecretToken};
     use stack_encrypt::target::{matching, Borrowed};
-    use stack_encrypt::{Ciphertext, EncryptInto, StackCipher};
+    use stack_encrypt::{EncryptInto, SealedValue, StackCipher};
     let rt = runtime();
     let not_loaded = || {
         rt.block_on(
@@ -917,7 +917,7 @@ fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() 
     let keyset = cipher.default_keyset();
     let text = marked("scalar");
     watched("encrypt (keyset not loaded)", || {
-        let _: Ciphertext = rt
+        let _: SealedValue = rt
             .block_on(async { keyset.encrypt(text).with_credential(credential()).await })
             .unwrap();
     });
@@ -1369,7 +1369,7 @@ mod cancellation {
 
     use stack_encrypt::index::json::JsonPlaintext;
     use stack_encrypt::target::{json_document, Borrowed};
-    use stack_encrypt::{Ciphertext, EncryptInto, OpaqueBlob, Pending, StackCipher};
+    use stack_encrypt::{EncryptInto, OpaqueBlob, Pending, SealedValue, StackCipher};
     use stack_kms::{
         DataKey, DataKeySource, DataKeyWithTag, FakeDataKeySource, GenerateKeyPayload,
         IdentifiedBy, IndexKey, IndexKeySource, RetrieveKeyPayload, UnverifiedContext,
@@ -1492,15 +1492,15 @@ mod cancellation {
         });
         drop(source);
         let column = vec![marked("first"), marked("second")];
-        watched("Vec<String> -> Vec<Ciphertext>, dropped unpolled", || {
-            drop_unpolled::<Vec<Ciphertext>>(column.encrypt_into(&keyset), &requests);
+        watched("Vec<String> -> Vec<SealedValue>, dropped unpolled", || {
+            drop_unpolled::<Vec<SealedValue>>(column.encrypt_into(&keyset), &requests);
         });
         let text = marked("scalar");
-        watched("String -> Ciphertext, dropped unpolled", || {
+        watched("String -> SealedValue, dropped unpolled", || {
             drop_unpolled(keyset.encrypt(text), &requests);
         });
         let blob = note();
-        watched_for_leaks("OpaqueBlob -> Ciphertext, dropped unpolled", || {
+        watched_for_leaks("OpaqueBlob -> SealedValue, dropped unpolled", || {
             drop_unpolled(keyset.encrypt_with_context(blob, "docs/body"), &requests);
         });
         let query = frame(marked("query"));
@@ -1529,7 +1529,7 @@ mod cancellation {
         }
         drop(value);
         let document = JsonPlaintext::from(json_plaintext::document());
-        watched_for_leaks("JsonPlaintext -> Ciphertext, dropped unpolled", || {
+        watched_for_leaks("JsonPlaintext -> SealedValue, dropped unpolled", || {
             drop_unpolled(
                 keyset.encrypt_with_context(document, "docs/body"),
                 &requests,
@@ -1562,18 +1562,18 @@ mod cancellation {
         drop(source);
         let mut column = Some(vec![marked("first"), marked("second")]);
         in_flight(
-            "Vec<String> -> Vec<Ciphertext>, dropped in flight",
+            "Vec<String> -> Vec<SealedValue>, dropped in flight",
             &mut || {
                 let column = column.take().unwrap();
-                drop_in_flight::<Vec<Ciphertext>>(column.encrypt_into(&keyset), &requests);
+                drop_in_flight::<Vec<SealedValue>>(column.encrypt_into(&keyset), &requests);
             },
         );
         let mut text = Some(marked("scalar"));
-        in_flight("String -> Ciphertext, dropped in flight", &mut || {
+        in_flight("String -> SealedValue, dropped in flight", &mut || {
             drop_in_flight(keyset.encrypt(text.take().unwrap()), &requests);
         });
         let mut blob = Some(note());
-        in_flight("OpaqueBlob -> Ciphertext, dropped in flight", &mut || {
+        in_flight("OpaqueBlob -> SealedValue, dropped in flight", &mut || {
             let blob = blob.take().unwrap();
             drop_in_flight(keyset.encrypt_with_context(blob, "docs/body"), &requests);
         });
@@ -1611,7 +1611,7 @@ mod cancellation {
         drop(value);
         let mut document = Some(JsonPlaintext::from(json_plaintext::document()));
         in_flight(
-            "JsonPlaintext -> Ciphertext, dropped in flight",
+            "JsonPlaintext -> SealedValue, dropped in flight",
             &mut || {
                 let document = document.take().unwrap();
                 drop_in_flight(
@@ -1623,7 +1623,7 @@ mod cancellation {
 
         // The cipher is not poisoned: the same work runs once keys arrive.
         block.store(false, Ordering::SeqCst);
-        let sealed: Ciphertext = rt.block_on(async { keyset.encrypt(7u64).await }).unwrap();
+        let sealed: SealedValue = rt.block_on(async { keyset.encrypt(7u64).await }).unwrap();
         assert_eq!(
             rt.block_on(async { keyset.decrypt::<u64>(sealed).await })
                 .unwrap(),
@@ -1782,7 +1782,7 @@ mod opaque_blob {
         use super::*;
 
         use stack_encrypt::kms::FakeDataKeySource;
-        use stack_encrypt::{Ciphertext, StackCipher};
+        use stack_encrypt::{SealedValue, StackCipher};
 
         #[derive(Serialize, Zeroize)]
         struct Shelf {
@@ -1840,7 +1840,7 @@ mod opaque_blob {
         struct Sealed {
             rt: tokio::runtime::Runtime,
             cipher: StackCipher<FakeDataKeySource>,
-            sealed: Ciphertext,
+            sealed: SealedValue,
         }
 
         /// `source` sealed under a fresh cipher.
