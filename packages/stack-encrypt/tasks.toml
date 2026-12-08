@@ -119,3 +119,24 @@ run = "mise x --env test -- cargo mutants -p stack-encrypt --jobs 4"
 ["test:stack-encrypt:rust-crypto"]
 description = "Test stack-encrypt's library and heap hygiene with the RustCrypto AES-256-GCM backend"
 run = 'RUSTFLAGS="$RUSTFLAGS --cfg stack_encrypt_rust_crypto" mise x --env test -- cargo nextest run --locked -p stack-encrypt --all-features --lib --test heap_hygiene'
+
+# The library's unit tests on wasm32-wasip1, the target the Go guests build
+# for, with wasmtime as the runner. On that target the leaf cipher is the
+# RustCrypto backend. A column also yields while it seals. The task runs
+# cargo under `mise x --env test`, because mise.test.toml pins wasmtime.
+#
+# The `http` feature is off, as it is in a guest: the HTTP client does not
+# build for this target. Every other feature is on.
+#
+# Only the unit tests run. The tests under `tests/` use trybuild, threads,
+# and environment variables. A program on this target has none of them.
+#
+# On wasm a panic stops the program before the test harness prints captured
+# output, so `--nocapture` keeps the message of a failed assertion.
+["test:stack-encrypt:wasip1"]
+description = "Test stack-encrypt's unit tests on wasm32-wasip1, under wasmtime"
+env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime" }
+run = [
+  "rustup target add wasm32-wasip1",
+  "mise x --env test -- cargo test --locked -p stack-encrypt --target wasm32-wasip1 --no-default-features --features dynamic,jiff,rust_decimal,uuid,eql-simulator,test-support,testing --lib -- --nocapture",
+]

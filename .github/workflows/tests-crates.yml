@@ -383,6 +383,39 @@ jobs:
       - name: recipher-aead tests on wasm32-wasip1 (wasmtime)
         run: mise run test:recipher-aead:wasip1
 
+  # stack-encrypt's unit tests on wasm32-wasip1, with wasmtime as the test
+  # runner. The leaf cipher is the RustCrypto backend on this target. The
+  # task says which tests it runs and why.
+  stack-encrypt-wasip1:
+    name: stack-encrypt unit tests on wasm32-wasip1
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-D warnings"
+      # wasmtime is pinned in mise.test.toml, which mise loads only in the
+      # test environment.
+      MISE_ENV: test
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      # No install_args, as in `rust`: this installs (and caches) the whole
+      # test toolset, wasmtime with it.
+      - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4
+        with:
+          version: 2026.4.0
+          install: true
+          working_directory: .
+          cache: true
+          # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
+          cache_key_prefix: mise-v1-ubuntu-2404
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+
+      - name: stack-encrypt unit tests on wasm32-wasip1 (wasmtime)
+        run: mise run test:stack-encrypt:wasip1
+
   # rustdoc checks intra-doc links but never fetches a URL, so this checks
   # the web links in the crates' docs with lychee. It reads every crate under
   # packages/ except EQL, which has its own docs checks. lychee.toml holds

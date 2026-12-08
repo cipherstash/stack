@@ -225,7 +225,10 @@ stack-kms = { path = "../stack-kms", default-features = false, features = ["test
 # does not know, a request that got no answer) in a test double. Already in
 # the no-HTTP graph through stack-kms; it has no features of its own.
 zerokms-protocol = { workspace = true }
-tokio = { workspace = true, features = ["rt", "macros"] }
+# Not `workspace = true`: the workspace turns on tokio's `full` features, and
+# tokio does not build with those on wasm32. The tests need a runtime and the
+# `#[tokio::test]` macro only.
+tokio = { version = "1.47.1", default-features = false, features = ["rt", "macros"] }
 # Sets and restores the `CS_*` variables in the tests of the credentials each
 # `init` uses. `temp_env` runs those tests one at a time, as it does in
 # stack-auth's tests, because plain `cargo test` runs every test in one
