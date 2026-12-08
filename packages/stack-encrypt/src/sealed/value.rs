@@ -37,13 +37,13 @@ use vitaminc_protected::OpaqueDebug;
 /// and the leaf is self-describing so that a leaf lifted from a tree — what
 /// a database column holds — is too.
 ///
-/// The local ciphertext is itself a framed value — vitaminc's leaf wire
-/// format, versioned and owned by vitaminc — so the full stored byte string
-/// nests two framings, each led by its own version byte:
+/// The local ciphertext is itself a framed value. This crate owns that
+/// layout too, and the layout has a version byte of its own. So the full
+/// byte string nests two framings, each led by its own version byte:
 ///
 /// ```text
 /// ┌─ envelope (stack-encrypt, this table) ──────────────────────────────────────────────┐
-/// │ version ‖ keyset_id ‖ iv ‖ tag_len ‖ tag ‖ ┌─ local ciphertext (vitaminc) ───────────┐ │
+/// │ version ‖ keyset_id ‖ iv ‖ tag_len ‖ tag ‖ ┌─ local ciphertext (stack-encrypt) ──────┐ │
 /// │   0x01                                     │ version ‖ nonce ‖ ciphertext ‖ gcm_tag  │ │
 /// │                                            └─────────────────────────────────────────┘ │
 /// └─────────────────────────────────────────────────────────────────────────────────────┘
@@ -53,8 +53,8 @@ use vitaminc_protected::OpaqueDebug;
 /// tag, each bound by the layer that owns its framing: the envelope version
 /// and the keyset id through this crate's leaf-AAD derivation,
 /// `PAE("stack-encrypt/leaf", version, keyset_id, derived_aad, tag)`, and
-/// the inner version through vitaminc's `Context::for_leaf`, applied by
-/// the leaf cipher to the AAD it is handed. Relabel either version
+/// the inner version through recipher-aead's `Context::for_leaf`, applied
+/// by the leaf cipher to the AAD it is handed. Relabel either version
 /// byte, or re-point the leaf at another keyset, in storage and the leaf
 /// fails authentication rather than parsing under the wrong rules. Parsing
 /// is structural only — nothing about a decoded leaf is trusted until it
@@ -370,7 +370,7 @@ impl Ciphertext {
     }
 }
 /// The one sealed leaf, as a tree of leaves holds it. The bytes are the
-/// same: this is how a caller holding a `CipherText::Single` from
+/// same: this is how a caller holding a `StackCipherText::Single` from
 /// [`KeysetCipher::encrypt_tree`](crate::KeysetCipher::encrypt_tree) opens it
 /// through the owned API.
 impl From<SealedValue> for Ciphertext {

@@ -8,8 +8,8 @@
 //! describes itself once ([`Encrypt`]), and recipher-aead walks it into a
 //! staged tree of plaintext leaves. Sealing that tree derives each leaf's
 //! AAD from its place, and seals each leaf under its own data key. The
-//! result is a ciphertext tree ([`StackCipherText`], the analog of
-//! `AesCipherText`) whose leaves ([`SealedValue`]) each carry the ZeroKMS
+//! result is a ciphertext tree ([`StackCipherText`]) whose leaves
+//! ([`SealedValue`]) each carry the ZeroKMS
 //! metadata for their own data key — the keyset it was minted under
 //! included, which is why decrypting needs no keyset named and lives on the
 //! client's `StackCipher`.
@@ -789,9 +789,9 @@ impl<K> StackCipher<K> {
     /// `context`.
     ///
     /// One batched `retrieve_keys` call per keyset the leaves were sealed
-    /// under, every key under the [`Descriptor`] of `context`, then vitaminc
-    /// opens every leaf under the AAD it derives from the *same* `context` and
-    /// walks the result into `T`'s [`Decrypt`] sink. One context in,
+    /// under, every key under the [`Descriptor`] of `context`. Then every
+    /// leaf is opened under the AAD its place derives from the *same*
+    /// `context`. The result is walked into `T`'s [`Decrypt`] sink. One context in,
     /// and every leaf's AAD derived from it; there is no form of this call
     /// that takes two.
     ///
