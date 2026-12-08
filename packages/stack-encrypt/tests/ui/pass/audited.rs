@@ -3,7 +3,7 @@
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::{
-    nonempty, AuditMetadata, Ciphertext, DecryptFrom, DecryptSource, EncryptInto, EncryptTarget,
+    nonempty, AuditMetadata, SealedValue, DecryptFrom, DecryptSource, EncryptInto, EncryptTarget,
     Error, Pending, StackCipher, StackCipherText,
 };
 
@@ -17,7 +17,7 @@ struct EncryptedEmail {
 async fn calls(cipher: &StackCipher<FakeDataKeySource>) -> Result<(), Error> {
     let keyset = cipher.default_keyset();
     let facts = || AuditMetadata::new().with("purpose", "import");
-    let seal = || -> Pending<'_, Ciphertext, FakeDataKeySource> { keyset.encrypt(1i64) };
+    let seal = || -> Pending<'_, SealedValue, FakeDataKeySource> { keyset.encrypt(1i64) };
 
     let stored = seal().audit(facts()).await?;
     let _: i64 = keyset.decrypt(stored).audit(facts()).await?;

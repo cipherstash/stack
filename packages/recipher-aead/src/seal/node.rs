@@ -18,9 +18,8 @@ use vitaminc_protected::{OpaqueDebug, TimingSafeEq};
 /// The two parameters:
 ///
 /// - `Leaf` is the sealed leaf the cipher produces
-///   ([`Cipher::Leaf`](crate::Cipher::Leaf)) — e.g. [`LocalCipherText`](crate::LocalCipherText)
-///   for a local AES cipher, or an envelope leaf that additionally carries
-///   a wrapped data key.
+///   ([`Cipher::Leaf`](crate::Cipher::Leaf)). It may be the bytes an AES
+///   cipher writes. It may be an envelope leaf with a wrapped data key.
 /// - `P` is the passthrough payload. For the sink-based path it is a
 ///   [`PassthroughFrame`](crate::PassthroughFrame): [`Node`](crate::Node)
 ///   is this tree with that payload.

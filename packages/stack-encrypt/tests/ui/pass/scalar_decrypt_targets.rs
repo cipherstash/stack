@@ -1,4 +1,4 @@
-//! The targets that one `Ciphertext` decrypts into. Each must compile:
+//! The targets that one `SealedValue` decrypts into. Each must compile:
 //!
 //! - every scalar
 //! - a `Protected` of a scalar, and a nullable scalar
@@ -13,7 +13,7 @@ use stack_encrypt::dynamic::frame::OwnedFrame;
 use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid};
 use stack_encrypt::{
-    Ciphertext, Decrypt, DecryptFrom, KeysetCipher, OpaqueBlob, OpaqueDecode, Protected,
+    SealedValue, Decrypt, DecryptFrom, KeysetCipher, OpaqueBlob, OpaqueDecode, Protected,
     StackCipher,
 };
 use stack_kms::FakeDataKeySource;
@@ -81,7 +81,7 @@ fn targets() {
 async fn calls(
     cipher: &StackCipher<FakeDataKeySource>,
     keyset: &KeysetCipher<'_, FakeDataKeySource>,
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
 ) -> Result<(), stack_encrypt::Error> {
     let _: i64 = keyset.decrypt(ciphertext.clone()).await?;
     let _: Protected<String> = keyset
@@ -92,7 +92,7 @@ async fn calls(
     let _ = OwnedFrame::decrypt_from(ciphertext.clone(), cipher).await?;
     let _ = Email::decrypt_from(ciphertext.clone(), cipher).await?;
     let _: UserId = keyset.decrypt(ciphertext.clone()).await?;
-    // A column of ciphertexts is a `Vec<Ciphertext>`, with one scalar in
+    // A column of ciphertexts is a `Vec<SealedValue>`, with one scalar in
     // each ciphertext.
     let _ = Vec::<String>::decrypt_from(vec![ciphertext], keyset).await?;
     Ok(())

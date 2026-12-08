@@ -244,11 +244,11 @@ impl<T> AcceptsContext for ExpectedContext<T> {
 /// Keep an owned context when the same value is needed for sealing and opening:
 ///
 /// ```no_run
-/// use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto};
+/// use stack_encrypt::{DecryptFrom, EncryptInto, SealedValue};
 /// use stack_encrypt::context::ScalarContext;
 /// # async fn example<K: stack_encrypt::kms::DataKeySource + stack_encrypt::kms::IndexKeySource + Sync + 'static>(cipher: &stack_encrypt::StackCipher<K>) -> Result<(), stack_encrypt::Error> {
 /// let context = ScalarContext::from(("users", "age"));
-/// let encrypted: Ciphertext = 42i32
+/// let encrypted: SealedValue = 42i32
 ///     .encrypt_into_with_context(&cipher.default_keyset(), context.clone())
 ///     .await?;
 /// let age = i32::decrypt_from_with_context(encrypted, cipher, context).await?;

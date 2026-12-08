@@ -200,7 +200,7 @@ pub enum Error {
     #[error(transparent)]
     #[diagnostic(transparent)]
     Input(Box<crate::error::refusal::Error>),
-    /// A [`transcode::Visitor`](crate::sealed::transcode::Visitor) was handed
+    /// A [`Visitor`](crate::sealed::Visitor) was handed
     /// an encrypted output shape its destination does not accept: a scalar
     /// destination offered a sequence, say. Raised by the visitor's default
     /// methods, so a destination only has to describe the shapes it stores.

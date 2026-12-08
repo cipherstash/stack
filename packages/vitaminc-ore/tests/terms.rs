@@ -148,7 +148,7 @@ fn order_terms_beside_encryption_see_the_same_walk() {
     let mut ordered = Vec::new();
     let (planned, ()) = Record
         .visit(Tee(
-            EncryptSink::root("users/v1"),
+            EncryptSink::new(),
             Terms::<EncryptError<core::convert::Infallible>, Order>::by(
                 Order::new(OrderTarget::I32),
                 &mut ordered,

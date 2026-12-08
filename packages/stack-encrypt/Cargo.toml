@@ -44,7 +44,7 @@ stack-encrypt-jsonpath = { path = "../stack-encrypt-jsonpath", version = "0.3.0"
 # `NonEmpty::with`, `From<integer> for NonEmpty` (#314) and the parts view
 # (#318), all of which this crate relies on. All five must share one
 # version or the aead crate is duplicated.
-recipher-aead = { workspace = true, features = ["aes"] }
+recipher-aead = { workspace = true }
 vitaminc-hmac = { workspace = true }
 # Equality terms derive over `recipher-normalize`'s encoding of a value
 # (the workspace turns on vitaminc-prf's `normalize` feature): one term per
@@ -129,6 +129,31 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror = { workspace = true }
 uuid = { workspace = true }
 zeroize = { workspace = true }
+# The bytes of a sealed leaf (`sealed::ciphertext`), and their serde form:
+# one byte string.
+bytes = { version = "1", features = ["serde"] }
+
+# The leaf cipher, AES-256-GCM (`cipher::aes`): aws-lc-rs on native targets,
+# RustCrypto's aes-gcm on wasm32.
+#
+# Each dependency is declared only for the targets that use it. A wasm32
+# build never has aws-lc-rs. A native build has aes-gcm only with the cfg
+# below.
+#
+# The `stack_encrypt_rust_crypto` cfg makes a native build use the
+# RustCrypto backend, so its tests run on the host. Add it to RUSTFLAGS:
+# `RUSTFLAGS="$RUSTFLAGS --cfg stack_encrypt_rust_crypto"`. It is not an
+# API.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+aws-lc-rs = { version = "1.17.0" }
+
+[target.'cfg(any(target_arch = "wasm32", stack_encrypt_rust_crypto))'.dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "zeroize"] }
+
+# Declares the cfg above to rustc, so a build that tests for it does not
+# warn.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(stack_encrypt_rust_crypto)'] }
 
 [features]
 default = ["http", "jiff", "rust_decimal", "uuid"]
@@ -200,7 +225,10 @@ stack-kms = { path = "../stack-kms", default-features = false, features = ["test
 # does not know, a request that got no answer) in a test double. Already in
 # the no-HTTP graph through stack-kms; it has no features of its own.
 zerokms-protocol = { workspace = true }
-tokio = { workspace = true, features = ["rt", "macros"] }
+# Not `workspace = true`: the workspace turns on tokio's `full` features, and
+# tokio does not build with those on wasm32. The tests need a runtime and the
+# `#[tokio::test]` macro only.
+tokio = { version = "1.47.1", default-features = false, features = ["rt", "macros"] }
 # Sets and restores the `CS_*` variables in the tests of the credentials each
 # `init` uses. `temp_env` runs those tests one at a time, as it does in
 # stack-auth's tests, because plain `cargo test` runs every test in one
@@ -216,7 +244,7 @@ trybuild = "1"
 # stack-guest-abi takes it: `std` carries the failure persistence and the
 # ChaCha RNG the runs are seeded with, and nothing else is needed.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
-# A binary Serde format for `Ciphertext`'s bytes form (tests/scalar.rs).
+# A binary Serde format, for the tests of `SealedValue`'s `serde` form.
 # Already in the graph through vitaminc-traits.
 rmp-serde = "1.3"
 

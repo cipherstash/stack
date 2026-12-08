@@ -145,7 +145,7 @@ fn slot<'a>(fields: &'a mut [(String, StackCipherText)], key: &str) -> &'a mut S
 fn plain() -> StackCipherText {
     CipherText::Passthrough(common::passthrough(34_i32))
 }
-// Ciphertext deliberately has no Clone implementation. Copy public test storage.
+// SealedValue deliberately has no Clone implementation. Copy public test storage.
 fn copy_tree(tree: &StackCipherText) -> StackCipherText {
     use stack_encrypt::{PassthroughFrame, SealedValue};
     let leaf = |v: &SealedValue| SealedValue::from_bytes(&v.to_bytes()).unwrap();

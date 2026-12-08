@@ -52,7 +52,7 @@ func TestEachKindCarriesItsDiagnostic(t *testing.T) {
 		{"a ciphertext that is not a sealed value", func() error {
 			_, err := testusers.Decrypt(ctx, cipher, truncated)
 			return err
-		}, encrypt.ErrEncoding, "stack_encrypt::leaf_truncated"},
+		}, encrypt.ErrEncoding, "stack_encrypt::sealed_truncated"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

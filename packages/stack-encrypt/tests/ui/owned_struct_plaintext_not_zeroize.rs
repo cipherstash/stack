@@ -2,7 +2,7 @@
 //! is responsible for wiping what it seals, and this bound declares that
 //! responsibility.
 use stack_encrypt::target::EncryptTarget;
-use stack_encrypt::Ciphertext;
+use stack_encrypt::SealedValue;
 
 struct User {
     email: String,
@@ -11,7 +11,7 @@ struct User {
 #[derive(EncryptTarget)]
 #[stash(struct = User, scope = "users")]
 struct EncryptedUser {
-    email: Ciphertext,
+    email: SealedValue,
 }
 
 fn main() {}

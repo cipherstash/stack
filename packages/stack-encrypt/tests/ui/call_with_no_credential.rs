@@ -10,20 +10,20 @@
 use stack_auth::{CredentialPerCall, OidcFederationStrategy};
 use stack_encrypt::kms::{FakeCredentialKeySource, StackKms};
 use stack_encrypt::{
-    nonempty, AuditMetadata, Ciphertext, EncryptInto, KeysetCipher, Pending, StackCipherText,
+    nonempty, AuditMetadata, SealedValue, EncryptInto, KeysetCipher, Pending, StackCipherText,
 };
 
 type OverOidc = StackKms<OidcFederationStrategy<CredentialPerCall>>;
 
-async fn over_a_test_source(call: Pending<'_, Ciphertext, FakeCredentialKeySource>) {
+async fn over_a_test_source(call: Pending<'_, SealedValue, FakeCredentialKeySource>) {
     let _ = call.await;
 }
 
-async fn over_an_oidc_strategy(call: Pending<'_, Ciphertext, OverOidc>) {
+async fn over_an_oidc_strategy(call: Pending<'_, SealedValue, OverOidc>) {
     let _ = call.await;
 }
 
-async fn audited(call: Pending<'_, Ciphertext, FakeCredentialKeySource>) {
+async fn audited(call: Pending<'_, SealedValue, FakeCredentialKeySource>) {
     let _ = call.audit(AuditMetadata::new()).await;
 }
 

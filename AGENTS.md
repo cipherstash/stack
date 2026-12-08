@@ -760,8 +760,8 @@ The AEAD crates (`recipher-aead`, `recipher-frame`, `recipher-derive`) and
 - `recipher-normalize`: old name `vitaminc-normalize`.
 
 Their owner publishes them by hand; release-plz does not. The AES-256-GCM
-cipher is in `recipher-aead`, behind its `aes` feature, so nothing here
-uses `vitaminc-encrypt` 0.10.
+leaf cipher is in `stack-encrypt` (`cipher::aes`), so nothing here uses
+`vitaminc-encrypt` 0.10.
 
 `vitaminc-prf` and `vitaminc-ore` moved here from `cipherstash/vitaminc`
 too. They keep their names, and are not published from here yet. They

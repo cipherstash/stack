@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use recipher_aead::{
     decrypt, encrypt, Bytes, Context, DecodeError, Decrypt, DecryptError, Encrypt, EncryptRef,
-    FixedType, Int, IntoAad, Logical, MapSink, Physical, Raw, SeqSink, Sink, SourceError,
+    FixedType, Int, Logical, MapSink, Physical, Raw, SeqSink, Sink, SourceError,
 };
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::ZeroizeOnDrop;
@@ -417,8 +417,7 @@ fn passthrough_fields_travel_in_the_clear_and_come_back() {
 
     // Only the sealed fields are leaves; the passthrough ones are frames.
     let sealed = encrypt(row.clone(), &Mock, "ctx").expect("encrypts");
-    let leaves = recipher_aead::seal::leaves_with_aad(sealed, &"ctx".into_aad());
-    assert_eq!(leaves.len(), 2);
+    assert_eq!(sealed.leaf_count(), 2);
 
     let sealed = encrypt(row.clone(), &Mock, "ctx").expect("encrypts");
     let back: Row = decrypt(&Mock, sealed, "ctx").expect("decodes");
@@ -816,9 +815,8 @@ fn a_struct_with_borrowed_fields_walks_the_same_by_reference() {
     assert_eq!(by_value[0], Event::Map(Some(7)));
     assert_eq!(record(&user), by_value);
     let sealed = encrypt(&user, &Mock, "ctx").expect("encrypts");
-    let leaves = recipher_aead::seal::leaves_with_aad(sealed, &"ctx".into_aad());
     // Every scalar but the passthrough tenant is a leaf.
-    assert_eq!(leaves.len(), 7);
+    assert_eq!(sealed.leaf_count(), 7);
 }
 
 // Custody: a walk that fails part way wipes the fields it did not reach,

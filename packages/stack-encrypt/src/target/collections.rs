@@ -5,7 +5,7 @@
 //! A collection declares nothing of its own. A collection's `ContextInput` is
 //! the element target's, so the element target decides once whether a caller can
 //! omit a context or must give one. The same rule then applies to the whole
-//! collection. For example, a `Vec<Ciphertext>` needs no caller context, but
+//! collection. For example, a `Vec<SealedValue>` needs no caller context, but
 //! a collection of a `RequiredContext` target does. `Default` does not affect
 //! this.
 //!
@@ -22,8 +22,8 @@
 //!
 //! A `Vec<u8>` is not a collection. Vitamin C encrypts a `Vec<u8>` as one
 //! byte string, and `u8` is not an opaque scalar. So
-//! `vec![1u8].encrypt_into::<Vec<Ciphertext>, _>(..)` does not compile. A
-//! `Vec<u8>` encrypts into one `Ciphertext`, and a `Vec<Vec<u8>>` is a
+//! `vec![1u8].encrypt_into::<Vec<SealedValue>, _>(..)` does not compile. A
+//! `Vec<u8>` encrypts into one `SealedValue`, and a `Vec<Vec<u8>>` is a
 //! collection of them. A nullable element, `Option<S>`, is not an opaque scalar either.
 use super::{DecryptSource, Decryption, EncryptTarget, Encryption};
 use crate::Pending;

@@ -14,7 +14,7 @@ use std::task::{Context, Waker};
 
 use common::frames::frame;
 use stack_encrypt::dynamic::{frame::OwnedFrame, record};
-use stack_encrypt::{Ciphertext, EncryptInto, Pending, StackCipher, StackCipherText};
+use stack_encrypt::{EncryptInto, Pending, SealedValue, StackCipher, StackCipherText};
 use stack_kms::{
     DataKey, DataKeySource, DataKeyWithTag, FakeDataKeySource, GenerateKeyError,
     GenerateKeyPayload, IdentifiedBy, IndexKey, IndexKeySource, RetrieveKeyPayload,
@@ -263,7 +263,7 @@ async fn cancelling_in_flight_decrypt_drops_provider_and_captures() {
 fn owned_column<'a>(
     keyset: &'a stack_encrypt::KeysetCipher<'_, Source>,
     count: usize,
-) -> Pending<'a, Vec<Ciphertext>, Source> {
+) -> Pending<'a, Vec<SealedValue>, Source> {
     vec![String::from("lifecycle-input"); count].encrypt_into(keyset)
 }
 

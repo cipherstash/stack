@@ -3,9 +3,9 @@
 //! suggests borrowing it.
 
 use stack_encrypt::kms::FakeDataKeySource;
-use stack_encrypt::{Ciphertext, DecryptFrom, StackCipher};
+use stack_encrypt::{SealedValue, DecryptFrom, StackCipher};
 
-fn by_value(ciphertext: Ciphertext, cipher: StackCipher<FakeDataKeySource>) {
+fn by_value(ciphertext: SealedValue, cipher: StackCipher<FakeDataKeySource>) {
     let _ = i32::decrypt_from(ciphertext, cipher);
 }
 

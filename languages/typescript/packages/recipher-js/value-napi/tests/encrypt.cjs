@@ -1,7 +1,7 @@
 // Every row of the ADR 0001 section 6 mapping, encrypted and decrypted
-// through real AES-256-GCM by the sink-based cipher, with the value walked
-// in place on the way in and built by the sink on the way out. Run by
-// tests/node.rs with the test addon's path.
+// by Stack Encrypt over an in-memory key source. The value is walked into a
+// frame on the way in, and built from the decrypted frame on the way out.
+// Run by tests/node.rs with the test language binding's path.
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const addon = require(path.resolve(process.argv[2]))

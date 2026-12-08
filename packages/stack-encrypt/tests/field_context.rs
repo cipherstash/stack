@@ -21,8 +21,8 @@ use stack_encrypt::context::{Bind, CallerContext, ContextFromField, NoCallerCont
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptField, DecryptSource, EncryptTarget, Encryption};
 use stack_encrypt::{
-    nonempty, Ciphertext, ContextPiece, DecryptFrom, Descriptor, EncryptInto, Encrypted, Error,
-    IntoContext, MaybeEmpty, NonEmpty, PlanError,
+    nonempty, ContextPiece, DecryptFrom, Descriptor, EncryptInto, Encrypted, Error, IntoContext,
+    MaybeEmpty, NonEmpty, PlanError, SealedValue,
 };
 use zeroize::Zeroize;
 mod common;
@@ -82,7 +82,7 @@ impl ContextFromField for Column {
 struct Stored {
     #[stash(context_field)]
     column: Column,
-    c: Ciphertext,
+    c: SealedValue,
     hm: EqualityTerm,
 }
 

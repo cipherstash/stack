@@ -15,7 +15,7 @@
 // One context per target, threaded through the declaration tree:
 // packages/stack-encrypt/docs/adr/0004-one-context-per-target-threaded-through-the-declaration-tree.md.
 use super::conversion::{DecryptSource, EncryptTarget};
-use super::core::{encrypt_native, open_native, Term};
+use super::core::{encrypt_opaque, open_opaque, Term};
 use super::source::{
     Borrowed, ConsumeSource, Guarded, Held, Owned, Source, SourceMode, WipeSource,
 };
@@ -25,9 +25,11 @@ use crate::context::{AcceptsContext, NoCallerContext, RequiredContext};
 use crate::context::{
     AeadContext, CallerContext, DeclaredContext, Extends, StoredContext, StoredParts,
 };
+use crate::context::{OptionalContext, ScalarContext};
 use crate::index::json::{JsonDocument, JsonOptions, JsonPlaintext, JsonTerms};
 use crate::Pending;
 use crate::{Error, IntoContext, KeysetCipher, MaybeEmpty, NonEmpty, StackCipher, StackCipherText};
+use crate::{OpaqueDecode, OpaqueEncode, SealedValue};
 use recipher_aead::EncryptRef;
 use stack_kms::MaybeSend;
 use std::fmt;
@@ -240,16 +242,14 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
             mode: PhantomData,
         }
     }
-    /// Drive the destination's [`Visitor`](crate::sealed::transcode::Visitor) from
+    /// Drive the destination's [`Visitor`](crate::sealed::Visitor) from
     /// this operation's native output, moving leaves and markers across
     /// without an intermediate tree.
-    pub fn transcode<U: crate::sealed::transcode::Transcode + 'static>(
-        self,
-    ) -> Encryption<'s, S, U, K, Ctx, M>
+    pub fn transcode<U: crate::sealed::Transcode + 'static>(self) -> Encryption<'s, S, U, K, Ctx, M>
     where
-        T: crate::sealed::transcode::Reader,
+        T: crate::sealed::Reader,
     {
-        self.try_map(|output| crate::sealed::transcode::Reader::read(output, U::visitor()))
+        self.try_map(|output| crate::sealed::Reader::read(output, U::visitor()))
     }
     /// Run both descriptions over the same source, under the one context this
     /// description is handed, settling their key requests in one batch.
@@ -1076,8 +1076,8 @@ where
     Encryption {
         build: Box::new(move |source, cipher, cx: AeadContext| match cx.sealable() {
             Ok(ctx) => match source.into_held() {
-                Held::Lent(source) => encrypt_native(source.lend(), cipher, ctx),
-                Held::Given(source) => encrypt_native(source, cipher, ctx),
+                Held::Lent(source) => encrypt_opaque(source.lend(), cipher, ctx),
+                Held::Given(source) => encrypt_opaque(source, cipher, ctx),
             },
             Err(e) => {
                 M::wipe(source);
@@ -1104,7 +1104,7 @@ where
 pub fn scalar_ciphertext<'s, S: crate::OpaqueEncode, K: 'static>() -> Encryption<
     's,
     S,
-    crate::Ciphertext,
+    crate::SealedValue,
     K,
     crate::context::OptionalContext<crate::context::ScalarContext>,
 > {
@@ -1112,7 +1112,7 @@ pub fn scalar_ciphertext<'s, S: crate::OpaqueEncode, K: 'static>() -> Encryption
         build: Box::new(
             move |source, cipher, context: crate::context::OptionalContext<crate::context::ScalarContext>| {
                 let piece = context.piece();
-                crate::sealed::ciphertext::sealed::Encode::seal(source.borrowed(), cipher, piece.clone())
+                crate::value::opaque::sealed::Encode::seal(source.borrowed(), cipher, piece.clone())
                     .under_context(piece.clone(), piece)
             },
         ),
@@ -1595,7 +1595,7 @@ pub fn open<P: crate::Decrypt + zeroize::Zeroize + Send + 'static, K: 'static>(
 ) -> Decryption<P, K> {
     let context = context.into();
     Decryption::open(Box::new(move |cipher| match context.validated() {
-        Ok(ctx) => open_native(tree, cipher, ctx).wiping(),
+        Ok(ctx) => open_opaque(tree, cipher, ctx).wiping(),
         Err(e) => Pending::failed(cipher, e),
     }))
 }
@@ -1742,6 +1742,34 @@ impl<P: crate::Decrypt + zeroize::Zeroize + Send + 'static> DecryptSource<P> for
     type ContextInput = RequiredContext<AeadContext>;
     fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<P, K> {
         open(self, context.into_inner())
+    }
+}
+impl<S: OpaqueEncode> EncryptTarget<S> for SealedValue {
+    type ContextInput = OptionalContext<ScalarContext>;
+    fn encryption<'s, K: 'static>() -> Encryption<'s, S, Self, K, Self::ContextInput>
+    where
+        S: 's,
+    {
+        crate::target::scalar_ciphertext()
+    }
+}
+impl<P: OpaqueDecode> DecryptSource<P> for SealedValue {
+    type ContextInput = OptionalContext<ScalarContext>;
+    fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<P, K> {
+        let context = context.piece();
+        Decryption::from_open(move |cipher| P::open(self, cipher, context))
+    }
+}
+/// A ciphertext is what a record decrypts. As a field of a derived record, it
+/// is the field that can be decrypted, beside any terms.
+impl crate::target::Decryptable for SealedValue {
+    const DECRYPTABLE: bool = true;
+}
+impl<P: OpaqueDecode, Ctx: Into<OptionalContext<ScalarContext>>> crate::target::DecryptField<P, Ctx>
+    for SealedValue
+{
+    fn decryption_field<K: 'static>(self, context: Ctx) -> Option<Decryption<P, K>> {
+        Some(self.decryption(context.into()))
     }
 }
 impl<S: crate::Encrypt + EncryptRef + zeroize::Zeroize> EncryptTarget<S>

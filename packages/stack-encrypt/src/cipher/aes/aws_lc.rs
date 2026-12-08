@@ -1,7 +1,7 @@
 //! `aws-lc-rs` backend for AES-256-GCM.
 
-use crate::Unspecified;
 use aws_lc_rs::aead::{Aad as LcAad, LessSafeKey, Nonce as LcNonce, UnboundKey, AES_256_GCM};
+use recipher_aead::Unspecified;
 use zeroize::Zeroize;
 
 /// The AES-GCM tag length.

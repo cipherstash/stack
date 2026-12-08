@@ -21,8 +21,8 @@ use stack_encrypt::target::{
     DecryptField, DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption, Owned,
 };
 use stack_encrypt::{
-    nonempty, Ciphertext, Controlled, DecryptFrom, EncryptInto, Encrypted, Error, NonEmpty,
-    Protected, StackCipherText,
+    nonempty, Controlled, DecryptFrom, EncryptInto, Encrypted, Error, NonEmpty, Protected,
+    SealedValue, StackCipherText,
 };
 use zeroize::Zeroize;
 mod common;
@@ -44,8 +44,8 @@ struct User {
 struct EncryptedUser {
     #[stash(passthrough)]
     id: u64,
-    name: Ciphertext,
-    email: Ciphertext,
+    name: SealedValue,
+    email: SealedValue,
     #[stash(passthrough)]
     created_at: i64,
 }
@@ -153,7 +153,7 @@ impl Drop for Secret {
         assert!(self.value.is_empty(), "sealed plaintext dropped unwiped");
     }
 }
-struct SecretCiphertext(Ciphertext);
+struct SecretCiphertext(SealedValue);
 impl EncryptTarget<Secret> for SecretCiphertext {
     type ContextInput = OptionalContext<ScalarContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, Secret, Self, K, Self::ContextInput> {
@@ -683,7 +683,7 @@ fn flagged(value: &str) -> (Flagged, Arc<AtomicBool>) {
 /// is `"panics"`. The panic happens inside the default owned guard, while the
 /// field's description runs.
 // These tests only encrypt, so the ciphertext is never read.
-struct FlaggedCiphertext(#[allow(dead_code)] Ciphertext);
+struct FlaggedCiphertext(#[allow(dead_code)] SealedValue);
 impl EncryptTarget<Flagged> for FlaggedCiphertext {
     type ContextInput = OptionalContext<ScalarContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, Flagged, Self, K, Self::ContextInput> {
@@ -758,7 +758,7 @@ async fn a_panicking_field_declaration_wipes_the_sealed_fields_after_it() {
 
 /// Seals a `Flagged` through a declaration that panics while it is built. At
 /// that point, `encrypt_into` is holding only the plaintext.
-struct UnconstructedCiphertext(#[allow(dead_code)] Ciphertext);
+struct UnconstructedCiphertext(#[allow(dead_code)] SealedValue);
 impl EncryptTarget<Flagged> for UnconstructedCiphertext {
     type ContextInput = OptionalContext<ScalarContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, Flagged, Self, K, Self::ContextInput> {
@@ -808,7 +808,7 @@ async fn a_declaration_that_panics_while_constructed_wipes_the_plaintext() {
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(plaintext = String)]
 struct SearchableEmail {
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     equality: EqualityTerm,
 }
 
@@ -817,7 +817,7 @@ struct SearchableEmail {
 struct SearchableUser {
     #[stash(passthrough)]
     id: u64,
-    name: Ciphertext,
+    name: SealedValue,
     email: SearchableEmail,
     #[stash(passthrough)]
     created_at: i64,
@@ -916,8 +916,8 @@ struct Address {
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(struct = Address, scope = "addresses")]
 struct EncryptedAddress {
-    street: Ciphertext,
-    city: Ciphertext,
+    street: SealedValue,
+    city: SealedValue,
 }
 
 #[derive(Debug, PartialEq, Clone, Zeroize)]
@@ -936,10 +936,10 @@ struct EncryptedAccount {
     /// A sealed field with another name. Its context uses the name of the
     /// plaintext field.
     #[stash(from = holder)]
-    owner: Ciphertext,
+    owner: SealedValue,
     /// A sealed field whose context uses a fixed segment.
     #[stash(from = opened, identity = "opened_at")]
-    opened: Ciphertext,
+    opened: SealedValue,
     /// A nested record. Its fields have their own contexts, extended by the
     /// context of this field.
     address: EncryptedAddress,
@@ -980,7 +980,7 @@ async fn nested_renamed_and_pinned_fields_compose_their_contexts() {
 struct TextEq {
     #[stash(context_field)]
     identifier: &'static str,
-    c: Ciphertext,
+    c: SealedValue,
     hm: EqualityTerm,
 }
 
@@ -1052,7 +1052,7 @@ struct SealedName {
     #[stash(decrypt)]
     c: StackCipherText,
     #[allow(dead_code)]
-    shadow: Ciphertext,
+    shadow: SealedValue,
 }
 
 /// The ciphertext with its terms, as one structural leaf of an owned record.
@@ -1065,7 +1065,7 @@ struct Indexed {
 /// Generic over the plaintext: any plaintext that every field accepts.
 #[derive(EncryptTarget, DecryptSource)]
 struct SearchableText {
-    c: Ciphertext,
+    c: SealedValue,
     hm: EqualityTerm,
     m: MatchTerms,
 }
@@ -1151,7 +1151,7 @@ async fn plaintext_records_compose_structural_and_opaque_leaves() {
 /// A target that supplies every context itself can be a field of a `plaintext`
 /// record only if that record also takes no context. Here it is used on its
 /// own, and in a column.
-struct FixedInteger(Ciphertext);
+struct FixedInteger(SealedValue);
 impl EncryptTarget<i32> for FixedInteger {
     type ContextInput = NoCallerContext;
     fn encryption<'s, K: 'static>() -> Encryption<'s, i32, Self, K, Self::ContextInput> {

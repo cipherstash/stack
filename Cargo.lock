@@ -2946,11 +2946,6 @@ dependencies = [
 name = "recipher-aead"
 version = "0.10.0"
 dependencies = [
- "aes-gcm",
- "aws-lc-rs",
- "bytes",
- "futures-executor",
- "futures-util",
  "jiff",
  "quickcheck",
  "quickcheck_macros",
@@ -2964,7 +2959,6 @@ dependencies = [
  "vitaminc-context 0.10.0",
  "vitaminc-prf",
  "vitaminc-protected 0.10.0",
- "vitaminc-random 0.10.0",
  "zeroize",
 ]
 
@@ -3002,7 +2996,6 @@ dependencies = [
 name = "recipher-normalize"
 version = "0.10.0"
 dependencies = [
- "futures-executor",
  "jiff",
  "orderable-bytes",
  "quickcheck",
@@ -3421,9 +3414,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -3701,8 +3694,11 @@ dependencies = [
 name = "stack-encrypt"
 version = "0.3.0"
 dependencies = [
+ "aes-gcm",
+ "aws-lc-rs",
  "base64ct",
  "base85-simd",
+ "bytes",
  "clww-ore",
  "futures",
  "jiff",

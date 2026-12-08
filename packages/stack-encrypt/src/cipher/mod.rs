@@ -4,12 +4,12 @@
 //! `StackCipher` belongs to one ZeroKMS client; a [`KeysetCipher`] — the
 //! cipher bound to one of that client's keysets — seals values whose
 //! per-leaf keys are ZeroKMS data keys, minted under that keyset, rather
-//! than one fixed key. The value side is vitaminc's: a value describes
-//! itself once ([`Encrypt`]), vitaminc plans it into a tree of pending
-//! leaves, each with its tagged plaintext and the AAD its place derives,
-//! and a bytes-only [`Cipher`] seals and opens one leaf at a time. The
-//! result is a ciphertext tree ([`StackCipherText`], the analog of
-//! `AesCipherText`) whose leaves ([`SealedValue`]) each carry the ZeroKMS
+//! than one fixed key. The value side is recipher-aead's: a value
+//! describes itself once ([`Encrypt`]), and recipher-aead walks it into a
+//! staged tree of plaintext leaves. Sealing that tree derives each leaf's
+//! AAD from its place, and seals each leaf under its own data key. The
+//! result is a ciphertext tree ([`StackCipherText`]) whose leaves
+//! ([`SealedValue`]) each carry the ZeroKMS
 //! metadata for their own data key — the keyset it was minted under
 //! included, which is why decrypting needs no keyset named and lives on the
 //! client's `StackCipher`.
@@ -18,36 +18,30 @@
 //!
 //! Data-key generation/retrieval is an async ZeroKMS round-trip, and each
 //! leaf needs its own key, so the keys are fetched for the whole tree
-//! before any leaf is sealed or opened. The AES work stays in vitaminc's
-//! synchronous walk:
+//! before any leaf is sealed or opened. The AES work is one synchronous
+//! pass over the tree:
 //!
-//! * **Encrypt** — [`PendingStackCipherText::plan`] walks the value into
-//!   vitaminc's pending tree and does no I/O. A single
-//!   [`PendingStackCipherText::into_pending`] (or the [`KeysetCipher::encrypt_tree`]
-//!   convenience) then batches **one** `generate_keys` call for the whole
-//!   tree, under the handle's keyset, and seals every leaf through
-//!   `MintedKeys`, the sealing half of this crate's [`Cipher`], one key per
-//!   leaf in walk order.
-//! * **Decrypt** — [`StackCipher::decrypt`] batches **one** `retrieve_keys`
-//!   call per keyset the leaves were sealed under and zips each key onto
-//!   its leaf. vitaminc's [`decrypt`](fn@recipher_aead::decrypt) then opens
-//!   every leaf through `BoundKeys`, the opening half, and walks the opened
-//!   tree into the value's [`Decrypt`] sink.
+//! * **Encrypt** — [`KeysetCipher::encrypt_tree`] walks the value into a
+//!   staged tree and does no I/O. It then makes **one** `generate_keys`
+//!   call for the whole tree, under the handle's keyset. `seal_tree` seals
+//!   every leaf under the next key, in walk order.
+//! * **Decrypt** — [`StackCipher::decrypt`] makes **one** `retrieve_keys`
+//!   call for each keyset the leaves were sealed under. `open_tree` opens
+//!   every leaf under the next key, in the same order. It then walks the
+//!   opened tree into the value's [`Decrypt`] sink.
 //!
-//! Neither half is vitaminc's `AsyncCipher`. Its `seal_many` batches the
-//! leaves of one document, but a ZeroKMS request names the descriptor of
-//! the context the whole tree is sealed under, which a leaf's derived AAD
-//! does not carry, and the target layer merges the key requests of many
-//! documents (the fields of a record, the rows of a column) into one call
-//! (RFC 0002). So the fetch is the target layer's
-//! [`Pending`](crate::Pending), and the cipher vitaminc drives is
-//! the synchronous one.
+//! The keys are fetched outside the walk. A ZeroKMS request names the
+//! descriptor of the context the whole tree is sealed under, which a
+//! leaf's derived AAD does not carry. The target layer also merges the key
+//! requests of many documents (the fields of a record, the rows of a
+//! column) into one call. So the fetch is the target layer's
+//! [`Pending`](crate::Pending), and the walk seals and opens with the keys
+//! in hand.
 //!
 //! ## AAD derivation
 //!
-//! vitaminc derives each leaf's AAD from the caller's, on both sides, with
-//! the same domain-separated derivations every vitaminc cipher gets, so the
-//! container *shape* is authenticated:
+//! recipher-aead derives each leaf's AAD from the caller's, on both sides,
+//! in one function, so the container *shape* is authenticated:
 //!
 //! * sequence elements are sealed under [`Context::for_sequence_element`];
 //! * map values under [`Context::for_map_entry`] of their cleartext key (so
@@ -61,12 +55,12 @@
 //!
 //! ## Leaf crypto and wire format
 //!
-//! Each leaf ([`SealedValue`]) stores the ZeroKMS keyset id, `iv` and key
-//! `tag` — enough to retrieve the data key — plus a vitaminc
-//! [`LocalCipherText`](recipher_aead::LocalCipherText) sealed under that key by
-//! [`recipher_aead::aes::Aes256Cipher`] (AES-256-GCM via vitaminc's backend:
-//! `aws-lc-rs` on native, RustCrypto on wasm32; vitaminc's own random nonce
-//! and versioned leaf layout). The leaf AAD is the labelled derivation
+//! Each leaf ([`SealedValue`]) has the ZeroKMS keyset id, `iv` and key
+//! `tag`. They are enough to retrieve the data key. It also has the leaf's
+//! bytes, sealed under that key with AES-256-GCM by this crate's
+//! `cipher::aes` module. The backend is aws-lc-rs on native targets and
+//! RustCrypto on wasm32. Each leaf has a random nonce and a versioned
+//! layout. The leaf AAD is the labelled derivation
 //! `leaf_aad` (private):
 //! `PAE("stack-encrypt/leaf", version, keyset_id, derived_aad, tag)`, with
 //! [`SealedValue::FORMAT_VERSION`] — the version byte that prefixes the
@@ -76,8 +70,7 @@
 //! rules, and one re-pointed at another keyset fails instead of asking that
 //! keyset for a key it never minted. The `tag` is always bound, so the
 //! ciphertext is cryptographically tied to its ZeroKMS data key (key
-//! binding); a caller AAD (e.g. a [`ContextTag`](recipher_aead::ContextTag))
-//! adds a further binding layer.
+//! binding); the caller's context adds a further binding layer.
 //! Every data key is requested under a ZeroKMS **descriptor**: the context
 //! the tree is sealed under, rendered as a string by
 //! [`Descriptor`]. ZeroKMS HMACs the descriptor into the
@@ -91,6 +84,7 @@
 //! concatenation). A compatibility module can be added later to read existing
 //! records as customers of `cipherstash-client` migrate.
 
+pub(crate) mod aes;
 pub mod audit;
 mod builder;
 pub mod credential;
@@ -105,14 +99,12 @@ pub use pending::{CipherRef, PendingFuture, Request, Responses};
 #[cfg(feature = "dynamic")]
 pub(crate) use pending::{Step, YIELD_EVERY};
 
-use std::cell::RefCell;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
-use recipher_aead::seal::seal_all;
+use recipher_aead::seal::{open_with, OpenError};
 use recipher_aead::{
-    Cipher, CipherText, Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext,
-    Node, Pending, Unspecified,
+    Context, DecodeError, Decrypt, DecryptError, Encrypt, IntoAad, IntoContext, Node, Plaintext,
+    Unspecified,
 };
 use stack_kms::{DataKey, DataKeyWithTag, IdentifiedBy};
 #[cfg(feature = "http")]
@@ -122,6 +114,7 @@ use stack_kms::{FallbackKeyProvider, ProfileKeyProvider};
 use uuid::Uuid;
 use vitaminc_protected::Protected;
 
+use crate::cipher::aes::{CipherKey, Nonces};
 use crate::cipher::credential::KeySource;
 use crate::cipher::keyset::{KeysetCache, KeysetCipher, KeysetState, Lookup, Selected};
 use crate::sealed::{SealedValue, StackCipherText};
@@ -706,11 +699,7 @@ impl<K> KeysetCipher<'_, K> {
         T: Encrypt,
         A: IntoContext<'a>,
     {
-        let context = context.into_context();
-        match PendingStackCipherText::plan(value, context.clone()) {
-            Ok(pending) => pending.into_pending(self, context),
-            Err(error) => crate::Pending::failed(self, error),
-        }
+        crate::target::core::encrypt_opaque(value, self, context)
     }
 
     /// Decrypt a tree of individually sealed leaves.
@@ -767,8 +756,8 @@ impl<K> KeysetCipher<'_, K> {
 }
 
 /// `decrypt`, for either cipher: retrieve every leaf's data key under
-/// `aad`'s descriptor, bind them onto the ciphertext, and open it into `T`
-/// under the same `aad`. The work is the same through both — one
+/// `aad`'s descriptor, and open the ciphertext into `T` under the same
+/// `aad`. The work is the same through both — one
 /// descriptor, one pending, one settle — and the cipher is the whole
 /// difference: a [`KeysetCipher`] constrains the leaves to its keyset, a
 /// [`StackCipher`] constrains nothing.
@@ -786,8 +775,13 @@ where
     T: Decrypt + 's,
 {
     let context = aad.into_context().into_owned();
-    crate::target::bind_pending(cipher_ref, ciphertext, Descriptor::of(context.clone()))
-        .try_map(move |keyed| open_keyed(keyed, context))
+    let descriptor = Descriptor::of(context.clone());
+    crate::target::open_pending(
+        cipher_ref,
+        ciphertext,
+        context.into_aad().into_owned(),
+        descriptor,
+    )
 }
 
 impl<K> StackCipher<K> {
@@ -795,10 +789,9 @@ impl<K> StackCipher<K> {
     /// `context`.
     ///
     /// One batched `retrieve_keys` call per keyset the leaves were sealed
-    /// under, every key under the [`Descriptor`] of `context`, then vitaminc
-    /// opens every leaf under the AAD it derives from the *same* `context` and
-    /// walks the result into `T`'s [`Decrypt`] sink — exactly as
-    /// `recipher_aead::decrypt` does over an `Aes256Cipher`. One context in,
+    /// under, every key under the [`Descriptor`] of `context`. Then every
+    /// leaf is opened under the AAD its place derives from the *same*
+    /// `context`. The result is walked into `T`'s [`Decrypt`] sink. One context in,
     /// and every leaf's AAD derived from it; there is no form of this call
     /// that takes two.
     ///
@@ -806,7 +799,7 @@ impl<K> StackCipher<K> {
     /// sealed under, and this opens leaves from any keyset the client is
     /// authorised for. To insist on one keyset, decrypt through its
     /// [`KeysetCipher::decrypt_tree`] instead. For an owned scalar
-    /// [`Ciphertext`](crate::Ciphertext), use [`DecryptFrom`](crate::DecryptFrom):
+    /// [`SealedValue`], use [`DecryptFrom`](crate::DecryptFrom):
     /// `i32::decrypt_from(ciphertext, &cipher)`.
     ///
     /// # Fan-out
@@ -872,174 +865,99 @@ impl<K> StackCipher<K> {
     }
 }
 
-/// A leaf with its retrieved data key bound alongside. Produced by
-/// [`bind_keys`] once the batched `retrieve_keys` call has returned; opened
-/// by [`BoundKeys`] under the AAD vitaminc's walk derives for its place.
-pub(crate) struct KeyedLeaf {
-    leaf: SealedValue,
-    key: DataKey,
-}
-
-/// [`StackCipherText`] with a [`DataKey`] zipped onto every keyed leaf.
-pub(crate) type KeyedCipherText = Node<KeyedLeaf>;
-
-/// Zip retrieved keys onto the tree in the same depth-first order the
-/// target layer requested them (`retrieve_requests`), so each leaf carries
-/// its own key and opening it makes no assumption about the order vitaminc
-/// visits leaves in.
-pub(crate) fn bind_keys(
-    ciphertext: StackCipherText,
-    keys: &mut impl Iterator<Item = DataKey>,
-) -> Result<KeyedCipherText, Unspecified> {
-    fn bind(
-        leaf: SealedValue,
-        keys: &mut impl Iterator<Item = DataKey>,
-    ) -> Result<KeyedLeaf, Unspecified> {
-        let key = keys.next().ok_or(Unspecified)?;
-        Ok(KeyedLeaf { leaf, key })
-    }
-
-    match ciphertext {
-        CipherText::Single(leaf) => Ok(CipherText::Single(bind(leaf, keys)?)),
-        CipherText::EmptySequence(leaf) => Ok(CipherText::EmptySequence(bind(leaf, keys)?)),
-        CipherText::EmptyMap(leaf) => Ok(CipherText::EmptyMap(bind(leaf, keys)?)),
-        CipherText::Sequence(items) => {
-            let mut out = Vec::with_capacity(items.len());
-            for item in items {
-                out.push(bind_keys(item, keys)?);
-            }
-            Ok(CipherText::Sequence(out))
-        }
-        CipherText::Map(entries) => {
-            let mut out = Vec::with_capacity(entries.len());
-            for (k, v) in entries {
-                out.push((k, bind_keys(v, keys)?));
-            }
-            Ok(CipherText::Map(out))
-        }
-        CipherText::Passthrough(value) => Ok(CipherText::Passthrough(value)),
-        CipherText::Term(term) => Ok(CipherText::Term(term)),
-    }
-}
-
 // =============================================================================
-// Pending tree — planned synchronously, sealed asynchronously
+// Sealing and opening a tree: one pass each, with the keys in hand
 // =============================================================================
 
-/// A value planned for sealing: vitaminc's tree of pending leaves, each
-/// holding its tagged plaintext and the AAD its place in the value derives,
-/// with no ZeroKMS I/O done yet. [`into_pending`](Self::into_pending)
-/// turns it into a [`StackCipherText`].
+/// Seal every leaf of a staged value: each under the next of
+/// `sealing_keys`, the data keys ZeroKMS generated for it, and under the
+/// AAD its place derives from `aad`. recipher-aead derives the AAD and
+/// visits the leaves. This crate decides only where each leaf's key comes
+/// from. A leaf with no key left is refused.
+pub(crate) fn seal_tree(
+    tree: Node<Plaintext>,
+    aad: &Context<'_>,
+    keyset_id: Uuid,
+    sealing_keys: &mut impl Iterator<Item = DataKeyWithTag>,
+) -> Result<StackCipherText, Unspecified> {
+    // One generator for the call, seeded once, draws every leaf's nonce.
+    let mut nonces = Nonces::new()?;
+    tree.seal(aad, |plaintext, aad| {
+        let key = sealing_keys.next().ok_or(Unspecified)?;
+        seal_leaf(plaintext, aad, keyset_id, key, &mut nonces)
+    })
+}
+
+/// Why a leaf did not open.
+enum LeafError {
+    /// The response held fewer keys than the tree has leaves.
+    NoKey,
+    /// The leaf did not authenticate.
+    Aead,
+}
+
+/// Open every leaf of an encrypted value, each under the next key of
+/// `opening_keys` and the AAD its place derives from `aad`. Every leaf is
+/// authenticated before any plaintext is returned.
 ///
-/// [`plan`](Self::plan) walks the value once, through vitaminc's
-/// `EncryptSink`, which owns every container rule (element and entry AAD,
-/// the empty markers, duplicate keys, a container with nothing sealed in
-/// it). This crate decides only where each leaf's key comes from.
-pub struct PendingStackCipherText(Node<Pending>);
+/// Too few keys for the tree means the requests and the tree disagree
+/// about the tree's shape. That is a bug in this crate, not a data error.
+/// So it is `ResponseShape`. It is never `Aead`: that would read as
+/// tampering.
+fn open_leaves(
+    tree: StackCipherText,
+    aad: &Context<'_>,
+    opening_keys: &mut impl Iterator<Item = DataKey>,
+) -> Result<Node<Plaintext>, Error> {
+    open_with(tree, aad, |leaf, aad| {
+        let key = opening_keys.next().ok_or(LeafError::NoKey)?;
+        open_leaf(leaf, &key, aad).map_err(|_| LeafError::Aead)
+    })
+    .map_err(|error| match error {
+        OpenError::Cipher(LeafError::NoKey) => Error::ResponseShape,
+        OpenError::Cipher(LeafError::Aead) | OpenError::Malformed => Error::Aead,
+    })
+}
 
-impl PendingStackCipherText {
-    /// Plan `value` for sealing under `context`. No key is requested.
-    ///
-    /// A value vitaminc refuses to encrypt as given (a map with a repeated
-    /// key, a container whose every child is a passthrough, a nesting deeper
-    /// than the transport carries) is [`Error::Aead`], as it is when the
-    /// value is sealed in one step.
-    pub fn plan<'a, P: Encrypt>(value: P, context: impl IntoAad<'a>) -> Result<Self, Error> {
-        recipher_aead::plan::<_, Unspecified, _>(value, context)
-            .map(Self)
-            .map_err(|_| Error::Aead)
+/// Open an encrypted value into `T`: [`open_leaves`], then the opened tree
+/// is walked into `T`. Keys left over once every leaf is open are
+/// `ResponseShape`, as too few are.
+///
+/// A wrong key or AAD, a tampered leaf or marker, and a malformed tree are
+/// [`Error::Aead`]. A tree whose leaves all open, but whose value is not a
+/// `T`, is [`Error::OpenedType`]. Every leaf authenticated, so the value
+/// was sealed as another type, not altered.
+///
+/// Each leaf authenticates on its own, under its context and its place's
+/// AAD (a map entry's key). The entries in a map and the order of a
+/// sequence are not authenticated. Encrypted values often map to rows and
+/// columns, and a database returns those in any order and a query selects
+/// some of them. So a refusal of a container's shape is `OpenedType` like
+/// any other, not `Aead`.
+pub(crate) fn open_tree<T: Decrypt>(
+    tree: StackCipherText,
+    aad: &Context<'_>,
+    opening_keys: &mut impl Iterator<Item = DataKey>,
+) -> Result<T, Error> {
+    let opened = open_leaves(tree, aad, opening_keys)?;
+    if opening_keys.next().is_some() {
+        return Err(Error::ResponseShape);
     }
-
-    /// Number of leaves that need a ZeroKMS data key: every leaf, the empty
-    /// markers included; a passthrough or a term needs none.
-    pub(crate) fn key_count(&self) -> usize {
-        fn count(node: &Node<Pending>) -> usize {
-            match node {
-                CipherText::Single(_) | CipherText::EmptySequence(_) | CipherText::EmptyMap(_) => 1,
-                CipherText::Sequence(items) => items.iter().map(count).sum(),
-                CipherText::Map(entries) => entries.iter().map(|(_, v)| count(v)).sum(),
-                CipherText::Passthrough(_) | CipherText::Term(_) => 0,
-            }
-        }
-        count(&self.0)
-    }
-
-    /// Seal the whole tree. The result is a
-    /// [`Pending`](crate::Pending). Awaiting it generates one data
-    /// key for each keyed leaf, then seals every leaf. All the keys come
-    /// from one batched ZeroKMS call, under the [`Descriptor`] of `context`.
-    /// A tree that has only passthrough leaves makes no call.
-    ///
-    /// `context` is the context the tree was planned under — the value passed to
-    /// [`plan`](Self::plan), in the same shape (see the
-    /// [descriptor docs](crate::context::descriptor)). The tree itself only carries
-    /// the *derived* per-leaf AADs, so the root is named here; nothing can
-    /// check that the two agree, which is why [`KeysetCipher::encrypt_tree`], which
-    /// does both steps from one value, is the form to prefer.
-    ///
-    /// Await the result. To send audit metadata with the key request, call
-    /// [`.audit(..)`](crate::Pending::audit) on the result first.
-    ///
-    /// A caller can have *several* trees that were planned independently,
-    /// such as one for each record field in a language binding. Merge them
-    /// with [`Pending::zip`](crate::Pending::zip) or
-    /// [`Pending::all`](crate::Pending::all). The whole assembly
-    /// then seals in **one** batched `generate_keys` call.
-    ///
-    /// This method settles through [`seal_pending`](crate::target), the
-    /// request carrier of the target layer. `encrypt_into_with_context`
-    /// into a `StackCipherText` settles through it too. So a tree is sealed
-    /// in one way, through one path to ZeroKMS.
-    ///
-    /// **Context contract.** The cipher-directed path deliberately accepts
-    /// *any* AAD, including none at all (`()`) — it mirrors
-    /// `Aes256Cipher`, where AAD-less sealing is a legitimate AEAD use,
-    /// opened symmetrically by [`StackCipher::decrypt`]. But a tree that
-    /// will be opened through the target layer's
-    /// [`DecryptSource`](crate::target::DecryptSource) — a per-field record
-    /// assembly in an FFI front-end, say — is bound by that layer's rule: it
-    /// opens only under a [`NonEmpty`](crate::NonEmpty) context, so seal
-    /// under one here (a `NonEmpty<T>` is an [`IntoContext`] like any other, and
-    /// encodes exactly as `T` does) or the ciphertext can never be read that
-    /// way.
-    pub fn into_pending<'c, 'a, K>(
-        self,
-        cipher: &'a KeysetCipher<'_, K>,
-        context: impl IntoContext<'c>,
-    ) -> crate::Pending<'a, StackCipherText, K> {
-        let context = context.into_context();
-        crate::target::seal_pending(cipher, self, Descriptor::from_piece(&context))
-            .under_context(context.clone().into_owned(), context.into_owned())
-    }
-
-    /// Seal under `keyset_id`, drawing one key per leaf from `keys` in
-    /// vitaminc's walk order. A leaf with no key left is refused.
-    pub(crate) fn seal_with(
-        self,
-        keyset_id: Uuid,
-        mut keys: impl Iterator<Item = DataKeyWithTag>,
-    ) -> Result<StackCipherText, Unspecified> {
-        let minted = MintedKeys {
-            keyset_id,
-            keys: RefCell::new(&mut keys),
-        };
-        seal_all(&minted, self.0).map_err(|_| Unspecified)
-    }
+    recipher_aead::walk(opened, T::sink()).map_err(|error| opened_error::<T>(error.with_cipher()))
 }
 
 // =============================================================================
 // Leaf crypto
 // =============================================================================
 
-/// Build the per-leaf vitaminc cipher from a ZeroKMS data key.
+/// The AES-256-GCM key of a ZeroKMS data key.
 ///
-/// Each leaf has its own data key, so each leaf gets its own
-/// [`Aes256Cipher`] (and with it a fresh random nonce — the ZeroKMS IV is a
-/// key identifier only, never reused as a nonce).
-fn leaf_cipher(key: &DataKey) -> Result<Aes256Cipher, Unspecified> {
-    // `Key::from` moves the 32 bytes straight into a `Protected`; the source
-    // `DataKey` is wiped on its own drop.
-    Aes256Cipher::new(&AesKey::from(*key.key()))
+/// Each leaf has its own data key, and so its own cipher key. The ZeroKMS
+/// IV identifies the data key. It is never used as a nonce.
+pub(crate) fn leaf_cipher(key: &DataKey) -> Result<CipherKey, Unspecified> {
+    // The key bytes are borrowed, not copied: the backend copies them into
+    // its own key schedule, and `DataKey` wipes its bytes when dropped.
+    CipherKey::new(key.key())
 }
 
 /// Derives the effective AAD every leaf is sealed against — and opened
@@ -1054,7 +972,7 @@ fn leaf_cipher(key: &DataKey) -> Result<Aes256Cipher, Unspecified> {
 /// [`SealedValue::to_bytes`] more than parse hints: bytes relabelled with a
 /// different version fail verification instead of selecting different
 /// parsing and derivation rules — mirroring vitaminc's `Context::for_leaf`,
-/// which binds the *inner* [`LocalCipherText`](recipher_aead::LocalCipherText) wire version the same way —
+/// which binds the leaf layout's own version byte the same way —
 /// and a leaf re-pointed at another keyset fails verification instead of
 /// asking that keyset for a key it never minted.
 ///
@@ -1091,6 +1009,7 @@ fn seal_leaf(
     aad: &Context<'_>,
     keyset_id: Uuid,
     key: DataKeyWithTag,
+    nonces: &mut Nonces,
 ) -> Result<SealedValue, Unspecified> {
     // The `DataKeySource` is caller-supplied, so the key tag is not trusted
     // to fit the frozen byte format's `u16` length field: an oversized tag
@@ -1100,7 +1019,12 @@ fn seal_leaf(
     SealedValue::tag_fits_length_field(&key.tag).map_err(|_| Unspecified)?;
     let iv = key.key.iv;
     let cipher = leaf_cipher(&key.key)?;
-    let ciphertext = cipher.seal(plaintext, &leaf_aad(aad, keyset_id, &key.tag))?;
+    let ciphertext = aes::seal(
+        &cipher,
+        nonces,
+        plaintext,
+        &leaf_aad(aad, keyset_id, &key.tag),
+    )?;
     Ok(SealedValue {
         keyset_id,
         iv,
@@ -1109,89 +1033,19 @@ fn seal_leaf(
     })
 }
 
-/// Open one keyed leaf under `aad`, returning its tagged plaintext.
-fn open_leaf(keyed: KeyedLeaf, aad: &Context<'_>) -> Result<Protected<Vec<u8>>, Unspecified> {
-    let KeyedLeaf { leaf, key } = keyed;
-    let cipher = leaf_cipher(&key)?;
-    cipher.open(leaf.ciphertext, &leaf_aad(aad, leaf.keyset_id, &leaf.tag))
-}
-
-// =============================================================================
-// The vitaminc ciphers: one leaf at a time, keys already in hand
-// =============================================================================
-
-/// The sealing half of this crate's vitaminc [`Cipher`]: seals each leaf
-/// under the next of a batch of data keys ZeroKMS has already generated,
-/// in the order vitaminc's [`seal_all`] visits the leaves.
-///
-/// The batch is fetched before the walk, in one `generate_keys` call per
-/// pending (see [`PendingStackCipherText::into_pending`]), so the walk itself is
-/// synchronous. A leaf for which no key is left is refused.
-struct MintedKeys<'k, I> {
-    keyset_id: Uuid,
-    keys: RefCell<&'k mut I>,
-}
-
-impl<I: Iterator<Item = DataKeyWithTag>> Cipher for MintedKeys<'_, I> {
-    type Leaf = SealedValue;
-    type Error = Unspecified;
-
-    fn seal(
-        &self,
-        plaintext: Protected<Vec<u8>>,
-        aad: &Context<'_>,
-    ) -> Result<SealedValue, Unspecified> {
-        let key = self.keys.borrow_mut().next().ok_or(Unspecified)?;
-        seal_leaf(plaintext, aad, self.keyset_id, key)
-    }
-
-    /// Opening goes through [`BoundKeys`], whose leaves carry their
-    /// retrieved keys. A minted key is never used to open.
-    fn open(&self, _: SealedValue, _: &Context<'_>) -> Result<Protected<Vec<u8>>, Unspecified> {
-        Err(Unspecified)
-    }
-}
-
-/// The opening half of this crate's vitaminc [`Cipher`]: opens a leaf
-/// whose retrieved data key [`bind_keys`] has already bound to it, under
-/// the AAD vitaminc's walk derives for the leaf's place. vitaminc then
-/// checks the empty markers and the container rules and hands each
-/// scalar to the sink, so the decrypt side has one definition of the
-/// per-node AAD, shared with every other vitaminc cipher.
-pub(crate) struct BoundKeys;
-
-impl Cipher for BoundKeys {
-    type Leaf = KeyedLeaf;
-    type Error = Unspecified;
-
-    /// Sealing goes through [`MintedKeys`]: a leaf is sealed under a key
-    /// generated for it, never one retrieved for another leaf.
-    fn seal(&self, _: Protected<Vec<u8>>, _: &Context<'_>) -> Result<KeyedLeaf, Unspecified> {
-        Err(Unspecified)
-    }
-
-    fn open(&self, leaf: KeyedLeaf, aad: &Context<'_>) -> Result<Protected<Vec<u8>>, Unspecified> {
-        open_leaf(leaf, aad)
-    }
-}
-
-/// Open a key-bound tree into `T` under `aad`. A wrong key or AAD, a
-/// tampered leaf or marker, and a malformed tree are [`Error::Aead`]. A tree
-/// that opens but holds a value that is not a `T` is [`Error::OpenedType`]:
-/// every leaf authenticated, so it was sealed as another type, not altered.
-///
-/// Each leaf authenticates on its own, under its context and its place's
-/// AAD (a map entry's key). Which entries a map holds and the order of a
-/// sequence are deliberately not authenticated: stored values map to rows
-/// and columns that a database returns in any order and a query selects in
-/// part. A refusal of a container's shape is therefore `OpenedType` like any
-/// other, not `Aead`. Authenticating membership may suit other uses later;
-/// it is not what this crate does.
-pub(crate) fn open_keyed<'a, T: Decrypt>(
-    keyed: KeyedCipherText,
-    aad: impl IntoAad<'a>,
-) -> Result<T, Error> {
-    recipher_aead::decrypt(&BoundKeys, keyed, aad).map_err(opened_error::<T>)
+/// Open one leaf with its retrieved data key under `aad`, returning its
+/// tagged plaintext.
+fn open_leaf(
+    leaf: SealedValue,
+    key: &DataKey,
+    aad: &Context<'_>,
+) -> Result<Protected<Vec<u8>>, Unspecified> {
+    let cipher = leaf_cipher(key)?;
+    aes::open(
+        &cipher,
+        leaf.ciphertext,
+        &leaf_aad(aad, leaf.keyset_id, &leaf.tag),
+    )
 }
 
 /// What a failed open is to the caller. Only the sink's refusal is told
@@ -1243,7 +1097,7 @@ mod tests {
 
     /// Through a real open: a leaf of another kind, and a container whose
     /// shape the target refuses, are both `OpenedType`. Membership and order
-    /// are not authenticated, by design (see `open_keyed`), so a container
+    /// are not authenticated (see `open_tree`), so a container
     /// the target cannot read is a shape mismatch, not tampering.
     #[tokio::test]
     async fn a_leaf_or_a_container_of_another_shape_is_opened_type() {
@@ -1295,26 +1149,107 @@ mod tests {
         }
     }
 
-    /// Each half of the cipher does one thing: a minted key never opens a
-    /// leaf, and a key bound to a leaf for opening never seals one.
+    /// A data key for the tests of `seal_tree` and `open_tree`. Each
+    /// `n` gives a different key.
+    fn data_key(n: u8) -> DataKeyWithTag {
+        DataKeyWithTag {
+            key: DataKey {
+                iv: [n; 16],
+                key: [n; 32],
+            },
+            tag: vec![n; 4],
+            decryption_policy: None,
+        }
+    }
+
+    /// A value of three leaves, sealed under keys 1, 2 and 3, and the keys
+    /// that open it, in order.
+    fn sealed_three() -> (StackCipherText, Vec<DataKey>) {
+        let keys: Vec<DataKeyWithTag> = (1..=3).map(data_key).collect();
+        let opening = keys.iter().map(|k| k.key.clone()).collect();
+        let tree = recipher_aead::plan::<_, Unspecified>(vec![1u32, 2, 3]).expect("plans");
+        let sealed = seal_tree(
+            tree,
+            &Context::from_encoded(b"aad"),
+            Uuid::nil(),
+            &mut keys.into_iter(),
+        )
+        .expect("seals");
+        (sealed, opening)
+    }
+
     #[test]
-    fn each_half_of_the_cipher_refuses_the_other_halfs_work() {
-        let leaf =
-            SealedValue::from_parts(Uuid::nil(), [0; 16], vec![1; 4], vec![2; 32]).expect("a leaf");
-        let mut keys = std::iter::empty::<DataKeyWithTag>();
-        let minted = MintedKeys {
-            keyset_id: Uuid::nil(),
-            keys: RefCell::new(&mut keys),
-        };
+    fn a_tree_opens_with_its_keys_in_walk_order() {
+        let (sealed, keys) = sealed_three();
+        let opened: Vec<u32> = open_tree(
+            sealed,
+            &Context::from_encoded(b"aad"),
+            &mut keys.into_iter(),
+        )
+        .expect("opens");
+        assert_eq!(opened, [1, 2, 3]);
+    }
+
+    #[test]
+    fn sealing_with_too_few_keys_is_refused() {
+        let tree = recipher_aead::plan::<_, Unspecified>(vec![1u32, 2, 3]).expect("plans");
+        let mut keys = (1..=2).map(data_key);
+        assert!(seal_tree(tree, &Context::from_encoded(b"aad"), Uuid::nil(), &mut keys).is_err());
+    }
+
+    /// Too few keys, or keys left over, mean the requests and the tree
+    /// disagree about the tree's shape: `ResponseShape`, never `Aead`.
+    #[test]
+    fn a_wrong_number_of_keys_is_a_response_shape_error() {
         let aad = Context::from_encoded(b"aad");
-        assert!(minted.open(leaf, &aad).is_err(), "a minted key never opens");
-        assert!(
-            minted.seal(Protected::new(vec![1]), &aad).is_err(),
-            "and seals nothing once the batch is spent"
+        let (sealed, mut keys) = sealed_three();
+        keys.pop();
+        let opened: Result<Vec<u32>, _> = open_tree(sealed, &aad, &mut keys.into_iter());
+        assert!(matches!(opened, Err(Error::ResponseShape)), "{opened:?}");
+
+        let (sealed, mut keys) = sealed_three();
+        keys.push(data_key(4).key);
+        let opened: Result<Vec<u32>, _> = open_tree(sealed, &aad, &mut keys.into_iter());
+        assert!(matches!(opened, Err(Error::ResponseShape)), "{opened:?}");
+    }
+
+    #[test]
+    fn a_wrong_key_or_context_is_aead() {
+        let (sealed, mut keys) = sealed_three();
+        keys.swap(0, 1);
+        let opened: Result<Vec<u32>, _> = open_tree(
+            sealed,
+            &Context::from_encoded(b"aad"),
+            &mut keys.into_iter(),
         );
-        assert!(
-            BoundKeys.seal(Protected::new(vec![1]), &aad).is_err(),
-            "a bound key never seals"
+        assert!(matches!(opened, Err(Error::Aead)), "{opened:?}");
+
+        let (sealed, keys) = sealed_three();
+        let opened: Result<Vec<u32>, _> = open_tree(
+            sealed,
+            &Context::from_encoded(b"other"),
+            &mut keys.into_iter(),
+        );
+        assert!(matches!(opened, Err(Error::Aead)), "{opened:?}");
+    }
+
+    #[test]
+    fn a_malformed_tree_is_aead_and_uses_no_key() {
+        let (sealed, _) = sealed_three();
+        let StackCipherText::Sequence(mut items) = sealed else {
+            panic!("a sequence")
+        };
+        let first = items.remove(0);
+        let second = items.remove(0);
+        let duplicate_keys = StackCipherText::Map(vec![("k".into(), first), ("k".into(), second)]);
+        let mut keys = (1..=2).map(|n| data_key(n).key);
+        let opened: Result<std::collections::BTreeMap<String, u32>, _> =
+            open_tree(duplicate_keys, &Context::from_encoded(b"aad"), &mut keys);
+        assert!(matches!(opened, Err(Error::Aead)), "{opened:?}");
+        assert_eq!(
+            keys.count(),
+            2,
+            "no key is used before the shape is checked"
         );
     }
 

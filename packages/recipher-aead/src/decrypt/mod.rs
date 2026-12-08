@@ -40,9 +40,6 @@
 //! field should be a `Protected<T>`, which wipes itself, whatever the
 //! struct around it does.
 //!
-//! Nothing here knows whether the cipher was sync or async: the opened tree
-//! is walked after every await has completed.
-//!
 //! [`Decrypt`] is re-exported from the crate root.
 
 mod sinks;
@@ -50,9 +47,9 @@ mod target;
 pub(crate) mod walk;
 
 use crate::plaintext::{Error, SourceError};
-use crate::seal::{AsyncCipher, Cipher, Node};
+use crate::seal::{Cipher, Node};
 use crate::IntoAad;
-use walk::{decrypt_into, decrypt_into_async, DecryptError};
+use walk::{decrypt_into, DecryptError};
 
 // Names that the docs in this file link to.
 #[cfg(doc)]
@@ -128,25 +125,6 @@ where
     A: IntoAad<'a>,
 {
     decrypt_into(cipher, node, aad, T::sink())
-}
-
-/// Decrypt into `T` through an async cipher. Gives the same result as
-/// [`decrypt`] for the same ciphertext.
-///
-/// Reports the same categories of errors as [`decrypt`]. All opening awaits
-/// finish before the target receives plaintext. Dropping the future drops its
-/// owned state but does not guarantee cancellation of remote cipher work.
-pub async fn decrypt_async<'a, T, C, A>(
-    cipher: &C,
-    node: Node<C::Leaf>,
-    aad: A,
-) -> Result<T, DecryptError<DecodeError, C::Error>>
-where
-    T: Decrypt,
-    C: AsyncCipher,
-    A: IntoAad<'a>,
-{
-    decrypt_into_async(cipher, node, aad, T::sink()).await
 }
 
 #[cfg(test)]

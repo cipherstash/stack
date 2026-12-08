@@ -295,6 +295,11 @@ async fn a_batch_built_in_steps_yields_between_chunks_and_settles_in_row_order()
         }
     };
     chunks.push(built.load(SeqCst));
+    // In a wasm guest a column also yields while it seals. Here it yields
+    // twice more, after every row is built.
+    #[cfg(target_arch = "wasm32")]
+    assert_eq!(chunks, [32, 64, 111, 111, 111]);
+    #[cfg(not(target_arch = "wasm32"))]
     assert_eq!(chunks, [32, 64, 111]);
 
     let order = |group: &[(usize, FieldValues)]| -> Vec<usize> {

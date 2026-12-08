@@ -1212,6 +1212,7 @@ dependencies = [
 name = "eql-encryption-tests"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.22.1",
  "cipherstash-client",
  "eql-bindings",
@@ -3252,10 +3253,6 @@ dependencies = [
 name = "recipher-aead"
 version = "0.10.0"
 dependencies = [
- "aes-gcm",
- "aws-lc-rs",
- "bytes",
- "futures-util",
  "jiff",
  "recipher-derive",
  "rust_decimal",
@@ -3263,7 +3260,6 @@ dependencies = [
  "thiserror 2.0.20",
  "vitaminc-context 0.10.0",
  "vitaminc-protected 0.10.0",
- "vitaminc-random 0.10.0",
  "zeroize",
 ]
 
@@ -4253,8 +4249,11 @@ dependencies = [
 name = "stack-encrypt"
 version = "0.3.0"
 dependencies = [
+ "aes-gcm",
+ "aws-lc-rs",
  "base64ct",
  "base85-simd",
+ "bytes",
  "clww-ore",
  "futures",
  "miette",

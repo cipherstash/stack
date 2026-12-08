@@ -393,7 +393,7 @@ fn open<'e>(
 /// through its default keyset only, as `confined` says.
 pub(crate) async fn open_in(
     engine: &Engine,
-    sealed: Vec<stack_encrypt::Ciphertext>,
+    sealed: Vec<stack_encrypt::SealedValue>,
     confined: Confined,
 ) -> Outcome<Vec<OwnedFrame>> {
     with_engine!(engine, |cipher| match confined {
@@ -517,7 +517,7 @@ fn unsafe_number(value: Unknown<'_>) -> bool {
 pub(crate) async fn seal<K>(
     keyset: &KeysetCipher<'_, K>,
     values: Vec<Sealable>,
-) -> Outcome<Vec<stack_encrypt::Ciphertext>>
+) -> Outcome<Vec<stack_encrypt::SealedValue>>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,
 {
@@ -577,7 +577,7 @@ fn refusal(
 /// were made under.
 pub(crate) async fn unseal<'c, K>(
     cipher: impl Into<CipherRef<'c, K>>,
-    sealed: Vec<stack_encrypt::Ciphertext>,
+    sealed: Vec<stack_encrypt::SealedValue>,
 ) -> Outcome<Vec<OwnedFrame>>
 where
     K: DataKeySource + IndexKeySource + Sync + 'static,

@@ -5,7 +5,7 @@
 //! with a turbofish (`Pt::<u64> { .. }`). The forms below cover a record with
 //! one field and a record with more than one.
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
-use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto, KeysetCipher};
+use stack_encrypt::{SealedValue, DecryptFrom, EncryptInto, KeysetCipher};
 use stack_kms::FakeDataKeySource;
 use zeroize::Zeroize;
 
@@ -20,7 +20,7 @@ struct Pt<T: Zeroize> {
 struct EncryptedPt {
     #[stash(passthrough)]
     id: u64,
-    secret: Ciphertext,
+    secret: SealedValue,
 }
 
 #[derive(Zeroize)]
@@ -31,7 +31,7 @@ struct Wrapped<T: Zeroize> {
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(struct = Wrapped<String>, scope = "wrapped")]
 struct EncryptedWrapped {
-    secret: Ciphertext,
+    secret: SealedValue,
 }
 
 #[allow(dead_code)]

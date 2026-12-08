@@ -15,9 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, Fidelity, NoTargets, Op, Operand};
 use stack_encrypt::target::IndexSpec;
-use stack_encrypt::{
-    CipherText, Ciphertext, Error, KeysetCipher, Label, SealedValue, StackCipherText,
-};
+use stack_encrypt::{CipherText, Error, KeysetCipher, Label, SealedValue, StackCipherText};
 
 const PROFILE: &str = "record-scalars-v1";
 
@@ -105,7 +103,7 @@ async fn scalar(
     keyset: &KeysetCipher<'_, common::DeterministicSource>,
     input: &Input,
     context: &Label,
-) -> Ciphertext {
+) -> SealedValue {
     macro_rules! seal {
         ($value:expr) => {
             keyset
@@ -130,7 +128,7 @@ async fn open_scalar(
     kind: &str,
     context: &Label,
 ) -> OwnedFrame {
-    let ct = Ciphertext::from_bytes(bytes).unwrap();
+    let ct = SealedValue::from_bytes(bytes).unwrap();
     macro_rules! open {
         ($ty:ty) => {
             frame(

@@ -26,16 +26,16 @@ This crate provides the data model and the traversals for encrypting structured 
 ## Key Features
 
 - **One data model**: a value is described once, as an [`Encrypt`] that walks itself into a [`Sink`]. Encryption, decryption, the transport frame, index terms and host bindings are all sinks or sources of the same model, so there is no intermediate value type to convert through.
-- **A cipher is `seal` and `open`**: the [`Cipher`] trait seals and opens one leaf; every rule about the *shape* of a value (how map entries are bound to their keys, how sequence elements are bound to their sequence but not to their index or count, how empty containers are authenticated, the refusal of a container with nothing sealed) lives once in the encrypting sink and the opening walk. [`AsyncCipher`] is the same for a cipher that has to be awaited, with batching hooks for a remote key service.
+- **A cipher is `seal` and `open`**: the [`Cipher`] trait seals and opens one leaf; every rule about the *shape* of a value (how map entries are bound to their keys, how sequence elements are bound to their sequence but not to their index or count, how empty containers are authenticated, the refusal of a container with nothing sealed) lives once in the encrypting sink and the opening walk.
 - **Typed decryption names a sink**: a [`Decrypt`] target is any type that names the sink that builds it, so a ciphertext is decoded straight into a struct, a `Vec`, an `Option`, a `Protected<T>`, or a host value. Decoding is strict.
 - **Self-describing leaves**: every scalar seals as a tagged leaf (`[tag] ++ payload`), with an optional logical type (a date, a timestamp, a decimal, a UUID) over its physical kind, so a value encrypted from Rust, Go or JavaScript opens from any of them.
-- **Flexible AAD handling**: the [`IntoAad`] trait lets strings, byte slices, integers, tuples, and `()` all be used as additional authenticated data, and [`ContextTag`] moves the obligation to supply it into the type system.
+- **Flexible AAD handling**: the [`IntoAad`] trait lets strings, byte slices, integers, tuples, and `()` all be used as additional authenticated data.
 - **Protected types integration**: works with `vitaminc-protected` so sensitive plaintext stays wrapped through encrypt and decrypt.
 - **Side-channel-aware errors**: a cipher's [`Unspecified`] error reveals nothing about the cause of a failure.
 
 ## Usage
 
-The examples below use a cipher that keeps the plaintext in the clear and authenticates the AAD, so they run without a key. A real one is `aes::Aes256Cipher`, built with the `aes` feature.
+The examples below use a cipher that keeps the plaintext in the clear and authenticates the AAD, so they run without a key. A real cipher encrypts each leaf under a key, as Stack Encrypt's AES-256-GCM leaf cipher does.
 
 ```rust
 # use recipher_aead::{Cipher, Context, Unspecified};
@@ -78,7 +78,7 @@ use recipher_aead::{Cipher, Context, Unspecified};
 use vitaminc_protected::{Controlled, Protected};
 
 /// Not a cipher: it stores the plaintext as it is, to show the trait
-/// shape only. For real data, use `recipher_aead::aes::Aes256Cipher`.
+/// shape only. Real data needs a real cipher.
 struct ClearTextForExamplesOnly;
 
 impl Cipher for ClearTextForExamplesOnly {
@@ -101,7 +101,7 @@ impl Cipher for ClearTextForExamplesOnly {
 }
 ```
 
-A cipher that has to be awaited implements [`AsyncCipher`] instead, and drives [`encrypt_async`] and [`decrypt_async`]. The walk of the value finishes before the first await, so the future holds only the planned leaves and is `Send` even when the source is not. `seal_many` and `open_many` take every leaf of one document at once, for a provider with a batch API.
+A cipher whose keys come from something that has to be awaited fetches the keys first, then seals or opens with the keys in hand. The walk of the value is never awaited.
 
 ### Encrypting data
 
@@ -266,14 +266,6 @@ the empty list is `None`, a list of two is `(a, b)`, `nonempty!(a).with(b).with(
 different contexts and so are `"ab"` and `b"ab"`. `ContextPiece` also implements `MaybeEmpty` by the
 same rule the static types use, so a tree can be wrapped in `NonEmpty`.
 
-[`ContextTag`] pairs a value with a tag that is folded into the AAD whenever it is encrypted, so a
-value that must always be sealed against its context (a user id, a column name) cannot be
-encrypted without it; `ContextTag::context(tag).decrypt(..)` mirrors it on the way out.
-
-[`LeafTypeAad`] binds the column type a schema expects, its physical kind and logical type, into
-the AAD at both ends, so a ciphertext written under one column type fails to open under another.
-The binding is a declaration, not a check of the value, and it only works when both ends supply it.
-
 ### Working with Protected Types
 
 The crate integrates with `vitaminc-protected` so sensitive plaintext stays wrapped. A `Protected<T>`
@@ -403,10 +395,6 @@ Host bindings do not convert their values into a Rust value tree. [`Frame`] is a
 
 [`Tee`] runs two sinks over one walk. `recipher-normalize` uses it to produce equality terms beside encryption, so a document is walked once and every term exists before any cipher is called.
 
-### AES-256-GCM
-
-With the `aes` feature, the `aes` module has the crate's cipher, `Aes256Cipher`, and its 32-byte `Key`. It seals each leaf as `version ‖ nonce ‖ ciphertext ‖ tag`, under a fresh random 96-bit nonce, and binds the wire version into the leaf's AAD. It uses `aws-lc-rs` on native targets and RustCrypto's `aes-gcm` on `wasm32`. Both produce the same bytes.
-
 ## Security Considerations
 
 - Always use unique nonces for each encryption operation with the same key
@@ -427,7 +415,6 @@ No optional features are enabled by default.
 | `jiff` | Adds `jiff::civil::Date` and `jiff::Timestamp` as sources and decrypt targets, and `Date` and `Timestamp`, a date and a UTC instant that are wiped when dropped. The wire's range for dates and timestamps is jiff's, years -9999 to 9999, in every binding, so every value opens into a jiff type. |
 | `rust_decimal` | Adds `rust_decimal::Decimal` encoding and decoding, and the wipeable `Decimal`. |
 | `uuid` | Adds `uuid::Uuid` encoding and decoding, and the wipeable `Uuid`. |
-| `hlist` | Exposes the static heterogeneous-list API in `hlist`. |
 
 ## Compatibility
 
@@ -442,25 +429,20 @@ floor. See the [workspace compatibility policy](https://github.com/cipherstash/v
 License: MIT
 
 <!-- GitHub API links target the latest release; src/lib.rs resolves these for rustdoc. -->
-[`AsyncCipher`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.AsyncCipher.html
 [`CipherText`]: https://docs.rs/recipher-aead/latest/recipher_aead/enum.CipherText.html
 [`Cipher`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Cipher.html
-[`ContextTag`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.ContextTag.html
 [`Decrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Decrypt.html
 [`Encrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Encrypt.html
 [`FrameWriter`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.FrameWriter.html
 [`Frame`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.Frame.html
 [`IntoAad`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.IntoAad.html
-[`LeafTypeAad`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.LeafTypeAad.html
 [`PassthroughFrame`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.PassthroughFrame.html
 [`Scalar`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Scalar.html
 [`Sink::passthrough`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Sink.html#tymethod.passthrough
 [`Sink`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Sink.html
 [`Tee`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.Tee.html
 [`Unspecified`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.Unspecified.html
-[`decrypt_async`]: https://docs.rs/recipher-aead/latest/recipher_aead/fn.decrypt_async.html
 [`decrypt_into`]: https://docs.rs/recipher-aead/latest/recipher_aead/fn.decrypt_into.html
 [`decrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/fn.decrypt.html
-[`encrypt_async`]: https://docs.rs/recipher-aead/latest/recipher_aead/fn.encrypt_async.html
 [`encrypt`]: https://docs.rs/recipher-aead/latest/recipher_aead/fn.encrypt.html
 [`to_frame`]: https://docs.rs/recipher-aead/latest/recipher_aead/fn.to_frame.html

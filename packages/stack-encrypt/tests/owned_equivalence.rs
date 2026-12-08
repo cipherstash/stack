@@ -9,7 +9,7 @@
 //! - Each way decrypts what the others sealed, so the associated data is the
 //!   same too.
 //!
-//! Ciphertext bytes are random, so the tests do not compare them.
+//! SealedValue bytes are random, so the tests do not compare them.
 #![cfg(feature = "dynamic")]
 
 mod common;
@@ -25,8 +25,8 @@ use stack_encrypt::target::{
     passthrough, Borrowed, DecryptSource, Decryption, EncryptTarget, Encryption,
 };
 use stack_encrypt::{
-    nonempty, AsProtectedRef, CipherText, Ciphertext, DecryptFrom, EncryptInto, PassthroughFrame,
-    SealedValue, StackCipher, StackCipherText,
+    nonempty, AsProtectedRef, CipherText, DecryptFrom, EncryptInto, PassthroughFrame, SealedValue,
+    StackCipher, StackCipherText,
 };
 use zeroize::Zeroize;
 
@@ -48,8 +48,8 @@ fn alice() -> User {
 
 struct TypedUser {
     id: u32,
-    name: Ciphertext,
-    email: Ciphertext,
+    name: SealedValue,
+    email: SealedValue,
     email_eq: EqualityTerm,
 }
 impl EncryptTarget<User> for TypedUser {
@@ -58,12 +58,12 @@ impl EncryptTarget<User> for TypedUser {
         passthrough::<u32, K, Borrowed, DeclaredContext>()
             .project(|user: &User| &user.id)
             .zip(
-                <Ciphertext as EncryptTarget<String>>::encryption::<K>()
+                <SealedValue as EncryptTarget<String>>::encryption::<K>()
                     .project(|user: &User| &user.name)
                     .under(nonempty!("users").with("name")),
             )
             .zip(
-                <Ciphertext as EncryptTarget<String>>::encryption::<K>()
+                <SealedValue as EncryptTarget<String>>::encryption::<K>()
                     .project(|user: &User| &user.email)
                     .under(nonempty!("users").with("email")),
             )
@@ -85,14 +85,14 @@ impl DecryptSource<User> for TypedUser {
     type ContextInput = DeclaredScopes;
     fn decryption<K: 'static>(self, context: Self::ContextInput) -> Decryption<User, K> {
         let extension: DeclaredContext = context.into();
-        let name = <Ciphertext as DecryptSource<String>>::decryption::<K>(
+        let name = <SealedValue as DecryptSource<String>>::decryption::<K>(
             self.name,
             extension
                 .clone()
                 .under(nonempty!("users").with("name"))
                 .into(),
         );
-        let email = <Ciphertext as DecryptSource<String>>::decryption::<K>(
+        let email = <SealedValue as DecryptSource<String>>::decryption::<K>(
             self.email,
             extension.under(nonempty!("users").with("email")).into(),
         );
@@ -107,7 +107,7 @@ impl DecryptSource<User> for TypedUser {
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(plaintext = String)]
 struct SearchableEmail {
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     equality: EqualityTerm,
 }
 #[derive(EncryptTarget, DecryptSource)]
@@ -115,7 +115,7 @@ struct SearchableEmail {
 struct GeneratedUser {
     #[stash(passthrough)]
     id: u32,
-    name: Ciphertext,
+    name: SealedValue,
     email: SearchableEmail,
 }
 
@@ -241,11 +241,11 @@ impl Stored {
         }
     }
 }
-fn leaf(ciphertext: Ciphertext) -> SealedValue {
+fn leaf(ciphertext: SealedValue) -> SealedValue {
     SealedValue::from_bytes(&ciphertext.to_bytes()).expect("a leaf")
 }
-fn ciphertext(leaf: &SealedValue) -> Ciphertext {
-    Ciphertext::from_bytes(&leaf.to_bytes()).expect("a ciphertext")
+fn ciphertext(leaf: &SealedValue) -> SealedValue {
+    SealedValue::from_bytes(&leaf.to_bytes()).expect("a ciphertext")
 }
 
 #[derive(Deserialize, PartialEq, Debug)]

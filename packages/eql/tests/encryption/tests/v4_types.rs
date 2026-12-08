@@ -18,7 +18,7 @@ use eql_bindings::v4::{bigint, boolean, double, integer, json, real, smallint, t
 use eql_bindings::Identifier;
 use serde::{de::DeserializeOwned, Serialize};
 use stack_encrypt::dynamic::{frame::OwnedFrame, ValueKind};
-use stack_encrypt::sealed::transcode::{Reader, Visitor};
+use stack_encrypt::sealed::{Reader, Visitor};
 use stack_encrypt::{CipherText, DecryptFrom, Encrypt, EncryptInto, Label, NonEmpty};
 
 /// A Rust value as the engine's runtime plaintext: its frame.

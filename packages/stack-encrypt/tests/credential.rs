@@ -33,7 +33,7 @@ use stack_encrypt::target::{
     self, json_document, Borrowed, DecryptSource, Decryption, EncryptTarget,
 };
 use stack_encrypt::{
-    nonempty, AuditMetadata, Ciphertext, DecryptFrom, EncryptInto, Encrypted, Error, Pending,
+    nonempty, AuditMetadata, DecryptFrom, EncryptInto, Encrypted, Error, Pending, SealedValue,
     StackCipher, StackCipherText,
 };
 use uuid::Uuid;
@@ -316,14 +316,14 @@ async fn taking_a_keyset_makes_no_request() {
     assert!(format!("{keyset:?}").contains("keyset_id: None"));
     assert!(format!("{tenant:?}").contains("keyset_id: None"));
 
-    let _: Ciphertext = keyset.encrypt(1i64).with_credential(bob()).await.unwrap();
+    let _: SealedValue = keyset.encrypt(1i64).with_credential(bob()).await.unwrap();
     assert_eq!(
         source.take(),
         vec![with(Call::Load, BOB), with(Call::Generate, BOB)]
     );
     assert!(format!("{keyset:?}").contains("keyset_id: Some("));
 
-    let _: Ciphertext = tenant.encrypt(1i64).with_credential(alice()).await.unwrap();
+    let _: SealedValue = tenant.encrypt(1i64).with_credential(alice()).await.unwrap();
     assert_eq!(
         source.take(),
         vec![with(Call::Load, ALICE), with(Call::Generate, ALICE)],
@@ -340,7 +340,7 @@ async fn the_first_call_loads_the_default_keyset_and_later_ones_load_nothing() {
     let (shared, source) = unloaded().await;
 
     let first = shared.default_keyset();
-    let stored: Ciphertext = first.encrypt(7i64).with_credential(bob()).await.unwrap();
+    let stored: SealedValue = first.encrypt(7i64).with_credential(bob()).await.unwrap();
     assert_eq!(
         source.take(),
         vec![with(Call::Load, BOB), with(Call::Generate, BOB)]
@@ -399,7 +399,7 @@ async fn callers_arriving_together_make_one_default_keyset_load() {
         b.encrypt(2i64).with_credential(bob()).into_future(),
         c.encrypt(3i64).with_credential(alice()).into_future(),
     );
-    let _: (Ciphertext, Ciphertext, Ciphertext) = (ea.unwrap(), eb.unwrap(), ec.unwrap());
+    let _: (SealedValue, SealedValue, SealedValue) = (ea.unwrap(), eb.unwrap(), ec.unwrap());
 
     let sent = source.take();
     let loads: Vec<&Sent> = sent
@@ -434,7 +434,7 @@ async fn a_refused_first_load_leaves_the_keyset_unloaded_for_the_next_caller() {
     let (shared, source) = unloaded().await;
     source.refuse_loads(1);
 
-    let refused: Result<Ciphertext, _> = shared
+    let refused: Result<SealedValue, _> = shared
         .default_keyset()
         .encrypt(1i64)
         .with_credential(alice())
@@ -449,7 +449,7 @@ async fn a_refused_first_load_leaves_the_keyset_unloaded_for_the_next_caller() {
         "no data key is requested when the keyset cannot be loaded"
     );
 
-    let _: Ciphertext = shared
+    let _: SealedValue = shared
         .default_keyset()
         .encrypt(1i64)
         .with_credential(bob())
@@ -475,7 +475,7 @@ async fn a_caller_that_stops_waiting_leaves_the_keyset_unloaded_for_the_next_cal
     assert!(pending, "the first caller is waiting on its load");
     drop(first);
 
-    let _: Ciphertext = shared
+    let _: SealedValue = shared
         .default_keyset()
         .encrypt(1i64)
         .with_credential(bob())
@@ -515,7 +515,7 @@ async fn a_first_call_on_a_selected_keyset_does_not_load_the_default_keyset() {
     );
 
     // The selected keyset is kept: a second call on it loads nothing.
-    let stored: Ciphertext = shared
+    let stored: SealedValue = shared
         .keyset(tenant_b())
         .encrypt(7i64)
         .with_credential(alice())
@@ -589,7 +589,7 @@ async fn the_default_keyset_selected_by_id_before_its_load_is_the_same_keyset_af
     assert_eq!(source.take(), vec![]);
 
     let by_id = shared.keyset(default_id);
-    let stored: Ciphertext = by_id.encrypt(7i64).with_credential(bob()).await.unwrap();
+    let stored: SealedValue = by_id.encrypt(7i64).with_credential(bob()).await.unwrap();
     assert_eq!(
         source.take(),
         vec![with(Call::Load, BOB), with(Call::Generate, BOB)]
@@ -610,7 +610,7 @@ async fn the_default_keyset_selected_by_id_before_its_load_is_the_same_keyset_af
         .await
         .unwrap();
     assert_eq!(back, 7);
-    let again: Ciphertext = shared
+    let again: SealedValue = shared
         .keyset(default_id)
         .encrypt(8i64)
         .with_credential(bob())
@@ -639,7 +639,7 @@ async fn init_still_checks_a_key_source_with_its_own_identity_at_startup() {
         format!("{keyset:?}").contains("keyset_id: Some("),
         "the handle is on the keyset that init loaded"
     );
-    let _: Ciphertext = keyset.encrypt(1i64).await.unwrap();
+    let _: SealedValue = keyset.encrypt(1i64).await.unwrap();
     assert_eq!(
         source.take(),
         vec![(Call::Generate, None)],
@@ -778,7 +778,7 @@ async fn values_sealed_before_the_load_open_after_it() {
     assert_eq!(source.take(), vec![]);
 
     // One batch: one load, and one request for the three data keys.
-    let ((scalar, tree), target): ((Ciphertext, StackCipherText), StackCipherText) = scalar
+    let ((scalar, tree), target): ((SealedValue, StackCipherText), StackCipherText) = scalar
         .zip(tree)
         .zip(target)
         .with_credential(bob())
@@ -821,14 +821,14 @@ async fn an_opening_built_before_the_load_is_confined_to_the_default_keyset() {
         .init()
         .await
         .unwrap();
-    let ours: Ciphertext = writer
+    let ours: SealedValue = writer
         .default_keyset()
         .encrypt(7i64)
         .with_credential(alice())
         .await
         .unwrap();
     let tenant = writer.keyset(tenant_b());
-    let foreign: Ciphertext = tenant.encrypt(8i64).with_credential(alice()).await.unwrap();
+    let foreign: SealedValue = tenant.encrypt(8i64).with_credential(alice()).await.unwrap();
     let other = tenant.keyset_id().with_credential(alice()).await.unwrap();
 
     let reader = StackCipher::builder()
@@ -868,7 +868,7 @@ async fn calls_built_before_the_load_merge_by_the_keysets_they_load() {
     let early = shared.default_keyset();
     let tenant = shared.keyset(tenant_b());
 
-    let crossed: Result<(Ciphertext, Ciphertext), _> = early
+    let crossed: Result<(SealedValue, SealedValue), _> = early
         .encrypt(1i64)
         .zip(tenant.encrypt(2i64))
         .with_credential(bob())
@@ -892,7 +892,7 @@ async fn calls_built_before_the_load_merge_by_the_keysets_they_load() {
     );
 
     let through_the_client = Pending::ready(&shared, Ok(3i64));
-    let (_, three): (Ciphertext, i64) = early
+    let (_, three): (SealedValue, i64) = early
         .encrypt(2i64)
         .zip(through_the_client)
         .with_credential(bob())
@@ -993,7 +993,7 @@ async fn a_selected_keyset_is_loaded_by_its_first_call_and_kept_for_every_caller
 
     let keyset = shared.keyset(tenant_b());
     assert_eq!(source.take(), vec![], "selecting loads nothing");
-    let stored: Ciphertext = keyset.encrypt(7i64).with_credential(bob()).await.unwrap();
+    let stored: SealedValue = keyset.encrypt(7i64).with_credential(bob()).await.unwrap();
     assert_eq!(
         source.take(),
         vec![with(Call::Load, BOB), with(Call::Generate, BOB)]
@@ -1022,7 +1022,7 @@ async fn store_and_read(
     value: &str,
 ) -> String {
     let keyset = cipher.default_keyset();
-    let stored: Ciphertext = keyset
+    let stored: SealedValue = keyset
         .encrypt(value.to_string())
         .with_credential(jwt())
         .await
@@ -1065,7 +1065,7 @@ async fn a_value_is_read_with_the_readers_credential() {
     let (shared, source) = loaded().await;
     let keyset = shared.default_keyset();
 
-    let stored: Ciphertext = keyset
+    let stored: SealedValue = keyset
         .encrypt_with_context(42i64, "users/age")
         .with_credential(alice())
         .await
@@ -1415,13 +1415,13 @@ async fn a_merged_call_makes_its_requests_with_one_credential() {
     let (shared, source) = loaded().await;
     let keyset = shared.default_keyset();
 
-    let _: (Ciphertext, Ciphertext) = keyset
+    let _: (SealedValue, SealedValue) = keyset
         .encrypt(1i64)
         .zip(keyset.encrypt(2i64))
         .with_credential(bob())
         .await
         .unwrap();
-    let stored: Vec<Ciphertext> =
+    let stored: Vec<SealedValue> =
         Pending::all(&keyset, vec![keyset.encrypt(1i64), keyset.encrypt(2i64)])
             .with_credential(alice())
             .await
@@ -1519,7 +1519,7 @@ async fn audit_metadata_and_the_credential_arrive_together() {
     let keyset = shared.default_keyset();
     let purpose = |why: &str| AuditMetadata::new().with("purpose", why);
 
-    let stored: Ciphertext = keyset
+    let stored: SealedValue = keyset
         .encrypt(String::from("sk_live_1234"))
         .audit(purpose("store api key"))
         .with_credential(bob())

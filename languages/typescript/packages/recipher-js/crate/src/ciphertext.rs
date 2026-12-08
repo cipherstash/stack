@@ -33,7 +33,7 @@ use crate::outcome::{failed, not_made, settle, Outcome};
 #[napi]
 #[derive(Clone, OpaqueDebug)]
 pub struct Ciphertext {
-    sealed: stack_encrypt::Ciphertext,
+    sealed: stack_encrypt::SealedValue,
     opens_as: Option<Declared>,
 }
 
@@ -75,12 +75,12 @@ pub(crate) enum Opened {
 impl Ciphertext {
     /// Wraps `sealed`. When `opens_as` is `None`, the ciphertext decrypts as
     /// the type it was encrypted as. Otherwise it decrypts as that kind.
-    pub(crate) fn new(sealed: stack_encrypt::Ciphertext, opens_as: Option<Declared>) -> Self {
+    pub(crate) fn new(sealed: stack_encrypt::SealedValue, opens_as: Option<Declared>) -> Self {
         Self { sealed, opens_as }
     }
 
     /// Returns the engine's ciphertext.
-    pub(crate) fn sealed(&self) -> &stack_encrypt::Ciphertext {
+    pub(crate) fn sealed(&self) -> &stack_encrypt::SealedValue {
         &self.sealed
     }
 
@@ -148,7 +148,7 @@ static fromBytes(bytes: Uint8Array): Result<Ciphertext, RecipherError>"
             return failed(env, Error::NotBytes.into());
         };
         let outcome = kind_of(env, kind).and_then(|opens_as| {
-            stack_encrypt::Ciphertext::from_bytes(&bytes)
+            stack_encrypt::SealedValue::from_bytes(&bytes)
                 .map(|sealed| Ciphertext::new(sealed, opens_as))
                 .map_err(|error| RecipherErrorFields::engine(&error))
         });

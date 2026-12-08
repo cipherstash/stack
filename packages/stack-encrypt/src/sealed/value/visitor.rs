@@ -9,6 +9,9 @@
 //! What a reader hands over is what the cipher produced, no more: a sealed
 //! leaf or marker is authenticated ciphertext, but passthrough metadata and
 //! terms are not, and a visitor must not present them as such.
+//!
+//! Every item here is public in [`sealed`](crate::sealed).
+
 use crate::index::{EqualityTerm, MatchConfig, MatchTerms, OpeTerm, OreBlockTerm, OreTerm};
 use crate::{CipherText, Error, PassthroughFrame, SealedValue, StackCipherText, Term};
 

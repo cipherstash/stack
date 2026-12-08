@@ -8,7 +8,7 @@ use stack_encrypt::context::{
     AcceptsContext, NoCallerContext, OptionalContext, RequiredContext, ScalarContext,
 };
 use stack_encrypt::target::{DecryptSource, Decryption, EncryptTarget, Encryption};
-use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto, Error};
+use stack_encrypt::{DecryptFrom, EncryptInto, Error, SealedValue};
 mod common;
 
 #[tokio::test]
@@ -17,7 +17,7 @@ async fn a_column_round_trips_without_caller_context_in_one_batch() {
     let keyset = cipher.default_keyset();
     let ages = vec![3i32, -1, 42, 0, 7];
 
-    let column: Vec<Ciphertext> = ages.clone().encrypt_into(&keyset).await.unwrap();
+    let column: Vec<SealedValue> = ages.clone().encrypt_into(&keyset).await.unwrap();
     assert_eq!(column.len(), ages.len());
     assert_eq!(
         generates.load(Ordering::SeqCst),
@@ -42,7 +42,7 @@ async fn a_column_round_trips_without_caller_context_in_one_batch() {
     }
 
     let names = vec!["ada".to_owned(), "grace".to_owned()];
-    let column: Vec<Ciphertext> = names.clone().encrypt_into(&keyset).await.unwrap();
+    let column: Vec<SealedValue> = names.clone().encrypt_into(&keyset).await.unwrap();
     assert_eq!(
         Vec::<String>::decrypt_from(column, &cipher).await.unwrap(),
         names
@@ -55,7 +55,7 @@ async fn a_column_round_trips_with_caller_context() {
     let keyset = cipher.default_keyset();
     let ages = vec![29i32, 34, 41];
 
-    let column: Vec<Ciphertext> = ages
+    let column: Vec<SealedValue> = ages
         .clone()
         .encrypt_into_with_context(&keyset, ("users", "age"))
         .await
@@ -88,7 +88,7 @@ async fn a_column_round_trips_with_caller_context() {
 async fn an_empty_column_makes_no_key_request() {
     let (cipher, generates, retrieves) = common::counting_cipher().await;
     let keyset = cipher.default_keyset();
-    let column: Vec<Ciphertext> = Vec::<i32>::new().encrypt_into(&keyset).await.unwrap();
+    let column: Vec<SealedValue> = Vec::<i32>::new().encrypt_into(&keyset).await.unwrap();
     assert!(column.is_empty());
     let opened = Vec::<i32>::decrypt_from(column, &keyset).await.unwrap();
     assert!(opened.is_empty());
@@ -100,7 +100,7 @@ async fn an_empty_column_makes_no_key_request() {
 async fn elements_are_authenticated_on_their_own_not_as_a_sequence() {
     let cipher = common::stack_cipher().await;
     let keyset = cipher.default_keyset();
-    let column: Vec<Ciphertext> = vec![1i32, 2, 3].encrypt_into(&keyset).await.unwrap();
+    let column: Vec<SealedValue> = vec![1i32, 2, 3].encrypt_into(&keyset).await.unwrap();
 
     // Neither order nor length is authenticated: stored values are rows,
     // which come back in any order and in part.
@@ -121,7 +121,7 @@ async fn elements_are_authenticated_on_their_own_not_as_a_sequence() {
     let mut bytes = column[1].to_bytes();
     *bytes.last_mut().unwrap() ^= 1;
     let mut tampered = column.clone();
-    tampered[1] = Ciphertext::from_bytes(&bytes).unwrap();
+    tampered[1] = SealedValue::from_bytes(&bytes).unwrap();
     assert!(matches!(
         Vec::<i32>::decrypt_from(tampered, &keyset).await,
         Err(Error::Aead)
@@ -142,7 +142,7 @@ async fn a_foreign_keyset_element_is_refused_before_retrieval() {
     let (cipher, _, retrieves) = common::counting_cipher().await;
     let keyset = cipher.default_keyset();
     let other = cipher.keyset(stack_encrypt::kms::IdentifiedBy::Uuid(uuid::Uuid::new_v4()));
-    let column: Vec<Ciphertext> = vec![1i32, 2].encrypt_into(&keyset).await.unwrap();
+    let column: Vec<SealedValue> = vec![1i32, 2].encrypt_into(&keyset).await.unwrap();
     assert!(matches!(
         Vec::<i32>::decrypt_from(column, &other).await,
         Err(Error::ForeignKeyset { .. })
@@ -156,7 +156,7 @@ async fn a_byte_string_is_one_ciphertext_and_a_column_of_them_is_a_column() {
     let keyset = cipher.default_keyset();
 
     // One byte leaf: one ciphertext, one key.
-    let blob: Ciphertext = vec![0u8, 1, 255].encrypt_into(&keyset).await.unwrap();
+    let blob: SealedValue = vec![0u8, 1, 255].encrypt_into(&keyset).await.unwrap();
     assert_eq!(
         Vec::<u8>::decrypt_from(blob.clone(), &keyset)
             .await
@@ -173,7 +173,7 @@ async fn a_byte_string_is_one_ciphertext_and_a_column_of_them_is_a_column() {
 
     // A column of byte strings, the empty one included, is one batch.
     let blobs = vec![vec![1u8, 2, 3], vec![], vec![9]];
-    let column: Vec<Ciphertext> = blobs.clone().encrypt_into(&keyset).await.unwrap();
+    let column: Vec<SealedValue> = blobs.clone().encrypt_into(&keyset).await.unwrap();
     assert_eq!(column.len(), 3);
     assert_eq!(generates.load(Ordering::SeqCst), 2);
     assert_eq!(
@@ -190,7 +190,7 @@ async fn a_byte_string_is_one_ciphertext_and_a_column_of_them_is_a_column() {
     );
 
     // A fixed-width byte array is a byte leaf too.
-    let key: Ciphertext = [7u8; 16].encrypt_into(&keyset).await.unwrap();
+    let key: SealedValue = [7u8; 16].encrypt_into(&keyset).await.unwrap();
     assert_eq!(
         <[u8; 16]>::decrypt_from(key, &keyset).await.unwrap(),
         [7u8; 16]
@@ -202,7 +202,7 @@ async fn nested_columns_settle_in_one_batch_and_keep_their_shape() {
     let (cipher, generates, retrieves) = common::counting_cipher().await;
     let keyset = cipher.default_keyset();
     let rows = vec![vec![1i32, 2], vec![], vec![3]];
-    let column: Vec<Vec<Ciphertext>> = rows.clone().encrypt_into(&keyset).await.unwrap();
+    let column: Vec<Vec<SealedValue>> = rows.clone().encrypt_into(&keyset).await.unwrap();
     assert_eq!(column.iter().map(Vec::len).collect::<Vec<_>>(), [2, 0, 1]);
     assert_eq!(generates.load(Ordering::SeqCst), 1);
     assert_eq!(
@@ -215,7 +215,7 @@ async fn nested_columns_settle_in_one_batch_and_keep_their_shape() {
 }
 
 // A target that requires a caller context, even though `u64: Default`.
-struct BoundInteger(Ciphertext);
+struct BoundInteger(SealedValue);
 impl EncryptTarget<i32> for BoundInteger {
     type ContextInput = RequiredContext<u64>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, i32, Self, K, Self::ContextInput> {
@@ -262,7 +262,7 @@ async fn a_column_of_a_required_context_target_takes_the_elements_requirement() 
 }
 
 // A target that declares its whole context and accepts none from the caller.
-struct FixedInteger(Ciphertext);
+struct FixedInteger(SealedValue);
 impl EncryptTarget<i32> for FixedInteger {
     type ContextInput = NoCallerContext;
     fn encryption<'s, K: 'static>() -> Encryption<'s, i32, Self, K, Self::ContextInput> {
@@ -336,12 +336,12 @@ fn all_wiped(flags: &[Arc<AtomicBool>]) -> bool {
     flags.iter().all(|flag| flag.load(Ordering::SeqCst))
 }
 struct TrackedCiphertext {
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     /// Set when the plaintext this opens to is wiped.
     wiped: Arc<AtomicBool>,
 }
 impl TrackedCiphertext {
-    fn new(ciphertext: Ciphertext) -> Self {
+    fn new(ciphertext: SealedValue) -> Self {
         Self {
             ciphertext,
             wiped: Arc::default(),
@@ -472,7 +472,7 @@ impl zeroize::Zeroize for Flagged {
     }
 }
 struct PanickingCiphertext {
-    ciphertext: Ciphertext,
+    ciphertext: SealedValue,
     panics: bool,
     wiped: Arc<AtomicBool>,
 }
@@ -527,7 +527,7 @@ fn a_panicking_element_conversion_wipes_the_plaintext_recovered_before_it() {
 /// plaintext is `"panics"`.
 // The declaration panics before a ciphertext exists, so the ciphertext is
 // never read.
-struct PanickingTarget(#[allow(dead_code)] Ciphertext);
+struct PanickingTarget(#[allow(dead_code)] SealedValue);
 impl EncryptTarget<Flagged> for PanickingTarget {
     type ContextInput = OptionalContext<ScalarContext>;
     fn encryption<'s, K: 'static>() -> Encryption<'s, Flagged, Self, K, Self::ContextInput> {
@@ -650,7 +650,7 @@ mod an_optional_value {
         let (cipher, generates, retrieves) = common::counting_cipher().await;
         let keyset = cipher.default_keyset();
 
-        let stored: Option<Ciphertext> = None::<i32>.encrypt_into(&keyset).await.unwrap();
+        let stored: Option<SealedValue> = None::<i32>.encrypt_into(&keyset).await.unwrap();
         assert!(stored.is_none());
         assert_eq!(generates.load(Ordering::SeqCst), 0, "a NULL needs no key");
 
@@ -664,7 +664,7 @@ mod an_optional_value {
         let (cipher, generates, retrieves) = common::counting_cipher().await;
         let keyset = cipher.default_keyset();
 
-        let stored: Option<Ciphertext> = Some(42i32).encrypt_into(&keyset).await.unwrap();
+        let stored: Option<SealedValue> = Some(42i32).encrypt_into(&keyset).await.unwrap();
         assert_eq!(generates.load(Ordering::SeqCst), 1);
         let Some(ciphertext) = stored.clone() else {
             panic!("a present value is stored");
@@ -682,7 +682,7 @@ mod an_optional_value {
         let cipher = common::stack_cipher().await;
         let keyset = cipher.default_keyset();
 
-        let stored: Option<Ciphertext> = Some(7i32)
+        let stored: Option<SealedValue> = Some(7i32)
             .encrypt_into_with_context(&keyset, ("users", "age"))
             .await
             .unwrap();
@@ -704,11 +704,11 @@ mod an_optional_value {
     async fn runs_the_same_in_the_borrowed_form() {
         let cipher = common::stack_cipher().await;
         let keyset = cipher.default_keyset();
-        let context = <Ciphertext as EncryptTarget<i32>>::ContextInput::omitted();
+        let context = <SealedValue as EncryptTarget<i32>>::ContextInput::omitted();
 
         let absent = keyset
             .run(
-                <Option<Ciphertext> as EncryptTarget<Option<i32>>>::encryption(),
+                <Option<SealedValue> as EncryptTarget<Option<i32>>>::encryption(),
                 &None,
                 context.clone(),
             )
@@ -718,7 +718,7 @@ mod an_optional_value {
 
         let present = keyset
             .run(
-                <Option<Ciphertext> as EncryptTarget<Option<i32>>>::encryption(),
+                <Option<SealedValue> as EncryptTarget<Option<i32>>>::encryption(),
                 &Some(9),
                 context,
             )
@@ -743,7 +743,7 @@ mod an_optional_value {
         let (cipher, generates, _) = common::counting_cipher().await;
         let keyset = cipher.default_keyset();
 
-        let column: Vec<Option<Ciphertext>> = vec![Some(1i32), None, Some(3)]
+        let column: Vec<Option<SealedValue>> = vec![Some(1i32), None, Some(3)]
             .encrypt_into(&keyset)
             .await
             .unwrap();

@@ -30,7 +30,7 @@
 //!     value: T,
 //! }
 //!
-//! let _ = plan::<_, (), _>(Holder { value: V128::<u32>::new() }, "aad");
+//! let _ = plan::<_, ()>(Holder { value: V128::<u32>::new() });
 //! ```
 //!
 //! One level shallower, at exactly `MAX_DEPTH`, it builds:
@@ -52,7 +52,7 @@
 //!     value: T,
 //! }
 //!
-//! assert!(plan::<_, (), _>(Holder { value: V127::<u32>::new() }, "aad").is_ok());
+//! assert!(plan::<_, ()>(Holder { value: V127::<u32>::new() }).is_ok());
 //! ```
 //!
 //! A type with only lifetime parameters is checked where it is defined, as

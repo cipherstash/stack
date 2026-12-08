@@ -4,12 +4,12 @@
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::context::AeadContext;
 use stack_encrypt::target::EncryptTarget;
-use stack_encrypt::Ciphertext;
+use stack_encrypt::SealedValue;
 
 #[derive(EncryptTarget)]
 #[stash(plaintext = String, context_type = AeadContext)]
 struct SealedAndIndexed {
-    c: Ciphertext,
+    c: SealedValue,
     hm: EqualityTerm,
 }
 

@@ -11,13 +11,15 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
-use recipher_aead::{Cipher, Context, IntoAad, IntoContext, LocalCipherText};
+use recipher_aead::{Context, IntoAad, IntoContext};
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vitaminc::random::SafeRand;
 use vitaminc_hmac::HmacSha256Prf;
+
+use crate::cipher::aes::{self, CipherKey, Nonces};
+use crate::sealed::ciphertext::CipherText;
 use vitaminc_prf::{BlockVisitor, IntoPrfContext, PrfValue};
 use vitaminc_protected::{AsProtectedRef, Controlled, Protected};
 use zeroize::Zeroizing;
@@ -982,8 +984,8 @@ fn entry_aad(
     ])
 }
 
-fn leaf_cipher(key: &stack_kms::DataKey) -> Result<Aes256Cipher, Error> {
-    Aes256Cipher::new(&AesKey::from(*key.key())).map_err(|_| Error::Aead)
+fn leaf_cipher(key: &stack_kms::DataKey) -> Result<CipherKey, Error> {
+    crate::cipher::leaf_cipher(key).map_err(|_| Error::Aead)
 }
 
 /// A node's plaintext: its kind, its child count, its label and, for a
@@ -1128,6 +1130,9 @@ fn seal(
         ));
     }
     let cipher = leaf_cipher(&key.key)?;
+    // One generator for the document, seeded once, draws every entry's
+    // nonce.
+    let mut nonces = Nonces::new().map_err(|_| Error::Aead)?;
     let iv = key.key.iv;
     let tag = key.tag;
     let Walked { terms, plain } = walked;
@@ -1163,7 +1168,7 @@ fn seal(
             slots[i] as u64,
             &digest,
         );
-        let c = cipher.seal(plaintext, &aad).map_err(|_| Error::Aead)?;
+        let c = aes::seal(&cipher, &mut nonces, plaintext, &aad).map_err(|_| Error::Aead)?;
         sealed[i] = c.as_ref().to_vec();
     }
     let mut entries: Vec<Option<JsonEntry>> =
@@ -1302,7 +1307,7 @@ fn decode_node(plaintext: &Protected<Vec<u8>>) -> Result<Opened, Error> {
 /// must have been sealed over. The plaintext the cipher returns stays in its
 /// `Protected` and is wiped when decoding is done.
 fn open_entry(
-    cipher: &Aes256Cipher,
+    cipher: &CipherKey,
     header: &JsonHeader,
     column: &Context<'_>,
     entry: &JsonEntry,
@@ -1317,9 +1322,8 @@ fn open_entry(
         slot,
         children,
     );
-    let plaintext = cipher
-        .open(LocalCipherText::from(entry.c.clone()), &aad)
-        .map_err(|_| Error::Aead)?;
+    let plaintext =
+        aes::open(cipher, CipherText::from(entry.c.clone()), &aad).map_err(|_| Error::Aead)?;
     decode_node(&plaintext)
 }
 
@@ -1417,7 +1421,7 @@ fn open_document<'a, K>(
 /// and commits to no children.
 fn open_sealed_root(
     doc: &JsonDocument,
-    aes: &Aes256Cipher,
+    aes: &CipherKey,
     aad: &Context<'_>,
 ) -> Result<JsonPlaintext, Error> {
     let root = doc
@@ -1434,7 +1438,7 @@ fn open_sealed_root(
 /// from the root's token, as one read of `$` that must reach every entry.
 fn open_whole_chain(
     doc: JsonDocument,
-    aes: &Aes256Cipher,
+    aes: &CipherKey,
     aad: &Context<'_>,
     selectors: Selectors,
 ) -> Result<JsonPlaintext, Error> {
@@ -1820,7 +1824,7 @@ fn open_subtree<'a, K>(
 struct Opening<'o> {
     header: &'o JsonHeader,
     aad: &'o Context<'o>,
-    aes: &'o Aes256Cipher,
+    aes: &'o CipherKey,
 }
 
 /// Where the selector a node must carry comes from: the concrete path of

@@ -791,7 +791,7 @@ impl<'a, T: 'a, K> Pending<'a, T, K> {
     /// sends none.
     ///
     /// ```
-    /// use stack_encrypt::{AuditMetadata, Ciphertext, StackCipher};
+    /// use stack_encrypt::{AuditMetadata, SealedValue, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
     /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -803,7 +803,7 @@ impl<'a, T: 'a, K> Pending<'a, T, K> {
     /// let keyset = cipher.default_keyset();
     /// let purpose = AuditMetadata::new().with("purpose", "store api key");
     ///
-    /// let stored: Ciphertext = keyset
+    /// let stored: SealedValue = keyset
     ///     .encrypt(String::from("sk_live_1234"))
     ///     .audit(purpose)
     ///     .await?;

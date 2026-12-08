@@ -153,11 +153,15 @@ jobs:
         run: mise x --env test -- cargo nextest run --locked --workspace --all-features
 
       # The run above turns every feature on at once; this tests the AEAD
-      # crates' optional features one at a time. The run above tests the AES
-      # cipher with aws-lc-rs only. This also tests it with the RustCrypto
-      # backend, and runs stack-encrypt's heap_hygiene test with it.
+      # crates' optional features one at a time.
       - name: recipher-aead feature combinations
         run: mise run test:recipher-aead:features
+
+      # The run above tests stack-encrypt's leaf cipher with aws-lc-rs only.
+      # This tests it with the RustCrypto backend that wasm32 builds use, and
+      # runs the heap_hygiene test with it.
+      - name: stack-encrypt with the RustCrypto backend
+        run: mise run test:stack-encrypt:rust-crypto
 
       - name: doctests
         run: mise run test:doc
@@ -347,8 +351,8 @@ jobs:
           --no-capture
 
   # recipher-aead's tests on wasm32-wasip1, the target the Go guests build
-  # for, with wasmtime as the test runner. On that target the `aes` feature
-  # uses RustCrypto's aes-gcm. The task says which tests it skips and why.
+  # for, with wasmtime as the test runner. The task says which tests it
+  # skips and why.
   recipher-aead-wasip1:
     name: recipher-aead tests on wasm32-wasip1
     runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
@@ -378,6 +382,39 @@ jobs:
 
       - name: recipher-aead tests on wasm32-wasip1 (wasmtime)
         run: mise run test:recipher-aead:wasip1
+
+  # stack-encrypt's unit tests on wasm32-wasip1, with wasmtime as the test
+  # runner. The leaf cipher is the RustCrypto backend on this target. The
+  # task says which tests it runs and why.
+  stack-encrypt-wasip1:
+    name: stack-encrypt unit tests on wasm32-wasip1
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-D warnings"
+      # wasmtime is pinned in mise.test.toml, which mise loads only in the
+      # test environment.
+      MISE_ENV: test
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      # No install_args, as in `rust`: this installs (and caches) the whole
+      # test toolset, wasmtime with it.
+      - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4
+        with:
+          version: 2026.4.0
+          install: true
+          working_directory: .
+          cache: true
+          # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
+          cache_key_prefix: mise-v1-ubuntu-2404
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+
+      - name: stack-encrypt unit tests on wasm32-wasip1 (wasmtime)
+        run: mise run test:stack-encrypt:wasip1
 
   # rustdoc checks intra-doc links but never fetches a URL, so this checks
   # the web links in the crates' docs with lychee. It reads every crate under

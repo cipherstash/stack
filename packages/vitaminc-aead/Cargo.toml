@@ -17,10 +17,8 @@ recipher-aead = { path = "../recipher-aead", version = "0.10.0" }
 
 # The features that crates from crates.io turn on when they depend on
 # vitaminc-aead 0.10. Each one turns on the same feature of recipher-aead.
-# vitaminc-ore turns on `jiff`, `rust_decimal` and `uuid`, and
-# vitaminc-encrypt turns on `hlist`.
+# vitaminc-ore turns on `jiff`, `rust_decimal` and `uuid`.
 [features]
 jiff = ["recipher-aead/jiff"]
 rust_decimal = ["recipher-aead/rust_decimal"]
 uuid = ["recipher-aead/uuid"]
-hlist = ["recipher-aead/hlist"]

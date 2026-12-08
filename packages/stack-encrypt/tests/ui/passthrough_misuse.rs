@@ -2,7 +2,7 @@
 //! the clear. The attribute is refused on a `plaintext` record, and beside
 //! the attributes of a derived field.
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
-use stack_encrypt::Ciphertext;
+use stack_encrypt::SealedValue;
 
 #[derive(zeroize::Zeroize)]
 struct User {
@@ -17,7 +17,7 @@ struct User {
 struct WholeValue {
     #[stash(passthrough)]
     id: u64,
-    email: Ciphertext,
+    email: SealedValue,
 }
 
 /// A passthrough field is moved as it is, so it cannot also be derived.
@@ -26,7 +26,7 @@ struct WholeValue {
 struct Marked {
     #[stash(passthrough, decrypt)]
     id: u64,
-    email: Ciphertext,
+    email: SealedValue,
 }
 
 /// One plaintext field has one output.
@@ -35,7 +35,7 @@ struct Marked {
 struct Twice {
     #[stash(passthrough, from = email)]
     plain_email: String,
-    email: Ciphertext,
+    email: SealedValue,
 }
 
 fn main() {}

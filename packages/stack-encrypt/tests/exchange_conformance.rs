@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record, NoTargets, Op, Operand};
 use stack_encrypt::{
-    AsProtectedRef as _, CipherText, Ciphertext, KeysetCipher, Label, OpaqueBlob, PassthroughFrame,
+    AsProtectedRef as _, CipherText, KeysetCipher, Label, OpaqueBlob, PassthroughFrame,
     SealedValue, StackCipherText,
 };
 use zeroize::Zeroize;
@@ -527,7 +527,7 @@ async fn produce(
 
     let label = blob_label(&corpus.blob);
     for case in &corpus.blob.cases {
-        let ct: Ciphertext = keyset
+        let ct: SealedValue = keyset
             .encrypt_with_context(OpaqueBlob::new(case.value.clone()), label.clone())
             .await
             .unwrap();
@@ -743,7 +743,7 @@ async fn consume(
     let label = blob_label(&corpus.blob);
     for case in &corpus.blob.cases {
         let what = format!("{origin}: blob: {}", case.id);
-        let ct = Ciphertext::from_bytes(&unhex(&artifacts.blobs[&case.id])).expect(&what);
+        let ct = SealedValue::from_bytes(&unhex(&artifacts.blobs[&case.id])).expect(&what);
         let opened: OpaqueBlob<Profile> = keyset
             .decrypt_with_context(ct, label.clone())
             .await

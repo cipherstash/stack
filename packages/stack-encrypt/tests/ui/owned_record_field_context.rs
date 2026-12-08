@@ -4,10 +4,10 @@
 //! it. That field is a compile error.
 use stack_encrypt::context::{AcceptsContext, NoCallerContext, OptionalContext, RequiredContext, ScalarContext};
 use stack_encrypt::target::{DecryptSource, Decryptable, Decryption, EncryptTarget, Encryption};
-use stack_encrypt::{nonempty, Ciphertext};
+use stack_encrypt::{nonempty, SealedValue};
 
 /// Declares its whole context itself.
-struct Fixed(Ciphertext);
+struct Fixed(SealedValue);
 impl EncryptTarget<i32> for Fixed {
     type ContextInput = NoCallerContext;
     fn encryption<'s, K: 'static>() -> Encryption<'s, i32, Self, K, Self::ContextInput> {
@@ -29,7 +29,7 @@ impl Decryptable for Fixed {
 }
 
 /// Requires a row id from the caller, not a field context.
-struct Bound(Ciphertext);
+struct Bound(SealedValue);
 impl Decryptable for Bound {
     const DECRYPTABLE: bool = true;
 }

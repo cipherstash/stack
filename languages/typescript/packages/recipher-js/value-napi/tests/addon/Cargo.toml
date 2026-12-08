@@ -18,8 +18,14 @@ napi-derive = "3"
 serde_json = "1"
 # For a refusal's code. The code is the refusal's diagnostic code.
 miette = "7.5.0"
-recipher-aead = { path = "../../../../../../../packages/recipher-aead", version = "0.10.0", features = ["rust_decimal", "aes"] }
+recipher-aead = { path = "../../../../../../../packages/recipher-aead", version = "0.10.0", features = ["rust_decimal"] }
 recipher-value-napi = { path = "../.." }
+# Encrypts and decrypts the suites' values. `test-support` is its in-memory
+# key source, `FakeDataKeySource`.
+stack-encrypt = { path = "../../../../../../../packages/stack-encrypt", default-features = false, features = ["test-support"] }
+# `executor::block_on`: the key source answers at once, so each call waits
+# on its own thread.
+futures = { version = "0.3.25", default-features = false, features = ["executor"] }
 vitaminc-protected = "0.10.0"
 
 [build-dependencies]
@@ -31,3 +37,6 @@ napi-build = "2"
 # [patch.crates-io]).
 [patch.crates-io]
 vitaminc-aead = { path = "../../../../../../../packages/vitaminc-aead" }
+vitaminc-normalize = { path = "../../../../../../../packages/vitaminc-normalize" }
+vitaminc-prf = { path = "../../../../../../../packages/vitaminc-prf" }
+vitaminc-ore = { path = "../../../../../../../packages/vitaminc-ore" }

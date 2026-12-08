@@ -1,33 +1,38 @@
-//! Byte pins for opaque JSON: a document sealed as one value, EQL's `json`
-//! type (`public.eql_v4_json`, the `Json` target). The JSON tree
-//! (`JsonSearch`) is another scheme and is not covered here.
+//! Opaque JSON: a document sealed as one value, EQL's `json` type
+//! (`public.eql_v4_json`, the `Json` target). The JSON tree (`JsonSearch`)
+//! is another scheme. These tests do not cover it.
 //!
 //! A language binding seals opaque JSON through a data plan: a field of type
 //! `json` naming the `Json` target, whose value crosses as the document's
 //! text in a text or bytes frame. A Rust program seals it through the typed
-//! `Json` target from a `JsonPlaintext`. A sealed leaf carries a random
-//! AES-GCM nonce, so the stored bytes cannot be compared. These tests seal
-//! under the deterministic key source, keep the data keys it generated, open
-//! each `c` leaf with them and stack-encrypt's leaf AAD, and pin the
-//! plaintext that was sealed: the text leaf of the document's compact JSON,
-//! the same leaf on every path, and the plain null for an absent document.
+//! `Json` target from a `JsonPlaintext`. These tests decrypt each stored `c`
+//! through Stack Encrypt under the column. Every path gives the document's
+//! compact JSON text, and an absent document gives no value.
+//!
+//! The tests also pin the plaintext inside each leaf. A sealed leaf has a
+//! random AES-GCM nonce, so its encrypted bytes cannot be compared. So the
+//! tests seal under the deterministic key source, and keep the data keys it
+//! generates. They open each leaf with those keys and with aws-lc-rs
+//! directly, not with Stack Encrypt. Then they pin the plaintext that was
+//! sealed. A document seals as the text leaf of its compact JSON on every
+//! path. An absent document seals as the plain null.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use eql_bindings::encryption::{EqlTargets, NativeCiphertextVisitor as NativeLeaf};
 use eql_bindings::v3::terms::Ciphertext;
 use eql_bindings::v4::json;
 use eql_bindings::v4::plaintext::JsonPlaintext;
 use eql_bindings::Identifier;
-use recipher_aead::aes::{Aes256Cipher, Key as AesKey};
 use recipher_aead::seal::Cipher;
-use recipher_aead::{Context, FrameWriter, IntoContext, LocalCipherText, Unspecified};
+use recipher_aead::{Context, FrameWriter, IntoContext, Unspecified};
 use serde_json::{json, Value};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record};
-use stack_encrypt::sealed::transcode::{Reader, Visitor};
+use stack_encrypt::sealed::{Reader, Visitor};
 use stack_encrypt::{
     AsProtectedRef as _, CipherText, Encrypt, EncryptInto, NonEmpty, SealedValue, StackCipher,
     StackCipherText,
@@ -116,6 +121,7 @@ impl IndexKeySource for KeptKeys {
     }
 }
 
+/// A cipher over [`KeptKeys`], and the keys it keeps.
 async fn cipher() -> (StackCipher<KeptKeys>, Keys) {
     let keys = Keys::default();
     let cipher = StackCipher::builder()
@@ -129,10 +135,13 @@ async fn cipher() -> (StackCipher<KeptKeys>, Keys) {
     (cipher, keys)
 }
 
-/// A vitaminc cipher that opens a stored leaf with its kept key, under the
-/// AAD stack-encrypt binds a leaf to (`stack-encrypt/leaf`, the format
-/// version, the keyset, the AAD of the leaf's place and the key tag, as a
-/// PAE), and keeps each plaintext it opened.
+/// The version byte at the front of every sealed leaf.
+const LEAF_VERSION: u8 = 2;
+
+/// Opens a stored leaf with its kept key, and keeps each plaintext it
+/// opened. The AAD is the one Stack Encrypt binds a leaf to: a PAE of
+/// `stack-encrypt/leaf`, the format version, the keyset, the AAD of the
+/// leaf's place and the key tag.
 struct Reveal<'k> {
     keys: &'k HashMap<Vec<u8>, [u8; 32]>,
     opened: RefCell<Vec<String>>,
@@ -160,11 +169,37 @@ impl Cipher for Reveal<'_> {
             aad.as_bytes(),
             &tag,
         ]);
-        let cipher = Aes256Cipher::new(&AesKey::from(*key))?;
-        let plaintext = cipher.open(LocalCipherText::from(ciphertext), &aad)?;
+        let plaintext = open_leaf_bytes(key, ciphertext, &aad)?;
         self.opened.borrow_mut().push(hex(plaintext.risky_ref()));
         Ok(plaintext)
     }
+}
+
+/// Open the bytes of one sealed leaf with aws-lc-rs directly.
+///
+/// A leaf is `version(1) ‖ nonce(12) ‖ ciphertext ‖ tag(16)`. The cipher
+/// authenticates the leaf's AAD with the version bound into it, by
+/// `Context::for_leaf`.
+fn open_leaf_bytes(
+    key: &[u8; 32],
+    leaf: Vec<u8>,
+    aad: &Context<'_>,
+) -> Result<Protected<Vec<u8>>, Unspecified> {
+    let (&version, rest) = leaf.split_first().ok_or(Unspecified)?;
+    if version != LEAF_VERSION || rest.len() < 12 {
+        return Err(Unspecified);
+    }
+    let (nonce, sealed) = rest.split_at(12);
+    let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| Unspecified)?;
+    let key = UnboundKey::new(&AES_256_GCM, key).map_err(|_| Unspecified)?;
+    let aad = aad.for_leaf(LEAF_VERSION);
+    let mut in_out = sealed.to_vec();
+    let opened = LessSafeKey::new(key)
+        .open_in_place(nonce, Aad::from(aad.as_bytes()), &mut in_out)
+        .map_err(|_| Unspecified)?
+        .len();
+    in_out.truncate(opened);
+    Ok(Protected::new(in_out))
 }
 
 /// The plaintext of the one leaf of a stored `c`, sealed under the column.
@@ -186,6 +221,21 @@ fn reveal(keys: &Keys, c: Ciphertext, column: NonEmpty<Identifier>) -> String {
     let mut opened = reveal.opened.into_inner();
     assert_eq!(opened.len(), 1, "one leaf");
     opened.remove(0)
+}
+
+/// The value of a stored `c`, decrypted through Stack Encrypt under the
+/// column. A document decrypts to its text. An absent document decrypts to
+/// `None`.
+async fn decrypted(
+    cipher: &StackCipher<KeptKeys>,
+    c: Ciphertext,
+    column: NonEmpty<Identifier>,
+) -> Option<String> {
+    let tree: StackCipherText = c.read(NativeLeaf).expect("a stack-encrypt leaf");
+    cipher
+        .decrypt(tree, column)
+        .await
+        .expect("the value opens under its column")
 }
 
 // =============================================================================
@@ -271,14 +321,13 @@ impl<'de> serde::Deserialize<'de> for Bytes {
     }
 }
 
-/// What the data plan stores for one `profile` value: the leaf of its `c`,
-/// `None` for SQL `NULL`, or the refusal's reason.
+/// What the data plan stores for one `profile` value: its `c`, `None` for
+/// SQL `NULL`, or the refusal's reason.
 async fn through_the_data_plan(
     cipher: &StackCipher<KeptKeys>,
-    keys: &Keys,
     null: Option<&str>,
     value: OwnedFrame,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Ciphertext>, String> {
     let keyset = cipher.default_keyset();
     let pending =
         record::encrypt_with(&keyset, row(value), &plan(null), &EqlTargets).map_err(|error| {
@@ -288,17 +337,18 @@ async fn through_the_data_plan(
             }
         })?;
     let sealed = pending.await.expect("the record seals");
-    Ok(stored(&sealed).map(|stored| reveal(keys, stored.c, column())))
+    Ok(stored(&sealed).map(|stored| stored.c))
 }
 
 // =============================================================================
-// The pins
+// The tests
 // =============================================================================
 
 /// The document's text, in a text frame or a bytes frame, seals through the
-/// data plan as the typed path's text leaf.
+/// data plan as the text leaf of its compact JSON. It decrypts to that
+/// text.
 #[tokio::test]
-async fn the_data_plan_seals_a_document_as_the_typed_text_leaf() {
+async fn the_data_plan_seals_a_document_as_its_compact_text() {
     let (cipher, keys) = cipher().await;
     // Spacing is the caller's: the document is sealed as its compact text.
     let spaced = r#" { "a" : [ 1, "x" ], "b" : null } "#;
@@ -307,30 +357,40 @@ async fn the_data_plan_seals_a_document_as_the_typed_text_leaf() {
         frame(TEXT.as_bytes().to_vec()),
         frame(String::from(spaced)),
     ] {
-        assert_eq!(
-            through_the_data_plan(&cipher, &keys, None, value).await,
-            Ok(Some(DOCUMENT_LEAF.into()))
-        );
+        let c = through_the_data_plan(&cipher, None, value)
+            .await
+            .expect("the record seals")
+            .expect("a document is stored");
+        assert_eq!(reveal(&keys, c.clone(), column()), DOCUMENT_LEAF);
+        assert_eq!(decrypted(&cipher, c, column()).await.as_deref(), Some(TEXT));
     }
 }
 
 /// The typed `Json` target seals a `JsonPlaintext` as the same leaf, and so
 /// does stack-encrypt's `encrypt_tree` of it alone.
 #[tokio::test]
-async fn the_typed_target_seals_the_same_leaf() {
+async fn the_typed_target_seals_the_same_text() {
     let (cipher, keys) = cipher().await;
     let keyset = cipher.default_keyset();
     let typed: json::Json = JsonPlaintext::from(document())
         .encrypt_into_with_context(&keyset, column())
         .await
         .unwrap();
-    assert_eq!(reveal(&keys, typed.c, column()), DOCUMENT_LEAF);
+    assert_eq!(reveal(&keys, typed.c.clone(), column()), DOCUMENT_LEAF);
+    assert_eq!(
+        decrypted(&cipher, typed.c, column()).await.as_deref(),
+        Some(TEXT)
+    );
 
     let some: json::Json = Some(JsonPlaintext::from(document()))
         .encrypt_into_with_context(&keyset, column())
         .await
         .unwrap();
-    assert_eq!(reveal(&keys, some.c, column()), DOCUMENT_LEAF);
+    assert_eq!(reveal(&keys, some.c.clone(), column()), DOCUMENT_LEAF);
+    assert_eq!(
+        decrypted(&cipher, some.c, column()).await.as_deref(),
+        Some(TEXT)
+    );
 
     let tree = keyset
         .encrypt_tree(JsonPlaintext::from(document()), column())
@@ -342,22 +402,24 @@ async fn the_typed_target_seals_the_same_leaf() {
     let c = eql_bindings::encryption::CiphertextVisitor
         .sealed(leaf)
         .expect("an EQL ciphertext");
-    assert_eq!(reveal(&keys, c, column()), DOCUMENT_LEAF);
+    assert_eq!(reveal(&keys, c.clone(), column()), DOCUMENT_LEAF);
+    assert_eq!(decrypted(&cipher, c, column()).await.as_deref(), Some(TEXT));
 }
 
-/// An absent document: the typed target's `None` seals the plain null, with
-/// no padding. Through the data plan, a null under `"sql"` stores nothing,
-/// and a null with no `null` policy is refused before any key: the data plan
-/// never seals an absent document.
+/// An absent document. The typed target's `None` seals the plain null, and
+/// the null decrypts to no value. Through the data plan, a null under `"sql"` stores
+/// nothing. A null with no `null` policy is refused before any key. So the
+/// data plan never seals an absent document.
 #[tokio::test]
-async fn an_absent_document_is_the_plain_null() {
+async fn an_absent_document_decrypts_to_no_value() {
     let (cipher, keys) = cipher().await;
     let keyset = cipher.default_keyset();
     let none: json::Json = None::<JsonPlaintext>
         .encrypt_into_with_context(&keyset, column())
         .await
         .unwrap();
-    assert_eq!(reveal(&keys, none.c, column()), NULL_LEAF);
+    assert_eq!(reveal(&keys, none.c.clone(), column()), NULL_LEAF);
+    assert_eq!(decrypted(&cipher, none.c, column()).await, None);
 
     let null = || {
         frame(recipher_aead::plaintext::Raw(
@@ -366,9 +428,9 @@ async fn an_absent_document_is_the_plain_null() {
         ))
     };
     assert_eq!(
-        through_the_data_plan(&cipher, &keys, Some("sql"), null()).await,
+        through_the_data_plan(&cipher, Some("sql"), null()).await,
         Ok(None)
     );
-    let unset = through_the_data_plan(&cipher, &keys, None, null()).await;
+    let unset = through_the_data_plan(&cipher, None, null()).await;
     assert_eq!(unset, Err("field_type".into()));
 }

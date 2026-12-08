@@ -21,7 +21,7 @@
 //!
 //! The core leaves implement both owned traits, with these context inputs:
 //!
-//! - [`Ciphertext`](crate::Ciphertext) takes an [`OptionalContext`](crate::context::OptionalContext). The
+//! - [`SealedValue`](crate::SealedValue) takes an [`OptionalContext`](crate::context::OptionalContext). The
 //!   empty context is a valid context.
 //! - [`StackCipherText`](crate::StackCipherText) and [`Encrypted<Terms>`]
 //!   require an [`AeadContext`](crate::context::AeadContext) to decrypt.
@@ -108,7 +108,7 @@
 //! # Output adapters
 //!
 //! An adapter selects a core operation and converts only its completed output.
-//! A [`transcode::Reader`](crate::sealed::transcode::Reader) moves native ciphertext, terms, metadata, and sealed
+//! A [`Reader`](crate::sealed::Reader) moves native ciphertext, terms, metadata, and sealed
 //! structural markers into a target visitor. It creates no additional generic
 //! tree or serialization buffer. The cipher's native tree, pending requests, and
 //! the final target's own storage remain normal allocations.
@@ -166,7 +166,7 @@ pub(crate) mod index;
 mod operations;
 mod source;
 
-pub(crate) use self::core::{bind_pending, seal_pending};
+pub(crate) use self::core::open_pending;
 pub use conversion::{DecryptFrom, DecryptSource, EncryptInto, EncryptTarget};
 #[doc(hidden)]
 pub use index::check_indexes;

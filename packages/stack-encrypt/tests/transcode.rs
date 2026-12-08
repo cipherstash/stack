@@ -4,7 +4,7 @@ mod common;
 use recipher_aead::plaintext::Sink;
 use stack_encrypt::context::{AcceptsContext, AeadContext, NoCallerContext, RequiredContext};
 use stack_encrypt::index::EqualityTerm;
-use stack_encrypt::sealed::transcode::{MapReader, Reader, SequenceReader, Transcode, Visitor};
+use stack_encrypt::sealed::{MapReader, Reader, SequenceReader, Transcode, Visitor};
 use stack_encrypt::target::{self, Borrowed, DecryptSource, EncryptTarget};
 use stack_encrypt::{
     nonempty, CipherText, ContextPiece, DecryptField, DecryptFrom, Decryptable, Decryption,

@@ -25,8 +25,7 @@ mod support;
 use stack_encrypt::dynamic::frame::{decode_ciphertext, encode_ciphertext};
 use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms, OpeTerm, OreTerm};
 use stack_encrypt::{
-    nonempty, CipherText, EncryptInto, Label, Node, PassthroughFrame, PendingStackCipherText,
-    SealedValue, StackCipher,
+    nonempty, CipherText, EncryptInto, Label, Node, PassthroughFrame, SealedValue, StackCipher,
 };
 use stack_encrypt::{AuditMetadata, Controlled, Protected};
 use stack_encrypt_guest::ops::{self, TERM_EQUALITY, TERM_MATCH, TERM_OPE, TERM_ORE};
@@ -1015,12 +1014,7 @@ fn a_natively_sealed_field_under_an_extended_context_opens_through_a_plan() {
     let cipher = cipher();
     let keyset = cipher.default_keyset();
     let native = nonempty!("users").with("age").with(7u64);
-    let sealed = block_on(
-        PendingStackCipherText::plan(Tree::UInt32(34), native)
-            .expect("plan")
-            .into_pending(&keyset, native),
-    )
-    .expect("seal");
+    let sealed = block_on(keyset.encrypt_tree(Tree::UInt32(34), native)).expect("seal");
     let CipherText::Single(leaf) = sealed else {
         panic!("a scalar seals to a single leaf");
     };

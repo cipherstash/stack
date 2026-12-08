@@ -108,3 +108,40 @@ run = "mise x --env test -- cargo test -p stack-encrypt --doc --all-features"
 ["mutants:stack-encrypt"]
 description = "Full mutation-testing sweep of stack-encrypt (cargo-mutants; ~60 min)"
 run = "mise x --env test -- cargo mutants -p stack-encrypt --jobs 4"
+
+# The workspace run tests the leaf cipher with aws-lc-rs, the native
+# backend. This runs the library's tests and the heap_hygiene test again
+# with the `stack_encrypt_rust_crypto` cfg. The cfg makes a native build use
+# the RustCrypto backend that wasm32 builds use. heap_hygiene checks that no
+# heap block freed while sealing or opening still holds plaintext. The cfg
+# is added to RUSTFLAGS, so the `-D warnings` that CI puts there still
+# applies. nextest is pinned in mise.test.toml.
+["test:stack-encrypt:rust-crypto"]
+description = "Test stack-encrypt's library and heap hygiene with the RustCrypto AES-256-GCM backend"
+run = 'RUSTFLAGS="$RUSTFLAGS --cfg stack_encrypt_rust_crypto" mise x --env test -- cargo nextest run --locked -p stack-encrypt --all-features --lib --test heap_hygiene'
+
+# The library's unit tests on wasm32-wasip1, the target the Go guests build
+# for, with wasmtime as the runner. On that target the leaf cipher is the
+# RustCrypto backend. A column also yields while it seals. The task runs
+# cargo under `mise x --env test`, because mise.test.toml pins wasmtime.
+#
+# The `http` feature is off, as it is in a guest: the HTTP client does not
+# build for this target. Every other feature is on.
+#
+# Only the unit tests run. The tests under `tests/` use trybuild, threads,
+# and environment variables. A program on this target has none of them.
+#
+# On wasm a panic stops the program before the test harness prints captured
+# output, so `--nocapture` keeps the message of a failed assertion.
+#
+# wasmtime gives a program 512 KiB of call stack unless it is told otherwise.
+# One test wipes a JSON document 3,000 levels deep, one call for each level,
+# and a debug build needs more stack than that for it. The runner gets 8 MiB,
+# the size of a main thread's stack on Linux.
+["test:stack-encrypt:wasip1"]
+description = "Test stack-encrypt's unit tests on wasm32-wasip1, under wasmtime"
+env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime -W max-wasm-stack=8388608" }
+run = [
+  "rustup target add wasm32-wasip1",
+  "mise x --env test -- cargo test --locked -p stack-encrypt --target wasm32-wasip1 --no-default-features --features dynamic,jiff,rust_decimal,uuid,eql-simulator,test-support,testing --lib -- --nocapture",
+]

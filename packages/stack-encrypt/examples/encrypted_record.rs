@@ -49,7 +49,7 @@
 use stack_encrypt::index::{EqualityTerm, OreTerm};
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{
-    nonempty, Ciphertext, Controlled, DecryptFrom, EncryptInto, Protected, StackCipher,
+    nonempty, Controlled, DecryptFrom, EncryptInto, Protected, SealedValue, StackCipher,
 };
 use vitaminc_protected::{OpaqueDebug, TimingSafeEq};
 use zeroize::Zeroize;
@@ -67,7 +67,7 @@ use zeroize::Zeroize;
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(plaintext = u32)]
 struct EncryptedAge {
-    c: Ciphertext,
+    c: SealedValue,
     eq: EqualityTerm,
     ord: OreTerm<u32>,
 }
@@ -90,7 +90,7 @@ struct User {
 #[stash(struct = User, scope = "users")]
 struct EncryptedUser {
     age: EncryptedAge,
-    email: Ciphertext,
+    email: SealedValue,
 }
 
 #[tokio::main(flavor = "current_thread")]

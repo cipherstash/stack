@@ -3,7 +3,7 @@
 //! be declared on the record first, so passing one to a record that declares
 //! none is a compile error, to encrypt and to decrypt.
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
-use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto};
+use stack_encrypt::{SealedValue, DecryptFrom, EncryptInto};
 use zeroize::Zeroize;
 
 #[derive(Zeroize)]
@@ -14,7 +14,7 @@ struct User {
 #[derive(EncryptTarget, DecryptSource)]
 #[stash(struct = User, scope = "users")]
 struct EncryptedUser {
-    email: Ciphertext,
+    email: SealedValue,
 }
 
 fn supplied<K: 'static>(keyset: &stack_encrypt::KeysetCipher<'_, K>, stored: EncryptedUser) {

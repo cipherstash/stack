@@ -177,6 +177,20 @@ criteria = "safe-to-deploy"
 delta = "1.0.151 -> 1.0.154"
 notes = "Maps to 1.0.152 (#1346 -0 keeps its sign in the buffered-number path; #1347 Number::as_f32 returns None for non-finite), 1.0.153 (#1345 invalid-UTF-8 errors report the first bad byte; the new line/column arithmetic is error-path only, bounds-sound and saturating) and 1.0.154 (#1333 preserve_order implies alloc instead of std, explicit std RandomState hasher under std, new optional dependency foldhash only under no_std). build.rs is unchanged; remaining hunks are max_value() to MAX cleanup in lexical/math.rs, a dropped authors field, CI and tests. This workspace does not enable preserve_order, so foldhash is not in the graph."
 
+[[audits.serde_json]]
+who = "Dan Draper <dan@cipherstash.com>"
+criteria = "safe-to-deploy"
+delta = "1.0.154 -> 1.0.157"
+notes = """
+Fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650. A RawValue read from a Map is now validated. The new walk keeps its own stack and does not recurse. A nested RawValue token is refused. The token check in read.rs uses checked indexing.
+
+build.rs now writes two files, into OUT_DIR only. Each file is a fixed template with the patch version put in. build.rs reads only variables that Cargo sets. It has no other file, process or network access.
+
+The two transmutes in raw.rs are unchanged and only renamed. RawValue is repr(transparent) over str, so the transmutes do not depend on the new validation. Display for Value now collects whole serializer writes in a 128-byte buffer before the existing from_utf8_unchecked. The buffer is flushed before a write that would not fit. A write over 128 bytes goes straight through.
+
+No new dependencies. The dev-dependency trybuild moved. This workspace turns on float_roundtrip and raw_value. It does not turn on arbitrary_precision, so the number.rs changes are not compiled here.
+"""
+
 [[audits.sha2]]
 who = "Dan Draper <dan@cipherstash.com>"
 criteria = "safe-to-deploy"

@@ -8,7 +8,7 @@ use eql_bindings::v4::SchemaVersion;
 use eql_bindings::Identifier;
 use recipher_aead::plaintext::Sink;
 use stack_encrypt::index::EqualityTerm;
-use stack_encrypt::sealed::transcode::{Reader, Transcode};
+use stack_encrypt::sealed::{Reader, Transcode};
 use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, NonEmpty};
 use zeroize::Zeroize;
 

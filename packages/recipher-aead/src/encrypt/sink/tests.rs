@@ -28,14 +28,11 @@ fn a_source_error_inside_a_passthrough_stays_a_source_error() {
             sink.passthrough(&Throws)
         }
     }
-    assert!(matches!(
-        plan::<_, (), _>(Doc, "ctx"),
-        Err(EncryptError::Source(_))
-    ));
+    assert!(matches!(plan::<_, ()>(Doc), Err(EncryptError::Source(_))));
 }
 
-fn planned<P: Encrypt>(p: P) -> Result<Node<Pending>, EncryptError<Refused>> {
-    plan(p, "ctx")
+fn planned<P: Encrypt>(p: P) -> Result<Node<Plaintext>, EncryptError<Refused>> {
+    plan(p)
 }
 
 /// Why a plan was refused and where, the path written out by
@@ -56,7 +53,7 @@ fn a_scalar_is_one_tagged_leaf_under_the_bare_aad() {
     let node = planned(34u32).expect("plans");
     let leaves = leaves_with_aad(node, &"ctx".into_aad());
     assert_eq!(leaves.len(), 1);
-    assert_eq!(leaves[0].0.plaintext.risky_ref(), &[0x06, 34, 0, 0, 0]);
+    assert_eq!(leaves[0].0.risky_ref(), &[0x06, 34, 0, 0, 0]);
     assert_eq!(leaves[0].1, "ctx".into_aad());
 }
 
@@ -65,7 +62,7 @@ fn none_is_a_null_leaf_not_a_marker() {
     let node = planned(None::<String>).expect("plans");
     assert!(matches!(node, CipherText::Single(_)));
     let leaves = leaves_with_aad(node, &"ctx".into_aad());
-    assert_eq!(leaves[0].0.plaintext.risky_ref(), &[0x00]);
+    assert_eq!(leaves[0].0.risky_ref(), &[0x00]);
     assert_eq!(leaves[0].1, "ctx".into_aad());
 }
 
@@ -74,10 +71,10 @@ fn a_fixed_width_none_is_a_typed_null_as_long_as_a_some() {
     let node = planned(None::<u32>).expect("plans");
     assert!(matches!(node, CipherText::Single(_)));
     let leaves = leaves_with_aad(node, &"ctx".into_aad());
-    assert_eq!(leaves[0].0.plaintext.risky_ref(), &[0x15, 0x06, 0, 0, 0]);
+    assert_eq!(leaves[0].0.risky_ref(), &[0x15, 0x06, 0, 0, 0]);
     assert_eq!(leaves[0].1, "ctx".into_aad());
     let some = leaves_with_aad(planned(Some(34u32)).expect("plans"), &"ctx".into_aad());
-    assert_eq!(some[0].0.plaintext.risky_ref().len(), 5);
+    assert_eq!(some[0].0.risky_ref().len(), 5);
 }
 
 /// A timestamp and its typed null are sealed in nanoseconds, whatever
@@ -97,7 +94,7 @@ fn a_timestamp_and_its_null_are_sealed_in_nanoseconds() {
     }
     let leaf = |p: Millis| {
         let leaves = leaves_with_aad(planned(p).expect("plans"), &"ctx".into_aad());
-        leaves[0].0.plaintext.risky_ref().to_vec()
+        leaves[0].0.risky_ref().to_vec()
     };
     let mut some = vec![0x13];
     some.extend_from_slice(&0i64.to_le_bytes());
@@ -112,15 +109,13 @@ fn a_timestamp_and_its_null_are_sealed_in_nanoseconds() {
 fn a_typed_null_too_deep_is_refused_like_a_scalar() {
     use crate::plaintext::{FixedType, Width};
     let sink = EncryptSink::<Refused, Root> {
-        aad: "ctx".into_aad().into_owned(),
         out: Root,
         depth: crate::frame::MAX_DEPTH + 1,
         _error: PhantomData,
     };
     let err = sink
         .typed_null(FixedType::plain(Width::I8).expect("fixed"))
-        .err()
-        .expect("too deep");
+        .expect_err("too deep");
     assert!(matches!(err, EncryptError::Shape(_)), "{err:?}");
 }
 
@@ -269,7 +264,7 @@ fn the_sink_can_be_teed_before_any_cipher_exists() {
     let mut scalars = 0;
     let (node, ()) = vec![1u32, 2]
         .visit(Tee(
-            EncryptSink::<Refused>::root("ctx"),
+            EncryptSink::<Refused>::new(),
             Count(&mut scalars, PhantomData),
         ))
         .expect("walks");
@@ -553,7 +548,7 @@ fn a_refusal_names_the_node_below_the_root() {
     let mut scalars = 0;
     let invalid = Raw(Some(Logical::Uuid), Physical::Bytes(&[0; 3]));
     let teed = Users(invalid).visit(Tee(
-        EncryptSink::<Refused>::root("ctx"),
+        EncryptSink::<Refused>::new(),
         Count(&mut scalars, PhantomData),
     ));
     assert_eq!(
@@ -564,9 +559,7 @@ fn a_refusal_names_the_node_below_the_root() {
 
 #[test]
 fn a_refusal_shows_its_path_only_on_request() {
-    let err = plan::<_, &str, _>(Users(Dup), "ctx")
-        .err()
-        .expect("refused");
+    let err = plan::<_, &str>(Users(Dup)).expect_err("refused");
     // Neither the message nor `Debug` names a key; `Debug` keeps the
     // path's shape.
     assert_eq!(err.to_string(), "cannot encrypt: duplicate key");
@@ -628,10 +621,6 @@ fn errors_say_what_failed_without_the_value() {
     assert_eq!(
         shape(Unencryptable::TooDeep),
         "cannot encrypt: value nests deeper than 128 levels"
-    );
-    assert_eq!(
-        EncryptError::<&str>::Count(LeafCount::TooFew).to_string(),
-        "cipher returned too few leaves"
     );
     assert_eq!(
         EncryptError::<&str>::Cipher("down").to_string(),

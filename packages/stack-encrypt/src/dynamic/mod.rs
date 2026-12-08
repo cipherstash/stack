@@ -33,7 +33,7 @@
 //!   is known only at run time: vitaminc's, re-exported with the rest of the
 //!   frame.
 //! * [`value`] — encrypts one value in a frame as one
-//!   [`Ciphertext`](crate::Ciphertext), and decrypts it again.
+//!   [`SealedValue`](crate::SealedValue), and decrypts it again.
 //!   [`KeysetCipher::encrypt`](crate::KeysetCipher::encrypt) and
 //!   [`KeysetCipher::decrypt`](crate::KeysetCipher::decrypt) do the same for
 //!   a value of a Rust type.

@@ -14,7 +14,7 @@ use recipher_frame::{
     decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len, DecodeError,
 };
 use stack_encrypt::{
-    CipherText, LeafBytesError, Node, PassthroughFrame, SealedValue, StackCipherText, Term,
+    CipherText, Node, PassthroughFrame, SealedValue, SealedValueError, StackCipherText, Term,
 };
 use uuid::Uuid;
 
@@ -134,7 +134,9 @@ fn a_leaf_that_is_not_a_sealed_value_is_the_leaf_case_with_its_own_error() {
     let bytes = encode(&tree);
     assert_eq!(
         decode_ciphertext_with(&bytes, SealedValue::from_bytes).err(),
-        Some(DecodeError::RefusedLeaf(LeafBytesError::UnknownVersion(9)))
+        Some(DecodeError::RefusedLeaf(SealedValueError::UnknownVersion(
+            9
+        )))
     );
 
     // A fault in the tree after that leaf makes the bytes malformed.

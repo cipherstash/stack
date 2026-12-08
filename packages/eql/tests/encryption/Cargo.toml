@@ -50,14 +50,15 @@ stack-encrypt = { path = "../../../stack-encrypt", default-features = false, fea
 # `plaintext::Sink`, for a plaintext type with its own `Encrypt` impl; and
 # jiff's and rust_decimal's own sources, which seal the leaf a date,
 # timestamp or decimal from any other producer seals.
-recipher-aead = { path = "../../../recipher-aead", version = "0.10.0", features = ["jiff", "rust_decimal", "aes"] }
-# `aes` is the AES cipher of the leaves stack-encrypt seals:
-# tests/opaque_json_bytes.rs opens a stored leaf with a kept test key to pin
-# the plaintext that was sealed.
+recipher-aead = { path = "../../../recipher-aead", version = "0.10.0", features = ["jiff", "rust_decimal"] }
 vitaminc-protected = "0.10.0"
 jiff = "1.0.0"
 rust_decimal = { version = "1", default-features = false, features = ["std"] }
 stack-kms = { path = "../../../stack-kms", default-features = false, features = ["test-support"] }
+# Opens a sealed leaf without Stack Encrypt (tests/opaque_json_bytes.rs), so
+# the plaintext inside a leaf is pinned by an independent reader. Already in
+# the graph through stack-encrypt.
+aws-lc-rs = "1.17.0"
 serde = "1"
 serde_json = "1"
 zeroize = { version = "1", features = ["derive"] }

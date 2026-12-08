@@ -486,7 +486,7 @@ fn scenarios() -> Vec<(&'static str, Tree)> {
         ),
         (
             "a leaf that is not a sealed value",
-            failure("leaf", &["stack_encrypt::leaf_version"], || {
+            failure("leaf", &["stack_encrypt::sealed_version"], || {
                 let record = tree_with_leaf(CipherText::Single(CIPHERTEXT.to_vec()));
                 block_on(ops::decrypt_record(
                     &cipher,

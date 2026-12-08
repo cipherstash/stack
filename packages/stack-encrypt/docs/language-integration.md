@@ -173,7 +173,7 @@ ones, through `decrypt_from_with_context`.
 ### One value as one ciphertext
 
 A record is not the only stored form. Rust's `keyset.encrypt(value)`
-encrypts one value into one [`crate::Ciphertext`], with no plan. A binding
+encrypts one value into one [`crate::SealedValue`], with no plan. A binding
 does the same through [`crate::dynamic::value`]:
 
 - [`crate::dynamic::value::encrypt`] takes the value as a

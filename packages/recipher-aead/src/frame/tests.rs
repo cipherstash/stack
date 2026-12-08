@@ -84,7 +84,7 @@ fn a_dropped_child_sink_is_refused_not_framed() {
         }
     }
     assert!(matches!(
-        crate::plan::<_, (), _>(Doc, "ctx"),
+        crate::plan::<_, ()>(Doc),
         Err(crate::EncryptError::Shape(_))
     ));
 }

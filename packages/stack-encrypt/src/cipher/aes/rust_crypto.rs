@@ -1,8 +1,8 @@
 //! RustCrypto `aes-gcm` backend for AES-256-GCM.
 
-use crate::Unspecified;
 use aes_gcm::aead::{AeadInPlace, KeyInit, Tag};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
+use recipher_aead::Unspecified;
 use zeroize::Zeroize;
 
 /// The AES-GCM tag length. This backend splits the tag off the buffer

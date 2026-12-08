@@ -3,9 +3,9 @@
 //!
 //! [`Terms`] is a [`Sink`] that produces one [`Term`] per scalar that has
 //! an equality domain. It runs beside encryption as `Tee(EncryptSink,
-//! Terms)`, so a caller holds every term before any cipher is called and,
-//! with an async cipher, before the first await. [`terms`] runs it alone,
-//! and then it refuses what encryption would refuse.
+//! Terms)`, so a caller holds every term before any cipher is called.
+//! [`terms`] runs it alone, and then it refuses what encryption would
+//! refuse.
 //!
 //! The sink does the walking and the [`Normalize`] it is given does the
 //! encoding, so an index of another kind (an order index, whose bytes
@@ -13,15 +13,14 @@
 //! sink with a normalizer of its own, through [`Terms::by`] and
 //! [`terms_by`].
 
-use core::future::Future;
 use core::marker::PhantomData;
 
 use recipher_aead::plaintext::{Error, Path, Step};
-use recipher_aead::seal::{seal_all, seal_all_async, AsyncCipher, Cipher};
+use recipher_aead::seal::Cipher;
 use recipher_aead::shape::{self, Locate, MapRules, SeqRules, Settle};
 use recipher_aead::{
     Encrypt, EncryptError, EncryptRef, EncryptSink, FixedType, IntoAad, Logical, MapSink, Node,
-    Pending, Physical, Refusal, SeqSink, Sink, SourceError, Tee,
+    Physical, Plaintext, Refusal, SeqSink, Sink, SourceError, Tee,
 };
 
 use vitaminc_protected::OpaqueDebug;
@@ -749,20 +748,20 @@ where
 pub type WithTerms<L> = (Node<L>, Vec<Term>);
 
 /// Walk `value` into the encrypting sink and the terms sink at once,
-/// without sealing: the planned tree of pending leaves, and every term.
+/// without sealing: the staged tree of plaintext leaves, and every term.
+/// No context is involved: [`Node::seal`] seals the tree under one.
 ///
 /// # Errors
 ///
 /// Everything [`EncryptSink`] refuses, plus what [`Terms`] refuses, which
 /// arrives as [`EncryptError::Source`] carrying a [`TermError`].
-pub fn plan_with_terms<'a, P, E, A>(value: P, aad: A) -> Result<WithTerms<Pending>, EncryptError<E>>
+pub fn plan_with_terms<P, E>(value: P) -> Result<WithTerms<Plaintext>, EncryptError<E>>
 where
     P: Encrypt,
-    A: IntoAad<'a>,
 {
     let mut terms = Vec::new();
     let (planned, ()) = value.visit(Tee(
-        EncryptSink::root(aad),
+        EncryptSink::new(),
         Terms::beside_encryption(&mut terms),
     ))?;
     Ok((planned, terms))
@@ -784,32 +783,11 @@ where
     C: Cipher,
     A: IntoAad<'a>,
 {
-    let (planned, terms) = plan_with_terms(value, aad)?;
-    Ok((seal_all(cipher, planned)?, terms))
-}
-
-/// Encrypt `value` through an async cipher and produce its equality terms
-/// in the same walk. The walk, and so every term, is complete before the
-/// future is returned, so the future holds only the planned leaves and is
-/// `Send` even when the source is not.
-///
-/// # Errors
-///
-/// As [`encrypt_with_terms`]. A refusal during the walk is held in the
-/// future and returned on its first poll.
-pub fn encrypt_with_terms_async<'a, 'c, P, C, A>(
-    value: P,
-    cipher: &'c C,
-    aad: A,
-) -> impl Future<Output = Result<WithTerms<C::Leaf>, EncryptError<C::Error>>> + Send + 'c
-where
-    P: Encrypt,
-    C: AsyncCipher,
-    A: IntoAad<'a>,
-{
-    let planned = plan_with_terms(value, aad);
-    async move {
-        let (planned, terms) = planned?;
-        Ok((seal_all_async(cipher, planned).await?, terms))
-    }
+    let (planned, terms) = plan_with_terms(value)?;
+    let sealed = planned
+        .seal(&aad.into_aad(), |plaintext, aad| {
+            cipher.seal(plaintext, aad)
+        })
+        .map_err(EncryptError::Cipher)?;
+    Ok((sealed, terms))
 }

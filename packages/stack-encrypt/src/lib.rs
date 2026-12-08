@@ -26,7 +26,7 @@
 //! the cipher bound to one of that client's keysets, from
 //! [`default_keyset`](StackCipher::default_keyset) or
 //! [`keyset`](StackCipher::keyset) — consumes a scalar with
-//! [`KeysetCipher::encrypt`] and returns one opaque [`Ciphertext`]. Use
+//! [`KeysetCipher::encrypt`] and returns one opaque [`SealedValue`]. Use
 //! [`KeysetCipher::decrypt`] to open it under the same keyset. Each ciphertext
 //! has its own ZeroKMS data key and independently auditable retrieval.
 //!
@@ -363,8 +363,8 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!
 //! # Storing ciphertext
 //!
-//! [`KeysetCipher::encrypt`] returns one opaque [`Ciphertext`]. Persist it with
-//! [`Ciphertext::to_bytes`] and restore it with [`Ciphertext::from_bytes`].
+//! [`KeysetCipher::encrypt`] returns one opaque [`SealedValue`]. Persist it with
+//! [`SealedValue::to_bytes`] and restore it with [`SealedValue::from_bytes`].
 //! These bytes are exactly the existing [`SealedValue`] v1 envelope, with no
 //! extra wrapper. Its Serde form is those bytes: padded standard Base64 in a
 //! human-readable format such as JSON, raw bytes in a binary one. Parsing
@@ -388,7 +388,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!
 //! ```
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
-//! use stack_encrypt::{Ciphertext, EncryptInto, DecryptFrom, StackCipher};
+//! use stack_encrypt::{DecryptFrom, EncryptInto, SealedValue, StackCipher};
 //! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
 //! // the environment, or from the profile that `npx stash auth login` writes.
 //! let cipher = StackCipher::builder()
@@ -396,7 +396,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!     .init()
 //!     .await?;
 //! let keyset = cipher.default_keyset();
-//! let encrypted: Ciphertext = 42i32.encrypt_into(&keyset).await?;
+//! let encrypted: SealedValue = 42i32.encrypt_into(&keyset).await?;
 //! let plain = i32::decrypt_from(encrypted, &keyset).await?;
 //! assert_eq!(plain, 42);
 //! # Ok(())
@@ -439,7 +439,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!
 //! ```
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
-//! use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto, StackCipher};
+//! use stack_encrypt::{DecryptFrom, EncryptInto, SealedValue, StackCipher};
 //! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
 //! // the environment, or from the profile that `npx stash auth login` writes.
 //! let cipher = StackCipher::builder()
@@ -449,13 +449,13 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! let keyset = cipher.default_keyset();
 //!
 //! // Without a caller context, each element is encrypted under the empty context.
-//! let ages: Vec<Ciphertext> = vec![29i32, 34, 41].encrypt_into(&keyset).await?;
+//! let ages: Vec<SealedValue> = vec![29i32, 34, 41].encrypt_into(&keyset).await?;
 //! assert_eq!(Vec::<i32>::decrypt_from(ages.clone(), &keyset).await?, [29, 34, 41]);
 //! // Each element is an ordinary ciphertext, which decrypts on its own.
 //! assert_eq!(keyset.decrypt::<i32>(ages[1].clone()).await?, 34);
 //!
 //! // With a caller context, the context is bound to every element.
-//! let names: Vec<Ciphertext> = vec!["ada".to_owned(), "grace".to_owned()]
+//! let names: Vec<SealedValue> = vec!["ada".to_owned(), "grace".to_owned()]
 //!     .encrypt_into_with_context(&keyset, ("users", "name"))
 //!     .await?;
 //! let names = Vec::<String>::decrypt_from_with_context(names, &keyset, ("users", "name")).await?;
@@ -472,7 +472,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!
 //! A `Vec<u8>` is one byte string, not a collection of bytes. Vitamin C
 //! encrypts a `Vec<u8>` as a single value, and `u8` is not an
-//! [`OpaqueEncode`] type. So a `Vec<u8>` encrypts into one `Ciphertext`, and
+//! [`OpaqueEncode`] type. So a `Vec<u8>` encrypts into one `SealedValue`, and
 //! a `Vec<Vec<u8>>` is a collection of byte strings.
 //!
 //! # Whole values as one ciphertext
@@ -549,7 +549,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!
 //! Each field of the record is one of these:
 //!
-//! - **A sealed field.** Its type is a target, such as a [`Ciphertext`], a
+//! - **A sealed field.** Its type is a target, such as a [`SealedValue`], a
 //!   term or another record. It is derived from the plaintext field of the
 //!   same name, under the context `("users", "<field>")`. Use
 //!   `#[stash(from = ..)]` when the plaintext field has another name.
@@ -595,7 +595,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! ```
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 //! use stack_encrypt::target::{DecryptSource, EncryptTarget};
-//! use stack_encrypt::{Ciphertext, Controlled, DecryptFrom, EncryptInto, Protected, StackCipher};
+//! use stack_encrypt::{Controlled, DecryptFrom, EncryptInto, Protected, SealedValue, StackCipher};
 //!
 //! // The plaintext derives `Zeroize` and nothing else.
 //! #[derive(zeroize::Zeroize)]
@@ -607,8 +607,8 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!     // Not encrypted and not authenticated.
 //!     #[stash(passthrough)]
 //!     id: u64,
-//!     name: Ciphertext,   // sealed under ("users", "name")
-//!     email: Ciphertext,  // sealed under ("users", "email")
+//!     name: SealedValue,   // sealed under ("users", "name")
+//!     email: SealedValue,  // sealed under ("users", "email")
 //! }
 //!
 //! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
@@ -637,7 +637,7 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! A record can also be derived from one whole value, with
 //! `#[stash(plaintext = String)]`. Every field is then derived from that
 //! value, under one context that the caller must supply
-//! ([`context::RequiredContext`]). For example, a [`Ciphertext`] field and an
+//! ([`context::RequiredContext`]). For example, a [`SealedValue`] field and an
 //! [`index::EqualityTerm`] field make a value you can search for. A record of
 //! this kind can be a field of a `struct` record, like any target.
 //!
@@ -681,15 +681,16 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!
 //! A binding has each value as a frame: one value written as bytes. The kind
 //! of the value is only known when the code runs. `dynamic::value` encrypts
-//! such a value as one [`Ciphertext`], and decrypts a ciphertext into a
+//! such a value as one [`SealedValue`], and decrypts a ciphertext into a
 //! frame. The typed [`KeysetCipher::decrypt`] decrypts the same ciphertext.
 //!
 //! # Relationship to vitaminc
 //!
-//! A `KeysetCipher` seals through a vitaminc `Cipher`; everything vitaminc
-//! can encrypt remains available through [`KeysetCipher::encrypt_tree`]. Its data model, AAD derivations and
-//! the leaf wire format are vitaminc's (`recipher_aead::aes::Aes256Cipher`, AES-256-GCM under a random
-//! per-leaf nonce vitaminc generates itself). The ZeroKMS `iv` a [`SealedValue`]
+//! A `KeysetCipher` seals each leaf itself. Everything vitaminc can
+//! describe remains available through [`KeysetCipher::encrypt_tree`]. The
+//! data model, and the AAD that a leaf's place derives, are vitaminc's.
+//! This crate seals each leaf with AES-256-GCM under a random nonce.
+//! The leaf carries its nonce. The ZeroKMS `iv` a [`SealedValue`]
 //! carries is *not* that nonce: it identifies the data key, and is sent back to
 //! ZeroKMS with the key `tag` to re-derive it — under the same [`Descriptor`]
 //! (the leaf's context, rendered) the key was generated with, which ZeroKMS
@@ -719,7 +720,6 @@ pub mod error;
 pub mod sealed;
 pub use cipher::audit::{AuditMetadata, AuditValue, Audited};
 pub use cipher::credential::{KeySource, WithCredential};
-pub use sealed::{Ciphertext, OpaqueDecode, OpaqueEncode};
 /// The identity of a key source that has one of its own: an access key, a
 /// saved login, or a test double. It is stack-auth's type.
 ///
@@ -730,6 +730,7 @@ pub use sealed::{Ciphertext, OpaqueDecode, OpaqueEncode};
 /// key source.
 pub use stack_kms::OwnIdentity;
 pub use value::blob::{BlobError, OpaqueBlob};
+pub use value::{OpaqueDecode, OpaqueEncode};
 #[cfg(feature = "dynamic")]
 pub mod dynamic;
 #[cfg(any(test, feature = "eql-simulator"))]
@@ -746,8 +747,8 @@ pub use cipher::pending::Pending;
 #[cfg(feature = "http")]
 pub use cipher::WithAuthStrategy;
 pub use cipher::{
-    CipherRef, NoKms, PendingFuture, PendingStackCipherText, Request, Responses, StackCipher,
-    StackCipherBuilder, WithKeySource,
+    CipherRef, NoKms, PendingFuture, Request, Responses, StackCipher, StackCipherBuilder,
+    WithKeySource,
 };
 pub use context::descriptor::{Describe, Description, Descriptor, Label, LabelError};
 pub use context::display::{
@@ -760,7 +761,7 @@ pub use field_reference::{
     BetweenQuery, FieldQuery, FieldReference, Needs, QueryInput, Ready, ScopeInput,
 };
 pub use plan::PlanError;
-pub use sealed::{LeafBytesError, SealedValue, StackCipherText};
+pub use sealed::{SealedValue, SealedValueError, StackCipherText};
 // stack-kms is a public dependency: `StackCipher` is generic over its
 // `DataKeySource`, and `StackCipherBuilder::kms` takes its `StackKms`. It is
 // versioned on its own (release-plz.toml), so a caller reaches it through
@@ -785,8 +786,8 @@ pub use target::{
 // `IntoAad` and `IntoPrfContext` are vitaminc's blankets over it, so both
 // derivations see the same bytes.
 pub use recipher_aead::{
-    CipherText, Context, ContextPiece, ContextTag, DecodeError, Decrypt, Encrypt, EncryptRef,
-    IntoAad, IntoContext, Node, PassthroughFrame, ScalarTarget, Term, Unspecified,
+    CipherText, Context, ContextPiece, DecodeError, Decrypt, Encrypt, EncryptRef, IntoAad,
+    IntoContext, Node, PassthroughFrame, ScalarTarget, Term, Unspecified,
 };
 /// A type with an order target of its own: what an order index
 /// ([`Ore`], [`Ope`], [`OreBlock`]), an order term ([`index::OreTerm`],

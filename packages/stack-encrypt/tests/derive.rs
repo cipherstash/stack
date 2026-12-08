@@ -399,7 +399,7 @@ impl<'a> IntoContext<'a> for Tenant {
     }
 }
 
-/// Ciphertext only, so it declares the ciphertext operation's own context
+/// SealedValue only, so it declares the ciphertext operation's own context
 /// type rather than the default `CallerContext`, which would demand a PRF
 /// encoding no field here uses.
 #[derive(EncryptTarget, DecryptSource)]

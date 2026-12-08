@@ -38,7 +38,7 @@ use stack_encrypt::dynamic::{self, frame::OwnedFrame, value, Found, Reason, Valu
 use stack_encrypt::index::json::JsonPlaintext;
 use stack_encrypt::kms::IdentifiedBy;
 use stack_encrypt::value::{Date, Decimal, Timestamp, Uuid as UuidValue};
-use stack_encrypt::{CipherText, Ciphertext, ContextPiece, Error, IntoContext, OpaqueEncode};
+use stack_encrypt::{CipherText, ContextPiece, Error, IntoContext, OpaqueEncode, SealedValue};
 
 const SEED: [u8; 32] = *b"stack-encrypt single value v1   ";
 
@@ -53,7 +53,7 @@ fn no_context() -> ContextPiece<'static> {
 }
 
 /// `value` sealed by the typed call, over a new key source of the seed.
-async fn typed<S: OpaqueEncode>(value: S, context: &ContextPiece<'static>) -> (Ciphertext, Parts) {
+async fn typed<S: OpaqueEncode>(value: S, context: &ContextPiece<'static>) -> (SealedValue, Parts) {
     let (cipher, keys) = kept_cipher(SEED).await;
     let sealed = cipher
         .default_keyset()
@@ -68,7 +68,7 @@ async fn run_time(
     value: &OwnedFrame,
     kind: Option<ValueKind>,
     context: &ContextPiece<'static>,
-) -> (Ciphertext, Parts) {
+) -> (SealedValue, Parts) {
     let (cipher, keys) = kept_cipher(SEED).await;
     let sealed = value::encrypt_with_context(
         &cipher.default_keyset(),
@@ -223,7 +223,7 @@ mod the_run_time_ciphertext_is_the_typed_one {
         let CipherText::Single(leaf) = tree else {
             panic!("a scalar seals as one leaf");
         };
-        let walked = parts(&keys, Ciphertext::from(leaf), context.clone());
+        let walked = parts(&keys, leaf, context.clone());
         for declared in [None, Some(ValueKind::UInt8)] {
             let (_, run_time_parts) = run_time(&frame(scalar()), declared, &context).await;
             assert_eq!(
@@ -1041,7 +1041,7 @@ mod decrypt {
         let CipherText::Single(leaf) = tree else {
             panic!("a null seals as one leaf");
         };
-        let sealed = Ciphertext::from(leaf);
+        let sealed = leaf;
         let opened = value::decrypt_with_context(&keyset, sealed.clone(), None, ("users", "age"))
             .await
             .expect("a null leaf opens with no declared kind");
