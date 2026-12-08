@@ -133,9 +133,14 @@ run = 'RUSTFLAGS="$RUSTFLAGS --cfg stack_encrypt_rust_crypto" mise x --env test 
 #
 # On wasm a panic stops the program before the test harness prints captured
 # output, so `--nocapture` keeps the message of a failed assertion.
+#
+# wasmtime gives a program 512 KiB of call stack unless it is told otherwise.
+# One test wipes a JSON document 3,000 levels deep, one call for each level,
+# and a debug build needs more stack than that for it. The runner gets 8 MiB,
+# the size of a main thread's stack on Linux.
 ["test:stack-encrypt:wasip1"]
 description = "Test stack-encrypt's unit tests on wasm32-wasip1, under wasmtime"
-env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime" }
+env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime -W max-wasm-stack=8388608" }
 run = [
   "rustup target add wasm32-wasip1",
   "mise x --env test -- cargo test --locked -p stack-encrypt --target wasm32-wasip1 --no-default-features --features dynamic,jiff,rust_decimal,uuid,eql-simulator,test-support,testing --lib -- --nocapture",
