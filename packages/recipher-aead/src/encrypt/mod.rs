@@ -60,6 +60,14 @@ impl<E> Error for EncryptError<E> {
     }
 }
 
+/// A frame writer that is teed with the encrypting sink reports its errors
+/// as this type.
+impl<E> From<crate::frame::FrameWriteError> for EncryptError<E> {
+    fn from(error: crate::frame::FrameWriteError) -> Self {
+        Self::Source(SourceError::new(error))
+    }
+}
+
 impl<E> From<Refusal> for EncryptError<E> {
     fn from(refusal: Refusal) -> Self {
         Self::Shape(refusal)
