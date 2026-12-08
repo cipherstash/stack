@@ -2,7 +2,7 @@
 use crate::cipher::{open_tree, seal_tree, CipherRef, Request};
 use crate::Pending;
 use crate::{Descriptor, Error, KeysetCipher, StackCipher, StackCipherText};
-use recipher_aead::seal::leaves;
+use recipher_aead::seal::{check_shape, leaves};
 use recipher_aead::{
     Context, Decrypt, Encrypt, IntoAad, IntoContext, Node, Plaintext, Unspecified,
 };
@@ -116,6 +116,12 @@ pub(crate) fn open_pending<'a, T: Decrypt + 'a, K>(
     // Fast path, as in `seal_pending`; `dispatch` is the gate.
     if let Err(e) = descriptor.check() {
         return Pending::failed(cipher_ref, e);
+    }
+    // A malformed tree is refused here, before a key is requested for any
+    // of its leaves. `open_tree` would refuse it too, but only once the
+    // keys had come back.
+    if check_shape(&tree).is_err() {
+        return Pending::failed(cipher_ref, Error::Aead);
     }
     let requests = retrieve_requests(&tree, &descriptor);
     Pending::request(cipher_ref, requests, move |responses| {

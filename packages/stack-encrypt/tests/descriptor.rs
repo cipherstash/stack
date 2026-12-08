@@ -209,6 +209,31 @@ async fn the_cipher_directed_path_renders_its_aad_the_same_way() -> Result<(), E
     Ok(())
 }
 
+/// A tree that breaks a container rule is refused before any key is
+/// requested for its leaves. Here two entries of a map have the same key.
+#[tokio::test]
+async fn a_malformed_tree_is_refused_before_any_key_request() -> Result<(), Error> {
+    let (cipher, sent) = recording_cipher().await;
+    let keyset = cipher.default_keyset();
+
+    let first = keyset.encrypt_tree(1u32, ("users", "age")).await?;
+    let second = keyset.encrypt_tree(2u32, ("users", "age")).await?;
+    let repeated = StackCipherText::Map(vec![("a".to_string(), first), ("a".to_string(), second)]);
+    sent.lock().expect("lock").retrieve.clear();
+
+    let refused: Result<u32, Error> = cipher.decrypt(repeated, ("users", "age")).await;
+
+    assert!(
+        matches!(refused, Err(Error::Aead)),
+        "a map with a repeated key is refused, got: {refused:?}"
+    );
+    assert!(
+        sent.lock().expect("lock").retrieved().is_empty(),
+        "no key was requested for the malformed tree"
+    );
+    Ok(())
+}
+
 /// A column renders its context once to check it, then refuses the whole
 /// column: an over-long context under ten thousand elements is one
 /// rendering, not ten thousand, on either path.

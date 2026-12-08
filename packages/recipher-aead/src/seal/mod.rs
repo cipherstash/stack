@@ -132,17 +132,41 @@ pub enum OpenError<E> {
     Malformed,
 }
 
-/// The container rules `EncryptSink` enforced, checked on the sealed tree
-/// so a malformed one is refused before any leaf is opened. `walk`
-/// checks them again, since it accepts opened trees from anywhere.
+/// A tree that breaks a container rule: what [`check_shape`] refuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("malformed ciphertext")]
+pub struct Malformed;
+
+impl<E> From<Malformed> for OpenError<E> {
+    fn from(_: Malformed) -> Self {
+        Self::Malformed
+    }
+}
+
+/// Check the container rules of a sealed tree, without opening a leaf.
+///
+/// The rules are the ones `EncryptSink` enforced. [`open_with`] makes this
+/// check before it opens a leaf. A caller that pays for each leaf before
+/// it opens one, such as a request for each leaf's key, calls this first.
+/// `walk` checks the rules again, since it accepts opened trees from
+/// anywhere.
 ///
 /// A term counts as nothing sealed, and is checked only as an entry of a
 /// map: one at the root or as an element of a sequence is malformed.
-fn check_shape<L, E>(node: &Node<L>) -> Result<(), OpenError<E>> {
+///
+/// # Errors
+///
+/// [`Malformed`] for a tree that breaks one of these rules:
+///
+/// - a container has something sealed in it;
+/// - the keys of a map are distinct;
+/// - a passthrough is a frame;
+/// - a term is an entry of a map.
+pub fn check_shape<L>(node: &Node<L>) -> Result<(), Malformed> {
     match node {
         CipherText::Sequence(items) => {
             if !sealed_any(items.iter()) {
-                return Err(OpenError::Malformed);
+                return Err(Malformed);
             }
             items.iter().try_for_each(check_shape)
         }
@@ -151,17 +175,15 @@ fn check_shape<L, E>(node: &Node<L>) -> Result<(), OpenError<E>> {
             if !entries.iter().all(|(k, _)| seen.insert(k.as_str()))
                 || !sealed_any(entries.iter().map(|(_, n)| n))
             {
-                return Err(OpenError::Malformed);
+                return Err(Malformed);
             }
             entries
                 .iter()
                 .filter(|(_, n)| !matches!(n, CipherText::Term(_)))
                 .try_for_each(|(_, n)| check_shape(n))
         }
-        CipherText::Passthrough(frame) => {
-            frame.parse().map(|_| ()).map_err(|_| OpenError::Malformed)
-        }
-        CipherText::Term(_) => Err(OpenError::Malformed),
+        CipherText::Passthrough(frame) => frame.parse().map(|_| ()).map_err(|_| Malformed),
+        CipherText::Term(_) => Err(Malformed),
         CipherText::Single(_) | CipherText::EmptySequence(_) | CipherText::EmptyMap(_) => Ok(()),
     }
 }
