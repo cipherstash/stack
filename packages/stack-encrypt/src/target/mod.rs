@@ -108,7 +108,7 @@
 //! # Output adapters
 //!
 //! An adapter selects a core operation and converts only its completed output.
-//! A [`transcode::Reader`](crate::sealed::transcode::Reader) moves native ciphertext, terms, metadata, and sealed
+//! A [`Reader`](crate::sealed::Reader) moves native ciphertext, terms, metadata, and sealed
 //! structural markers into a target visitor. It creates no additional generic
 //! tree or serialization buffer. The cipher's native tree, pending requests, and
 //! the final target's own storage remain normal allocations.

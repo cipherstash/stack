@@ -32,7 +32,7 @@ use recipher_aead::seal::Cipher;
 use recipher_aead::{Context, FrameWriter, IntoContext, Unspecified};
 use serde_json::{json, Value};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record};
-use stack_encrypt::sealed::transcode::{Reader, Visitor};
+use stack_encrypt::sealed::{Reader, Visitor};
 use stack_encrypt::{
     AsProtectedRef as _, CipherText, Encrypt, EncryptInto, NonEmpty, SealedValue, StackCipher,
     StackCipherText,

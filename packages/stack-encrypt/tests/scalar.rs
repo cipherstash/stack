@@ -450,11 +450,6 @@ fn optional_context_records_presence() {
     assert_eq!(OptionalContext::supplied(7u8).into_inner(), Some(7));
 }
 
-/// One sealed value, written as its canonical bytes.
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(transparent)]
-struct Canonical(#[serde(with = "stack_encrypt::sealed::canonical_bytes")] SealedValue);
-
 #[tokio::test]
 async fn serde_stores_base64_text_or_raw_bytes() {
     use base64ct::{Base64, Encoding};
@@ -467,18 +462,18 @@ async fn serde_stores_base64_text_or_raw_bytes() {
     let bytes = ct.to_bytes();
 
     // Human-readable: the canonical bytes as padded standard Base64.
-    let json = serde_json::to_value(Canonical(ct.clone())).unwrap();
+    let json = serde_json::to_value(ct.clone()).unwrap();
     assert_eq!(
         json,
         serde_json::Value::String(Base64::encode_string(&bytes))
     );
-    let Canonical(from_json) = serde_json::from_value(json).unwrap();
+    let from_json: SealedValue = serde_json::from_value(json).unwrap();
     assert_eq!(from_json.to_bytes(), bytes);
 
     // Binary: the raw bytes behind a MessagePack bin header of at most 3 bytes.
-    let packed = rmp_serde::to_vec(&Canonical(ct)).unwrap();
+    let packed = rmp_serde::to_vec(&ct).unwrap();
     assert!(packed.ends_with(&bytes) && packed.len() <= bytes.len() + 3);
-    let Canonical(from_packed) = rmp_serde::from_slice(&packed).unwrap();
+    let from_packed: SealedValue = rmp_serde::from_slice(&packed).unwrap();
     assert_eq!(
         keyset
             .decrypt_with_context::<i32>(from_packed, "users/age")
@@ -488,31 +483,31 @@ async fn serde_stores_base64_text_or_raw_bytes() {
     );
     // A format that writes bytes as a sequence of integers reads back too.
     let as_seq = rmp_serde::to_vec(&bytes).unwrap();
-    let Canonical(from_seq) = rmp_serde::from_slice(&as_seq).unwrap();
+    let from_seq: SealedValue = rmp_serde::from_slice(&as_seq).unwrap();
     assert_eq!(from_seq.to_bytes(), bytes);
 
     // A binary format that reads nothing but bytes, as bincode does.
-    let Canonical(strict) = serde::Deserialize::deserialize(OnlyBytes(&bytes)).unwrap();
+    let strict: SealedValue = serde::Deserialize::deserialize(OnlyBytes(&bytes)).unwrap();
     assert_eq!(strict.to_bytes(), bytes);
 
-    assert!(serde_json::from_str::<Canonical>("\"not base64!\"").is_err());
+    assert!(serde_json::from_str::<SealedValue>("\"not base64!\"").is_err());
     // A sequence declaring usize::MAX elements over three is an envelope
     // error, not an allocation of the declared length.
-    let lying: Result<Canonical, _> = serde::Deserialize::deserialize(LyingSeq(3));
+    let lying: Result<SealedValue, _> = serde::Deserialize::deserialize(LyingSeq(3));
     assert!(lying.is_err());
 
     // A value of the wrong type names the form it should have had.
-    let Err(wrong) = serde_json::from_str::<Canonical>("42") else {
+    let Err(wrong) = serde_json::from_str::<SealedValue>("42") else {
         panic!("a number is not a sealed value");
     };
     assert!(
         wrong
             .to_string()
-            .contains("expected a sealed ciphertext as Base64 text or bytes"),
+            .contains("expected a sealed value as Base64 text or bytes"),
         "{wrong}"
     );
     // Valid Base64, but too short to be an envelope.
-    assert!(serde_json::from_str::<Canonical>("\"AAAA\"").is_err());
+    assert!(serde_json::from_str::<SealedValue>("\"AAAA\"").is_err());
 }
 
 /// A non-human-readable deserializer that answers only `deserialize_bytes`.

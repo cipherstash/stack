@@ -1,5 +1,8 @@
 //! The sealed leaf: [`SealedValue`], and its byte layout.
 
+mod canonical_bytes;
+pub(super) mod visitor;
+
 use crate::sealed::ciphertext::CipherText;
 use crate::Error;
 use serde::{Deserialize, Serialize};
@@ -60,19 +63,24 @@ use vitaminc_protected::OpaqueDebug;
 /// is structural only — nothing about a decoded leaf is trusted until it
 /// decrypts.
 ///
-/// The `serde` `Serialize`/`Deserialize` derives and
-/// [`into_parts`](Self::into_parts) / [`from_parts`](Self::from_parts)
-/// remain for callers that manage their own storage format; they carry the
-/// same fields, but their wire form is the serialiser's, not a commitment
-/// of this crate. To serialise the canonical bytes instead, name
-/// [`canonical_bytes`](crate::sealed::canonical_bytes) on the field with
-/// `#[serde(with = ..)]`.
+/// # `serde`
+///
+/// A `SealedValue` serialises as the canonical bytes. A human-readable
+/// format, such as JSON, writes them as padded standard Base64 text. A
+/// binary format writes them as bytes. So a record with a `SealedValue`
+/// field that derives `Serialize` needs no attribute, and no call to
+/// [`to_bytes`](Self::to_bytes).
+///
+/// A human-readable format also reads the older form: an object of the
+/// four parts `keyset_id`, `iv`, `tag` and `ciphertext`.
+///
+/// [`into_parts`](Self::into_parts) and [`from_parts`](Self::from_parts)
+/// are for callers that manage their own format.
 ///
 /// `Debug` ([`OpaqueDebug`]) prints the keyset. It hides the sealed bytes.
 /// It also hides the ZeroKMS `iv` and `tag`. Those two retrieve the data
 /// key.
-#[derive(OpaqueDebug, Serialize, Deserialize)]
-#[serde(try_from = "SealedValueRepr")]
+#[derive(OpaqueDebug)]
 pub struct SealedValue {
     /// The keyset the data key was minted under; retrieval names it.
     #[non_sensitive]
@@ -146,66 +154,14 @@ impl SealedValue {
     /// long for the `u16` length field ([`LeafBytesError::TagTooLong`]), so a
     /// value that exists always encodes.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.encoded_len());
-        self.write_fields(|bytes| out.extend_from_slice(bytes));
-        out
-    }
-
-    /// How many bytes [`to_bytes`](Self::to_bytes) returns. The sum cannot
-    /// overflow. The tag is at most `u16::MAX` bytes. The ciphertext is one
-    /// allocation, so it is at most `isize::MAX` bytes.
-    fn encoded_len(&self) -> usize {
-        1 + 16 + self.iv.len() + 2 + self.tag.len() + self.ciphertext.as_ref().len()
-    }
-
-    /// Hand each field of the frozen v1 byte layout to `write`, in order.
-    /// [`to_bytes`](Self::to_bytes) and the transport codec both write
-    /// through this, so the two cannot differ.
-    fn write_fields(&self, mut write: impl FnMut(&[u8])) {
-        // Exact by the `tag_fits_length_field` check every construction site
-        // applies — `from_parts`, serde deserialisation, and the seal path
-        // (which guards against a `DataKeySource` returning an oversized tag).
-        // The saturating fallback is unreachable, and asserted so in tests.
-        let tag_len = u16::try_from(self.tag.len()).unwrap_or(u16::MAX);
-        debug_assert_eq!(usize::from(tag_len), self.tag.len());
-        write(&[Self::FORMAT_VERSION]);
-        write(self.keyset_id.as_bytes());
-        write(&self.iv);
-        write(&tag_len.to_le_bytes());
-        write(&self.tag);
-        write(self.ciphertext.as_ref());
+        canonical_bytes::encode(self)
     }
 
     /// Decode the frozen v1 byte layout — the inverse of
     /// [`to_bytes`](Self::to_bytes). Structural only: a decoded leaf is
     /// untrusted bytes until it decrypts.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, LeafBytesError> {
-        const IV_LEN: usize = 16;
-
-        let (&version, rest) = bytes.split_first().ok_or(LeafBytesError::Truncated)?;
-        if version != Self::FORMAT_VERSION {
-            return Err(LeafBytesError::UnknownVersion(version));
-        }
-        if rest.len() < 16 + IV_LEN + 2 {
-            return Err(LeafBytesError::Truncated);
-        }
-        let (keyset_bytes, rest) = rest.split_at(16);
-        let keyset_id = Uuid::from_slice(keyset_bytes).map_err(|_| LeafBytesError::Truncated)?;
-        let (iv_bytes, rest) = rest.split_at(IV_LEN);
-        let mut iv: stack_kms::Iv = [0; IV_LEN];
-        iv.copy_from_slice(iv_bytes);
-        let (tag_len_bytes, rest) = rest.split_at(2);
-        let tag_len = usize::from(u16::from_le_bytes([tag_len_bytes[0], tag_len_bytes[1]]));
-        if rest.len() < tag_len {
-            return Err(LeafBytesError::Truncated);
-        }
-        let (tag, ciphertext) = rest.split_at(tag_len);
-        Ok(Self {
-            keyset_id,
-            iv,
-            tag: tag.to_vec(),
-            ciphertext: CipherText::from(ciphertext.to_vec()),
-        })
+        canonical_bytes::decode(bytes)
     }
 
     /// The one invariant that makes [`to_bytes`](Self::to_bytes) infallible:
@@ -301,11 +257,11 @@ impl Clone for SealedValue {
 /// leaf reader.
 impl recipher_frame::EncodeLeaf for SealedValue {
     fn leaf_len(&self) -> usize {
-        self.encoded_len()
+        canonical_bytes::encoded_len(self)
     }
 
     fn write_leaf(&self, out: &mut recipher_frame::LeafWriter<'_>) {
-        self.write_fields(|bytes| out.write(bytes));
+        canonical_bytes::write_fields(self, |bytes| out.write(bytes));
     }
 }
 
@@ -319,13 +275,28 @@ impl TryFrom<&[u8]> for SealedValue {
     }
 }
 
-/// Deserialisation shadow for [`SealedValue`]: `serde` bypasses
-/// [`SealedValue::from_parts`], so the tag-length invariant
-/// [`to_bytes`](SealedValue::to_bytes) relies on is re-checked here. Same
-/// field names as the derive, so the wire form is unchanged.
+/// The canonical bytes: Base64 text in a human-readable format, bytes in a
+/// binary one.
+impl Serialize for SealedValue {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        canonical_bytes::serialize(self, serializer)
+    }
+}
+
+/// Reads the canonical bytes. A human-readable format also reads the older
+/// form, an object of the four parts.
+impl<'de> Deserialize<'de> for SealedValue {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        canonical_bytes::deserialize(deserializer)
+    }
+}
+
+/// The older `serde` form of a [`SealedValue`]: an object of its four
+/// parts. Only a human-readable format reads it. The conversion checks the
+/// length of the tag, as [`SealedValue::from_parts`] does.
 #[derive(Deserialize)]
 #[serde(rename = "SealedValue")]
-struct SealedValueRepr {
+pub(super) struct SealedValueRepr {
     keyset_id: Uuid,
     iv: stack_kms::Iv,
     tag: Vec<u8>,

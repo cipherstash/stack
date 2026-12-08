@@ -44,9 +44,7 @@ struct User {
 struct EncryptedUser {
     #[stash(passthrough)]
     id: u64,
-    #[serde(with = "stack_encrypt::sealed::canonical_bytes")]
     name: SealedValue,
-    #[serde(with = "stack_encrypt::sealed::canonical_bytes")]
     email: SealedValue,
     #[stash(passthrough)]
     created_at: i64,

@@ -16,14 +16,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The bytes that `to_bytes` returns do not change.
   - The leaf of a `CipherText::Single` from `encrypt_tree` is a
     `SealedValue`. So `keyset.decrypt` takes the leaf with no conversion.
-  - The `serde` form of a `SealedValue` does not change. That form is a
-    struct of the four parts. To write the bytes that `to_bytes` returns
-    instead, put `#[serde(with = "stack_encrypt::sealed::canonical_bytes")]`
-    on the field. A human-readable format, such as JSON, writes padded
-    standard Base64 text. A binary format writes bytes.
+  - **Breaking: a `SealedValue` serialises as the bytes that `to_bytes`
+    returns.** A human-readable format, such as JSON, writes padded standard
+    Base64 text. A binary format writes bytes. So a record with a
+    `SealedValue` field that derives `Serialize` needs no attribute, and
+    no call to `to_bytes` or `from_bytes`.
+    - In 0.1.0 and 0.2.0 a `SealedValue` serialised as a struct of four
+      parts: `keyset_id`, `iv`, `tag` and `ciphertext`.
+    - A human-readable format still reads that older form.
+    - A binary format does not. Most binary formats do not say whether the
+      next item is bytes or a struct. Read such a value with the version
+      that wrote it, and write it again.
   - `Debug` of a `SealedValue` prints the keyset. It hides the ZeroKMS `iv`
     and `tag`, and the sealed bytes. Before, it printed the `iv` and the
     `tag` in full.
+
+- **Breaking: the readers and the visitor are in `sealed`.** `Reader`,
+  `Visitor`, `Transcode`, `SequenceReader` and `MapReader` were in
+  `target::transcode` in 0.2.0. Name them as `stack_encrypt::sealed::Visitor`,
+  and so on.
 
 - **Breaking: a record contains each search term as a term node.**
   `dynamic::record::encrypt` writes each index output, such as `eq`, as
@@ -35,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     decrypts, because decrypt reads no index output.
   - A term under a field's `c` output is refused, with the reason `term`.
     A record or a row that is a term is refused, naming `Found::Term`.
-  - `sealed::transcode::Visitor` has a method `term` for a term's bytes.
+  - `sealed::Visitor` has a method `term` for a term's bytes.
     The tree's reader calls it. The default refuses the term, as the
     default of every other method does.
   - `stack_encrypt::Term` is re-exported from `recipher-aead`.
@@ -635,8 +646,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `Scope`, `ScopePart`, `Scopes`, `StoredContext`, `StoredParts`
   - `blob` is now `value::blob`.
   - `cipher::SealedValue`, `cipher::LeafBytesError` and
-    `cipher::StackCipherText` are now in `sealed`. `target::transcode` is
-    now `sealed::transcode`.
+    `cipher::StackCipherText` are now in `sealed`. The items of
+    `target::transcode` are now in `sealed`.
   - `keyset`, `audit` and `credential` are now `cipher::keyset`,
     `cipher::audit` and `cipher::credential`.
   - `target::CipherRef`, `target::PendingFuture`, `target::Request` and

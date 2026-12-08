@@ -242,16 +242,14 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
             mode: PhantomData,
         }
     }
-    /// Drive the destination's [`Visitor`](crate::sealed::transcode::Visitor) from
+    /// Drive the destination's [`Visitor`](crate::sealed::Visitor) from
     /// this operation's native output, moving leaves and markers across
     /// without an intermediate tree.
-    pub fn transcode<U: crate::sealed::transcode::Transcode + 'static>(
-        self,
-    ) -> Encryption<'s, S, U, K, Ctx, M>
+    pub fn transcode<U: crate::sealed::Transcode + 'static>(self) -> Encryption<'s, S, U, K, Ctx, M>
     where
-        T: crate::sealed::transcode::Reader,
+        T: crate::sealed::Reader,
     {
-        self.try_map(|output| crate::sealed::transcode::Reader::read(output, U::visitor()))
+        self.try_map(|output| crate::sealed::Reader::read(output, U::visitor()))
     }
     /// Run both descriptions over the same source, under the one context this
     /// description is handed, settling their key requests in one batch.
