@@ -330,6 +330,7 @@ mod json_paths;
 mod owned_decrypt;
 mod owned_encrypt;
 mod predicate;
+mod segment;
 mod shape;
 
 /// Derive the owned `EncryptTarget` declaration for a record struct. See
@@ -369,6 +370,17 @@ pub fn derive_decrypt_source(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn predicate_with_crate(input: TokenStream) -> TokenStream {
     predicate::expand(input.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// `stack_encrypt::segment!`, given the path `stack-encrypt` is reached by:
+/// `segment_with_crate!($crate; "text")`. Called by that macro, which
+/// passes its `$crate`, and by nothing else.
+#[doc(hidden)]
+#[proc_macro]
+pub fn segment_with_crate(input: TokenStream) -> TokenStream {
+    segment::expand(input.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

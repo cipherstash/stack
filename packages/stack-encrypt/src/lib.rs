@@ -733,6 +733,7 @@ pub use value::blob::{BlobError, OpaqueBlob};
 pub use value::{OpaqueDecode, OpaqueEncode};
 #[cfg(feature = "dynamic")]
 pub mod dynamic;
+pub mod encrypt;
 #[cfg(any(test, feature = "eql-simulator"))]
 pub mod eql_simulator;
 pub mod field_reference;

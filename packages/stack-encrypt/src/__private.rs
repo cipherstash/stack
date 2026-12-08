@@ -30,4 +30,6 @@ pub use crate::target::{
     check_indexes, passthrough, Borrowed, DecryptField, DecryptSource, Decryptable, Decryption,
     EncryptTarget, Encryption, IndexSpec, Owned, Zeroize,
 };
+pub use stack_encrypt_derive::segment_with_crate;
+
 pub use crate::{nonempty, Contexts, Error, FieldReference, Protected, SuppliedContext};

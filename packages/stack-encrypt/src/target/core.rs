@@ -71,7 +71,7 @@ pub(crate) fn open_opaque<'a, 'c, P: Decrypt + Send + 'static, K, T: IntoContext
 /// Seal a staged value. One request under `descriptor` generates a data
 /// key for each leaf. Then one pass seals every leaf under the AAD its
 /// place derives from `aad`.
-fn seal_pending<'a, K>(
+pub(crate) fn seal_pending<'a, K>(
     cipher: &'a KeysetCipher<'_, K>,
     tree: Node<Plaintext>,
     aad: Context<'static>,
