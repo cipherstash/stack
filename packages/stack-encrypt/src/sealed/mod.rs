@@ -1,6 +1,7 @@
 //! What is stored: a [`Ciphertext`], a [`StackCipherText`] tree, and the
 //! sealed leaf they are made of, a [`SealedValue`].
 
+pub mod canonical_bytes;
 pub(crate) mod ciphertext;
 mod tree;
 mod value;
