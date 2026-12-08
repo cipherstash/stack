@@ -1,0 +1,65 @@
+//! The [`Contexts`] that an adapter hands to the declaration inside it.
+
+use crate::ContextPiece;
+
+/// The two contexts that a declaration runs under.
+///
+/// | Context | What is derived under it |
+/// |---|---|
+/// | The term context | A search term |
+/// | The ciphertext context | The key and the AAD of a ciphertext |
+///
+/// [`Encryptable::encrypt`](super::Encryptable::encrypt) starts with no
+/// part in either one. Each adapter adds its own part, and hands the result
+/// to the declaration inside it. An operation then reads the context it
+/// needs.
+///
+/// A path is a part of both contexts.
+///
+/// Only this crate makes a `Contexts`. So only
+/// [`Encryptable::encrypt`](super::Encryptable::encrypt) can start
+/// [`Declaration::finish`](super::Declaration::finish).
+#[derive(Clone)]
+pub struct Contexts {
+    /// The parts of the term context. The part that was declared last is
+    /// first.
+    term: Vec<ContextPiece<'static>>,
+    /// The parts of the ciphertext context, in the same order.
+    ciphertext: Vec<ContextPiece<'static>>,
+}
+
+impl Contexts {
+    /// No part in either context.
+    pub(crate) fn empty() -> Self {
+        Self {
+            term: Vec::new(),
+            ciphertext: Vec::new(),
+        }
+    }
+
+    /// These contexts with `path` before every part that they have.
+    ///
+    /// The outer adapter of a chain is the one that was declared last, and
+    /// it runs first. So each adapter puts its part before the parts that it
+    /// is handed. The parts are then in the order they were declared.
+    pub(crate) fn preceded_by_path(mut self, path: ContextPiece<'static>) -> Self {
+        self.term.push(path.clone());
+        self.ciphertext.push(path);
+        self
+    }
+
+    /// The context of a ciphertext, or `None` when it has no part.
+    pub(crate) fn ciphertext(&self) -> Option<ContextPiece<'static>> {
+        tree(&self.ciphertext)
+    }
+}
+
+/// The parts as one context: the first part that was declared, and each
+/// later part nested after it. Three parts give `((a, b), c)`.
+fn tree(parts: &[ContextPiece<'static>]) -> Option<ContextPiece<'static>> {
+    parts
+        .iter()
+        .rev()
+        .cloned()
+        .reduce(|context, part| ContextPiece::List(vec![context, part]))
+}
