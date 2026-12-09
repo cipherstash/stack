@@ -98,7 +98,8 @@ const manage = createManageClient({ authStrategy: strategy.data })
 `authStrategy` is the same option `Encryption()` in `@cipherstash/stack`
 takes, and takes the same strategies: `AutoStrategy`, `AccessKeyStrategy`,
 `DeviceSessionStrategy`, `OidcFederationStrategy`, and those of
-`@cipherstash/auth/wasm-inline` for runtimes without native modules.
+`@cipherstash/auth/wasm-inline` (and `/wasm`) for runtimes without native
+modules.
 
 The token names its workspace, the CTS host that issued it and the ZeroKMS
 host for its region. The client reads all three from it, so there is no region
@@ -136,8 +137,9 @@ parameters: `actors.delete(id)`, `workspaces.update(id, { name })`,
 `actors.list({ limit: 50 })`. Request and response types are exported as the
 `Cts` and `ZeroKms` namespaces.
 
-`accessKeys.create`, `actors.create`, `clients.create` and `keysets.create`
-with a `client` return a secret once. Store it when you get it. If such a
+`accessKeys.create`, `actors.create`, `clients.create`,
+`clients.createDevice` and `keysets.create` with a `client` return a secret
+once. Store it when you get it. If such a
 call fails with a `ResponseDecodeError`, the credential was created and the
 service's answer did not match this SDK's schema: `failure.body()` returns
 the response text, secret included. It is a method and not a property, so

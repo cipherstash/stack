@@ -204,9 +204,9 @@ export class TimeoutError extends Data.TaggedError('TimeoutError')<
  *
  * The body is kept, out of sight: `body()` returns it, and nothing that
  * prints, serialises or walks the error can reach it. `accessKeys.create`,
- * `actors.create`, `clients.create` and `clients.createDevice` return a
- * secret once, so when one of them fails this way the secret is still there
- * to read.
+ * `actors.create`, `clients.create`, `clients.createDevice` and
+ * `keysets.create` with a `client` return a secret once, so when one of them
+ * fails this way the secret is still there to read.
  */
 export class ResponseDecodeError extends Data.TaggedError(
   'ResponseDecodeError',

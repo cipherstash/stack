@@ -507,6 +507,26 @@ const normalize =
       const status = hasResponse(reason)
         ? reason.response.status
         : arrived()?.status
+      // A success whose body could not be read at all, a connection reset
+      // after the headers, is a lost answer and not a wrong one: safe to
+      // send a read again. A body that was read and was not JSON is in
+      // `arrived`.
+      if (
+        tag === 'DecodeError' &&
+        arrived() === undefined &&
+        status !== undefined &&
+        status >= 200 &&
+        status < 300
+      ) {
+        return Effect.fail(
+          new NetworkError({
+            ...ref,
+            cause: reason?.cause,
+            retryable: meta.readOnly,
+            message: `${ref.operation} lost the connection while reading the response from ${SERVICE_LABEL[ref.service]}. The call may have taken effect.`,
+          }),
+        )
+      }
       return Effect.fail(
         keepBody(
           new ResponseDecodeError({

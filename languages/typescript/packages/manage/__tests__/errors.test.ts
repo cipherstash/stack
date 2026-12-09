@@ -765,3 +765,36 @@ describe('third review', () => {
     expect(failure.reason === 'ENOENT').toBe(true)
   })
 })
+
+describe('fourth review', () => {
+  // A 200 whose body stream breaks after the headers: a reset connection.
+  const brokenBody = () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('[{"id":'))
+          controller.error(new TypeError('terminated'))
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+
+  it('retries a read whose response body was cut off', async () => {
+    const { fetch, requests } = fakeFetch(brokenBody, json(200, []))
+    const result = await createManageClient(
+      options(fetch, { retries: 2 }),
+    ).keysets.list()
+    expect(result).toEqual({ data: [] })
+    expect(requests).toHaveLength(2)
+  })
+
+  it('reports a cut-off body on a write as a lost connection, not retried', async () => {
+    const { fetch, requests } = fakeFetch(brokenBody)
+    const { failure } = await createManageClient(
+      options(fetch, { retries: 2 }),
+    ).keysets.create(newKeyset)
+    expect(failure).toMatchObject({ _tag: 'NetworkError', retryable: false })
+    expect(failure?.message).toContain('may have taken effect')
+    expect(requests).toHaveLength(1)
+  })
+})

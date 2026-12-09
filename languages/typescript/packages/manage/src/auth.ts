@@ -34,9 +34,10 @@ export interface AuthFailure {
  * Anything with the `getToken()` of a `@cipherstash/auth` strategy.
  *
  * The strategies of the package root (`AutoStrategy`, `AccessKeyStrategy`,
- * `DeviceSessionStrategy`, `OidcFederationStrategy`) resolve to `{ data }` or
- * `{ failure }`. Those of `@cipherstash/auth/wasm-inline` and `/wasm`, for runtimes without
- * native modules, resolve to the token and throw an `AuthError`. Both fit.
+ * `DeviceSessionStrategy`, `OidcFederationStrategy`) and of
+ * `@cipherstash/auth/wasm-inline` resolve to `{ data }` or `{ failure }`.
+ * Those of `@cipherstash/auth/wasm` resolve to the token and throw an
+ * `AuthError`. All of them fit.
  */
 export interface AuthStrategy {
   getToken(): Promise<TokenResult | Result<TokenResult, AuthFailure>>
