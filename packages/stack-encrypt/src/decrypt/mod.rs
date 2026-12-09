@@ -38,6 +38,8 @@
 //! | [`ciphertext()`](crate::encrypt::ciphertext) | The sealed value, under `c` |
 //! | [`passthrough()`](crate::encrypt::passthrough) | Nothing: it does not decrypt |
 //! | [`a.path(path)`](crate::encrypt::PathDeclaration::path) | What `a` opens, with `path` as the next part of its context |
+//! | [`a.partition(value)`](crate::encrypt::PartitionDeclaration::partition) | What `a` opens, with `value` as the next part of its context |
+//! | [`a.bind(value)`](crate::encrypt::BindDeclaration::bind) | What `a` opens, with `value` as the next part of its context |
 //! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
 
 mod traits;

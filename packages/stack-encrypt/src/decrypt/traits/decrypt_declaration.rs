@@ -46,7 +46,7 @@ use crate::{Decrypt, Pending, StackCipherText};
 /// |---|---|
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | No: it has no context |
 /// | [`passthrough()`](crate::encrypt::passthrough) | No: it has no ciphertext to open |
-/// | [`a.path(path)`](crate::encrypt::PathDeclaration::path) | When `a` takes a path and has the decrypt step |
+/// | `a` with a path, a partition or a bind | When `a` takes that part and has the decrypt step |
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot decrypt",
     note = "a declaration decrypts when it has a ciphertext, and each ciphertext in it has a context"

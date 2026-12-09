@@ -6,7 +6,10 @@ use crate::cipher::CipherRef;
 use crate::context::{IntoPath, OuterContext};
 use crate::decrypt::{DecryptDeclaration, DecryptFold};
 use crate::encrypt::traits::Sealed;
-use crate::encrypt::{Declaration, EncryptDeclaration, EncryptFold, PathDeclaration};
+use crate::encrypt::{
+    BindDeclaration, Declaration, EncryptDeclaration, EncryptFold, PartitionDeclaration,
+    PathDeclaration,
+};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a path. See [`PathDeclaration::path`].
@@ -62,6 +65,12 @@ impl<A: DecryptFold, P: IntoPath> DecryptFold for Path<A, P> {
 /// A path can follow a path.
 impl<A: PathDeclaration, P: IntoPath> PathDeclaration for Path<A, P> {}
 
+/// A partition can follow a path.
+impl<A: PartitionDeclaration, P: IntoPath> PartitionDeclaration for Path<A, P> {}
+
+/// A bind can follow a path, when the declaration inside takes a bind.
+impl<A: BindDeclaration, P: IntoPath> BindDeclaration for Path<A, P> {}
+
 /// A path is a part of the context of a ciphertext and of a term. So a
 /// declaration with a path can encrypt.
 impl<A: PathDeclaration + EncryptFold, P: IntoPath> EncryptDeclaration for Path<A, P> {}
@@ -73,50 +82,14 @@ impl<A: PathDeclaration + DecryptFold, P: IntoPath> DecryptDeclaration for Path<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cipher::walk_opened;
-    use crate::encrypt::{ciphertext, outputs, passthrough};
-    use crate::kms::FakeDataKeySource;
-    use crate::tests::{cipher, pair, text, with_paths};
-    use crate::{segment, CipherText, Encrypt as _, Error, StackCipher};
+    use crate::encrypt::{ciphertext, passthrough};
+    use crate::tests::{cipher, open, pair, seal, sealed_node, text, with_paths};
+    use crate::{segment, CipherText, Error};
 
     /// An outer context with the one part `email`, as an outer adapter
     /// hands it.
     fn email() -> OuterContext {
         with_paths(["email"])
-    }
-
-    /// Encrypt the value 7 as `declaration` says, under `outer`.
-    async fn seal<D: EncryptFold>(
-        cipher: &StackCipher<FakeDataKeySource>,
-        declaration: D,
-        outer: OuterContext,
-    ) -> StackCipherText {
-        let mut staged = D::StagedPlaintext::default();
-        let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
-        assert!(walked, "the walk should take the value");
-        declaration
-            .fold_encrypt(staged, &cipher.default_keyset(), outer)
-            .await
-            .expect("the declaration should finish")
-    }
-
-    /// The sealed value of `encrypted`: the node under `c`.
-    fn sealed_node(mut encrypted: StackCipherText) -> StackCipherText {
-        outputs::take_ciphertext(&mut encrypted).expect("a ciphertext should be under `c`")
-    }
-
-    /// What `declaration` opens from `encrypted` under `outer`, as the
-    /// value that was sealed.
-    async fn open<D: DecryptFold>(
-        cipher: &StackCipher<FakeDataKeySource>,
-        declaration: D,
-        mut encrypted: StackCipherText,
-        outer: OuterContext,
-    ) -> Result<u64, Error> {
-        let opened = declaration
-            .fold_decrypt(&mut encrypted, cipher.into(), outer)
-            .await?;
-        walk_opened(opened)
     }
 
     mod given_contexts_with_no_part {

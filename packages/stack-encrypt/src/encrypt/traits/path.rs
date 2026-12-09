@@ -21,6 +21,10 @@ use crate::encrypt::Declaration;
 /// # let _ = email;
 /// ```
 ///
+/// The paths are the first parts of a context. So a path cannot follow a
+/// [partition](super::PartitionDeclaration) or a
+/// [bind](super::BindDeclaration).
+///
 /// A declaration that keeps the value in the clear has no context, so it
 /// takes no path:
 ///

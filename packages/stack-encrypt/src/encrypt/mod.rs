@@ -28,7 +28,39 @@
 //! | Adapter | Struct | What it changes |
 //! |---|---|---|
 //! | [`a.path(path)`](PathDeclaration::path) | [`Path`] | `path` is the next part of the context of `a` |
+//! | [`a.partition(value)`](PartitionDeclaration::partition) | [`Partition`] | `value` is the next part of the context of `a` |
+//! | [`a.bind(value)`](BindDeclaration::bind) | [`Bind`] | `value` is the next part of the context of the ciphertext of `a`. A term is never derived under it |
 //! | [`a.zip(b)`](Declaration::zip) | [`Zip`] | Both declarations read one walk, under the same outer context. Their outputs are joined |
+//!
+//! # The parts of a context
+//!
+//! A context has three kinds of part:
+//!
+//! | Part | What it is | Example | A ciphertext is under it | A term is derived under it |
+//! |---|---|---|---|---|
+//! | A path | What the value is | `users`, then `email` | Yes | Yes |
+//! | A partition | A value that splits data into groups | The ID of a tenant | Yes | Yes |
+//! | A bind | A value that ties one ciphertext to one record | The ID of a record | Yes | No |
+//!
+//! The parts go in one order: the paths, then the partitions, then the
+//! binds. Each later part is nested after the earlier ones, so
+//! `.path(a).partition(p).bind(r)` gives the context `((a, p), r)`. A
+//! ciphertext needs one part of any kind.
+//!
+//! ```
+//! use stack_encrypt::encrypt::{
+//!     ciphertext, BindDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
+//! };
+//! use stack_encrypt::{nonempty, segment};
+//!
+//! // The context is `(((users, email), tenant-a), 42)`.
+//! let email = ciphertext()
+//!     .path(segment!("users"))
+//!     .path(segment!("email"))
+//!     .partition(nonempty!("tenant-a"))
+//!     .bind(42u64);
+//! # let _ = email;
+//! ```
 //!
 //! # What the types refuse
 //!
@@ -36,13 +68,23 @@
 //! it can make. Each trait below is one of those rules. A declaration that
 //! breaks a rule does not compile.
 //!
+//! | Declaration | `.path` | `.partition` | `.bind` |
+//! |---|---|---|---|
+//! | [`ciphertext()`] | Yes | Yes | Yes |
+//! | [`passthrough()`] | No | No | No |
+//! | A declaration with a path | Yes | Yes | Yes |
+//! | A declaration with a partition | No | Yes | Yes |
+//! | A declaration with a bind | No | No | Yes |
+//!
 //! | Trait | The declaration | Implemented by |
 //! |---|---|---|
 //! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], and a declaration with a path |
+//! | [`PartitionDeclaration`] | Takes a partition | [`ciphertext()`], and a declaration with a path or a partition |
+//! | [`BindDeclaration`] | Takes a bind | [`ciphertext()`], and a declaration with a path, a partition or a bind |
 //! | [`EncryptFold`] | Has the steps of encryption | Every operation and adapter here |
 //! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], and an adapter over a declaration that has it |
-//! | [`EncryptDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, and [`passthrough()`] |
-//! | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration) | Can decrypt: it has a ciphertext, and each ciphertext in it has a context | A declaration with a path over a ciphertext |
+//! | [`EncryptDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a part of a context, and [`passthrough()`] |
+//! | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration) | Can decrypt: it has a ciphertext, and each ciphertext in it has a context | A ciphertext with a part of a context |
 //!
 //! # The outputs
 //!
@@ -73,6 +115,9 @@ pub mod operations;
 pub(crate) mod outputs;
 pub mod traits;
 
-pub use adapters::{Path, Zip};
+pub use adapters::{Bind, Partition, Path, Zip};
 pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
-pub use traits::{Declaration, EncryptDeclaration, EncryptFold, PathDeclaration, WalkError};
+pub use traits::{
+    BindDeclaration, Declaration, EncryptDeclaration, EncryptFold, PartitionDeclaration,
+    PathDeclaration, WalkError,
+};

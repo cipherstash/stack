@@ -30,16 +30,20 @@
 //! `NonEmpty<T>` instead.
 
 // `legacy` has the context types of the combinators in `target` and of the
-// plan in `dynamic`. A declaration in `encrypt` uses `declaration` and
-// `path` and none of the types in `legacy`.
+// plan in `dynamic`. A declaration in `encrypt` uses `outer`, `path`,
+// `partition` and `bind`, and none of the types in `legacy`.
+mod bind;
 pub mod descriptor;
 pub mod display;
 mod legacy;
 mod outer;
+mod partition;
 mod path;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+pub use bind::IntoBind;
 pub use legacy::*;
 pub use outer::OuterContext;
+pub use partition::IntoPartition;
 pub use path::{IntoPath, PathSegment};
