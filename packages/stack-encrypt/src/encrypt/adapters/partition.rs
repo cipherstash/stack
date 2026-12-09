@@ -19,14 +19,18 @@ impl<A, P: IntoPartition> Partition<A, P> {
     /// The declaration inside, and `outer` with this adapter's partition
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
-    fn inside(self, outer: OuterContext) -> (A, OuterContext) {
-        (self.0, outer.preceded_by_partition(self.1.into_partition()))
+    fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
+        let partition = self.1.into_partition(&mut outer);
+        (self.0, outer.preceded_by_partition(partition))
     }
 }
 
 impl<A, P> Sealed for Partition<A, P> {}
 
-impl<A: Declaration, P: IntoPartition> Declaration for Partition<A, P> {}
+impl<A: Declaration, P: IntoPartition> Declaration for Partition<A, P> {
+    type GivenPartitions = P::Given<A::GivenPartitions>;
+    type GivenBinds = A::GivenBinds;
+}
 
 impl<A: EncryptFold, P: IntoPartition> EncryptFold for Partition<A, P> {
     type StagedPlaintext = A::StagedPlaintext;

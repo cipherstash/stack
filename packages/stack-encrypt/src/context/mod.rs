@@ -35,14 +35,17 @@
 mod bind;
 pub mod descriptor;
 pub mod display;
+mod given;
 mod legacy;
 mod outer;
 mod partition;
 mod path;
+mod sealed;
 #[cfg(feature = "testing")]
 pub mod testing;
 
 pub use bind::IntoBind;
+pub use given::{given, Given, GivenParts, GivenValues};
 pub use legacy::*;
 pub use outer::OuterContext;
 pub use partition::IntoPartition;

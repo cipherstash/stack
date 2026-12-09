@@ -31,7 +31,10 @@ pub fn ciphertext() -> Ciphertext {
 
 impl Sealed for Ciphertext {}
 
-impl Declaration for Ciphertext {}
+impl Declaration for Ciphertext {
+    type GivenPartitions = ();
+    type GivenBinds = ();
+}
 
 impl EncryptFold for Ciphertext {
     /// The value as a tree of plaintext leaves, or `None` before the walk.
@@ -103,6 +106,7 @@ impl Under {
     /// - [`Error::DescriptorTooLong`] when the descriptor of the context is
     ///   too long.
     fn new(outer: &OuterContext) -> Result<Self, Error> {
+        outer.check()?;
         let context = outer
             .ciphertext()
             .ok_or_else(|| Error::Other(Box::new(EmptyError)))?;

@@ -15,6 +15,7 @@
 //!         .path(segment!("users"))
 //!         .path(segment!("email"))
 //!         .decrypt(encrypted, cipher)
+//!         .pending()
 //! }
 //! ```
 //!
@@ -42,6 +43,9 @@
 //! | [`a.bind(value)`](crate::encrypt::BindDeclaration::bind) | What `a` opens, with `value` as the next part of its context |
 //! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
 
+mod call;
 mod traits;
+
+pub use call::DecryptCall;
 
 pub use traits::{DecryptFold, DecryptionDeclaration};

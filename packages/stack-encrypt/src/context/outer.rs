@@ -1,6 +1,8 @@
 //! The [`OuterContext`]: the accumulator of the fold of a declaration.
 
-use crate::ContextPiece;
+use crate::context::GivenParts;
+use crate::error::refusal;
+use crate::{ContextPiece, Error};
 
 /// The accumulator of the fold of a declaration: the parts of a context
 /// that the adapters outside a declaration have added.
@@ -44,6 +46,10 @@ use crate::ContextPiece;
 /// paths, then the partitions, then the binds. So the parts of each
 /// context are in that order.
 ///
+/// It also has the values that the caller gave for the
+/// [`given`](crate::context::given()) parts. An adapter with a given part
+/// takes its value from here.
+///
 /// Only this crate makes an `OuterContext`, or adds a part to one. So
 /// only those two calls can start a fold of a declaration.
 #[derive(Clone)]
@@ -53,14 +59,96 @@ pub struct OuterContext {
     term: Vec<ContextPiece<'static>>,
     /// The parts of the ciphertext context, in the same order.
     ciphertext: Vec<ContextPiece<'static>>,
+    /// The partitions that the caller gave, in the order of the
+    /// declaration. An adapter takes the last one.
+    given_partitions: Vec<ContextPiece<'static>>,
+    /// The binds that the caller gave, in the same order.
+    given_binds: Vec<ContextPiece<'static>>,
+    /// Why no operation may run under this outer context, if one may not.
+    refusal: Option<Refusal>,
+}
+
+/// Why no operation may run under an outer context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    /// A value that the caller gave is empty.
+    EmptyPart,
+    /// An adapter found no value for its given part. The types of a call
+    /// do not allow that, so it is a bug in this crate.
+    MissingValue,
 }
 
 impl OuterContext {
-    /// No part in either context.
+    /// No part in either context, and no value from the caller.
     pub(crate) fn empty() -> Self {
         Self {
             term: Vec::new(),
             ciphertext: Vec::new(),
+            given_partitions: Vec::new(),
+            given_binds: Vec::new(),
+            refusal: None,
+        }
+    }
+
+    /// This outer context with the partitions that the caller gave.
+    pub(crate) fn with_given_partitions(mut self, given: GivenParts) -> Self {
+        self.refuse_if_empty(&given);
+        self.given_partitions = given.pieces;
+        self
+    }
+
+    /// This outer context with the binds that the caller gave.
+    pub(crate) fn with_given_binds(mut self, given: GivenParts) -> Self {
+        self.refuse_if_empty(&given);
+        self.given_binds = given.pieces;
+        self
+    }
+
+    fn refuse_if_empty(&mut self, given: &GivenParts) {
+        if given.empty {
+            self.refusal = self.refusal.or(Some(Refusal::EmptyPart));
+        }
+    }
+
+    /// Take the partition that the caller gave for the adapter that runs
+    /// now.
+    ///
+    /// The adapter of the partition that was declared last runs first. So
+    /// it takes the last value.
+    pub(crate) fn take_given_partition(&mut self) -> ContextPiece<'static> {
+        let taken = self.given_partitions.pop();
+        self.taken(taken)
+    }
+
+    /// Take the bind that the caller gave for the adapter that runs now.
+    pub(crate) fn take_given_bind(&mut self) -> ContextPiece<'static> {
+        let taken = self.given_binds.pop();
+        self.taken(taken)
+    }
+
+    /// The value that was taken. With no value, this outer context refuses
+    /// every operation, and the part is the unit context.
+    fn taken(&mut self, value: Option<ContextPiece<'static>>) -> ContextPiece<'static> {
+        value.unwrap_or_else(|| {
+            self.refusal = self.refusal.or(Some(Refusal::MissingValue));
+            ContextPiece::Unit
+        })
+    }
+
+    /// Refuse to run an operation under this outer context, if it must be
+    /// refused. An operation calls this before it makes a key request.
+    ///
+    /// # Errors
+    ///
+    /// - [`PlanError::EmptyPart`](crate::plan::PlanError::EmptyPart) when a
+    ///   value that the caller gave is empty;
+    /// - an internal error when an adapter found no value for its given
+    ///   part.
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        match self.refusal {
+            None => Ok(()),
+            Some(Refusal::EmptyPart) => Err(crate::plan::PlanError::EmptyPart.into()),
+            Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into_crate()),
         }
     }
 
@@ -266,6 +354,112 @@ mod tests {
                 Some(pair(text("first"), text("second"))),
                 "the ciphertext context should be `(first, second)`"
             );
+        }
+    }
+
+    /// The values `values`, as the caller gives them: in the order of the
+    /// declaration.
+    fn given<const N: usize>(values: [&'static str; N]) -> GivenParts {
+        GivenParts {
+            pieces: values.into_iter().map(text).collect(),
+            empty: values.iter().any(|value| value.is_empty()),
+        }
+    }
+
+    mod given_two_partitions_from_the_caller {
+        use super::*;
+
+        #[test]
+        fn hands_the_last_one_to_the_adapter_that_runs_first() {
+            let mut outer = OuterContext::empty().with_given_partitions(given(["eu", "tenant"]));
+
+            // The adapter of the partition that was declared last runs
+            // first.
+            let last_declared = outer.take_given_partition();
+            let first_declared = outer.take_given_partition();
+
+            assert_eq!(
+                (first_declared, last_declared),
+                (text("eu"), text("tenant")),
+                "each adapter should take the value of its own partition"
+            );
+        }
+
+        #[test]
+        fn passes_the_check_when_every_value_is_taken() {
+            let mut outer = OuterContext::empty().with_given_partitions(given(["eu", "tenant"]));
+
+            let _ = outer.take_given_partition();
+            let _ = outer.take_given_partition();
+
+            assert!(outer.check().is_ok(), "nothing should be refused");
+        }
+
+        #[test]
+        fn keeps_the_binds_apart() {
+            let mut outer = OuterContext::empty()
+                .with_given_partitions(given(["tenant"]))
+                .with_given_binds(given(["record"]));
+
+            assert_eq!(
+                (outer.take_given_bind(), outer.take_given_partition()),
+                (text("record"), text("tenant")),
+                "a bind should not take the value of a partition"
+            );
+        }
+    }
+
+    mod given_an_empty_value_from_the_caller {
+        use super::*;
+
+        #[test]
+        fn refuses_an_empty_partition() {
+            let outer = OuterContext::empty().with_given_partitions(given([""]));
+
+            let refused = outer.check().err();
+
+            assert!(
+                matches!(
+                    refused,
+                    Some(Error::Plan(crate::plan::PlanError::EmptyPart))
+                ),
+                "expected `PlanError::EmptyPart`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_an_empty_bind() {
+            let outer = OuterContext::empty().with_given_binds(given(["record", ""]));
+
+            let refused = outer.check().err();
+
+            assert!(
+                matches!(
+                    refused,
+                    Some(Error::Plan(crate::plan::PlanError::EmptyPart))
+                ),
+                "expected `PlanError::EmptyPart`, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_no_value_for_a_given_part {
+        use super::*;
+
+        #[test]
+        fn is_an_internal_error() {
+            let mut outer = OuterContext::empty();
+
+            let _ = outer.take_given_partition();
+
+            let internal = match outer.check() {
+                Err(Error::Other(error)) => matches!(
+                    error.downcast_ref::<refusal::Error>(),
+                    Some(refusal::Error::Internal)
+                ),
+                _ => false,
+            };
+            assert!(internal, "a missing value should be the internal error");
         }
     }
 }
