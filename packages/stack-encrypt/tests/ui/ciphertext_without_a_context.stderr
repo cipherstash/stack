@@ -1,0 +1,33 @@
+error[E0599]: no method named `encrypt` found for struct `stack_encrypt::encrypt::Ciphertext` in the current scope
+ --> tests/ui/ciphertext_without_a_context.rs:8:26
+  |
+8 |     let _ = ciphertext().encrypt("ada@example.com", keyset);
+  |                          ^^^^^^^
+  |
+help: there is a method `fold_encrypt` with a similar name, but with different arguments
+ --> src/encrypt/traits/encrypt_fold.rs
+  |
+  | /     fn fold_encrypt<'a, K: 'static>(
+  | |         self,
+  | |         staged: Self::StagedPlaintext,
+  | |         cipher: &'a KeysetCipher<'_, K>,
+  | |         contexts: DeclarationContext,
+  | |     ) -> Pending<'a, StackCipherText, K>;
+  | |_________________________________________^
+
+error[E0599]: no method named `decrypt` found for struct `stack_encrypt::encrypt::Ciphertext` in the current scope
+  --> tests/ui/ciphertext_without_a_context.rs:12:26
+   |
+12 |     let _ = ciphertext().decrypt::<String, _>(encrypted, cipher);
+   |                          ^^^^^^^
+   |
+help: there is a method `fold_decrypt` with a similar name, but with different arguments
+  --> src/decrypt/traits/decrypt_fold.rs
+   |
+   | /     fn fold_decrypt<'a, K: 'a>(
+   | |         self,
+   | |         encrypted: &mut StackCipherText,
+   | |         cipher: CipherRef<'a, K>,
+   | |         contexts: DeclarationContext,
+   | |     ) -> Pending<'a, Node<Plaintext>, K>;
+   | |_________________________________________^

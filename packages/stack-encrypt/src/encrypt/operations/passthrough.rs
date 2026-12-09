@@ -4,7 +4,7 @@ use recipher_aead::{FrameWriter, OwnedFrame};
 
 use crate::context::DeclarationContext;
 use crate::encrypt::traits::Sealed;
-use crate::encrypt::{outputs, Complete, Declaration, EncryptDeclaration, WalkError};
+use crate::encrypt::{outputs, Declaration, EncryptDeclaration, EncryptFold, WalkError};
 use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText};
 
 /// Keep the value in the clear. [`passthrough()`] returns it.
@@ -41,7 +41,7 @@ impl Sealed for Passthrough {}
 
 impl Declaration for Passthrough {}
 
-impl EncryptDeclaration for Passthrough {
+impl EncryptFold for Passthrough {
     type StagedPlaintext = PassthroughStaged;
     type Sink<'s> = FrameWriter<'s, WalkError>;
 
@@ -65,8 +65,8 @@ impl EncryptDeclaration for Passthrough {
     }
 }
 
-/// A passthrough has no context to need. So it is complete.
-impl Complete for Passthrough {}
+/// A passthrough has no context to need. So it can encrypt.
+impl EncryptDeclaration for Passthrough {}
 
 #[cfg(test)]
 mod tests {

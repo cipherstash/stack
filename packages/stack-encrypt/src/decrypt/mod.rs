@@ -1,7 +1,7 @@
 //! An encrypted value becomes a plaintext.
 //!
 //! The [declaration](crate::encrypt) that encrypted a value decrypts it.
-//! [`DecryptDeclaration`] is the trait of a declaration that decrypts.
+//! [`DecryptDeclaration`] is the trait of a declaration that can decrypt.
 //! [`DecryptDeclaration::decrypt`] is the call:
 //!
 //! ```
@@ -42,4 +42,4 @@
 
 mod traits;
 
-pub use traits::DecryptDeclaration;
+pub use traits::{DecryptDeclaration, DecryptFold};

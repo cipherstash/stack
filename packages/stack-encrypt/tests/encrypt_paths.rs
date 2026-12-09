@@ -17,7 +17,7 @@
 mod common;
 
 use common::{recording_cipher, RecordingSource};
-use stack_encrypt::encrypt::{ciphertext, Complete, EncryptDeclaration, PathDeclaration as _};
+use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration, PathDeclaration as _};
 use stack_encrypt::{
     segment, CipherText, Description, Error, IntoContext, StackCipher, StackCipherText,
 };
@@ -41,7 +41,7 @@ impl Sealed {
 }
 
 /// Seal [`EMAIL`] as `declaration` says.
-async fn seal(declaration: impl EncryptDeclaration + Complete) -> Sealed {
+async fn seal(declaration: impl EncryptDeclaration) -> Sealed {
     let (cipher, sent) = recording_cipher().await;
     let outputs = declaration
         .encrypt(EMAIL, &cipher.default_keyset())

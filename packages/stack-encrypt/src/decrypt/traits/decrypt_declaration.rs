@@ -1,72 +1,57 @@
 //! The [`DecryptDeclaration`] trait.
 
-use recipher_aead::{Node, Plaintext};
-
 use crate::cipher::{walk_opened, CipherRef};
 use crate::context::DeclarationContext;
-use crate::encrypt::{Complete, Declaration};
+use crate::decrypt::DecryptFold;
 use crate::{Decrypt, Pending, StackCipherText};
 
-/// A declaration that decrypts: it has an output to open.
+/// A declaration that can decrypt: it has a ciphertext to open, and each
+/// ciphertext in it has a context.
 ///
 /// The declaration that encrypted a value decrypts it. So the paths, the
 /// output keys and the contexts are stated once. The two calls cannot
 /// differ.
 ///
-/// [`decrypt`](Self::decrypt) is the call. A declaration can make it when
-/// it is [`Complete`].
+/// [`decrypt`](Self::decrypt) is the call.
 ///
-/// [`fold_decrypt`](Self::fold_decrypt) is the step that each adapter and
-/// each operation implements.
+/// A declaration implements this trait only when its type says that it can
+/// decrypt. So a ciphertext with no context does not decrypt, and the
+/// compiler says so:
 ///
-/// | Declaration | Decrypts |
+/// ```compile_fail
+/// use stack_encrypt::decrypt::DecryptDeclaration as _;
+/// use stack_encrypt::encrypt::ciphertext;
+/// use stack_encrypt::{StackCipher, StackCipherText};
+///
+/// fn open<K>(encrypted: StackCipherText, cipher: &StackCipher<K>) {
+///     let pending = ciphertext().decrypt::<String, _>(encrypted, cipher);
+/// }
+/// ```
+///
+/// With a path, it compiles:
+///
+/// ```
+/// use stack_encrypt::decrypt::DecryptDeclaration as _;
+/// use stack_encrypt::encrypt::{ciphertext, PathDeclaration as _};
+/// use stack_encrypt::{segment, Pending, StackCipher, StackCipherText};
+///
+/// fn open<K>(encrypted: StackCipherText, cipher: &StackCipher<K>) -> Pending<'_, String, K> {
+///     ciphertext()
+///         .path(segment!("users"))
+///         .decrypt(encrypted, cipher)
+/// }
+/// ```
+///
+/// | Declaration | Can decrypt |
 /// |---|---|
-/// | [`ciphertext()`](crate::encrypt::ciphertext) | Yes: it opens the sealed value, under `c` |
-/// | [`passthrough()`](crate::encrypt::passthrough) | No |
-/// | [`a.path(path)`](crate::encrypt::PathDeclaration::path) | When `a` does |
-/// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | When `a` does. `b` is not opened |
-pub trait DecryptDeclaration: Declaration {
-    /// Fold this declaration into the pending decryption of `encrypted`,
-    /// under `contexts`.
-    ///
-    /// This method sends nothing. It returns a [`Pending`]. The `Pending`
-    /// has the key requests, and the step that opens the output when the
-    /// keys arrive.
-    ///
-    /// | Declaration | What its `fold_decrypt` does |
-    /// |---|---|
-    /// | An adapter | Adds its own part to `contexts`, and calls `fold_decrypt` of the declaration inside it |
-    /// | An operation | Takes its own output out of `encrypted`, reads its context from `contexts`, and makes one key request for each leaf of that output |
-    ///
-    /// A refusal that `fold_decrypt` finds is in the `Pending`. An
-    /// `encrypted` that does not have the output is one. Awaiting that
-    /// `Pending` gives the refusal, and sends nothing.
-    ///
-    /// The `Pending` resolves to the plaintext. Nothing has read the
-    /// plaintext. Each plaintext is wiped when the tree is dropped.
-    ///
-    /// Only an adapter calls this method, and [`decrypt`](Self::decrypt)
-    /// starts the fold with no part in `contexts`. Only this crate makes a
-    /// [`DeclarationContext`] or adds a part to one.
-    ///
-    /// The fold of the [`path`](crate::encrypt::PathDeclaration::path)
-    /// adapter:
-    ///
-    /// ```text
-    /// fn fold_decrypt(self, encrypted, cipher, contexts) -> Pending<Node<Plaintext>, K> {
-    ///     // Add this adapter's path to the contexts.
-    ///     let (inside, contexts) = self.inside(contexts);
-    ///     // Fold the declaration inside, under those contexts.
-    ///     inside.fold_decrypt(encrypted, cipher, contexts)
-    /// }
-    /// ```
-    fn fold_decrypt<'a, K: 'a>(
-        self,
-        encrypted: &mut StackCipherText,
-        cipher: CipherRef<'a, K>,
-        contexts: DeclarationContext,
-    ) -> Pending<'a, Node<Plaintext>, K>;
-
+/// | [`ciphertext()`](crate::encrypt::ciphertext) | No: it has no context |
+/// | [`passthrough()`](crate::encrypt::passthrough) | No: it has no ciphertext to open |
+/// | [`a.path(path)`](crate::encrypt::PathDeclaration::path) | When `a` takes a path and has the decrypt step |
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot decrypt",
+    note = "a declaration decrypts when it has a ciphertext, and each ciphertext in it has a context"
+)]
+pub trait DecryptDeclaration: DecryptFold {
     /// Decrypt `encrypted` into a `T`, as this declaration says.
     ///
     /// `encrypted` is what
@@ -75,7 +60,7 @@ pub trait DecryptDeclaration: Declaration {
     ///
     /// | When | What happens |
     /// |---|---|
-    /// | `decrypt` is called | [`fold_decrypt`](Self::fold_decrypt) starts with no part in the contexts: each adapter adds its part, and each operation takes its output and makes its key requests |
+    /// | `decrypt` is called | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no part in the contexts: each adapter adds its part, and each operation takes its output and makes its key requests |
     /// | The [`Pending`] is awaited | The keys are requested, as one batch. Each operation then opens its output. The opened value is walked into the sink of `T` |
     ///
     /// `cipher` is one of:
@@ -135,7 +120,6 @@ pub trait DecryptDeclaration: Declaration {
     where
         T: Decrypt + 'a,
         K: 'a,
-        Self: Complete,
     {
         self.fold_decrypt(&mut encrypted, cipher.into(), DeclarationContext::empty())
             .try_map(walk_opened)

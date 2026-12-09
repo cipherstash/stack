@@ -1,12 +1,12 @@
 //! A plaintext becomes encrypted.
 //!
 //! A [`Declaration`] says how one value is encrypted, and how it is
-//! decrypted. To encrypt, an [`EncryptDeclaration`] has two parts:
+//! decrypted. To encrypt, a declaration has two steps ([`EncryptFold`]):
 //!
 //! 1. **A sink.** The value is walked into it once. The sink stages what
 //!    the declaration needs, such as the plaintext to seal. Nothing is
 //!    sealed. The sink has no context.
-//! 2. **A fold.** [`fold_encrypt`](EncryptDeclaration::fold_encrypt) takes
+//! 2. **A fold.** [`fold_encrypt`](EncryptFold::fold_encrypt) takes
 //!    what the walk staged, the cipher, and the
 //!    [`DeclarationContext`](crate::context::DeclarationContext). It makes
 //!    the key requests, and returns a [`Pending`](crate::Pending). When
@@ -37,9 +37,10 @@
 //! | Trait | The declaration | Implemented by |
 //! |---|---|---|
 //! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], and a declaration with a path |
-//! | [`EncryptDeclaration`] | Has the steps of encryption | Every operation and adapter here |
-//! | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration) | Has the step of decryption | [`ciphertext()`], and an adapter over a declaration that has it |
-//! | [`Complete`] | Can run: each ciphertext in it has a context | A declaration with a path, and [`passthrough()`] |
+//! | [`EncryptFold`] | Has the steps of encryption | Every operation and adapter here |
+//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], and an adapter over a declaration that has it |
+//! | [`EncryptDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, and [`passthrough()`] |
+//! | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration) | Can decrypt: it has a ciphertext, and each ciphertext in it has a context | A declaration with a path over a ciphertext |
 //!
 //! # The outputs
 //!
@@ -72,4 +73,4 @@ pub mod traits;
 
 pub use adapters::{Path, Zip};
 pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
-pub use traits::{Complete, Declaration, EncryptDeclaration, PathDeclaration, WalkError};
+pub use traits::{Declaration, EncryptDeclaration, EncryptFold, PathDeclaration, WalkError};
