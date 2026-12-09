@@ -1,54 +1,69 @@
 //! The [`Declaration`] trait.
 
-use recipher_aead::plaintext::Sink;
-use recipher_aead::EncryptError;
-
-use crate::context::DeclarationContext;
 use crate::encrypt::adapters::Zip;
-use crate::encrypt::Outputs;
-use crate::{KeysetCipher, Pending, Unspecified};
 
-/// The error of the walk. Every sink of a declaration reports this type,
-/// so that two sinks can read one walk.
-pub type WalkError = EncryptError<Unspecified>;
+pub(crate) mod sealed {
+    /// Only this crate implements [`Declaration`](super::Declaration).
+    pub trait Sealed {}
+}
 
-/// How one value is encrypted.
+/// How one value is encrypted, and how it is decrypted.
 ///
 /// See the [module docs](crate::encrypt) for the parts of a declaration
 /// and the order they run in.
 ///
-/// A declaration that can run also implements
-/// [`Encryptable`](super::Encryptable). That trait has `encrypt`.
-pub trait Declaration: Sized {
-    /// What one walk leaves. Nothing in it is sealed.
-    ///
-    /// A plaintext in it is wiped when the value is dropped.
-    type Staged: Default + 'static;
-
-    /// The sink that a value is walked into. It writes to a
-    /// [`Staged`](Self::Staged).
-    type Sink<'s>: Sink<Error = WalkError>
-    where
-        Self: 's;
-
-    /// The sink that stages a value in `staged`.
-    fn sink<'s>(&'s self, staged: &'s mut Self::Staged) -> Self::Sink<'s>;
-
-    /// Request the keys, seal what the walk staged, and return the
-    /// outputs, under `contexts`.
-    ///
-    /// An adapter adds its own part to `contexts`, and calls the
-    /// declaration inside it.
-    fn finish<'a, K: 'static>(
-        self,
-        staged: Self::Staged,
-        cipher: &'a KeysetCipher<'_, K>,
-        contexts: DeclarationContext,
-    ) -> Pending<'a, Outputs, K>;
-
+/// This trait has what both directions share. Each direction has a trait
+/// of its own:
+///
+/// | Trait | The call | The step that each adapter and operation implements |
+/// |---|---|---|
+/// | [`EncryptDeclaration`](super::EncryptDeclaration) | `encrypt` | `fold_encrypt` |
+/// | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration) | `decrypt` | `fold_decrypt` |
+///
+/// A declaration can run a call when it is [`Complete`](super::Complete).
+///
+/// Only this crate implements this trait, and the traits that need it. So
+/// every declaration is made of the operations and the adapters here.
+/// Code outside this crate cannot make a declaration [`Complete`]:
+///
+/// ```compile_fail
+/// use stack_encrypt::encrypt::Declaration;
+///
+/// struct Mine;
+///
+/// impl Declaration for Mine {}
+/// ```
+///
+/// [`Complete`]: super::Complete
+pub trait Declaration: Sized + sealed::Sealed {
     /// This declaration and `other`, from one walk of the value, under the
-    /// same contexts. The outputs of `other` follow the outputs of this
-    /// one.
+    /// same contexts.
+    ///
+    /// | Direction | What the two sides give |
+    /// |---|---|
+    /// | Encryption | The outputs of this declaration, then the outputs of `other` |
+    /// | Decryption | What this declaration opens. `other` is not opened |
+    ///
+    /// So the declaration that decrypts goes first. A `Zip` whose first
+    /// side does not decrypt does not decrypt, and the compiler says so:
+    ///
+    /// ```
+    /// use stack_encrypt::decrypt::DecryptDeclaration;
+    /// use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
+    ///
+    /// fn decrypts(_: &impl DecryptDeclaration) {}
+    ///
+    /// decrypts(&ciphertext().zip(passthrough()));
+    /// ```
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::decrypt::DecryptDeclaration;
+    /// use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
+    ///
+    /// fn decrypts(_: &impl DecryptDeclaration) {}
+    ///
+    /// decrypts(&passthrough().zip(ciphertext()));
+    /// ```
     fn zip<B: Declaration>(self, other: B) -> Zip<Self, B> {
         Zip(self, other)
     }

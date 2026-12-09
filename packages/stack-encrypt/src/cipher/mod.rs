@@ -919,9 +919,34 @@ fn open_leaves(
     })
 }
 
-/// Open an encrypted value into `T`: [`open_leaves`], then the opened tree
-/// is walked into `T`. Keys left over once every leaf is open are
-/// `ResponseShape`, as too few are.
+/// Open an encrypted value into its plaintext: [`open_leaves`], and a
+/// check that no key is left over. Keys left over once every leaf is open
+/// are `ResponseShape`, as too few are.
+///
+/// Nothing has read the plaintext. Each plaintext is wiped when the tree is
+/// dropped.
+pub(crate) fn open_plaintext(
+    tree: StackCipherText,
+    aad: &Context<'_>,
+    opening_keys: &mut impl Iterator<Item = DataKey>,
+) -> Result<Node<Plaintext>, Error> {
+    let opened = open_leaves(tree, aad, opening_keys)?;
+    if opening_keys.next().is_some() {
+        return Err(Error::ResponseShape);
+    }
+    Ok(opened)
+}
+
+/// Walk an opened value into `T`.
+///
+/// A value that is not a `T` is [`Error::OpenedType`]. Every leaf
+/// authenticated, so the value was sealed as another type, not altered.
+pub(crate) fn walk_opened<T: Decrypt>(opened: Node<Plaintext>) -> Result<T, Error> {
+    recipher_aead::walk(opened, T::sink()).map_err(|error| opened_error::<T>(error.with_cipher()))
+}
+
+/// Open an encrypted value into `T`: [`open_plaintext`], then the opened
+/// tree is walked into `T` ([`walk_opened`]).
 ///
 /// A wrong key or AAD, a tampered leaf or marker, and a malformed tree are
 /// [`Error::Aead`]. A tree whose leaves all open, but whose value is not a
@@ -939,11 +964,7 @@ pub(crate) fn open_tree<T: Decrypt>(
     aad: &Context<'_>,
     opening_keys: &mut impl Iterator<Item = DataKey>,
 ) -> Result<T, Error> {
-    let opened = open_leaves(tree, aad, opening_keys)?;
-    if opening_keys.next().is_some() {
-        return Err(Error::ResponseShape);
-    }
-    recipher_aead::walk(opened, T::sink()).map_err(|error| opened_error::<T>(error.with_cipher()))
+    walk_opened(open_plaintext(tree, aad, opening_keys)?)
 }
 
 // =============================================================================

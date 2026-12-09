@@ -10,16 +10,16 @@ use crate::ContextPiece;
 /// | The term context | A search term |
 /// | The ciphertext context | The key and the AAD of a ciphertext |
 ///
-/// [`Encryptable::encrypt`](crate::encrypt::Encryptable::encrypt) starts with no
+/// [`encrypt`](crate::encrypt::EncryptDeclaration::encrypt) and
+/// [`decrypt`](crate::decrypt::DecryptDeclaration::decrypt) start with no
 /// part in either one. Each adapter adds its own part, and hands the result
 /// to the declaration inside it. An operation then reads the context it
 /// needs.
 ///
 /// A path is a part of both contexts.
 ///
-/// Only this crate makes a `DeclarationContext`. So only
-/// [`Encryptable::encrypt`](crate::encrypt::Encryptable::encrypt) can start
-/// [`Declaration::finish`](crate::encrypt::Declaration::finish).
+/// Only this crate makes a `DeclarationContext`, or adds a part to one. So
+/// only those two calls can start a fold of a declaration.
 #[derive(Clone)]
 pub struct DeclarationContext {
     /// The parts of the term context. The part that was declared last is
@@ -53,14 +53,6 @@ impl DeclarationContext {
     pub(crate) fn ciphertext(&self) -> Option<ContextPiece<'static>> {
         tree(&self.ciphertext)
     }
-
-    /// The context of a term, or `None` when it has no part.
-    ///
-    /// No operation derives a term yet, so only the tests read it.
-    #[cfg(test)]
-    pub(crate) fn term(&self) -> Option<ContextPiece<'static>> {
-        tree(&self.term)
-    }
 }
 
 /// The parts as one context: the first part that was declared, and each
@@ -76,28 +68,7 @@ fn tree(parts: &[ContextPiece<'static>]) -> Option<ContextPiece<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A context part of text.
-    fn text(part: &'static str) -> ContextPiece<'static> {
-        ContextPiece::Text(part.into())
-    }
-
-    /// The context `(first, second)`.
-    fn pair(first: ContextPiece<'static>, second: ContextPiece<'static>) -> ContextPiece<'static> {
-        ContextPiece::List(vec![first, second])
-    }
-
-    /// The contexts of a declaration with `paths`, in the order of the
-    /// calls. The adapter of the last call runs first, so the last path
-    /// is added first.
-    fn with_paths<const N: usize>(paths: [&'static str; N]) -> DeclarationContext {
-        paths
-            .into_iter()
-            .rev()
-            .fold(DeclarationContext::empty(), |context, path| {
-                context.preceded_by_path(text(path))
-            })
-    }
+    use crate::tests::{pair, text, with_paths};
 
     mod given_no_part {
         use super::*;
@@ -110,35 +81,17 @@ mod tests {
                 "a context with no part should not be a context"
             );
         }
-
-        #[test]
-        fn has_no_term_context() {
-            assert_eq!(
-                DeclarationContext::empty().term(),
-                None,
-                "a context with no part should not be a context"
-            );
-        }
     }
 
     mod given_one_path {
         use super::*;
 
         #[test]
-        fn is_that_path_in_the_ciphertext_context() {
+        fn is_that_path() {
             assert_eq!(
                 with_paths(["users"]).ciphertext(),
                 Some(text("users")),
                 "one path should be the whole context"
-            );
-        }
-
-        #[test]
-        fn is_that_path_in_the_term_context() {
-            assert_eq!(
-                with_paths(["users"]).term(),
-                Some(text("users")),
-                "a path should be a part of the term context too"
             );
         }
     }
@@ -148,18 +101,10 @@ mod tests {
 
         #[test]
         fn is_the_first_path_then_the_second() {
-            let context = with_paths(["users", "email"]);
-
-            let expected = Some(pair(text("users"), text("email")));
             assert_eq!(
-                context.ciphertext(),
-                expected,
+                with_paths(["users", "email"]).ciphertext(),
+                Some(pair(text("users"), text("email"))),
                 "the ciphertext context should be `(users, email)`"
-            );
-            assert_eq!(
-                context.term(),
-                expected,
-                "the term context should be `(users, email)`"
             );
         }
     }
@@ -169,18 +114,10 @@ mod tests {
 
         #[test]
         fn nests_each_later_path_after_the_earlier_ones() {
-            let context = with_paths(["teams", "users", "email"]);
-
-            let expected = Some(pair(pair(text("teams"), text("users")), text("email")));
             assert_eq!(
-                context.ciphertext(),
-                expected,
+                with_paths(["teams", "users", "email"]).ciphertext(),
+                Some(pair(pair(text("teams"), text("users")), text("email"))),
                 "the ciphertext context should be `((teams, users), email)`"
-            );
-            assert_eq!(
-                context.term(),
-                expected,
-                "the term context should be `((teams, users), email)`"
             );
         }
     }
