@@ -6,6 +6,7 @@ import { Manage, makeManageClient } from '../src/effect.js'
 import {
   type AuthFailure,
   type AuthStrategy,
+  type CallOptions,
   type Cts,
   createManageClient,
   type ManageError,
@@ -184,7 +185,7 @@ describe('types', () => {
     const same: [
       Mutual<
         Parameters<typeof manage.keysets.create>,
-        [payload: ZeroKms.CreateKeysetRequest]
+        [payload: ZeroKms.CreateKeysetRequest, options?: CallOptions]
       >,
       Mutual<
         Awaited<ReturnType<typeof manage.keysets.list>>,
@@ -192,16 +193,23 @@ describe('types', () => {
       >,
       Mutual<
         Parameters<typeof manage.actors.delete>,
-        [actorIdentifier: string]
+        [actorIdentifier: string, options?: CallOptions]
       >,
-      Mutual<Parameters<typeof manage.regions.list>, []>,
+      Mutual<Parameters<typeof manage.regions.list>, [options?: CallOptions]>,
       Mutual<
         Parameters<typeof manage.actors.list>,
-        [params?: { readonly limit?: number; readonly cursor?: string }]
+        [
+          params?: { readonly limit?: number; readonly cursor?: string },
+          options?: CallOptions,
+        ]
       >,
       Mutual<
         Parameters<typeof manage.workspaces.update>,
-        [workspaceId: string, payload: Cts.UpdateWorkspaceRequest]
+        [
+          workspaceId: string,
+          payload: Cts.UpdateWorkspaceRequest,
+          options?: CallOptions,
+        ]
       >,
       Mutual<
         ReturnType<typeof effects.keysets.list>,

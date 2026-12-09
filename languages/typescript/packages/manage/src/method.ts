@@ -19,6 +19,15 @@ import type * as Effect from 'effect/Effect'
 import type { HttpClientResponse } from 'effect/http/HttpClientResponse'
 import type { ManageError } from './errors.js'
 
+/** Options for one call, given after the method's input. */
+export interface CallOptions {
+  /**
+   * Cancels the call when it fires. The call then fails with a
+   * `CancelledError` and stops retrying; a request in flight is aborted.
+   */
+  readonly signal?: AbortSignal | undefined
+}
+
 /** What SDK methods return. */
 export type Kind = 'effect' | 'promise'
 
@@ -68,7 +77,11 @@ type Success<F extends AnyOperation> = Exclude<
 
 /** The SDK method for the generated operation `F`. */
 export type Method<F extends AnyOperation, K extends Kind> = (
-  ...args: [...Leading<Parameters<F>>, ...Input<Options<F>>]
+  ...args: [
+    ...Leading<Parameters<F>>,
+    ...Input<Options<F>>,
+    options?: CallOptions,
+  ]
 ) => K extends 'effect'
   ? Effect.Effect<Success<F>, ManageError>
   : Promise<Result<Success<F>, ManageError>>

@@ -626,7 +626,7 @@ describe('second review', () => {
     // @ts-expect-error a path parameter is required
     const { failure } = await manage.actors.delete(undefined)
     expect(failure?.message).toBe(
-      'actors.delete was not sent: the input is not valid. actor_identifier: Expected a string or a number',
+      'actors.delete was not sent: the input is not valid. actor_identifier: Expected a string or a finite number',
     )
   })
 
@@ -797,4 +797,97 @@ describe('fourth review', () => {
     expect(failure?.message).toContain('may have taken effect')
     expect(requests).toHaveLength(1)
   })
+})
+
+describe('fifth review', () => {
+  /** A `fetch` that never answers until its request is aborted. */
+  const hangingFetch = () => {
+    let calls = 0
+    let aborted = false
+    const fetch: typeof globalThis.fetch = (_input, init) => {
+      calls++
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true
+          reject(init.signal?.reason)
+        })
+      })
+    }
+    return { fetch, calls: () => calls, aborted: () => aborted }
+  }
+
+  it('cancels a call in flight, aborting the fetch', async () => {
+    const hanging = hangingFetch()
+    const controller = new AbortController()
+    const pending = createManageClient(options(hanging.fetch)).keysets.list(
+      undefined,
+      { signal: controller.signal },
+    )
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    controller.abort(new Error('the caller gave up'))
+    const { failure } = await pending
+    expect(failure).toMatchObject({
+      _tag: 'CancelledError',
+      sent: true,
+      retryable: false,
+    })
+    expect(hanging.calls()).toBe(1)
+    expect(hanging.aborted()).toBe(true)
+  })
+
+  it('sends nothing when the signal has already fired', async () => {
+    const { fetch, requests } = fakeFetch(json(200, []))
+    const { failure } = await createManageClient(options(fetch)).actors.list(
+      { limit: 5 },
+      { signal: AbortSignal.abort() },
+    )
+    expect(failure).toMatchObject({ _tag: 'CancelledError', sent: false })
+    expect(requests).toHaveLength(0)
+  })
+
+  it('stops retrying when cancelled between attempts', async () => {
+    const { fetch, requests } = fakeFetch(json(503, {}, { 'retry-after': '1' }))
+    const controller = new AbortController()
+    const pending = createManageClient(
+      options(fetch, { retries: 2 }),
+    ).keysets.list(undefined, { signal: controller.signal })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    controller.abort()
+    expect((await pending).failure?._tag).toBe('CancelledError')
+    expect(requests).toHaveLength(1)
+  })
+
+  it('reports a timeout spent fetching the token as unsent and retryable', async () => {
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    const manage = createManageClient({
+      fetch,
+      timeoutMs: 50,
+      retries: 0,
+      authStrategy: {
+        getToken: () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ data: token }), 300),
+          ),
+      },
+    })
+    const { failure } = await manage.keysets.create(newKeyset)
+    expect(failure).toMatchObject({
+      _tag: 'TimeoutError',
+      sent: false,
+      retryable: true,
+    })
+    expect(requests).toHaveLength(0)
+  })
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    'refuses %s as a path parameter',
+    async (id) => {
+      const { fetch, requests } = fakeFetch(json(200, {}))
+      const { failure } = await createManageClient(
+        options(fetch),
+      ).workspaces.update(id as unknown as string, { name: 'x' })
+      expect(failure).toMatchObject({ _tag: 'ValidationError' })
+      expect(requests).toHaveLength(0)
+    },
+  )
 })

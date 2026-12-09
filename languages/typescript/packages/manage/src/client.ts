@@ -21,6 +21,7 @@ import {
 } from './auth.js'
 import {
   AuthenticationError,
+  CancelledError,
   fromResponse,
   isManageError,
   isObject,
@@ -308,8 +309,16 @@ const notSent = (
     message: `${ref.operation} was not sent: the input is not valid. ${issues.join('; ')}`,
   })
 
+/** An `AbortSignal`, from this realm or another. */
+const isAbortSignal = (u: unknown): u is AbortSignal =>
+  isRecord(u) &&
+  typeof u.aborted === 'boolean' &&
+  typeof u.addEventListener === 'function'
+
 /** One call: which operation, its manifest entry, and the client's options. */
 interface CallContext {
+  /** Whether any attempt has handed its request to `fetch`. */
+  readonly progress: { sent: boolean }
   readonly ref: OperationRef
   readonly meta: OperationMeta
   readonly options: ManageOptions
@@ -409,8 +418,11 @@ const checkInput = (
     for (let index = 0; index < meta.pathParams; index++) {
       const value = input.pathArgs[index]
       const name = names[index] ?? `path parameter ${index + 1}`
-      if (typeof value !== 'string' && typeof value !== 'number') {
-        issues.push(`${name}: Expected a string or a number`)
+      if (
+        typeof value !== 'string' &&
+        !(typeof value === 'number' && Number.isFinite(value))
+      ) {
+        issues.push(`${name}: Expected a string or a finite number`)
       } else if (['', '.', '..'].includes(String(value).trim())) {
         issues.push(
           `${name}: Expected a non-empty value that is not "." or ".."`,
@@ -623,6 +635,9 @@ const invoke = (
 
   const attempt = (input: Input) => {
     let arrived: Arrived | undefined
+    // Set as the request is handed to `fetch`: until then, nothing reached
+    // the service, and a timeout or a cancellation is safe to retry.
+    let sent = false
     return Effect.gen(function* () {
       const token = yield* getToken(ref)
       const url = yield* baseUrl(token, options, ref)
@@ -637,6 +652,8 @@ const invoke = (
 
       const http = (yield* HttpClient.HttpClient).pipe(
         HttpClient.mapRequest((request) => {
+          sent = true
+          context.progress.sent = true
           const base = request.pipe(
             HttpClientRequest.prependUrl(url),
             HttpClientRequest.bearerToken(token.token),
@@ -689,8 +706,11 @@ const invoke = (
             new TimeoutError({
               ...ref,
               timeoutMs,
-              retryable: meta.readOnly,
-              message: `${ref.operation} did not finish within ${timeoutMs} ms.`,
+              sent,
+              retryable: meta.readOnly || !sent,
+              message: sent
+                ? `${ref.operation} did not finish within ${timeoutMs} ms.`
+                : `${ref.operation} did not start within ${timeoutMs} ms: getting a token took the whole time, and the request was not sent.`,
             }),
           ),
       }),
@@ -760,8 +780,39 @@ const call = (
   }
   if (isManageError(copied)) return Effect.fail(copied)
   const input = copied
-  return Effect.suspend(() => invoke(context, getToken, input)).pipe(
+  const run = Effect.suspend(() => invoke(context, getToken, input)).pipe(
     Effect.catchDefect(unexpected),
+  )
+
+  // The call options follow the input, when the operation takes one.
+  const { meta, ref } = context
+  const given = args[meta.pathParams + (meta.input === 'none' ? 0 : 1)]
+  const signal =
+    isRecord(given) && isAbortSignal(given.signal) ? given.signal : undefined
+  if (signal === undefined) return run
+
+  const cancelled = () => {
+    const { sent } = context.progress
+    return new CancelledError({
+      ...ref,
+      sent,
+      cause: signal.reason,
+      message: sent
+        ? `${ref.operation} was cancelled after the request was sent. The call may have taken effect.`
+        : `${ref.operation} was cancelled before the request was sent.`,
+    })
+  }
+  if (signal.aborted) return Effect.fail(cancelled())
+  // Whichever finishes first: the call, or the signal. The loser is
+  // interrupted, which aborts a `fetch` in flight and stops the retries.
+  return Effect.raceFirst(
+    run,
+    Effect.callback<never, CancelledError>((resume, interrupted) => {
+      signal.addEventListener('abort', () => resume(Effect.fail(cancelled())), {
+        once: true,
+        signal: interrupted,
+      })
+    }),
   )
 }
 
@@ -792,7 +843,13 @@ export const buildApi = <K extends Kind>(
           path: meta.path,
         }
         target[name] = (...args: ReadonlyArray<unknown>) =>
-          wrap(call({ ref, meta, options, limits }, getToken, args))
+          wrap(
+            call(
+              { ref, meta, options, limits, progress: { sent: false } },
+              getToken,
+              args,
+            ),
+          )
       }
     }
   }

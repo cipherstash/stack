@@ -166,7 +166,8 @@ these:
 | `ServerError` | `SERVER_ERROR` | 5xx. `retryAfterSeconds` when the service says. |
 | `UnexpectedStatusError` | `UNEXPECTED_STATUS` | Any other status |
 | `NetworkError` | `NETWORK` | No response arrived |
-| `TimeoutError` | `TIMEOUT` | The call took longer than `timeoutMs` |
+| `TimeoutError` | `TIMEOUT` | An attempt took longer than `timeoutMs`. `sent` says whether the request had gone out |
+| `CancelledError` | `CANCELLED` | The call's `signal` fired. `sent` says whether the request had gone out |
 | `ResponseDecodeError` | `RESPONSE_DECODE` | A success whose body is not JSON or does not match the schema. The call may have taken effect. `body()` returns what arrived. |
 | `UnexpectedError` | `UNEXPECTED` | A bug in this package or in the `fetch` it was given. Whether the request was sent is not known. |
 
@@ -201,7 +202,8 @@ reference lists that status for that operation).
 
 A 429 or a 503 is retried for any operation. A lost connection, a timeout, a
 502 or a 504 is retried only for an operation that reads, because a write may
-already have happened.
+already have happened. A timeout that ran out while the token was still being
+fetched sent nothing, so it is retried for a write too.
 
 The wait before a retry starts at about 200 ms and doubles, up to 10 seconds.
 After a 429 or a 503 it is at least the `Retry-After` the service sent. When
@@ -210,6 +212,21 @@ whether to wait its `retryAfterSeconds`.
 
 `timeoutMs` must be a finite number above zero and `retries` a whole number,
 zero or more. Creating a client with anything else throws a `RangeError`.
+
+### Cancelling a call
+
+Every method takes an optional last argument, `{ signal }`. When the signal
+fires, the call stops: a request in flight is aborted, no retry follows, and
+the call resolves to a `CancelledError` rather than rejecting.
+
+```ts
+const keysets = await manage.keysets.list(undefined, {
+  signal: AbortSignal.timeout(5_000),
+})
+```
+
+The Effect entry takes the same argument, and an Effect is also cancelled by
+interrupting its fiber.
 
 Path parameters, the payload and query parameters are checked before a token
 is fetched, so a `ValidationError` costs no request. The payload is copied

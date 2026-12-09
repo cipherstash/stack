@@ -184,10 +184,13 @@ export class TimeoutError extends Data.TaggedError('TimeoutError')<
     readonly message: string
     readonly timeoutMs: number
     /**
-     * Whether sending the same call again is safe: true only when the
-     * operation reads. A write may have happened before the time ran out.
+     * Whether sending the same call again is safe. True when the operation
+     * reads, and when the time ran out before the request was sent (while
+     * the token was being fetched). Otherwise a write may have happened.
      */
     readonly retryable: boolean
+    /** Whether the request had been handed to `fetch` when the time ran out. */
+    readonly sent: boolean
   }
 > {
   readonly type = 'TIMEOUT' as const
@@ -242,6 +245,24 @@ export const keepBody = (
 }
 
 /**
+ * The caller's `AbortSignal` fired before the call finished. Whether the
+ * request reached the service depends on when: `sent` says whether it had
+ * been handed to `fetch`.
+ */
+export class CancelledError extends Data.TaggedError('CancelledError')<
+  OperationRef & {
+    readonly message: string
+    /** Whether the request had been handed to `fetch` when the signal fired. */
+    readonly sent: boolean
+    /** The signal's `reason`. */
+    readonly cause: unknown
+  }
+> {
+  readonly type = 'CANCELLED' as const
+  readonly retryable = false
+}
+
+/**
  * Something failed that this package did not expect, such as a bug in it or
  * in the `fetch` it was given. Whether the request was sent is not known.
  */
@@ -269,6 +290,7 @@ export type ManageError =
   | TimeoutError
   | ResponseDecodeError
   | UnexpectedError
+  | CancelledError
 
 /** The `type` of every {@link ManageError}. */
 export type ManageErrorType = ManageError['type']
@@ -294,6 +316,7 @@ const TAGS = {
   TimeoutError: true,
   ResponseDecodeError: true,
   UnexpectedError: true,
+  CancelledError: true,
 } satisfies Record<ManageError['_tag'], true>
 
 /** Whether `u` is one of this package's errors. */

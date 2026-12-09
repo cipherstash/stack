@@ -9,6 +9,7 @@ export type {
 export type { OperationMeta } from './client.js'
 export {
   AuthenticationError,
+  CancelledError,
   ConflictError,
   ForbiddenError,
   InvalidRequestError,
@@ -33,3 +34,4 @@ export type { ManageApi } from './generated/api.generated.js'
 export type * as Cts from './generated/cts.generated.js'
 export { operations } from './generated/operations.generated.js'
 export type * as ZeroKms from './generated/zerokms.generated.js'
+export type { CallOptions } from './method.js'
