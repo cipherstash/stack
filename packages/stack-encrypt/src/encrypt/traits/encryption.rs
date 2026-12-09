@@ -370,6 +370,21 @@ mod tests {
                 "expected the reason `repeated_key`, got: {refused:?}"
             );
         }
+
+        #[tokio::test]
+        async fn is_refused_as_a_repeated_key_by_a_passthrough() {
+            let cipher = cipher().await;
+
+            let refused = passthrough()
+                .encrypt(RepeatsAKey, &cipher.default_keyset())
+                .await;
+
+            assert_eq!(
+                refusal_of(&refused).and_then(refusal::Error::reason),
+                Some(Reason::RepeatedKey),
+                "expected the reason `repeated_key`, got: {refused:?}"
+            );
+        }
     }
 
     mod given_a_value_that_cannot_be_encrypted_for_another_reason {
@@ -381,6 +396,21 @@ mod tests {
 
             let refused = ciphertext()
                 .path(segment!("users"))
+                .encrypt(DropsAnEntry, &cipher.default_keyset())
+                .await;
+
+            assert_eq!(
+                refusal_of(&refused).and_then(refusal::Error::reason),
+                Some(Reason::Unframeable),
+                "expected the reason `unframeable`, got: {refused:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn is_refused_as_unframeable_by_a_passthrough() {
+            let cipher = cipher().await;
+
+            let refused = passthrough()
                 .encrypt(DropsAnEntry, &cipher.default_keyset())
                 .await;
 
