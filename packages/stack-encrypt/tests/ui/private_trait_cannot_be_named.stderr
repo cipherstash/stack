@@ -1,0 +1,15 @@
+error[E0603]: trait `PrivateTrait` is private
+ --> tests/ui/private_trait_cannot_be_named.rs:5:31
+  |
+5 | use stack_encrypt::__private::PrivateTrait;
+  |                               ^^^^^^^^^^^^ private trait
+  |
+note: the trait `PrivateTrait` is defined here
+ --> src/__private.rs
+  |
+  | pub(crate) use only_this_crate::PrivateTrait;
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: import `PrivateTrait` directly
+  |
+5 | use stack_encrypt::__private::only_this_crate::PrivateTrait;
+  |                               +++++++++++++++++

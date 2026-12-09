@@ -202,7 +202,7 @@ mod tests {
     /// A declaration that can encrypt whatever is inside it.
     struct Unchecked<A>(A);
 
-    impl<A> crate::private::PrivateTrait for Unchecked<A> {}
+    impl<A> crate::__private::PrivateTrait for Unchecked<A> {}
 
     impl<A> Declaration for Unchecked<A>
     where

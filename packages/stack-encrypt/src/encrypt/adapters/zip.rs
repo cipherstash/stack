@@ -3,11 +3,11 @@
 use recipher_aead::plaintext::Tee;
 use recipher_aead::{Node, Plaintext};
 
+use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
 use crate::encrypt::{outputs, Declaration, EncryptFold};
-use crate::private::PrivateTrait;
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// Two declarations that read one walk, under the same outer context. See

@@ -1,7 +1,7 @@
 //! The [`Declaration`] trait.
 
+use crate::__private::PrivateTrait;
 use crate::encrypt::adapters::Zip;
-use crate::private::PrivateTrait;
 
 /// How one value is encrypted, and how it is decrypted.
 ///

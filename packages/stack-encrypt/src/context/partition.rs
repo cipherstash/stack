@@ -1,7 +1,7 @@
 //! A partition: the part of a context that splits data into groups.
 
+use crate::__private::PrivateTrait;
 use crate::context::OuterContext;
-use crate::private::PrivateTrait;
 use crate::{ContextPiece, IntoContext, NonEmpty};
 
 /// What [`partition`](crate::encrypt::PartitionDeclaration::partition)
