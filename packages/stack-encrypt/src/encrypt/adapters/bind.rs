@@ -5,8 +5,8 @@ use recipher_aead::{Node, Plaintext};
 use crate::cipher::CipherRef;
 use crate::context::{IntoBind, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
-use crate::encrypt::traits::Sealed;
 use crate::encrypt::{BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration};
+use crate::private::PrivateTrait;
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a bind. See [`BindDeclaration::bind`].
@@ -22,7 +22,7 @@ impl<A, B: IntoBind> Bind<A, B> {
     }
 }
 
-impl<A, B> Sealed for Bind<A, B> {}
+impl<A, B> PrivateTrait for Bind<A, B> {}
 
 impl<A: Declaration, B: IntoBind> Declaration for Bind<A, B> {
     type GivenPartitions = A::GivenPartitions;

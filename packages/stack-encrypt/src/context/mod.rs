@@ -40,7 +40,6 @@ mod legacy;
 mod outer;
 mod partition;
 mod path;
-mod sealed;
 #[cfg(feature = "testing")]
 pub mod testing;
 

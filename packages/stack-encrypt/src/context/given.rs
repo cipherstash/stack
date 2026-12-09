@@ -2,13 +2,32 @@
 
 use std::marker::PhantomData;
 
+use crate::context::{IntoBind, IntoPartition, OuterContext};
+use crate::private::PrivateTrait;
 use crate::{ContextPiece, IntoContext, MaybeEmpty};
 
 /// A part of a context that the caller gives. [`given`] returns it.
 pub struct Given<T>(PhantomData<fn() -> T>);
 
-/// A given part can be a partition or a bind.
-impl<T> crate::context::sealed::Sealed for Given<T> {}
+impl<T> PrivateTrait for Given<T> {}
+
+/// The caller gives this partition.
+impl<T: IntoContext<'static> + MaybeEmpty> IntoPartition for Given<T> {
+    type Given<Inner> = (T, Inner);
+
+    fn into_partition(self, outer: &mut OuterContext) -> ContextPiece<'static> {
+        outer.take_given_partition()
+    }
+}
+
+/// The caller gives this bind.
+impl<T: IntoContext<'static> + MaybeEmpty> IntoBind for Given<T> {
+    type Given<Inner> = (T, Inner);
+
+    fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static> {
+        outer.take_given_bind()
+    }
+}
 
 /// A part of a context whose value the caller gives at each call.
 ///
@@ -80,15 +99,10 @@ impl GivenParts {
     note = "give one value for one `given` part, or a tuple of the values in the order of the declaration",
     note = "a declaration with no `given` part of this kind takes no value"
 )]
-pub trait GivenValues<Slots>: sealed::Sealed<Slots> {
+pub trait GivenValues<Slots>: PrivateTrait<Slots> {
     /// The values, as parts of a context.
     #[doc(hidden)]
     fn into_parts(self) -> GivenParts;
-}
-
-mod sealed {
-    /// Only this crate implements [`GivenValues`](super::GivenValues).
-    pub trait Sealed<Slots> {}
 }
 
 /// `GivenValues` for a tuple of values. The list of the slots has the part
@@ -96,7 +110,7 @@ mod sealed {
 /// slots of the declaration inside it.
 macro_rules! given_values {
     ($values:ty, $slots:ty, [$($value:ident),+], $($index:tt),+) => {
-        impl<$($value: IntoContext<'static> + MaybeEmpty),+> sealed::Sealed<$slots> for $values {}
+        impl<$($value: IntoContext<'static> + MaybeEmpty),+> PrivateTrait<$slots> for $values {}
 
         impl<$($value: IntoContext<'static> + MaybeEmpty),+> GivenValues<$slots> for $values {
             fn into_parts(self) -> GivenParts {
@@ -106,7 +120,7 @@ macro_rules! given_values {
     };
 }
 
-impl<A: IntoContext<'static> + MaybeEmpty> sealed::Sealed<(A, ())> for A {}
+impl<A: IntoContext<'static> + MaybeEmpty> PrivateTrait<(A, ())> for A {}
 
 impl<A: IntoContext<'static> + MaybeEmpty> GivenValues<(A, ())> for A {
     fn into_parts(self) -> GivenParts {
@@ -194,6 +208,34 @@ mod tests {
             let given = parts::<(&str, (u8, ()))>((7u8, ""));
 
             assert!(given.empty, "one empty value should make the parts empty");
+        }
+    }
+
+    mod given_a_part_that_the_caller_gives {
+        use super::*;
+
+        #[test]
+        fn takes_a_partition_out_of_the_outer_context() {
+            let values = GivenValues::<(u64, ())>::into_parts(42u64);
+            let mut outer = OuterContext::empty().with_given_partitions(values);
+
+            assert_eq!(
+                given::<u64>().into_partition(&mut outer),
+                ContextPiece::U64(42),
+                "the partition should be the value that the caller gave"
+            );
+        }
+
+        #[test]
+        fn takes_a_bind_out_of_the_outer_context() {
+            let values = GivenValues::<(u64, ())>::into_parts(42u64);
+            let mut outer = OuterContext::empty().with_given_binds(values);
+
+            assert_eq!(
+                given::<u64>().into_bind(&mut outer),
+                ContextPiece::U64(42),
+                "the bind should be the value that the caller gave"
+            );
         }
     }
 }

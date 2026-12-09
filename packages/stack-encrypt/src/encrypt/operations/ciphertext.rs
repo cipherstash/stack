@@ -5,10 +5,10 @@ use recipher_aead::{EncryptSink, Plaintext};
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
-use crate::encrypt::traits::Sealed;
 use crate::encrypt::{
     outputs, BindDeclaration, Declaration, EncryptFold, PartitionDeclaration, PathDeclaration,
 };
+use crate::private::PrivateTrait;
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
     Context, ContextPiece, Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher, Node,
@@ -29,7 +29,7 @@ pub fn ciphertext() -> Ciphertext {
     Ciphertext
 }
 
-impl Sealed for Ciphertext {}
+impl PrivateTrait for Ciphertext {}
 
 impl Declaration for Ciphertext {
     type GivenPartitions = ();

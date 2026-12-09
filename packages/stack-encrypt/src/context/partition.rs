@@ -1,8 +1,8 @@
 //! A partition: the part of a context that splits data into groups.
 
-use crate::context::sealed::Sealed;
-use crate::context::{Given, OuterContext};
-use crate::{ContextPiece, IntoContext, MaybeEmpty, NonEmpty};
+use crate::context::OuterContext;
+use crate::private::PrivateTrait;
+use crate::{ContextPiece, IntoContext, NonEmpty};
 
 /// What [`partition`](crate::encrypt::PartitionDeclaration::partition)
 /// takes: a value that is never empty.
@@ -30,7 +30,7 @@ use crate::{ContextPiece, IntoContext, MaybeEmpty, NonEmpty};
     message = "`{Self}` cannot be a partition",
     note = "a partition is a value that is never empty: an integer, or a `NonEmpty` value such as `nonempty!(\"tenant-a\")`"
 )]
-pub trait IntoPartition: Sealed {
+pub trait IntoPartition: PrivateTrait {
     /// The given partitions of a declaration, when the declaration inside it
     /// has `Inner`. It is `Inner`. When the caller gives this partition, the
     /// type of this partition is before it.
@@ -48,15 +48,6 @@ impl<'c, T: IntoContext<'c>> IntoPartition for NonEmpty<T> {
 
     fn into_partition(self, _: &mut OuterContext) -> ContextPiece<'static> {
         self.into_context().into_owned()
-    }
-}
-
-/// The caller gives this partition. See [`given`](crate::context::given()).
-impl<T: IntoContext<'static> + MaybeEmpty> IntoPartition for Given<T> {
-    type Given<Inner> = (T, Inner);
-
-    fn into_partition(self, outer: &mut OuterContext) -> ContextPiece<'static> {
-        outer.take_given_partition()
     }
 }
 
@@ -131,23 +122,6 @@ mod tests {
                 pair.into_partition(&mut OuterContext::empty()),
                 ContextPiece::List(vec![ContextPiece::Text("eu".into()), ContextPiece::U8(7)]),
                 "a pair should be a list of its two values"
-            );
-        }
-    }
-
-    mod given_a_value_from_the_caller {
-        use super::*;
-        use crate::context::{given, GivenValues};
-
-        #[test]
-        fn takes_the_value_out_of_the_outer_context() {
-            let values = GivenValues::<(u64, ())>::into_parts(42u64);
-            let mut outer = OuterContext::empty().with_given_partitions(values);
-
-            assert_eq!(
-                given::<u64>().into_partition(&mut outer),
-                ContextPiece::U64(42),
-                "the partition should be the value that the caller gave"
             );
         }
     }
