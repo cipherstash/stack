@@ -11,7 +11,7 @@ mod common;
 
 use common::{recording_cipher, RecordingSource};
 use stack_encrypt::decrypt::DecryptDeclaration;
-use stack_encrypt::encrypt::{ciphertext, Complete, EncryptDeclaration, PathDeclaration as _};
+use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration, PathDeclaration as _};
 use stack_encrypt::{
     nonempty, segment, CipherText, EncryptInto as _, Error, StackCipher, StackCipherText,
 };
@@ -21,7 +21,7 @@ const EMAIL: &str = "ada@example.com";
 
 /// The declaration that seals [`EMAIL`]: a ciphertext under
 /// `(users, email)`.
-fn users_email() -> impl EncryptDeclaration + DecryptDeclaration + Complete {
+fn users_email() -> impl EncryptDeclaration + DecryptDeclaration {
     ciphertext().path(segment!("users")).path(segment!("email"))
 }
 

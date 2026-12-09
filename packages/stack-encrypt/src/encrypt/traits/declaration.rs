@@ -12,19 +12,17 @@ pub(crate) mod sealed {
 /// See the [module docs](crate::encrypt) for the parts of a declaration
 /// and the order they run in.
 ///
-/// This trait has what both directions share. Each direction has a trait
-/// of its own:
+/// This trait has what both directions share. Each direction has two
+/// traits of its own:
 ///
-/// | Trait | The call | The step that each adapter and operation implements |
+/// | Direction | The steps | The call |
 /// |---|---|---|
-/// | [`EncryptDeclaration`](super::EncryptDeclaration) | `encrypt` | `fold_encrypt` |
-/// | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration) | `decrypt` | `fold_decrypt` |
-///
-/// A declaration can run a call when it is [`Complete`](super::Complete).
+/// | Encryption | [`EncryptFold`](super::EncryptFold): each operation and adapter | [`EncryptDeclaration`](super::EncryptDeclaration): a declaration that can encrypt |
+/// | Decryption | [`DecryptFold`](crate::decrypt::DecryptFold): each operation and adapter with an output to open | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration): a declaration that can decrypt |
 ///
 /// Only this crate implements this trait, and the traits that need it. So
 /// every declaration is made of the operations and the adapters here.
-/// Code outside this crate cannot make a declaration [`Complete`]:
+/// Code outside this crate cannot say that a type can encrypt or decrypt:
 ///
 /// ```compile_fail
 /// use stack_encrypt::encrypt::Declaration;
@@ -33,8 +31,6 @@ pub(crate) mod sealed {
 ///
 /// impl Declaration for Mine {}
 /// ```
-///
-/// [`Complete`]: super::Complete
 pub trait Declaration: Sized + sealed::Sealed {
     /// This declaration and `other`, from one walk of the value, under the
     /// same contexts.
@@ -45,24 +41,24 @@ pub trait Declaration: Sized + sealed::Sealed {
     /// | Decryption | What this declaration opens. `other` is not opened |
     ///
     /// So the declaration that decrypts goes first. A `Zip` whose first
-    /// side does not decrypt does not decrypt, and the compiler says so:
+    /// side has no decrypt step has none, and the compiler says so:
     ///
     /// ```
-    /// use stack_encrypt::decrypt::DecryptDeclaration;
+    /// use stack_encrypt::decrypt::DecryptFold;
     /// use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
     ///
-    /// fn decrypts(_: &impl DecryptDeclaration) {}
+    /// fn has_the_decrypt_step(_: &impl DecryptFold) {}
     ///
-    /// decrypts(&ciphertext().zip(passthrough()));
+    /// has_the_decrypt_step(&ciphertext().zip(passthrough()));
     /// ```
     ///
     /// ```compile_fail
-    /// use stack_encrypt::decrypt::DecryptDeclaration;
+    /// use stack_encrypt::decrypt::DecryptFold;
     /// use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
     ///
-    /// fn decrypts(_: &impl DecryptDeclaration) {}
+    /// fn has_the_decrypt_step(_: &impl DecryptFold) {}
     ///
-    /// decrypts(&passthrough().zip(ciphertext()));
+    /// has_the_decrypt_step(&passthrough().zip(ciphertext()));
     /// ```
     fn zip<B: Declaration>(self, other: B) -> Zip<Self, B> {
         Zip(self, other)

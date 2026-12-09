@@ -5,9 +5,9 @@ use recipher_aead::{Node, Plaintext};
 
 use crate::cipher::CipherRef;
 use crate::context::DeclarationContext;
-use crate::decrypt::DecryptDeclaration;
+use crate::decrypt::DecryptFold;
 use crate::encrypt::traits::Sealed;
-use crate::encrypt::{outputs, Declaration, EncryptDeclaration};
+use crate::encrypt::{outputs, Declaration, EncryptFold};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// Two declarations that read one walk, under the same contexts. See
@@ -20,7 +20,7 @@ impl<A: Declaration, B: Declaration> Declaration for Zip<A, B> {}
 
 /// Both sides encrypt. The outputs of the second side follow the outputs
 /// of the first.
-impl<A: EncryptDeclaration, B: EncryptDeclaration> EncryptDeclaration for Zip<A, B> {
+impl<A: EncryptFold, B: EncryptFold> EncryptFold for Zip<A, B> {
     type StagedPlaintext = (A::StagedPlaintext, B::StagedPlaintext);
     type Sink<'s>
         = Tee<A::Sink<'s>, B::Sink<'s>>
@@ -46,7 +46,7 @@ impl<A: EncryptDeclaration, B: EncryptDeclaration> EncryptDeclaration for Zip<A,
 
 /// The first side decrypts. The second side is not opened. Its outputs
 /// stay in the encrypted value. No key is requested for them.
-impl<A: DecryptDeclaration, B: Declaration> DecryptDeclaration for Zip<A, B> {
+impl<A: DecryptFold, B: Declaration> DecryptFold for Zip<A, B> {
     fn fold_decrypt<'a, K: 'a>(
         self,
         encrypted: &mut StackCipherText,
@@ -61,13 +61,13 @@ impl<A: DecryptDeclaration, B: Declaration> DecryptDeclaration for Zip<A, B> {
 mod tests {
     use super::*;
     use crate::cipher::walk_opened;
-    use crate::encrypt::{ciphertext, passthrough};
+    use crate::encrypt::{ciphertext, passthrough, EncryptDeclaration as _};
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
     use crate::{CipherText, Encrypt as _, Error, StackCipher};
 
-    // No type says that a `Zip` is complete yet. So these tests call the
-    // steps of a declaration themselves, under the context `users`.
+    // No type says that a `Zip` can encrypt or decrypt yet. So these tests
+    // call the steps of a declaration themselves, under the context `users`.
 
     /// The contexts of a declaration with the one path `users`.
     fn users() -> DeclarationContext {
@@ -75,7 +75,7 @@ mod tests {
     }
 
     /// Encrypt the value 7 as `zip` says.
-    async fn seal<A: EncryptDeclaration, B: EncryptDeclaration>(
+    async fn seal<A: EncryptFold, B: EncryptFold>(
         cipher: &StackCipher<FakeDataKeySource>,
         zip: Zip<A, B>,
     ) -> StackCipherText {
@@ -171,7 +171,7 @@ mod tests {
 
         /// What `zip` opens from `encrypted` under `contexts`, as the
         /// value that was sealed.
-        async fn open<A: DecryptDeclaration, B: Declaration>(
+        async fn open<A: DecryptFold, B: Declaration>(
             cipher: &StackCipher<FakeDataKeySource>,
             zip: Zip<A, B>,
             encrypted: &mut StackCipherText,

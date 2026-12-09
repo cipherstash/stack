@@ -1,12 +1,12 @@
 //! The traits of a declaration.
 
-mod complete;
 mod declaration;
 mod encrypt_declaration;
+mod encrypt_fold;
 mod path;
 
-pub use complete::Complete;
 pub(crate) use declaration::sealed::Sealed;
 pub use declaration::Declaration;
-pub use encrypt_declaration::{EncryptDeclaration, WalkError};
+pub use encrypt_declaration::EncryptDeclaration;
+pub use encrypt_fold::{EncryptFold, WalkError};
 pub use path::PathDeclaration;

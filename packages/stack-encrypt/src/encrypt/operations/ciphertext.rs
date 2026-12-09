@@ -4,9 +4,9 @@ use recipher_aead::{EncryptSink, Plaintext};
 
 use crate::cipher::CipherRef;
 use crate::context::DeclarationContext;
-use crate::decrypt::DecryptDeclaration;
+use crate::decrypt::DecryptFold;
 use crate::encrypt::traits::Sealed;
-use crate::encrypt::{outputs, Declaration, EncryptDeclaration, PathDeclaration};
+use crate::encrypt::{outputs, Declaration, EncryptFold, PathDeclaration};
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
     Context, ContextPiece, Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher, Node,
@@ -31,7 +31,7 @@ impl Sealed for Ciphertext {}
 
 impl Declaration for Ciphertext {}
 
-impl EncryptDeclaration for Ciphertext {
+impl EncryptFold for Ciphertext {
     /// The value as a tree of plaintext leaves, or `None` before the walk.
     type StagedPlaintext = Option<Node<Plaintext>>;
     type Sink<'s> = EncryptSink<Unspecified, &'s mut Option<Node<Plaintext>>>;
@@ -59,7 +59,7 @@ impl EncryptDeclaration for Ciphertext {
     }
 }
 
-impl DecryptDeclaration for Ciphertext {
+impl DecryptFold for Ciphertext {
     fn fold_decrypt<'a, K: 'a>(
         self,
         encrypted: &mut StackCipherText,

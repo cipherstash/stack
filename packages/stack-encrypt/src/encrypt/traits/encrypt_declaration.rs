@@ -1,83 +1,60 @@
 //! The [`EncryptDeclaration`] trait.
 
-use recipher_aead::plaintext::Sink;
 use recipher_aead::{EncryptError, Unencryptable};
 
 use crate::context::DeclarationContext;
-use crate::encrypt::{Complete, Declaration};
+use crate::encrypt::{EncryptFold, WalkError};
 use crate::error::refusal::{self, Reason};
 use crate::{Encrypt, Error, KeysetCipher, Pending, StackCipherText, Unspecified};
 
-/// The error of the walk. Every sink of a declaration reports this type,
-/// so that two sinks can read one walk.
-pub type WalkError = EncryptError<Unspecified>;
-
-/// A declaration that encrypts.
+/// A declaration that can encrypt: each ciphertext in it has a context.
 ///
-/// [`encrypt`](Self::encrypt) is the call. A declaration can make it when
-/// it is [`Complete`].
+/// [`encrypt`](Self::encrypt) is the call.
 ///
-/// [`fold_encrypt`](Self::fold_encrypt) is the step that each adapter and
-/// each operation implements.
-pub trait EncryptDeclaration: Declaration {
-    /// The plaintext that one walk leaves, in the form that the
-    /// declaration needs. Nothing in it is sealed.
-    ///
-    /// A plaintext in it is wiped when the value is dropped.
-    type StagedPlaintext: Default + 'static;
-
-    /// The sink that a value is walked into. It writes to a
-    /// [`StagedPlaintext`](Self::StagedPlaintext).
-    type Sink<'s>: Sink<Error = WalkError>
-    where
-        Self: 's;
-
-    /// The sink that stages a value in `staged`.
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s>;
-
-    /// Fold this declaration into the pending encryption of what the walk
-    /// staged, under `contexts`.
-    ///
-    /// This method sends nothing. It returns a [`Pending`]. The `Pending`
-    /// has the key requests, and the step that seals the staged value when
-    /// the keys arrive.
-    ///
-    /// | Declaration | What its `fold_encrypt` does |
-    /// |---|---|
-    /// | An adapter | Adds its own part to `contexts`, and calls `fold_encrypt` of the declaration inside it |
-    /// | An operation | Reads its context from `contexts`, and makes one key request for each leaf of the staged value |
-    ///
-    /// A refusal that `fold_encrypt` finds is in the `Pending`. Awaiting
-    /// that `Pending` gives the refusal, and sends nothing.
-    ///
-    /// Only an adapter calls this method, and [`encrypt`](Self::encrypt)
-    /// starts the fold with no part in `contexts`. Only this crate makes a
-    /// [`DeclarationContext`] or adds a part to one.
-    ///
-    /// The fold of the [`path`](super::PathDeclaration::path) adapter:
-    ///
-    /// ```text
-    /// fn fold_encrypt(self, staged, cipher, contexts) -> Pending<StackCipherText, K> {
-    ///     // Add this adapter's path to the contexts.
-    ///     let (inside, contexts) = self.inside(contexts);
-    ///     // Fold the declaration inside, under those contexts.
-    ///     inside.fold_encrypt(staged, cipher, contexts)
-    /// }
-    /// ```
-    fn fold_encrypt<'a, K: 'static>(
-        self,
-        staged: Self::StagedPlaintext,
-        cipher: &'a KeysetCipher<'_, K>,
-        contexts: DeclarationContext,
-    ) -> Pending<'a, StackCipherText, K>;
-
+/// A declaration implements this trait only when its type says that it can
+/// encrypt. So a ciphertext with no context does not encrypt, and the
+/// compiler says so:
+///
+/// ```compile_fail
+/// use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration as _};
+/// use stack_encrypt::KeysetCipher;
+///
+/// fn seal<K: 'static>(cipher: &KeysetCipher<'_, K>) {
+///     let pending = ciphertext().encrypt("ada@example.com", cipher);
+/// }
+/// ```
+///
+/// With a path, it compiles:
+///
+/// ```
+/// use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration as _, PathDeclaration as _};
+/// use stack_encrypt::{segment, KeysetCipher};
+///
+/// fn seal<K: 'static>(cipher: &KeysetCipher<'_, K>) {
+///     let pending = ciphertext()
+///         .path(segment!("users"))
+///         .encrypt("ada@example.com", cipher);
+/// #   let _ = pending;
+/// }
+/// ```
+///
+/// | Declaration | Can encrypt |
+/// |---|---|
+/// | [`ciphertext()`](crate::encrypt::ciphertext) | No: it has no context |
+/// | [`passthrough()`](crate::encrypt::passthrough) | Yes: it has no context to need |
+/// | [`a.path(path)`](super::PathDeclaration::path) | Yes: the path is a part of the context |
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot encrypt: a ciphertext in it has no context",
+    note = "give the declaration a part of a context, such as a path: `.path(segment!(\"users\"))`"
+)]
+pub trait EncryptDeclaration: EncryptFold {
     /// Encrypt `value` as this declaration says.
     ///
     /// The result is a map of each output under its key.
     ///
     /// | When | What happens |
     /// |---|---|
-    /// | `encrypt` is called | The value is walked once into the declaration's sink. Then [`fold_encrypt`](Self::fold_encrypt) starts with no part in the contexts: each adapter adds its part, and each operation makes its key requests |
+    /// | `encrypt` is called | The value is walked once into the declaration's sink. Then [`fold_encrypt`](EncryptFold::fold_encrypt) starts with no part in the contexts: each adapter adds its part, and each operation makes its key requests |
     /// | The [`Pending`] is awaited | The keys are requested, as one batch. Each operation then seals what the walk staged |
     ///
     /// ```
@@ -118,15 +95,12 @@ pub trait EncryptDeclaration: Declaration {
     ///   | A map with a key twice | The reason `repeated_key` |
     ///   | Any other value that cannot be encrypted | The reason `unframeable` |
     ///
-    /// - any error of [`fold_encrypt`](Self::fold_encrypt).
+    /// - any error of [`fold_encrypt`](EncryptFold::fold_encrypt).
     fn encrypt<'a, K: 'static>(
         self,
         value: impl Encrypt,
         cipher: &'a KeysetCipher<'_, K>,
-    ) -> Pending<'a, StackCipherText, K>
-    where
-        Self: Complete,
-    {
+    ) -> Pending<'a, StackCipherText, K> {
         let mut staged = Self::StagedPlaintext::default();
         // The sink borrows the declaration and `staged`, and the walk's
         // `Ok` value can borrow them too. So that value is dropped here,
@@ -163,7 +137,7 @@ mod tests {
     use recipher_aead::plaintext::{Error as _, MapSink as _, Sink, SourceError};
 
     use super::*;
-    use crate::encrypt::{ciphertext, outputs, passthrough, PathDeclaration as _};
+    use crate::encrypt::{ciphertext, outputs, passthrough, Declaration, PathDeclaration as _};
     use crate::tests::cipher;
     use crate::{segment, CipherText};
 
@@ -199,14 +173,14 @@ mod tests {
         }
     }
 
-    /// A declaration that is complete whatever is inside it.
+    /// A declaration that can encrypt whatever is inside it.
     struct Unchecked<A>(A);
 
     impl<A> crate::encrypt::traits::Sealed for Unchecked<A> {}
 
     impl<A: Declaration> Declaration for Unchecked<A> {}
 
-    impl<A: EncryptDeclaration> EncryptDeclaration for Unchecked<A> {
+    impl<A: EncryptFold> EncryptFold for Unchecked<A> {
         type StagedPlaintext = A::StagedPlaintext;
         type Sink<'s>
             = A::Sink<'s>
@@ -227,7 +201,7 @@ mod tests {
         }
     }
 
-    impl<A: Declaration> Complete for Unchecked<A> {}
+    impl<A: EncryptFold> EncryptDeclaration for Unchecked<A> {}
 
     /// The refusal of the caller's input in `result`.
     fn refusal_of<T>(result: &Result<T, Error>) -> Option<&refusal::Error> {

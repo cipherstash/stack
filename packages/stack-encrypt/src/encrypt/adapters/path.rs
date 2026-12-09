@@ -4,9 +4,9 @@ use recipher_aead::{Node, Plaintext};
 
 use crate::cipher::CipherRef;
 use crate::context::{DeclarationContext, IntoPath};
-use crate::decrypt::DecryptDeclaration;
+use crate::decrypt::{DecryptDeclaration, DecryptFold};
 use crate::encrypt::traits::Sealed;
-use crate::encrypt::{Complete, Declaration, EncryptDeclaration, PathDeclaration};
+use crate::encrypt::{Declaration, EncryptDeclaration, EncryptFold, PathDeclaration};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a path. See [`PathDeclaration::path`].
@@ -25,7 +25,7 @@ impl<A, P> Sealed for Path<A, P> {}
 
 impl<A: Declaration, P: IntoPath> Declaration for Path<A, P> {}
 
-impl<A: EncryptDeclaration, P: IntoPath> EncryptDeclaration for Path<A, P> {
+impl<A: EncryptFold, P: IntoPath> EncryptFold for Path<A, P> {
     type StagedPlaintext = A::StagedPlaintext;
     type Sink<'s>
         = A::Sink<'s>
@@ -47,8 +47,7 @@ impl<A: EncryptDeclaration, P: IntoPath> EncryptDeclaration for Path<A, P> {
     }
 }
 
-/// A declaration with a path decrypts when the declaration inside does.
-impl<A: DecryptDeclaration, P: IntoPath> DecryptDeclaration for Path<A, P> {
+impl<A: DecryptFold, P: IntoPath> DecryptFold for Path<A, P> {
     fn fold_decrypt<'a, K: 'a>(
         self,
         encrypted: &mut StackCipherText,
@@ -64,8 +63,12 @@ impl<A: DecryptDeclaration, P: IntoPath> DecryptDeclaration for Path<A, P> {
 impl<A: PathDeclaration, P: IntoPath> PathDeclaration for Path<A, P> {}
 
 /// A path is a part of the context of a ciphertext and of a term. So a
-/// declaration with a path is complete.
-impl<A: PathDeclaration, P: IntoPath> Complete for Path<A, P> {}
+/// declaration with a path can encrypt.
+impl<A: PathDeclaration + EncryptFold, P: IntoPath> EncryptDeclaration for Path<A, P> {}
+
+/// A declaration with a path can decrypt too, when the declaration inside
+/// has the decrypt step.
+impl<A: PathDeclaration + DecryptFold, P: IntoPath> DecryptDeclaration for Path<A, P> {}
 
 #[cfg(test)]
 mod tests {
@@ -82,7 +85,7 @@ mod tests {
     }
 
     /// Encrypt the value 7 as `declaration` says, under `contexts`.
-    async fn seal<D: EncryptDeclaration>(
+    async fn seal<D: EncryptFold>(
         cipher: &StackCipher<FakeDataKeySource>,
         declaration: D,
         contexts: DeclarationContext,
@@ -103,7 +106,7 @@ mod tests {
 
     /// What `declaration` opens from `encrypted` under `contexts`, as the
     /// value that was sealed.
-    async fn open<D: DecryptDeclaration>(
+    async fn open<D: DecryptFold>(
         cipher: &StackCipher<FakeDataKeySource>,
         declaration: D,
         mut encrypted: StackCipherText,
