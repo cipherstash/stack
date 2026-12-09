@@ -521,7 +521,7 @@ impl Label {
     /// Whether `segment` is plain, as the error that says why not. This
     /// is the one definition of plain text: [`Descriptor::from_piece`]
     /// renders verbatim exactly what passes here.
-    fn check_segment(index: usize, segment: &str) -> Result<(), LabelError> {
+    pub(crate) fn check_segment(index: usize, segment: &str) -> Result<(), LabelError> {
         if segment.is_empty() {
             return Err(LabelError::EmptySegment { index });
         }

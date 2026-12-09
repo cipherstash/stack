@@ -22,8 +22,9 @@ where
     /// The declaration inside, and `outer` with this adapter's path
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
-    fn inside(self, outer: OuterContext) -> (A, OuterContext) {
-        (self.0, outer.preceded_by_path(self.1.into_path()))
+    fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
+        let path = self.1.into_path(&mut outer);
+        (self.0, outer.preceded_by_path(path))
     }
 }
 
@@ -279,6 +280,65 @@ mod tests {
                 opened.expect("`(users, email)` should open the ciphertext"),
                 7,
                 "the value should be sealed under `(users, email)`"
+            );
+        }
+    }
+
+    mod given_a_segment_that_is_not_plain {
+        use super::*;
+        use crate::context::PathSegment;
+        use crate::plan::PlanError;
+        use crate::{nonempty, LabelError};
+
+        /// A segment that `segment!` refuses, made without the macro.
+        fn joined() -> PathSegment {
+            PathSegment::__checked(nonempty!("users/email"))
+        }
+
+        #[tokio::test]
+        async fn does_not_encrypt() {
+            let cipher = cipher().await;
+
+            let refused = ciphertext()
+                .path(joined())
+                .encrypt(7u64, &cipher.default_keyset())
+                .await
+                .err();
+
+            assert!(
+                matches!(
+                    refused,
+                    Some(Error::Plan(PlanError::ContextLabel(
+                        LabelError::Separator { index: 0 }
+                    )))
+                ),
+                "expected `PlanError::ContextLabel`, got: {refused:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_decrypt() {
+            let cipher = cipher().await;
+            let encrypted = ciphertext()
+                .path(segment!("users"))
+                .encrypt(7u64, &cipher.default_keyset())
+                .await
+                .expect("a plain segment should encrypt");
+
+            let refused = ciphertext()
+                .path(joined())
+                .decrypt::<u64, _>(encrypted, &cipher)
+                .await
+                .err();
+
+            assert!(
+                matches!(
+                    refused,
+                    Some(Error::Plan(PlanError::ContextLabel(
+                        LabelError::Separator { index: 0 }
+                    )))
+                ),
+                "expected `PlanError::ContextLabel`, got: {refused:?}"
             );
         }
     }

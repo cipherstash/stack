@@ -2,7 +2,7 @@
 
 use crate::context::GivenParts;
 use crate::error::refusal;
-use crate::{ContextPiece, Error};
+use crate::{ContextPiece, Error, LabelError};
 
 /// The accumulator of the fold of a declaration: the parts of a context
 /// that the adapters outside a declaration have added.
@@ -73,6 +73,10 @@ pub struct OuterContext {
 enum Refusal {
     /// A value that the caller gave is empty.
     EmptyPart,
+    /// A path segment is not plain text. `segment!` refuses such a
+    /// segment when the program compiles. So this segment was not made by
+    /// that macro.
+    PathNotPlain(LabelError),
     /// An adapter found no value for its given part. The types of a call
     /// do not allow that, so it is a bug in this crate.
     MissingValue,
@@ -126,6 +130,12 @@ impl OuterContext {
         self.taken(taken)
     }
 
+    /// Refuse every operation: a path segment is not plain text, and
+    /// `why` says how.
+    pub(crate) fn refuse_path(&mut self, why: LabelError) {
+        self.refusal = self.refusal.or(Some(Refusal::PathNotPlain(why)));
+    }
+
     /// The value that was taken. With no value, this outer context refuses
     /// every operation, and the part is the unit context.
     fn taken(&mut self, value: Option<ContextPiece<'static>>) -> ContextPiece<'static> {
@@ -142,12 +152,17 @@ impl OuterContext {
     ///
     /// - [`PlanError::EmptyPart`](crate::plan::PlanError::EmptyPart) when a
     ///   value that the caller gave is empty;
+    /// - [`PlanError::ContextLabel`](crate::plan::PlanError::ContextLabel)
+    ///   when a path segment is not plain text;
     /// - an internal error when an adapter found no value for its given
     ///   part.
     pub(crate) fn check(&self) -> Result<(), Error> {
         match self.refusal {
             None => Ok(()),
             Some(Refusal::EmptyPart) => Err(crate::plan::PlanError::EmptyPart.into()),
+            Some(Refusal::PathNotPlain(why)) => {
+                Err(crate::plan::PlanError::ContextLabel(why).into())
+            }
             Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into_crate()),
         }
     }
@@ -439,6 +454,44 @@ mod tests {
                     Some(Error::Plan(crate::plan::PlanError::EmptyPart))
                 ),
                 "expected `PlanError::EmptyPart`, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_a_path_segment_that_is_not_plain {
+        use super::*;
+
+        #[test]
+        fn refuses_with_the_reason() {
+            let mut outer = OuterContext::empty();
+
+            outer.refuse_path(LabelError::Separator { index: 0 });
+
+            let refused = outer.check().err();
+            assert!(
+                matches!(
+                    refused,
+                    Some(Error::Plan(crate::plan::PlanError::ContextLabel(
+                        LabelError::Separator { index: 0 }
+                    )))
+                ),
+                "expected `PlanError::ContextLabel`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn keeps_the_first_refusal() {
+            let mut outer = OuterContext::empty().with_given_partitions(given([""]));
+
+            outer.refuse_path(LabelError::Separator { index: 0 });
+
+            let refused = outer.check().err();
+            assert!(
+                matches!(
+                    refused,
+                    Some(Error::Plan(crate::plan::PlanError::EmptyPart))
+                ),
+                "expected the first refusal, `PlanError::EmptyPart`, got: {refused:?}"
             );
         }
     }
