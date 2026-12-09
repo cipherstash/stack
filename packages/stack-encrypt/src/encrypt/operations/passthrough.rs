@@ -2,9 +2,9 @@
 
 use recipher_aead::{FrameWriter, OwnedFrame};
 
+use crate::__private::PrivateTrait;
 use crate::context::OuterContext;
 use crate::encrypt::{outputs, Declaration, EncryptFold, EncryptionDeclaration, WalkError};
-use crate::private::PrivateTrait;
 use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText};
 
 /// Keep the value in the clear. [`passthrough()`] returns it.

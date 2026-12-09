@@ -1,6 +1,6 @@
 //! A path: the part of a context that names the data.
 
-use crate::private::PrivateTrait;
+use crate::__private::PrivateTrait;
 use crate::{ContextPiece, IntoContext as _, NonEmpty};
 
 /// What [`path`](crate::encrypt::PathDeclaration::path) takes.

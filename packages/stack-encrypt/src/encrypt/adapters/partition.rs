@@ -2,13 +2,13 @@
 
 use recipher_aead::{Node, Plaintext};
 
+use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{IntoPartition, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
 use crate::encrypt::{
     BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
 };
-use crate::private::PrivateTrait;
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a partition. See

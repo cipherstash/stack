@@ -2,8 +2,8 @@
 
 use std::marker::PhantomData;
 
+use crate::__private::PrivateTrait;
 use crate::context::{IntoBind, IntoPartition, OuterContext};
-use crate::private::PrivateTrait;
 use crate::{ContextPiece, IntoContext, MaybeEmpty};
 
 /// A part of a context that the caller gives. [`given`] returns it.

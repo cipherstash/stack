@@ -1,8 +1,11 @@
-//! The names that the code of `#[derive(EncryptTarget)]`,
-//! `#[derive(DecryptSource)]` and `predicate!` uses. Not part of the API.
+//! What is not part of the API. This module has two things:
 //!
-//! The derive names each item here, and nowhere else in this crate. So when
-//! an item moves to another module, only its line here changes.
+//! - The names that the code of `#[derive(EncryptTarget)]`,
+//!   `#[derive(DecryptSource)]` and `predicate!` uses. The derive names
+//!   each item here, and nowhere else in this crate. So when an item moves
+//!   to another module, only its line here changes.
+//! - `PrivateTrait`, the trait that only this crate implements. Code
+//!   outside the crate cannot name it.
 
 pub use crate::context::display::type_name;
 pub use crate::context::{
@@ -33,3 +36,45 @@ pub use crate::target::{
 pub use stack_encrypt_derive::segment_with_crate;
 
 pub use crate::{nonempty, Contexts, Error, FieldReference, Protected, SuppliedContext};
+
+pub(crate) use only_this_crate::PrivateTrait;
+
+/// What only this crate can implement.
+///
+/// This module is private. `PrivateTrait` is exported from it to this
+/// crate only. So code outside the crate cannot name the trait, although
+/// the module around this one is public.
+mod only_this_crate {
+    use crate::NonEmpty;
+
+    /// A trait that only this crate implements.
+    ///
+    /// Code outside the crate cannot name this trait. A public trait that
+    /// has it as a supertrait cannot be implemented outside the crate.
+    ///
+    /// A type of this crate implements this trait in its own file.
+    ///
+    /// # The parameter
+    ///
+    /// Most traits use `PrivateTrait` with no parameter. A trait that this
+    /// crate implements for every type of some kind uses a parameter of its
+    /// own, as [`GivenValues`](crate::context::GivenValues) does. An impl
+    /// for every type of some kind also covers the types of other crates.
+    /// With a parameter of its own, that impl gives those types nothing
+    /// that another trait accepts.
+    pub trait PrivateTrait<For = ()> {}
+
+    // The types of other crates that can be a part of a context.
+
+    /// A value that is proven non-empty.
+    impl<T> PrivateTrait for NonEmpty<T> {}
+
+    /// An integer is never empty.
+    macro_rules! integers {
+        ($($integer:ty),*) => {$(
+            impl PrivateTrait for $integer {}
+        )*};
+    }
+
+    integers!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128);
+}

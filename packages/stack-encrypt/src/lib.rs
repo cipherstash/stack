@@ -741,7 +741,6 @@ pub mod field_reference;
 pub mod index;
 pub mod op;
 pub mod plan;
-mod private;
 pub mod target;
 #[cfg(test)]
 mod tests;

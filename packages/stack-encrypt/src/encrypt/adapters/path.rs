@@ -2,6 +2,7 @@
 
 use recipher_aead::{Node, Plaintext};
 
+use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
@@ -9,7 +10,6 @@ use crate::encrypt::{
     BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
     PathDeclaration,
 };
-use crate::private::PrivateTrait;
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a path. See [`PathDeclaration::path`].

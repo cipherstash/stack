@@ -1,7 +1,7 @@
 //! A bind: the part of a context that ties one ciphertext to one record.
 
+use crate::__private::PrivateTrait;
 use crate::context::OuterContext;
-use crate::private::PrivateTrait;
 use crate::{ContextPiece, IntoContext, NonEmpty};
 
 /// What [`bind`](crate::encrypt::BindDeclaration::bind) takes: a value
