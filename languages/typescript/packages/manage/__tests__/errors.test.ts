@@ -1,7 +1,11 @@
 import { inspect } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import { parseRetryAfter } from '../src/errors.js'
-import { createManageClient, isManageError } from '../src/index.js'
+import {
+  createManageClient,
+  isManageError,
+  type ManageOptions,
+} from '../src/index.js'
 import { fakeFetch, json, options, text, token } from './helpers.js'
 
 const newKeyset = { name: 'orders', description: 'Order data' }
@@ -494,7 +498,7 @@ describe('review findings', () => {
 
   it('never throws or rejects, even for a bug', async () => {
     const broken = options(fakeFetch(json(200, [])).fetch)
-    Object.defineProperty(broken, 'timeoutMs', {
+    Object.defineProperty(broken, 'validate', {
       get() {
         throw new Error('boom')
       },
@@ -527,16 +531,161 @@ describe('the token stays out of errors', () => {
     )
   }
 
-  it.each([
-    ['a body that is not JSON', () => text(200, '{not json')],
-    ['an empty body', () => new Response(null, { status: 200 })],
-    ['a body of the wrong shape', () => json(200, [{ id: 42 }])],
-    ['a lost connection', () => new TypeError('fetch failed')],
-    ['an error status', () => text(500, 'broken')],
-  ])('after %s', async (_name, reply) => {
-    const { fetch } = fakeFetch(reply())
-    const { failure } = await createManageClient(options(fetch)).keysets.list()
-    expect(failure).toBeDefined()
+  const hangs: typeof globalThis.fetch = (_input, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () =>
+        reject(new Error('aborted')),
+      )
+    })
+  const throwsAfterTheToken = (): ManageOptions => {
+    const broken = options(fakeFetch(json(200, [])).fetch)
+    // Read once the token is in hand, so the defect happens with it in scope.
+    Object.defineProperty(broken, 'zerokmsUrl', {
+      get() {
+        throw new Error('boom')
+      },
+    })
+    return broken
+  }
+
+  it.each<[string, string, () => ManageOptions]>([
+    [
+      'a body that is not JSON',
+      'ResponseDecodeError',
+      () => options(fakeFetch(text(200, '{not json')).fetch),
+    ],
+    [
+      'an empty body',
+      'ResponseDecodeError',
+      () => options(fakeFetch(new Response(null, { status: 200 })).fetch),
+    ],
+    [
+      'a body of the wrong shape',
+      'ResponseDecodeError',
+      () => options(fakeFetch(json(200, [{ id: 42 }])).fetch),
+    ],
+    [
+      'a lost connection',
+      'NetworkError',
+      () => options(fakeFetch(new TypeError('fetch failed')).fetch),
+    ],
+    [
+      'a 500',
+      'ServerError',
+      () => options(fakeFetch(text(500, 'broken')).fetch),
+    ],
+    [
+      'a 429',
+      'RateLimitedError',
+      () => options(fakeFetch(text(429, 'slow down')).fetch),
+    ],
+    [
+      'a 403',
+      'ForbiddenError',
+      () => options(fakeFetch(json(403, { error: 'forbidden' })).fetch),
+    ],
+    ['a timeout', 'TimeoutError', () => options(hangs, { timeoutMs: 20 })],
+    ['a defect', 'UnexpectedError', throwsAfterTheToken],
+  ])('after %s', async (_name, tag, make) => {
+    const { failure } = await createManageClient(make()).keysets.list()
+    expect(failure?._tag).toBe(tag)
     expect(holds(failure, token.token)).toBe(false)
+  })
+
+  it('after a token that is refused for having no host', async () => {
+    const manage = createManageClient({
+      fetch: fakeFetch().fetch,
+      authStrategy: { getToken: async () => ({ ...token, services: {} }) },
+    })
+    const { failure } = await manage.keysets.list()
+    expect(failure?._tag).toBe('AuthenticationError')
+    expect(holds(failure, token.token)).toBe(false)
+  })
+})
+
+describe('second review', () => {
+  it('validates query parameters before getting a token', async () => {
+    const getToken = vi.fn(async () => ({ data: token }))
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    const manage = createManageClient({ fetch, authStrategy: { getToken } })
+    for (const list of [
+      () => manage.actors.list({ limit: -1 }),
+      () => manage.devices.list({ limit: 1.5 }),
+      () => manage.devices.listMine({ limit: -1 }),
+    ]) {
+      const { failure } = await list()
+      expect(failure?._tag).toBe('ValidationError')
+      expect(failure?.message).toContain('limit: Expected')
+    }
+    expect(getToken).not.toHaveBeenCalled()
+    expect(requests).toHaveLength(0)
+  })
+
+  it('says what a path parameter may be', async () => {
+    const manage = createManageClient(options(fakeFetch().fetch))
+    // @ts-expect-error a path parameter is required
+    const { failure } = await manage.actors.delete(undefined)
+    expect(failure?.message).toBe(
+      'actors.delete was not sent: the input is not valid. actor_identifier: Expected a string or a number',
+    )
+  })
+
+  it('sends the payload as it was when the call was made', async () => {
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    const payload = { name: 'orders', description: 'Order data' }
+    const manage = createManageClient({
+      fetch,
+      retries: 0,
+      validate: false,
+      authStrategy: {
+        getToken: async () => {
+          // Changed while the call waits for its token.
+          payload.name = 'changed after the call'
+          return { data: token }
+        },
+      },
+    })
+    await manage.keysets.create(payload)
+    expect(requests[0]?.body).toEqual({
+      name: 'orders',
+      description: 'Order data',
+    })
+  })
+
+  it.each([
+    ['retries', Number.NaN],
+    ['retries', Number.POSITIVE_INFINITY],
+    ['retries', -1],
+    ['retries', 1.5],
+    ['timeoutMs', Number.NaN],
+    ['timeoutMs', 0],
+    ['timeoutMs', Number.POSITIVE_INFINITY],
+  ])('refuses %s: %s when the client is created', (name, value) => {
+    expect(() => createManageClient({ [name]: value })).toThrow(RangeError)
+    expect(() => createManageClient({ [name]: value })).toThrow(name)
+  })
+
+  it('waits for the Retry-After of a 503', async () => {
+    const { fetch, requests } = fakeFetch(
+      text(503, '', { 'retry-after': '1' }),
+      json(200, []),
+    )
+    const started = Date.now()
+    const result = await createManageClient(
+      options(fetch, { retries: 1 }),
+    ).keysets.list()
+    expect(result).toEqual({ data: [] })
+    expect(requests).toHaveLength(2)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(990)
+  })
+
+  it('reports the Retry-After of a 503', async () => {
+    const { fetch } = fakeFetch(text(503, '', { 'retry-after': '90' }))
+    const { failure } = await createManageClient(options(fetch)).keysets.list()
+    expect(failure).toMatchObject({
+      _tag: 'ServerError',
+      retryAfterSeconds: 90,
+      retryable: true,
+    })
   })
 })

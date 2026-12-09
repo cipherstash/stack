@@ -14,7 +14,13 @@
  * workspace id, and describe an error status the server sent without a body.
  */
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -69,6 +75,7 @@ const main = () => {
   const manifest = {}
   const schemaImports = []
   const schemaTables = []
+  const paramsTables = []
   const apiGroups = []
 
   try {
@@ -87,6 +94,7 @@ const main = () => {
       // generator ever renames either, fail here and not at a customer's call.
       const client = surface[service].client
       const payloadSchemas = []
+      const paramsSchemas = []
       for (const methods of Object.values(operations)) {
         for (const { id, input } of Object.values(methods)) {
           if (!code.includes(`readonly "${id}": {`)) {
@@ -102,6 +110,15 @@ const main = () => {
               )
             }
             payloadSchemas.push(`    ${id}: ${client}.${schema},`)
+          }
+          if (input === 'params' || input === 'both') {
+            const schema = `${id.charAt(0).toUpperCase()}${id.slice(1)}Params`
+            if (!code.includes(`export const ${schema} = `)) {
+              throw new Error(
+                `${service}: the generated client has no schema "${schema}"`,
+              )
+            }
+            paramsSchemas.push(`    ${id}: ${client}.${schema},`)
           }
         }
       }
@@ -147,6 +164,7 @@ const main = () => {
         `import * as ${client} from './${service}.generated.js'`,
       )
       schemaTables.push(`  ${service}: {\n${payloadSchemas.join('\n')}\n  },`)
+      paramsTables.push(`  ${service}: {\n${paramsSchemas.join('\n')}\n  },`)
 
       outputs.set(
         `src/generated/${service}.generated.ts`,
@@ -177,7 +195,9 @@ const main = () => {
     header('openapi/*.json and openapi/surface.mjs', 'scripts/codegen.mjs') +
       `${schemaImports.join('\n')}\n\n` +
       '/** The request body schema of every operation that takes one, by operation id. */\n' +
-      `export const payloadSchemas = {\n${schemaTables.join('\n')}\n} as const\n`,
+      `export const payloadSchemas = {\n${schemaTables.join('\n')}\n} as const\n\n` +
+      '/** The query parameter schema of every operation that takes any, by operation id. */\n' +
+      `export const paramsSchemas = {\n${paramsTables.join('\n')}\n} as const\n`,
   )
 
   outputs.set(
@@ -189,7 +209,22 @@ const main = () => {
       `export interface ManageApi<K extends Kind> {\n${apiGroups.join('\n')}\n}\n`,
   )
 
+  // A generated file nothing writes any more, left behind when a service is
+  // renamed or removed. It would still be compiled and shipped.
+  const generatedDir = 'src/generated'
+  const leftover = readdirSync(join(root, generatedDir))
+    .filter((name) => name.endsWith('.generated.ts'))
+    .map((name) => `${generatedDir}/${name}`)
+    .filter((file) => !outputs.has(file))
+
   const stale = []
+  for (const file of leftover) {
+    if (check) stale.push(`${file} (no longer generated)`)
+    else {
+      rmSync(join(root, file))
+      console.log(`removed ${file}`)
+    }
+  }
   for (const [file, content] of outputs) {
     const path = join(root, file)
     if (check) {

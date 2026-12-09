@@ -2,7 +2,7 @@ import type * as Auth from '@cipherstash/auth'
 import type * as AuthWasm from '@cipherstash/auth/wasm-inline'
 import { Effect } from 'effect'
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { Manage, makeManage } from '../src/effect.js'
+import { Manage, makeManageClient } from '../src/effect.js'
 import {
   type AuthFailure,
   type AuthStrategy,
@@ -142,7 +142,7 @@ describe('successful calls', () => {
 describe('the Effect entry point', () => {
   it('returns Effects that fail with tagged errors', async () => {
     const { fetch } = fakeFetch(text(409, ''))
-    const manage = makeManage(options(fetch))
+    const manage = makeManageClient(options(fetch))
     const program = manage.keysets
       .create({ name: 'orders', description: 'Order data' })
       .pipe(Effect.catchTag('ConflictError', (e) => Effect.succeed(e.status)))
@@ -165,7 +165,7 @@ describe('the Effect entry point', () => {
 describe('types', () => {
   it('derives arguments and results from the generated client', () => {
     const manage = createManageClient(options(fakeFetch().fetch))
-    const effects = makeManage(options(fakeFetch().fetch))
+    const effects = makeManageClient(options(fakeFetch().fetch))
 
     const same: [
       Mutual<

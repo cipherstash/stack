@@ -53,9 +53,9 @@ that fails with a tagged error and needs nothing from the environment.
 
 ```ts
 import { Effect } from 'effect'
-import { makeManage } from '@cipherstash/manage/effect'
+import { makeManageClient } from '@cipherstash/manage/effect'
 
-const manage = makeManage()
+const manage = makeManageClient()
 
 const ensureKeyset = manage.keysets
   .create({ name: 'orders', description: 'Order data' })
@@ -152,7 +152,7 @@ these:
 | `NotFoundError` | `NOT_FOUND` | 404 |
 | `ConflictError` | `CONFLICT` | 409 or 412 |
 | `RateLimitedError` | `RATE_LIMITED` | 429. `retryAfterSeconds` when the service says. |
-| `ServerError` | `SERVER_ERROR` | 5xx |
+| `ServerError` | `SERVER_ERROR` | 5xx. `retryAfterSeconds` when the service says. |
 | `UnexpectedStatusError` | `UNEXPECTED_STATUS` | Any other status |
 | `NetworkError` | `NETWORK` | No response arrived |
 | `TimeoutError` | `TIMEOUT` | The call took longer than `timeoutMs` |
@@ -192,13 +192,17 @@ A 429 or a 503 is retried for any operation. A lost connection, a timeout, a
 502 or a 504 is retried only for an operation that reads, because a write may
 already have happened.
 
-The wait before a retry starts at about 200 ms and doubles. After a 429 it is
-at least the `Retry-After` the service sent. When that is longer than
-`timeoutMs`, the call fails with the `RateLimitedError` and you decide whether
-to wait `retryAfterSeconds`.
+The wait before a retry starts at about 200 ms and doubles, up to 10 seconds.
+After a 429 or a 503 it is at least the `Retry-After` the service sent. When
+that is longer than `timeoutMs`, the call fails with the error and you decide
+whether to wait its `retryAfterSeconds`.
 
-The input is checked before a token is fetched, so a `ValidationError` costs
-no request. Its `issues` and `message` name the field and what was expected,
+`timeoutMs` must be a finite number above zero and `retries` a whole number,
+zero or more. Creating a client with anything else throws a `RangeError`.
+
+Path parameters, the payload and query parameters are checked before a token
+is fetched, so a `ValidationError` costs no request. The payload is copied
+when the call is made, and every attempt sends that copy. Its `issues` and `message` name the field and what was expected,
 never the value that was given.
 
 ## Effect as a dependency

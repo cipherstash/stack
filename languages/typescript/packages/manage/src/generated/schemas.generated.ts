@@ -33,3 +33,15 @@ export const payloadSchemas = {
     keysetsRevokeDevice: ZeroKms.KeysetsRevokeDeviceRequestJson,
   },
 } as const
+
+/** The query parameter schema of every operation that takes any, by operation id. */
+export const paramsSchemas = {
+  cts: {
+    actorsList: Cts.ActorsListParams,
+    devicesList: Cts.DevicesListParams,
+    devicesListMine: Cts.DevicesListMineParams,
+  },
+  zerokms: {
+
+  },
+} as const

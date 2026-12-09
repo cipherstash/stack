@@ -6,9 +6,9 @@
  *
  * ```ts
  * import { Effect } from 'effect'
- * import { makeManage } from '@cipherstash/manage/effect'
+ * import { makeManageClient } from '@cipherstash/manage/effect'
  *
- * const manage = makeManage()
+ * const manage = makeManageClient()
  *
  * const program = manage.keysets.create({ name: 'orders', description: 'Order data' }).pipe(
  *   Effect.catchTag('ConflictError', () => Effect.succeed(undefined)),
@@ -29,7 +29,7 @@ export * from './shared.js'
 export type ManageClient = ManageApi<'effect'>
 
 /** Creates a management client whose methods return Effects. */
-export const makeManage = (options: ManageOptions = {}): ManageClient =>
+export const makeManageClient = (options: ManageOptions = {}): ManageClient =>
   buildApi<'effect'>(
     options,
     (effect: Effect.Effect<unknown, ManageError>) => effect,
@@ -44,6 +44,6 @@ export class Manage extends Context.Service<Manage, ManageClient>()(
 ) {
   /** A layer that provides {@link Manage}, built from `options`. */
   static layer(options: ManageOptions = {}): Layer.Layer<Manage> {
-    return Layer.succeed(Manage, makeManage(options))
+    return Layer.succeed(Manage, makeManageClient(options))
   }
 }

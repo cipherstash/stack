@@ -134,6 +134,8 @@ export class RateLimitedError extends Data.TaggedError('RateLimitedError')<
 /** 5xx: the service failed. */
 export class ServerError extends Data.TaggedError('ServerError')<
   HttpFailure & {
+    /** Seconds to wait, from the `Retry-After` header, when it was sent. */
+    readonly retryAfterSeconds: number | undefined
     /**
      * Whether sending the same call again is safe. True for a 503, where the
      * service did not act on the request. True for a 502 or a 504 only when
@@ -240,32 +242,41 @@ export type ManageError =
 /** The `type` of every {@link ManageError}. */
 export type ManageErrorType = ManageError['type']
 
-const TAGS: ReadonlySet<string> = new Set<ManageError['_tag']>([
-  'ValidationError',
-  'AuthenticationError',
-  'InvalidRequestError',
-  'UnauthorizedError',
-  'UsageLimitError',
-  'ForbiddenError',
-  'NotFoundError',
-  'ConflictError',
-  'RateLimitedError',
-  'ServerError',
-  'UnexpectedStatusError',
-  'NetworkError',
-  'TimeoutError',
-  'ResponseDecodeError',
-  'UnexpectedError',
-])
+/** A value that is an object and not null. Arrays count. */
+export const isObject = (u: unknown): u is Record<string, unknown> =>
+  typeof u === 'object' && u !== null
+
+// Typed so that a class added to `ManageError` and not here does not compile.
+const TAGS = {
+  ValidationError: true,
+  AuthenticationError: true,
+  InvalidRequestError: true,
+  UnauthorizedError: true,
+  UsageLimitError: true,
+  ForbiddenError: true,
+  NotFoundError: true,
+  ConflictError: true,
+  RateLimitedError: true,
+  ServerError: true,
+  UnexpectedStatusError: true,
+  NetworkError: true,
+  TimeoutError: true,
+  ResponseDecodeError: true,
+  UnexpectedError: true,
+} satisfies Record<ManageError['_tag'], true>
 
 /** Whether `u` is one of this package's errors. */
 export const isManageError = (u: unknown): u is ManageError =>
-  typeof u === 'object' &&
-  u !== null &&
-  '_tag' in u &&
+  isObject(u) &&
   typeof u._tag === 'string' &&
-  TAGS.has(u._tag) &&
+  Object.hasOwn(TAGS, u._tag) &&
   'operation' in u
+
+/** How each service is named in a message. */
+export const SERVICE_LABEL: Readonly<Record<Service, string>> = {
+  cts: 'CTS',
+  zerokms: 'ZeroKMS',
+}
 
 // ---------------------------------------------------------------------------
 // Reading an error response
@@ -309,8 +320,8 @@ export const parseErrorBody = (
       if (typeof parsed === 'string') {
         return { code: undefined, detail: clip(parsed) }
       }
-      if (typeof parsed === 'object' && parsed !== null) {
-        const fields = parsed as Record<string, unknown>
+      if (isObject(parsed)) {
+        const fields = parsed
         // An array, or an object with none of the fields above, is shown as
         // it arrived: the service said something, and dropping it leaves the
         // caller with a bare status.
@@ -360,7 +371,8 @@ const HINTS: Readonly<Record<number, string>> = {
   429: 'Wait before sending more requests.',
 }
 
-const sentence = (value: string): string =>
+/** `value`, ending in a full stop unless it already ends a sentence. */
+export const sentence = (value: string): string =>
   /[.!?]$/.test(value) ? value : `${value}.`
 
 /** The message for an HTTP failure: what failed, what the service said, what the reference says, what to do. */
@@ -371,7 +383,7 @@ export const describeHttpFailure = (
   description: string | undefined,
 ): string => {
   const parts = [
-    `${ref.operation} failed with ${status} ${STATUS_TEXT[status] ?? 'error'} from ${ref.service === 'cts' ? 'CTS' : 'ZeroKMS'}.`,
+    `${ref.operation} failed with ${status} ${STATUS_TEXT[status] ?? 'error'} from ${SERVICE_LABEL[ref.service]}.`,
   ]
   if (body.detail !== undefined) parts.push(sentence(body.detail))
   // The reference's line adds the operation-specific cause ("the device
@@ -456,6 +468,7 @@ export const fromResponse = (
       return status >= 500
         ? new ServerError({
             ...fields,
+            retryAfterSeconds: parseRetryAfter(response.retryAfter),
             retryable:
               status === 503 ||
               (readOnly && (status === 502 || status === 504)),
