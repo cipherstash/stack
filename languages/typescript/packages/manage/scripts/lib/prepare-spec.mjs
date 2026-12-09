@@ -25,7 +25,7 @@
 const METHODS = ['get', 'put', 'post', 'delete', 'patch']
 
 export const WORKSPACE_HEADER = 'x-cs-workspace-id'
-const WORKSPACE_BODY_FIELD = 'workspaceId'
+export const WORKSPACE_BODY_FIELD = 'workspaceId'
 
 export class SurfaceError extends Error {
   /** @param {string} message */

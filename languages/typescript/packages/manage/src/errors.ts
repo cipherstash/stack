@@ -43,6 +43,12 @@ interface HttpFailure extends OperationRef {
   readonly message: string
 }
 
+/** On an error whose response can say when to try again. */
+export interface RetryAfter {
+  /** Seconds to wait, from the `Retry-After` header, when it was sent. */
+  readonly retryAfterSeconds: number | undefined
+}
+
 /** The request was not sent: the input does not match the API's schema. */
 export class ValidationError extends Data.TaggedError('ValidationError')<
   OperationRef & {
@@ -61,8 +67,12 @@ export class AuthenticationError extends Data.TaggedError(
 )<
   OperationRef & {
     readonly message: string
-    /** The `@cipherstash/auth` error code, for example `NOT_AUTHENTICATED`. */
-    readonly reason: AuthErrorCode | undefined
+    /**
+     * The `@cipherstash/auth` error code, for example `NOT_AUTHENTICATED`.
+     * A strategy of your own can fail with a code of its own, so this is any
+     * string: give a `switch` over it a `default`.
+     */
+    readonly reason: AuthErrorCode | (string & {}) | undefined
     /** Guidance from `@cipherstash/auth`, when it gave any. */
     readonly help: string | undefined
     readonly cause: unknown
@@ -122,10 +132,7 @@ export class ConflictError extends Data.TaggedError(
 
 /** 429: too many requests. */
 export class RateLimitedError extends Data.TaggedError('RateLimitedError')<
-  HttpFailure & {
-    /** Seconds to wait, from the `Retry-After` header, when it was sent. */
-    readonly retryAfterSeconds: number | undefined
-  }
+  HttpFailure & RetryAfter
 > {
   readonly type = 'RATE_LIMITED' as const
   readonly retryable = true
@@ -133,16 +140,15 @@ export class RateLimitedError extends Data.TaggedError('RateLimitedError')<
 
 /** 5xx: the service failed. */
 export class ServerError extends Data.TaggedError('ServerError')<
-  HttpFailure & {
-    /** Seconds to wait, from the `Retry-After` header, when it was sent. */
-    readonly retryAfterSeconds: number | undefined
-    /**
-     * Whether sending the same call again is safe. True for a 503, where the
-     * service did not act on the request. True for a 502 or a 504 only when
-     * the operation reads: a write may have happened behind the gateway.
-     */
-    readonly retryable: boolean
-  }
+  HttpFailure &
+    RetryAfter & {
+      /**
+       * Whether sending the same call again is safe. True for a 503, where the
+       * service did not act on the request. True for a 502 or a 504 only when
+       * the operation reads: a write may have happened behind the gateway.
+       */
+      readonly retryable: boolean
+    }
 > {
   readonly type = 'SERVER_ERROR' as const
 }
@@ -195,6 +201,12 @@ export class TimeoutError extends Data.TaggedError('TimeoutError')<
  * There is no `cause`. The underlying error holds the response body, which
  * can contain a secret the service returns once, and the request, which
  * carries the token.
+ *
+ * The body is kept, out of sight: `body()` returns it, and nothing that
+ * prints, serialises or walks the error can reach it. `accessKeys.create`,
+ * `actors.create`, `clients.create` and `clients.createDevice` return a
+ * secret once, so when one of them fails this way the secret is still there
+ * to read.
  */
 export class ResponseDecodeError extends Data.TaggedError(
   'ResponseDecodeError',
@@ -208,6 +220,25 @@ export class ResponseDecodeError extends Data.TaggedError(
 > {
   readonly type = 'RESPONSE_DECODE' as const
   readonly retryable = false
+
+  /**
+   * The response body as text, when one arrived. It can hold a secret, so it
+   * is not a property: logging the error does not log it.
+   */
+  body(): string | undefined {
+    return BODIES.get(this)
+  }
+}
+
+const BODIES = new WeakMap<ResponseDecodeError, string>()
+
+/** Attaches the response body to `error`, where only `body()` finds it. */
+export const keepBody = (
+  error: ResponseDecodeError,
+  body: string | undefined,
+): ResponseDecodeError => {
+  if (body !== undefined && body !== '') BODIES.set(error, body)
+  return error
 }
 
 /**
@@ -416,7 +447,10 @@ export const parseRetryAfter = (
   return Number.isNaN(date) ? undefined : Math.max(0, (date - now) / 1000)
 }
 
-/** Builds the error for a response with a 4xx or 5xx status. */
+/**
+ * Builds the error for a response whose status is not a success: a 4xx, a
+ * 5xx, or a 3xx that `fetch` did not follow.
+ */
 export const fromResponse = (
   ref: OperationRef,
   response: {

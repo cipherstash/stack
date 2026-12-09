@@ -9,6 +9,9 @@ const deepFreeze = <T>(value: T): T => {
   return value
 }
 
+/** How CTS names the workspace id: the header most operations take it in, and the body field two do. */
+export const workspace = deepFreeze({"header":"x-cs-workspace-id","bodyField":"workspaceId"} as const)
+
 /** Every operation of the SDK. Frozen: the client reads it on each call. */
 export const operations = deepFreeze({
   "cts": {

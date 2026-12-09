@@ -102,8 +102,13 @@ takes, and takes the same strategies: `AutoStrategy`, `AccessKeyStrategy`,
 
 The token names its workspace, the CTS host that issued it and the ZeroKMS
 host for its region. The client reads all three from it, so there is no region
-or URL to configure and no workspace id to pass: where the API wants one, the
-client sends the token's, and a `workspaceId` in a payload is replaced by it.
+or URL to configure and no workspace id to pass. Most CTS operations take the
+workspace as a header, and the client sends the token's. `accessKeys.create`
+and `accessKeys.delete` take it as a `workspaceId` field of the body: the
+client sets that field to the token's, replacing one you pass. The exception
+is `workspaces.update(id, …)`, which names the workspace it changes. No other
+payload has a workspace field, and one you add is sent as it is and ignored
+by the service.
 
 With no `authStrategy`, credentials are looked for on Node.js only. On a
 runtime that loads the wasm build of `@cipherstash/auth` (Deno, Cloudflare
@@ -132,7 +137,11 @@ parameters: `actors.delete(id)`, `workspaces.update(id, { name })`,
 `Cts` and `ZeroKms` namespaces.
 
 `accessKeys.create`, `actors.create`, `clients.create` and `keysets.create`
-with a `client` return a secret once. Store it when you get it.
+with a `client` return a secret once. Store it when you get it. If such a
+call fails with a `ResponseDecodeError`, the credential was created and the
+service's answer did not match this SDK's schema: `failure.body()` returns
+the response text, secret included. It is a method and not a property, so
+logging the error does not log the secret.
 
 ## Errors
 
@@ -156,7 +165,7 @@ these:
 | `UnexpectedStatusError` | `UNEXPECTED_STATUS` | Any other status |
 | `NetworkError` | `NETWORK` | No response arrived |
 | `TimeoutError` | `TIMEOUT` | The call took longer than `timeoutMs` |
-| `ResponseDecodeError` | `RESPONSE_DECODE` | A success whose body is not JSON or does not match the schema. The call may have taken effect. |
+| `ResponseDecodeError` | `RESPONSE_DECODE` | A success whose body is not JSON or does not match the schema. The call may have taken effect. `body()` returns what arrived. |
 | `UnexpectedError` | `UNEXPECTED` | A bug in this package or in the `fetch` it was given. Whether the request was sent is not known. |
 
 A method never throws and its Promise never rejects: every failure is one of
@@ -202,7 +211,9 @@ zero or more. Creating a client with anything else throws a `RangeError`.
 
 Path parameters, the payload and query parameters are checked before a token
 is fetched, so a `ValidationError` costs no request. The payload is copied
-when the call is made, and every attempt sends that copy. Its `issues` and `message` name the field and what was expected,
+when the method is called, and every attempt sends that copy. That holds for
+the Effect entry too: changing the object before the Effect runs changes
+nothing. A query parameter set to `undefined` is left out. Its `issues` and `message` name the field and what was expected,
 never the value that was given.
 
 ## Effect as a dependency

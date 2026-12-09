@@ -76,6 +76,20 @@ describe('successful calls', () => {
     expectTypeOf<AuthWasm.OidcFederationStrategy>().toExtend<AuthStrategy>()
   })
 
+  it('sends the payload as it was when the Effect was made', async () => {
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    const payload = { name: 'orders', description: 'Order data' }
+    const effect = makeManageClient(
+      options(fetch, { validate: false }),
+    ).keysets.create(payload)
+    payload.name = 'changed before the Effect ran'
+    await Effect.runPromise(Effect.result(effect))
+    expect(requests[0]?.body).toEqual({
+      name: 'orders',
+      description: 'Order data',
+    })
+  })
+
   it('exports a manifest that cannot be changed', () => {
     expect(Object.isFrozen(operations)).toBe(true)
     expect(Object.isFrozen(operations.cts.accessKeys.create)).toBe(true)

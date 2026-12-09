@@ -24,6 +24,7 @@ import {
   fromResponse,
   isManageError,
   isObject,
+  keepBody,
   type ManageError,
   NetworkError,
   type OperationRef,
@@ -37,7 +38,7 @@ import {
 } from './errors.js'
 import type { ManageApi } from './generated/api.generated.js'
 import * as Cts from './generated/cts.generated.js'
-import { operations } from './generated/operations.generated.js'
+import { operations, workspace } from './generated/operations.generated.js'
 import { paramsSchemas, payloadSchemas } from './generated/schemas.generated.js'
 import * as ZeroKms from './generated/zerokms.generated.js'
 import type { Kind } from './method.js'
@@ -100,8 +101,6 @@ export interface OperationMeta {
   readonly errors: Readonly<Record<string, string>>
 }
 
-const WORKSPACE_HEADER = 'x-cs-workspace-id'
-
 const isRecord = (u: unknown): u is Record<string, unknown> =>
   isObject(u) && !Array.isArray(u)
 
@@ -126,7 +125,7 @@ const isToken = (u: unknown): u is TokenResult =>
 const authFailure = (
   u: unknown,
 ): {
-  reason: AuthErrorCode | undefined
+  reason: AuthErrorCode | (string & {}) | undefined
   help: string | undefined
   cause: unknown
 } => {
@@ -134,7 +133,7 @@ const authFailure = (
   // `AuthFailure` has `type`; the `AuthError` the wasm strategies throw has `code`.
   const code = typeof u.type === 'string' ? u.type : u.code
   return {
-    reason: typeof code === 'string' ? (code as AuthErrorCode) : undefined,
+    reason: typeof code === 'string' ? code : undefined,
     help: typeof u.help === 'string' ? u.help : undefined,
     cause: u.error ?? u,
   }
@@ -340,23 +339,75 @@ const checkAgainst = (
 }
 
 /**
- * Copies the input and checks the copy, all before a token is fetched: that
- * each path parameter can go in a URL, that the payload can be written as
- * JSON, and, unless `validate` is off, that the payload and the query
- * parameters match the API's schema.
+ * Copies what the caller passed, as the method is called. Every attempt sends
+ * the copy, so a caller that changes its object afterwards, before an Effect
+ * runs or while a call is in flight, changes nothing.
  *
- * Every attempt sends the copy. A caller that changes its object while the
- * call is in flight does not change what was checked.
+ * The payload is copied by writing it as JSON, which also proves it can be
+ * sent. A query parameter set to `undefined` is left out, as it is from a
+ * URL: `{ limit: 50, cursor: undefined }` means no cursor.
  */
-const readInput = (
+const copyInput = (
+  { ref, meta }: CallContext,
+  args: ReadonlyArray<unknown>,
+): Input | ValidationError => {
+  const given = args[meta.pathParams]
+  let payload: unknown
+  let params: unknown
+  if (meta.input === 'payload') {
+    payload =
+      given !== undefined
+        ? given
+        : meta.payloadDefault === 'null'
+          ? null
+          : meta.payloadDefault === 'object'
+            ? {}
+            : undefined
+  } else if (meta.input === 'params') params = given
+  else if (meta.input === 'both' && isRecord(given)) {
+    payload = given.payload
+    params = given.params
+  }
+
+  try {
+    const written = JSON.stringify(payload)
+    payload = written === undefined ? undefined : JSON.parse(written)
+  } catch (cause) {
+    // Said in this package's words. The thrown text can name a property of
+    // the payload, or be whatever a `toJSON` chose to throw.
+    const text = cause instanceof Error ? cause.message : ''
+    const why = /bigint/i.test(text)
+      ? 'it has a BigInt in it'
+      : /circular/i.test(text)
+        ? 'it refers to itself'
+        : 'JSON.stringify threw'
+    return notSent(ref, [`The payload cannot be written as JSON: ${why}`])
+  }
+  return {
+    pathArgs: args.slice(0, meta.pathParams),
+    payload,
+    params: isRecord(params)
+      ? Object.fromEntries(
+          Object.entries(params).filter(([, value]) => value !== undefined),
+        )
+      : params,
+  }
+}
+
+/**
+ * Checks the copied input, before a token is fetched: that each path
+ * parameter can go in a URL and, unless `validate` is off, that the payload
+ * and the query parameters match the API's schema.
+ */
+const checkInput = (
   { ref, meta, options }: CallContext,
-  given: Input,
-): Effect.Effect<Input, ValidationError> =>
+  input: Input,
+): Effect.Effect<void, ValidationError> =>
   Effect.suspend(() => {
     const names = [...meta.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
     const issues: Array<string> = []
     for (let index = 0; index < meta.pathParams; index++) {
-      const value = given.pathArgs[index]
+      const value = input.pathArgs[index]
       const name = names[index] ?? `path parameter ${index + 1}`
       if (typeof value !== 'string' && typeof value !== 'number') {
         issues.push(`${name}: Expected a string or a number`)
@@ -366,39 +417,19 @@ const readInput = (
         )
       }
     }
-    if (issues.length > 0) return Effect.fail(notSent(ref, issues))
-
-    let payload: unknown
-    try {
-      const written = JSON.stringify(given.payload)
-      payload = written === undefined ? undefined : JSON.parse(written)
-    } catch (cause) {
-      // Said in this package's words. The thrown text can name a property of
-      // the payload, or be whatever a `toJSON` chose to throw.
-      const text = cause instanceof Error ? cause.message : ''
-      const why = /bigint/i.test(text)
-        ? 'it has a BigInt in it'
-        : /circular/i.test(text)
-          ? 'it refers to itself'
-          : 'JSON.stringify threw'
-      return Effect.fail(
-        notSent(ref, [`The payload cannot be written as JSON: ${why}`]),
-      )
-    }
-    const params = isRecord(given.params) ? { ...given.params } : given.params
-
-    if (options.validate !== false) {
+    if (issues.length === 0 && options.validate !== false) {
       const bodies: Readonly<Record<string, Schema.Top | undefined>> =
         payloadSchemas[ref.service]
       const queries: Readonly<Record<string, Schema.Top | undefined>> =
         paramsSchemas[ref.service]
-      const found = [
-        ...checkAgainst(bodies[meta.id], payload),
-        ...(params === undefined ? [] : checkAgainst(queries[meta.id], params)),
-      ]
-      if (found.length > 0) return Effect.fail(notSent(ref, found))
+      issues.push(
+        ...checkAgainst(bodies[meta.id], input.payload),
+        ...(input.params === undefined
+          ? []
+          : checkAgainst(queries[meta.id], input.params)),
+      )
     }
-    return Effect.succeed({ pathArgs: given.pathArgs, payload, params })
+    return issues.length > 0 ? Effect.fail(notSent(ref, issues)) : Effect.void
   })
 
 const readResponse = (
@@ -435,45 +466,65 @@ const hasResponse = (
   typeof u.response.status === 'number' &&
   'text' in u.response
 
-/** Turns anything the generated client can fail with into a {@link ManageError}. */
+/** A response that arrived with a success status, as it was read off the wire. */
+interface Arrived {
+  readonly status: number
+  readonly body: string
+}
+
+/**
+ * Turns anything the generated client can fail with into a
+ * {@link ManageError}. `arrived` gives the success response, when one came.
+ */
 const normalize =
-  (ref: OperationRef, meta: OperationMeta) =>
+  (
+    ref: OperationRef,
+    meta: OperationMeta,
+    arrived: () => Arrived | undefined,
+  ) =>
   (error: unknown): Effect.Effect<never, ManageError> => {
     if (isManageError(error)) return Effect.fail(error)
 
     if (Schema.isSchemaError(error)) {
       const issues = issuesOf(error)
       return Effect.fail(
-        new ResponseDecodeError({
-          ...ref,
-          status: undefined,
-          issues,
-          message: `${ref.operation} got a response that does not match the API schema this SDK was generated from. The call may have taken effect. ${issues.join('; ')}`,
-        }),
+        keepBody(
+          new ResponseDecodeError({
+            ...ref,
+            status: arrived()?.status,
+            issues,
+            message: `${ref.operation} got a response that does not match the API schema this SDK was generated from. The call may have taken effect. ${issues.join('; ')}`,
+          }),
+          arrived()?.body,
+        ),
       )
-    }
-
-    // A status the document lists (the generated client's own error, tagged
-    // with the status) or one it does not (an HttpClientError carrying the
-    // response). Both keep the response, so both get their body read.
-    if (hasResponse(error) && error.response.status >= 400) {
-      return readResponse(ref, meta, error.response)
     }
 
     const reason =
       isRecord(error) && isRecord(error.reason) ? error.reason : undefined
     const tag = typeof reason?._tag === 'string' ? reason._tag : undefined
     if (tag === 'DecodeError' || tag === 'EmptyBodyError') {
-      const status = hasResponse(reason) ? reason.response.status : undefined
+      const status = hasResponse(reason)
+        ? reason.response.status
+        : arrived()?.status
       return Effect.fail(
-        new ResponseDecodeError({
-          ...ref,
-          status,
-          issues: [],
-          message: `${ref.operation} got a response body that could not be read as JSON. The call may have taken effect.`,
-        }),
+        keepBody(
+          new ResponseDecodeError({
+            ...ref,
+            status,
+            issues: [],
+            message: `${ref.operation} got a response body that could not be read as JSON. The call may have taken effect.`,
+          }),
+          arrived()?.body,
+        ),
       )
     }
+
+    // A status that is not a success: one the document lists (the generated
+    // client's own error, tagged with the status) or one it does not (an
+    // HttpClientError carrying the response). That includes a 3xx `fetch`
+    // did not follow. Both keep the response, so both get their body read.
+    if (hasResponse(error)) return readResponse(ref, meta, error.response)
 
     // What `fetch` failed with. Never `error` itself: an HttpClientError
     // holds the request, and the request holds the token.
@@ -545,39 +596,23 @@ type AnyClient = Record<
 const invoke = (
   context: CallContext,
   getToken: ReturnType<typeof tokenSource>,
-  args: ReadonlyArray<unknown>,
+  copied: Input,
 ): Effect.Effect<unknown, ManageError> => {
   const { ref, meta, options } = context
   const { timeoutMs, retries } = context.limits
-  const given = args[meta.pathParams]
-  let payload: unknown
-  let params: unknown
-  if (meta.input === 'payload') {
-    payload =
-      given !== undefined
-        ? given
-        : meta.payloadDefault === 'null'
-          ? null
-          : meta.payloadDefault === 'object'
-            ? {}
-            : undefined
-  } else if (meta.input === 'params') params = given
-  else if (meta.input === 'both' && isRecord(given)) {
-    payload = given.payload
-    params = given.params
-  }
 
-  const attempt = (input: Input) =>
-    Effect.gen(function* () {
+  const attempt = (input: Input) => {
+    let arrived: Arrived | undefined
+    return Effect.gen(function* () {
       const token = yield* getToken(ref)
       const url = yield* baseUrl(token, options, ref)
 
-      // The workspace is always the token's: a credential is for one
-      // workspace, and the request schema has no `workspaceId` for the caller
-      // to set.
+      // Where the API takes the workspace as a body field, it is always the
+      // token's: a credential is for one workspace, and the request schema of
+      // such an operation has no workspace field for the caller to set.
       const body =
         meta.workspace === 'body' && isRecord(input.payload)
-          ? { ...input.payload, workspaceId: token.workspaceId }
+          ? { ...input.payload, [workspace.bodyField]: token.workspaceId }
           : input.payload
 
       const http = (yield* HttpClient.HttpClient).pipe(
@@ -590,11 +625,25 @@ const invoke = (
           return meta.workspace === 'header'
             ? HttpClientRequest.setHeader(
                 base,
-                WORKSPACE_HEADER,
+                workspace.header,
                 token.workspaceId,
               )
             : base
         }),
+        // Kept so that a success the schema rejects is not lost: its body
+        // can be a secret the service returns only once.
+        HttpClient.tap((response) =>
+          response.status >= 200 && response.status < 300
+            ? response.text.pipe(
+                Effect.tap((text) =>
+                  Effect.sync(() => {
+                    arrived = { status: response.status, body: text }
+                  }),
+                ),
+                Effect.ignore,
+              )
+            : Effect.void,
+        ),
       )
       // The one place the generated clients are called by operation id and
       // not by name. `__tests__/operations.test.ts` calls every id through
@@ -612,7 +661,7 @@ const invoke = (
         params: input.params,
       })
     }).pipe(
-      Effect.catch(normalize(ref, meta)),
+      Effect.catch(normalize(ref, meta, () => arrived)),
       Effect.timeoutOrElse({
         duration: Duration.millis(timeoutMs),
         orElse: () =>
@@ -626,6 +675,7 @@ const invoke = (
           ),
       }),
     )
+  }
 
   const run = (
     input: Input,
@@ -636,9 +686,10 @@ const invoke = (
         if (attemptNumber >= retries || !error.retryable) {
           return Effect.fail(error)
         }
+        // Any error whose response can carry `Retry-After`, found by the
+        // field and not by a list of classes.
         const asked =
-          (error._tag === 'RateLimitedError' || error._tag === 'ServerError') &&
-          error.retryAfterSeconds !== undefined
+          'retryAfterSeconds' in error && error.retryAfterSeconds !== undefined
             ? error.retryAfterSeconds * 1000
             : 0
         // Waiting longer than a whole attempt may take is the caller's
@@ -649,11 +700,9 @@ const invoke = (
         ).pipe(Effect.flatMap(() => run(input, attemptNumber + 1)))
       }),
     )
-  const retried = readInput(context, {
-    pathArgs: args.slice(0, meta.pathParams),
-    payload,
-    params,
-  }).pipe(Effect.flatMap((input) => run(input, 0)))
+  const retried = checkInput(context, copied).pipe(
+    Effect.flatMap(() => run(copied, 0)),
+  )
 
   const withFetch =
     options.fetch === undefined
@@ -665,26 +714,36 @@ const invoke = (
 }
 
 /**
- * {@link invoke}, with anything thrown turned into a failure. A defect is a
- * bug here or in something the caller supplied; it becomes an
+ * One call of a method: copies the input now, and returns the Effect that
+ * does the rest. Anything thrown, now or later, becomes a failure. A defect
+ * is a bug here or in something the caller supplied; it becomes an
  * `UnexpectedError`, so a call never throws, rejects or dies.
  */
 const call = (
   context: CallContext,
   getToken: ReturnType<typeof tokenSource>,
   args: ReadonlyArray<unknown>,
-): Effect.Effect<unknown, ManageError> =>
-  Effect.suspend(() => invoke(context, getToken, args)).pipe(
-    Effect.catchDefect((cause) =>
-      Effect.fail(
-        new UnexpectedError({
-          ...context.ref,
-          cause,
-          message: `${context.ref.operation} failed unexpectedly: ${errorMessage(cause)}`,
-        }),
-      ),
-    ),
+): Effect.Effect<unknown, ManageError> => {
+  const unexpected = (cause: unknown) =>
+    Effect.fail(
+      new UnexpectedError({
+        ...context.ref,
+        cause,
+        message: `${context.ref.operation} failed unexpectedly: ${errorMessage(cause)}`,
+      }),
+    )
+  let copied: Input | ValidationError
+  try {
+    copied = copyInput(context, args)
+  } catch (cause) {
+    return unexpected(cause)
+  }
+  if (isManageError(copied)) return Effect.fail(copied)
+  const input = copied
+  return Effect.suspend(() => invoke(context, getToken, input)).pipe(
+    Effect.catchDefect(unexpected),
   )
+}
 
 /**
  * Builds the API object: one method per operation in the manifest. `wrap`

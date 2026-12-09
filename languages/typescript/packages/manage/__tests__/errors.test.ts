@@ -689,3 +689,79 @@ describe('second review', () => {
     })
   })
 })
+
+describe('third review', () => {
+  it('leaves out a query parameter that is undefined', async () => {
+    const { fetch, requests } = fakeFetch(
+      json(200, { items: [], nextCursor: null }),
+    )
+    const manage = createManageClient(options(fetch))
+    const cursor: string | undefined = undefined
+    const result = await manage.actors.list({ limit: 50, cursor })
+    expect(result.failure).toBeUndefined()
+    expect(requests[0]?.url.search).toBe('?limit=50')
+  })
+
+  it.each([300, 304])(
+    'reports a %i as a status, not a lost connection',
+    async (status) => {
+      const { fetch, requests } = fakeFetch(new Response(null, { status }))
+      const { failure } = await createManageClient(
+        options(fetch, { retries: 2 }),
+      ).keysets.list()
+      expect(failure).toMatchObject({
+        _tag: 'UnexpectedStatusError',
+        status,
+        retryable: false,
+      })
+      expect(requests).toHaveLength(1)
+    },
+  )
+
+  it('keeps a secret the schema rejected, where only body() finds it', async () => {
+    // A role this SDK does not know: the key was created, and the response
+    // is the only place its secret will ever be.
+    const sent = { accessKey: 'CSAK.SECRET', role: 'a-role-added-later' }
+    const { fetch } = fakeFetch(json(201, sent))
+    const { failure } = await createManageClient(
+      options(fetch),
+    ).accessKeys.create({ keyName: 'ci' })
+    if (failure?._tag !== 'ResponseDecodeError') {
+      throw new Error(`expected a ResponseDecodeError, got ${failure?._tag}`)
+    }
+    expect(failure.status).toBe(201)
+    expect(JSON.parse(failure.body() ?? '')).toEqual(sent)
+    expect(
+      JSON.stringify(failure) +
+        failure.message +
+        inspect(failure, { depth: 8, showHidden: true }),
+    ).not.toContain('CSAK.SECRET')
+  })
+
+  it('keeps a body that was not JSON', async () => {
+    const { fetch } = fakeFetch(text(200, 'OK but not JSON'))
+    const { failure } = await createManageClient(options(fetch)).keysets.list()
+    if (failure?._tag !== 'ResponseDecodeError') {
+      throw new Error(`expected a ResponseDecodeError, got ${failure?._tag}`)
+    }
+    expect(failure.status).toBe(200)
+    expect(failure.body()).toBe('OK but not JSON')
+  })
+
+  it('passes on the code of a strategy of the caller', async () => {
+    const manage = createManageClient({
+      fetch: fakeFetch().fetch,
+      authStrategy: {
+        getToken: async () => {
+          throw Object.assign(new Error('no such file'), { code: 'ENOENT' })
+        },
+      },
+    })
+    const { failure } = await manage.keysets.list()
+    if (failure?._tag !== 'AuthenticationError') {
+      throw new Error(`expected an AuthenticationError, got ${failure?._tag}`)
+    }
+    // Typed as any string, so this comparison compiles.
+    expect(failure.reason === 'ENOENT').toBe(true)
+  })
+})

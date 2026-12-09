@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { workspace } from '../src/generated/operations.generated.js'
 import {
   createManageClient,
   type OperationMeta,
@@ -77,14 +78,14 @@ describe('every operation', () => {
         meta.path.replace(/\{[^}]+\}/g, 'a%20b%2Fc'),
       )
       expect(request.headers.get('authorization')).toBe(`Bearer ${token.token}`)
-      expect(request.headers.get('x-cs-workspace-id')).toBe(
+      expect(request.headers.get(workspace.header)).toBe(
         meta.workspace === 'header' ? token.workspaceId : null,
       )
 
       if (meta.input === 'payload') {
         expect(request.body).toEqual(
           meta.workspace === 'body'
-            ? { workspaceId: token.workspaceId, marker: true }
+            ? { [workspace.bodyField]: token.workspaceId, marker: true }
             : { marker: true },
         )
       } else {

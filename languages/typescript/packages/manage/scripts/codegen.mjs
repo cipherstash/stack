@@ -26,7 +26,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { surface } from '../openapi/surface.mjs'
-import { prepareSpec, SurfaceError } from './lib/prepare-spec.mjs'
+import {
+  prepareSpec,
+  SurfaceError,
+  WORKSPACE_BODY_FIELD,
+  WORKSPACE_HEADER,
+} from './lib/prepare-spec.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
@@ -186,6 +191,8 @@ const main = () => {
       '  }\n' +
       '  return value\n' +
       '}\n\n' +
+      '/** How CTS names the workspace id: the header most operations take it in, and the body field two do. */\n' +
+      `export const workspace = deepFreeze(${JSON.stringify({ header: WORKSPACE_HEADER, bodyField: WORKSPACE_BODY_FIELD })} as const)\n\n` +
       '/** Every operation of the SDK. Frozen: the client reads it on each call. */\n' +
       `export const operations = deepFreeze(${JSON.stringify(manifest, null, 2)} as const)\n`,
   )
