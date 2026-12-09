@@ -1,5 +1,7 @@
 //! The [`DecryptionDeclaration`] trait.
 
+use zeroize::Zeroize;
+
 use crate::cipher::CipherRef;
 use crate::decrypt::{DecryptCall, DecryptFold};
 use crate::{Decrypt, StackCipherText};
@@ -69,6 +71,13 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no part in the outer context: each adapter adds its part, and each operation takes its output and makes its key requests |
     /// | The `Pending` is awaited | The keys are requested, as one batch. Each operation then opens its output. The opened value is walked into the sink of `T` |
     ///
+    /// The `T` is returned to the caller. The caller must wipe it. A
+    /// [`Protected`](crate::Protected) is wiped when it is dropped, so
+    /// decrypt into one to have that done.
+    ///
+    /// A call can be merged with other calls. When a later one fails, the
+    /// `T` that this call decrypted is wiped before the error is returned.
+    ///
     /// `cipher` is one of:
     ///
     /// - a [`StackCipher`](crate::StackCipher). It opens a value of any
@@ -127,7 +136,7 @@ pub trait DecryptionDeclaration: DecryptFold {
         cipher: impl Into<CipherRef<'a, K>>,
     ) -> DecryptCall<'a, Self, T, K, Self::GivenPartitions, Self::GivenBinds>
     where
-        T: Decrypt + 'a,
+        T: Decrypt + Zeroize + 'a,
         K: 'a,
     {
         DecryptCall::new(self, encrypted, cipher.into())
