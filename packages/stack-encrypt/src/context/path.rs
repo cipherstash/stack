@@ -1,12 +1,12 @@
 //! A path: the part of a context that names the data.
 
-use crate::context::sealed::Sealed;
+use crate::private::PrivateTrait;
 use crate::{ContextPiece, IntoContext as _, NonEmpty};
 
 /// What [`path`](crate::encrypt::PathDeclaration::path) takes.
 ///
 /// [`segment!`](crate::segment) makes the one type that implements it.
-pub trait IntoPath: Sealed {
+pub trait IntoPath: PrivateTrait {
     /// The path, as a part of a context.
     #[doc(hidden)]
     fn into_path(self) -> ContextPiece<'static>;
@@ -28,7 +28,7 @@ impl PathSegment {
     }
 }
 
-impl Sealed for PathSegment {}
+impl PrivateTrait for PathSegment {}
 
 impl IntoPath for PathSegment {
     fn into_path(self) -> ContextPiece<'static> {

@@ -3,8 +3,8 @@
 use recipher_aead::{FrameWriter, OwnedFrame};
 
 use crate::context::OuterContext;
-use crate::encrypt::traits::Sealed;
 use crate::encrypt::{outputs, Declaration, EncryptFold, EncryptionDeclaration, WalkError};
+use crate::private::PrivateTrait;
 use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText};
 
 /// Keep the value in the clear. [`passthrough()`] returns it.
@@ -37,7 +37,7 @@ impl Default for PassthroughStaged {
     }
 }
 
-impl Sealed for Passthrough {}
+impl PrivateTrait for Passthrough {}
 
 impl Declaration for Passthrough {
     type GivenPartitions = ();

@@ -5,10 +5,10 @@ use recipher_aead::{Node, Plaintext};
 use crate::cipher::CipherRef;
 use crate::context::{IntoPartition, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
-use crate::encrypt::traits::Sealed;
 use crate::encrypt::{
     BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
 };
+use crate::private::PrivateTrait;
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a partition. See
@@ -25,7 +25,7 @@ impl<A, P: IntoPartition> Partition<A, P> {
     }
 }
 
-impl<A, P> Sealed for Partition<A, P> {}
+impl<A, P> PrivateTrait for Partition<A, P> {}
 
 impl<A: Declaration, P: IntoPartition> Declaration for Partition<A, P> {
     type GivenPartitions = P::Given<A::GivenPartitions>;

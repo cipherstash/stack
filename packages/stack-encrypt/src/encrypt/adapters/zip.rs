@@ -6,15 +6,15 @@ use recipher_aead::{Node, Plaintext};
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
-use crate::encrypt::traits::Sealed;
 use crate::encrypt::{outputs, Declaration, EncryptFold};
+use crate::private::PrivateTrait;
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// Two declarations that read one walk, under the same outer context. See
 /// [`Declaration::zip`].
 pub struct Zip<A, B>(pub(crate) A, pub(crate) B);
 
-impl<A, B> Sealed for Zip<A, B> {}
+impl<A, B> PrivateTrait for Zip<A, B> {}
 
 /// Both sides are under the same outer context. So both sides declare the
 /// same given parts, and both take the same values from the caller.

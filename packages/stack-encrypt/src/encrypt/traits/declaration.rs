@@ -1,11 +1,7 @@
 //! The [`Declaration`] trait.
 
 use crate::encrypt::adapters::Zip;
-
-pub(crate) mod sealed {
-    /// Only this crate implements [`Declaration`](super::Declaration).
-    pub trait Sealed {}
-}
+use crate::private::PrivateTrait;
 
 /// How one value is encrypted, and how it is decrypted.
 ///
@@ -31,7 +27,7 @@ pub(crate) mod sealed {
 ///
 /// impl Declaration for Mine {}
 /// ```
-pub trait Declaration: Sized + sealed::Sealed {
+pub trait Declaration: Sized + PrivateTrait {
     /// The types of the partitions that the caller gives at each call: a
     /// list with the partition that was declared last first. `()` when the
     /// caller gives none.

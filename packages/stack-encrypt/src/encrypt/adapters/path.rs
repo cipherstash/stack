@@ -5,11 +5,11 @@ use recipher_aead::{Node, Plaintext};
 use crate::cipher::CipherRef;
 use crate::context::{IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
-use crate::encrypt::traits::Sealed;
 use crate::encrypt::{
     BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
     PathDeclaration,
 };
+use crate::private::PrivateTrait;
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a path. See [`PathDeclaration::path`].
@@ -24,7 +24,7 @@ impl<A, P: IntoPath> Path<A, P> {
     }
 }
 
-impl<A, P> Sealed for Path<A, P> {}
+impl<A, P> PrivateTrait for Path<A, P> {}
 
 impl<A: Declaration, P: IntoPath> Declaration for Path<A, P> {
     type GivenPartitions = A::GivenPartitions;

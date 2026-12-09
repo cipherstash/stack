@@ -184,7 +184,7 @@ mod tests {
     /// A declaration that can encrypt whatever is inside it.
     struct Unchecked<A>(A);
 
-    impl<A> crate::encrypt::traits::Sealed for Unchecked<A> {}
+    impl<A> crate::private::PrivateTrait for Unchecked<A> {}
 
     impl<A: Declaration> Declaration for Unchecked<A> {
         type GivenPartitions = A::GivenPartitions;
