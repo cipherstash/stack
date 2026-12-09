@@ -94,8 +94,50 @@
 //! encrypted form, whichever way it was declared.
 //!
 //! [`EncryptionDeclaration::encrypt`] is the last call of the chain. The call
-//! takes the value, and returns a [`Pending`](crate::Pending). Nothing is
-//! sent until the `Pending` is awaited.
+//! takes the value, and returns an [`EncryptCall`]. Nothing is sent until
+//! the call is awaited. [`EncryptCall::pending`] gives the call as a
+//! [`Pending`](crate::Pending), to merge with other calls.
+//!
+//! # A part that the caller gives
+//!
+//! A partition or a bind can change with each call, as the tenant of a
+//! request does. [`given`](crate::context::given()) declares such a part by
+//! its type. The caller gives the value on the call:
+//!
+//! ```
+//! use stack_encrypt::context::given;
+//! use stack_encrypt::encrypt::{
+//!     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
+//!     PathDeclaration as _,
+//! };
+//! use stack_encrypt::{segment, KeysetCipher, Pending, StackCipherText};
+//!
+//! // The context is `((users, tenant), record)`.
+//! fn seal<'a, K: 'static>(
+//!     tenant: u64,
+//!     record: u128,
+//!     keyset: &'a KeysetCipher<'_, K>,
+//! ) -> Pending<'a, StackCipherText, K> {
+//!     ciphertext()
+//!         .path(segment!("users"))
+//!         .partition(given::<u64>())
+//!         .bind(given::<u128>())
+//!         .encrypt("ada@example.com", keyset)
+//!         .with_partition(tenant)
+//!         .with_bind(record)
+//!         .pending()
+//! }
+//! ```
+//!
+//! | The call | Compiles |
+//! |---|---|
+//! | Awaited with every given value | Yes |
+//! | Awaited with a given value missing | No |
+//! | `with_partition` for a declaration with no given partition | No |
+//! | A value of another type, or a tuple of another length | No |
+//!
+//! Several given parts of one kind take a tuple, in the order of the
+//! declaration: `.with_partition((region, tenant))`.
 //!
 //! ```
 //! use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
@@ -107,15 +149,18 @@
 //!         .path(segment!("users"))
 //!         .path(segment!("email"))
 //!         .encrypt("ada@example.com", keyset)
+//!         .pending()
 //! }
 //! ```
 
 pub mod adapters;
+mod call;
 pub mod operations;
 pub(crate) mod outputs;
 pub mod traits;
 
 pub use adapters::{Bind, Partition, Path, Zip};
+pub use call::EncryptCall;
 pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
 pub use traits::{
     BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,

@@ -26,7 +26,10 @@ impl<A, P: IntoPath> Path<A, P> {
 
 impl<A, P> Sealed for Path<A, P> {}
 
-impl<A: Declaration, P: IntoPath> Declaration for Path<A, P> {}
+impl<A: Declaration, P: IntoPath> Declaration for Path<A, P> {
+    type GivenPartitions = A::GivenPartitions;
+    type GivenBinds = A::GivenBinds;
+}
 
 impl<A: EncryptFold, P: IntoPath> EncryptFold for Path<A, P> {
     type StagedPlaintext = A::StagedPlaintext;

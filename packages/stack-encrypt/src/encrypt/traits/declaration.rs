@@ -32,6 +32,18 @@ pub(crate) mod sealed {
 /// impl Declaration for Mine {}
 /// ```
 pub trait Declaration: Sized + sealed::Sealed {
+    /// The types of the partitions that the caller gives at each call: a
+    /// list with the partition that was declared last first. `()` when the
+    /// caller gives none.
+    ///
+    /// [`with_partition`](crate::encrypt::EncryptCall::with_partition) takes the
+    /// values for this list.
+    type GivenPartitions;
+
+    /// The types of the binds that the caller gives at each call, as
+    /// [`GivenPartitions`](Self::GivenPartitions) is for the partitions.
+    type GivenBinds;
+
     /// This declaration and `other`, from one walk of the value, under the
     /// same outer context.
     ///
@@ -60,7 +72,14 @@ pub trait Declaration: Sized + sealed::Sealed {
     ///
     /// has_the_decrypt_step(&passthrough().zip(ciphertext()));
     /// ```
-    fn zip<B: Declaration>(self, other: B) -> Zip<Self, B> {
+    ///
+    /// Both sides are under the same outer context. So both take the same
+    /// values from the caller, and `other` must declare the same given
+    /// parts as this declaration.
+    fn zip<B>(self, other: B) -> Zip<Self, B>
+    where
+        B: Declaration<GivenPartitions = Self::GivenPartitions, GivenBinds = Self::GivenBinds>,
+    {
         Zip(self, other)
     }
 }

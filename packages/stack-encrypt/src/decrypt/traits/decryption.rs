@@ -1,9 +1,8 @@
 //! The [`DecryptionDeclaration`] trait.
 
-use crate::cipher::{walk_opened, CipherRef};
-use crate::context::OuterContext;
-use crate::decrypt::DecryptFold;
-use crate::{Decrypt, Pending, StackCipherText};
+use crate::cipher::CipherRef;
+use crate::decrypt::{DecryptCall, DecryptFold};
+use crate::{Decrypt, StackCipherText};
 
 /// A declaration that can decrypt: it has a ciphertext to open, and each
 /// ciphertext in it has a context.
@@ -39,6 +38,7 @@ use crate::{Decrypt, Pending, StackCipherText};
 ///     ciphertext()
 ///         .path(segment!("users"))
 ///         .decrypt(encrypted, cipher)
+///         .pending()
 /// }
 /// ```
 ///
@@ -58,10 +58,16 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) returned: a
     /// map of each output under its key.
     ///
+    /// The method returns a [`DecryptCall`]. A declaration with a
+    /// [`given`](crate::context::given()) part takes its values on that
+    /// call, with [`with_partition`](DecryptCall::with_partition) and
+    /// [`with_bind`](DecryptCall::with_bind).
+    ///
     /// | When | What happens |
     /// |---|---|
-    /// | `decrypt` is called | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no part in the outer context: each adapter adds its part, and each operation takes its output and makes its key requests |
-    /// | The [`Pending`] is awaited | The keys are requested, as one batch. Each operation then opens its output. The opened value is walked into the sink of `T` |
+    /// | `decrypt` is called | Nothing yet |
+    /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no part in the outer context: each adapter adds its part, and each operation takes its output and makes its key requests |
+    /// | The `Pending` is awaited | The keys are requested, as one batch. Each operation then opens its output. The opened value is walked into the sink of `T` |
     ///
     /// `cipher` is one of:
     ///
@@ -85,16 +91,17 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// let email = || ciphertext().path(segment!("users")).path(segment!("email"));
     /// let encrypted = email().encrypt("ada@example.com", &keyset).await?;
     ///
-    /// // The ciphertext is taken out of `encrypted`. The context is
-    /// // `(users, email)`, and one key request is made. Nothing is sent.
-    /// let pending = email().decrypt::<String, _>(encrypted, &cipher);
+    /// // Nothing is sent.
+    /// let call = email().decrypt::<String, _>(encrypted, &cipher);
     ///
-    /// // Now the key is requested, and the ciphertext is opened.
-    /// let opened = pending.await?;
+    /// // The declaration is folded: the ciphertext is taken out of
+    /// // `encrypted`, the context is `(users, email)`, and one key request
+    /// // is made. Then the key is requested, and the ciphertext is opened.
+    /// let opened = call.await?;
     /// assert_eq!(opened, "ada@example.com");
     ///
-    /// // A map with no ciphertext is refused when `decrypt` is called. The
-    /// // `Pending` has the refusal. Awaiting it requests no key.
+    /// // A map with no ciphertext is refused when the declaration is
+    /// // folded. No key is requested.
     /// let nothing_to_open = CipherText::Map(Vec::new());
     /// let refused = email().decrypt::<String, _>(nothing_to_open, &cipher).await;
     /// assert!(matches!(refused, Err(Error::Input(_))));
@@ -104,25 +111,26 @@ pub trait DecryptionDeclaration: DecryptFold {
     ///
     /// # Errors
     ///
-    /// The returned [`Pending`] resolves to:
+    /// The call resolves to:
     ///
     /// - [`Error::Input`](crate::Error::Input) when `encrypted` is not a
     ///   map, or does not have an output that the declaration opens;
     /// - [`Error::Aead`](crate::Error::Aead) when a leaf does not
     ///   authenticate. A different context gives this error;
     /// - [`Error::OpenedType`](crate::Error::OpenedType) when the value
-    ///   opens and is not a `T`.
+    ///   opens and is not a `T`;
+    /// - [`Error::Plan`](crate::Error::Plan) when a value that the caller
+    ///   gave is empty. No key is requested.
     fn decrypt<'a, T, K>(
         self,
-        mut encrypted: StackCipherText,
+        encrypted: StackCipherText,
         cipher: impl Into<CipherRef<'a, K>>,
-    ) -> Pending<'a, T, K>
+    ) -> DecryptCall<'a, Self, T, K, Self::GivenPartitions, Self::GivenBinds>
     where
         T: Decrypt + 'a,
         K: 'a,
     {
-        self.fold_decrypt(&mut encrypted, cipher.into(), OuterContext::empty())
-            .try_map(walk_opened)
+        DecryptCall::new(self, encrypted, cipher.into())
     }
 }
 

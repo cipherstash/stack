@@ -16,11 +16,24 @@ pub struct Zip<A, B>(pub(crate) A, pub(crate) B);
 
 impl<A, B> Sealed for Zip<A, B> {}
 
-impl<A: Declaration, B: Declaration> Declaration for Zip<A, B> {}
+/// Both sides are under the same outer context. So both sides declare the
+/// same given parts, and both take the same values from the caller.
+impl<A, B> Declaration for Zip<A, B>
+where
+    A: Declaration,
+    B: Declaration<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
+{
+    type GivenPartitions = A::GivenPartitions;
+    type GivenBinds = A::GivenBinds;
+}
 
 /// Both sides encrypt. The outputs of the second side follow the outputs
 /// of the first.
-impl<A: EncryptFold, B: EncryptFold> EncryptFold for Zip<A, B> {
+impl<A, B> EncryptFold for Zip<A, B>
+where
+    A: EncryptFold,
+    B: EncryptFold<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
+{
     type StagedPlaintext = (A::StagedPlaintext, B::StagedPlaintext);
     type Sink<'s>
         = Tee<A::Sink<'s>, B::Sink<'s>>
@@ -46,7 +59,11 @@ impl<A: EncryptFold, B: EncryptFold> EncryptFold for Zip<A, B> {
 
 /// The first side decrypts. The second side is not opened. Its outputs
 /// stay in the encrypted value. No key is requested for them.
-impl<A: DecryptFold, B: Declaration> DecryptFold for Zip<A, B> {
+impl<A, B> DecryptFold for Zip<A, B>
+where
+    A: DecryptFold,
+    B: Declaration<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
+{
     fn fold_decrypt<'a, K: 'a>(
         self,
         encrypted: &mut StackCipherText,
@@ -75,10 +92,11 @@ mod tests {
     }
 
     /// Encrypt the value 7 as `zip` says.
-    async fn seal<A: EncryptFold, B: EncryptFold>(
-        cipher: &StackCipher<FakeDataKeySource>,
-        zip: Zip<A, B>,
-    ) -> StackCipherText {
+    async fn seal<A, B>(cipher: &StackCipher<FakeDataKeySource>, zip: Zip<A, B>) -> StackCipherText
+    where
+        A: EncryptFold,
+        B: EncryptFold<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
+    {
         let mut staged = Default::default();
         let walked = 7u64.visit(zip.sink(&mut staged)).is_ok();
         assert!(walked, "the walk should take the value");
@@ -171,12 +189,16 @@ mod tests {
 
         /// What `zip` opens from `encrypted` under `outer`, as the
         /// value that was sealed.
-        async fn open<A: DecryptFold, B: Declaration>(
+        async fn open<A, B>(
             cipher: &StackCipher<FakeDataKeySource>,
             zip: Zip<A, B>,
             encrypted: &mut StackCipherText,
             outer: OuterContext,
-        ) -> Result<u64, Error> {
+        ) -> Result<u64, Error>
+        where
+            A: DecryptFold,
+            B: Declaration<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
+        {
             let opened = zip.fold_decrypt(encrypted, cipher.into(), outer).await?;
             walk_opened(opened)
         }

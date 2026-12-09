@@ -16,14 +16,18 @@ impl<A, B: IntoBind> Bind<A, B> {
     /// The declaration inside, and `outer` with this adapter's bind
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
-    fn inside(self, outer: OuterContext) -> (A, OuterContext) {
-        (self.0, outer.preceded_by_bind(self.1.into_bind()))
+    fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
+        let bind = self.1.into_bind(&mut outer);
+        (self.0, outer.preceded_by_bind(bind))
     }
 }
 
 impl<A, B> Sealed for Bind<A, B> {}
 
-impl<A: Declaration, B: IntoBind> Declaration for Bind<A, B> {}
+impl<A: Declaration, B: IntoBind> Declaration for Bind<A, B> {
+    type GivenPartitions = A::GivenPartitions;
+    type GivenBinds = B::Given<A::GivenBinds>;
+}
 
 impl<A: EncryptFold, B: IntoBind> EncryptFold for Bind<A, B> {
     type StagedPlaintext = A::StagedPlaintext;

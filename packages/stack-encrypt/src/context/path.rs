@@ -1,20 +1,15 @@
 //! A path: the part of a context that names the data.
 
+use crate::context::sealed::Sealed;
 use crate::{ContextPiece, IntoContext as _, NonEmpty};
 
 /// What [`path`](crate::encrypt::PathDeclaration::path) takes.
 ///
 /// [`segment!`](crate::segment) makes the one type that implements it.
-pub trait IntoPath: sealed::Sealed {
+pub trait IntoPath: Sealed {
     /// The path, as a part of a context.
     #[doc(hidden)]
     fn into_path(self) -> ContextPiece<'static>;
-}
-
-mod sealed {
-    /// Only this crate implements [`IntoPath`](super::IntoPath). So every
-    /// path has passed this crate's checks.
-    pub trait Sealed {}
 }
 
 /// One segment of a path: plain text that is not empty.
@@ -33,7 +28,7 @@ impl PathSegment {
     }
 }
 
-impl sealed::Sealed for PathSegment {}
+impl Sealed for PathSegment {}
 
 impl IntoPath for PathSegment {
     fn into_path(self) -> ContextPiece<'static> {

@@ -39,7 +39,10 @@ impl Default for PassthroughStaged {
 
 impl Sealed for Passthrough {}
 
-impl Declaration for Passthrough {}
+impl Declaration for Passthrough {
+    type GivenPartitions = ();
+    type GivenBinds = ();
+}
 
 impl EncryptFold for Passthrough {
     type StagedPlaintext = PassthroughStaged;
