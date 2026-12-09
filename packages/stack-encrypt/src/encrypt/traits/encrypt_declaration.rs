@@ -2,7 +2,7 @@
 
 use recipher_aead::{EncryptError, Unencryptable};
 
-use crate::context::DeclarationContext;
+use crate::context::OuterContext;
 use crate::encrypt::{EncryptFold, WalkError};
 use crate::error::refusal::{self, Reason};
 use crate::{Encrypt, Error, KeysetCipher, Pending, StackCipherText, Unspecified};
@@ -54,7 +54,7 @@ pub trait EncryptDeclaration: EncryptFold {
     ///
     /// | When | What happens |
     /// |---|---|
-    /// | `encrypt` is called | The value is walked once into the declaration's sink. Then [`fold_encrypt`](EncryptFold::fold_encrypt) starts with no part in the contexts: each adapter adds its part, and each operation makes its key requests |
+    /// | `encrypt` is called | The value is walked once into the declaration's sink. Then [`fold_encrypt`](EncryptFold::fold_encrypt) starts with no part in the outer context: each adapter adds its part, and each operation makes its key requests |
     /// | The [`Pending`] is awaited | The keys are requested, as one batch. Each operation then seals what the walk staged |
     ///
     /// ```
@@ -107,7 +107,7 @@ pub trait EncryptDeclaration: EncryptFold {
         // before the declaration and `staged` move.
         let walked = value.visit(self.sink(&mut staged)).map(drop);
         match walked {
-            Ok(()) => self.fold_encrypt(staged, cipher, DeclarationContext::empty()),
+            Ok(()) => self.fold_encrypt(staged, cipher, OuterContext::empty()),
             Err(error) => Pending::failed(cipher, walk_refusal(error)),
         }
     }
@@ -195,9 +195,9 @@ mod tests {
             self,
             staged: Self::StagedPlaintext,
             cipher: &'a KeysetCipher<'_, K>,
-            contexts: DeclarationContext,
+            outer: OuterContext,
         ) -> Pending<'a, StackCipherText, K> {
-            self.0.fold_encrypt(staged, cipher, contexts)
+            self.0.fold_encrypt(staged, cipher, outer)
         }
     }
 

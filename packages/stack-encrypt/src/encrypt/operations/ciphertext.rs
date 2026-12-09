@@ -3,7 +3,7 @@
 use recipher_aead::{EncryptSink, Plaintext};
 
 use crate::cipher::CipherRef;
-use crate::context::DeclarationContext;
+use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
 use crate::encrypt::traits::Sealed;
 use crate::encrypt::{outputs, Declaration, EncryptFold, PathDeclaration};
@@ -44,12 +44,12 @@ impl EncryptFold for Ciphertext {
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Pending<'a, StackCipherText, K> {
         let Some(tree) = staged else {
             return Pending::failed(cipher, Error::Aead);
         };
-        let under = match Under::new(&contexts) {
+        let under = match Under::new(&outer) {
             Ok(under) => under,
             Err(error) => return Pending::failed(cipher, error),
         };
@@ -64,13 +64,13 @@ impl DecryptFold for Ciphertext {
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K> {
         let sealed = match outputs::take_ciphertext(encrypted) {
             Ok(sealed) => sealed,
             Err(error) => return Pending::failed(cipher, error),
         };
-        let under = match Under::new(&contexts) {
+        let under = match Under::new(&outer) {
             Ok(under) => under,
             Err(error) => return Pending::failed(cipher, error),
         };
@@ -81,8 +81,8 @@ impl DecryptFold for Ciphertext {
 
 /// What a ciphertext is sealed and opened under.
 ///
-/// Sealing and opening both read it from the contexts of the declaration,
-/// here. So the two use the same descriptor and the same AAD.
+/// Sealing and opening both read it from the outer context, here. So the
+/// two use the same descriptor and the same AAD.
 struct Under {
     /// The context of the ciphertext.
     context: ContextPiece<'static>,
@@ -97,11 +97,11 @@ impl Under {
     ///
     /// - An `EmptyError` when the ciphertext context has no part. A
     ///   declaration that can run has a part in it. So this refusal is for
-    ///   a `DeclarationContext` that this crate made with no part.
+    ///   an `OuterContext` that this crate made with no part.
     /// - [`Error::DescriptorTooLong`] when the descriptor of the context is
     ///   too long.
-    fn new(contexts: &DeclarationContext) -> Result<Self, Error> {
-        let context = contexts
+    fn new(outer: &OuterContext) -> Result<Self, Error> {
+        let context = outer
             .ciphertext()
             .ok_or_else(|| Error::Other(Box::new(EmptyError)))?;
         let descriptor = Descriptor::from_piece(&context);
@@ -130,22 +130,22 @@ mod tests {
     // A declaration that can run has a part in its context, so no public
     // call reaches these cases. The tests call the steps themselves.
 
-    /// The contexts of a declaration with the one path `users`.
-    fn users() -> DeclarationContext {
+    /// The outer context of a declaration with the one path `users`.
+    fn users() -> OuterContext {
         with_paths(["users"])
     }
 
-    /// The value 7, sealed with `contexts`.
+    /// The value 7, sealed with `outer`.
     async fn seal(
         cipher: &StackCipher<FakeDataKeySource>,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Result<StackCipherText, Error> {
         let declaration = ciphertext();
         let mut staged = None;
         let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
         assert!(walked, "the walk should take the value");
         declaration
-            .fold_encrypt(staged, &cipher.default_keyset(), contexts)
+            .fold_encrypt(staged, &cipher.default_keyset(), outer)
             .await
     }
 
@@ -211,7 +211,7 @@ mod tests {
         async fn refuses_to_seal() {
             let cipher = cipher().await;
 
-            let refused = seal(&cipher, DeclarationContext::empty()).await.err();
+            let refused = seal(&cipher, OuterContext::empty()).await.err();
 
             assert!(
                 matches!(&refused, Some(Error::Other(error)) if error.is::<EmptyError>()),
@@ -227,11 +227,7 @@ mod tests {
                 .expect("the value should be sealed");
 
             let refused = ciphertext()
-                .fold_decrypt(
-                    &mut encrypted,
-                    (&cipher).into(),
-                    DeclarationContext::empty(),
-                )
+                .fold_decrypt(&mut encrypted, (&cipher).into(), OuterContext::empty())
                 .await
                 .err();
 

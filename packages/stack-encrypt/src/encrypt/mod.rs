@@ -8,8 +8,10 @@
 //!    sealed. The sink has no context.
 //! 2. **A fold.** [`fold_encrypt`](EncryptFold::fold_encrypt) takes
 //!    what the walk staged, the cipher, and the
-//!    [`DeclarationContext`](crate::context::DeclarationContext). It makes
-//!    the key requests, and returns a [`Pending`](crate::Pending). When
+//!    [`OuterContext`](crate::context::OuterContext). That is the
+//!    accumulator of the fold: the parts of the context that the adapters
+//!    outside the declaration have added. The fold
+//!    makes the key requests, and returns a [`Pending`](crate::Pending). When
 //!    the `Pending` is awaited, the keys are requested. The staged value
 //!    is then sealed into the outputs.
 //!
@@ -26,7 +28,7 @@
 //! | Adapter | Struct | What it changes |
 //! |---|---|---|
 //! | [`a.path(path)`](PathDeclaration::path) | [`Path`] | `path` is the next part of the context of `a` |
-//! | [`a.zip(b)`](Declaration::zip) | [`Zip`] | Both declarations read one walk, under the same contexts. Their outputs are joined |
+//! | [`a.zip(b)`](Declaration::zip) | [`Zip`] | Both declarations read one walk, under the same outer context. Their outputs are joined |
 //!
 //! # What the types refuse
 //!

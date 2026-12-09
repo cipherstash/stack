@@ -22,8 +22,8 @@
 //!
 //! | | Encryption | Decryption |
 //! |---|---|---|
-//! | 1 | The value is walked into the declaration's sink | Each adapter adds its part to the contexts |
-//! | 2 | Each adapter adds its part to the contexts | Each operation takes its output, and makes its key requests |
+//! | 1 | The value is walked into the declaration's sink | Each adapter adds its part to the outer context |
+//! | 2 | Each adapter adds its part to the outer context | Each operation takes its output, and makes its key requests |
 //! | 3 | Each operation makes its key requests | |
 //! | 4 | The keys are requested, as one batch | The keys are requested, as one batch |
 //! | 5 | Each operation seals what the walk staged | Each operation opens its output |

@@ -3,7 +3,7 @@
 use recipher_aead::plaintext::Sink;
 use recipher_aead::EncryptError;
 
-use crate::context::DeclarationContext;
+use crate::context::OuterContext;
 use crate::encrypt::Declaration;
 use crate::{KeysetCipher, Pending, StackCipherText, Unspecified};
 
@@ -36,7 +36,11 @@ pub trait EncryptFold: Declaration {
     fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s>;
 
     /// Fold this declaration into the pending encryption of what the walk
-    /// staged, under `contexts`.
+    /// staged, under `outer`.
+    ///
+    /// `outer` is the accumulator of the fold. It has the parts of the
+    /// context that the adapters outside this declaration have added. The
+    /// declaration is the only source of those parts.
     ///
     /// This method sends nothing. It returns a [`Pending`]. The `Pending`
     /// has the key requests, and the step that seals the staged value when
@@ -44,30 +48,30 @@ pub trait EncryptFold: Declaration {
     ///
     /// | Declaration | What its `fold_encrypt` does |
     /// |---|---|
-    /// | An adapter | Adds its own part to `contexts`, and calls `fold_encrypt` of the declaration inside it |
-    /// | An operation | Reads its context from `contexts`, and makes one key request for each leaf of the staged value |
+    /// | An adapter | Adds its own part to `outer`, and calls `fold_encrypt` of the declaration inside it |
+    /// | An operation | Reads its context from `outer`, and makes one key request for each leaf of the staged value |
     ///
     /// A refusal that `fold_encrypt` finds is in the `Pending`. Awaiting
     /// that `Pending` gives the refusal, and sends nothing.
     ///
     /// Only an adapter calls this method, and [`encrypt`](super::EncryptDeclaration::encrypt)
-    /// starts the fold with no part in `contexts`. Only this crate makes a
-    /// [`DeclarationContext`] or adds a part to one.
+    /// starts the fold with no part in `outer`. Only this crate makes an
+    /// [`OuterContext`] or adds a part to one.
     ///
     /// The fold of the [`path`](super::PathDeclaration::path) adapter:
     ///
     /// ```text
-    /// fn fold_encrypt(self, staged, cipher, contexts) -> Pending<StackCipherText, K> {
-    ///     // Add this adapter's path to the contexts.
-    ///     let (inside, contexts) = self.inside(contexts);
-    ///     // Fold the declaration inside, under those contexts.
-    ///     inside.fold_encrypt(staged, cipher, contexts)
+    /// fn fold_encrypt(self, staged, cipher, outer) -> Pending<StackCipherText, K> {
+    ///     // Add this adapter's path to the outer context.
+    ///     let (inside, outer) = self.inside(outer);
+    ///     // Fold the declaration inside, under that outer context.
+    ///     inside.fold_encrypt(staged, cipher, outer)
     /// }
     /// ```
     fn fold_encrypt<'a, K: 'static>(
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Pending<'a, StackCipherText, K>;
 }

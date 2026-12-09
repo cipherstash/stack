@@ -4,13 +4,13 @@ use recipher_aead::plaintext::Tee;
 use recipher_aead::{Node, Plaintext};
 
 use crate::cipher::CipherRef;
-use crate::context::DeclarationContext;
+use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
 use crate::encrypt::traits::Sealed;
 use crate::encrypt::{outputs, Declaration, EncryptFold};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
-/// Two declarations that read one walk, under the same contexts. See
+/// Two declarations that read one walk, under the same outer context. See
 /// [`Declaration::zip`].
 pub struct Zip<A, B>(pub(crate) A, pub(crate) B);
 
@@ -35,11 +35,11 @@ impl<A: EncryptFold, B: EncryptFold> EncryptFold for Zip<A, B> {
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Pending<'a, StackCipherText, K> {
         self.0
-            .fold_encrypt(staged.0, cipher, contexts.clone())
-            .zip(self.1.fold_encrypt(staged.1, cipher, contexts))
+            .fold_encrypt(staged.0, cipher, outer.clone())
+            .zip(self.1.fold_encrypt(staged.1, cipher, outer))
             .try_map(|(first, second)| outputs::join(first, second))
     }
 }
@@ -51,9 +51,9 @@ impl<A: DecryptFold, B: Declaration> DecryptFold for Zip<A, B> {
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K> {
-        self.0.fold_decrypt(encrypted, cipher, contexts)
+        self.0.fold_decrypt(encrypted, cipher, outer)
     }
 }
 
@@ -69,8 +69,8 @@ mod tests {
     // No type says that a `Zip` can encrypt or decrypt yet. So these tests
     // call the steps of a declaration themselves, under the context `users`.
 
-    /// The contexts of a declaration with the one path `users`.
-    fn users() -> DeclarationContext {
+    /// The outer context of a declaration with the one path `users`.
+    fn users() -> OuterContext {
         with_paths(["users"])
     }
 
@@ -169,15 +169,15 @@ mod tests {
     mod given_an_encrypted_value {
         use super::*;
 
-        /// What `zip` opens from `encrypted` under `contexts`, as the
+        /// What `zip` opens from `encrypted` under `outer`, as the
         /// value that was sealed.
         async fn open<A: DecryptFold, B: Declaration>(
             cipher: &StackCipher<FakeDataKeySource>,
             zip: Zip<A, B>,
             encrypted: &mut StackCipherText,
-            contexts: DeclarationContext,
+            outer: OuterContext,
         ) -> Result<u64, Error> {
-            let opened = zip.fold_decrypt(encrypted, cipher.into(), contexts).await?;
+            let opened = zip.fold_decrypt(encrypted, cipher.into(), outer).await?;
             walk_opened(opened)
         }
 
