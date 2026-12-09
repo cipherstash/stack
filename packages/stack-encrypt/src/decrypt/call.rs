@@ -3,6 +3,8 @@
 use std::future::IntoFuture;
 use std::marker::PhantomData;
 
+use zeroize::Zeroize;
+
 use crate::cipher::{walk_opened, CipherRef};
 use crate::context::{GivenValues, OuterContext};
 use crate::decrypt::DecryptFold;
@@ -244,7 +246,7 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
 impl<'a, D, T, K> DecryptCall<'a, D, T, K, (), ()>
 where
     D: DecryptFold,
-    T: Decrypt + 'a,
+    T: Decrypt + Zeroize + 'a,
     K: 'a,
 {
     /// This call as a [`Pending`], to merge with other calls.
@@ -252,10 +254,15 @@ where
     /// The call has every value that it needs, so the declaration is
     /// folded now: each operation takes its output and makes its key
     /// requests. Nothing is sent until the `Pending` is awaited.
+    ///
+    /// The `Pending` is marked as plaintext. When it is merged with other
+    /// calls and a later one fails, the value that this call decrypted is
+    /// wiped before the error is returned.
     pub fn pending(mut self) -> Pending<'a, T, K> {
         self.declaration
             .fold_decrypt(&mut self.encrypted, self.cipher, self.outer)
             .try_map(walk_opened)
+            .wiping()
     }
 }
 
@@ -263,7 +270,7 @@ where
 impl<'a, D, T, K> IntoFuture for DecryptCall<'a, D, T, K, (), ()>
 where
     D: DecryptFold,
-    T: Decrypt + 'a,
+    T: Decrypt + Zeroize + 'a,
     K: 'a,
     Pending<'a, T, K>: IntoFuture,
 {
@@ -285,7 +292,7 @@ mod tests {
     use crate::kms::FakeDataKeySource;
     use crate::plan::PlanError;
     use crate::tests::cipher;
-    use crate::{Error, StackCipher, StackCipherText};
+    use crate::{Error, Pending, StackCipher, StackCipherText};
 
     /// The value 7, encrypted for the tenant 42 and the record 9.
     async fn sealed(cipher: &StackCipher<FakeDataKeySource>) -> StackCipherText {
@@ -379,6 +386,61 @@ mod tests {
             assert!(
                 matches!(opened, Err(Error::Aead)),
                 "expected `Error::Aead` for another record, got: {opened:?}"
+            );
+        }
+    }
+
+    mod given_a_later_call_that_fails {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use recipher_aead::{FromScalar, Logical, Physical};
+        use zeroize::Zeroize;
+
+        use super::*;
+
+        /// Whether a [`Plain`] was wiped. Only the test below reads it.
+        static WIPED: AtomicBool = AtomicBool::new(false);
+
+        /// Stands for decrypted plaintext. It records that it was wiped.
+        struct Plain;
+
+        impl FromScalar for Plain {
+            const EXPECTED: &'static str = "an integer";
+
+            fn from_scalar(_: Option<Logical>, value: Physical<'_>) -> Option<Self> {
+                matches!(value, Physical::Int(_)).then_some(Plain)
+            }
+        }
+
+        impl Zeroize for Plain {
+            fn zeroize(&mut self) {
+                WIPED.store(true, Ordering::SeqCst);
+            }
+        }
+
+        #[tokio::test]
+        async fn wipes_the_value_that_it_decrypted() {
+            let cipher = cipher().await;
+            let keyset = cipher.default_keyset();
+            let encrypted = sealed(&cipher).await;
+            // Fails when it is fulfilled, after the call before it.
+            let failing = Pending::request(&keyset, Vec::new(), |_| Err(Error::ResponseShape));
+
+            let merged: Result<(Plain, ()), _> = ciphertext()
+                .partition(42u64)
+                .bind(9u64)
+                .decrypt(encrypted, &keyset)
+                .pending()
+                .zip(failing)
+                .await;
+
+            assert!(
+                matches!(merged, Err(Error::ResponseShape)),
+                "the merged call should fail with the error of the later call"
+            );
+            assert!(
+                WIPED.load(Ordering::SeqCst),
+                "the decrypted value should be wiped when a later call fails"
             );
         }
     }
