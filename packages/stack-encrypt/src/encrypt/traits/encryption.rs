@@ -1,4 +1,4 @@
-//! The [`EncryptDeclaration`] trait.
+//! The [`EncryptionDeclaration`] trait.
 
 use recipher_aead::{EncryptError, Unencryptable};
 
@@ -16,7 +16,7 @@ use crate::{Encrypt, Error, KeysetCipher, Pending, StackCipherText, Unspecified}
 /// compiler says so:
 ///
 /// ```compile_fail
-/// use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration as _};
+/// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _};
 /// use stack_encrypt::KeysetCipher;
 ///
 /// fn seal<K: 'static>(cipher: &KeysetCipher<'_, K>) {
@@ -27,7 +27,7 @@ use crate::{Encrypt, Error, KeysetCipher, Pending, StackCipherText, Unspecified}
 /// With a path, it compiles:
 ///
 /// ```
-/// use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration as _, PathDeclaration as _};
+/// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
 /// use stack_encrypt::{segment, KeysetCipher};
 ///
 /// fn seal<K: 'static>(cipher: &KeysetCipher<'_, K>) {
@@ -47,7 +47,7 @@ use crate::{Encrypt, Error, KeysetCipher, Pending, StackCipherText, Unspecified}
     message = "`{Self}` cannot encrypt: a ciphertext in it has no context",
     note = "give the declaration a part of a context, such as a path: `.path(segment!(\"users\"))`"
 )]
-pub trait EncryptDeclaration: EncryptFold {
+pub trait EncryptionDeclaration: EncryptFold {
     /// Encrypt `value` as this declaration says.
     ///
     /// The result is a map of each output under its key.
@@ -58,7 +58,7 @@ pub trait EncryptDeclaration: EncryptFold {
     /// | The [`Pending`] is awaited | The keys are requested, as one batch. Each operation then seals what the walk staged |
     ///
     /// ```
-    /// use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration as _, PathDeclaration as _};
+    /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, CipherText, StackCipher};
     ///
@@ -201,7 +201,7 @@ mod tests {
         }
     }
 
-    impl<A: EncryptFold> EncryptDeclaration for Unchecked<A> {}
+    impl<A: EncryptFold> EncryptionDeclaration for Unchecked<A> {}
 
     /// The refusal of the caller's input in `result`.
     fn refusal_of<T>(result: &Result<T, Error>) -> Option<&refusal::Error> {

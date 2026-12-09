@@ -31,7 +31,7 @@ use crate::encrypt::Declaration;
 /// enough for a ciphertext:
 ///
 /// ```
-/// use stack_encrypt::encrypt::{ciphertext, BindDeclaration as _, EncryptDeclaration as _};
+/// use stack_encrypt::encrypt::{ciphertext, BindDeclaration as _, EncryptionDeclaration as _};
 /// use stack_encrypt::KeysetCipher;
 ///
 /// fn seal<K: 'static>(cipher: &KeysetCipher<'_, K>) {

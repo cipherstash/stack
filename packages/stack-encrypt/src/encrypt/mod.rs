@@ -83,8 +83,8 @@
 //! | [`BindDeclaration`] | Takes a bind | [`ciphertext()`], and a declaration with a path, a partition or a bind |
 //! | [`EncryptFold`] | Has the steps of encryption | Every operation and adapter here |
 //! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], and an adapter over a declaration that has it |
-//! | [`EncryptDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a part of a context, and [`passthrough()`] |
-//! | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration) | Can decrypt: it has a ciphertext, and each ciphertext in it has a context | A ciphertext with a part of a context |
+//! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a part of a context, and [`passthrough()`] |
+//! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: it has a ciphertext, and each ciphertext in it has a context | A ciphertext with a part of a context |
 //!
 //! # The outputs
 //!
@@ -93,12 +93,12 @@
 //! data has the same outputs under the same keys. So a value has one
 //! encrypted form, whichever way it was declared.
 //!
-//! [`EncryptDeclaration::encrypt`] is the last call of the chain. The call
+//! [`EncryptionDeclaration::encrypt`] is the last call of the chain. The call
 //! takes the value, and returns a [`Pending`](crate::Pending). Nothing is
 //! sent until the `Pending` is awaited.
 //!
 //! ```
-//! use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration as _, PathDeclaration as _};
+//! use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
 //! use stack_encrypt::{segment, KeysetCipher, Pending, StackCipherText};
 //!
 //! // The context of the ciphertext is `(users, email)`.
@@ -118,6 +118,6 @@ pub mod traits;
 pub use adapters::{Bind, Partition, Path, Zip};
 pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
 pub use traits::{
-    BindDeclaration, Declaration, EncryptDeclaration, EncryptFold, PartitionDeclaration,
+    BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
     PathDeclaration, WalkError,
 };

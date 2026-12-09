@@ -1,4 +1,4 @@
-//! The [`DecryptDeclaration`] trait.
+//! The [`DecryptionDeclaration`] trait.
 
 use crate::cipher::{walk_opened, CipherRef};
 use crate::context::OuterContext;
@@ -19,7 +19,7 @@ use crate::{Decrypt, Pending, StackCipherText};
 /// compiler says so:
 ///
 /// ```compile_fail
-/// use stack_encrypt::decrypt::DecryptDeclaration as _;
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
 /// use stack_encrypt::encrypt::ciphertext;
 /// use stack_encrypt::{StackCipher, StackCipherText};
 ///
@@ -31,7 +31,7 @@ use crate::{Decrypt, Pending, StackCipherText};
 /// With a path, it compiles:
 ///
 /// ```
-/// use stack_encrypt::decrypt::DecryptDeclaration as _;
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
 /// use stack_encrypt::encrypt::{ciphertext, PathDeclaration as _};
 /// use stack_encrypt::{segment, Pending, StackCipher, StackCipherText};
 ///
@@ -51,11 +51,11 @@ use crate::{Decrypt, Pending, StackCipherText};
     message = "`{Self}` cannot decrypt",
     note = "a declaration decrypts when it has a ciphertext, and each ciphertext in it has a context"
 )]
-pub trait DecryptDeclaration: DecryptFold {
+pub trait DecryptionDeclaration: DecryptFold {
     /// Decrypt `encrypted` into a `T`, as this declaration says.
     ///
     /// `encrypted` is what
-    /// [`encrypt`](crate::encrypt::EncryptDeclaration::encrypt) returned: a
+    /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) returned: a
     /// map of each output under its key.
     ///
     /// | When | What happens |
@@ -71,8 +71,8 @@ pub trait DecryptDeclaration: DecryptFold {
     ///   own keyset only.
     ///
     /// ```
-    /// use stack_encrypt::decrypt::DecryptDeclaration as _;
-    /// use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration as _, PathDeclaration as _};
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, CipherText, Error, StackCipher};
     ///
@@ -129,7 +129,7 @@ pub trait DecryptDeclaration: DecryptFold {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::encrypt::{ciphertext, outputs, EncryptDeclaration as _, PathDeclaration as _};
+    use crate::encrypt::{ciphertext, outputs, EncryptionDeclaration as _, PathDeclaration as _};
     use crate::kms::FakeDataKeySource;
     use crate::tests::cipher;
     use crate::{nonempty, segment, EncryptInto as _, Error, StackCipher};

@@ -4,10 +4,10 @@ use recipher_aead::{Node, Plaintext};
 
 use crate::cipher::CipherRef;
 use crate::context::{IntoPath, OuterContext};
-use crate::decrypt::{DecryptDeclaration, DecryptFold};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration};
 use crate::encrypt::traits::Sealed;
 use crate::encrypt::{
-    BindDeclaration, Declaration, EncryptDeclaration, EncryptFold, PartitionDeclaration,
+    BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
     PathDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
@@ -73,11 +73,11 @@ impl<A: BindDeclaration, P: IntoPath> BindDeclaration for Path<A, P> {}
 
 /// A path is a part of the context of a ciphertext and of a term. So a
 /// declaration with a path can encrypt.
-impl<A: PathDeclaration + EncryptFold, P: IntoPath> EncryptDeclaration for Path<A, P> {}
+impl<A: PathDeclaration + EncryptFold, P: IntoPath> EncryptionDeclaration for Path<A, P> {}
 
 /// A declaration with a path can decrypt too, when the declaration inside
 /// has the decrypt step.
-impl<A: PathDeclaration + DecryptFold, P: IntoPath> DecryptDeclaration for Path<A, P> {}
+impl<A: PathDeclaration + DecryptFold, P: IntoPath> DecryptionDeclaration for Path<A, P> {}
 
 #[cfg(test)]
 mod tests {

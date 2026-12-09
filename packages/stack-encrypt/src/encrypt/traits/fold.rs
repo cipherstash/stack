@@ -18,7 +18,7 @@ pub type WalkError = EncryptError<Unspecified>;
 ///
 /// A declaration that has the steps cannot always encrypt. A ciphertext
 /// has them, and it needs a context first. A declaration that can encrypt
-/// implements [`EncryptDeclaration`](super::EncryptDeclaration) too.
+/// implements [`EncryptionDeclaration`](super::EncryptionDeclaration) too.
 pub trait EncryptFold: Declaration {
     /// The plaintext that one walk leaves, in the form that the
     /// declaration needs. Nothing in it is sealed.
@@ -54,7 +54,7 @@ pub trait EncryptFold: Declaration {
     /// A refusal that `fold_encrypt` finds is in the `Pending`. Awaiting
     /// that `Pending` gives the refusal, and sends nothing.
     ///
-    /// Only an adapter calls this method, and [`encrypt`](super::EncryptDeclaration::encrypt)
+    /// Only an adapter calls this method, and [`encrypt`](super::EncryptionDeclaration::encrypt)
     /// starts the fold with no part in `outer`. Only this crate makes an
     /// [`OuterContext`] or adds a part to one.
     ///

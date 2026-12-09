@@ -14,7 +14,7 @@ use crate::{Pending, StackCipherText};
 ///
 /// A declaration that has the step cannot always decrypt. A ciphertext
 /// has it, and it needs a context first. A declaration that can decrypt
-/// implements [`DecryptDeclaration`](super::DecryptDeclaration) too.
+/// implements [`DecryptionDeclaration`](super::DecryptionDeclaration) too.
 ///
 /// | Declaration | Has the step |
 /// |---|---|
@@ -46,7 +46,7 @@ pub trait DecryptFold: Declaration {
     /// The `Pending` resolves to the plaintext. Nothing has read the
     /// plaintext. Each plaintext is wiped when the tree is dropped.
     ///
-    /// Only an adapter calls this method, and [`decrypt`](super::DecryptDeclaration::decrypt)
+    /// Only an adapter calls this method, and [`decrypt`](super::DecryptionDeclaration::decrypt)
     /// starts the fold with no part in `outer`. Only this crate makes an
     /// [`OuterContext`] or adds a part to one.
     ///
