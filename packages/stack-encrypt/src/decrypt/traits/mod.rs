@@ -1,7 +1,7 @@
 //! The traits of decryption.
 
-mod decrypt_declaration;
-mod decrypt_fold;
+mod decryption;
+mod fold;
 
-pub use decrypt_declaration::DecryptDeclaration;
-pub use decrypt_fold::DecryptFold;
+pub use decryption::DecryptionDeclaration;
+pub use fold::DecryptFold;

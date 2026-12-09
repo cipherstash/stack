@@ -4,10 +4,10 @@ use recipher_aead::{Node, Plaintext};
 
 use crate::cipher::CipherRef;
 use crate::context::{IntoPartition, OuterContext};
-use crate::decrypt::{DecryptDeclaration, DecryptFold};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration};
 use crate::encrypt::traits::Sealed;
 use crate::encrypt::{
-    BindDeclaration, Declaration, EncryptDeclaration, EncryptFold, PartitionDeclaration,
+    BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -74,14 +74,14 @@ impl<A: BindDeclaration, P: IntoPartition> BindDeclaration for Partition<A, P> {
 
 /// A partition is a part of the context of a ciphertext and of a term. So
 /// a declaration with a partition can encrypt.
-impl<A: PartitionDeclaration + EncryptFold, P: IntoPartition> EncryptDeclaration
+impl<A: PartitionDeclaration + EncryptFold, P: IntoPartition> EncryptionDeclaration
     for Partition<A, P>
 {
 }
 
 /// A declaration with a partition can decrypt too, when the declaration
 /// inside has the decrypt step.
-impl<A: PartitionDeclaration + DecryptFold, P: IntoPartition> DecryptDeclaration
+impl<A: PartitionDeclaration + DecryptFold, P: IntoPartition> DecryptionDeclaration
     for Partition<A, P>
 {
 }

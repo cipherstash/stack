@@ -5,7 +5,7 @@ error[E0599]: no method named `encrypt` found for struct `stack_encrypt::encrypt
   |                          ^^^^^^^
   |
 help: there is a method `fold_encrypt` with a similar name, but with different arguments
- --> src/encrypt/traits/encrypt_fold.rs
+ --> src/encrypt/traits/fold.rs
   |
   | /     fn fold_encrypt<'a, K: 'static>(
   | |         self,
@@ -22,7 +22,7 @@ error[E0599]: no method named `decrypt` found for struct `stack_encrypt::encrypt
    |                          ^^^^^^^
    |
 help: there is a method `fold_decrypt` with a similar name, but with different arguments
-  --> src/decrypt/traits/decrypt_fold.rs
+  --> src/decrypt/traits/fold.rs
    |
    | /     fn fold_decrypt<'a, K: 'a>(
    | |         self,

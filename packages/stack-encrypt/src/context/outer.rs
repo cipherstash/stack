@@ -8,8 +8,8 @@ use crate::ContextPiece;
 /// The declaration is the only source of the parts. Nothing builds a
 /// context apart from it:
 ///
-/// 1. [`encrypt`](crate::encrypt::EncryptDeclaration::encrypt) and
-///    [`decrypt`](crate::decrypt::DecryptDeclaration::decrypt) start a fold
+/// 1. [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) and
+///    [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt) start a fold
 ///    with an empty accumulator.
 /// 2. Each adapter adds its own part, and hands the accumulator to the
 ///    declaration inside it.

@@ -4,18 +4,18 @@
 //! binds. A ciphertext with one part of any kind can encrypt and decrypt.
 //! `tests/ui/context_parts_out_of_order.rs` has the chains that the
 //! compiler refuses.
-use stack_encrypt::decrypt::{DecryptDeclaration, DecryptFold};
+use stack_encrypt::decrypt::{DecryptionDeclaration, DecryptFold};
 use stack_encrypt::encrypt::{
-    ciphertext, passthrough, BindDeclaration as _, Declaration as _, EncryptDeclaration,
+    ciphertext, passthrough, BindDeclaration as _, Declaration as _, EncryptionDeclaration,
     PartitionDeclaration as _, PathDeclaration as _,
 };
 use stack_encrypt::{nonempty, segment};
 
 /// A declaration that can encrypt and decrypt.
-fn runs(_: impl EncryptDeclaration + DecryptDeclaration) {}
+fn runs(_: impl EncryptionDeclaration + DecryptionDeclaration) {}
 
 /// A declaration that can encrypt.
-fn encrypts(_: impl EncryptDeclaration) {}
+fn encrypts(_: impl EncryptionDeclaration) {}
 
 /// A declaration that has the decrypt step.
 fn has_the_decrypt_step(_: impl DecryptFold) {}

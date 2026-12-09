@@ -17,8 +17,8 @@ pub(crate) mod sealed {
 ///
 /// | Direction | The steps | The call |
 /// |---|---|---|
-/// | Encryption | [`EncryptFold`](super::EncryptFold): each operation and adapter | [`EncryptDeclaration`](super::EncryptDeclaration): a declaration that can encrypt |
-/// | Decryption | [`DecryptFold`](crate::decrypt::DecryptFold): each operation and adapter with an output to open | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration): a declaration that can decrypt |
+/// | Encryption | [`EncryptFold`](super::EncryptFold): each operation and adapter | [`EncryptionDeclaration`](super::EncryptionDeclaration): a declaration that can encrypt |
+/// | Decryption | [`DecryptFold`](crate::decrypt::DecryptFold): each operation and adapter with an output to open | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration): a declaration that can decrypt |
 ///
 /// Only this crate implements this trait, and the traits that need it. So
 /// every declaration is made of the operations and the adapters here.

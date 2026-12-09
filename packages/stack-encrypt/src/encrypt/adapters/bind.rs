@@ -4,9 +4,9 @@ use recipher_aead::{Node, Plaintext};
 
 use crate::cipher::CipherRef;
 use crate::context::{IntoBind, OuterContext};
-use crate::decrypt::{DecryptDeclaration, DecryptFold};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration};
 use crate::encrypt::traits::Sealed;
-use crate::encrypt::{BindDeclaration, Declaration, EncryptDeclaration, EncryptFold};
+use crate::encrypt::{BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a bind. See [`BindDeclaration::bind`].
@@ -67,11 +67,11 @@ impl<A: BindDeclaration, B: IntoBind> BindDeclaration for Bind<A, B> {}
 
 /// A bind is a part of the context of a ciphertext. So a declaration with
 /// a bind can encrypt.
-impl<A: BindDeclaration + EncryptFold, B: IntoBind> EncryptDeclaration for Bind<A, B> {}
+impl<A: BindDeclaration + EncryptFold, B: IntoBind> EncryptionDeclaration for Bind<A, B> {}
 
 /// A declaration with a bind can decrypt too, when the declaration inside
 /// has the decrypt step.
-impl<A: BindDeclaration + DecryptFold, B: IntoBind> DecryptDeclaration for Bind<A, B> {}
+impl<A: BindDeclaration + DecryptFold, B: IntoBind> DecryptionDeclaration for Bind<A, B> {}
 
 #[cfg(test)]
 mod tests {

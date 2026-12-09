@@ -9,7 +9,7 @@ error[E0599]: no method named `encrypt` found for struct `EncryptedCustomerProfi
    |
    = help: items from traits can only be used if the trait is implemented and in scope
    = note: the following traits define an item `encrypt`, perhaps you need to implement one of them:
-           candidate #1: `EncryptDeclaration`
+           candidate #1: `EncryptionDeclaration`
            candidate #2: `TargetResolver`
            candidate #3: `cipher::stream::AsyncStreamCipher`
            candidate #4: `rustls::crypto::cipher::MessageEncrypter`

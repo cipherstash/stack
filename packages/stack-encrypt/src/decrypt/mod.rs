@@ -1,11 +1,11 @@
 //! An encrypted value becomes a plaintext.
 //!
 //! The [declaration](crate::encrypt) that encrypted a value decrypts it.
-//! [`DecryptDeclaration`] is the trait of a declaration that can decrypt.
-//! [`DecryptDeclaration::decrypt`] is the call:
+//! [`DecryptionDeclaration`] is the trait of a declaration that can decrypt.
+//! [`DecryptionDeclaration::decrypt`] is the call:
 //!
 //! ```
-//! use stack_encrypt::decrypt::DecryptDeclaration as _;
+//! use stack_encrypt::decrypt::DecryptionDeclaration as _;
 //! use stack_encrypt::encrypt::{ciphertext, PathDeclaration as _};
 //! use stack_encrypt::{segment, Pending, StackCipher, StackCipherText};
 //!
@@ -44,4 +44,4 @@
 
 mod traits;
 
-pub use traits::{DecryptDeclaration, DecryptFold};
+pub use traits::{DecryptFold, DecryptionDeclaration};

@@ -14,8 +14,8 @@
 //! that the view shows are the same.
 #![cfg(feature = "testing")]
 
-use stack_encrypt::decrypt::DecryptDeclaration;
-use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration, PathDeclaration as _};
+use stack_encrypt::decrypt::DecryptionDeclaration;
+use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration, PathDeclaration as _};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::{assert_context, segment, CallContexts, StackCipher, StackCipherText};
 
@@ -38,7 +38,9 @@ struct Calls {
 
 /// The contexts of an encrypt call and of a decrypt call. `declaration`
 /// builds the same declaration each time it is called.
-async fn calls<D: EncryptDeclaration + DecryptDeclaration>(declaration: impl Fn() -> D) -> Calls {
+async fn calls<D: EncryptionDeclaration + DecryptionDeclaration>(
+    declaration: impl Fn() -> D,
+) -> Calls {
     let cipher = cipher().await;
     let keyset = cipher.default_keyset();
     let encrypt = declaration().encrypt(EMAIL, &keyset).context();

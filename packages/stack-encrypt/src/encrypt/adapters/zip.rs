@@ -61,7 +61,7 @@ impl<A: DecryptFold, B: Declaration> DecryptFold for Zip<A, B> {
 mod tests {
     use super::*;
     use crate::cipher::walk_opened;
-    use crate::encrypt::{ciphertext, passthrough, EncryptDeclaration as _};
+    use crate::encrypt::{ciphertext, passthrough, EncryptionDeclaration as _};
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
     use crate::{CipherText, Encrypt as _, Error, StackCipher};
