@@ -43,11 +43,14 @@ pub(crate) fn with_paths<const N: usize>(paths: [&'static str; N]) -> OuterConte
 }
 
 /// Encrypt the value 7 as `declaration` says, under `outer`.
-pub(crate) async fn seal<D: EncryptFold>(
+pub(crate) async fn seal<D>(
     cipher: &StackCipher<FakeDataKeySource>,
     declaration: D,
     outer: OuterContext,
-) -> StackCipherText {
+) -> StackCipherText
+where
+    D: EncryptFold,
+{
     let mut staged = D::StagedPlaintext::default();
     let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
     assert!(walked, "the walk should take the value");
@@ -64,12 +67,15 @@ pub(crate) fn sealed_node(mut encrypted: StackCipherText) -> StackCipherText {
 
 /// What `declaration` opens from `encrypted` under `outer`, as the value
 /// that was sealed.
-pub(crate) async fn open<D: DecryptFold>(
+pub(crate) async fn open<D>(
     cipher: &StackCipher<FakeDataKeySource>,
     declaration: D,
     mut encrypted: StackCipherText,
     outer: OuterContext,
-) -> Result<u64, Error> {
+) -> Result<u64, Error>
+where
+    D: DecryptFold,
+{
     let opened = declaration
         .fold_decrypt(&mut encrypted, cipher.into(), outer)
         .await?;

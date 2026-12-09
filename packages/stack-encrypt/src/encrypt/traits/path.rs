@@ -36,7 +36,10 @@ use crate::encrypt::Declaration;
 /// ```
 pub trait PathDeclaration: Declaration {
     /// This declaration with `path` as the next part of its context.
-    fn path<P: IntoPath>(self, path: P) -> Path<Self, P> {
+    fn path<P>(self, path: P) -> Path<Self, P>
+    where
+        P: IntoPath,
+    {
         Path(self, path)
     }
 }

@@ -34,7 +34,10 @@ use crate::encrypt::Declaration;
 /// use stack_encrypt::encrypt::{ciphertext, BindDeclaration as _, EncryptionDeclaration as _};
 /// use stack_encrypt::KeysetCipher;
 ///
-/// fn seal<K: 'static>(cipher: &KeysetCipher<'_, K>) {
+/// fn seal<K>(cipher: &KeysetCipher<'_, K>)
+/// where
+///     K: 'static,
+/// {
 ///     let pending = ciphertext().bind(42u64).encrypt("ada@example.com", cipher);
 /// #   let _ = pending;
 /// }
@@ -67,7 +70,10 @@ use crate::encrypt::Declaration;
 pub trait BindDeclaration: Declaration {
     /// This declaration with `bind` as the next part of the context of its
     /// ciphertext.
-    fn bind<B: IntoBind>(self, bind: B) -> Bind<Self, B> {
+    fn bind<B>(self, bind: B) -> Bind<Self, B>
+    where
+        B: IntoBind,
+    {
         Bind(self, bind)
     }
 }

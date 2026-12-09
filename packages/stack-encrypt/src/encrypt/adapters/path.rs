@@ -15,7 +15,10 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// A declaration with a path. See [`PathDeclaration::path`].
 pub struct Path<A, P>(pub(crate) A, pub(crate) P);
 
-impl<A, P: IntoPath> Path<A, P> {
+impl<A, P> Path<A, P>
+where
+    P: IntoPath,
+{
     /// The declaration inside, and `outer` with this adapter's path
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
@@ -26,12 +29,20 @@ impl<A, P: IntoPath> Path<A, P> {
 
 impl<A, P> PrivateTrait for Path<A, P> {}
 
-impl<A: Declaration, P: IntoPath> Declaration for Path<A, P> {
+impl<A, P> Declaration for Path<A, P>
+where
+    A: Declaration,
+    P: IntoPath,
+{
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = A::GivenBinds;
 }
 
-impl<A: EncryptFold, P: IntoPath> EncryptFold for Path<A, P> {
+impl<A, P> EncryptFold for Path<A, P>
+where
+    A: EncryptFold,
+    P: IntoPath,
+{
     type StagedPlaintext = A::StagedPlaintext;
     type Sink<'s>
         = A::Sink<'s>
@@ -42,45 +53,80 @@ impl<A: EncryptFold, P: IntoPath> EncryptFold for Path<A, P> {
         self.0.sink(staged)
     }
 
-    fn fold_encrypt<'a, K: 'static>(
+    fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-    ) -> Pending<'a, StackCipherText, K> {
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
         let (inside, outer) = self.inside(outer);
         inside.fold_encrypt(staged, cipher, outer)
     }
 }
 
-impl<A: DecryptFold, P: IntoPath> DecryptFold for Path<A, P> {
-    fn fold_decrypt<'a, K: 'a>(
+impl<A, P> DecryptFold for Path<A, P>
+where
+    A: DecryptFold,
+    P: IntoPath,
+{
+    fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> Pending<'a, Node<Plaintext>, K> {
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
         let (inside, outer) = self.inside(outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
 }
 
 /// A path can follow a path.
-impl<A: PathDeclaration, P: IntoPath> PathDeclaration for Path<A, P> {}
+impl<A, P> PathDeclaration for Path<A, P>
+where
+    A: PathDeclaration,
+    P: IntoPath,
+{
+}
 
 /// A partition can follow a path.
-impl<A: PartitionDeclaration, P: IntoPath> PartitionDeclaration for Path<A, P> {}
+impl<A, P> PartitionDeclaration for Path<A, P>
+where
+    A: PartitionDeclaration,
+    P: IntoPath,
+{
+}
 
 /// A bind can follow a path, when the declaration inside takes a bind.
-impl<A: BindDeclaration, P: IntoPath> BindDeclaration for Path<A, P> {}
+impl<A, P> BindDeclaration for Path<A, P>
+where
+    A: BindDeclaration,
+    P: IntoPath,
+{
+}
 
 /// A path is a part of the context of a ciphertext and of a term. So a
 /// declaration with a path can encrypt.
-impl<A: PathDeclaration + EncryptFold, P: IntoPath> EncryptionDeclaration for Path<A, P> {}
+impl<A, P> EncryptionDeclaration for Path<A, P>
+where
+    A: PathDeclaration + EncryptFold,
+    P: IntoPath,
+{
+}
 
 /// A declaration with a path can decrypt too, when the declaration inside
 /// has the decrypt step.
-impl<A: PathDeclaration + DecryptFold, P: IntoPath> DecryptionDeclaration for Path<A, P> {}
+impl<A, P> DecryptionDeclaration for Path<A, P>
+where
+    A: PathDeclaration + DecryptFold,
+    P: IntoPath,
+{
+}
 
 #[cfg(test)]
 mod tests {

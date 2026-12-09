@@ -43,7 +43,10 @@ pub trait IntoBind: PrivateTrait {
     fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static>;
 }
 
-impl<'c, T: IntoContext<'c>> IntoBind for NonEmpty<T> {
+impl<'c, T> IntoBind for NonEmpty<T>
+where
+    T: IntoContext<'c>,
+{
     type Given<Inner> = Inner;
 
     fn into_bind(self, _: &mut OuterContext) -> ContextPiece<'static> {

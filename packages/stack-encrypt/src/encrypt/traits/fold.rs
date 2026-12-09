@@ -68,10 +68,12 @@ pub trait EncryptFold: Declaration {
     ///     inside.fold_encrypt(staged, cipher, outer)
     /// }
     /// ```
-    fn fold_encrypt<'a, K: 'static>(
+    fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-    ) -> Pending<'a, StackCipherText, K>;
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static;
 }

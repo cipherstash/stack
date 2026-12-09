@@ -10,7 +10,10 @@ use stack_encrypt::encrypt::{
 };
 use stack_encrypt::KeysetCipher;
 
-fn calls<K: 'static>(keyset: &KeysetCipher<'_, K>) {
+fn calls<K>(keyset: &KeysetCipher<'_, K>)
+where
+    K: 'static,
+{
     // The declaration takes no partition from the caller.
     let _ = ciphertext()
         .partition(42u64)

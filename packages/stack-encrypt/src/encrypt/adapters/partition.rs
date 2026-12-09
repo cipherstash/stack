@@ -15,7 +15,10 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// [`PartitionDeclaration::partition`].
 pub struct Partition<A, P>(pub(crate) A, pub(crate) P);
 
-impl<A, P: IntoPartition> Partition<A, P> {
+impl<A, P> Partition<A, P>
+where
+    P: IntoPartition,
+{
     /// The declaration inside, and `outer` with this adapter's partition
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
@@ -27,12 +30,20 @@ impl<A, P: IntoPartition> Partition<A, P> {
 
 impl<A, P> PrivateTrait for Partition<A, P> {}
 
-impl<A: Declaration, P: IntoPartition> Declaration for Partition<A, P> {
+impl<A, P> Declaration for Partition<A, P>
+where
+    A: Declaration,
+    P: IntoPartition,
+{
     type GivenPartitions = P::Given<A::GivenPartitions>;
     type GivenBinds = A::GivenBinds;
 }
 
-impl<A: EncryptFold, P: IntoPartition> EncryptFold for Partition<A, P> {
+impl<A, P> EncryptFold for Partition<A, P>
+where
+    A: EncryptFold,
+    P: IntoPartition,
+{
     type StagedPlaintext = A::StagedPlaintext;
     type Sink<'s>
         = A::Sink<'s>
@@ -43,24 +54,34 @@ impl<A: EncryptFold, P: IntoPartition> EncryptFold for Partition<A, P> {
         self.0.sink(staged)
     }
 
-    fn fold_encrypt<'a, K: 'static>(
+    fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-    ) -> Pending<'a, StackCipherText, K> {
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
         let (inside, outer) = self.inside(outer);
         inside.fold_encrypt(staged, cipher, outer)
     }
 }
 
-impl<A: DecryptFold, P: IntoPartition> DecryptFold for Partition<A, P> {
-    fn fold_decrypt<'a, K: 'a>(
+impl<A, P> DecryptFold for Partition<A, P>
+where
+    A: DecryptFold,
+    P: IntoPartition,
+{
+    fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> Pending<'a, Node<Plaintext>, K> {
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
         let (inside, outer) = self.inside(outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
@@ -70,23 +91,37 @@ impl<A: DecryptFold, P: IntoPartition> DecryptFold for Partition<A, P> {
 // partition.
 
 /// A partition can follow a partition.
-impl<A: PartitionDeclaration, P: IntoPartition> PartitionDeclaration for Partition<A, P> {}
+impl<A, P> PartitionDeclaration for Partition<A, P>
+where
+    A: PartitionDeclaration,
+    P: IntoPartition,
+{
+}
 
 /// A bind can follow a partition, when the declaration inside takes a
 /// bind.
-impl<A: BindDeclaration, P: IntoPartition> BindDeclaration for Partition<A, P> {}
+impl<A, P> BindDeclaration for Partition<A, P>
+where
+    A: BindDeclaration,
+    P: IntoPartition,
+{
+}
 
 /// A partition is a part of the context of a ciphertext and of a term. So
 /// a declaration with a partition can encrypt.
-impl<A: PartitionDeclaration + EncryptFold, P: IntoPartition> EncryptionDeclaration
-    for Partition<A, P>
+impl<A, P> EncryptionDeclaration for Partition<A, P>
+where
+    A: PartitionDeclaration + EncryptFold,
+    P: IntoPartition,
 {
 }
 
 /// A declaration with a partition can decrypt too, when the declaration
 /// inside has the decrypt step.
-impl<A: PartitionDeclaration + DecryptFold, P: IntoPartition> DecryptionDeclaration
-    for Partition<A, P>
+impl<A, P> DecryptionDeclaration for Partition<A, P>
+where
+    A: PartitionDeclaration + DecryptFold,
+    P: IntoPartition,
 {
 }
 

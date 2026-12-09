@@ -44,12 +44,15 @@ where
         Tee(self.0.sink(&mut staged.0), self.1.sink(&mut staged.1))
     }
 
-    fn fold_encrypt<'a, K: 'static>(
+    fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-    ) -> Pending<'a, StackCipherText, K> {
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
         self.0
             .fold_encrypt(staged.0, cipher, outer.clone())
             .zip(self.1.fold_encrypt(staged.1, cipher, outer))
@@ -64,12 +67,15 @@ where
     A: DecryptFold,
     B: Declaration<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
 {
-    fn fold_decrypt<'a, K: 'a>(
+    fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> Pending<'a, Node<Plaintext>, K> {
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
         self.0.fold_decrypt(encrypted, cipher, outer)
     }
 }

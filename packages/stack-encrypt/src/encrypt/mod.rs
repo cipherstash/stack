@@ -113,11 +113,14 @@
 //! use stack_encrypt::{segment, KeysetCipher, Pending, StackCipherText};
 //!
 //! // The context is `((users, tenant), record)`.
-//! fn seal<'a, K: 'static>(
+//! fn seal<'a, K>(
 //!     tenant: u64,
 //!     record: u128,
 //!     keyset: &'a KeysetCipher<'_, K>,
-//! ) -> Pending<'a, StackCipherText, K> {
+//! ) -> Pending<'a, StackCipherText, K>
+//! where
+//!     K: 'static,
+//! {
 //!     ciphertext()
 //!         .path(segment!("users"))
 //!         .partition(given::<u64>())
@@ -144,7 +147,10 @@
 //! use stack_encrypt::{segment, KeysetCipher, Pending, StackCipherText};
 //!
 //! // The context of the ciphertext is `(users, email)`.
-//! fn seal<'a, K: 'static>(keyset: &'a KeysetCipher<'_, K>) -> Pending<'a, StackCipherText, K> {
+//! fn seal<'a, K>(keyset: &'a KeysetCipher<'_, K>) -> Pending<'a, StackCipherText, K>
+//! where
+//!     K: 'static,
+//! {
 //!     ciphertext()
 //!         .path(segment!("users"))
 //!         .path(segment!("email"))
