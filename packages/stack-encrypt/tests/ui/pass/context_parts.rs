@@ -4,12 +4,12 @@
 //! binds. A ciphertext with one part of any kind can encrypt and decrypt.
 //! `tests/ui/context_parts_out_of_order.rs` has the chains that the
 //! compiler refuses.
+use stack_encrypt::context::given;
 use stack_encrypt::decrypt::{DecryptFold, DecryptionDeclaration};
 use stack_encrypt::encrypt::{
     ciphertext, passthrough, BindDeclaration as _, Declaration as _, EncryptionDeclaration,
     PartitionDeclaration as _, PathDeclaration as _,
 };
-use stack_encrypt::context::given;
 use stack_encrypt::{nonempty, segment, KeysetCipher, StackCipher, StackCipherText};
 
 /// A declaration that can encrypt and decrypt.
@@ -25,11 +25,10 @@ fn encrypts(_: impl EncryptionDeclaration) {}
 fn has_the_decrypt_step(_: impl DecryptFold) {}
 
 /// The calls of a declaration with parts that the caller gives.
-fn given_parts<K: 'static>(
-    keyset: &KeysetCipher<'_, K>,
-    cipher: &StackCipher<K>,
-    encrypted: StackCipherText,
-) {
+fn given_parts<K>(keyset: &KeysetCipher<'_, K>, cipher: &StackCipher<K>, encrypted: StackCipherText)
+where
+    K: 'static,
+{
     // One given partition takes one value.
     let _ = ciphertext()
         .partition(given::<u64>())

@@ -21,29 +21,66 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// | A given bind | [`with_bind`](Self::with_bind) |
 /// | No given part | Nothing |
 ///
-/// A call that has every value can be awaited. [`pending`](Self::pending)
-/// gives it as a [`Pending`], to merge with other calls into one key
-/// request.
+/// A call that has every value can be awaited:
+///
+/// ```
+/// use stack_encrypt::context::given;
+/// use stack_encrypt::encrypt::{
+///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
+/// };
+/// use stack_encrypt::kms::FakeDataKeySource;
+/// use stack_encrypt::{segment, StackCipher};
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// let cipher = StackCipher::builder()
+///     .kms(FakeDataKeySource::new())
+///     .init()
+///     .await?;
+/// let keyset = cipher.default_keyset();
+///
+/// // The value is walked. Nothing is sent.
+/// let call = ciphertext()
+///     .path(segment!("users"))
+///     .partition(given::<u64>())
+///     .encrypt("ada@example.com", &keyset);
+///
+/// // The call has the tenant now, so it can be awaited. The key is
+/// // requested, and the value is sealed.
+/// let encrypted = call.with_partition(42u64).await?;
+/// # let _ = encrypted;
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
 ///
 /// A call that lacks a value cannot be awaited, and the compiler says so:
 ///
 /// ```compile_fail
 /// use stack_encrypt::context::given;
 /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _};
-/// use stack_encrypt::{Error, KeysetCipher, StackCipherText};
+/// use stack_encrypt::kms::FakeDataKeySource;
+/// use stack_encrypt::StackCipher;
 ///
-/// async fn seal<K: 'static>(keyset: &KeysetCipher<'_, K>) -> Result<StackCipherText, Error> {
-///     ciphertext()
-///         .partition(given::<u64>())
-///         .encrypt("ada@example.com", keyset)
-///         .await
-/// }
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// let cipher = StackCipher::builder()
+///     .kms(FakeDataKeySource::new())
+///     .init()
+///     .await?;
+/// let keyset = cipher.default_keyset();
+/// let encrypted = ciphertext()
+///     .partition(given::<u64>())
+///     .encrypt("ada@example.com", &keyset)
+///     .await?;
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
 /// ```
 ///
 /// `P` and `B` are the lists of the partitions and the binds that the call
 /// still needs. Each is `()` when the call needs none.
 #[must_use = "an `EncryptCall` does nothing until it is awaited, or until its `Pending` is"]
-pub struct EncryptCall<'a, D: EncryptFold, K, P, B> {
+pub struct EncryptCall<'a, D, K, P, B>
+where
+    D: EncryptFold,
+{
     declaration: D,
     /// What the walk staged, or why the walk refused the value.
     staged: Result<D::StagedPlaintext, Error>,
@@ -53,7 +90,10 @@ pub struct EncryptCall<'a, D: EncryptFold, K, P, B> {
     needs: PhantomData<fn() -> (P, B)>,
 }
 
-impl<'a, D: EncryptFold, K> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds> {
+impl<'a, D, K> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds>
+where
+    D: EncryptFold,
+{
     /// A call that has no value from the caller yet.
     pub(crate) fn new(
         declaration: D,
@@ -70,73 +110,375 @@ impl<'a, D: EncryptFold, K> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBi
     }
 }
 
-impl<'a, D: EncryptFold, K, P, B> EncryptCall<'a, D, K, P, B> {
+impl<'a, D, K, P, B> EncryptCall<'a, D, K, P, B>
+where
+    D: EncryptFold,
+{
     /// Give the partitions that the declaration takes from the caller.
     ///
-    /// One [`given`](crate::context::given()) partition takes one value.
-    /// Several take a tuple, in the order of the declaration:
+    /// A partition splits data into groups. A value that is encrypted for
+    /// one group does not decrypt for another.
+    ///
+    /// # One partition: the tenant of a request
+    ///
+    /// The declaration says the type, and each request gives its tenant.
+    /// `TenantId` is a type of the application:
+    ///
+    /// ```
+    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
+    /// };
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, ContextPiece, IntoContext, MaybeEmpty, StackCipher};
+    ///
+    /// /// The ID of a tenant.
+    /// struct TenantId(u64);
+    ///
+    /// impl MaybeEmpty for TenantId {
+    ///     fn is_empty(&self) -> bool {
+    ///         false
+    ///     }
+    /// }
+    ///
+    /// impl<'a> IntoContext<'a> for TenantId {
+    ///     fn into_context(self) -> ContextPiece<'a> {
+    ///         self.0.into_context()
+    ///     }
+    /// }
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    ///
+    /// // The context is `((users, email), 42)`.
+    /// let encrypted = ciphertext()
+    ///     .path(segment!("users"))
+    ///     .path(segment!("email"))
+    ///     .partition(given::<TenantId>())
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition(TenantId(42))
+    ///     .await?;
+    /// # let _ = encrypted;
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// # Several partitions: a tuple
+    ///
+    /// Several [`given`](crate::context::given()) partitions take a tuple,
+    /// in the order of the declaration. Here the context is
+    /// `((users, eu), 42)`:
+    ///
+    /// ```
+    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
+    /// };
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let region = String::from("eu");
+    /// let tenant = 42u64;
+    ///
+    /// let encrypted = ciphertext()
+    ///     .path(segment!("users"))
+    ///     .partition(given::<String>())
+    ///     .partition(given::<u64>())
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition((region, tenant))
+    ///     .await?;
+    /// # let _ = encrypted;
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// A partition that the declaration fixes takes no value. Only the
+    /// given ones are in the tuple:
     ///
     /// ```
     /// use stack_encrypt::context::given;
     /// use stack_encrypt::encrypt::{
     ///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _,
     /// };
-    /// use stack_encrypt::{KeysetCipher, Pending, StackCipherText};
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{nonempty, StackCipher};
     ///
-    /// fn seal<'a, K: 'static>(
-    ///     keyset: &'a KeysetCipher<'_, K>,
-    /// ) -> Pending<'a, StackCipherText, K> {
-    ///     ciphertext()
-    ///         .partition(given::<&str>())
-    ///         .partition(given::<u64>())
-    ///         .encrypt("ada@example.com", keyset)
-    ///         .with_partition(("eu", 42u64))
-    ///         .pending()
-    /// }
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    ///
+    /// // The context is `(production, 42)`.
+    /// let encrypted = ciphertext()
+    ///     .partition(nonempty!("production"))
+    ///     .partition(given::<u64>())
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition(42u64)
+    ///     .await?;
+    /// # let _ = encrypted;
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
     /// ```
     ///
+    /// # What the compiler refuses
+    ///
     /// The values must match the declaration in number, in type and in
-    /// order. A declaration with no given partition takes none, so this
-    /// call does not compile:
+    /// order. A declaration with no given partition takes none:
     ///
     /// ```compile_fail
     /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _};
-    /// use stack_encrypt::KeysetCipher;
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::StackCipher;
     ///
-    /// fn seal<K: 'static>(keyset: &KeysetCipher<'_, K>) {
-    ///     let call = ciphertext()
-    ///         .partition(42u64)
-    ///         .encrypt("ada@example.com", keyset)
-    ///         .with_partition(42u64);
-    /// }
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let call = ciphertext()
+    ///     .partition(42u64)
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition(42u64);
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
     /// ```
-    pub fn with_partition<V: GivenValues<P>>(self, values: V) -> EncryptCall<'a, D, K, (), B> {
-        EncryptCall {
-            declaration: self.declaration,
-            staged: self.staged,
-            cipher: self.cipher,
-            outer: self.outer.with_given_partitions(values.into_parts()),
-            needs: PhantomData,
-        }
+    ///
+    /// A value of another type than the declaration says:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _};
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::StackCipher;
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let call = ciphertext()
+    ///     .partition(given::<u64>())
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition("tenant-a");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// # An empty value
+    ///
+    /// A value from the caller can be empty, such as an empty `String`. The
+    /// call is then refused when it runs, with
+    /// [`PlanError::EmptyPart`](crate::PlanError::EmptyPart). No key is
+    /// requested.
+    pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
+    where
+        V: GivenValues<P>,
+    {
+        self.with_outer(|outer| outer.with_given_partitions(values.into_parts()))
     }
 
-    /// Give the binds that the declaration takes from the caller, as
-    /// [`with_partition`](Self::with_partition) gives the partitions.
-    pub fn with_bind<V: GivenValues<B>>(self, values: V) -> EncryptCall<'a, D, K, P, ()> {
+    /// Give the binds that the declaration takes from the caller.
+    ///
+    /// A bind ties one ciphertext to one record. A ciphertext that is
+    /// copied to another record does not decrypt there.
+    ///
+    /// # One bind: the ID of a record
+    ///
+    /// ```
+    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PathDeclaration as _,
+    /// };
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, Error, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let email = || {
+    ///     ciphertext()
+    ///         .path(segment!("users"))
+    ///         .path(segment!("email"))
+    ///         .bind(given::<u128>())
+    /// };
+    ///
+    /// // The email of the record 7.
+    /// let encrypted = email()
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_bind(7u128)
+    ///     .await?;
+    ///
+    /// // It does not decrypt as the email of the record 8.
+    /// let moved: Result<String, _> = email()
+    ///     .decrypt(encrypted, &cipher)
+    ///     .with_bind(8u128)
+    ///     .await;
+    /// assert!(matches!(moved, Err(Error::Aead)));
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// # A partition and a bind
+    ///
+    /// The two calls can be in either order. Here the context is
+    /// `((users, 42), 7)`:
+    ///
+    /// ```
+    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
+    ///     PathDeclaration as _,
+    /// };
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let tenant = 42u64;
+    /// let record = 7u128;
+    ///
+    /// let encrypted = ciphertext()
+    ///     .path(segment!("users"))
+    ///     .partition(given::<u64>())
+    ///     .bind(given::<u128>())
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition(tenant)
+    ///     .with_bind(record)
+    ///     .await?;
+    /// # let _ = encrypted;
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// # Several binds: a tuple
+    ///
+    /// Several given binds take a tuple, in the order of the declaration,
+    /// as [`with_partition`](Self::with_partition) does. Here a value is
+    /// tied to a record and to one version of it:
+    ///
+    /// ```
+    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::encrypt::{ciphertext, BindDeclaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::StackCipher;
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let record = 7u128;
+    /// let version = 3u32;
+    ///
+    /// let encrypted = ciphertext()
+    ///     .bind(given::<u128>())
+    ///     .bind(given::<u32>())
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_bind((record, version))
+    ///     .await?;
+    /// # let _ = encrypted;
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// The compiler refuses the same calls as for
+    /// [`with_partition`](Self::with_partition). One is a value that does
+    /// not match the declaration. The other is a value for a declaration
+    /// with no given bind.
+    pub fn with_bind<V>(self, values: V) -> EncryptCall<'a, D, K, P, ()>
+    where
+        V: GivenValues<B>,
+    {
+        self.with_outer(|outer| outer.with_given_binds(values.into_parts()))
+    }
+
+    /// This call with the values from the caller changed by `change`, and
+    /// with the lists `P2` and `B2` of what it still needs.
+    fn with_outer<P2, B2>(
+        self,
+        change: impl FnOnce(OuterContext) -> OuterContext,
+    ) -> EncryptCall<'a, D, K, P2, B2> {
         EncryptCall {
             declaration: self.declaration,
             staged: self.staged,
             cipher: self.cipher,
-            outer: self.outer.with_given_binds(values.into_parts()),
+            outer: change(self.outer),
             needs: PhantomData,
         }
     }
 }
 
-impl<'a, D: EncryptFold, K: 'static> EncryptCall<'a, D, K, (), ()> {
-    /// This call as a [`Pending`]. The call has every value that it needs,
-    /// so the declaration is folded now: each operation makes its key
-    /// requests. Nothing is sent until the `Pending` is awaited.
+impl<'a, D, K> EncryptCall<'a, D, K, (), ()>
+where
+    D: EncryptFold,
+    K: 'static,
+{
+    /// This call as a [`Pending`], to merge with other calls.
+    ///
+    /// The call has every value that it needs, so the declaration is
+    /// folded now: each operation makes its key requests. Nothing is sent
+    /// until the `Pending` is awaited.
+    ///
+    /// Two calls that are merged make one key request:
+    ///
+    /// ```
+    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
+    /// };
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let email = || {
+    ///     ciphertext()
+    ///         .path(segment!("users"))
+    ///         .partition(given::<u64>())
+    /// };
+    ///
+    /// let ada = email()
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition(1u64)
+    ///     .pending();
+    /// let grace = email()
+    ///     .encrypt("grace@example.com", &keyset)
+    ///     .with_partition(2u64)
+    ///     .pending();
+    ///
+    /// // One key request for the two values.
+    /// let (ada, grace) = ada.zip(grace).await?;
+    /// # let _ = (ada, grace);
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
     pub fn pending(self) -> Pending<'a, StackCipherText, K> {
         match self.staged {
             Ok(staged) => self
@@ -148,8 +490,10 @@ impl<'a, D: EncryptFold, K: 'static> EncryptCall<'a, D, K, (), ()> {
 }
 
 /// A call that has every value can be awaited.
-impl<'a, D: EncryptFold, K: 'static> IntoFuture for EncryptCall<'a, D, K, (), ()>
+impl<'a, D, K> IntoFuture for EncryptCall<'a, D, K, (), ()>
 where
+    D: EncryptFold,
+    K: 'static,
     Pending<'a, StackCipherText, K>: IntoFuture,
 {
     type Output = <Pending<'a, StackCipherText, K> as IntoFuture>::Output;

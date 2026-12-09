@@ -45,12 +45,15 @@ impl EncryptFold for Ciphertext {
         EncryptSink::into(staged)
     }
 
-    fn fold_encrypt<'a, K: 'static>(
+    fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-    ) -> Pending<'a, StackCipherText, K> {
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
         let Some(tree) = staged else {
             return Pending::failed(cipher, Error::Aead);
         };
@@ -65,12 +68,15 @@ impl EncryptFold for Ciphertext {
 }
 
 impl DecryptFold for Ciphertext {
-    fn fold_decrypt<'a, K: 'a>(
+    fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> Pending<'a, Node<Plaintext>, K> {
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
         let sealed = match outputs::take_ciphertext(encrypted) {
             Ok(sealed) => sealed,
             Err(error) => return Pending::failed(cipher, error),

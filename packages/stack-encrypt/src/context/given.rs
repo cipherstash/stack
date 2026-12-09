@@ -12,7 +12,10 @@ pub struct Given<T>(PhantomData<fn() -> T>);
 impl<T> PrivateTrait for Given<T> {}
 
 /// The caller gives this partition.
-impl<T: IntoContext<'static> + MaybeEmpty> IntoPartition for Given<T> {
+impl<T> IntoPartition for Given<T>
+where
+    T: IntoContext<'static> + MaybeEmpty,
+{
     type Given<Inner> = (T, Inner);
 
     fn into_partition(self, outer: &mut OuterContext) -> ContextPiece<'static> {
@@ -21,7 +24,10 @@ impl<T: IntoContext<'static> + MaybeEmpty> IntoPartition for Given<T> {
 }
 
 /// The caller gives this bind.
-impl<T: IntoContext<'static> + MaybeEmpty> IntoBind for Given<T> {
+impl<T> IntoBind for Given<T>
+where
+    T: IntoContext<'static> + MaybeEmpty,
+{
     type Given<Inner> = (T, Inner);
 
     fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static> {
@@ -44,10 +50,13 @@ impl<T: IntoContext<'static> + MaybeEmpty> IntoBind for Given<T> {
 /// use stack_encrypt::{segment, KeysetCipher, Pending, StackCipherText};
 ///
 /// // The context is `(users, tenant)`, for the tenant of each call.
-/// fn seal<'a, K: 'static>(
+/// fn seal<'a, K>(
 ///     tenant: u64,
 ///     keyset: &'a KeysetCipher<'_, K>,
-/// ) -> Pending<'a, StackCipherText, K> {
+/// ) -> Pending<'a, StackCipherText, K>
+/// where
+///     K: 'static,
+/// {
 ///     ciphertext()
 ///         .path(segment!("users"))
 ///         .partition(given::<u64>())
@@ -60,7 +69,10 @@ impl<T: IntoContext<'static> + MaybeEmpty> IntoBind for Given<T> {
 /// A value that the caller gives can be empty, such as an empty `String`.
 /// An empty value is refused when the call runs, before any key is
 /// requested.
-pub fn given<T: IntoContext<'static> + MaybeEmpty>() -> Given<T> {
+pub fn given<T>() -> Given<T>
+where
+    T: IntoContext<'static> + MaybeEmpty,
+{
     Given(PhantomData)
 }
 
@@ -76,7 +88,10 @@ pub struct GivenParts {
 
 impl GivenParts {
     /// These parts, then `value`.
-    fn then<T: IntoContext<'static> + MaybeEmpty>(mut self, value: T) -> Self {
+    fn then<T>(mut self, value: T) -> Self
+    where
+        T: IntoContext<'static> + MaybeEmpty,
+    {
         self.empty |= value.is_empty();
         self.pieces.push(value.into_context());
         self
@@ -110,9 +125,16 @@ pub trait GivenValues<Slots>: PrivateTrait<Slots> {
 /// slots of the declaration inside it.
 macro_rules! given_values {
     ($values:ty, $slots:ty, [$($value:ident),+], $($index:tt),+) => {
-        impl<$($value: IntoContext<'static> + MaybeEmpty),+> PrivateTrait<$slots> for $values {}
+        impl<$($value),+> PrivateTrait<$slots> for $values
+        where
+            $($value: IntoContext<'static> + MaybeEmpty),+
+        {
+        }
 
-        impl<$($value: IntoContext<'static> + MaybeEmpty),+> GivenValues<$slots> for $values {
+        impl<$($value),+> GivenValues<$slots> for $values
+        where
+            $($value: IntoContext<'static> + MaybeEmpty),+
+        {
             fn into_parts(self) -> GivenParts {
                 GivenParts::default()$(.then(self.$index))+
             }
@@ -120,9 +142,12 @@ macro_rules! given_values {
     };
 }
 
-impl<A: IntoContext<'static> + MaybeEmpty> PrivateTrait<(A, ())> for A {}
+impl<A> PrivateTrait<(A, ())> for A where A: IntoContext<'static> + MaybeEmpty {}
 
-impl<A: IntoContext<'static> + MaybeEmpty> GivenValues<(A, ())> for A {
+impl<A> GivenValues<(A, ())> for A
+where
+    A: IntoContext<'static> + MaybeEmpty,
+{
     fn into_parts(self) -> GivenParts {
         GivenParts::default().then(self)
     }

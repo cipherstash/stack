@@ -1,7 +1,7 @@
 error[E0277]: `u64` does not match the parts that the declaration takes from the caller
-  --> tests/ui/given_parts_do_not_match.rs:18:25
+  --> tests/ui/given_parts_do_not_match.rs:21:25
    |
-18 |         .with_partition(42u64);
+21 |         .with_partition(42u64);
    |          -------------- ^^^^^ the trait `GivenValues<()>` is not implemented for `u64`
    |          |
    |          required by a bound introduced by this call
@@ -11,12 +11,14 @@ error[E0277]: `u64` does not match the parts that the declaration takes from the
 help: the following other types implement trait `GivenValues<Slots>`
   --> src/context/given.rs
    |
-   |           impl<$($value: IntoContext<'static> + MaybeEmpty),+> GivenValues<$slots> for $values {
-   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |           |
-   |           `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   |           `(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |           `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | /         impl<$($value),+> GivenValues<$slots> for $values
+   | |         where
+   | |             $($value: IntoContext<'static> + MaybeEmpty),+
+   | |                                                       ^
+   | |                                                       |
+   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -33,14 +35,17 @@ help: the following other types implement trait `GivenValues<Slots>`
 note: required by a bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
   --> src/encrypt/call.rs
    |
-   |     pub fn with_partition<V: GivenValues<P>>(self, values: V) -> EncryptCall<'a, D, K, (), B> {
-   |                              ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
+   |     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
+   |            -------------- required by a bound in this associated function
+   |     where
+   |         V: GivenValues<P>,
+   |            ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `u64` does not match the parts that the declaration takes from the caller
-  --> tests/ui/given_parts_do_not_match.rs:24:20
+  --> tests/ui/given_parts_do_not_match.rs:27:20
    |
-24 |         .with_bind(42u64);
+27 |         .with_bind(42u64);
    |          --------- ^^^^^ the trait `GivenValues<()>` is not implemented for `u64`
    |          |
    |          required by a bound introduced by this call
@@ -50,12 +55,14 @@ error[E0277]: `u64` does not match the parts that the declaration takes from the
 help: the following other types implement trait `GivenValues<Slots>`
   --> src/context/given.rs
    |
-   |           impl<$($value: IntoContext<'static> + MaybeEmpty),+> GivenValues<$slots> for $values {
-   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |           |
-   |           `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   |           `(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |           `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | /         impl<$($value),+> GivenValues<$slots> for $values
+   | |         where
+   | |             $($value: IntoContext<'static> + MaybeEmpty),+
+   | |                                                       ^
+   | |                                                       |
+   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -72,14 +79,17 @@ help: the following other types implement trait `GivenValues<Slots>`
 note: required by a bound in `EncryptCall::<'a, D, K, P, B>::with_bind`
   --> src/encrypt/call.rs
    |
-   |     pub fn with_bind<V: GivenValues<B>>(self, values: V) -> EncryptCall<'a, D, K, P, ()> {
-   |                         ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_bind`
+   |     pub fn with_bind<V>(self, values: V) -> EncryptCall<'a, D, K, P, ()>
+   |            --------- required by a bound in this associated function
+   |     where
+   |         V: GivenValues<B>,
+   |            ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_bind`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `&str` does not match the parts that the declaration takes from the caller
-  --> tests/ui/given_parts_do_not_match.rs:30:25
+  --> tests/ui/given_parts_do_not_match.rs:33:25
    |
-30 |         .with_partition("eu");
+33 |         .with_partition("eu");
    |          -------------- ^^^^ the trait `GivenValues<(u64, ())>` is not implemented for `&str`
    |          |
    |          required by a bound introduced by this call
@@ -89,12 +99,14 @@ error[E0277]: `&str` does not match the parts that the declaration takes from th
 help: the following other types implement trait `GivenValues<Slots>`
   --> src/context/given.rs
    |
-   |           impl<$($value: IntoContext<'static> + MaybeEmpty),+> GivenValues<$slots> for $values {
-   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |           |
-   |           `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   |           `(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |           `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | /         impl<$($value),+> GivenValues<$slots> for $values
+   | |         where
+   | |             $($value: IntoContext<'static> + MaybeEmpty),+
+   | |                                                       ^
+   | |                                                       |
+   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -111,14 +123,17 @@ help: the following other types implement trait `GivenValues<Slots>`
 note: required by a bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
   --> src/encrypt/call.rs
    |
-   |     pub fn with_partition<V: GivenValues<P>>(self, values: V) -> EncryptCall<'a, D, K, (), B> {
-   |                              ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
+   |     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
+   |            -------------- required by a bound in this associated function
+   |     where
+   |         V: GivenValues<P>,
+   |            ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `&str` does not match the parts that the declaration takes from the caller
-  --> tests/ui/given_parts_do_not_match.rs:37:25
+  --> tests/ui/given_parts_do_not_match.rs:40:25
    |
-37 |         .with_partition("eu");
+40 |         .with_partition("eu");
    |          -------------- ^^^^ the trait `GivenValues<(u64, (&str, ()))>` is not implemented for `&str`
    |          |
    |          required by a bound introduced by this call
@@ -128,12 +143,14 @@ error[E0277]: `&str` does not match the parts that the declaration takes from th
 help: the following other types implement trait `GivenValues<Slots>`
   --> src/context/given.rs
    |
-   |           impl<$($value: IntoContext<'static> + MaybeEmpty),+> GivenValues<$slots> for $values {
-   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |           |
-   |           `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   |           `(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |           `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | /         impl<$($value),+> GivenValues<$slots> for $values
+   | |         where
+   | |             $($value: IntoContext<'static> + MaybeEmpty),+
+   | |                                                       ^
+   | |                                                       |
+   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -150,14 +167,17 @@ help: the following other types implement trait `GivenValues<Slots>`
 note: required by a bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
   --> src/encrypt/call.rs
    |
-   |     pub fn with_partition<V: GivenValues<P>>(self, values: V) -> EncryptCall<'a, D, K, (), B> {
-   |                              ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
+   |     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
+   |            -------------- required by a bound in this associated function
+   |     where
+   |         V: GivenValues<P>,
+   |            ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `(u64, &str)` does not match the parts that the declaration takes from the caller
-  --> tests/ui/given_parts_do_not_match.rs:44:25
+  --> tests/ui/given_parts_do_not_match.rs:47:25
    |
-44 |         .with_partition((42u64, "eu"));
+47 |         .with_partition((42u64, "eu"));
    |          -------------- ^^^^^^^^^^^^^ the trait `GivenValues<(u64, (&str, ()))>` is not implemented for `(u64, &str)`
    |          |
    |          required by a bound introduced by this call
@@ -167,12 +187,14 @@ error[E0277]: `(u64, &str)` does not match the parts that the declaration takes 
 help: the following other types implement trait `GivenValues<Slots>`
   --> src/context/given.rs
    |
-   |           impl<$($value: IntoContext<'static> + MaybeEmpty),+> GivenValues<$slots> for $values {
-   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |           |
-   |           `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   |           `(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |           `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | /         impl<$($value),+> GivenValues<$slots> for $values
+   | |         where
+   | |             $($value: IntoContext<'static> + MaybeEmpty),+
+   | |                                                       ^
+   | |                                                       |
+   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -189,14 +211,17 @@ help: the following other types implement trait `GivenValues<Slots>`
 note: required by a bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
   --> src/encrypt/call.rs
    |
-   |     pub fn with_partition<V: GivenValues<P>>(self, values: V) -> EncryptCall<'a, D, K, (), B> {
-   |                              ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
+   |     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
+   |            -------------- required by a bound in this associated function
+   |     where
+   |         V: GivenValues<P>,
+   |            ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `u64` does not match the parts that the declaration takes from the caller
-  --> tests/ui/given_parts_do_not_match.rs:51:25
+  --> tests/ui/given_parts_do_not_match.rs:54:25
    |
-51 |         .with_partition(42u64);
+54 |         .with_partition(42u64);
    |          -------------- ^^^^^ the trait `GivenValues<()>` is not implemented for `u64`
    |          |
    |          required by a bound introduced by this call
@@ -206,12 +231,14 @@ error[E0277]: `u64` does not match the parts that the declaration takes from the
 help: the following other types implement trait `GivenValues<Slots>`
   --> src/context/given.rs
    |
-   |           impl<$($value: IntoContext<'static> + MaybeEmpty),+> GivenValues<$slots> for $values {
-   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |           |
-   |           `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   |           `(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |           `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | /         impl<$($value),+> GivenValues<$slots> for $values
+   | |         where
+   | |             $($value: IntoContext<'static> + MaybeEmpty),+
+   | |                                                       ^
+   | |                                                       |
+   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -228,20 +255,23 @@ help: the following other types implement trait `GivenValues<Slots>`
 note: required by a bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
   --> src/encrypt/call.rs
    |
-   |     pub fn with_partition<V: GivenValues<P>>(self, values: V) -> EncryptCall<'a, D, K, (), B> {
-   |                              ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
+   |     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
+   |            -------------- required by a bound in this associated function
+   |     where
+   |         V: GivenValues<P>,
+   |            ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0599]: no method named `pending` found for struct `EncryptCall<'_, stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Ciphertext, Given<u64>>, Given<u128>>, K, (), (u128, ())>` in the current scope
-  --> tests/ui/given_parts_do_not_match.rs:59:10
+  --> tests/ui/given_parts_do_not_match.rs:62:10
    |
-54 |       let _ = ciphertext()
+57 |       let _ = ciphertext()
    |  _____________-
-55 | |         .partition(given::<u64>())
-56 | |         .bind(given::<u128>())
-57 | |         .encrypt("ada@example.com", keyset)
-58 | |         .with_partition(42u64)
-59 | |         .pending();
+58 | |         .partition(given::<u64>())
+59 | |         .bind(given::<u128>())
+60 | |         .encrypt("ada@example.com", keyset)
+61 | |         .with_partition(42u64)
+62 | |         .pending();
    | |         -^^^^^^^ method not found in `EncryptCall<'_, stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Ciphertext, Given<u64>>, Given<u128>>, K, (), (u128, ())>`
    | |_________|
    |

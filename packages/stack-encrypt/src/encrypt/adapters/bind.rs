@@ -12,7 +12,10 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// A declaration with a bind. See [`BindDeclaration::bind`].
 pub struct Bind<A, B>(pub(crate) A, pub(crate) B);
 
-impl<A, B: IntoBind> Bind<A, B> {
+impl<A, B> Bind<A, B>
+where
+    B: IntoBind,
+{
     /// The declaration inside, and `outer` with this adapter's bind
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
@@ -24,12 +27,20 @@ impl<A, B: IntoBind> Bind<A, B> {
 
 impl<A, B> PrivateTrait for Bind<A, B> {}
 
-impl<A: Declaration, B: IntoBind> Declaration for Bind<A, B> {
+impl<A, B> Declaration for Bind<A, B>
+where
+    A: Declaration,
+    B: IntoBind,
+{
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = B::Given<A::GivenBinds>;
 }
 
-impl<A: EncryptFold, B: IntoBind> EncryptFold for Bind<A, B> {
+impl<A, B> EncryptFold for Bind<A, B>
+where
+    A: EncryptFold,
+    B: IntoBind,
+{
     type StagedPlaintext = A::StagedPlaintext;
     type Sink<'s>
         = A::Sink<'s>
@@ -40,24 +51,34 @@ impl<A: EncryptFold, B: IntoBind> EncryptFold for Bind<A, B> {
         self.0.sink(staged)
     }
 
-    fn fold_encrypt<'a, K: 'static>(
+    fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-    ) -> Pending<'a, StackCipherText, K> {
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
         let (inside, outer) = self.inside(outer);
         inside.fold_encrypt(staged, cipher, outer)
     }
 }
 
-impl<A: DecryptFold, B: IntoBind> DecryptFold for Bind<A, B> {
-    fn fold_decrypt<'a, K: 'a>(
+impl<A, B> DecryptFold for Bind<A, B>
+where
+    A: DecryptFold,
+    B: IntoBind,
+{
+    fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> Pending<'a, Node<Plaintext>, K> {
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
         let (inside, outer) = self.inside(outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
@@ -67,15 +88,30 @@ impl<A: DecryptFold, B: IntoBind> DecryptFold for Bind<A, B> {
 // path and every partition.
 
 /// A bind can follow a bind.
-impl<A: BindDeclaration, B: IntoBind> BindDeclaration for Bind<A, B> {}
+impl<A, B> BindDeclaration for Bind<A, B>
+where
+    A: BindDeclaration,
+    B: IntoBind,
+{
+}
 
 /// A bind is a part of the context of a ciphertext. So a declaration with
 /// a bind can encrypt.
-impl<A: BindDeclaration + EncryptFold, B: IntoBind> EncryptionDeclaration for Bind<A, B> {}
+impl<A, B> EncryptionDeclaration for Bind<A, B>
+where
+    A: BindDeclaration + EncryptFold,
+    B: IntoBind,
+{
+}
 
 /// A declaration with a bind can decrypt too, when the declaration inside
 /// has the decrypt step.
-impl<A: BindDeclaration + DecryptFold, B: IntoBind> DecryptionDeclaration for Bind<A, B> {}
+impl<A, B> DecryptionDeclaration for Bind<A, B>
+where
+    A: BindDeclaration + DecryptFold,
+    B: IntoBind,
+{
+}
 
 #[cfg(test)]
 mod tests {

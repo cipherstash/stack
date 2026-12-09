@@ -15,28 +15,46 @@ use crate::{Decrypt, Pending, StackCipherText};
 /// Nothing is sent. The call waits for the values of the
 /// [`given`](crate::context::given()) parts of the declaration, as an
 /// [`EncryptCall`](crate::encrypt::EncryptCall) does. The caller gives the
-/// values that it gave to encrypt:
+/// values that it gave to encrypt. A call that has every value can be
+/// awaited:
 ///
 /// ```
 /// use stack_encrypt::context::given;
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
-/// use stack_encrypt::encrypt::{ciphertext, BindDeclaration as _, PartitionDeclaration as _};
-/// use stack_encrypt::{Pending, StackCipher, StackCipherText};
+/// use stack_encrypt::encrypt::{
+///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
+///     PathDeclaration as _,
+/// };
+/// use stack_encrypt::kms::FakeDataKeySource;
+/// use stack_encrypt::{segment, Error, StackCipher};
 ///
-/// fn open<K>(
-///     encrypted: StackCipherText,
-///     tenant: u64,
-///     record: u128,
-///     cipher: &StackCipher<K>,
-/// ) -> Pending<'_, String, K> {
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// let cipher = StackCipher::builder()
+///     .kms(FakeDataKeySource::new())
+///     .init()
+///     .await?;
+/// let keyset = cipher.default_keyset();
+/// let email = || {
 ///     ciphertext()
+///         .path(segment!("users"))
 ///         .partition(given::<u64>())
 ///         .bind(given::<u128>())
-///         .decrypt(encrypted, cipher)
-///         .with_partition(tenant)
-///         .with_bind(record)
-///         .pending()
-/// }
+/// };
+/// let encrypted = email()
+///     .encrypt("ada@example.com", &keyset)
+///     .with_partition(42u64)
+///     .with_bind(7u128)
+///     .await?;
+///
+/// // Nothing is sent.
+/// let call = email().decrypt::<String, _>(encrypted, &cipher);
+///
+/// // The call has both values now, so it can be awaited. The key is
+/// // requested, and the ciphertext is opened.
+/// let opened = call.with_partition(42u64).with_bind(7u128).await?;
+/// assert_eq!(opened, "ada@example.com");
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
 /// ```
 ///
 /// `P` and `B` are the lists of the partitions and the binds that the call
@@ -53,7 +71,10 @@ pub struct DecryptCall<'a, D, T, K, P, B> {
     needs: PhantomData<fn() -> (P, B)>,
 }
 
-impl<'a, D: DecryptFold, T, K> DecryptCall<'a, D, T, K, D::GivenPartitions, D::GivenBinds> {
+impl<'a, D, T, K> DecryptCall<'a, D, T, K, D::GivenPartitions, D::GivenBinds>
+where
+    D: DecryptFold,
+{
     /// A call that has no value from the caller yet.
     pub(crate) fn new(
         declaration: D,
@@ -74,40 +95,163 @@ impl<'a, D: DecryptFold, T, K> DecryptCall<'a, D, T, K, D::GivenPartitions, D::G
 impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     /// Give the partitions that the declaration takes from the caller.
     ///
-    /// One [`given`](crate::context::given()) partition takes one value.
-    /// Several take a tuple, in the order of the declaration. A
-    /// declaration with no given partition takes none, so the call does
-    /// not compile.
-    pub fn with_partition<V: GivenValues<P>>(self, values: V) -> DecryptCall<'a, D, T, K, (), B> {
-        DecryptCall {
-            declaration: self.declaration,
-            encrypted: self.encrypted,
-            cipher: self.cipher,
-            outer: self.outer.with_given_partitions(values.into_parts()),
-            into: PhantomData,
-            needs: PhantomData,
-        }
+    /// The values are the ones that the caller gave to encrypt. One
+    /// [`given`](crate::context::given()) partition takes one value.
+    /// Several take a tuple, in the order of the declaration.
+    ///
+    /// # The tenant of a request
+    ///
+    /// A value decrypts for the tenant that it was encrypted for, and for
+    /// no other:
+    ///
+    /// ```
+    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
+    ///     PathDeclaration as _,
+    /// };
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, Error, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let email = || {
+    ///     ciphertext()
+    ///         .path(segment!("users"))
+    ///         .partition(given::<u64>())
+    ///         .bind(given::<u128>())
+    /// };
+    /// let encrypted = email()
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition(42u64)
+    ///     .with_bind(7u128)
+    ///     .await?;
+    ///
+    /// // A request of the tenant 43 does not decrypt the value.
+    /// let other: Result<String, _> = email()
+    ///     .decrypt(encrypted, &cipher)
+    ///     .with_partition(43u64)
+    ///     .with_bind(7u128)
+    ///     .await;
+    /// assert!(matches!(other, Err(Error::Aead)));
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// # What the compiler refuses
+    ///
+    /// The values must match the declaration in number, in type and in
+    /// order, as for
+    /// [`EncryptCall::with_partition`](crate::encrypt::EncryptCall::with_partition).
+    /// A declaration with no given partition takes none:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, PartitionDeclaration as _};
+    /// use stack_encrypt::{StackCipher, StackCipherText};
+    ///
+    /// fn open<K>(encrypted: StackCipherText, cipher: &StackCipher<K>) {
+    ///     let call = ciphertext()
+    ///         .partition(42u64)
+    ///         .decrypt::<String, _>(encrypted, cipher)
+    ///         .with_partition(42u64);
+    /// }
+    /// ```
+    pub fn with_partition<V>(self, values: V) -> DecryptCall<'a, D, T, K, (), B>
+    where
+        V: GivenValues<P>,
+    {
+        self.with_outer(|outer| outer.with_given_partitions(values.into_parts()))
     }
 
-    /// Give the binds that the declaration takes from the caller, as
-    /// [`with_partition`](Self::with_partition) gives the partitions.
-    pub fn with_bind<V: GivenValues<B>>(self, values: V) -> DecryptCall<'a, D, T, K, P, ()> {
+    /// Give the binds that the declaration takes from the caller.
+    ///
+    /// The values are the ones that the caller gave to encrypt. One given
+    /// bind takes one value. Several take a tuple, in the order of the
+    /// declaration.
+    ///
+    /// # The ID of a record
+    ///
+    /// A value decrypts for the record that it was encrypted for:
+    ///
+    /// ```
+    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
+    ///     PathDeclaration as _,
+    /// };
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, Error, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let email = || {
+    ///     ciphertext()
+    ///         .path(segment!("users"))
+    ///         .partition(given::<u64>())
+    ///         .bind(given::<u128>())
+    /// };
+    /// let encrypted = email()
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition(42u64)
+    ///     .with_bind(7u128)
+    ///     .await?;
+    ///
+    /// let opened: String = email()
+    ///     .decrypt(encrypted, &cipher)
+    ///     .with_partition(42u64)
+    ///     .with_bind(7u128)
+    ///     .await?;
+    /// assert_eq!(opened, "ada@example.com");
+    /// # let _: Option<Error> = None;
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    pub fn with_bind<V>(self, values: V) -> DecryptCall<'a, D, T, K, P, ()>
+    where
+        V: GivenValues<B>,
+    {
+        self.with_outer(|outer| outer.with_given_binds(values.into_parts()))
+    }
+
+    /// This call with the values from the caller changed by `change`, and
+    /// with the lists `P2` and `B2` of what it still needs.
+    fn with_outer<P2, B2>(
+        self,
+        change: impl FnOnce(OuterContext) -> OuterContext,
+    ) -> DecryptCall<'a, D, T, K, P2, B2> {
         DecryptCall {
             declaration: self.declaration,
             encrypted: self.encrypted,
             cipher: self.cipher,
-            outer: self.outer.with_given_binds(values.into_parts()),
+            outer: change(self.outer),
             into: PhantomData,
             needs: PhantomData,
         }
     }
 }
 
-impl<'a, D: DecryptFold, T: Decrypt + 'a, K: 'a> DecryptCall<'a, D, T, K, (), ()> {
-    /// This call as a [`Pending`]. The call has every value that it needs,
-    /// so the declaration is folded now: each operation takes its output
-    /// and makes its key requests. Nothing is sent until the `Pending` is
-    /// awaited.
+impl<'a, D, T, K> DecryptCall<'a, D, T, K, (), ()>
+where
+    D: DecryptFold,
+    T: Decrypt + 'a,
+    K: 'a,
+{
+    /// This call as a [`Pending`], to merge with other calls.
+    ///
+    /// The call has every value that it needs, so the declaration is
+    /// folded now: each operation takes its output and makes its key
+    /// requests. Nothing is sent until the `Pending` is awaited.
     pub fn pending(mut self) -> Pending<'a, T, K> {
         self.declaration
             .fold_decrypt(&mut self.encrypted, self.cipher, self.outer)
@@ -116,8 +260,11 @@ impl<'a, D: DecryptFold, T: Decrypt + 'a, K: 'a> DecryptCall<'a, D, T, K, (), ()
 }
 
 /// A call that has every value can be awaited.
-impl<'a, D: DecryptFold, T: Decrypt + 'a, K: 'a> IntoFuture for DecryptCall<'a, D, T, K, (), ()>
+impl<'a, D, T, K> IntoFuture for DecryptCall<'a, D, T, K, (), ()>
 where
+    D: DecryptFold,
+    T: Decrypt + 'a,
+    K: 'a,
     Pending<'a, T, K>: IntoFuture,
 {
     type Output = <Pending<'a, T, K> as IntoFuture>::Output;

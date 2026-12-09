@@ -18,7 +18,10 @@ use crate::{Encrypt, Error, KeysetCipher, Unspecified};
 /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _};
 /// use stack_encrypt::KeysetCipher;
 ///
-/// fn seal<K: 'static>(cipher: &KeysetCipher<'_, K>) {
+/// fn seal<K>(cipher: &KeysetCipher<'_, K>)
+/// where
+///     K: 'static,
+/// {
 ///     let pending = ciphertext().encrypt("ada@example.com", cipher);
 /// }
 /// ```
@@ -29,7 +32,10 @@ use crate::{Encrypt, Error, KeysetCipher, Unspecified};
 /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
 /// use stack_encrypt::{segment, KeysetCipher};
 ///
-/// fn seal<K: 'static>(cipher: &KeysetCipher<'_, K>) {
+/// fn seal<K>(cipher: &KeysetCipher<'_, K>)
+/// where
+///     K: 'static,
+/// {
 ///     let pending = ciphertext()
 ///         .path(segment!("users"))
 ///         .encrypt("ada@example.com", cipher);
@@ -104,11 +110,14 @@ pub trait EncryptionDeclaration: EncryptFold {
     /// - [`Error::Plan`] when a value that the caller gave is empty. No key
     ///   is requested;
     /// - any error of [`fold_encrypt`](EncryptFold::fold_encrypt).
-    fn encrypt<'a, K: 'static>(
+    fn encrypt<'a, K>(
         self,
         value: impl Encrypt,
         cipher: &'a KeysetCipher<'_, K>,
-    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds> {
+    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
+    where
+        K: 'static,
+    {
         let mut staged = Self::StagedPlaintext::default();
         // The sink borrows the declaration and `staged`, and the walk's
         // `Ok` value can borrow them too. So that value is dropped here,
@@ -153,7 +162,10 @@ mod tests {
     struct Fails;
 
     impl Encrypt for Fails {
-        fn visit<S: Sink>(self, _: S) -> Result<S::Ok, S::Error> {
+        fn visit<S>(self, _: S) -> Result<S::Ok, S::Error>
+        where
+            S: Sink,
+        {
             Err(S::Error::source(SourceError::msg("the source failed")))
         }
     }
@@ -162,7 +174,10 @@ mod tests {
     struct RepeatsAKey;
 
     impl Encrypt for RepeatsAKey {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: Sink,
+        {
             let mut map = sink.map(Some(2))?;
             1u64.visit(map.entry("a")?)?;
             2u64.visit(map.entry("a")?)?;
@@ -174,7 +189,10 @@ mod tests {
     struct DropsAnEntry;
 
     impl Encrypt for DropsAnEntry {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: Sink,
+        {
             let mut map = sink.map(Some(1))?;
             drop(map.entry("a")?);
             map.end()
@@ -186,12 +204,18 @@ mod tests {
 
     impl<A> crate::private::PrivateTrait for Unchecked<A> {}
 
-    impl<A: Declaration> Declaration for Unchecked<A> {
+    impl<A> Declaration for Unchecked<A>
+    where
+        A: Declaration,
+    {
         type GivenPartitions = A::GivenPartitions;
         type GivenBinds = A::GivenBinds;
     }
 
-    impl<A: EncryptFold> EncryptFold for Unchecked<A> {
+    impl<A> EncryptFold for Unchecked<A>
+    where
+        A: EncryptFold,
+    {
         type StagedPlaintext = A::StagedPlaintext;
         type Sink<'s>
             = A::Sink<'s>
@@ -202,17 +226,20 @@ mod tests {
             self.0.sink(staged)
         }
 
-        fn fold_encrypt<'a, K: 'static>(
+        fn fold_encrypt<'a, K>(
             self,
             staged: Self::StagedPlaintext,
             cipher: &'a KeysetCipher<'_, K>,
             outer: OuterContext,
-        ) -> Pending<'a, StackCipherText, K> {
+        ) -> Pending<'a, StackCipherText, K>
+        where
+            K: 'static,
+        {
             self.0.fold_encrypt(staged, cipher, outer)
         }
     }
 
-    impl<A: EncryptFold> EncryptionDeclaration for Unchecked<A> {}
+    impl<A> EncryptionDeclaration for Unchecked<A> where A: EncryptFold {}
 
     /// The refusal of the caller's input in `result`.
     fn refusal_of<T>(result: &Result<T, Error>) -> Option<&refusal::Error> {

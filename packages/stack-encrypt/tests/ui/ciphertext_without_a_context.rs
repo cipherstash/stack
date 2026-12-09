@@ -4,7 +4,10 @@ use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _};
 use stack_encrypt::{KeysetCipher, StackCipher, StackCipherText};
 
-fn seal<K: 'static>(keyset: &KeysetCipher<'_, K>) {
+fn seal<K>(keyset: &KeysetCipher<'_, K>)
+where
+    K: 'static,
+{
     let _ = ciphertext().encrypt("ada@example.com", keyset);
 }
 

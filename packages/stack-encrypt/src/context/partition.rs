@@ -43,7 +43,10 @@ pub trait IntoPartition: PrivateTrait {
     fn into_partition(self, outer: &mut OuterContext) -> ContextPiece<'static>;
 }
 
-impl<'c, T: IntoContext<'c>> IntoPartition for NonEmpty<T> {
+impl<'c, T> IntoPartition for NonEmpty<T>
+where
+    T: IntoContext<'c>,
+{
     type Given<Inner> = Inner;
 
     fn into_partition(self, _: &mut OuterContext) -> ContextPiece<'static> {

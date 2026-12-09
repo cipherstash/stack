@@ -50,7 +50,10 @@ use crate::encrypt::Declaration;
 /// ```
 pub trait PartitionDeclaration: Declaration {
     /// This declaration with `partition` as the next part of its context.
-    fn partition<P: IntoPartition>(self, partition: P) -> Partition<Self, P> {
+    fn partition<P>(self, partition: P) -> Partition<Self, P>
+    where
+        P: IntoPartition,
+    {
         Partition(self, partition)
     }
 }

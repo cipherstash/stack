@@ -61,10 +61,12 @@ pub trait DecryptFold: Declaration {
     ///     inside.fold_decrypt(encrypted, cipher, outer)
     /// }
     /// ```
-    fn fold_decrypt<'a, K: 'a>(
+    fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> Pending<'a, Node<Plaintext>, K>;
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a;
 }

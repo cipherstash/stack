@@ -52,12 +52,15 @@ impl EncryptFold for Passthrough {
         FrameWriter::reporting(&mut staged.0, 0)
     }
 
-    fn fold_encrypt<'a, K: 'static>(
+    fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
         _: OuterContext,
-    ) -> Pending<'a, StackCipherText, K> {
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
         // `from_buffer` refuses bytes that are not one whole frame, such as
         // the bytes of a walk that wrote nothing.
         let output = OwnedFrame::from_buffer(staged.0)
