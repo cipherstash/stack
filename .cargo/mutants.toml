@@ -129,7 +129,7 @@ exclude_re = [
   # `Option<T>` forwarding by `a_nullable_field_queries_under_its_types_own_options`.
   'stack-encrypt/src/index/json/target\.rs:\d+:\d+: replace JsonQueries::default_options -> JsonOptions with Default::default\(\)$',
   # Both unit-context conversions explicitly return Self::default().
-  'stack-encrypt/src/context/mod\.rs:\d+:\d+: replace <impl From<\(\)> for (DeclaredContext|ExpectedContext<T>)>::from -> Self with Default::default\(\)$',
+  'stack-encrypt/src/context/legacy\.rs:\d+:\d+: replace <impl From<\(\)> for (DeclaredContext|ExpectedContext<T>)>::from -> Self with Default::default\(\)$',
   # A caller shape with no placeholder IS `CallerShape::default()`:
   # `CallerShape::none` returns it, and a context that supplies no part
   # (`NoCallerContext`, `DeclaredScopes`) supplies `none()`. Each is
@@ -137,19 +137,19 @@ exclude_re = [
   # tests' `contexts()` views, which show no placeholder for them.
   'stack-encrypt/src/context/display\.rs:\d+:\d+: replace CallerShape::none -> Self with Default::default\(\)$',
   # A record with no stored part IS `StoredParts::default()`: `none` returns it.
-  'stack-encrypt/src/context/mod\.rs:\d+:\d+: replace StoredParts::none -> Self with Default::default\(\)$',
+  'stack-encrypt/src/context/legacy\.rs:\d+:\d+: replace StoredParts::none -> Self with Default::default\(\)$',
   'stack-encrypt/src/context/display\.rs:\d+:\d+: replace <impl SuppliedContext for (NoCallerContext|DeclaredScopes)>::supplies -> CallerShape with Default::default\(\)$',
   # Omitting an expectation is expecting nothing: `ExpectedContext::omitted`
   # returns Self::default(). That an omitted expectation opens under the
   # stored context without checking it is pinned by
   # `a_stored_context_opens_as_stored_and_checks_an_expectation`.
-  'stack-encrypt/src/context/input\.rs:\d+:\d+: replace <impl AllowsNoContext for ExpectedContext<T>>::omitted -> Self with Default::default\(\)$',
+  'stack-encrypt/src/context/legacy/input\.rs:\d+:\d+: replace <impl AllowsNoContext for ExpectedContext<T>>::omitted -> Self with Default::default\(\)$',
   # Omitting a struct record's caller context declares no extra scope:
   # `DeclaredScopes::omitted` returns Self::default().
-  'stack-encrypt/src/context/input\.rs:\d+:\d+: replace <impl AllowsNoContext for DeclaredScopes>::omitted -> Self with Default::default\(\)$',
+  'stack-encrypt/src/context/legacy/input\.rs:\d+:\d+: replace <impl AllowsNoContext for DeclaredScopes>::omitted -> Self with Default::default\(\)$',
   # A caller-free declaration adds nothing to the declared context: the
   # conversion returns Self::default().
-  'stack-encrypt/src/context/input\.rs:\d+:\d+: replace <impl From<NoCallerContext> for super::DeclaredContext>::from -> Self with Default::default\(\)$',
+  'stack-encrypt/src/context/legacy/input\.rs:\d+:\d+: replace <impl From<NoCallerContext> for super::DeclaredContext>::from -> Self with Default::default\(\)$',
   # The resolver of a build without EQL types holds none: its `targets` IS
   # the empty list (`dynamic::target::NoTargets`), which a test asserts on
   # and `resolve` turns into `TargetError::NoTargets`; `vec![]` is the body.

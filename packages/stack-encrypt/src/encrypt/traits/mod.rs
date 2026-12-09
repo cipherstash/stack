@@ -2,8 +2,8 @@
 
 mod declaration;
 mod encryptable;
-pub(crate) mod path;
+mod path;
 
 pub use declaration::{Declaration, WalkError};
 pub use encryptable::Encryptable;
-pub use path::{IntoPath, PathDeclaration};
+pub use path::PathDeclaration;

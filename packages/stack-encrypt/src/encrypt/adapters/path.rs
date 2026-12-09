@@ -1,6 +1,7 @@
 //! The [`Path`] adapter.
 
-use crate::encrypt::{Contexts, Declaration, Encryptable, IntoPath, Outputs, PathDeclaration};
+use crate::context::{DeclarationContext, IntoPath};
+use crate::encrypt::{Declaration, Encryptable, Outputs, PathDeclaration};
 use crate::{KeysetCipher, Pending};
 
 /// A declaration with a path. See [`PathDeclaration::path`].
@@ -21,7 +22,7 @@ impl<A: Declaration, P: IntoPath> Declaration for Path<A, P> {
         self,
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, K>,
-        contexts: Contexts,
+        contexts: DeclarationContext,
     ) -> Pending<'a, Outputs, K> {
         self.0.finish(
             staged,

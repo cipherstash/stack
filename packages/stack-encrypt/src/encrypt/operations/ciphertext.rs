@@ -2,7 +2,8 @@
 
 use recipher_aead::{EncryptSink, Plaintext};
 
-use crate::encrypt::{Contexts, Declaration, Outputs, PathDeclaration};
+use crate::context::DeclarationContext;
+use crate::encrypt::{Declaration, Outputs, PathDeclaration};
 use crate::target::core::seal_pending;
 use crate::{
     Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher, Node, Pending, Unspecified,
@@ -35,13 +36,14 @@ impl Declaration for Ciphertext {
         self,
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, K>,
-        contexts: Contexts,
+        contexts: DeclarationContext,
     ) -> Pending<'a, Outputs, K> {
         let Some(tree) = staged else {
             return Pending::failed(cipher, Error::Aead);
         };
         // A declaration that can run has a part in this context. This
-        // refusal is for a `Contexts` that this crate made with no part.
+        // refusal is for a `DeclarationContext` that this crate made with no
+        // part.
         let Some(context) = contexts.ciphertext() else {
             return Pending::failed(cipher, Error::Other(Box::new(EmptyError)));
         };

@@ -3,8 +3,9 @@
 use recipher_aead::plaintext::Sink;
 use recipher_aead::EncryptError;
 
+use crate::context::DeclarationContext;
 use crate::encrypt::adapters::Zip;
-use crate::encrypt::{Contexts, Outputs};
+use crate::encrypt::Outputs;
 use crate::{KeysetCipher, Pending, Unspecified};
 
 /// The error of the walk. Every sink of a declaration reports this type,
@@ -42,7 +43,7 @@ pub trait Declaration: Sized {
         self,
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, K>,
-        contexts: Contexts,
+        contexts: DeclarationContext,
     ) -> Pending<'a, Outputs, K>;
 
     /// This declaration and `other`, from one walk of the value, under the

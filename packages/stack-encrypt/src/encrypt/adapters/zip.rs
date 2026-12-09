@@ -2,7 +2,8 @@
 
 use recipher_aead::plaintext::Tee;
 
-use crate::encrypt::{Contexts, Declaration, Outputs};
+use crate::context::DeclarationContext;
+use crate::encrypt::{Declaration, Outputs};
 use crate::{KeysetCipher, Pending};
 
 /// Two declarations that read one walk, under the same contexts. See
@@ -24,7 +25,7 @@ impl<A: Declaration, B: Declaration> Declaration for Zip<A, B> {
         self,
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, K>,
-        contexts: Contexts,
+        contexts: DeclarationContext,
     ) -> Pending<'a, Outputs, K> {
         self.0
             .finish(staged.0, cipher, contexts.clone())

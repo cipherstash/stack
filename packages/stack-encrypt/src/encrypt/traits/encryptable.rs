@@ -1,6 +1,7 @@
 //! The [`Encryptable`] trait.
 
-use crate::encrypt::{Contexts, Declaration, Outputs};
+use crate::context::DeclarationContext;
+use crate::encrypt::{Declaration, Outputs};
 use crate::{Encrypt, Error, KeysetCipher, Pending};
 
 /// A declaration that can run: each ciphertext in it has a context.
@@ -59,7 +60,7 @@ pub trait Encryptable: Declaration {
         // here, before either one moves.
         let walked = value.visit(self.sink(&mut staged)).is_ok();
         if walked {
-            self.finish(staged, cipher, Contexts::empty())
+            self.finish(staged, cipher, DeclarationContext::empty())
         } else {
             Pending::failed(cipher, Error::Aead)
         }
