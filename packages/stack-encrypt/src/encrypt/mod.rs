@@ -1,14 +1,17 @@
 //! A plaintext becomes encrypted.
 //!
-//! A [`Declaration`] says how one value is encrypted. It has two parts:
+//! A [`Declaration`] says how one value is encrypted, and how it is
+//! decrypted. To encrypt, an [`EncryptDeclaration`] has two parts:
 //!
 //! 1. **A sink.** The value is walked into it once. The sink stages what
 //!    the declaration needs, such as the plaintext to seal. Nothing is
 //!    sealed. The sink has no context.
-//! 2. **A finishing step.** It takes what the walk staged, the cipher, and
-//!    the [`DeclarationContext`](crate::context::DeclarationContext). It
-//!    requests the keys, seals the staged value, and
-//!    returns the [`Outputs`].
+//! 2. **A fold.** [`fold_encrypt`](EncryptDeclaration::fold_encrypt) takes
+//!    what the walk staged, the cipher, and the
+//!    [`DeclarationContext`](crate::context::DeclarationContext). It makes
+//!    the key requests, and returns a [`Pending`](crate::Pending). When
+//!    the `Pending` is awaited, the keys are requested. The staged value
+//!    is then sealed into the outputs.
 //!
 //! An operation is a declaration of one output:
 //!
@@ -27,32 +30,34 @@
 //!
 //! # What the types refuse
 //!
-//! The type of a declaration says which adapters it takes, and whether it
-//! can run. Each trait below is one of those rules. A declaration that
+//! The type of a declaration says which adapters it takes, and which calls
+//! it can make. Each trait below is one of those rules. A declaration that
 //! breaks a rule does not compile.
 //!
 //! | Trait | The declaration | Implemented by |
 //! |---|---|---|
 //! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], and a declaration with a path |
-//! | [`Encryptable`] | Can run: each ciphertext in it has a context | A declaration with a path, and [`passthrough()`] |
+//! | [`EncryptDeclaration`] | Has the steps of encryption | Every operation and adapter here |
+//! | [`DecryptDeclaration`](crate::decrypt::DecryptDeclaration) | Has the step of decryption | [`ciphertext()`], and an adapter over a declaration that has it |
+//! | [`Complete`] | Can run: each ciphertext in it has a context | A declaration with a path, and [`passthrough()`] |
 //!
 //! # The outputs
 //!
-//! Every declaration returns the same type, [`Outputs`]: each node under
-//! its output key. A record that is described as data has the same
-//! outputs under the same keys. So a value has one encrypted form,
-//! whichever way it was declared.
+//! Every declaration returns a [`StackCipherText`](crate::StackCipherText):
+//! a map of each node under its output key. A record that is described as
+//! data has the same outputs under the same keys. So a value has one
+//! encrypted form, whichever way it was declared.
 //!
-//! [`Encryptable::encrypt`] is the last call of the chain. It takes the
-//! value, and returns a [`Pending`](crate::Pending). Nothing is sent until
-//! the `Pending` is awaited.
+//! [`EncryptDeclaration::encrypt`] is the last call of the chain. The call
+//! takes the value, and returns a [`Pending`](crate::Pending). Nothing is
+//! sent until the `Pending` is awaited.
 //!
 //! ```
-//! use stack_encrypt::encrypt::{ciphertext, Encryptable as _, Outputs, PathDeclaration as _};
-//! use stack_encrypt::{segment, KeysetCipher, Pending};
+//! use stack_encrypt::encrypt::{ciphertext, EncryptDeclaration as _, PathDeclaration as _};
+//! use stack_encrypt::{segment, KeysetCipher, Pending, StackCipherText};
 //!
 //! // The context of the ciphertext is `(users, email)`.
-//! fn seal<'a, K: 'static>(keyset: &'a KeysetCipher<'_, K>) -> Pending<'a, Outputs, K> {
+//! fn seal<'a, K: 'static>(keyset: &'a KeysetCipher<'_, K>) -> Pending<'a, StackCipherText, K> {
 //!     ciphertext()
 //!         .path(segment!("users"))
 //!         .path(segment!("email"))
@@ -62,12 +67,9 @@
 
 pub mod adapters;
 pub mod operations;
-mod outputs;
-#[cfg(test)]
-pub(crate) mod probe;
+pub(crate) mod outputs;
 pub mod traits;
 
 pub use adapters::{Path, Zip};
 pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
-pub use outputs::Outputs;
-pub use traits::{Declaration, Encryptable, PathDeclaration, WalkError};
+pub use traits::{Complete, Declaration, EncryptDeclaration, PathDeclaration, WalkError};

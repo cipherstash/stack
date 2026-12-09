@@ -43,7 +43,7 @@ impl IntoPath for PathSegment {
 
 /// One segment of a path, checked when the program compiles.
 ///
-/// The text must be a string literal, and it must be plain:
+/// The text must be a string literal. It must also be plain:
 ///
 /// - It is not empty.
 /// - It has no `/`, `(` or `)`.
@@ -74,4 +74,46 @@ macro_rules! segment {
     ($($input:tt)*) => {
         $crate::__private::segment_with_crate!($crate; $($input)*)
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod given_a_segment {
+        use super::*;
+
+        #[test]
+        fn is_its_text_as_a_part_of_a_context() {
+            let users = crate::segment!("users");
+
+            assert_eq!(
+                users.into_path(),
+                ContextPiece::Text("users".into()),
+                "the path should be the text of the segment"
+            );
+        }
+
+        #[test]
+        fn keeps_text_that_is_not_ascii() {
+            let name = crate::segment!("café");
+
+            assert_eq!(
+                name.into_path(),
+                ContextPiece::Text("café".into()),
+                "the path should be the text of the segment, unchanged"
+            );
+        }
+
+        #[test]
+        fn gives_the_same_path_each_time() {
+            let users = crate::segment!("users");
+
+            assert_eq!(
+                users.into_path(),
+                users.into_path(),
+                "a copy of a segment should give the same path"
+            );
+        }
+    }
 }

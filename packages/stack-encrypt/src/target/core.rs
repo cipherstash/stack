@@ -1,5 +1,5 @@
 //! Canonical execution shared by the cipher-directed and declaration APIs.
-use crate::cipher::{open_tree, seal_tree, CipherRef, Request};
+use crate::cipher::{open_plaintext, open_tree, seal_tree, CipherRef, Request};
 use crate::Pending;
 use crate::{Descriptor, Error, KeysetCipher, StackCipher, StackCipherText};
 use recipher_aead::seal::{check_shape, leaves};
@@ -113,20 +113,47 @@ pub(crate) fn open_pending<'a, T: Decrypt + 'a, K>(
     descriptor: Descriptor,
 ) -> Pending<'a, T, K> {
     let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
-    // Fast path, as in `seal_pending`; `dispatch` is the gate.
-    if let Err(e) = descriptor.check() {
-        return Pending::failed(cipher_ref, e);
+    match opening_requests(&tree, &descriptor) {
+        Ok(requests) => Pending::request(cipher_ref, requests, move |responses| {
+            open_tree(tree, &aad, &mut responses.drain_retrieved())
+        }),
+        Err(error) => Pending::failed(cipher_ref, error),
     }
+}
+
+/// Open an encrypted value into its plaintext. The requests and the
+/// refusals are those of [`open_pending`]. Nothing has read the plaintext
+/// when the pending settles.
+pub(crate) fn open_plaintext_pending<'a, K>(
+    cipher_ref: impl Into<CipherRef<'a, K>>,
+    tree: StackCipherText,
+    aad: Context<'static>,
+    descriptor: Descriptor,
+) -> Pending<'a, Node<Plaintext>, K> {
+    let cipher_ref: CipherRef<'a, K> = cipher_ref.into();
+    match opening_requests(&tree, &descriptor) {
+        Ok(requests) => Pending::request(cipher_ref, requests, move |responses| {
+            open_plaintext(tree, &aad, &mut responses.drain_retrieved())
+        }),
+        Err(error) => Pending::failed(cipher_ref, error),
+    }
+}
+
+/// The key requests that open `tree` under `descriptor`, or why the tree
+/// is not opened.
+fn opening_requests(
+    tree: &StackCipherText,
+    descriptor: &Descriptor,
+) -> Result<Vec<Request>, Error> {
+    // Fast path, as in `seal_pending`; `dispatch` is the gate.
+    descriptor.check()?;
     // A malformed tree is refused here, before a key is requested for any
     // of its leaves. `open_tree` would refuse it too, but only once the
     // keys had come back.
-    if check_shape(&tree).is_err() {
-        return Pending::failed(cipher_ref, Error::Aead);
+    if check_shape(tree).is_err() {
+        return Err(Error::Aead);
     }
-    let requests = retrieve_requests(&tree, &descriptor);
-    Pending::request(cipher_ref, requests, move |responses| {
-        open_tree(tree, &aad, &mut responses.drain_retrieved())
-    })
+    Ok(retrieve_requests(tree, descriptor))
 }
 
 /// One request for each leaf's data key, in the order the leaves are

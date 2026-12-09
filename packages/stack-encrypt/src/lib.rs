@@ -716,6 +716,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod __private;
 pub mod cipher;
 pub mod context;
+pub mod decrypt;
 pub mod error;
 pub mod sealed;
 pub use cipher::audit::{AuditMetadata, AuditValue, Audited};
@@ -741,6 +742,8 @@ pub mod index;
 pub mod op;
 pub mod plan;
 pub mod target;
+#[cfg(test)]
+mod tests;
 pub mod value;
 
 pub use cipher::keyset::KeysetCipher;

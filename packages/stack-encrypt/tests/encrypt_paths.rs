@@ -17,7 +17,7 @@
 mod common;
 
 use common::{recording_cipher, RecordingSource};
-use stack_encrypt::encrypt::{ciphertext, Encryptable, Outputs, PathDeclaration as _};
+use stack_encrypt::encrypt::{ciphertext, Complete, EncryptDeclaration, PathDeclaration as _};
 use stack_encrypt::{
     segment, CipherText, Description, Error, IntoContext, StackCipher, StackCipherText,
 };
@@ -41,7 +41,7 @@ impl Sealed {
 }
 
 /// Seal [`EMAIL`] as `declaration` says.
-async fn seal(declaration: impl Encryptable) -> Sealed {
+async fn seal(declaration: impl EncryptDeclaration + Complete) -> Sealed {
     let (cipher, sent) = recording_cipher().await;
     let outputs = declaration
         .encrypt(EMAIL, &cipher.default_keyset())
@@ -56,8 +56,8 @@ async fn seal(declaration: impl Encryptable) -> Sealed {
 }
 
 /// The ciphertext of `outputs`. It is the one output, under `c`.
-fn only_ciphertext(outputs: Outputs) -> StackCipherText {
-    match outputs.into_tree() {
+fn only_ciphertext(outputs: StackCipherText) -> StackCipherText {
+    match outputs {
         CipherText::Map(mut entries) if entries.len() == 1 && entries[0].0 == "c" => {
             entries.remove(0).1
         }
