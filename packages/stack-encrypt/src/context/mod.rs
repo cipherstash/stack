@@ -32,14 +32,14 @@
 // `legacy` has the context types of the combinators in `target` and of the
 // plan in `dynamic`. A declaration in `encrypt` uses `declaration` and
 // `path` and none of the types in `legacy`.
-mod declaration;
 pub mod descriptor;
 pub mod display;
 mod legacy;
+mod outer;
 mod path;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-pub use declaration::DeclarationContext;
 pub use legacy::*;
+pub use outer::OuterContext;
 pub use path::{IntoPath, PathSegment};

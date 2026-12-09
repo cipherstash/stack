@@ -2,7 +2,7 @@
 
 use recipher_aead::{FrameWriter, OwnedFrame};
 
-use crate::context::DeclarationContext;
+use crate::context::OuterContext;
 use crate::encrypt::traits::Sealed;
 use crate::encrypt::{outputs, Declaration, EncryptDeclaration, EncryptFold, WalkError};
 use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText};
@@ -53,7 +53,7 @@ impl EncryptFold for Passthrough {
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
-        _: DeclarationContext,
+        _: OuterContext,
     ) -> Pending<'a, StackCipherText, K> {
         // `from_buffer` refuses bytes that are not one whole frame, such as
         // the bytes of a walk that wrote nothing.
@@ -75,17 +75,14 @@ mod tests {
     use crate::tests::{cipher, with_paths};
     use crate::{CipherText, Encrypt as _, StackCipher};
 
-    /// The value 7, kept in the clear under `contexts`.
-    async fn keep(
-        cipher: &StackCipher<FakeDataKeySource>,
-        contexts: DeclarationContext,
-    ) -> StackCipherText {
+    /// The value 7, kept in the clear under `outer`.
+    async fn keep(cipher: &StackCipher<FakeDataKeySource>, outer: OuterContext) -> StackCipherText {
         let declaration = passthrough();
         let mut staged = PassthroughStaged::default();
         let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
         assert!(walked, "the walk should take the value");
         declaration
-            .fold_encrypt(staged, &cipher.default_keyset(), contexts)
+            .fold_encrypt(staged, &cipher.default_keyset(), outer)
             .await
             .expect("a passthrough should finish")
     }
@@ -119,7 +116,7 @@ mod tests {
         async fn gives_the_frame_of_the_value_under_passthrough() {
             let cipher = cipher().await;
 
-            let kept = keep(&cipher, DeclarationContext::empty()).await;
+            let kept = keep(&cipher, OuterContext::empty()).await;
 
             assert_eq!(
                 entries(kept),
@@ -152,7 +149,7 @@ mod tests {
                 .fold_encrypt(
                     PassthroughStaged::default(),
                     &cipher.default_keyset(),
-                    DeclarationContext::empty(),
+                    OuterContext::empty(),
                 )
                 .await
                 .err();

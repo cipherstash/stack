@@ -3,7 +3,7 @@
 use recipher_aead::{Node, Plaintext};
 
 use crate::cipher::CipherRef;
-use crate::context::{DeclarationContext, IntoPath};
+use crate::context::{IntoPath, OuterContext};
 use crate::decrypt::{DecryptDeclaration, DecryptFold};
 use crate::encrypt::traits::Sealed;
 use crate::encrypt::{Declaration, EncryptDeclaration, EncryptFold, PathDeclaration};
@@ -13,11 +13,11 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 pub struct Path<A, P>(pub(crate) A, pub(crate) P);
 
 impl<A, P: IntoPath> Path<A, P> {
-    /// The declaration inside, and `contexts` with this adapter's path
+    /// The declaration inside, and `outer` with this adapter's path
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
-    fn inside(self, contexts: DeclarationContext) -> (A, DeclarationContext) {
-        (self.0, contexts.preceded_by_path(self.1.into_path()))
+    fn inside(self, outer: OuterContext) -> (A, OuterContext) {
+        (self.0, outer.preceded_by_path(self.1.into_path()))
     }
 }
 
@@ -40,10 +40,10 @@ impl<A: EncryptFold, P: IntoPath> EncryptFold for Path<A, P> {
         self,
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Pending<'a, StackCipherText, K> {
-        let (inside, contexts) = self.inside(contexts);
-        inside.fold_encrypt(staged, cipher, contexts)
+        let (inside, outer) = self.inside(outer);
+        inside.fold_encrypt(staged, cipher, outer)
     }
 }
 
@@ -52,10 +52,10 @@ impl<A: DecryptFold, P: IntoPath> DecryptFold for Path<A, P> {
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K> {
-        let (inside, contexts) = self.inside(contexts);
-        inside.fold_decrypt(encrypted, cipher, contexts)
+        let (inside, outer) = self.inside(outer);
+        inside.fold_decrypt(encrypted, cipher, outer)
     }
 }
 
@@ -79,22 +79,23 @@ mod tests {
     use crate::tests::{cipher, pair, text, with_paths};
     use crate::{segment, CipherText, Encrypt as _, Error, StackCipher};
 
-    /// Contexts with the one part `email`, as an outer adapter hands them.
-    fn email() -> DeclarationContext {
+    /// An outer context with the one part `email`, as an outer adapter
+    /// hands it.
+    fn email() -> OuterContext {
         with_paths(["email"])
     }
 
-    /// Encrypt the value 7 as `declaration` says, under `contexts`.
+    /// Encrypt the value 7 as `declaration` says, under `outer`.
     async fn seal<D: EncryptFold>(
         cipher: &StackCipher<FakeDataKeySource>,
         declaration: D,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> StackCipherText {
         let mut staged = D::StagedPlaintext::default();
         let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
         assert!(walked, "the walk should take the value");
         declaration
-            .fold_encrypt(staged, &cipher.default_keyset(), contexts)
+            .fold_encrypt(staged, &cipher.default_keyset(), outer)
             .await
             .expect("the declaration should finish")
     }
@@ -104,16 +105,16 @@ mod tests {
         outputs::take_ciphertext(&mut encrypted).expect("a ciphertext should be under `c`")
     }
 
-    /// What `declaration` opens from `encrypted` under `contexts`, as the
+    /// What `declaration` opens from `encrypted` under `outer`, as the
     /// value that was sealed.
     async fn open<D: DecryptFold>(
         cipher: &StackCipher<FakeDataKeySource>,
         declaration: D,
         mut encrypted: StackCipherText,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Result<u64, Error> {
         let opened = declaration
-            .fold_decrypt(&mut encrypted, cipher.into(), contexts)
+            .fold_decrypt(&mut encrypted, cipher.into(), outer)
             .await?;
         walk_opened(opened)
     }
@@ -125,10 +126,10 @@ mod tests {
         fn adds_its_path() {
             let path = Path(ciphertext(), segment!("users"));
 
-            let (_, contexts) = path.inside(DeclarationContext::empty());
+            let (_, outer) = path.inside(OuterContext::empty());
 
             assert_eq!(
-                contexts.ciphertext(),
+                outer.ciphertext(),
                 Some(text("users")),
                 "the path should be the whole ciphertext context"
             );
@@ -138,10 +139,10 @@ mod tests {
         fn adds_its_path_over_a_declaration_that_is_not_a_ciphertext() {
             let path = Path(passthrough(), segment!("users"));
 
-            let (_, contexts) = path.inside(DeclarationContext::empty());
+            let (_, outer) = path.inside(OuterContext::empty());
 
             assert_eq!(
-                contexts.ciphertext(),
+                outer.ciphertext(),
                 Some(text("users")),
                 "the path should not depend on the declaration inside"
             );
@@ -155,10 +156,10 @@ mod tests {
         fn puts_its_path_before_that_part() {
             let path = Path(ciphertext(), segment!("users"));
 
-            let (_, contexts) = path.inside(email());
+            let (_, outer) = path.inside(email());
 
             assert_eq!(
-                contexts.ciphertext(),
+                outer.ciphertext(),
                 Some(pair(text("users"), text("email"))),
                 "the adapter's path should be before the part it was handed"
             );
@@ -172,11 +173,11 @@ mod tests {
         fn adds_the_paths_in_the_order_of_the_calls() {
             let chained = ciphertext().path(segment!("users")).path(segment!("email"));
 
-            let (inner, contexts) = chained.inside(DeclarationContext::empty());
-            let (_, contexts) = inner.inside(contexts);
+            let (inner, outer) = chained.inside(OuterContext::empty());
+            let (_, outer) = inner.inside(outer);
 
             assert_eq!(
-                contexts.ciphertext(),
+                outer.ciphertext(),
                 Some(pair(text("users"), text("email"))),
                 "the context should be `(users, email)`"
             );
@@ -187,7 +188,7 @@ mod tests {
             let cipher = cipher().await;
             let chained = ciphertext().path(segment!("users")).path(segment!("email"));
 
-            let encrypted = seal(&cipher, chained, DeclarationContext::empty()).await;
+            let encrypted = seal(&cipher, chained, OuterContext::empty()).await;
 
             let opened: Result<u64, _> = cipher
                 .decrypt(sealed_node(encrypted), ("users", "email"))
@@ -215,8 +216,8 @@ mod tests {
             };
 
             let with_path = Path(passthrough(), segment!("users"));
-            let with_path = seal(&cipher, with_path, DeclarationContext::empty()).await;
-            let alone = seal(&cipher, passthrough(), DeclarationContext::empty()).await;
+            let with_path = seal(&cipher, with_path, OuterContext::empty()).await;
+            let alone = seal(&cipher, passthrough(), OuterContext::empty()).await;
 
             let alone = frame(alone);
             assert!(alone.is_some(), "a passthrough should keep a frame");
@@ -232,7 +233,7 @@ mod tests {
             let cipher = cipher().await;
             let declaration = ciphertext().path(segment!("users"));
 
-            let encrypted = seal(&cipher, declaration, DeclarationContext::empty()).await;
+            let encrypted = seal(&cipher, declaration, OuterContext::empty()).await;
 
             let opened: Result<u64, _> = cipher.decrypt(sealed_node(encrypted), "users").await;
             assert_eq!(
@@ -267,9 +268,9 @@ mod tests {
         async fn opens_under_its_path() {
             let cipher = cipher().await;
             let users = || ciphertext().path(segment!("users"));
-            let encrypted = seal(&cipher, users(), DeclarationContext::empty()).await;
+            let encrypted = seal(&cipher, users(), OuterContext::empty()).await;
 
-            let opened = open(&cipher, users(), encrypted, DeclarationContext::empty()).await;
+            let opened = open(&cipher, users(), encrypted, OuterContext::empty()).await;
 
             assert_eq!(
                 opened.expect("the path that sealed the value should open it"),
@@ -287,7 +288,7 @@ mod tests {
             let opened = open(&cipher, users(), encrypted, email()).await;
 
             assert_eq!(
-                opened.expect("the same contexts should open the value"),
+                opened.expect("the same outer should open the value"),
                 7,
                 "the opened value should be the sealed value"
             );
@@ -298,9 +299,9 @@ mod tests {
             let cipher = cipher().await;
             let users = ciphertext().path(segment!("users"));
             let teams = ciphertext().path(segment!("teams"));
-            let encrypted = seal(&cipher, users, DeclarationContext::empty()).await;
+            let encrypted = seal(&cipher, users, OuterContext::empty()).await;
 
-            let refused = open(&cipher, teams, encrypted, DeclarationContext::empty())
+            let refused = open(&cipher, teams, encrypted, OuterContext::empty())
                 .await
                 .err();
 
@@ -316,7 +317,7 @@ mod tests {
             let users = || ciphertext().path(segment!("users"));
             let encrypted = seal(&cipher, users(), email()).await;
 
-            let refused = open(&cipher, users(), encrypted, DeclarationContext::empty())
+            let refused = open(&cipher, users(), encrypted, OuterContext::empty())
                 .await
                 .err();
 

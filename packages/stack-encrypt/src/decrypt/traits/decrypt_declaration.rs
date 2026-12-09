@@ -1,7 +1,7 @@
 //! The [`DecryptDeclaration`] trait.
 
 use crate::cipher::{walk_opened, CipherRef};
-use crate::context::DeclarationContext;
+use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
 use crate::{Decrypt, Pending, StackCipherText};
 
@@ -60,7 +60,7 @@ pub trait DecryptDeclaration: DecryptFold {
     ///
     /// | When | What happens |
     /// |---|---|
-    /// | `decrypt` is called | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no part in the contexts: each adapter adds its part, and each operation takes its output and makes its key requests |
+    /// | `decrypt` is called | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no part in the outer context: each adapter adds its part, and each operation takes its output and makes its key requests |
     /// | The [`Pending`] is awaited | The keys are requested, as one batch. Each operation then opens its output. The opened value is walked into the sink of `T` |
     ///
     /// `cipher` is one of:
@@ -121,7 +121,7 @@ pub trait DecryptDeclaration: DecryptFold {
         T: Decrypt + 'a,
         K: 'a,
     {
-        self.fold_decrypt(&mut encrypted, cipher.into(), DeclarationContext::empty())
+        self.fold_decrypt(&mut encrypted, cipher.into(), OuterContext::empty())
             .try_map(walk_opened)
     }
 }

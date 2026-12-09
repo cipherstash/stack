@@ -33,7 +33,7 @@ pub(crate) mod sealed {
 /// ```
 pub trait Declaration: Sized + sealed::Sealed {
     /// This declaration and `other`, from one walk of the value, under the
-    /// same contexts.
+    /// same outer context.
     ///
     /// | Direction | What the two sides give |
     /// |---|---|

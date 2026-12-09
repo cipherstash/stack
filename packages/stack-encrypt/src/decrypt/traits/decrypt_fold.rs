@@ -3,7 +3,7 @@
 use recipher_aead::{Node, Plaintext};
 
 use crate::cipher::CipherRef;
-use crate::context::DeclarationContext;
+use crate::context::OuterContext;
 use crate::encrypt::Declaration;
 use crate::{Pending, StackCipherText};
 
@@ -24,7 +24,11 @@ use crate::{Pending, StackCipherText};
 /// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | When `a` has it. `b` is not opened |
 pub trait DecryptFold: Declaration {
     /// Fold this declaration into the pending decryption of `encrypted`,
-    /// under `contexts`.
+    /// under `outer`.
+    ///
+    /// `outer` is the accumulator of the fold. It has the parts of the
+    /// context that the adapters outside this declaration have added. The
+    /// declaration is the only source of those parts.
     ///
     /// This method sends nothing. It returns a [`Pending`]. The `Pending`
     /// has the key requests, and the step that opens the output when the
@@ -32,8 +36,8 @@ pub trait DecryptFold: Declaration {
     ///
     /// | Declaration | What its `fold_decrypt` does |
     /// |---|---|
-    /// | An adapter | Adds its own part to `contexts`, and calls `fold_decrypt` of the declaration inside it |
-    /// | An operation | Takes its own output out of `encrypted`, reads its context from `contexts`, and makes one key request for each leaf of that output |
+    /// | An adapter | Adds its own part to `outer`, and calls `fold_decrypt` of the declaration inside it |
+    /// | An operation | Takes its own output out of `encrypted`, reads its context from `outer`, and makes one key request for each leaf of that output |
     ///
     /// A refusal that `fold_decrypt` finds is in the `Pending`. An
     /// `encrypted` that does not have the output is one. Awaiting that
@@ -43,24 +47,24 @@ pub trait DecryptFold: Declaration {
     /// plaintext. Each plaintext is wiped when the tree is dropped.
     ///
     /// Only an adapter calls this method, and [`decrypt`](super::DecryptDeclaration::decrypt)
-    /// starts the fold with no part in `contexts`. Only this crate makes a
-    /// [`DeclarationContext`] or adds a part to one.
+    /// starts the fold with no part in `outer`. Only this crate makes an
+    /// [`OuterContext`] or adds a part to one.
     ///
     /// The fold of the [`path`](crate::encrypt::PathDeclaration::path)
     /// adapter:
     ///
     /// ```text
-    /// fn fold_decrypt(self, encrypted, cipher, contexts) -> Pending<Node<Plaintext>, K> {
-    ///     // Add this adapter's path to the contexts.
-    ///     let (inside, contexts) = self.inside(contexts);
-    ///     // Fold the declaration inside, under those contexts.
-    ///     inside.fold_decrypt(encrypted, cipher, contexts)
+    /// fn fold_decrypt(self, encrypted, cipher, outer) -> Pending<Node<Plaintext>, K> {
+    ///     // Add this adapter's path to the outer context.
+    ///     let (inside, outer) = self.inside(outer);
+    ///     // Fold the declaration inside, under that outer context.
+    ///     inside.fold_decrypt(encrypted, cipher, outer)
     /// }
     /// ```
     fn fold_decrypt<'a, K: 'a>(
         self,
         encrypted: &mut StackCipherText,
         cipher: CipherRef<'a, K>,
-        contexts: DeclarationContext,
+        outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K>;
 }

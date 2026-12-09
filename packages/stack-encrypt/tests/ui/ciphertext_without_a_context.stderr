@@ -11,7 +11,7 @@ help: there is a method `fold_encrypt` with a similar name, but with different a
   | |         self,
   | |         staged: Self::StagedPlaintext,
   | |         cipher: &'a KeysetCipher<'_, K>,
-  | |         contexts: DeclarationContext,
+  | |         outer: OuterContext,
   | |     ) -> Pending<'a, StackCipherText, K>;
   | |_________________________________________^
 
@@ -28,6 +28,6 @@ help: there is a method `fold_decrypt` with a similar name, but with different a
    | |         self,
    | |         encrypted: &mut StackCipherText,
    | |         cipher: CipherRef<'a, K>,
-   | |         contexts: DeclarationContext,
+   | |         outer: OuterContext,
    | |     ) -> Pending<'a, Node<Plaintext>, K>;
    | |_________________________________________^
