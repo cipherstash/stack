@@ -6,7 +6,8 @@
 //!    the declaration needs, such as the plaintext to seal. Nothing is
 //!    sealed. The sink has no context.
 //! 2. **A finishing step.** It takes what the walk staged, the cipher, and
-//!    the [`Contexts`]. It requests the keys, seals the staged value, and
+//!    the [`DeclarationContext`](crate::context::DeclarationContext). It
+//!    requests the keys, seals the staged value, and
 //!    returns the [`Outputs`].
 //!
 //! An operation is a declaration of one output:
@@ -60,15 +61,11 @@
 //! ```
 
 pub mod adapters;
-mod contexts;
 pub mod operations;
 mod outputs;
-mod segment;
 pub mod traits;
 
 pub use adapters::{Path, Zip};
-pub use contexts::Contexts;
 pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
 pub use outputs::Outputs;
-pub use segment::PathSegment;
-pub use traits::{Declaration, Encryptable, IntoPath, PathDeclaration, WalkError};
+pub use traits::{Declaration, Encryptable, PathDeclaration, WalkError};

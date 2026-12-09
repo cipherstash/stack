@@ -9,7 +9,7 @@ error[E0277]: the trait bound `RequiredContext<CallerContext>: From<RequiredCont
    |
 help: the trait `From<RequiredContext<AeadContext>>` is not implemented for `RequiredContext<CallerContext>`
       but trait `From<RequiredContext<NonEmpty<_>>>` is implemented for it
-  --> src/context/input.rs
+  --> src/context/legacy/input.rs
    |
    | impl<'c, T: IntoContext<'c>> From<RequiredContext<NonEmpty<T>>> for RequiredContext<CallerContext> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -2,7 +2,8 @@
 
 use recipher_aead::{FrameWriter, OwnedFrame};
 
-use crate::encrypt::{Contexts, Declaration, Encryptable, Outputs, WalkError};
+use crate::context::DeclarationContext;
+use crate::encrypt::{Declaration, Encryptable, Outputs, WalkError};
 use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending};
 
 /// Keep the value in the clear. [`passthrough()`] returns it.
@@ -45,7 +46,7 @@ impl Declaration for Passthrough {
         self,
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, K>,
-        _: Contexts,
+        _: DeclarationContext,
     ) -> Pending<'a, Outputs, K> {
         // `from_buffer` refuses bytes that are not one whole frame, such as
         // the bytes of a walk that wrote nothing.

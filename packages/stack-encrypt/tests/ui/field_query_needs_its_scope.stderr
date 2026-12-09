@@ -16,7 +16,7 @@ error[E0308]: mismatched types
    |                arguments to this function are incorrect
    |
 note: associated function defined here
-  --> src/context/mod.rs
+  --> src/context/legacy.rs
    |
    |     pub fn new(value: T) -> Self {
    |            ^^^

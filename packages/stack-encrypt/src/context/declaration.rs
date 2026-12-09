@@ -1,4 +1,5 @@
-//! The [`Contexts`] that an adapter hands to the declaration inside it.
+//! The [`DeclarationContext`] that an adapter hands to the declaration
+//! inside it.
 
 use crate::ContextPiece;
 
@@ -9,18 +10,18 @@ use crate::ContextPiece;
 /// | The term context | A search term |
 /// | The ciphertext context | The key and the AAD of a ciphertext |
 ///
-/// [`Encryptable::encrypt`](super::Encryptable::encrypt) starts with no
+/// [`Encryptable::encrypt`](crate::encrypt::Encryptable::encrypt) starts with no
 /// part in either one. Each adapter adds its own part, and hands the result
 /// to the declaration inside it. An operation then reads the context it
 /// needs.
 ///
 /// A path is a part of both contexts.
 ///
-/// Only this crate makes a `Contexts`. So only
-/// [`Encryptable::encrypt`](super::Encryptable::encrypt) can start
-/// [`Declaration::finish`](super::Declaration::finish).
+/// Only this crate makes a `DeclarationContext`. So only
+/// [`Encryptable::encrypt`](crate::encrypt::Encryptable::encrypt) can start
+/// [`Declaration::finish`](crate::encrypt::Declaration::finish).
 #[derive(Clone)]
-pub struct Contexts {
+pub struct DeclarationContext {
     /// The parts of the term context. The part that was declared last is
     /// first.
     term: Vec<ContextPiece<'static>>,
@@ -28,7 +29,7 @@ pub struct Contexts {
     ciphertext: Vec<ContextPiece<'static>>,
 }
 
-impl Contexts {
+impl DeclarationContext {
     /// No part in either context.
     pub(crate) fn empty() -> Self {
         Self {

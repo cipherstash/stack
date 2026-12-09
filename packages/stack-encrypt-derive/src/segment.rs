@@ -48,6 +48,6 @@ pub(crate) fn expand(input: TokenStream) -> syn::Result<TokenStream> {
         ));
     }
     Ok(quote! {
-        #krate::encrypt::PathSegment::__checked(#krate::nonempty!(#text))
+        #krate::context::PathSegment::__checked(#krate::nonempty!(#text))
     })
 }

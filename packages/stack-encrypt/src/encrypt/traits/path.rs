@@ -1,8 +1,8 @@
-//! The [`PathDeclaration`] trait, and what it takes.
+//! The [`PathDeclaration`] trait.
 
+use crate::context::IntoPath;
 use crate::encrypt::adapters::Path;
 use crate::encrypt::Declaration;
-use crate::ContextPiece;
 
 /// A declaration that can take a path.
 ///
@@ -35,19 +35,4 @@ pub trait PathDeclaration: Declaration {
     fn path<P: IntoPath>(self, path: P) -> Path<Self, P> {
         Path(self, path)
     }
-}
-
-/// What [`path`](PathDeclaration::path) takes.
-///
-/// [`segment!`](crate::segment) makes the one type that implements it.
-pub trait IntoPath: sealed::Sealed {
-    /// The path, as a part of a context.
-    #[doc(hidden)]
-    fn into_path(self) -> ContextPiece<'static>;
-}
-
-pub(crate) mod sealed {
-    /// Only this crate implements [`IntoPath`](super::IntoPath). So every
-    /// path has passed this crate's checks.
-    pub trait Sealed {}
 }
