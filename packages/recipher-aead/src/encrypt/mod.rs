@@ -7,6 +7,7 @@
 pub mod shape;
 mod sink;
 
+use crate::frame::FrameWriteError;
 use crate::plaintext::{Encrypt, Error, SourceError};
 use crate::seal::{Cipher, Node, Plaintext};
 use crate::IntoAad;
@@ -62,9 +63,34 @@ impl<E> Error for EncryptError<E> {
 
 /// A frame writer that is teed with the encrypting sink reports its errors
 /// as this type.
-impl<E> From<crate::frame::FrameWriteError> for EncryptError<E> {
-    fn from(error: crate::frame::FrameWriteError) -> Self {
-        Self::Source(SourceError::new(error))
+///
+/// | The frame writer's error | This error |
+/// |---|---|
+/// | `Source` | [`Source`](Self::Source), with the same cause |
+/// | `DuplicateKey` | [`Shape`](Self::Shape): [`Unencryptable::DuplicateKey`] |
+/// | `TooDeep` | `Shape`: [`Unencryptable::TooDeep`] |
+/// | `Invalid` | `Shape`: [`Unencryptable::InvalidValue`] |
+/// | `Unwritten` | `Shape`: [`Unencryptable::DroppedChild`] |
+/// | Any other | `Shape`: [`Unencryptable::UnframablePassthrough`] |
+///
+/// The encrypting sink gives the same reason for the same value. So a
+/// value is refused for one reason, whichever sink refuses it first.
+///
+/// A frame writer does not know the place of a node in the value. So the
+/// path of the [`Refusal`] is always the root.
+impl<E> From<FrameWriteError> for EncryptError<E> {
+    fn from(error: FrameWriteError) -> Self {
+        let reason = match error {
+            FrameWriteError::Source(cause) => return Self::Source(cause),
+            FrameWriteError::DuplicateKey => shape::Unencryptable::DuplicateKey,
+            FrameWriteError::TooDeep => shape::Unencryptable::TooDeep,
+            FrameWriteError::Invalid => shape::Unencryptable::InvalidValue,
+            FrameWriteError::Unwritten => shape::Unencryptable::DroppedChild,
+            FrameWriteError::TooLong
+            | FrameWriteError::CountMismatch
+            | FrameWriteError::Unfinished => shape::Unencryptable::UnframablePassthrough,
+        };
+        Self::Shape(shape::refuse(&shape::Root, reason))
     }
 }
 
@@ -123,4 +149,107 @@ where
             cipher.seal(plaintext, aad)
         })
         .map_err(EncryptError::Cipher)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+
+    use super::shape::Unencryptable;
+    use super::*;
+
+    /// The error that a teed frame writer reports for `error`.
+    fn reported(error: FrameWriteError) -> EncryptError<Infallible> {
+        error.into()
+    }
+
+    /// The reason of the refusal in `error`, if it is a refusal.
+    fn reason(error: &EncryptError<Infallible>) -> Option<Unencryptable> {
+        match error {
+            EncryptError::Shape(refusal) => Some(refusal.reason()),
+            _ => None,
+        }
+    }
+
+    mod given_the_source_error_of_a_frame_writer {
+        use super::*;
+
+        #[test]
+        fn is_a_source_error_with_the_same_cause() {
+            let cause = SourceError::msg("the source failed");
+
+            let error = reported(FrameWriteError::Source(cause));
+
+            let message = match &error {
+                EncryptError::Source(cause) => Some(cause.to_string()),
+                _ => None,
+            };
+            assert_eq!(
+                message.as_deref(),
+                Some("the source failed"),
+                "the cause should not be wrapped, got: {error:?}"
+            );
+        }
+    }
+
+    mod given_a_rule_that_the_encrypting_sink_has_too {
+        use super::*;
+
+        #[test]
+        fn gives_the_reason_of_the_encrypting_sink() {
+            let reasons = [
+                FrameWriteError::DuplicateKey,
+                FrameWriteError::TooDeep,
+                FrameWriteError::Invalid,
+                FrameWriteError::Unwritten,
+            ]
+            .map(|error| reason(&reported(error)));
+
+            assert_eq!(
+                reasons,
+                [
+                    Some(Unencryptable::DuplicateKey),
+                    Some(Unencryptable::TooDeep),
+                    Some(Unencryptable::InvalidValue),
+                    Some(Unencryptable::DroppedChild),
+                ],
+                "each error should be a refusal for the matching reason"
+            );
+        }
+
+        #[test]
+        fn is_refused_at_the_root() {
+            let error = reported(FrameWriteError::DuplicateKey);
+
+            let steps = match &error {
+                EncryptError::Shape(refusal) => Some(refusal.path().steps().len()),
+                _ => None,
+            };
+            assert_eq!(
+                steps,
+                Some(0),
+                "a frame writer has no place, so the path should be the root"
+            );
+        }
+    }
+
+    mod given_a_rule_of_the_frame_alone {
+        use super::*;
+
+        #[test]
+        fn is_an_unframable_passthrough() {
+            let reasons = [
+                FrameWriteError::TooLong,
+                FrameWriteError::CountMismatch,
+                FrameWriteError::Unfinished,
+            ]
+            .map(|error| reason(&reported(error)));
+
+            assert_eq!(
+                reasons,
+                [Some(Unencryptable::UnframablePassthrough); 3],
+                "each error should be a refusal as an unframable passthrough"
+            );
+        }
+    }
 }
