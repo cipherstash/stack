@@ -63,6 +63,8 @@
 pub mod adapters;
 pub mod operations;
 mod outputs;
+#[cfg(test)]
+pub(crate) mod probe;
 pub mod traits;
 
 pub use adapters::{Path, Zip};

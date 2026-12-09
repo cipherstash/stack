@@ -60,3 +60,37 @@ impl Declaration for Ciphertext {
 
 /// A ciphertext takes a path.
 impl PathDeclaration for Ciphertext {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encrypt::probe::cipher;
+    use crate::Encrypt as _;
+
+    mod given_a_context_with_no_part {
+        use super::*;
+
+        #[tokio::test]
+        async fn refuses_to_seal() {
+            let cipher = cipher().await;
+            let declaration = ciphertext();
+            let mut staged = None;
+            let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
+            assert!(walked, "the walk should take the value");
+
+            let refused = declaration
+                .finish(
+                    staged,
+                    &cipher.default_keyset(),
+                    DeclarationContext::empty(),
+                )
+                .await
+                .err();
+
+            assert!(
+                matches!(&refused, Some(Error::Other(error)) if error.is::<EmptyError>()),
+                "expected an `EmptyError`, got: {refused:?}"
+            );
+        }
+    }
+}
