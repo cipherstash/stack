@@ -3,9 +3,9 @@
  *
  * The two OpenAPI documents declare almost every error response with a status
  * and a one-line description and no body, so a generated client can say "401"
- * and nothing else. The services do send bodies: ZeroKMS sends
- * `{ error, error_description }` JSON and CTS mostly sends a plain-text
- * sentence. `fromResponse` reads whichever arrives, adds the description the
+ * and nothing else. The services do send bodies: ZeroKMS sends its 401 as
+ * `{ error, error_description }` JSON and its other 4xx as lowercase plain
+ * text, and CTS mostly sends a plain-text sentence. `fromResponse` reads whichever arrives, adds the description the
  * document gives that status on that operation, and sorts the result into one
  * of the classes below so a caller can branch on `_tag` (or `type`) and print
  * `message` as it is.
@@ -429,6 +429,10 @@ const HINTS: Readonly<Record<number, string>> = {
 export const sentence = (value: string): string =>
   /[.!?]$/.test(value) ? value : `${value}.`
 
+/** `value` with a capital first letter: ZeroKMS writes its messages in lowercase. */
+const capitalise = (value: string): string =>
+  value.charAt(0).toUpperCase() + value.slice(1)
+
 /** The message for an HTTP failure: what failed, what the service said, what the reference says, what to do. */
 export const describeHttpFailure = (
   ref: OperationRef,
@@ -439,7 +443,7 @@ export const describeHttpFailure = (
   const parts = [
     `${ref.operation} failed with ${status} ${STATUS_TEXT[status] ?? 'error'} from ${SERVICE_LABEL[ref.service]}.`,
   ]
-  if (body.detail !== undefined) parts.push(sentence(body.detail))
+  if (body.detail !== undefined) parts.push(sentence(capitalise(body.detail)))
   // The reference's line adds the operation-specific cause ("the device
   // already has a client in this workspace"). Skip it when it is empty or
   // only restates the status.

@@ -72,6 +72,71 @@ const generateClient = (service, spec, generator, workdir) => {
   return result.stdout
 }
 
+/** The JSON request body schema of the operation with this id. */
+const requestBodySchema = (spec, id) => {
+  for (const item of Object.values(spec.paths)) {
+    for (const operation of Object.values(item)) {
+      if (operation?.operationId === id) {
+        return operation.requestBody?.content?.['application/json']?.schema
+      }
+    }
+  }
+  throw new Error(`no operation "${id}" in the prepared document`)
+}
+
+/**
+ * Whether every object schema reachable from `schema` is
+ * `additionalProperties: false`. Only then may the client refuse a field the
+ * schema does not name: the service refuses it as well.
+ */
+const closesEveryObject = (spec, schema, seen = new Set()) => {
+  if (schema === undefined || schema === null || typeof schema !== 'object') {
+    return false
+  }
+  if (typeof schema.$ref === 'string') {
+    if (seen.has(schema.$ref)) return true
+    seen.add(schema.$ref)
+    const name = schema.$ref.replace('#/components/schemas/', '')
+    return closesEveryObject(spec, spec.components.schemas[name], seen)
+  }
+  const branches = [schema.allOf, schema.oneOf, schema.anyOf]
+    .filter(Array.isArray)
+    .flat()
+  if (branches.length > 0) {
+    return branches.every(
+      (branch) =>
+        branch.type === 'null' || closesEveryObject(spec, branch, seen),
+    )
+  }
+  if (schema.type === 'object' || schema.properties !== undefined) {
+    return (
+      schema.additionalProperties === false &&
+      Object.values(schema.properties ?? {}).every(
+        (inner) => !holdsObject(inner) || closesEveryObject(spec, inner, seen),
+      )
+    )
+  }
+  if (schema.type === 'array') {
+    return (
+      !holdsObject(schema.items) || closesEveryObject(spec, schema.items, seen)
+    )
+  }
+  return true
+}
+
+/** Whether a property's schema can hold an object (a `$ref`, an object, an array of them). */
+const holdsObject = (schema) =>
+  typeof schema === 'object' &&
+  schema !== null &&
+  (schema.$ref !== undefined ||
+    schema.type === 'object' ||
+    schema.properties !== undefined ||
+    schema.allOf !== undefined ||
+    schema.oneOf !== undefined ||
+    schema.anyOf !== undefined ||
+    (schema.type === 'array' && holdsObject(schema.items)) ||
+    (Array.isArray(schema.type) && schema.type.includes('object')))
+
 const main = () => {
   const generator = generatorBin()
   const generatorLabel = `@effect/openapi-generator@${generator.version}`
@@ -81,6 +146,7 @@ const main = () => {
   const schemaImports = []
   const schemaTables = []
   const paramsTables = []
+  const closedTables = []
   const apiGroups = []
 
   try {
@@ -100,6 +166,7 @@ const main = () => {
       const client = surface[service].client
       const payloadSchemas = []
       const paramsSchemas = []
+      const closedPayloads = []
       for (const methods of Object.values(operations)) {
         for (const { id, input } of Object.values(methods)) {
           if (!code.includes(`readonly "${id}": {`)) {
@@ -115,6 +182,9 @@ const main = () => {
               )
             }
             payloadSchemas.push(`    ${id}: ${client}.${schema},`)
+            if (closesEveryObject(spec, requestBodySchema(spec, id))) {
+              closedPayloads.push(`    '${id}',`)
+            }
           }
           if (input === 'params' || input === 'both') {
             const schema = `${id.charAt(0).toUpperCase()}${id.slice(1)}Params`
@@ -170,6 +240,9 @@ const main = () => {
       )
       schemaTables.push(`  ${service}: {\n${payloadSchemas.join('\n')}\n  },`)
       paramsTables.push(`  ${service}: {\n${paramsSchemas.join('\n')}\n  },`)
+      closedTables.push(
+        `  ${service}: new Set([\n${closedPayloads.join('\n')}\n  ]),`,
+      )
 
       outputs.set(
         `src/generated/${service}.generated.ts`,
@@ -204,7 +277,9 @@ const main = () => {
       '/** The request body schema of every operation that takes one, by operation id. */\n' +
       `export const payloadSchemas = {\n${schemaTables.join('\n')}\n} as const\n\n` +
       '/** The query parameter schema of every operation that takes any, by operation id. */\n' +
-      `export const paramsSchemas = {\n${paramsTables.join('\n')}\n} as const\n`,
+      `export const paramsSchemas = {\n${paramsTables.join('\n')}\n} as const\n\n` +
+      '/**\n * The operations whose request body the document closes: every object in it\n * is `additionalProperties: false`, so the service refuses a field it does\n * not name. A field the schema does not name is refused here too.\n */\n' +
+      `export const closedPayloads: { readonly [service: string]: ReadonlySet<string> } = {\n${closedTables.join('\n')}\n}\n`,
   )
 
   outputs.set(

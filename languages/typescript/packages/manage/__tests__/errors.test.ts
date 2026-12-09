@@ -1,5 +1,9 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { inspect } from 'node:util'
+import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
+import { makeManageClient } from '../src/effect.js'
 import { parseRetryAfter } from '../src/errors.js'
 import {
   createManageClient,
@@ -890,4 +894,153 @@ describe('fifth review', () => {
       expect(requests).toHaveLength(0)
     },
   )
+})
+
+describe('sixth review', () => {
+  it('reads the signal when the Effect runs, not when it was made', async () => {
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    const controller = new AbortController()
+    const effect = makeManageClient(options(fetch)).keysets.create(newKeyset, {
+      signal: controller.signal,
+    })
+    controller.abort()
+    const result = await Effect.runPromise(Effect.result(effect))
+    expect(result).toMatchObject({
+      _tag: 'Failure',
+      failure: { _tag: 'CancelledError', sent: false },
+    })
+    expect(requests).toHaveLength(0)
+  })
+
+  it('gives each run of an Effect its own record of what it sent', async () => {
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    const controller = new AbortController()
+    let slow = false
+    const effect = makeManageClient({
+      fetch,
+      retries: 0,
+      authStrategy: {
+        getToken: () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ data: token }), slow ? 300 : 0),
+          ),
+      },
+    }).keysets.create(newKeyset, { signal: controller.signal })
+    // The first run sends its request; how it ends does not matter here.
+    await Effect.runPromise(Effect.result(effect))
+    expect(requests).toHaveLength(1)
+
+    slow = true
+    const second = Effect.runPromise(Effect.result(effect))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    controller.abort()
+    expect(await second).toMatchObject({
+      failure: { _tag: 'CancelledError', sent: false },
+    })
+    expect(requests).toHaveLength(1)
+  })
+
+  it('says a write that timed out after sending may have taken effect', async () => {
+    const fetch: typeof globalThis.fetch = (_input, init) =>
+      new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(init.signal?.reason),
+        )
+      })
+    const { failure } = await createManageClient(
+      options(fetch, { timeoutMs: 50 }),
+    ).keysets.create(newKeyset)
+    expect(failure).toMatchObject({ _tag: 'TimeoutError', sent: true })
+    expect(failure?.message).toBe(
+      'keysets.create did not finish within 50 ms. The call may have taken effect.',
+    )
+  })
+
+  it('says a write whose connection failed may have taken effect', async () => {
+    const { fetch } = fakeFetch(new TypeError('socket hang up'))
+    const write = await createManageClient(options(fetch)).keysets.create(
+      newKeyset,
+    )
+    expect(write.failure?._tag).toBe('NetworkError')
+    expect(write.failure?.message).toMatch(/The call may have taken effect\.$/)
+    const read = await createManageClient(options(fetch)).keysets.list()
+    expect(read.failure?.message).not.toMatch(/may have taken effect/)
+  })
+
+  it('asks fetch not to follow redirects', async () => {
+    const seen: Array<string> = []
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      seen.push(new Request(input, init).redirect)
+      return json(200, [])
+    }
+    await createManageClient(options(fetch)).keysets.list()
+    expect(seen).toEqual(['manual'])
+  })
+
+  it('does not resend a write to where a 302 points', async () => {
+    const hits: Array<string> = []
+    const server = createServer((request, response) => {
+      hits.push(`${request.method} ${request.url}`)
+      if (request.url === '/elsewhere') {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end('{"id":"k","name":"orders"}')
+        return
+      }
+      response.writeHead(302, { location: '/elsewhere' })
+      response.end()
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const { port } = server.address() as AddressInfo
+      const result = await createManageClient({
+        authStrategy: { getToken: async () => ({ data: token }) },
+        zerokmsUrl: `http://127.0.0.1:${port}`,
+        retries: 0,
+      }).keysets.create(newKeyset)
+      expect('data' in result).toBe(false)
+      expect(result.failure).toMatchObject({ status: 302, retryable: false })
+      expect(hits).toEqual(['POST /create-keyset'])
+    } finally {
+      server.close()
+    }
+  })
+
+  it('refuses a field a closed body does not name', async () => {
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    const { failure } = await createManageClient(
+      options(fetch),
+    ).accessKeys.update({
+      keyName: 'k',
+      updates: { tokenExpiri: 60 } as unknown as { tokenExpiry: number },
+    })
+    expect(failure?._tag).toBe('ValidationError')
+    expect(failure?.message).toMatch(/tokenExpiri/)
+    expect(requests).toHaveLength(0)
+  })
+
+  it('still sends a field an open body does not name', async () => {
+    const { fetch, requests } = fakeFetch(json(200, {}))
+    await createManageClient(options(fetch)).keysets.create({
+      ...newKeyset,
+      extra: true,
+    } as typeof newKeyset)
+    expect(requests).toHaveLength(1)
+  })
+
+  it('starts the service text with a capital letter', async () => {
+    const { fetch } = fakeFetch(
+      text(409, 'a device client already exists for this device'),
+    )
+    const { failure } = await createManageClient(
+      options(fetch),
+    ).clients.createDevice({ name: 'laptop', description: 'My laptop' })
+    expect(failure?.message).toBe(
+      'clients.createDevice failed with 409 Conflict from ZeroKMS. ' +
+        'A device client already exists for this device. ' +
+        'Conflict - the device already has a client in this workspace.',
+    )
+    expect(failure).toMatchObject({
+      detail: 'a device client already exists for this device',
+    })
+  })
 })

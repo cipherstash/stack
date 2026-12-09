@@ -45,3 +45,17 @@ export const paramsSchemas = {
 
   },
 } as const
+
+/**
+ * The operations whose request body the document closes: every object in it
+ * is `additionalProperties: false`, so the service refuses a field it does
+ * not name. A field the schema does not name is refused here too.
+ */
+export const closedPayloads: { readonly [service: string]: ReadonlySet<string> } = {
+  cts: new Set([
+    'accessKeysUpdate',
+  ]),
+  zerokms: new Set([
+
+  ]),
+}

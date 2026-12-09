@@ -109,7 +109,9 @@ and `accessKeys.delete` take it as a `workspaceId` field of the body: the
 client sets that field to the token's, replacing one you pass. The exception
 is `workspaces.update(id, …)`, which names the workspace it changes. No other
 payload has a workspace field, and one you add is sent as it is and ignored
-by the service.
+by the service. `accessKeys.update` is the exception to sending fields the
+API does not name: the service refuses them, so the client refuses them
+first, with a `ValidationError` naming the field.
 
 With no `authStrategy`, credentials are looked for on Node.js only. On a
 runtime that loads the wasm build of `@cipherstash/auth` (Deno, Cloudflare
@@ -164,7 +166,7 @@ these:
 | `ConflictError` | `CONFLICT` | 409 or 412 |
 | `RateLimitedError` | `RATE_LIMITED` | 429. `retryAfterSeconds` when the service says. |
 | `ServerError` | `SERVER_ERROR` | 5xx. `retryAfterSeconds` when the service says. |
-| `UnexpectedStatusError` | `UNEXPECTED_STATUS` | Any other status |
+| `UnexpectedStatusError` | `UNEXPECTED_STATUS` | Any other status, including a redirect: the client never follows one |
 | `NetworkError` | `NETWORK` | No response arrived |
 | `TimeoutError` | `TIMEOUT` | An attempt took longer than `timeoutMs`. `sent` says whether the request had gone out |
 | `CancelledError` | `CANCELLED` | The call's `signal` fired. `sent` says whether the request had gone out |
@@ -180,9 +182,14 @@ Every error has `service`, `operation` (for example `keysets.create`),
 rule the client's own retries follow: a lost connection or a timeout is
 retryable on `keysets.list` and not on `keysets.create`.
 
+A `message` puts what the service said first, then what the API reference
+says about that status on that operation:
+
 ```text
-clients.createDevice failed with 409 Conflict from ZeroKMS. Conflict - the device already has a client in this workspace.
+clients.createDevice failed with 409 Conflict from ZeroKMS. A device client already exists for this device. Conflict - the device already has a client in this workspace.
 ```
+
+When the response has no body, only the reference's line follows the status.
 
 An error from a response also has `status`, `code` (the `cs_code` or `error`
 field of the body, when there is one), `detail` (what the service said),

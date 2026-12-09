@@ -40,7 +40,11 @@ import {
 import type { ManageApi } from './generated/api.generated.js'
 import * as Cts from './generated/cts.generated.js'
 import { operations, workspace } from './generated/operations.generated.js'
-import { paramsSchemas, payloadSchemas } from './generated/schemas.generated.js'
+import {
+  closedPayloads,
+  paramsSchemas,
+  payloadSchemas,
+} from './generated/schemas.generated.js'
 import * as ZeroKms from './generated/zerokms.generated.js'
 import type { Kind } from './method.js'
 
@@ -317,7 +321,7 @@ const isAbortSignal = (u: unknown): u is AbortSignal =>
 
 /** One call: which operation, its manifest entry, and the client's options. */
 interface CallContext {
-  /** Whether any attempt has handed its request to `fetch`. */
+  /** Whether any attempt of this run has handed its request to `fetch`. */
   readonly progress: { sent: boolean }
   readonly ref: OperationRef
   readonly meta: OperationMeta
@@ -332,14 +336,21 @@ interface Input {
   readonly params: unknown
 }
 
+/**
+ * The issues `value` has against `schema`. A field the schema does not name
+ * is an issue only when `closed`: the document closes that body, and the
+ * service refuses the field too. Elsewhere it is sent as it is.
+ */
 const checkAgainst = (
   schema: Schema.Top | undefined,
   value: unknown,
+  closed = false,
 ): ReadonlyArray<string> => {
   if (schema === undefined) return []
   try {
     Schema.decodeUnknownSync(schema as Schema.Codec<unknown, unknown>, {
       errors: 'all',
+      onExcessProperty: closed ? 'error' : 'ignore',
     })(value)
     return []
   } catch (cause) {
@@ -357,7 +368,7 @@ const checkAgainst = (
  * URL: `{ limit: 50, cursor: undefined }` means no cursor.
  */
 const copyInput = (
-  { ref, meta }: CallContext,
+  { ref, meta }: Pick<CallContext, 'ref' | 'meta'>,
   args: ReadonlyArray<unknown>,
 ): Input | ValidationError => {
   const given = args[meta.pathParams]
@@ -435,7 +446,11 @@ const checkInput = (
       const queries: Readonly<Record<string, Schema.Top | undefined>> =
         paramsSchemas[ref.service]
       issues.push(
-        ...checkAgainst(bodies[meta.id], input.payload),
+        ...checkAgainst(
+          bodies[meta.id],
+          input.payload,
+          closedPayloads[ref.service]?.has(meta.id),
+        ),
         ...(input.params === undefined
           ? []
           : checkAgainst(queries[meta.id], input.params)),
@@ -574,10 +589,16 @@ const normalize =
         ...ref,
         cause,
         retryable: meta.readOnly,
-        message: `${ref.operation} could not reach ${SERVICE_LABEL[ref.service]}: ${description ?? (cause === undefined ? 'the request failed' : errorMessage(cause))}`,
+        message: `${ref.operation} could not reach ${SERVICE_LABEL[ref.service]}: ${description ?? (cause === undefined ? 'the request failed' : errorMessage(cause))}${meta.readOnly ? '' : MAY_HAVE_TAKEN_EFFECT}`,
       }),
     )
   }
+
+/**
+ * Added to the message of a write that failed after it may have reached the
+ * service, for a caller that shows or logs `message` and not `retryable`.
+ */
+const MAY_HAVE_TAKEN_EFFECT = ' The call may have taken effect.'
 
 const MAX_BACKOFF_MS = 10_000
 
@@ -709,7 +730,7 @@ const invoke = (
               sent,
               retryable: meta.readOnly || !sent,
               message: sent
-                ? `${ref.operation} did not finish within ${timeoutMs} ms.`
+                ? `${ref.operation} did not finish within ${timeoutMs} ms.${meta.readOnly ? '' : MAY_HAVE_TAKEN_EFFECT}`
                 : `${ref.operation} did not start within ${timeoutMs} ms: getting a token took the whole time, and the request was not sent.`,
             }),
           ),
@@ -750,7 +771,14 @@ const invoke = (
       : retried.pipe(
           Effect.provideService(FetchHttpClient.Fetch, options.fetch),
         )
-  return withFetch.pipe(Effect.provide(FetchHttpClient.layer))
+  // `fetch` follows a redirect itself: a 301 or 302 would resend a write as
+  // a bodyless GET to wherever it points, and a read's workspace header (and
+  // the token, with a `fetch` that keeps it) would go there too. A 3xx is
+  // returned as it is and becomes an error.
+  return withFetch.pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: 'manual' }),
+    Effect.provide(FetchHttpClient.layer),
+  )
 }
 
 /**
@@ -760,7 +788,7 @@ const invoke = (
  * `UnexpectedError`, so a call never throws, rejects or dies.
  */
 const call = (
-  context: CallContext,
+  context: Omit<CallContext, 'progress'>,
   getToken: ReturnType<typeof tokenSource>,
   args: ReadonlyArray<unknown>,
 ): Effect.Effect<unknown, ManageError> => {
@@ -780,19 +808,38 @@ const call = (
   }
   if (isManageError(copied)) return Effect.fail(copied)
   const input = copied
-  const run = Effect.suspend(() => invoke(context, getToken, input)).pipe(
-    Effect.catchDefect(unexpected),
-  )
 
   // The call options follow the input, when the operation takes one.
   const { meta, ref } = context
   const given = args[meta.pathParams + (meta.input === 'none' ? 0 : 1)]
   const signal =
     isRecord(given) && isAbortSignal(given.signal) ? given.signal : undefined
-  if (signal === undefined) return run
 
+  // Each run of the returned Effect is a call of its own, with its own
+  // record of whether it has sent anything, and reads the signal as it
+  // starts and not when the method was called.
+  return Effect.suspend(() => {
+    const progress = { sent: false }
+    const run = invoke({ ...context, progress }, getToken, input).pipe(
+      Effect.catchDefect(unexpected),
+    )
+    return signal === undefined ? run : raceSignal(run, signal, ref, progress)
+  })
+}
+
+/**
+ * Runs `run` until it finishes or `signal` fires, whichever is first. The
+ * loser is interrupted, which aborts a `fetch` in flight and stops the
+ * retries.
+ */
+const raceSignal = (
+  run: Effect.Effect<unknown, ManageError>,
+  signal: AbortSignal,
+  ref: OperationRef,
+  progress: { readonly sent: boolean },
+): Effect.Effect<unknown, ManageError> => {
   const cancelled = () => {
-    const { sent } = context.progress
+    const { sent } = progress
     return new CancelledError({
       ...ref,
       sent,
@@ -803,8 +850,6 @@ const call = (
     })
   }
   if (signal.aborted) return Effect.fail(cancelled())
-  // Whichever finishes first: the call, or the signal. The loser is
-  // interrupted, which aborts a `fetch` in flight and stops the retries.
   return Effect.raceFirst(
     run,
     Effect.callback<never, CancelledError>((resume, interrupted) => {
@@ -843,13 +888,7 @@ export const buildApi = <K extends Kind>(
           path: meta.path,
         }
         target[name] = (...args: ReadonlyArray<unknown>) =>
-          wrap(
-            call(
-              { ref, meta, options, limits, progress: { sent: false } },
-              getToken,
-              args,
-            ),
-          )
+          wrap(call({ ref, meta, options, limits }, getToken, args))
       }
     }
   }
