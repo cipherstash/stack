@@ -42,7 +42,7 @@ use crate::{Encrypt, Error, KeysetCipher, Pending, StackCipherText, Unspecified}
 /// |---|---|
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | No: it has no context |
 /// | [`passthrough()`](crate::encrypt::passthrough) | Yes: it has no context to need |
-/// | [`a.path(path)`](super::PathDeclaration::path) | Yes: the path is a part of the context |
+/// | `a` with a path, a partition or a bind | Yes: each one is a part of the context |
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot encrypt: a ciphertext in it has no context",
     note = "give the declaration a part of a context, such as a path: `.path(segment!(\"users\"))`"

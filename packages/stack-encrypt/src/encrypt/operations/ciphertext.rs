@@ -6,7 +6,9 @@ use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
 use crate::encrypt::traits::Sealed;
-use crate::encrypt::{outputs, Declaration, EncryptFold, PathDeclaration};
+use crate::encrypt::{
+    outputs, BindDeclaration, Declaration, EncryptFold, PartitionDeclaration, PathDeclaration,
+};
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
     Context, ContextPiece, Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher, Node,
@@ -117,6 +119,12 @@ impl Under {
 
 /// A ciphertext takes a path.
 impl PathDeclaration for Ciphertext {}
+
+/// A ciphertext takes a partition.
+impl PartitionDeclaration for Ciphertext {}
+
+/// A ciphertext takes a bind.
+impl BindDeclaration for Ciphertext {}
 
 #[cfg(test)]
 mod tests {

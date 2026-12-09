@@ -1,8 +1,11 @@
 //! What the unit tests of this crate share.
 
+use crate::cipher::walk_opened;
 use crate::context::OuterContext;
+use crate::decrypt::DecryptFold;
+use crate::encrypt::{outputs, EncryptFold};
 use crate::kms::FakeDataKeySource;
-use crate::{ContextPiece, StackCipher};
+use crate::{ContextPiece, Encrypt as _, Error, StackCipher, StackCipherText};
 
 /// A cipher over the fake key source.
 pub(crate) async fn cipher() -> StackCipher<FakeDataKeySource> {
@@ -37,4 +40,38 @@ pub(crate) fn with_paths<const N: usize>(paths: [&'static str; N]) -> OuterConte
         .fold(OuterContext::empty(), |outer, path| {
             outer.preceded_by_path(text(path))
         })
+}
+
+/// Encrypt the value 7 as `declaration` says, under `outer`.
+pub(crate) async fn seal<D: EncryptFold>(
+    cipher: &StackCipher<FakeDataKeySource>,
+    declaration: D,
+    outer: OuterContext,
+) -> StackCipherText {
+    let mut staged = D::StagedPlaintext::default();
+    let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
+    assert!(walked, "the walk should take the value");
+    declaration
+        .fold_encrypt(staged, &cipher.default_keyset(), outer)
+        .await
+        .expect("the declaration should finish")
+}
+
+/// The sealed value of `encrypted`: the node under `c`.
+pub(crate) fn sealed_node(mut encrypted: StackCipherText) -> StackCipherText {
+    outputs::take_ciphertext(&mut encrypted).expect("a ciphertext should be under `c`")
+}
+
+/// What `declaration` opens from `encrypted` under `outer`, as the value
+/// that was sealed.
+pub(crate) async fn open<D: DecryptFold>(
+    cipher: &StackCipher<FakeDataKeySource>,
+    declaration: D,
+    mut encrypted: StackCipherText,
+    outer: OuterContext,
+) -> Result<u64, Error> {
+    let opened = declaration
+        .fold_decrypt(&mut encrypted, cipher.into(), outer)
+        .await?;
+    walk_opened(opened)
 }

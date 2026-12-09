@@ -34,7 +34,15 @@ use crate::ContextPiece;
 /// | The term context | A search term |
 /// | The ciphertext context | The key and the AAD of a ciphertext |
 ///
-/// A path is a part of both contexts.
+/// | Part | The term context | The ciphertext context |
+/// |---|---|---|
+/// | A path | Yes | Yes |
+/// | A partition | Yes | Yes |
+/// | A bind | No | Yes |
+///
+/// The types of a declaration allow the parts in one order only: the
+/// paths, then the partitions, then the binds. So the parts of each
+/// context are in that order.
 ///
 /// Only this crate makes an `OuterContext`, or adds a part to one. So
 /// only those two calls can start a fold of a declaration.
@@ -64,6 +72,23 @@ impl OuterContext {
     pub(crate) fn preceded_by_path(mut self, path: ContextPiece<'static>) -> Self {
         self.term.push(path.clone());
         self.ciphertext.push(path);
+        self
+    }
+
+    /// This outer context with `partition` before every part that it has.
+    ///
+    /// A partition is a part of both contexts, as a path is.
+    pub(crate) fn preceded_by_partition(self, partition: ContextPiece<'static>) -> Self {
+        self.preceded_by_path(partition)
+    }
+
+    /// This outer context with `bind` before every part that the
+    /// ciphertext context has.
+    ///
+    /// A term is never derived under a bind. So the term context does not
+    /// get this part.
+    pub(crate) fn preceded_by_bind(mut self, bind: ContextPiece<'static>) -> Self {
+        self.ciphertext.push(bind);
         self
     }
 
@@ -136,6 +161,110 @@ mod tests {
                 with_paths(["teams", "users", "email"]).ciphertext(),
                 Some(pair(pair(text("teams"), text("users")), text("email"))),
                 "the ciphertext context should be `((teams, users), email)`"
+            );
+        }
+    }
+
+    mod given_a_partition_after_a_path {
+        use super::*;
+
+        /// The outer context of `.path(users).partition(tenant)`. The
+        /// partition was declared last, so its adapter adds it first.
+        fn scenario() -> OuterContext {
+            OuterContext::empty()
+                .preceded_by_partition(text("tenant"))
+                .preceded_by_path(text("users"))
+        }
+
+        #[test]
+        fn is_in_the_ciphertext_context_after_the_path() {
+            assert_eq!(
+                scenario().ciphertext(),
+                Some(pair(text("users"), text("tenant"))),
+                "the ciphertext context should be `(users, tenant)`"
+            );
+        }
+
+        #[test]
+        fn is_in_the_term_context_after_the_path() {
+            assert_eq!(
+                tree(&scenario().term),
+                Some(pair(text("users"), text("tenant"))),
+                "the term context should be `(users, tenant)`"
+            );
+        }
+    }
+
+    mod given_a_bind_after_a_partition {
+        use super::*;
+
+        /// The outer context of `.path(users).partition(tenant).bind(record)`.
+        fn scenario() -> OuterContext {
+            OuterContext::empty()
+                .preceded_by_bind(text("record"))
+                .preceded_by_partition(text("tenant"))
+                .preceded_by_path(text("users"))
+        }
+
+        #[test]
+        fn is_last_in_the_ciphertext_context() {
+            assert_eq!(
+                scenario().ciphertext(),
+                Some(pair(pair(text("users"), text("tenant")), text("record"))),
+                "the ciphertext context should be `((users, tenant), record)`"
+            );
+        }
+
+        #[test]
+        fn is_not_in_the_term_context() {
+            assert_eq!(
+                tree(&scenario().term),
+                Some(pair(text("users"), text("tenant"))),
+                "a term should never be derived under a bind"
+            );
+        }
+    }
+
+    mod given_a_bind_alone {
+        use super::*;
+
+        #[test]
+        fn is_the_whole_ciphertext_context() {
+            let outer = OuterContext::empty().preceded_by_bind(text("record"));
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(text("record")),
+                "a bind alone should be the context of a ciphertext"
+            );
+        }
+
+        #[test]
+        fn leaves_the_term_context_with_no_part() {
+            let outer = OuterContext::empty().preceded_by_bind(text("record"));
+
+            assert_eq!(
+                tree(&outer.term),
+                None,
+                "a bind should add no part to the term context"
+            );
+        }
+    }
+
+    mod given_two_binds {
+        use super::*;
+
+        #[test]
+        fn keeps_them_in_the_order_of_the_calls() {
+            // `.bind(first).bind(second)`: the second adapter runs first.
+            let outer = OuterContext::empty()
+                .preceded_by_bind(text("second"))
+                .preceded_by_bind(text("first"));
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(text("first"), text("second"))),
+                "the ciphertext context should be `(first, second)`"
             );
         }
     }

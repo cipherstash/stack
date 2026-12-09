@@ -20,7 +20,7 @@ use crate::{Pending, StackCipherText};
 /// |---|---|
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | Yes: it opens the sealed value, under `c` |
 /// | [`passthrough()`](crate::encrypt::passthrough) | No |
-/// | [`a.path(path)`](crate::encrypt::PathDeclaration::path) | When `a` has it |
+/// | `a` with a path, a partition or a bind | When `a` has it |
 /// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | When `a` has it. `b` is not opened |
 pub trait DecryptFold: Declaration {
     /// Fold this declaration into the pending decryption of `encrypted`,
