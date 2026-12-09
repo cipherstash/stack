@@ -38,18 +38,21 @@ struct Calls {
 
 /// The contexts of an encrypt call and of a decrypt call. `declaration`
 /// builds the same declaration each time it is called.
-async fn calls<D: EncryptionDeclaration + DecryptionDeclaration>(
+async fn calls<
+    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptionDeclaration,
+>(
     declaration: impl Fn() -> D,
 ) -> Calls {
     let cipher = cipher().await;
     let keyset = cipher.default_keyset();
-    let encrypt = declaration().encrypt(EMAIL, &keyset).context();
+    let encrypt = declaration().encrypt(EMAIL, &keyset).pending().context();
     let encrypted: StackCipherText = declaration()
         .encrypt(EMAIL, &keyset)
         .await
         .expect("the declaration encrypts the value");
     let decrypt = declaration()
         .decrypt::<String, _>(encrypted, &cipher)
+        .pending()
         .context();
     Calls { encrypt, decrypt }
 }

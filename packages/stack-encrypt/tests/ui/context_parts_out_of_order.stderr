@@ -67,6 +67,7 @@ error[E0277]: `&str` cannot be a partition
    |
    = note: a partition is a value that is never empty: an integer, or a `NonEmpty` value such as `nonempty!("tenant-a")`
    = help: the following other types implement trait `IntoPartition`:
+             Given<T>
              NonEmpty<T>
              i128
              i16
@@ -74,7 +75,6 @@ error[E0277]: `&str` cannot be a partition
              i64
              i8
              u128
-             u16
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::PartitionDeclaration::partition`
   --> src/encrypt/traits/partition.rs
@@ -92,6 +92,7 @@ error[E0277]: `&str` cannot be a bind
    |
    = note: a bind is a value that is never empty: an integer, or a `NonEmpty` value such as `nonempty!("record-7")`
    = help: the following other types implement trait `IntoBind`:
+             Given<T>
              NonEmpty<T>
              i128
              i16
@@ -99,7 +100,6 @@ error[E0277]: `&str` cannot be a bind
              i64
              i8
              u128
-             u16
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::BindDeclaration::bind`
   --> src/encrypt/traits/bind.rs

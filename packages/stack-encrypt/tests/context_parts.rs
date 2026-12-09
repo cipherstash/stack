@@ -48,13 +48,18 @@ impl Sealed {
     }
 
     /// Decrypt the value as `declaration` says.
-    async fn decrypt(self, declaration: impl DecryptionDeclaration) -> Result<String, Error> {
+    async fn decrypt(
+        self,
+        declaration: impl DecryptionDeclaration<GivenPartitions = (), GivenBinds = ()>,
+    ) -> Result<String, Error> {
         declaration.decrypt(self.encrypted, &self.cipher).await
     }
 }
 
 /// Encrypt [`EMAIL`] as `declaration` says.
-async fn seal(declaration: impl EncryptionDeclaration) -> Sealed {
+async fn seal(
+    declaration: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>,
+) -> Sealed {
     let (cipher, _) = recording_cipher().await;
     let encrypted = declaration
         .encrypt(EMAIL, &cipher.default_keyset())
