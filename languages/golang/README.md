@@ -15,6 +15,8 @@ no EQL type and no database. The [credential guide](auth/README.md)
 covers profile, access key and federation strategies. See the
 [Go changelog](CHANGELOG.md) for release and compatibility notes.
 
+To change the SDK itself, read [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Using a released module
 
 Use Go 1.26.10 or later (or 1.27.3 or later on the 1.27 line). Add the
@@ -27,7 +29,7 @@ go generate ./...
 ```
 
 Use a tagged Go module version. Release tags include the embedded WASI guests;
-a checkout or an untagged commit does not. The [SDK guide](encrypt/README.md#building)
+a checkout or an untagged commit does not. [CONTRIBUTING.md](CONTRIBUTING.md#build-the-engine-in-a-checkout)
 explains how to build them locally. Searchable `encrypt_into` fields require
 EQL v4 in PostgreSQL; the EQL v4 SQL bundle is attached to the matching Go
 release. Go and TypeScript currently use different EQL versions, so follow
@@ -35,32 +37,5 @@ the [EQL column guide](encrypt/README.md#eql-columns) when choosing a schema.
 
 ## Working in this repository
 
-From the repository root, install the toolchain pinned by `mise.toml` and
-build the guests before running Go tests:
-
-```sh
-mise run wasm:guest:build
-mise run wasm:guest:build:eql
-mise run wasm:guest:build:deterministic
-mise run wasm:guest:build:eql:deterministic
-mise run wasm:auth-guest:build
-mise run go:test
-```
-
-The `.wasm` files are build outputs. 
-They are not committed on development
-branches. `mise run go:test:postgres` also runs the PostgreSQL suite against
-the EQL v4 bundle built from this tree, and the shared EQL/JSON conformance
-lane before it. It needs the disposable database named by
-`EQL_TEST_DATABASE_URL`, `psql`, and the Rust test tools
-(`mise install --env test`), because the conformance lane runs Rust tests too.
-See `mise.toml` and [AGENTS.md](../../AGENTS.md) for the build and release details.
-
-To run `stashgen` from a checkout, build the guest that includes the EQL types. 
-`stashgen` checks each declaration with it:
-
-```sh
-mise run wasm:guest:build:eql
-```
-
-Without that build, `stashgen` stops with an error that starts `encrypt: guest module with the EQL types not built`.
+To build the engine, run the tests or run `stashgen` from a checkout, read
+[CONTRIBUTING.md](CONTRIBUTING.md).
