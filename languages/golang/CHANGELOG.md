@@ -306,6 +306,10 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   value to its row. A cipher with a binding cannot query. The note also
   keeps the `context_field` way. A `context_field` can query within one
   context. Before, the note offered only the `context_field`.
+- The `encrypttest` docs in the `encrypt` README and the package doc
+  comment gave `go get .../encrypttest@v0.1.0`. That version is not
+  published, so the command failed. The docs now give the module path with
+  no version, and say when to add the SDK's version to it.
 
 ### Fixed
 
