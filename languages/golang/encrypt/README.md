@@ -1133,7 +1133,7 @@ CipherStash credentials. Use it in CI that has no route to ZeroKMS.
    	}{
    		{name: "saves the encrypted user", user: ada},
    		{name: "returns the store's error", user: ada, storeErr: errDown, wantErr: errDown},
-   		{name: "refuses a name too short to search", user: users.User{ID: 2, Email: "x@example.com", Name: "X"}, wantErr: encrypt.ErrTerm},
+   		{name: "saves a name too short to search", user: users.User{ID: 2, Email: "x@example.com", Name: "X", Age: 41}},
    	}
    	for _, tt := range tests {
    		t.Run(tt.name, func(t *testing.T) {
@@ -1162,9 +1162,9 @@ CipherStash credentials. Use it in CI that has no route to ZeroKMS.
    ```
 
    The first case decrypts what the fake stored. That shows `SaveUser`
-   saved the user it was given. The last case fails in `users.Encrypt`: a
-   `TextMatch` field refuses text of one letter, because that text has no
-   token to search for.
+   saved the user it was given. The last case saves a name of one letter.
+   A `TextMatch` field stores such text with an empty match filter, because
+   the text has no token to search for. No `Matches` query finds that value.
 
 This test needs no database, no network, and no CipherStash credentials.
 The client from `encrypttest.NewClient` and the fake store both run in the
