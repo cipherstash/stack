@@ -106,7 +106,7 @@ type Strategy struct {
 	// rejected key (see authExchange.wrap).
 	accessKey bool
 	mu        sync.Mutex
-	closed bool
+	closed    bool
 	// closeDone is closed once the first Close has finished, with its
 	// result in closeErr: a later Close waits for it and returns the same.
 	closeDone chan struct{}

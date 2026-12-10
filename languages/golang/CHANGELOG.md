@@ -303,6 +303,10 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   service sends it before the key is read. An `encrypt` call whose token
   fetch fails still matches `encrypt.ErrTransport` as well as the auth
   error, as before. Check it with `auth.ErrInvalidClient`.
+  This applies to a token exchange that a `Token` call makes itself. The
+  background refresh renews a token before it expires. It does not record
+  the status. So when the background refresh gets a 401, a later
+  call whose token has expired still gets `auth.ErrTransport`.
 - **A network failure keeps the `net` error** (#1896). When a request to
   the auth service or to ZeroKMS fails on the network, the error now wraps
   the `*net.OpError`, so `errors.As` finds it. The message ends with it,
