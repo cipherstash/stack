@@ -61,6 +61,25 @@ where
         .with_partition(("eu", 42u64))
         .pending();
 
+    // Four given parts of one kind is the most. A part of the declaration
+    // is not counted.
+    let _ = ciphertext()
+        .partition(given::<u8>())
+        .partition(given::<u16>())
+        .partition(nonempty!("fixed"))
+        .partition(given::<u32>())
+        .partition(given::<u64>())
+        .partition(7u64)
+        .bind(given::<u8>())
+        .bind(given::<u16>())
+        .bind(given::<u32>())
+        .bind(given::<u64>())
+        .bind(7u64)
+        .encrypt("ada@example.com", keyset)
+        .with_partition((1u8, 2u16, 3u32, 4u64))
+        .with_bind((1u8, 2u16, 3u32, 4u64))
+        .pending();
+
     // The partitions and the binds are given in either order.
     let _ = ciphertext()
         .path(segment!("users"))

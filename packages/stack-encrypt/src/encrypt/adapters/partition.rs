@@ -4,7 +4,7 @@ use recipher_aead::{Node, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::{IntoPartition, OuterContext};
+use crate::context::{AtMostFour, IntoPartition, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
 use crate::encrypt::{
     BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
@@ -35,6 +35,7 @@ impl<A, P> Declaration for Partition<A, P>
 where
     A: Declaration,
     P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
 {
     type GivenPartitions = P::Given<A::GivenPartitions>;
     type GivenBinds = A::GivenBinds;
@@ -44,6 +45,7 @@ impl<A, P> EncryptFold for Partition<A, P>
 where
     A: EncryptFold,
     P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
 {
     type StagedPlaintext = A::StagedPlaintext;
     type Sink<'s>
@@ -73,6 +75,7 @@ impl<A, P> DecryptFold for Partition<A, P>
 where
     A: DecryptFold,
     P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
 {
     fn fold_decrypt<'a, K>(
         self,
@@ -96,6 +99,7 @@ impl<A, P> PartitionDeclaration for Partition<A, P>
 where
     A: PartitionDeclaration,
     P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
 {
 }
 
@@ -105,6 +109,7 @@ impl<A, P> BindDeclaration for Partition<A, P>
 where
     A: BindDeclaration,
     P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
 {
 }
 
@@ -114,6 +119,7 @@ impl<A, P> EncryptionDeclaration for Partition<A, P>
 where
     A: PartitionDeclaration + EncryptFold,
     P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
 {
 }
 
@@ -123,6 +129,7 @@ impl<A, P> DecryptionDeclaration for Partition<A, P>
 where
     A: PartitionDeclaration + DecryptFold,
     P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
 {
 }
 
