@@ -306,6 +306,12 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   value to its row. A cipher with a binding cannot query. The note also
   keeps the `context_field` way. A `context_field` can query within one
   context. Before, the note offered only the `context_field`.
+- **The docs say which `auth` errors equal the `encrypt` errors.** They had said
+  that every `auth` error is the `encrypt` error of the same name.
+  `ErrEncoding`, `ErrState`, `ErrInternal`, and `ErrMemoryLock` are one value
+  in both packages. `ErrNotFound`, `ErrTransport`, and `ErrGuestNotBuilt` are
+  different values. The docs now say when a call returns an `auth` error
+  (#1858).
 
 ### Fixed
 
