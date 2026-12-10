@@ -1,5 +1,20 @@
 # @cipherstash/bench
 
+## 0.0.10
+
+### Patch Changes
+
+- Updated dependencies [ef3765b]
+- Updated dependencies [43967d3]
+- Updated dependencies [0308090]
+- Updated dependencies [fd0ee91]
+- Updated dependencies [4b14ee6]
+- Updated dependencies [bbb1bfa]
+- Updated dependencies [20ccab3]
+- Updated dependencies [ca79408]
+  - @cipherstash/stack@1.3.0
+  - @cipherstash/stack-drizzle@1.3.0
+
 ## 0.0.9
 
 ### Patch Changes

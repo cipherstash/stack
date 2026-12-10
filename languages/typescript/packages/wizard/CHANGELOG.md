@@ -1,5 +1,56 @@
 # @cipherstash/wizard
 
+## 1.3.0
+
+### Minor Changes
+
+- 0308090: Node.js 24 is now the minimum supported version. `engines.node` is `>=24` in
+  every package that declares one. `stash doctor` fails on an earlier Node, and
+  the wizard refuses to start on one. CI now tests Node 24 and 26.
+
+  Node 22 reaches end of life on 30 April 2027, and Node 24 is supported until
+  April 2028.
+
+  If your application runs on Node 22, move it to Node 24 before you take this
+  release. AWS Lambda (`nodejs24.x`) and Vercel both offer Node 24.
+
+### Patch Changes
+
+- 472cbf0: Add `@modelcontextprotocol/sdk` `^1.32.0` as a direct dependency so the
+  auto-installed peer of `@anthropic-ai/claude-agent-sdk` resolves to a release
+  patched against GHSA-6qxp-vccf-f47h / CVE-2026-104850, instead of the vulnerable
+  1.29.0 previously locked. The wizard never imports the MCP SDK directly — this
+  is a peer-resolution pin only; no API change.
+- ca79408: Move from zod 3.25.76 to zod 4.6.7, out of the range of GHSA-mrhx-c7xc-m3w5 (zod
+  before 4.6.6 can run out of memory validating a very large array). None of these
+  packages validates end-user input with zod, so none was exposed in practice.
+
+  The encryption config that `@cipherstash/stack` builds is unchanged: the same
+  schemas give the same output under zod 4 as under zod 3, including for index
+  options left out.
+
+  `@cipherstash/stack/schema` exports zod schemas (`encryptConfigSchema`,
+  `castAsEnum`, `eqlCastAsEnum`), and these are now zod 4 schemas. Calling
+  `.parse` or `.safeParse` on them works as before. Code that combines them with
+  its own zod 3 schemas, or reads zod 3 error fields such as `.errors`, needs zod 4.
+  zod 4's type declarations need TypeScript 5.4 or later, unless the project sets
+  `skipLibCheck`. That applies to `@cipherstash/stack` and to the `Manifest` and
+  `ManifestColumn` types that `@cipherstash/migrate` exports.
+
+- Updated dependencies [61878e3]
+- Updated dependencies [d482498]
+- Updated dependencies [aae0f91]
+- Updated dependencies [db76cf4]
+- Updated dependencies [a1765f1]
+- Updated dependencies [fb75f40]
+- Updated dependencies [a076649]
+- Updated dependencies [457b28e]
+- Updated dependencies [f8c5c22]
+- Updated dependencies [b480735]
+- Updated dependencies [fd0ee91]
+- Updated dependencies [4217eb3]
+  - @cipherstash/auth@0.45.0
+
 ## 1.2.1
 
 ### Patch Changes
