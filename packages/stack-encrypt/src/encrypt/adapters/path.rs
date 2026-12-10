@@ -13,6 +13,7 @@ use crate::encrypt::{
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a path. See [`PathDeclaration::path`].
+#[derive(Clone, Copy)]
 pub struct Path<A, P>(pub(crate) A, pub(crate) P);
 
 impl<A, P> Path<A, P>

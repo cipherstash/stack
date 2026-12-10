@@ -8,6 +8,7 @@ use crate::encrypt::{outputs, Declaration, EncryptFold, EncryptionDeclaration, W
 use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText};
 
 /// Keep the value in the clear. [`passthrough()`] returns it.
+#[derive(Clone, Copy)]
 pub struct Passthrough;
 
 /// Keep the value in the clear.

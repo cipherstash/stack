@@ -16,6 +16,47 @@ use crate::encrypt::adapters::Zip;
 /// | Encryption | [`EncryptFold`](super::EncryptFold): each operation and adapter | [`EncryptionDeclaration`](super::EncryptionDeclaration): a declaration that can encrypt |
 /// | Decryption | [`DecryptFold`](crate::decrypt::DecryptFold): each operation and adapter with an output to open | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration): a declaration that can decrypt |
 ///
+/// A declaration is `Copy` when every value in it is `Copy`. So one
+/// declaration can make many calls:
+///
+/// ```
+/// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
+/// use stack_encrypt::{segment, KeysetCipher};
+///
+/// fn seal<K>(keyset: &KeysetCipher<'_, K>)
+/// where
+///     K: 'static,
+/// {
+///     let email = ciphertext().path(segment!("users")).path(segment!("email"));
+///
+///     let ada = email.encrypt("ada@example.com", keyset);
+///     let grace = email.encrypt("grace@example.com", keyset);
+/// #   let _ = (ada, grace);
+/// }
+/// ```
+///
+/// A value with memory of its own, such as a `NonEmpty<String>`, is
+/// `Clone` and not `Copy`. A declaration with one is `Clone` too. Clone it
+/// for each call but the last:
+///
+/// ```
+/// use stack_encrypt::encrypt::{
+///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _,
+/// };
+/// use stack_encrypt::{KeysetCipher, NonEmpty};
+///
+/// fn seal<K>(tenant: NonEmpty<String>, keyset: &KeysetCipher<'_, K>)
+/// where
+///     K: 'static,
+/// {
+///     let email = ciphertext().partition(tenant);
+///
+///     let ada = email.clone().encrypt("ada@example.com", keyset);
+///     let grace = email.encrypt("grace@example.com", keyset);
+/// #   let _ = (ada, grace);
+/// }
+/// ```
+///
 /// Only this crate implements this trait, and the traits that need it. So
 /// every declaration is made of the operations and the adapters here.
 /// Code outside this crate cannot say that a type can encrypt or decrypt:

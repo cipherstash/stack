@@ -422,6 +422,47 @@ mod tests {
         }
     }
 
+    mod given_one_declaration_and_two_values {
+        use super::*;
+        use crate::encrypt::{BindDeclaration as _, PartitionDeclaration as _};
+        use crate::nonempty;
+
+        #[tokio::test]
+        async fn encrypts_both_with_a_ciphertext_and_each_kind_of_part() {
+            let cipher = cipher().await;
+            let keyset = cipher.default_keyset();
+            let declaration = ciphertext()
+                .path(segment!("users"))
+                .partition(nonempty!("tenant-a"))
+                .bind(42u64);
+
+            let first = declaration.encrypt(7u64, &keyset).await.err();
+            let second = declaration.encrypt(9u64, &keyset).await.err();
+
+            assert!(first.is_none(), "the first call should run, got: {first:?}");
+            assert!(
+                second.is_none(),
+                "the second call should run with the same declaration, got: {second:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn encrypts_both_with_a_passthrough() {
+            let cipher = cipher().await;
+            let keyset = cipher.default_keyset();
+            let declaration = passthrough();
+
+            let first = declaration.encrypt(7u64, &keyset).await.err();
+            let second = declaration.encrypt(9u64, &keyset).await.err();
+
+            assert!(first.is_none(), "the first call should run, got: {first:?}");
+            assert!(
+                second.is_none(),
+                "the second call should run with the same declaration, got: {second:?}"
+            );
+        }
+    }
+
     mod given_the_cipher_error_of_a_walk {
         use super::*;
 

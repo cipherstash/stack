@@ -10,6 +10,7 @@ use crate::encrypt::{BindDeclaration, Declaration, EncryptFold, EncryptionDeclar
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a bind. See [`BindDeclaration::bind`].
+#[derive(Clone, Copy)]
 pub struct Bind<A, B>(pub(crate) A, pub(crate) B);
 
 impl<A, B> Bind<A, B>
