@@ -4,12 +4,32 @@ Date: 2026-11-22. Revised 2026-11-23: the SDK is a general-purpose core
 with EQL as an extension, and the work is in three phases. Revised
 2026-11-29: the value rules now match the code of #1775 and #1996. Revised
 again that day: a record's declaration holds Stack Encrypt's plan, and the
-language binding only reads it.
+language adapter only reads it.
+
+Revised 2026-12-07: a record is made of field types. Each field type has a
+visitor that builds its encrypted value. A call takes the type first. That follows
+[the plan for one walk and for stored types built in the host language](2026-12-01-one-walk-records-and-host-built-types.md).
+That plan wins where the two plans differ.
 
 Status: in progress. Steps 1 and 2 of the build order are built, in #1774
-and #1775. Step 3 and the UUID are in open pull requests: #1776 and #1996.
-The record pull request is being reworked to follow
-[A record](#a-record).
+and #1775. The UUID is in an open pull request, #1996. #1776 was the first
+record pull request, and it closed without merging. Records are now in two
+open pull requests:
+
+- #2089 reads a ciphertext tree in TypeScript;
+- #2096 adds records. It is being reworked to follow
+  [A record](#a-record).
+
+Some parts of the plan still describe EQL as a second build of the
+language adapter. They are not revised yet.
+[The EQL extension](#the-eql-extension) says what replaces that build.
+The parts are:
+
+- [Packages and build targets](#packages-and-build-targets);
+- [Room for EQL v3 and v2](#room-for-eql-v3-and-v2);
+- [Tests](#tests);
+- [Packaging and release](#packaging-and-release);
+- steps 7 to 10 of the [Order of work](#order-of-work).
 
 This plan says how to build the TypeScript SDK on Stack Encrypt
 (`packages/stack-encrypt`). It is one new npm package and an addition to
@@ -30,9 +50,10 @@ Drizzle, Supabase and Prisma Next adapters move onto the two packages.
 It follows the [SDK design principles](../sdk-design-principles.md). Stack
 Encrypt's own documentation (`packages/stack-encrypt/src/lib.rs`) sets the
 order: a value first, then a whole object, then a record, then search
-terms. A database comes last, through EQL. The Go SDK
-(`languages/golang/encrypt`, with `encrypt/eql`) is the reference for what
-an SDK does.
+terms. A database comes last, through EQL. Stack Encrypt's Rust API is the
+reference for what an SDK does: an SDK mirrors it as closely as is
+idiomatic in its language. The Go SDK does not follow the plan for one
+walk yet, so it is not a reference.
 
 The crate `stack-encrypt` is to be renamed `recipher`. This plan
 uses the current name. The Rust crates of the TypeScript SDK are named
@@ -73,23 +94,31 @@ file, an object store, a key-value store, or a database column of bytes.
 A program that wants PostgreSQL to compare encrypted values adds the EQL
 extension.
 
-Stack Encrypt does all the work, and that code exists once. The SDK sends
-a plan and values across a language binding, and Stack Encrypt returns
-ciphertexts, terms, and values. A plan is Stack Encrypt's description of how
-to encrypt each field of a record: see [A record](#a-record). The bytes are
-the same as Go's and Rust's for the same plan, because they run the same
-code.
+Stack Encrypt does the encryption, and that code exists once. The SDK
+sends a plan and values across a language adapter. A plan is Stack
+Encrypt's description of how to encrypt each field of a record: see
+[A record](#a-record).
 
-The language binding is thin. A small team cannot maintain the same
-behaviour written again in each language. Three rules keep the binding
+For a value, Stack Encrypt returns a ciphertext. For a record, it returns
+a ciphertext tree: each field's sealed value and its search terms. The
+bytes are the same as Rust's for the same plan, because they come from the
+same code.
+
+One thing is built in TypeScript: the value that encrypt returns for a
+field. Each field has a type, and the type's visitor builds the
+encrypted value from the field's part of the tree. An EQL type is such a
+field type.
+
+The language adapter is thin. A small team cannot maintain the same
+behaviour written again in each language. Three rules keep the language adapter
 thin:
 
-- **The binding does not repeat Stack Encrypt.** It does not read a plan,
-  check a row, convert a value to its field's kind, or build the encrypted
-  form itself. It calls `stack_encrypt::dynamic` for each of those.
+- **The SDK does not repeat Stack Encrypt.** It does not read a plan,
+  check a record, convert a value to its field's kind, seal a value, or
+  derive a term. It calls `stack_encrypt::dynamic` for each of those.
 - **A gap is fixed in Stack Encrypt.** When the SDK needs something that
   `dynamic` cannot do, the change goes into Stack Encrypt, where every SDK
-  gets it. The binding does not work around the gap.
+  gets it. The language adapter does not work around the gap.
 - **Stack Encrypt's names are not renamed.** A plan's outputs are named
   `c`, `eq`, `match`, `ore`, `ope`, and `passthrough`. The SDK uses those
   names. If a name is hard to read, an alias is added to Stack Encrypt's
@@ -185,15 +214,15 @@ phase 1 when it lands.
 | #1678 (JSON Schemas and a protocol version) | Open | Nothing in phase 1. Phase 3 checks the plan that `record()` writes against the schema. |
 
 The record step found two gaps in Stack Encrypt. Each is fixed in Stack
-Encrypt. The binding works around neither:
+Encrypt. The language adapter works around neither:
 
 - **One field of a plan (#2028).** No call encrypts or decrypts one field of a
-  plan. A row that lacks a field is refused. `{ record, field }` needs
-  this call.
+  plan. A row that lacks a field is refused. A call with one field of a
+  record, such as `keyset.encrypt(User.email, ..)`, needs this call.
 - **Serde for the encrypted tree (#2029).** The tree that a record encrypts to
   (`StackCipherText`) cannot be serialised. Only its leaves can. So each
-  binding writes its own conversion: the Go guest has `encode_tree` and
-  `decode_tree`. With serde on the tree, the binding writes it to a frame,
+  language adapter writes its own conversion: the Go guest has `encode_tree` and
+  `decode_tree`. With serde on the tree, the language adapter writes it to a frame,
   and the value bridge builds the JavaScript value from the frame.
 
 Phase 2 waits for Stack Encrypt to have ADR-0016:
@@ -222,17 +251,17 @@ compatibility promise:
 The rest of the milestone *Stable Stack Encrypt Rust release* does not
 block this plan. The Go-only issues, the internal ones (#1458, #1676,
 #1670, #1671, #1063, #1684) and the typed Rust ones (#1668, #1569, #1570)
-do not change a binding. #1572 is to be rewritten or closed by ADR-0016. #1479 (the TypeScript conformance runner) is part of this plan.
+do not change a language adapter. #1572 is to be rewritten or closed by ADR-0016. #1479 (the TypeScript conformance runner) is part of this plan.
 #561 and #1565 are answered by this design.
 
 ## Packages and build targets
 
-The SDK has two Rust crates: the language binding for Node, and the value bridge it
+The SDK has two Rust crates: the language adapter for Node, and the value bridge it
 converts values with.
 
 | Path | Name | What it is |
 |---|---|---|
-| `languages/typescript/packages/recipher-js/crate` | crate `recipher-js` | Rust, napi-rs 3. The language binding for Node. It defines the classes TypeScript uses, runs every operation through Stack Encrypt, and maps errors. It depends on `stack-encrypt` (`dynamic`) by path, and converts values with `recipher-value-napi`. |
+| `languages/typescript/packages/recipher-js/crate` | crate `recipher-js` | Rust, napi-rs 3. The language adapter for Node: native handles, and plain calls on them. It runs every operation through Stack Encrypt, and maps errors. It depends on `stack-encrypt` (`dynamic`) by path, and converts values with `recipher-value-napi`. |
 | `languages/typescript/packages/recipher-js/value-napi` | crate `recipher-value-napi` | Rust, napi-rs 3. The value bridge: reads a JavaScript value into vitaminc's plaintext model, and builds one from it. Not published. |
 | `languages/typescript/packages/recipher-js` | npm `@cipherstash/recipher` | The core SDK, its types and the loaders. Its builds hold no EQL type (`NoTargets`). |
 | `languages/typescript/packages/recipher-js/platforms/*` | npm `@cipherstash/recipher-<platform>` | One package per Node platform, holding its `.node` file. |
@@ -262,7 +291,7 @@ bundler can drop an import that is used only for its side effect.
 
 **Versions.** The core and EQL are released apart. Several versions of
 `@cipherstash/eql` work with one version of `@cipherstash/recipher`. What
-they share is the binding interface: the functions the core's TypeScript
+they share is the adapter interface: the functions the core's TypeScript
 calls on a build. The interface has a version number. Each build reports
 the number it implements, and `Cipher.create` refuses a build with another
 number. A change to EQL's SQL changes `eql-bindings` with it, so those two
@@ -274,25 +303,40 @@ step 6 cannot use napi, so it needs a crate of its own. The code the two
 builds share moves into a common crate then, when both exist and what
 they share can be seen.
 
-**Rust defines the API, and TypeScript does not copy it.** `Cipher`,
-`Keyset` and `Ciphertext` are napi classes written in Rust. napi-rs
-generates their TypeScript types, and the generated file is committed and
-checked for drift in CI, as `@cipherstash/auth`'s `native.d.ts` is. There
-is no hand-written description of the native interface, and no TypeScript
-class that wraps a native one. Each native method returns the `Result`
-itself: the package's TypeScript hands the binding its `Ok`, `Err` and
-`RecipherError` classes once, when it loads the binding, and Rust builds
-`new Ok(value)` or `new Err(error)`. Each method's public signature is
-written in Rust, in napi-rs's `ts_type` attribute, one overload per line,
-and the generated `native.d.ts` is the public type. A small header that
-napi-rs puts at the top of that file gives `Ciphertext` its type
-parameter. TypeScript holds only what Rust cannot express:
+**TypeScript defines the API, over a thin language adapter.** The
+language adapter has native handles for a cipher, a keyset, a ciphertext,
+a record plan and a JSON document, and plain calls on them. A call that
+can fail returns a plain object, `{ ok: true, value }` or
+`{ ok: false, error }`. The language adapter builds none of the package's
+classes.
+
+napi-rs generates the language adapter's declarations in `native.d.ts`.
+That file is committed, checked for drift in CI, and internal to the
+package. Each native signature is written in Rust, in napi-rs's
+`ts_args_type` and `ts_return_type` attributes, with precise types and
+never `unknown`.
+
+`Cipher` and `Keyset` are TypeScript classes. Each keeps its native handle
+in a private field, calls the language adapter, and turns the plain result
+into a `Result`. The package exports their types and not the classes, so
+an application has no constructor to call: `Cipher.create()` makes a
+cipher. A ciphertext stays the language adapter's own object, because it
+is an opaque handle.
+
+TypeScript has:
 
 - `Result` and its methods, because `isOk()` narrows a type;
-- the types of a declaration, such as `Plaintext<..>` and `Stored<..>`,
-  and the compile-time checks of a query, which the signatures in Rust
-  name;
-- the loader, and stand-in classes for when the binding did not load.
+- the classes, with their signatures and overloads. The compiler checks
+  each overload against its implementation;
+- what a record needs: the field types, the reader of a ciphertext tree,
+  and the visitors that build each encrypted value. See
+  [A record](#a-record);
+- the loader, and what stands in for the language adapter when it did not
+  load.
+
+The wasm build provides the same calls as the native one, so the classes
+and the record code are written once. The unit tests run the classes over
+a fake language adapter, with no Rust build.
 
 **The crate uses Stack Encrypt's and vitaminc's types.** It does not wrap
 `ValueFrame`, a ciphertext or an error in a type of its own. A type that
@@ -356,7 +400,7 @@ This is plain encryption, with no context. It is Stack Encrypt's
   as text, a `boolean` as a boolean, a `number` as a float, a `bigint` as
   an integer, a `Uint8Array` as bytes and a `Date` as a timestamp. This is
   the value bridge's mapping, and [Values](#values) has the table.
-  No call names a kind.
+  This call names no kind.
 - **A plain object is refused.** It has no one encoding, so the caller
   chooses `opaque(..)` or `json(..)`. Stack Encrypt has the same rule: it has
   no fallback that picks the stored bytes of a struct.
@@ -365,21 +409,20 @@ This is plain encryption, with no context. It is Stack Encrypt's
   under. `cipher.decrypt` opens a value from any of the cipher's keysets.
   `keyset.decrypt` refuses a value from another keyset. This is Stack
   Encrypt's rule.
-- **A `Ciphertext` is opaque bytes.** `ciphertext.toBytes()` gives a
-  `Uint8Array` to store, and `Ciphertext.fromBytes(..)` reads one back.
-  Each ciphertext has its own data key.
-- **A ciphertext knows its type.** `encrypt("..")` returns a
-  `Ciphertext<string>`, and decrypting it gives a `string`. A ciphertext
-  read from storage is typed by naming the type:
-  `Ciphertext.fromBytes(bytes, kinds.string)`. Decrypting it refuses a value
-  that was encrypted as another type. With no type named, the value comes
-  back as what it was encrypted as, typed as the union of them.
+- **The result is `{ c }`.** `c` is the ciphertext: opaque bytes, with a
+  data key of its own. The call is short for an encrypted field with no
+  kind and no index. See [One field, and one value](#one-field-and-one-value).
+- **A call can name the kind.** `keyset.encrypt(encrypted(kinds.int32), 36)`
+  encrypts the value as that kind. `cipher.decrypt(encrypted(kinds.string), sealed)`
+  gives a `string`, and refuses a value that was encrypted as another
+  kind. With one argument, `cipher.decrypt(sealed)` gives the value as
+  what it was encrypted as, typed as the union of them.
 
 ### An array of values
 
 ```ts
 const sealed = await keyset.encrypt(["first secret", "second secret"]).unwrap();
-// sealed is an array of two ciphertexts, in the same order.
+// sealed is an array of two results, in the same order.
 
 const opened = await cipher.decrypt(sealed).unwrap();
 ```
@@ -395,7 +438,7 @@ A file or a stored object is a `Uint8Array`, so it needs no kind:
 
 ```ts
 const sealed = await keyset.encrypt(await readFile("invoice.pdf")).unwrap();
-await writeFile("invoice.pdf.enc", sealed.toBytes());
+await writeFile("invoice.pdf.enc", sealed.c);
 ```
 
 A whole object is one ciphertext with `opaque`:
@@ -420,39 +463,124 @@ opaque object is refused.
 
 ### A record
 
-A record declares each field once. A field is encrypted, encrypted and
-indexed, or passed through. The words are Stack Encrypt's.
+A record is an object of field types. A field type says how one field is
+encrypted, and what encrypt returns for it.
+
+This section follows
+[the plan for one walk and for stored types built in the host language](2026-12-01-one-walk-records-and-host-built-types.md).
+That plan wins where the two differ. It calls a field type a target.
 
 ```ts
-import { encrypt, kinds, passthrough, record } from "@cipherstash/recipher";
+import * as recipher from "@cipherstash/recipher";
+import { kinds } from "@cipherstash/recipher";
 
-export const UserRecord = record("users", {
-  id: passthrough<bigint>(),
-  email: encrypt(kinds.string, { index: ["eq"] }),
-  name: encrypt(kinds.string, { index: ["match"] }),
-  age: encrypt(kinds.int32, { index: ["eq", "ore"] }),
-  notes: encrypt(kinds.string),
+export const User = recipher.record("users", {
+  id: recipher.passthrough<bigint>(),
+  email: recipher.encrypted(kinds.string).equality(),
+  name: recipher.encrypted(kinds.string).match(),
+  age: recipher.encrypted(kinds.int32).equality().ore(),
+  notes: recipher.encrypted(kinds.string),
 });
 
 const user = { id: 1n, email: "ada@example.com", name: "Ada Lovelace", age: 36n, notes: "maths" };
 
-// One row. An array of rows returns an array, in one ZeroKMS request.
-const stored = await keyset.encrypt(user, { record: UserRecord }).unwrap();
-const opened = await cipher.decrypt(stored, { record: UserRecord }).unwrap();
+// One record. An array of records returns an array, in one ZeroKMS request.
+const encrypted = await keyset.encrypt(User, user).unwrap();
+const opened = await cipher.decrypt(User, encrypted).unwrap();
 ```
 
-- **The plaintext comes first.** Every `encrypt` takes the value first and
-  an options object second. The options are `{ kind }` for one value,
-  `{ record }` for a row, and `{ record, field }` for one field of a row. A declaration is
-  named for what it is (`UserRecord`), so a reader can tell it from the
-  row (`user`). A context will be another key of the same object, so no
-  call takes a third argument (#1776).
-- **A field names its kind.** A declaration has no value to read a type
-  from, and the stored type is fixed before any row exists. So
-  `encrypt(kinds.string)` names it, in Stack Encrypt's word for the kind.
-- **`record()` writes Stack Encrypt's plan.** The plan is the form that
-  `Plan::from_frame` reads, and the form that Go sends. The
-  declaration above holds this plan:
+`User` is the record type. `user` is a record of that type. What `encrypt`
+returns for it is the encrypted record.
+
+- **The type comes first, as an argument.** `keyset.encrypt(User, user)`
+  is the closest TypeScript has to Rust's
+  `user.encrypt_into::<EncryptedUser>(&keyset)`, where the call names the
+  type. The call takes no options object.
+- **The package exports each name on its own.** The documentation imports
+  the package as `recipher`, and writes `recipher.encrypted(..)`. A
+  program can also import `encrypted` by name. It then cannot name a
+  result `encrypted` in the same scope.
+
+#### A field type
+
+A field type has five parts:
+
+1. **The outputs it asks Stack Encrypt for, and the kind of its
+   plaintext.** They become the field's entry in the plan. For `email`
+   above, the outputs are `c` and `eq`. The kind is `string`.
+2. **A tree visitor.** Stack Encrypt returns a ciphertext tree for a
+   record. The visitor reads the field's part of the tree, and builds
+   what encrypt returns for the field: its encrypted value.
+3. **A leaf function.** A sealed leaf is the bytes of one encrypted value,
+   as Stack Encrypt made them. Decrypt has an encrypted value, and Stack
+   Encrypt needs the sealed leaf inside it. The leaf function takes the
+   encrypted value and returns that leaf. It is the way back from the
+   tree visitor, for the one part that decrypts.
+4. **A decrypt visitor.** It is given the field's decrypted value, or is
+   told that the field is missing. It builds what decrypt returns for the
+   field. See [The decrypt visitor](#the-decrypt-visitor).
+5. **The queries it answers.** See [Search terms](#search-terms).
+
+```ts
+interface Target<Encrypted, In, Out, Queries> {
+  /** The kind of the plaintext, as the plan names it. */
+  readonly type: string;
+  /** The outputs the plan asks for, such as `c` and `eq`. */
+  readonly outputs: readonly Output[];
+  /** Builds the encrypted value from the field's part of a tree. */
+  visitor(record: string, field: string): Visitor<Encrypted>;
+  /** The sealed leaf of an encrypted value, for decrypt. */
+  leaf(encrypted: Encrypted): Result<Uint8Array, RecipherError>;
+  /** Builds what decrypt returns for the field. */
+  readonly decryptVisitor: DecryptVisitor<Out>;
+  readonly queries: Queries;
+}
+```
+
+`In` is the type of the plaintext that a caller passes. `Out` is the type
+that a caller reads back. The two differ for a 64-bit integer: a `number`
+or a `bigint` goes in, and a `bigint` comes back.
+
+The core has two field types:
+
+- **`encrypted(kind)`** is an encrypted field. Each step adds an index:
+  `.equality()`, `.match(options)`, `.ore()`, and `.ope()`. The steps have
+  the names of Rust's index types. The name `encrypted` is Rust's too: in a
+  derived struct, an encrypted field has the type `Encrypted<..>`.
+- **`passthrough<T>()`** is a field that is kept as it is. See
+  [A passthrough field](#a-passthrough-field).
+
+The EQL extension has one field type for each EQL type. An application or
+a library can write a field type of its own.
+
+**The encrypted value of `encrypted(..)` is what Stack Encrypt returns.**
+A field's part of the tree is a map of its outputs. This field type's
+visitor copies that map: `{ c: Uint8Array, eq: Uint8Array }` for `email`
+above. It renames nothing and groups nothing. A field type that needs
+another shape has a visitor of its own, as an EQL type has.
+
+**The compiler checks each step.** A step returns a type that records
+what the field has so far. So the compiler refuses a second `.equality()`,
+a `.match()` on a number, and an `.equality()` on a boolean. The steps
+that each kind allows are generated from Stack Encrypt. A test asks Stack
+Encrypt and compares its answer with the generated file.
+
+**A field names its kind.** In Rust the kind is the field's Rust type.
+TypeScript has no such type at run time, so `encrypted(kinds.string)`
+names the kind, in Stack Encrypt's word for it.
+
+**Nulls.** A field that can be `null` says so with a step:
+`.null("sealed")` or `.null("omitted")`. These are the two forms that a
+plan has. Stack Encrypt names the second one `sql` today, and the plan for
+one walk renames it.
+
+#### What `record` gives
+
+`record(name, fields)` makes three things from the field types, once:
+
+- **The plan.** It has each field's context, outputs, and kind. It is the
+  form that Stack Encrypt's `Plan::from_frame` reads. There is no second
+  format. `User` above has this plan:
 
   ```ts
   {
@@ -464,98 +592,354 @@ const opened = await cipher.decrypt(stored, { record: UserRecord }).unwrap();
   }
   ```
 
-  There is no second format. The binding has no declaration type of its
-  own, and builds no plan by hand.
-- **The user never sees the plan.** A program calls `record`, `encrypt`,
-  and `passthrough`. The program passes the declaration to a call. The
-  declaration's public type shows the record's name and the types of its
-  fields. It does not show the plan. The plan still shapes the API: each
-  option of `encrypt(..)` is an option that a plan has, under the plan's
-  name for it.
-- **The binding reads the plan and calls Stack Encrypt.** The value bridge
-  converts the plan object to a frame, as it converts any value, so
-  TypeScript writes no frame. `Plan::from_frame` reads the frame.
-  `dynamic::Planned` encrypts and decrypts the rows. The binding keeps
-  each plan it has read, keyed by the plan's bytes, so each plan is read
-  once.
-- **Stack Encrypt checks the plan and each row.**
-  `Cipher.create({ records: [UserRecord] })` reads each plan before it
-  looks for credentials. A refusal is an `Err` that names the field and
-  the reason. A `checkDeclarations()` function runs the same check with no
-  credentials, for a test or a CI step. For a row, Stack Encrypt refuses a
-  field that the plan does not name. It also refuses a missing field,
-  unless the field stores a null as SQL `NULL`. So a field that is not
-  encrypted must be declared as a passthrough. Stack Encrypt also converts
-  each value to its field's kind. The binding makes none of these checks
-  itself.
-- **An encrypted row is Stack Encrypt's representation, unchanged.** Each
-  encrypted field is an object with one property for each output, under
-  the plan's names. `c` is the ciphertext. `eq`, `match`, `ore`, and `ope`
-  are the indexes that the field declares. Each is opaque bytes. A
-  passthrough field keeps its value. The binding renames nothing.
-- **The compiler checks the row.** `Plaintext<typeof UserRecord>` is
-  `{ id: bigint; email: string; name: string; age: bigint; notes: string }`.
-  A row of another shape does not compile. `Stored<typeof UserRecord>` is
-  the encrypted row's type. `stored.notes.eq` does not compile.
-- **Index names are the plan's.** `index: ["eq"]` names the output `eq`. A
-  longer alias, such as `equality`, would be added to Stack Encrypt's
-  plan, so that every SDK reads it. This plan adds none.
-- **Context.** A field's context is its field path: the record's name and
-  the field's name. Phase 2 adds parts; see
-  [Context](#context-policies-labels-and-partitions).
-- **Nulls.** A field that can be `null` declares it, with the null modes
-  that a plan has: `sealed` and `sql`.
-- **A declaration is plain data**: a frozen object with the record's name
-  and its plan. The package's own adapters read a field's kind and outputs
-  from the plan. An application does not.
+- **The record's visitor.** It reads one record of a ciphertext tree. It
+  gives each field's part of the tree to that field's own visitor.
+- **Each field, with its context.** `User.email` is the field type of
+  `email` with the context `users/email`. A call takes it where a call
+  takes any field type. A record type has no other property with a text
+  name, so a field can have any name.
 
-One field of a record, for an update of that field:
+Nothing reads a record type again at run time. `record` reads its field
+types when it is called, so a later change to the `fields` object changes
+nothing.
+
+The user never sees the plan. A program calls `record`, `encrypted`, and
+`passthrough`, and passes the record type to a call.
+
+#### What a call does
+
+Encrypt:
+
+1. The package gives the language adapter the plan and the records, as
+   they are. TypeScript does not walk a record.
+2. Stack Encrypt walks each record once, following the plan. It seals each
+   value and derives each term, with one key request for the call.
+3. Stack Encrypt returns one ciphertext tree. A batch is a sequence of
+   records. A record is a map of fields. A field is a map of its outputs:
+   a sealed leaf under `c`, and a term under each index's key. The
+   language adapter returns the tree to TypeScript as transport bytes.
+4. The package reads the bytes with `decodeCipherText` and the record's
+   visitor. Each field's visitor builds that field's encrypted value. The
+   result is the encrypted record.
+
+Decrypt:
+
+1. For each field, the package calls the field type's leaf function with
+   the encrypted value.
+2. The package writes those leaves into a tree with `encodeCipherText`,
+   and gives the language adapter the plan and the tree. It writes no
+   term, because a term decrypts to nothing.
+3. Stack Encrypt decrypts each leaf. The language adapter builds the
+   record in JavaScript. See
+   [How a value crosses](#how-a-value-crosses).
+4. Each field's decrypt visitor is given its value, and builds what the
+   caller reads.
+
+The transport bytes are not a stored format. An application keeps what a
+field type builds.
+
+#### How a value crosses
+
+A plaintext never crosses as bytes that TypeScript reads. The language
+adapter is Rust that runs inside the JavaScript process. The value bridge
+is the part of it that converts values:
+
+- **Into Rust.** The value bridge reads a JavaScript value through
+  Node-API, one property at a time. It writes what it reads into a
+  frame. A frame is Stack Encrypt's byte format for a value. The frame is
+  in Rust's memory.
+- **Out of Rust.** Stack Encrypt decrypts into a frame. The value bridge
+  walks the frame and makes each JavaScript value through Node-API: a
+  string, a `bigint`, an object. TypeScript is handed the finished value.
+
+- **A plan crosses as a value does.** `record` writes the plan as a plain
+  object. The value bridge reads the object into a frame. Stack Encrypt's
+  `Plan::from_frame` reads the frame and checks the plan. The language
+  adapter keeps the checked plan, and gives TypeScript a handle to it.
+  Each later call passes the handle, so a plan crosses once.
+
+So the frame format has one reader and one writer, both in Rust. The
+ciphertext tree is different: it crosses as bytes, and TypeScript reads
+them with its own reader.
+
+#### What Stack Encrypt checks
+
+Stack Encrypt checks the plan, and it checks each record against the
+plan. The package makes none of these checks itself, and each refusal has
+Stack Encrypt's code:
+
+- **The plan.** `Cipher.create({ records: [User] })` reads each plan
+  before it looks for credentials. A refusal is an `Err` that names the
+  record, the field, and the reason. `checkRecords([..])` runs the same
+  check with no credentials, for a test or a CI step.
+- **A record to encrypt.** Stack Encrypt refuses a field that the plan
+  does not name. It refuses a missing field, unless the field takes a
+  null as an omitted value. It converts each value to its field's kind.
+- **An encrypted record to decrypt.** Stack Encrypt refuses a tree that
+  does not fit the plan.
+
+#### The decrypt visitor
+
+An encrypted record can reach decrypt with some of its fields missing. An
+example is a database query that selects some columns of a row.
+
+The plan for one walk decided the rule. Decrypt decrypts the fields that
+are there. The output has an entry for each of them, and none for a
+missing field. The output type then decides what a missing field means.
+
+In TypeScript, a field type's decrypt visitor is that output type. It has
+one method for each case:
 
 ```ts
-const email = await keyset.encrypt("ada@example.com", { record: UserRecord, field: "email" }).unwrap();
-const opened = await cipher.decrypt(email, { record: UserRecord, field: "email" }).unwrap();
+interface DecryptVisitor<Out> {
+  /** The field was decrypted. `value` is `null` for a null that was sealed. */
+  value(value: Decrypted): Result<Out, RecipherError>;
+  /** The encrypted record has no entry for the field. */
+  missing(): Result<Out, RecipherError>;
+}
 ```
 
-Stack Encrypt has no call for one field of a plan yet (#2028). These two calls
-wait for it. The binding does not build a second plan for each field.
+It reads a JavaScript value, not bytes, as
+[How a value crosses](#how-a-value-crosses) says. So it is not the tree's
+`Visitor`.
+
+**What a record does with it.** After Stack Encrypt returns the decrypted
+record, the package goes through the record type's fields in order. For
+each field it calls `value` with the field's entry, or `missing` when the
+record has no entry. The results make the record that the caller reads.
+The first `Err` is the call's `Err`, and it names the record and the
+field.
+
+**The default.** The decrypt visitor of `encrypted(kind)`:
+
+- `value` returns the value as it is.
+- `missing` returns an `Err` with the code `stack_encrypt::opened_type`.
+  That is the code of a shape mismatch. A Rust type gives it when it
+  refuses a missing field.
+- For a field with the null mode `omitted`, `missing` returns `null`. A
+  null of that field is encrypted as a missing entry.
+
+**The developer decides for each use.** The first argument of
+`cipher.decrypt` has the decrypt visitors. These functions return a type
+with other decrypt visitors, and leave the type they are given unchanged:
+
+| Function | What decrypt returns |
+|---|---|
+| `optional(fieldType)` | The field's value, or `undefined` when the field is missing. The record then has no entry for the field |
+| `partial(recordType)` | The record, with `optional` on every field |
+| `pick(recordType, "email", "name")` | A record of the named fields only. A named field that is missing is still an `Err` |
+| `withDecryptVisitor(fieldType, visitor)` | Whatever the visitor returns. The other three are made from this one |
+
+```ts
+// A query selected two columns.
+const Summary = recipher.pick(User, "email", "name");
+const summary = await cipher.decrypt(Summary, row).unwrap();
+// summary: { email: string; name: string }
+
+// Any column may be missing.
+const some = await cipher.decrypt(recipher.partial(User), row).unwrap();
+// some: { id?: bigint; email?: string; name?: string; age?: bigint; notes?: string }
+```
+
+- **The compiler knows the result.** `Opened<typeof Summary>` has the two
+  fields. `Opened<..>` of a partial record has every field as optional.
+- **They are functions, not methods.** A record type's properties with
+  text names are its fields.
+- **`optional` and `partial` change decrypt only.** Encrypt still needs
+  every field. `pick` makes a record type of fewer fields, for encrypt
+  too: it is a plan of those fields, as `User.email` is a plan of one.
+
+**What each needs from Stack Encrypt.** `pick` needs a plan of some of a
+plan's fields (#2028). `optional` and `partial` need decrypt to accept a
+record that lacks a field. Today Stack Encrypt refuses that record before
+TypeScript reads anything. The step "One walk: declarations" of the plan
+for one walk changes it.
+
+**The leaf function and the decrypt visitor are not the same part.** They
+are at the two ends of a decrypt. The leaf function takes an encrypted
+value apart before the call, and gives Stack Encrypt the part that
+decrypts. The decrypt visitor builds the result after the call. Rust has
+both: `convert_from` takes a stored value apart, and the output type
+builds the result.
+
+#### A passthrough field
+
+`passthrough<T>()` is a field type whose one output is `passthrough`.
+Stack Encrypt keeps the value in the clear. It is **not encrypted and not
+authenticated**: anyone who has the encrypted record can read the value,
+change it, or remove it.
+
+A passthrough value goes to Stack Encrypt with the rest of its record, so
+Stack Encrypt checks that the field is there. In the tree it is a
+passthrough node. The node contains the frame of the value.
+
+TypeScript has no reader for a frame. So this field type's visitor asks
+the language adapter for the value of the frame. For decrypt, it asks for
+the frame of the value.
+
+A passthrough value is plain data: a string, a number, a date, bytes, or
+an array or plain object of them. An instance of a class is refused.
+
+#### What the compiler checks
+
+The types come from the field types:
+
+- `Plaintext<typeof User>` is the record to encrypt:
+  `{ id: bigint; email: string; name: string; age: number | bigint; notes: string }`.
+  A record of another shape does not compile.
+- `Encrypted<typeof User>` is the encrypted record. Each field has the
+  type that its field type builds. `encrypted.notes.eq` does not compile,
+  because `notes` has no equality index.
+- `Opened<typeof User>` is what decrypt returns. Here `age` is a
+  `bigint`.
+
+#### One field, and one value
+
+The number of arguments says which call it is. Two arguments are a type
+and a value. One argument is a value with no type.
+
+```ts
+// One field of a record, for an update of that field.
+const email = await keyset.encrypt(User.email, "ada@example.com").unwrap();
+const address = await cipher.decrypt(User.email, email).unwrap();
+
+// A field type with no record.
+const Note = recipher.encrypted(kinds.string);
+const note = await keyset.encrypt(Note, "buy milk").unwrap();
+
+// A value with no type.
+const sealed = await keyset.encrypt("a secret message").unwrap();
+// sealed: { c: Uint8Array }
+```
+
+- **One field of a record is that field's type.** `User.email` has the
+  context `users/email`. So a value encrypted alone has the same bytes as
+  in a whole record, and either call decrypts it.
+- **A field type needs no record.** The builder that makes a record's
+  fields also makes a type for one call. The type can be written in the
+  call: `keyset.encrypt(recipher.encrypted(kinds.string), "buy milk")`.
+- **An index needs a context.** A field type with an index and no record
+  has no context. The call takes one: `.withContext(..)`, before the
+  `await`. The compiler requires it. In Rust, a ciphertext with terms does
+  not compile with no context either. The language adapter takes no
+  context yet: see
+  [Context](#context-policies-labels-and-partitions).
+- **Every call returns the same form.** A value with no type is short
+  for `keyset.encrypt(recipher.encrypted(), value)`: an encrypted field
+  with no kind and no index. So it returns the field's map, `{ c }`, as
+  every `encrypted(..)` field does. No call has a result type of its own.
+- **A field type with a context is a plan of one field.** Stack Encrypt
+  has no call that gives one field of a plan (#2028). #2096 makes that
+  plan in the language adapter. The code belongs in Stack Encrypt.
+
+#### Three sets of names
+
+| Names | Examples | Who chooses them |
+|---|---|---|
+| The builder and the operators | `encrypted`, `.equality()`, `eq(..)` | This plan. They follow Rust |
+| The properties of an encrypted value | `c`, `eq` | The field type's visitor. The core visitor copies Stack Encrypt's |
+| The keys of the plan and the tree | `c`, `eq`, `match`, `ore`, `ope`, `passthrough` | Stack Encrypt |
+
+A name in one set does not have to match a name in another. `.equality()`
+adds the output `eq`.
+
+#### Still to decide
+
+**How a context that comes from a value reaches Stack Encrypt.** This has
+been open since 7 December 2026.
+
+- `record` fixes each field's context when it is called: the record's name
+  and the field's name. No value is read for it.
+- Some contexts come from a value. An EQL value has its context in `i`. A
+  bare EQL type has no record, so only the value has the context. A
+  record whose context is one of its fields is the same case.
+- Stack Encrypt uses a value as a context only where the plan says so.
+  Passing the value through is not enough.
+
+**The direction, decided on 7 December 2026.** A context that stays with
+the output is in the tree. Such a context is a label. Three examples are
+an EQL value's identifier, a row ID, and a time limit. A label like a row
+ID cannot be declared on a plan, because it differs for each record.
+
+The flows are then:
+
+- **Encrypt.** `record` makes the plan. Stack Encrypt uses the plan to
+  make the tree, a `StackCipherText`. The visitor walks the tree into the
+  output. It reads each label from the tree.
+- **Decrypt.** The field type walks its encrypted value into a
+  `StackCipherText`, with its labels. Stack Encrypt decrypts the tree
+  with the plan, and reads each label from the tree.
+
+Not designed yet: how the tree marks a label, where a label is attached,
+and who gives each label's value on encrypt. Stack Encrypt and the plan
+for one walk change with this.
+
+So the two parts of a field type for decrypt are not settled: the leaf
+function and the decrypt visitor. The text above has an earlier design of
+both. One proposal replaces them with a walk. The field type walks its own
+encrypted value, and reports each part to the same `Visitor` that the
+encrypt side has. That proposal does not yet say how a part is named as
+the context, on decrypt or on encrypt.
+
+#### Not in this plan
+
+- **A batch of queries** that spans fields. A program makes one call for
+  each query.
+- **The call that returns partial results.** It follows #2101. See
+  [The shape of a call](#the-shape-of-a-call).
 
 ### Search terms
 
-A query names a field, an operator and a value. The result is the term to
-compare with the stored term.
+A query names a field type and an operator with its value. The result is
+the value to compare with what is stored.
 
 ```ts
-const byEmail = await keyset.query(user, { field: "email", op: "eq", value: "ada@example.com" });
+import { eq } from "@cipherstash/recipher";
 
-// An array of queries is a batch, which may span fields.
-const terms = await keyset.query(user, [
-  { field: "email", op: "eq", value: "ada@example.com" },
-  { field: "age", op: "gte", value: 36n },
-]);
+const byEmail = await keyset.query(User.email, eq("ada@example.com")).unwrap();
 ```
 
-- **The compiler checks queries.** A query on `name` with `eq` does not
-  compile, because a `match` index answers no equality. The operators of
-  each index are generated from Stack Encrypt. A test asks Stack Encrypt
-  (`dynamic::field_operators`) and compares the answer with the generated
-  file.
-- **A term is opaque bytes**, byte-equal to the term Rust and Go derive.
-  An equality term compares with `=`. `OreTerm.compare` orders two terms
-  in TypeScript.
+- **An operator is a function.** `eq(value)` says which operator the
+  query uses, and with what value. Drizzle's operators have the same
+  form.
+- **The compiler checks queries.** `keyset.query(User.name, eq("Ada"))`
+  does not compile, because `name` has a match index and no equality
+  index. The operators of an `encrypted(..)` field come from its steps:
+  `.equality()` adds `eq`.
+- **A field type lists the queries it answers.** Each query has a visitor
+  of its own. Stack Encrypt returns a tree of terms for the query, and the
+  visitor builds the query value from it. So a query value comes from the
+  field type, as an encrypted value does. Stack Encrypt returns a query as
+  a tree in the second phase of the plan for one walk. Until then, a query
+  type is a function of a term's bytes.
+- **Any field type takes a query.** `User.email` has its context. A field
+  type with no record takes a context on the call, as encrypt does.
+- **A term is opaque bytes**, byte-equal to the term Rust derives. An
+  equality term compares with `=`. `OreTerm.compare` orders two terms in
+  TypeScript.
 - **Probabilistic queries.** A match term comes with `targetLimit` and
-  `verify`, which call `dynamic::target_limit` and `dynamic::verify`.
-- **Match options.** A `match` index takes no options until #1673 decides
-  them.
+  `verify`. They call `dynamic::target_limit` and `dynamic::verify`.
+- **Match options.** `.match(options)` sends its options in the plan. A
+  field type that fixes its options, as an EQL type does, sends those.
 
 ### The shape of a call
 
+- **The type comes first.** `keyset.encrypt(type, value)`,
+  `cipher.decrypt(type, encrypted)`, and `keyset.query(type, operator)`.
+  The type is a record type or a field type. `keyset.encrypt(value)`, with
+  one argument, encrypts a value with no type.
 - **Batch by default.** Every call takes one value or an array of them.
   One value returns one result. An array returns an array, in the same
   order, and makes at most one key request however long it is. It is the
   same call, so the natural way to encrypt many values is the efficient
   way.
-- **All or nothing.** A batch that fails is one `Err`. It returns no
-  partial array.
+- **All or nothing, by default.** A batch that fails is one `Err`. It
+  returns no partial array.
+- **Partial results are a second path.** ZeroKMS can return a result for
+  each key of a decrypt. An application can then read the values that
+  decrypted, with an error for each value that did not. Stack Encrypt has
+  no such call yet (#2101). The SDK adds its form when Stack Encrypt has
+  one.
 - **Each call returns a pending result.** Awaiting it runs the call and
   gives a `Result`. `.audit`, `.withCredential`, and `.signal` set up
   the call. They come before any `Result` method. Phase 2 adds `.withContext`
@@ -603,26 +987,32 @@ Encrypt's `encrypt_with_context`. It also takes named parts:
 ### A record with parts
 
 ```ts
-import { encrypt, forSub, kinds, passthrough, record, recordId, tenantId } from "@cipherstash/recipher";
+import * as recipher from "@cipherstash/recipher";
+import { eq, forSub, kinds, recordId, tenantId } from "@cipherstash/recipher";
 
-export const notes = record("notes", {
-  id: passthrough<string>().label(recordId),
-  title: encrypt(kinds.string, { index: ["eq"] }),
+export const Note = recipher.record("notes", {
+  id: recordId<string>(),
+  title: recipher.encrypted(kinds.string).equality(),
 }, { context: [tenantId<bigint>(), forSub] });
 
 const tenant = keyset.with(tenantId(42n));
 
-const stored = await tenant.encrypt(row, { record: notes }).unwrap();
-const term = await tenant.query(notes, { field: "title", op: "eq", value: "Renewal" }).unwrap();
-const opened = await tenant.decrypt(stored, { record: notes }).unwrap();
+const encrypted = await tenant.encrypt(Note, note).unwrap();
+const term = await tenant.query(Note.title, eq("Renewal")).unwrap();
+const opened = await tenant.decrypt(Note, encrypted).unwrap();
 ```
 
 - **A record lists its parts.** `context: [..]` names the parts a caller
   supplies, or that ZeroKMS takes from the reader's token, such as
   `forSub`.
-- **A part can be read from a field.** `.label(recordId)` on a field reads
-  the value from that field and stores it in the clear. `.partition(..)`
-  on a field does the same for a partition. This replaces a context field.
+- **A part can be read from a field.** `recordId<string>()` is a field
+  type. The field's value is the record's ID. It is kept in the clear. It
+  is a label of the record's other fields. A field type for a
+  partition, such as `tenantId<bigint>()`, does the same for a partition.
+  This replaces a context field. In Rust the field has the label's type
+  too: `id: RecordId<Uuid>`.
+- **The field itself has no label.** It is not encrypted, so a label has
+  nothing in it to bind.
 - **What changes from one caller to the next attaches to the keyset.**
   `keyset.with(..)` returns a keyset that carries the parts, for the write,
   the query and the read. No call takes a part of its own, so the three
@@ -674,7 +1064,7 @@ So no JSON text of a row crosses the boundary.
 | `RcDate.from("2026-11-23")` | a calendar date | `RcDate` |
 | `RcDecimal.from("1.50")` | a decimal, with its scale | `RcDecimal` |
 | `RcUuid.from("..")` | a universally unique identifier (UUID), from #1996, as a value or a record field | `RcUuid` |
-| `null` | a typed null, with `nullable(kind)` of a fixed-width kind | `null`, with `nullable(kind)`. In a record, only where the field declares `null` |
+| `null` | a typed null, where the field type has `.null("sealed")` and a fixed-width kind | `null`, where the field type declares a null mode |
 
 - **Integers are a `bigint`.** A `number` is a float, and `5` does not
   match the integer `5n` in a query. Integer data uses `bigint`.
@@ -688,20 +1078,19 @@ So no JSON text of a row crosses the boundary.
   `RcUuid` contains lowercase hyphenated hex. A string that contains a
   UUID is encrypted as text. Until #1996 merges, the SDK refuses an
   `RcUuid` with `recipher_js::uuid`.
-- **A null is asked for, as with Rust's `Option<T>`.** A plain kind, such as
-  `kinds.int64`, reads as `bigint`, and a stored null is an `Err` with
-  `recipher_js::opened_null`. `nullable(kinds.int64)` reads as
-  `bigint | null`. To encrypt a null, a caller gives `nullable(..)` of a
-  fixed-width kind: `keyset.encrypt(null, { kind: nullable(kinds.int64) })`.
-  Stack Encrypt refuses that until it seals typed nulls (#2023). A lone `null`
-  with no kind is refused with `recipher_js::null_value`.
+- **A null is asked for, as with Rust's `Option<T>`.**
+  `encrypted(kinds.int64)` reads as `bigint`, and a null in its place is
+  an `Err`. A field type with a null mode reads as `bigint | null`. To
+  encrypt a null alone, a caller names that type:
+  `keyset.encrypt(encrypted(kinds.int64).null("sealed"), null)`. A lone
+  `null` with no type is refused.
 - **No precision is lost.** A timestamp finer than a millisecond opens as
   an `RcTimestamp`, never as a rounded `Date`.
 - **The wrapper classes are the bridge's.** Each is made with `from`, such
   as `RcDecimal.from("1.50")`. `from` checks the text and returns a
   `Result`. Each instance holds its text and is frozen. The classes have
   no public constructor. The core package re-exports the
-  four the binding defines. The classes were renamed in #1775 to
+  four the language adapter defines. The classes were renamed in #1775 to
   `RcDate`, `RcTimestamp`, `RcDecimal`, and `RcUuid`. vitaminc's own
   bridge names them `VcDate`, `VcTimestamp`, `VcDecimal`, and `VcUuid`.
 - **The bridge's safety rules apply.** Only a plain object is read, by its
@@ -791,13 +1180,13 @@ and the conversions the host refuses.
 
 ## The EQL extension
 
-`@cipherstash/eql/recipher` adds one thing to the core: a field that is
-stored as an EQL v4 type. In Stack Encrypt's words, the field names a target.
-In Go it is the `encrypt_into=` tag.
+`@cipherstash/eql/recipher` adds one thing to the core: a field type for
+each EQL v4 type. A field of that type is stored as the EQL value, ready
+for a PostgreSQL column.
 
 ```ts
-import { Cipher, passthrough, record } from "@cipherstash/recipher";
-import { eql, types } from "@cipherstash/eql/recipher";
+import { Cipher, eq, passthrough, record } from "@cipherstash/recipher";
+import { types } from "@cipherstash/eql/recipher";
 
 export const users = record("users", {
   id: passthrough<bigint>(),
@@ -807,40 +1196,49 @@ export const users = record("users", {
   profile: types.JsonSearch({ ordered: ["$.score"] }),
 });
 
-const cipher = await Cipher.create({ extensions: [eql], records: [users] }).unwrap();
+const cipher = await Cipher.create({ records: [users] }).unwrap();
 const keyset = cipher.defaultKeyset();
 
-const stored = await keyset.encrypt(rows, { record: users }).unwrap();
-const byEmail = await keyset.query(users, { field: "email", op: "eq", value: "ada@example.com" });
+const encrypted = await keyset.encrypt(users, records).unwrap();
+const byEmail = await keyset.query(users.email, eq("ada@example.com")).unwrap();
 ```
 
-- **The same declaration and the same calls.** An EQL type goes where
-  `encrypt(..)` goes in a record. `encrypt`, `query`, and `decrypt`
-  are the core's. The extension adds no
-  call of its own for a scalar type.
-- **A record is a table, and a field is a column.** The record's name is
-  the table's name and the field's name is the column's name. EQL stores
-  both in the value.
-- **A field is plain verbs or one EQL type, never both.** A record can mix
-  the two kinds of field, as a Stack Encrypt plan can.
-- **The stored field is EQL v4 JSON**, ready for a SQL parameter. A query
-  term carries the SQL domain it binds as (`term.domain`), as Stack Encrypt's
-  `QueryTerm` does, so an adapter writes the cast without a table of its
-  own.
-- **The types come from the EQL catalog.** `eql-codegen` writes the Go
-  types today (`go_eql.rs` writes `languages/golang/encrypt/eql/eql_gen.go`).
-  It gains a TypeScript writer, which writes each type's plaintext type, its
-  operators and its options. A drift check fails CI when the file is stale,
-  as `types:check` does for Go.
-- **The compiler checks that the extension is there.** A record that names
-  an EQL type does not compile against a cipher built without `eql`.
+- **An EQL type is a field type, written in TypeScript.** It has the four
+  parts of any field type. `TextEq` asks for the outputs `c` and `eq`. Its
+  visitor builds the EQL value from the field's part of the tree. Stack
+  Encrypt needs no knowledge of EQL to produce it.
+- **The cipher has no extension.** A record with an EQL type goes to the
+  same build of the language adapter as any record. There is no EQL build,
+  and `Cipher.create` takes no `extensions`.
+- **The same record and the same calls.** An EQL type goes where
+  `encrypted(..)` goes in a record. `encrypt`, `query`, and `decrypt` are the
+  core's. The extension adds no call of its own for a scalar type.
+- **A record is a table. A field is a column.** The record's name is the
+  table's name. The field's name is the column's name. EQL stores both in
+  the value, as `i`.
+- **The stored field is EQL v4 JSON**, ready for a SQL parameter. Its `c`
+  is a prefix and the base64 of the sealed leaf. A type writes the prefix
+  `rc:1:`, and reads that prefix and the older `stack-encrypt:1:`.
+- **Decrypt checks the stored `i`.** The type's `leaf` function compares
+  the stored `i` with the record's name and the field's name. A value
+  whose `i` differs is refused, as a context mismatch.
+- **A query value comes from the query type.** Each EQL type has its
+  query types, and each query type builds its own value.
+- **The types come from the EQL catalog.** A TypeScript writer is added to
+  `eql-codegen`. For each type it writes the outputs with their
+  options, the visitor, the `leaf` function, and the query types. A drift
+  check fails CI when the file is stale.
+- **A conformance suite compares each type with Rust's.** Rust's types in
+  `eql-bindings` are the reference. For every type, the suite compares the
+  TypeScript value with Rust's, under the test key source. It compares `c`
+  by opening it.
 - **JSON documents.** A `JsonSearch` field has its document operators:
   `contains`, `contained_by`, the comparisons at a path, `element_match`,
   `match`, and the reads `selector`, `subtree`, `children` and
-  `child_count`. A read's rows open through `cipher.openJson(..)`, over
-  `dynamic::json_open`. These are the extension's only calls of its own.
+  `child_count`. The plan for one walk checks first whether a JSON search
+  type can be built in the host language.
 - **Parts** (phase 2). An EQL record takes parts as any record does. Its
-  field path is the table and the column, which EQL stores in the value.
+  field path is the table and the column. EQL stores both in the value.
   A tenant is a `tenantId` part, read from a column or supplied through
   the keyset.
 
@@ -882,18 +1280,18 @@ const sealed = await keyset.encrypt("a secret message");
 
 // Narrow it.
 if (sealed.isOk()) {
-  store(sealed.value.toBytes());
+  store(sealed.value.c);
 } else {
   log(sealed.error.code);
 }
 
 // Or combine it.
-const bytes = sealed.map((ciphertext) => ciphertext.toBytes()).unwrapOr(null);
+const bytes = sealed.map((value) => value.c).unwrapOr(null);
 
 // Or combine it before the await, on the pending result.
 const stored = await keyset
   .encrypt("a secret message")
-  .map((ciphertext) => ciphertext.toBytes())
+  .map((value) => value.c)
   .unwrapOr(null);
 ```
 
@@ -915,12 +1313,11 @@ const stored = await keyset
 - **Awaiting a pending result never rejects.** `await x` gives a `Result`.
   Only `unwrap` and `expect` reject, on an `Err`, as they throw on a
   `Result`.
-- **The binding returns the pending result itself.** No TypeScript code
-  wraps a native method. The package's TypeScript hands the binding the
-  pending-result class when it loads the binding, as it hands over `Ok`
-  and `Err`.
-- **A call that does not wait returns a plain `Result`:**
-  `Ciphertext.fromBytes`, `RcDate.from`, and the other factories.
+- **The package's TypeScript makes the pending result**, as it makes
+  each `Result`. The language adapter returns a promise of a plain result
+  object.
+- **A call that does not wait returns a plain `Result`:** `RcDate.from`,
+  and the other factories.
 - **`Result` is the core's own type**, with no dependency, so it can stay
   as close to Rust's as TypeScript allows. `Ok` and `Err` are its two
   cases, and `isOk()` narrows the type as a Rust `match` does.
@@ -944,7 +1341,7 @@ const stored = await keyset
   with a Stack Encrypt code when Stack Encrypt takes the name `recipher`. The
   value bridge says which rule a refused value broke as a typed value, so
   nothing reads the wording of a message.
-- **Nothing else escapes as an exception.** A failure in the binding,
+- **Nothing else escapes as an exception.** A failure in the language adapter,
   such as a build that does not load, is an `Err` too. A test passes each
   call a wrong argument and a failing key service, and asserts that none
   throws or rejects. Another asserts that a method called without its
@@ -1001,8 +1398,8 @@ they cannot read.
 - **Batches.** Drizzle's batched query terms map to `keyset.query`.
   Supabase's model encryption maps to `keyset.encrypt` and
   `cipher.decrypt`. Prisma Next's middleware encrypts and decrypts column
-  by column, which maps to `keyset.encrypt` and `cipher.decrypt` with
-  `{ record, field }`.
+  by column. That maps to `keyset.encrypt` and `cipher.decrypt` with one
+  field of a record, such as `User.email`.
 - **SQL.** Each adapter writes EQL v3 SQL today: `eql_v3` operators and
   casts, and Prisma Next's baseline migration installs the v3 bundle. Each
   moves to the EQL v4 functions and query domains, taking the cast from the
@@ -1080,7 +1477,7 @@ these rules are checked then.
   key service and an aborted signal. Each must resolve to an `Err`. A
   method called without its object is the exception: it throws a
   `TypeError`, and a test says so.
-- **Extension versions.** A build with another binding interface number is
+- **Extension versions.** A build with another adapter interface number is
   refused by `Cipher.create`, and two EQL builds with the same number both
   load.
 - **Edge runtime.** Each package's wasm build runs one encrypt, query and
@@ -1104,7 +1501,7 @@ The packages follow `@cipherstash/auth`:
   SQL and the bindings for it ship together, in one EQL release.
 - `@cipherstash/recipher` has its own version. An EQL release is built
   against one version of Stack Encrypt, and works with every core version that has the same
-  binding interface number. The peer dependency of `@cipherstash/eql` names
+  adapter interface number. The peer dependency of `@cipherstash/eql` names
   that range. A new EQL release is needed for the core only when the
   interface number changes.
 - Each package gets a changeset like any other workspace package.
@@ -1146,12 +1543,17 @@ The core, with no EQL:
    `RcUuid` then encrypts as a value on its own, with no record. The
    pull request comes after step 3 so that its tests can also store a
    UUID record field.
-3. **Records.** `record`, `encrypt`, `passthrough`, nulls, the encrypted
-   row's type, the type tests, and the declaration, runtime, and read
-   profiles. This step is the first to call `Plan::from_frame` and
-   `Planned`. One field with `{ record, field }` comes later, when Stack
-   Encrypt has a call for it (#2028). The pending result (#2026) follows
-   the records, and changes every async call before search terms add more.
+3. **Records.** Two pull requests:
+   - #2089 adds the reader of a ciphertext tree and its visitor. It also
+     adds the two native calls: one returns a record's tree, and one
+     takes a tree back.
+   - #2096 adds `record`, `encrypted`, `passthrough`, and nulls. It also adds
+     the types of a record and of an encrypted record, the type tests,
+     and the declaration, runtime, and read profiles.
+
+   One field of a record, such as `User.email`, comes later, when Stack
+   Encrypt has a call for it (#2028). The pending result (#2026) follows the records,
+   and changes every async call before search terms add more.
 4. **Search terms.** The indexes, `query`, every operator, match `verify`
    and `targetLimit` with the default match options, and the scalar and
    query-refusal profiles.
@@ -1230,10 +1632,11 @@ Decided on 2026-11-23:
   type, with Rust's methods.
 - Phase 1 ends with a pre-release on npm.
 - The SDK has two Rust crates until the wasm build needs more. The two
-  are the language binding and the value bridge.
+  are the language adapter and the value bridge.
 - Rust defines the classes and napi-rs generates their types. TypeScript
   keeps `Result` and the declaration types. (The typed signatures moved
-  into Rust's `ts_type` attributes on 2026-11-25.)
+  into Rust's `ts_type` attributes on 2026-11-25.) Replaced on
+  2026-12-07: see below.
 - A context follows ADR-0016: policies, labels and partitions, with Stack
   Encrypt's wire names. Parts attach to the keyset with `with(..)`.
 
@@ -1253,12 +1656,12 @@ Decided on 2026-11-25:
   Everything else, a wrong argument included, is an `Err`. So Rust
   returns each `Result` itself, and the TypeScript layer that wrapped
   each native method, and the hand-written interfaces that typed it, are
-  gone.
+  gone. The last sentence was replaced on 2026-12-07: see below.
 
 Decided on 2026-11-29:
 
-- The language binding is thin. `record()` writes Stack Encrypt's plan,
-  and the binding reads it and calls `dynamic`. A gap is fixed in Stack
+- The language adapter is thin. `record()` writes Stack Encrypt's plan,
+  and the language adapter reads it and calls `dynamic`. A gap is fixed in Stack
   Encrypt. The rules are in [What it is](#what-it-is).
 - Stack Encrypt's names for a plan's outputs are used as they are. An
   alias is a change to Stack Encrypt's plan.
@@ -1266,6 +1669,77 @@ Decided on 2026-11-29:
   EQL types are optional, and `@cipherstash/eql` defines them. The design
   is in [The EQL extension](#the-eql-extension). The record pull request
   does not include them.
+  Replaced on 2026-12-07: an EQL type asks for plain outputs, and the
+  plan names no target. See below.
+
+Decided on 2026-12-07:
+
+- The Rust layer between JavaScript and Stack Encrypt is the language
+  adapter. This plan no longer calls it a binding.
+- TypeScript defines `Cipher` and `Keyset`, over a thin language adapter.
+  The language adapter returns plain result objects, and the TypeScript
+  makes each `Result`. The reasons:
+  - Security is about even. Plaintext is in the same places, and a
+    caller's code never runs inside a native callback.
+  - Performance is about even: one promise step and one small object for
+    each call, next to a key request.
+  - Maintainability is better. The record code is written once for the
+    native and wasm builds, and its tests need no Rust.
+  - Developer experience is better. The compiler checks the overloads,
+    and go-to-definition lands in real code.
+- The package exports `Cipher` and `Keyset` as types, and not as classes.
+  Stack Encrypt's Rust API has no public constructor for either. A type
+  with no class is the closest that TypeScript has to that.
+- The language adapter's declarations name precise types, never
+  `unknown`.
+- The language adapter's error codes are Stack Encrypt's. A code of the
+  SDK's own is a stated exception.
+- `keyset.encrypt(value)`, with no record, stays in the SDK. It is short
+  for an encrypted field with no kind, and returns that field's map,
+  `{ c }`. The `Ciphertext` object, the `{ kind }` option, and
+  `nullable(..)` go: a field type says each of those.
+
+- A record follows the plan for one walk and for stored types built in the
+  host language. A record is an object of field types. A field type has
+  five parts:
+  - the outputs it asks for;
+  - a visitor that builds its encrypted value from the ciphertext tree;
+  - a function that returns the sealed leaf for decrypt;
+  - a decrypt visitor. It builds what decrypt returns, and decides what a
+    missing field means;
+  - the queries it answers.
+
+  `record` makes the plan and the record's visitor from them. TypeScript
+  has no declaration that is read as data at run time.
+- A call takes the type first, as an argument: `keyset.encrypt(User, user)`
+  and `cipher.decrypt(User, encrypted)`. This replaces the rule that the
+  plaintext comes first, and the options `{ record }` and
+  `{ record, field }`. One field of a record is `User.email`.
+- The core field types are `encrypted(kind)` and `passthrough<T>()`. The
+  index steps have the names of Rust's index types. The documentation
+  writes `recipher.encrypted(..)`.
+- The encrypted value of an `encrypted(..)` field is the field's map as
+  Stack Encrypt returns it, such as `{ c, eq }`. TypeScript renames and
+  groups nothing, unless a field type's own visitor does.
+- A query takes a field type and an operator function:
+  `keyset.query(User.email, eq("ada@example.com"))`.
+- A field type with no record takes its context on the call, as encrypt
+  does. Nothing in the core assumes EQL.
+- A label that is read from a field is a field type of its own, such as
+  `recordId<string>()`. A passthrough field takes no label.
+- A batch is all or nothing by default. Partial results are a second
+  path. That path waits for Stack Encrypt (#2101).
+- A decrypt visitor has two methods, `value` and `missing`. `optional`,
+  `partial`, `pick`, and `withDecryptVisitor` return a type with other
+  decrypt visitors.
+- A batch of queries that spans fields is not in this plan.
+- An EQL type is a field type written in TypeScript. The cipher has no
+  EQL extension. The language adapter has no EQL build.
+- A passthrough value goes to Stack Encrypt with its record. The
+  passthrough field type reads and writes the value's frame through the
+  language adapter. A passthrough value is plain data.
+- The SDK makes no check of a record that Stack Encrypt makes.
+- Stack Encrypt's Rust API is the reference for an SDK. The Go SDK is not.
 
 ## What was checked
 
@@ -1351,7 +1825,7 @@ Read on 2026-11-23, in `cipherstash/vitaminc` at `222f1ad39`:
 Found by steps 1 to 3, in #1774 at `872ff2ea2`, #1775 at `30f1d26fd` and
 #1776 at `17a20ffa8`:
 
-- Stack Encrypt's pending calls are `Send`. The binding runs them with napi's
+- Stack Encrypt's pending calls are `Send`. The language adapter runs them with napi's
   `spawn_future_with_callback`, which requires it, for a value and for a
   `Planned` call (`crate/src/cipher.rs`).
 - The value bridge builds against the vitaminc 0.10.0 crates Stack Encrypt
@@ -1361,7 +1835,7 @@ Found by steps 1 to 3, in #1774 at `872ff2ea2`, #1775 at `30f1d26fd` and
   bytes decrypts as the `OpaqueBlob`. So a binding reaches the format by
   writing the blob itself. See [A file, and a whole object](#a-file-and-a-whole-object).
 - Stack Encrypt's dynamic value model had no UUID at those commits. The
-  model has one now (#1929). #1996 makes the binding use it. See
+  model has one now (#1929). #1996 makes the language adapter use it. See
   [Values](#values).
 - Stack Encrypt reads a plan from a frame (`Plan::from_frame`), and
   the Go guest calls it (`languages/golang/encrypt/guest/src/ops.rs`).
