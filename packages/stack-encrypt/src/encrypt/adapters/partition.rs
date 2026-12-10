@@ -13,6 +13,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a partition. See
 /// [`PartitionDeclaration::partition`].
+#[derive(Clone, Copy)]
 pub struct Partition<A, P>(pub(crate) A, pub(crate) P);
 
 impl<A, P> Partition<A, P>

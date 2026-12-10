@@ -164,6 +164,28 @@ mod tests {
         use super::*;
 
         #[tokio::test]
+        async fn decrypts_two_values_with_one_declaration() {
+            let cipher = cipher().await;
+            let declaration = ciphertext().path(segment!("users"));
+            let first = sealed(&cipher).await;
+            let second = sealed(&cipher).await;
+
+            let opened_first: Result<u64, _> = declaration.decrypt(first, &cipher).await;
+            let opened_second: Result<u64, _> = declaration.decrypt(second, &cipher).await;
+
+            assert_eq!(
+                opened_first.expect("the declaration should open the first value"),
+                7,
+                "the first opened value should be the sealed value"
+            );
+            assert_eq!(
+                opened_second.expect("the same declaration should open the second value"),
+                7,
+                "the second opened value should be the sealed value"
+            );
+        }
+
+        #[tokio::test]
         async fn decrypts_the_value() {
             let cipher = cipher().await;
             let encrypted = sealed(&cipher).await;

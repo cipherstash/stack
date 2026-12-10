@@ -16,6 +16,7 @@ use crate::{
 };
 
 /// Seal the value. [`ciphertext()`] returns it.
+#[derive(Clone, Copy)]
 pub struct Ciphertext;
 
 /// Seal the value, under the ciphertext context of the declaration.

@@ -12,6 +12,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// Two declarations that read one walk, under the same outer context. See
 /// [`Declaration::zip`].
+#[derive(Clone, Copy)]
 pub struct Zip<A, B>(pub(crate) A, pub(crate) B);
 
 impl<A, B> PrivateTrait for Zip<A, B> {}
@@ -143,6 +144,26 @@ mod tests {
                 keys(sealed_second),
                 ["passthrough", "c"],
                 "the outputs should be in the order of the two sides"
+            );
+        }
+
+        #[tokio::test]
+        async fn encrypts_two_values_with_one_zip() {
+            let cipher = cipher().await;
+            let zip = ciphertext().zip(passthrough());
+
+            let first = seal(&cipher, zip).await;
+            let second = seal(&cipher, zip).await;
+
+            assert_eq!(
+                keys(first),
+                ["c", "passthrough"],
+                "the first call should give both outputs"
+            );
+            assert_eq!(
+                keys(second),
+                ["c", "passthrough"],
+                "the second call should give both outputs with the same zip"
             );
         }
 

@@ -11,6 +11,16 @@ pub struct Given<T>(PhantomData<fn() -> T>);
 
 impl<T> PrivateTrait for Given<T> {}
 
+/// A `Given` has no value in it. So it is `Copy` for every `T`, and also
+/// for a `T` that is not `Copy`.
+impl<T> Clone for Given<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Given<T> {}
+
 /// The caller gives this partition.
 impl<T> IntoPartition for Given<T>
 where
@@ -238,6 +248,23 @@ mod tests {
 
     mod given_a_part_that_the_caller_gives {
         use super::*;
+
+        #[test]
+        fn is_copied_for_a_type_that_is_not_copy() {
+            let values = GivenValues::<(String, ())>::into_parts(String::from("eu"));
+            let mut outer = OuterContext::empty().with_given_partitions(values);
+            let part = given::<String>();
+
+            // This line moves `part` when a `Given` is not `Copy`. Then the
+            // next line does not compile.
+            let _copy = part;
+
+            assert_eq!(
+                part.into_partition(&mut outer),
+                ContextPiece::Text("eu".into()),
+                "the part should still take the value after it was copied"
+            );
+        }
 
         #[test]
         fn takes_a_partition_out_of_the_outer_context() {
