@@ -9,7 +9,7 @@ import (
 	"github.com/cipherstash/stack/languages/golang/internal/record"
 )
 
-// Engine answers the generator's questions about what the Rust engine can do.
+// Engine answers the generator's questions about what the engine can do.
 // The generator holds no copy of the engine's rules: every refusal about an
 // index, an EQL type or a field type comes from here, and so does every
 // operator a field's query methods name.
