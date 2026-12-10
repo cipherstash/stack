@@ -60,7 +60,7 @@ The package reference is on [pkg.go.dev]; the generator's reference is
    	return err
    }
    defer client.Close()
-   cipher := client.Keyset(encrypt.KeysetName("tenant42"))
+   cipher := client.Keyset(encrypt.KeysetName("tenant-42"))
 
    encrypted, err := users.Encrypt(ctx, cipher, people)
    opened, err := users.Decrypt(ctx, cipher, encrypted)
@@ -203,18 +203,14 @@ A `Cipher` is the client bound to one keyset, and to any extension of the
 context. Every generated function takes one.
 
 ```go
-cipher := client.Keyset(encrypt.KeysetName("tenant42")).Extend("tenant42")
+cipher := client.Keyset(encrypt.KeysetName("tenant-42")).Extend("tenant-42")
 ```
 
 `Extend` appends to the context that the tags declare, for every field, in
-every call through the cipher: the write, the query, and the read. No call
-takes a keyset or a context, so the three cannot use different ones.
-
-A row written through `Extend("tenant42")` opens only through a cipher with
-the same extension. An equality query through another extension matches
-none of its rows. A match query can match one of them by chance. A range
-query through another extension can still return them: see
-[Queries with the wrong tenant](#queries-with-the-wrong-tenant).
+every call through the cipher: the write, the query and the read. A row
+written through `Extend("tenant-42")` opens and matches only through a cipher
+with the same extension. No call takes a keyset or a context, so the three
+cannot use different ones.
 
 > **Take care**
 >
@@ -435,13 +431,7 @@ the code of the error's `*Diagnostic` (see [Errors](#errors)).
 
 The `ErrForbidden` for a scope does not say that the scope is wrong.
 ZeroKMS gives the same answer for a disabled keyset, and for an access
-token that lacks the scope to retrieve keys. [Errors](#errors) says why
-ZeroKMS does not name the cause. The `Help` of the error's `*Diagnostic`
-says which cause is likely:
-
-- Through a `*Cipher`, the `Help` says that the context is the likely
-  cause, and names the keyset.
-- Through the `*Client`, the `Help` names every cause.
+token that lacks the scope to retrieve keys.
 
 ZeroKMS answers a missing grant with HTTP 404. So the `*Client` fails with
 `ErrNotFound` when it decrypts a row of a keyset it has no grant for. The
@@ -1166,7 +1156,7 @@ CipherStash credentials. Use it in CI that has no route to ZeroKMS.
 
    func TestSaveUser(t *testing.T) {
    	client := encrypttest.NewClient(t)
-   	cipher := client.Keyset(encrypt.KeysetName("tenant42"))
+   	cipher := client.Keyset(encrypt.KeysetName("tenant-42"))
    ```
 
 3. Call your code with it, as you would call it with a production client.

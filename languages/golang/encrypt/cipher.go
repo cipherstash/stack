@@ -60,7 +60,7 @@ func (cph *Cipher) KeysetID(ctx context.Context) (KeysetID, error) {
 // Scope returns a cipher that adds a scope to the context of every field,
 // in every call through it: the write, the query and the read. A scope
 // narrows the data and the queries over it: a field sealed through
-// cipher.Scope("tenant42") opens only through a cipher with the same scope.
+// cipher.Scope("tenant-42") opens only through a cipher with the same scope.
 // An equality query through another scope matches none of it, but a range
 // query through another scope can still return it, with no error: see the
 // README section "Queries with the wrong tenant". It appends to the context
