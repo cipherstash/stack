@@ -124,6 +124,14 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   - `Found` names a kind only for a value that the program sent, or for a
     node in the unencrypted structure of a stored row. An error about a
     decrypted value never names the kind that the value decrypted to.
+- **An index statement for each EQL query.** The `encrypt` README has a
+  new section, "Indexes". It gives the index statement for each EQL
+  query: exact match, free text, ordering, JSON containment, and ordering
+  at a JSON path. It says how to
+  get the selector a JSON path index needs. It says to create the indexes
+  again after EQL v4 is reinstalled. It also gives query times, build
+  times, and sizes measured on 1,000,000 rows. This change is to the
+  documentation only.
 
 ### Breaking
 
