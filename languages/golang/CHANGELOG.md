@@ -98,6 +98,13 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   this kind.
 - `encrypt.UUID` and `ParseUUID`: sixteen bytes that are sealed as a UUID.
   An opened UUID has this type. `encrypt.UUID` is an alias of `value.UUID`.
+- **A guide to choosing a column type** (#1926). This change is to the
+  documentation only. The `encrypt` README has a new section, "Choose a
+  column type". Its table lists each query need, the EQL type to use, and
+  what each type's terms show to anyone who can read the column. The
+  section also says why EQL columns are the default. It compares OPE order
+  with ORE order. It says to run `stash eql preflight` before you choose an
+  `OrdOre` type.
 - `encrypt.Encryptable` and `encrypt.Encoder`, aliases of
   `frame.Encryptable` and `frame.Encoder`, for a type that writes its own
   value. Give the type a method `EncryptValue(enc encrypt.Encoder) error`.
