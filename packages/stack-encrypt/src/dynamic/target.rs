@@ -401,8 +401,9 @@ pub enum TargetError {
     ///
     /// The message, the payload and `Debug` name the field and leave out
     /// the label: a label is an encryption context, and an error never
-    /// shows a context's value.
-    #[error("{name}: the field's label is not an EQL column: {reason}")]
+    /// shows a context's value. A resolver called directly leaves `name`
+    /// empty, so the message then says "a target field" instead.
+    #[error("{}", column_message(name, reason))]
     #[diagnostic(code(stack_encrypt::target_column))]
     Column {
         /// The target field's name.
@@ -470,6 +471,17 @@ pub enum TargetError {
     #[error(transparent)]
     #[diagnostic(code(stack_encrypt::target_other))]
     Other(Box<dyn std::error::Error + Send + Sync + 'static>),
+}
+
+/// [`TargetError::Column`]'s message. The engine fills in the field's name.
+/// A resolver called directly, such as `eql-bindings`' `EqlTargets`, leaves it
+/// empty, so the message then names no field rather than starting with `: `.
+fn column_message(name: &str, reason: &str) -> String {
+    if name.is_empty() {
+        format!("a target field's label is not an EQL column: {reason}")
+    } else {
+        format!("{name}: the field's label is not an EQL column: {reason}")
+    }
 }
 
 /// The derived form, except that [`TargetError::Column`]'s label is shown as
@@ -1048,30 +1060,111 @@ mod tests {
         );
     }
 
-    /// The hand-written `Debug` keeps the derived form for the variants that
-    /// carry no context.
+    /// A resolver called directly leaves the field's name empty. The
+    /// message then names no field, and still leaves out the label.
+    #[test]
+    fn a_column_refusal_with_no_field_name_says_a_target_field() {
+        use crate::ErrorPayload;
+        let error = TargetError::Column {
+            name: String::new(),
+            label: "tenant-acme/users/email".into(),
+            reason: "an EQL column is a two-segment label, table and column".into(),
+        };
+        assert_eq!(
+            error.to_string(),
+            "a target field's label is not an EQL column: an EQL column is a two-segment \
+             label, table and column"
+        );
+        assert_eq!(
+            serde_json::Value::Object(error.payload()),
+            serde_json::json!({
+                "reason": "an EQL column is a two-segment label, table and column",
+            })
+        );
+    }
+
+    /// The hand-written `Debug` keeps the derived form for every variant
+    /// that carries no context. Each variant is pinned, so a dropped or
+    /// renamed field fails here.
     #[test]
     fn debug_keeps_the_derived_form_for_the_other_variants() {
-        let kind = TargetError::Kind {
-            name: "email".into(),
-            target: "TextEq".into(),
-            expected: Some(ValueKind::String),
-            declared: ValueKind::UInt64,
-        };
-        assert_eq!(
-            format!("{kind:?}"),
-            "Kind { name: \"email\", target: \"TextEq\", expected: Some(String), declared: UInt64 }"
-        );
-        let json = TargetError::Json {
-            name: "doc".into(),
-            target: "JsonSearch".into(),
-            reason: "json_syntax",
-        };
-        assert_eq!(
-            format!("{json:?}"),
-            "Json { name: \"doc\", target: \"JsonSearch\", reason: \"json_syntax\" }"
-        );
-        let other = TargetError::Other("resolver failed".into());
-        assert_eq!(format!("{other:?}"), "Other(\"resolver failed\")");
+        let cases: Vec<(TargetError, &str)> = vec![
+            (
+                TargetError::NoTargets {
+                    name: "TextEq".into(),
+                },
+                "NoTargets { name: \"TextEq\" }",
+            ),
+            (
+                TargetError::Unknown {
+                    name: "Nope".into(),
+                },
+                "Unknown { name: \"Nope\" }",
+            ),
+            (
+                TargetError::Unproducible {
+                    name: "TextEq".into(),
+                    reason: "not yet".into(),
+                },
+                "Unproducible { name: \"TextEq\", reason: \"not yet\" }",
+            ),
+            (
+                TargetError::NoQuery {
+                    name: "Text".into(),
+                },
+                "NoQuery { name: \"Text\" }",
+            ),
+            (
+                TargetError::ContextField {
+                    name: "email".into(),
+                    context_field: "tenant".into(),
+                },
+                "ContextField { name: \"email\", context_field: \"tenant\" }",
+            ),
+            (
+                TargetError::Kind {
+                    name: "email".into(),
+                    target: "TextEq".into(),
+                    expected: Some(ValueKind::String),
+                    declared: ValueKind::UInt64,
+                },
+                "Kind { name: \"email\", target: \"TextEq\", expected: Some(String), declared: \
+                 UInt64 }",
+            ),
+            (
+                TargetError::Plaintext {
+                    name: "email".into(),
+                    target: "TextEq".into(),
+                    expected: Some(ValueKind::String),
+                    found: None,
+                },
+                "Plaintext { name: \"email\", target: \"TextEq\", expected: Some(String), \
+                 found: None }",
+            ),
+            (
+                TargetError::Json {
+                    name: "doc".into(),
+                    target: "JsonSearch".into(),
+                    reason: "json_syntax",
+                },
+                "Json { name: \"doc\", target: \"JsonSearch\", reason: \"json_syntax\" }",
+            ),
+            (
+                TargetError::Stored {
+                    name: "email".into(),
+                    target: "TextEq".into(),
+                    reason: "expected an object at line 1 column 1".into(),
+                },
+                "Stored { name: \"email\", target: \"TextEq\", reason: \"expected an object \
+                 at line 1 column 1\" }",
+            ),
+            (
+                TargetError::Other("resolver failed".into()),
+                "Other(\"resolver failed\")",
+            ),
+        ];
+        for (error, expected) in cases {
+            assert_eq!(format!("{error:?}"), expected);
+        }
     }
 }
