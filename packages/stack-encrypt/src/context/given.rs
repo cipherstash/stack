@@ -86,6 +86,68 @@ where
     Given(PhantomData)
 }
 
+/// The types of the given parts of one kind that one call can fill: a
+/// list of at most four.
+///
+/// A call takes the values of one kind as one value or as a tuple of up
+/// to four. So a declaration takes at most four `given` partitions and at
+/// most four `given` binds. A fifth does not compile, at the line that
+/// declares it:
+///
+/// ```compile_fail
+/// use stack_encrypt::context::given;
+/// use stack_encrypt::encrypt::{ciphertext, PartitionDeclaration as _};
+///
+/// let declaration = ciphertext()
+///     .partition(given::<u8>())
+///     .partition(given::<u16>())
+///     .partition(given::<u32>())
+///     .partition(given::<u64>())
+///     .partition(given::<u128>());
+/// ```
+///
+/// A value in the declaration is not counted, so a declaration can have
+/// any number of those:
+///
+/// ```
+/// use stack_encrypt::context::given;
+/// use stack_encrypt::encrypt::{ciphertext, PartitionDeclaration as _};
+/// use stack_encrypt::nonempty;
+///
+/// let declaration = ciphertext()
+///     .partition(given::<u8>())
+///     .partition(given::<u16>())
+///     .partition(nonempty!("eu"))
+///     .partition(given::<u32>())
+///     .partition(given::<u64>())
+///     .partition(7u64);
+/// # let _ = declaration;
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "a declaration takes at most four `given` partitions and four `given` binds",
+    label = "this is the fifth `given` part of its kind",
+    note = "put a value in the declaration, or give two values as one part: `given::<(A, B)>()`"
+)]
+pub trait AtMostFour: PrivateTrait {}
+
+/// `AtMostFour` for a list of the slots, with the part that was declared
+/// last first.
+macro_rules! at_most_four {
+    ($([$($slot:ident),*] $slots:ty),+ $(,)?) => {$(
+        impl<$($slot),*> PrivateTrait for $slots {}
+
+        impl<$($slot),*> AtMostFour for $slots {}
+    )+};
+}
+
+at_most_four!(
+    [](),
+    [A](A, ()),
+    [A, B](B, (A, ())),
+    [A, B, C](C, (B, (A, ()))),
+    [A, B, C, D](D, (C, (B, (A, ())))),
+);
+
 /// The values that the caller gave for the parts of one kind, as parts of
 /// a context.
 #[derive(Default)]

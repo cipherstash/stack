@@ -4,7 +4,7 @@ use recipher_aead::{Node, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::{IntoBind, OuterContext};
+use crate::context::{AtMostFour, IntoBind, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
 use crate::encrypt::{BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration};
 use crate::{KeysetCipher, Pending, StackCipherText};
@@ -32,6 +32,7 @@ impl<A, B> Declaration for Bind<A, B>
 where
     A: Declaration,
     B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = B::Given<A::GivenBinds>;
@@ -41,6 +42,7 @@ impl<A, B> EncryptFold for Bind<A, B>
 where
     A: EncryptFold,
     B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
 {
     type StagedPlaintext = A::StagedPlaintext;
     type Sink<'s>
@@ -70,6 +72,7 @@ impl<A, B> DecryptFold for Bind<A, B>
 where
     A: DecryptFold,
     B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
 {
     fn fold_decrypt<'a, K>(
         self,
@@ -93,6 +96,7 @@ impl<A, B> BindDeclaration for Bind<A, B>
 where
     A: BindDeclaration,
     B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
 {
 }
 
@@ -102,6 +106,7 @@ impl<A, B> EncryptionDeclaration for Bind<A, B>
 where
     A: BindDeclaration + EncryptFold,
     B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
 {
 }
 
@@ -111,6 +116,7 @@ impl<A, B> DecryptionDeclaration for Bind<A, B>
 where
     A: BindDeclaration + DecryptFold,
     B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
 {
 }
 

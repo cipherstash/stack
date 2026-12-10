@@ -44,7 +44,7 @@ mod path;
 pub mod testing;
 
 pub use bind::IntoBind;
-pub use given::{given, Given, GivenParts, GivenValues};
+pub use given::{given, AtMostFour, Given, GivenParts, GivenValues};
 pub use legacy::*;
 pub use outer::OuterContext;
 pub use partition::IntoPartition;

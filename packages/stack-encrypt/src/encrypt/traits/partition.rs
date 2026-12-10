@@ -1,6 +1,6 @@
 //! The [`PartitionDeclaration`] trait.
 
-use crate::context::IntoPartition;
+use crate::context::{AtMostFour, IntoPartition};
 use crate::encrypt::adapters::Partition;
 use crate::encrypt::Declaration;
 
@@ -28,6 +28,10 @@ use crate::encrypt::Declaration;
 /// Several partitions are allowed. Their order is the order of the calls,
 /// and it changes the context: `((users, a), b)` is not `((users, b), a)`.
 ///
+/// The caller gives at most four partitions. A fifth
+/// [`given`](crate::context::given()) partition does not compile. See
+/// [`AtMostFour`].
+///
 /// A path cannot follow a partition:
 ///
 /// ```compile_fail
@@ -53,6 +57,7 @@ pub trait PartitionDeclaration: Declaration {
     fn partition<P>(self, partition: P) -> Partition<Self, P>
     where
         P: IntoPartition,
+        P::Given<Self::GivenPartitions>: AtMostFour,
     {
         Partition(self, partition)
     }

@@ -1,6 +1,7 @@
 //! The [`Declaration`] trait.
 
 use crate::__private::PrivateTrait;
+use crate::context::AtMostFour;
 use crate::encrypt::adapters::Zip;
 
 /// How one value is encrypted, and how it is decrypted.
@@ -75,11 +76,44 @@ pub trait Declaration: Sized + PrivateTrait {
     ///
     /// [`with_partition`](crate::encrypt::EncryptCall::with_partition) takes the
     /// values for this list.
-    type GivenPartitions;
+    ///
+    /// The list has at most four types. So code that is generic over the
+    /// declaration can add a partition with a value in it, and needs no
+    /// bound of its own:
+    ///
+    /// ```
+    /// use stack_encrypt::encrypt::adapters::Partition;
+    /// use stack_encrypt::encrypt::PartitionDeclaration;
+    ///
+    /// fn in_region<D>(declaration: D) -> Partition<D, u64>
+    /// where
+    ///     D: PartitionDeclaration,
+    /// {
+    ///     declaration.partition(7u64)
+    /// }
+    /// ```
+    ///
+    /// Code that adds a [`given`](crate::context::given()) partition to
+    /// any declaration says that the longer list still has at most four:
+    ///
+    /// ```
+    /// use stack_encrypt::context::{given, AtMostFour, Given};
+    /// use stack_encrypt::encrypt::adapters::Partition;
+    /// use stack_encrypt::encrypt::PartitionDeclaration;
+    ///
+    /// fn for_a_tenant<D>(declaration: D) -> Partition<D, Given<u64>>
+    /// where
+    ///     D: PartitionDeclaration,
+    ///     (u64, D::GivenPartitions): AtMostFour,
+    /// {
+    ///     declaration.partition(given::<u64>())
+    /// }
+    /// ```
+    type GivenPartitions: AtMostFour;
 
     /// The types of the binds that the caller gives at each call, as
     /// [`GivenPartitions`](Self::GivenPartitions) is for the partitions.
-    type GivenBinds;
+    type GivenBinds: AtMostFour;
 
     /// This declaration and `other`, from one walk of the value, under the
     /// same outer context.

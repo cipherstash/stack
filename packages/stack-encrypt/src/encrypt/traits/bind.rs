@@ -1,6 +1,6 @@
 //! The [`BindDeclaration`] trait.
 
-use crate::context::IntoBind;
+use crate::context::{AtMostFour, IntoBind};
 use crate::encrypt::adapters::Bind;
 use crate::encrypt::Declaration;
 
@@ -43,6 +43,10 @@ use crate::encrypt::Declaration;
 /// }
 /// ```
 ///
+/// The caller gives at most four binds. A fifth
+/// [`given`](crate::context::given()) bind does not compile. See
+/// [`AtMostFour`].
+///
 /// A partition cannot follow a bind. A path cannot follow one either:
 ///
 /// ```compile_fail
@@ -73,6 +77,7 @@ pub trait BindDeclaration: Declaration {
     fn bind<B>(self, bind: B) -> Bind<Self, B>
     where
         B: IntoBind,
+        B::Given<Self::GivenBinds>: AtMostFour,
     {
         Bind(self, bind)
     }
