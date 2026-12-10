@@ -306,6 +306,11 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   value to its row. A cipher with a binding cannot query. The note also
   keeps the `context_field` way. A `context_field` can query within one
   context. Before, the note offered only the `context_field`.
+- **The JSON read samples show the Go type to scan each entry into**
+  (#1888). This change is to the documentation only. The `encrypt` README's
+  subtree and children samples now run their queries and scan the rows. A
+  new `Selector` sample is added there too. The `stashgen` README lists what each
+  `Open` takes. The JSON example's README shows its scan loop.
 
 ### Fixed
 
