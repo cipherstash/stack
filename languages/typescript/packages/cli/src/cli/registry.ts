@@ -344,7 +344,7 @@ export const registry: CommandGroup[] = [
             name: '--database-url',
             value: '<url>',
             description:
-              "One-shot, like `eql verify`'s: bypasses config loading entirely, so the database you name is the database that gets probed, even when stash.config.ts sets a literal databaseUrl.",
+              'One-shot: bypasses config loading entirely, so the database you name is the database that gets probed. The flag wins even when stash.config.ts sets a literal databaseUrl. DATABASE_URL alone is not a one-shot: with no flag, preflight uses the databaseUrl of a stash.config.ts if it finds one, else the DATABASE_URL chain.',
             env: 'DATABASE_URL',
           },
         ],
