@@ -124,6 +124,11 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   - `Found` names a kind only for a value that the program sent, or for a
     node in the unencrypted structure of a stored row. An error about a
     decrypted value never names the kind that the value decrypted to.
+- The `encrypt` README has a section on separating tenants (#1885). It
+  compares a keyset for each tenant, a scope, and a `context_field`. It
+  says when to use each one, and gives the error for a wrong tenant with
+  each one. It also says that a range query through the wrong keyset or
+  scope can return the other tenant's rows, with no error.
 
 ### Breaking
 
