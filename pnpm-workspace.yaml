@@ -38,7 +38,7 @@ packages:
 
 catalogs:
   repo:
-    '@types/node': 22.20.5
+    '@types/node': 22.20.7
     tsup: 8.5.1
     tsx: 4.23.15
     typescript: 5.9.3
@@ -50,9 +50,9 @@ catalogs:
     # groups both under `dev-dependencies` and will otherwise move one alone.
     '@vitest/coverage-v8': 4.1.12
   security:
-    '@clerk/nextjs': 7.9.23
+    '@clerk/nextjs': 7.10.10
     next: 15.5.29
-    vite: 8.3.5
+    vite: 8.4.0
 
 # Security overrides for Dependabot alerts on transitive deps that Dependabot
 # cannot PR against (it only PRs direct dependencies). Each selector is scoped
