@@ -53,7 +53,7 @@ Package `encrypt` is the reference integration for the engine.
 The guide in `packages/stack-encrypt/docs/language-integration.md` explains how the binding works, what crosses it, and how to build one for another language.
 
 - Generated code hands the declaration to the engine as data, through package `gensupport`. The engine runs the same plan that the Rust API and the derive macro run.
-- An `opaque` struct crosses as one storage blob. The blob is vitaminc's storage profile, version 1, written by `vcffi.MarshalStorage` in `encrypt/gensupport/codec.go`.
+- An `opaque` struct crosses as one storage blob. The blob is in version 1 of the storage profile, written by `frame.MarshalStorage` in `encrypt/gensupport/codec.go`. `packages/recipher-frame/STORAGE.md` specifies the format.
 - The `OrdOre` types and `TextSearchOre` use block ORE (order-revealing encryption) terms, from ore-rs's 6-bit schemes.
 - `encrypt.AuditMetadata` is `AuditMetadata::new().with(key, value)` and `.audit(..)` in the Rust crate. In the ZeroKMS protocol, it is the unverified context of a key request.
 - Package `auth` has a method for each thing the napi binding of the `stack-profile` crate exposes, named as in Rust.

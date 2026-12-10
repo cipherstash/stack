@@ -344,9 +344,6 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   another package. For a type in your own package, both still suggest
   `-redact`. The warnings that stashgen prints still start with
   `stashgen:`.
-
-### Changed
-
 - The errors for a missing engine build now start with what a user can do:
   require a tagged version of the module. A tagged version includes the
   build. The build task for a checkout of the repository comes after that. The changed
