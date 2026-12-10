@@ -239,6 +239,13 @@ jobs:
       - name: Typecheck (migrate)
         run: pnpm exec turbo run typecheck --filter @cipherstash/migrate
 
+      # tsup transpiles without typechecking, and the package's `test` does
+      # not run `tsc`. `typecheck` also compiles `src` a second time without
+      # the `node` condition, as a `moduleResolution: "bundler"` consumer
+      # resolves `@cipherstash/auth`; that guard runs nowhere else.
+      - name: Typecheck (manage)
+        run: pnpm exec turbo run typecheck --filter @cipherstash/manage
+
       - name: Typecheck (nextjs)
         run: pnpm exec turbo run typecheck --filter @cipherstash/nextjs
 

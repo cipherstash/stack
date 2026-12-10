@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleDetection": "force",
+    "allowJs": true,
+    "esModuleInterop": true,
+
+    "moduleResolution": "bundler",
+    // `@cipherstash/auth` has conditional exports: `node` is the native
+    // binding, whose strategies return `{ data }` or `{ failure }`, and
+    // `default` is the WASM build, whose strategies throw. Bundler resolution
+    // leaves `node` out, so without this the types would be the WASM ones.
+    "customConditions": ["node"],
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+
+    "strict": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  // The `typecheck` gate must compile source, not build output. TypeScript's
+  // default `exclude` covers `node_modules` but NOT `dist`, and specifying
+  // `exclude` replaces that default — hence both. Enforced by
+  // `pnpm run lint:typecheck-scope`.
+  "exclude": ["dist", "node_modules"]
+}
