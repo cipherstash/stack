@@ -295,6 +295,12 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Fixed
 
+- **The docs name the types that implement `driver.Valuer`** (#1861). They
+  said every stored type does. The struct that stashgen writes for a field
+  with `encrypt` or `index=`, such as `EncryptedUserEmail`, does not. Bind
+  and scan each of its fields as its own column. The docs also said every
+  query type implements `driver.Valuer`. A `Range` does not: it binds as two
+  parameters.
 - **The `encrypt` and `stashgen` READMEs say a query through a cipher with
   a binding is refused** (#1862). The refusal is `ErrEncoding`. Query
   through a cipher with the same scope and no binding, then open the row
