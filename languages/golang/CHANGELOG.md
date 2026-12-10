@@ -292,6 +292,14 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   - A device session's refresh still held up at the 30-second backstop now
     fails as a transport failure, and the profile stays open. Before, the
     backstop closed the profile.
+- **A `JSONSelection` or a `JSONRead` passed as a query parameter now binds
+  as its selector or its tokens** (#1849). Before this fix, neither type had
+  a `Value` method. So pgx bound the redacted text that `String` returns. A
+  query given a `JSONSelection` matched no rows and returned no error. A
+  query given a `JSONRead` failed with a malformed array literal. Binding
+  `Selector()` or `Tokens()` worked before this fix, and still works. A zero
+  `JSONSelection` or `JSONRead` is refused, as a zero selector or empty
+  tokens are.
 
 ### Fixed
 
