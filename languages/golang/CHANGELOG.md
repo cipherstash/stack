@@ -292,6 +292,28 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
   - A device session's refresh still held up at the 30-second backstop now
     fails as a transport failure, and the profile stays open. Before, the
     backstop closed the profile.
+- **A rejected access key is a credential error, not a transport failure**
+  (#1892). When the auth service rejects an access key with HTTP 401,
+  `Strategy.Token` now returns an error that matches `auth.ErrInvalidClient`
+  and not `auth.ErrTransport`. Its `Diagnostic` has the code
+  `stack_auth::invalid_client` and a Help that says to check the access key.
+  Before this fix, the error matched `auth.ErrTransport` and had no Help, so
+  a program that retries transport failures retried the same key forever.
+  An HTTP 403 is still `auth.ErrTransport`: the edge in front of the auth
+  service sends it before the key is read. An `encrypt` call whose token
+  fetch fails still matches `encrypt.ErrTransport` as well as the auth
+  error, as before. Check it with `auth.ErrInvalidClient`.
+  This applies to a token exchange that a `Token` call makes itself. The
+  background refresh renews a token before it expires. It does not record
+  the status. So when the background refresh gets a 401, a later
+  call whose token has expired still gets `auth.ErrTransport`.
+- **A network failure keeps the `net` error** (#1896). When a request to
+  the auth service or to ZeroKMS fails on the network, the error now wraps
+  the `*net.OpError`, so `errors.As` finds it. The message ends with it,
+  such as `dial tcp 127.0.0.1:443: connect: connection refused`. It still
+  matches `auth.ErrTransport` or `encrypt.ErrTransport`. Only the
+  `*net.OpError` is kept, not the whole error from the `RoundTripper`,
+  because that error's text names the request's URL.
 
 ### Fixed
 
