@@ -99,11 +99,9 @@ round:
 CREATE INDEX ON customers USING gin ((eql_v4.json_tree_query(profile)) jsonb_path_ops);
 ```
 
-No index serves `profile <@ $1::eql_v4.query_json`, so that query reads
-every row. PostgreSQL runs it as a `jsonb @>` test with
-`eql_v4.json_tree_query(profile)` on the right. A GIN index on `jsonb`,
-with `jsonb_path_ops` or `jsonb_ops`, serves `@>` only when the indexed
-value is on the left.
+No index serves `profile <@ $1::eql_v4.query_json`, so that query reads every row. 
+PostgreSQL runs it as a `jsonb @>` test with `eql_v4.json_tree_query(profile)` on the right. 
+A GIN index on `jsonb`, with `jsonb_path_ops` or `jsonb_ops`, serves `@>` only when the indexed value is on the left.
 
 Two containment needles on one array can be answered by different
 elements. To test several members of one element together, use the element
