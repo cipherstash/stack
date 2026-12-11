@@ -1,0 +1,280 @@
+//! The [`Bind`] adapter.
+
+use recipher_aead::{Node, Plaintext};
+
+use crate::__private::PrivateTrait;
+use crate::cipher::CipherRef;
+use crate::context::{AtMostFour, IntoBind, OuterContext};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration};
+use crate::encrypt::{BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration};
+use crate::{KeysetCipher, Pending, StackCipherText};
+
+/// A declaration with a bind. See [`Declaration::bind`].
+#[derive(Clone, Copy)]
+pub struct Bind<A, B>(pub(crate) A, pub(crate) B);
+
+impl<A, B> Bind<A, B>
+where
+    B: IntoBind,
+{
+    /// The declaration inside, and `outer` with this adapter's bind
+    /// added. Encryption and decryption both call it, so the two add the
+    /// same part.
+    fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
+        let bind = self.1.into_bind(&mut outer);
+        (self.0, outer.preceded_by_bind(bind))
+    }
+}
+
+impl<A, B> PrivateTrait for Bind<A, B> {}
+
+impl<A, B> Declaration for Bind<A, B>
+where
+    A: Declaration,
+    B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
+{
+    type GivenPartitions = A::GivenPartitions;
+    type GivenBinds = B::Given<A::GivenBinds>;
+}
+
+impl<A, B> EncryptFold for Bind<A, B>
+where
+    A: EncryptFold,
+    B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
+{
+    type StagedPlaintext = A::StagedPlaintext;
+    type Sink<'s>
+        = A::Sink<'s>
+    where
+        Self: 's;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
+        self.0.sink(staged)
+    }
+
+    fn fold_encrypt<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
+        let (inside, outer) = self.inside(outer);
+        inside.fold_encrypt(staged, cipher, outer)
+    }
+}
+
+impl<A, B> DecryptFold for Bind<A, B>
+where
+    A: DecryptFold,
+    B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
+{
+    fn fold_decrypt<'a, K>(
+        self,
+        encrypted: &mut StackCipherText,
+        cipher: CipherRef<'a, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
+        let (inside, outer) = self.inside(outer);
+        inside.fold_decrypt(encrypted, cipher, outer)
+    }
+}
+
+// A `Bind` takes no path and no partition. So every bind is after every
+// path and every partition.
+
+// A `Bind` does not take a bind. A declaration has at most one. The only
+// bind is a `UniqueId`. Each name is used once.
+
+/// A bind is a part of the context of a ciphertext. So a declaration with
+/// a bind can encrypt.
+impl<A, B> EncryptionDeclaration for Bind<A, B>
+where
+    A: BindDeclaration + EncryptFold,
+    B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
+{
+}
+
+/// A declaration with a bind can decrypt too, when the declaration inside
+/// has the decrypt step.
+impl<A, B> DecryptionDeclaration for Bind<A, B>
+where
+    A: BindDeclaration + DecryptFold,
+    B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
+{
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::{TenantId, UniqueId};
+    use crate::encrypt::ciphertext;
+    use crate::tests::{cipher, open, pair, seal, sealed_node, text, with_paths};
+    use crate::{nonempty, segment, Error};
+
+    mod given_an_outer_context_with_no_part {
+        use super::*;
+
+        #[test]
+        fn adds_its_bind_with_its_name() {
+            let bind = Bind(ciphertext(), UniqueId(nonempty!("record-7")));
+
+            let (_, outer) = bind.inside(OuterContext::empty());
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(text("unique_id"), text("record-7"))),
+                "the bind should be the part `(unique_id, record-7)`"
+            );
+        }
+    }
+
+    mod given_an_outer_context_that_has_a_part {
+        use super::*;
+
+        #[test]
+        fn puts_its_bind_before_that_part() {
+            let bind = Bind(ciphertext(), UniqueId(nonempty!("record-7")));
+
+            let (_, outer) = bind.inside(with_paths(["later"]));
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(
+                    pair(text("unique_id"), text("record-7")),
+                    text("later")
+                )),
+                "the adapter's bind should be before the part it was handed"
+            );
+        }
+    }
+
+    mod given_a_bind_over_a_path_and_a_partition {
+        use super::*;
+
+        #[tokio::test]
+        async fn seals_under_the_path_then_the_partition_then_the_bind() {
+            let cipher = cipher().await;
+            let chained = ciphertext()
+                .path(segment!("users"))
+                .partition(TenantId(nonempty!("acme")))
+                .bind(UniqueId(42u64));
+
+            let encrypted = seal(&cipher, chained, OuterContext::empty()).await;
+
+            let opened: Result<u64, _> = cipher
+                .decrypt(
+                    sealed_node(encrypted),
+                    (("users", ("tenant_id", "acme")), ("unique_id", 42u64)),
+                )
+                .await;
+            assert_eq!(
+                opened.expect("the three parts in order should open the ciphertext"),
+                7,
+                "the context should be `((users, (tenant_id, acme)), (unique_id, 42))`"
+            );
+        }
+    }
+
+    mod given_a_bind_over_a_path {
+        use super::*;
+
+        #[tokio::test]
+        async fn seals_under_the_path_then_the_named_bind() {
+            let cipher = cipher().await;
+            let declaration = ciphertext().path(segment!("users")).bind(UniqueId(42u64));
+
+            let encrypted = seal(&cipher, declaration, OuterContext::empty()).await;
+
+            let opened: Result<u64, _> = cipher
+                .decrypt(sealed_node(encrypted), ("users", ("unique_id", 42u64)))
+                .await;
+            assert_eq!(
+                opened.expect("`(users, (unique_id, 42))` should open the ciphertext"),
+                7,
+                "the value should be sealed under `(users, (unique_id, 42))`"
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_seal_under_the_value_with_no_name() {
+            let cipher = cipher().await;
+            let declaration = ciphertext().path(segment!("users")).bind(UniqueId(42u64));
+
+            let encrypted = seal(&cipher, declaration, OuterContext::empty()).await;
+
+            let opened: Result<u64, _> = cipher
+                .decrypt(sealed_node(encrypted), ("users", 42u64))
+                .await;
+            assert!(
+                matches!(opened, Err(Error::Aead)),
+                "`(users, 42)` should not open the ciphertext, got: {opened:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_open_as_a_partition_with_the_same_value() {
+            let cipher = cipher().await;
+            let users = || ciphertext().path(segment!("users"));
+            let bound = users().bind(UniqueId(42u64));
+            let partitioned = users().partition(TenantId(42u64));
+            let encrypted = seal(&cipher, bound, OuterContext::empty()).await;
+
+            let refused = open(&cipher, partitioned, encrypted, OuterContext::empty())
+                .await
+                .err();
+
+            assert!(
+                matches!(refused, Some(Error::Aead)),
+                "a partition should not open a value of a bind, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_an_encrypted_value {
+        use super::*;
+
+        #[tokio::test]
+        async fn opens_under_its_bind() {
+            let cipher = cipher().await;
+            let record = || ciphertext().path(segment!("users")).bind(UniqueId(42u64));
+            let encrypted = seal(&cipher, record(), OuterContext::empty()).await;
+
+            let opened = open(&cipher, record(), encrypted, OuterContext::empty()).await;
+
+            assert_eq!(
+                opened.expect("the bind that sealed the value should open it"),
+                7,
+                "the opened value should be the sealed value"
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_open_under_another_bind() {
+            let cipher = cipher().await;
+            let users = || ciphertext().path(segment!("users"));
+            let record_42 = users().bind(UniqueId(42u64));
+            let record_43 = users().bind(UniqueId(43u64));
+            let encrypted = seal(&cipher, record_42, OuterContext::empty()).await;
+
+            let refused = open(&cipher, record_43, encrypted, OuterContext::empty())
+                .await
+                .err();
+
+            assert!(
+                matches!(refused, Some(Error::Aead)),
+                "expected `Error::Aead`, got: {refused:?}"
+            );
+        }
+    }
+}

@@ -1,0 +1,466 @@
+//! The [`DecryptCall`]: one call of `decrypt`, before it is awaited.
+
+use std::future::IntoFuture;
+use std::marker::PhantomData;
+
+use zeroize::Zeroize;
+
+use crate::cipher::{walk_opened, CipherRef};
+use crate::context::{GivenValues, OuterContext};
+use crate::decrypt::DecryptFold;
+use crate::{Decrypt, Pending, StackCipherText};
+
+/// One call of
+/// [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt), before it
+/// is awaited.
+///
+/// Nothing is sent. The call waits for the values of the
+/// [`given`](crate::context::given()) parts of the declaration, as an
+/// [`EncryptCall`](crate::encrypt::EncryptCall) does. The caller gives the
+/// values that it gave to encrypt. A call that has every value can be
+/// awaited:
+///
+/// ```
+/// use stack_encrypt::context::{given, TenantId, UniqueId};
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+/// use stack_encrypt::kms::FakeDataKeySource;
+/// use stack_encrypt::{segment, Error, StackCipher};
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// let cipher = StackCipher::builder()
+///     .kms(FakeDataKeySource::new())
+///     .init()
+///     .await?;
+/// let keyset = cipher.default_keyset();
+/// let email = || {
+///     ciphertext()
+///         .path(segment!("users"))
+///         .partition(given::<TenantId<u64>>())
+///         .bind(given::<UniqueId<u128>>())
+/// };
+/// let encrypted = email()
+///     .encrypt("ada@example.com", &keyset)
+///     .with_partition(TenantId(42))
+///     .with_bind(UniqueId(7))
+///     .await?;
+///
+/// // Nothing is sent.
+/// let call = email().decrypt::<String, _>(encrypted, &cipher);
+///
+/// // The call has both values now, so it can be awaited. The key is
+/// // requested, and the ciphertext is opened.
+/// let opened = call.with_partition(TenantId(42)).with_bind(UniqueId(7)).await?;
+/// assert_eq!(opened, "ada@example.com");
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
+///
+/// `P` and `B` are the lists of the partitions and the binds that the call
+/// still needs. Each is `()` when the call needs none.
+#[must_use = "a `DecryptCall` does nothing until it is awaited, or until its `Pending` is"]
+pub struct DecryptCall<'a, D, T, K, P, B> {
+    declaration: D,
+    encrypted: StackCipherText,
+    cipher: CipherRef<'a, K>,
+    /// The values that the caller has given so far.
+    outer: OuterContext,
+    /// The type that the call decrypts into.
+    into: PhantomData<fn() -> T>,
+    needs: PhantomData<fn() -> (P, B)>,
+}
+
+impl<'a, D, T, K> DecryptCall<'a, D, T, K, D::GivenPartitions, D::GivenBinds>
+where
+    D: DecryptFold,
+{
+    /// A call that has no value from the caller yet.
+    pub(crate) fn new(
+        declaration: D,
+        encrypted: StackCipherText,
+        cipher: CipherRef<'a, K>,
+    ) -> Self {
+        Self {
+            declaration,
+            encrypted,
+            cipher,
+            outer: OuterContext::empty(),
+            into: PhantomData,
+            needs: PhantomData,
+        }
+    }
+}
+
+impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
+    /// Give the partition that the declaration takes from the caller.
+    ///
+    /// The value is the one that the caller gave to encrypt: a
+    /// [`TenantId`](crate::context::TenantId) for a
+    /// [`given`](crate::context::given()) partition.
+    ///
+    /// # The tenant of a request
+    ///
+    /// A value decrypts for the tenant that it was encrypted for, and for
+    /// no other:
+    ///
+    /// ```
+    /// use stack_encrypt::context::{given, TenantId, UniqueId};
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, Error, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let email = || {
+    ///     ciphertext()
+    ///         .path(segment!("users"))
+    ///         .partition(given::<TenantId<u64>>())
+    ///         .bind(given::<UniqueId<u128>>())
+    /// };
+    /// let encrypted = email()
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition(TenantId(42))
+    ///     .with_bind(UniqueId(7))
+    ///     .await?;
+    ///
+    /// // A request of the tenant 43 does not decrypt the value.
+    /// let other: Result<String, _> = email()
+    ///     .decrypt(encrypted, &cipher)
+    ///     .with_partition(TenantId(43))
+    ///     .with_bind(UniqueId(7))
+    ///     .await;
+    /// assert!(matches!(other, Err(Error::Aead)));
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// # What the compiler refuses
+    ///
+    /// The value must match the declaration in type, as for
+    /// [`EncryptCall::with_partition`](crate::encrypt::EncryptCall::with_partition).
+    /// A declaration with no given partition takes none:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::context::TenantId;
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+    /// use stack_encrypt::{segment, StackCipher, StackCipherText};
+    ///
+    /// fn open<K>(encrypted: StackCipherText, cipher: &StackCipher<K>) {
+    ///     let call = ciphertext()
+    ///         .path(segment!("users"))
+    ///         .partition(TenantId(42u64))
+    ///         .decrypt::<String, _>(encrypted, cipher)
+    ///         .with_partition(TenantId(42));
+    /// }
+    /// ```
+    pub fn with_partition<V>(self, values: V) -> DecryptCall<'a, D, T, K, (), B>
+    where
+        V: GivenValues<P>,
+    {
+        self.with_outer(|outer| outer.with_given_partitions(values.into_parts()))
+    }
+
+    /// Give the bind that the declaration takes from the caller.
+    ///
+    /// The value is the one that the caller gave to encrypt: a
+    /// [`UniqueId`](crate::context::UniqueId) for a given bind.
+    ///
+    /// # The unique ID of a record
+    ///
+    /// A value decrypts for the unique ID that it was encrypted for:
+    ///
+    /// ```
+    /// use stack_encrypt::context::{given, TenantId, UniqueId};
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, Error, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let email = || {
+    ///     ciphertext()
+    ///         .path(segment!("users"))
+    ///         .partition(given::<TenantId<u64>>())
+    ///         .bind(given::<UniqueId<u128>>())
+    /// };
+    /// let encrypted = email()
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_partition(TenantId(42))
+    ///     .with_bind(UniqueId(7))
+    ///     .await?;
+    ///
+    /// let opened: String = email()
+    ///     .decrypt(encrypted, &cipher)
+    ///     .with_partition(TenantId(42))
+    ///     .with_bind(UniqueId(7))
+    ///     .await?;
+    /// assert_eq!(opened, "ada@example.com");
+    /// # let _: Option<Error> = None;
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    pub fn with_bind<V>(self, values: V) -> DecryptCall<'a, D, T, K, P, ()>
+    where
+        V: GivenValues<B>,
+    {
+        self.with_outer(|outer| outer.with_given_binds(values.into_parts()))
+    }
+
+    /// This call with the values from the caller changed by `change`, and
+    /// with the lists `P2` and `B2` of what it still needs.
+    fn with_outer<P2, B2>(
+        self,
+        change: impl FnOnce(OuterContext) -> OuterContext,
+    ) -> DecryptCall<'a, D, T, K, P2, B2> {
+        DecryptCall {
+            declaration: self.declaration,
+            encrypted: self.encrypted,
+            cipher: self.cipher,
+            outer: change(self.outer),
+            into: PhantomData,
+            needs: PhantomData,
+        }
+    }
+}
+
+impl<'a, D, T, K> DecryptCall<'a, D, T, K, (), ()>
+where
+    D: DecryptFold,
+    T: Decrypt + Zeroize + 'a,
+    K: 'a,
+{
+    /// This call as a [`Pending`], to merge with other calls.
+    ///
+    /// The call has every value that it needs, so the declaration is
+    /// folded now: each operation takes its output and makes its key
+    /// requests. Nothing is sent until the `Pending` is awaited.
+    ///
+    /// The `Pending` is marked as plaintext. When it is merged with other
+    /// calls and a later one fails, the value that this call decrypted is
+    /// wiped before the error is returned.
+    pub fn pending(mut self) -> Pending<'a, T, K> {
+        self.declaration
+            .fold_decrypt(&mut self.encrypted, self.cipher, self.outer)
+            .try_map(walk_opened)
+            .wiping()
+    }
+}
+
+/// A call that has every value can be awaited.
+impl<'a, D, T, K> IntoFuture for DecryptCall<'a, D, T, K, (), ()>
+where
+    D: DecryptFold,
+    T: Decrypt + Zeroize + 'a,
+    K: 'a,
+    Pending<'a, T, K>: IntoFuture,
+{
+    type Output = <Pending<'a, T, K> as IntoFuture>::Output;
+    type IntoFuture = <Pending<'a, T, K> as IntoFuture>::IntoFuture;
+
+    fn into_future(self) -> Self::IntoFuture {
+        self.pending().into_future()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::context::{given, TenantId, UniqueId};
+    use crate::decrypt::DecryptionDeclaration as _;
+    use crate::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    use crate::kms::FakeDataKeySource;
+    use crate::plan::PlanError;
+    use crate::tests::cipher;
+    use crate::{segment, Error, Pending, StackCipher, StackCipherText};
+
+    /// The value 7, encrypted for the tenant 42 and the unique ID 9.
+    async fn sealed(cipher: &StackCipher<FakeDataKeySource>) -> StackCipherText {
+        ciphertext()
+            .path(segment!("users"))
+            .partition(given::<TenantId<u64>>())
+            .bind(given::<UniqueId<u64>>())
+            .encrypt(7u64, &cipher.default_keyset())
+            .with_partition(TenantId(42))
+            .with_bind(UniqueId(9))
+            .await
+            .expect("the call should run")
+    }
+
+    mod given_the_values_that_encrypted {
+        use super::*;
+
+        #[tokio::test]
+        async fn decrypts_the_value() {
+            let cipher = cipher().await;
+            let encrypted = sealed(&cipher).await;
+
+            let opened: Result<u64, _> = ciphertext()
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u64>>())
+                .decrypt(encrypted, &cipher)
+                .with_partition(TenantId(42))
+                .with_bind(UniqueId(9))
+                .await;
+
+            assert_eq!(
+                opened.expect("the same values should open the value"),
+                7,
+                "the opened value should be the sealed value"
+            );
+        }
+
+        #[tokio::test]
+        async fn decrypts_with_the_values_in_the_declaration() {
+            let cipher = cipher().await;
+            let encrypted = sealed(&cipher).await;
+
+            let opened: Result<u64, _> = ciphertext()
+                .path(segment!("users"))
+                .partition(TenantId(42u64))
+                .bind(UniqueId(9u64))
+                .decrypt(encrypted, &cipher)
+                .await;
+
+            assert_eq!(
+                opened.expect("the same values in the declaration should open the value"),
+                7,
+                "a given value and a value in the declaration should give one context"
+            );
+        }
+    }
+
+    mod given_another_value {
+        use super::*;
+
+        #[tokio::test]
+        async fn does_not_decrypt_for_another_partition() {
+            let cipher = cipher().await;
+            let encrypted = sealed(&cipher).await;
+
+            let opened: Result<u64, _> = ciphertext()
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u64>>())
+                .decrypt(encrypted, &cipher)
+                .with_partition(TenantId(43))
+                .with_bind(UniqueId(9))
+                .await;
+
+            assert!(
+                matches!(opened, Err(Error::Aead)),
+                "expected `Error::Aead` for another tenant, got: {opened:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_decrypt_for_another_bind() {
+            let cipher = cipher().await;
+            let encrypted = sealed(&cipher).await;
+
+            let opened: Result<u64, _> = ciphertext()
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u64>>())
+                .decrypt(encrypted, &cipher)
+                .with_partition(TenantId(42))
+                .with_bind(UniqueId(8))
+                .await;
+
+            assert!(
+                matches!(opened, Err(Error::Aead)),
+                "expected `Error::Aead` for another unique ID, got: {opened:?}"
+            );
+        }
+    }
+
+    mod given_a_later_call_that_fails {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use recipher_aead::{FromScalar, Logical, Physical};
+        use zeroize::Zeroize;
+
+        use super::*;
+
+        /// Whether a [`Plain`] was wiped. Only the test below reads it.
+        static WIPED: AtomicBool = AtomicBool::new(false);
+
+        /// Stands for decrypted plaintext. It records that it was wiped.
+        struct Plain;
+
+        impl FromScalar for Plain {
+            const EXPECTED: &'static str = "an integer";
+
+            fn from_scalar(_: Option<Logical>, value: Physical<'_>) -> Option<Self> {
+                matches!(value, Physical::Int(_)).then_some(Plain)
+            }
+        }
+
+        impl Zeroize for Plain {
+            fn zeroize(&mut self) {
+                WIPED.store(true, Ordering::SeqCst);
+            }
+        }
+
+        #[tokio::test]
+        async fn wipes_the_value_that_it_decrypted() {
+            let cipher = cipher().await;
+            let keyset = cipher.default_keyset();
+            let encrypted = sealed(&cipher).await;
+            // Fails when it is fulfilled, after the call before it.
+            let failing = Pending::request(&keyset, Vec::new(), |_| Err(Error::ResponseShape));
+
+            let merged: Result<(Plain, ()), _> = ciphertext()
+                .path(segment!("users"))
+                .partition(TenantId(42u64))
+                .bind(UniqueId(9u64))
+                .decrypt(encrypted, &keyset)
+                .pending()
+                .zip(failing)
+                .await;
+
+            assert!(
+                matches!(merged, Err(Error::ResponseShape)),
+                "the merged call should fail with the error of the later call"
+            );
+            assert!(
+                WIPED.load(Ordering::SeqCst),
+                "the decrypted value should be wiped when a later call fails"
+            );
+        }
+    }
+
+    mod given_an_empty_value_from_the_caller {
+        use super::*;
+
+        #[tokio::test]
+        async fn refuses_the_call() {
+            let cipher = cipher().await;
+            let encrypted = sealed(&cipher).await;
+
+            let opened: Result<u64, _> = ciphertext()
+                .path(segment!("users"))
+                .partition(given::<TenantId<String>>())
+                .bind(given::<UniqueId<u64>>())
+                .decrypt(encrypted, &cipher)
+                .with_partition(TenantId(String::new()))
+                .with_bind(UniqueId(9))
+                .await;
+
+            assert!(
+                matches!(opened, Err(Error::Plan(PlanError::EmptyPart))),
+                "expected `PlanError::EmptyPart`, got: {opened:?}"
+            );
+        }
+    }
+}

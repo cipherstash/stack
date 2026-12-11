@@ -1,0 +1,79 @@
+//! The [`EncryptFold`] trait.
+
+use recipher_aead::plaintext::Sink;
+use recipher_aead::EncryptError;
+
+use crate::context::OuterContext;
+use crate::encrypt::Declaration;
+use crate::{KeysetCipher, Pending, StackCipherText, Unspecified};
+
+/// The error of the walk. Every sink of a declaration reports this type,
+/// so that two sinks can read one walk.
+pub type WalkError = EncryptError<Unspecified>;
+
+/// The steps of encryption: a sink, and a fold.
+///
+/// Every operation and every adapter implements this trait. An adapter
+/// calls the steps of the declaration inside it.
+///
+/// A declaration that has the steps cannot always encrypt. A ciphertext
+/// has them, and it needs a context first. A declaration that can encrypt
+/// implements [`EncryptionDeclaration`](super::EncryptionDeclaration) too.
+pub trait EncryptFold: Declaration {
+    /// The plaintext that one walk leaves, in the form that the
+    /// declaration needs. Nothing in it is sealed.
+    ///
+    /// A plaintext in it is wiped when the value is dropped.
+    type StagedPlaintext: Default + 'static;
+
+    /// The sink that a value is walked into. It writes to a
+    /// [`StagedPlaintext`](Self::StagedPlaintext).
+    type Sink<'s>: Sink<Error = WalkError>
+    where
+        Self: 's;
+
+    /// The sink that stages a value in `staged`.
+    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s>;
+
+    /// Fold this declaration into the pending encryption of what the walk
+    /// staged, under `outer`.
+    ///
+    /// `outer` is the accumulator of the fold. It has the parts of the
+    /// context that the adapters outside this declaration have added. The
+    /// declaration is the only source of those parts.
+    ///
+    /// This method sends nothing. It returns a [`Pending`]. The `Pending`
+    /// has the key requests, and the step that seals the staged value when
+    /// the keys arrive.
+    ///
+    /// | Declaration | What its `fold_encrypt` does |
+    /// |---|---|
+    /// | An adapter | Adds its own part to `outer`, and calls `fold_encrypt` of the declaration inside it |
+    /// | An operation | Reads its context from `outer`, and makes one key request for each leaf of the staged value |
+    ///
+    /// A refusal that `fold_encrypt` finds is in the `Pending`. Awaiting
+    /// that `Pending` gives the refusal, and sends nothing.
+    ///
+    /// Only an adapter calls this method, and [`encrypt`](super::EncryptionDeclaration::encrypt)
+    /// starts the fold with no part in `outer`. Only this crate makes an
+    /// [`OuterContext`] or adds a part to one.
+    ///
+    /// The fold of the [`path`](super::Declaration::path) adapter:
+    ///
+    /// ```text
+    /// fn fold_encrypt(self, staged, cipher, outer) -> Pending<StackCipherText, K> {
+    ///     // Add this adapter's path to the outer context.
+    ///     let (inside, outer) = self.inside(outer);
+    ///     // Fold the declaration inside, under that outer context.
+    ///     inside.fold_encrypt(staged, cipher, outer)
+    /// }
+    /// ```
+    fn fold_encrypt<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static;
+}

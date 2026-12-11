@@ -150,6 +150,35 @@ impl<E> Default for EncryptSink<E, Root> {
     }
 }
 
+/// A place that a caller lends for the staged value. A refusal's path
+/// starts at that value.
+impl Locate for &mut Option<Node<Plaintext>> {
+    fn locate(&self, _: &mut Vec<Step>) {}
+}
+
+impl Slot for &mut Option<Node<Plaintext>> {
+    type Ok = ();
+    fn put(self, node: Node<Plaintext>) {
+        *self = Some(node);
+    }
+}
+
+impl<'s, E> EncryptSink<E, &'s mut Option<Node<Plaintext>>> {
+    /// A sink for a whole value. The staged value is written to `place`
+    /// when the walk ends, and the sink's `Ok` is `()`.
+    ///
+    /// Use it to tee this sink with a sink that also writes to a place
+    /// the caller lends, such as a
+    /// [`FrameWriter`](crate::frame::FrameWriter).
+    pub fn into(place: &'s mut Option<Node<Plaintext>>) -> Self {
+        Self {
+            out: place,
+            depth: 0,
+            _error: PhantomData,
+        }
+    }
+}
+
 impl<E, O: Slot> EncryptSink<E, O> {
     /// Plan one scalar as one leaf: its tag, then its payload.
     fn leaf(self, ty: Option<Logical>, v: Physical<'_>) -> Result<O::Ok, EncryptError<E>> {

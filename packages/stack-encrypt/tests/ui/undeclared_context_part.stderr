@@ -5,7 +5,7 @@ error[E0277]: the trait bound `RequiredContext<Parts<stack_encrypt::context::Sco
    |                                ^^^^^^^^^^^^ the trait `AllowsNoContext` is not implemented for `RequiredContext<Parts<stack_encrypt::context::Scope<u64>, NoBind>>`
    |
 help: the following other types implement trait `AllowsNoContext`
-  --> src/context/input.rs
+  --> src/context/legacy/input.rs
    |
    | impl AllowsNoContext for NoCallerContext {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NoCallerContext`

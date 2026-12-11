@@ -716,6 +716,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod __private;
 pub mod cipher;
 pub mod context;
+pub mod decrypt;
 pub mod error;
 pub mod sealed;
 pub use cipher::audit::{AuditMetadata, AuditValue, Audited};
@@ -733,13 +734,17 @@ pub use value::blob::{BlobError, OpaqueBlob};
 pub use value::{OpaqueDecode, OpaqueEncode};
 #[cfg(feature = "dynamic")]
 pub mod dynamic;
+pub mod encrypt;
 #[cfg(any(test, feature = "eql-simulator"))]
 pub mod eql_simulator;
 pub mod field_reference;
 pub mod index;
+mod non_empty;
 pub mod op;
 pub mod plan;
 pub mod target;
+#[cfg(test)]
+mod tests;
 pub mod value;
 
 pub use cipher::keyset::KeysetCipher;
@@ -859,6 +864,7 @@ pub use vitaminc_prf::PrfContext;
 // (a literal, checked at compile time) or `NonEmpty::new` (a runtime value,
 // checked once); `MaybeEmpty` is what a context type of your own implements
 // to be wrapped. `#[derive(EncryptTarget)]` names these through this crate.
+pub use non_empty::IntoNonEmpty;
 pub use vitaminc_protected::{nonempty, nonempty_bytes, EmptyError, MaybeEmpty, NonEmpty};
 
 // And the wrapper plaintext comes back in (`OwnedFrame::into_buffer`, a
