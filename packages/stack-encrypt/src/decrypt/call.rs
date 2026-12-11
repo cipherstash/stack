@@ -21,12 +21,9 @@ use crate::{Decrypt, Pending, StackCipherText};
 /// awaited:
 ///
 /// ```
-/// use stack_encrypt::context::given;
+/// use stack_encrypt::context::{given, TenantId, UniqueId};
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
-/// use stack_encrypt::encrypt::{
-///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
-///     PathDeclaration as _,
-/// };
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
 /// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::{segment, Error, StackCipher};
 ///
@@ -39,13 +36,13 @@ use crate::{Decrypt, Pending, StackCipherText};
 /// let email = || {
 ///     ciphertext()
 ///         .path(segment!("users"))
-///         .partition(given::<u64>())
-///         .bind(given::<u128>())
+///         .partition(given::<TenantId<u64>>())
+///         .bind(given::<UniqueId<u128>>())
 /// };
 /// let encrypted = email()
 ///     .encrypt("ada@example.com", &keyset)
-///     .with_partition(42u64)
-///     .with_bind(7u128)
+///     .with_partition(TenantId(42))
+///     .with_bind(UniqueId(7))
 ///     .await?;
 ///
 /// // Nothing is sent.
@@ -53,7 +50,7 @@ use crate::{Decrypt, Pending, StackCipherText};
 ///
 /// // The call has both values now, so it can be awaited. The key is
 /// // requested, and the ciphertext is opened.
-/// let opened = call.with_partition(42u64).with_bind(7u128).await?;
+/// let opened = call.with_partition(TenantId(42)).with_bind(UniqueId(7)).await?;
 /// assert_eq!(opened, "ada@example.com");
 /// # Ok::<(), stack_encrypt::Error>(())
 /// # }).unwrap();
@@ -95,11 +92,11 @@ where
 }
 
 impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
-    /// Give the partitions that the declaration takes from the caller.
+    /// Give the partition that the declaration takes from the caller.
     ///
-    /// The values are the ones that the caller gave to encrypt. One
-    /// [`given`](crate::context::given()) partition takes one value.
-    /// Several take a tuple, in the order of the declaration.
+    /// The value is the one that the caller gave to encrypt: a
+    /// [`TenantId`](crate::context::TenantId) for a
+    /// [`given`](crate::context::given()) partition.
     ///
     /// # The tenant of a request
     ///
@@ -107,12 +104,9 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     /// no other:
     ///
     /// ```
-    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::context::{given, TenantId, UniqueId};
     /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
-    /// use stack_encrypt::encrypt::{
-    ///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
-    ///     PathDeclaration as _,
-    /// };
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, Error, StackCipher};
     ///
@@ -125,20 +119,20 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     /// let email = || {
     ///     ciphertext()
     ///         .path(segment!("users"))
-    ///         .partition(given::<u64>())
-    ///         .bind(given::<u128>())
+    ///         .partition(given::<TenantId<u64>>())
+    ///         .bind(given::<UniqueId<u128>>())
     /// };
     /// let encrypted = email()
     ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_partition(42u64)
-    ///     .with_bind(7u128)
+    ///     .with_partition(TenantId(42))
+    ///     .with_bind(UniqueId(7))
     ///     .await?;
     ///
     /// // A request of the tenant 43 does not decrypt the value.
     /// let other: Result<String, _> = email()
     ///     .decrypt(encrypted, &cipher)
-    ///     .with_partition(43u64)
-    ///     .with_bind(7u128)
+    ///     .with_partition(TenantId(43))
+    ///     .with_bind(UniqueId(7))
     ///     .await;
     /// assert!(matches!(other, Err(Error::Aead)));
     /// # Ok::<(), stack_encrypt::Error>(())
@@ -147,21 +141,22 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     ///
     /// # What the compiler refuses
     ///
-    /// The values must match the declaration in number, in type and in
-    /// order, as for
+    /// The value must match the declaration in type, as for
     /// [`EncryptCall::with_partition`](crate::encrypt::EncryptCall::with_partition).
     /// A declaration with no given partition takes none:
     ///
     /// ```compile_fail
+    /// use stack_encrypt::context::TenantId;
     /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
-    /// use stack_encrypt::encrypt::{ciphertext, PartitionDeclaration as _};
-    /// use stack_encrypt::{StackCipher, StackCipherText};
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+    /// use stack_encrypt::{segment, StackCipher, StackCipherText};
     ///
     /// fn open<K>(encrypted: StackCipherText, cipher: &StackCipher<K>) {
     ///     let call = ciphertext()
-    ///         .partition(42u64)
+    ///         .path(segment!("users"))
+    ///         .partition(TenantId(42u64))
     ///         .decrypt::<String, _>(encrypted, cipher)
-    ///         .with_partition(42u64);
+    ///         .with_partition(TenantId(42));
     /// }
     /// ```
     pub fn with_partition<V>(self, values: V) -> DecryptCall<'a, D, T, K, (), B>
@@ -171,23 +166,19 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
         self.with_outer(|outer| outer.with_given_partitions(values.into_parts()))
     }
 
-    /// Give the binds that the declaration takes from the caller.
+    /// Give the bind that the declaration takes from the caller.
     ///
-    /// The values are the ones that the caller gave to encrypt. One given
-    /// bind takes one value. Several take a tuple, in the order of the
-    /// declaration.
+    /// The value is the one that the caller gave to encrypt: a
+    /// [`UniqueId`](crate::context::UniqueId) for a given bind.
     ///
-    /// # The ID of a record
+    /// # The unique ID of a record
     ///
-    /// A value decrypts for the record that it was encrypted for:
+    /// A value decrypts for the unique ID that it was encrypted for:
     ///
     /// ```
-    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::context::{given, TenantId, UniqueId};
     /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
-    /// use stack_encrypt::encrypt::{
-    ///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
-    ///     PathDeclaration as _,
-    /// };
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, Error, StackCipher};
     ///
@@ -200,19 +191,19 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     /// let email = || {
     ///     ciphertext()
     ///         .path(segment!("users"))
-    ///         .partition(given::<u64>())
-    ///         .bind(given::<u128>())
+    ///         .partition(given::<TenantId<u64>>())
+    ///         .bind(given::<UniqueId<u128>>())
     /// };
     /// let encrypted = email()
     ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_partition(42u64)
-    ///     .with_bind(7u128)
+    ///     .with_partition(TenantId(42))
+    ///     .with_bind(UniqueId(7))
     ///     .await?;
     ///
     /// let opened: String = email()
     ///     .decrypt(encrypted, &cipher)
-    ///     .with_partition(42u64)
-    ///     .with_bind(7u128)
+    ///     .with_partition(TenantId(42))
+    ///     .with_bind(UniqueId(7))
     ///     .await?;
     /// assert_eq!(opened, "ada@example.com");
     /// # let _: Option<Error> = None;
@@ -284,24 +275,23 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::context::given;
+    use crate::context::{given, TenantId, UniqueId};
     use crate::decrypt::DecryptionDeclaration as _;
-    use crate::encrypt::{
-        ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
-    };
+    use crate::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     use crate::kms::FakeDataKeySource;
     use crate::plan::PlanError;
     use crate::tests::cipher;
-    use crate::{Error, Pending, StackCipher, StackCipherText};
+    use crate::{segment, Error, Pending, StackCipher, StackCipherText};
 
-    /// The value 7, encrypted for the tenant 42 and the record 9.
+    /// The value 7, encrypted for the tenant 42 and the unique ID 9.
     async fn sealed(cipher: &StackCipher<FakeDataKeySource>) -> StackCipherText {
         ciphertext()
-            .partition(given::<u64>())
-            .bind(given::<u64>())
+            .path(segment!("users"))
+            .partition(given::<TenantId<u64>>())
+            .bind(given::<UniqueId<u64>>())
             .encrypt(7u64, &cipher.default_keyset())
-            .with_partition(42u64)
-            .with_bind(9u64)
+            .with_partition(TenantId(42))
+            .with_bind(UniqueId(9))
             .await
             .expect("the call should run")
     }
@@ -315,11 +305,12 @@ mod tests {
             let encrypted = sealed(&cipher).await;
 
             let opened: Result<u64, _> = ciphertext()
-                .partition(given::<u64>())
-                .bind(given::<u64>())
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u64>>())
                 .decrypt(encrypted, &cipher)
-                .with_partition(42u64)
-                .with_bind(9u64)
+                .with_partition(TenantId(42))
+                .with_bind(UniqueId(9))
                 .await;
 
             assert_eq!(
@@ -335,8 +326,9 @@ mod tests {
             let encrypted = sealed(&cipher).await;
 
             let opened: Result<u64, _> = ciphertext()
-                .partition(42u64)
-                .bind(9u64)
+                .path(segment!("users"))
+                .partition(TenantId(42u64))
+                .bind(UniqueId(9u64))
                 .decrypt(encrypted, &cipher)
                 .await;
 
@@ -357,11 +349,12 @@ mod tests {
             let encrypted = sealed(&cipher).await;
 
             let opened: Result<u64, _> = ciphertext()
-                .partition(given::<u64>())
-                .bind(given::<u64>())
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u64>>())
                 .decrypt(encrypted, &cipher)
-                .with_partition(43u64)
-                .with_bind(9u64)
+                .with_partition(TenantId(43))
+                .with_bind(UniqueId(9))
                 .await;
 
             assert!(
@@ -376,16 +369,17 @@ mod tests {
             let encrypted = sealed(&cipher).await;
 
             let opened: Result<u64, _> = ciphertext()
-                .partition(given::<u64>())
-                .bind(given::<u64>())
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u64>>())
                 .decrypt(encrypted, &cipher)
-                .with_partition(42u64)
-                .with_bind(8u64)
+                .with_partition(TenantId(42))
+                .with_bind(UniqueId(8))
                 .await;
 
             assert!(
                 matches!(opened, Err(Error::Aead)),
-                "expected `Error::Aead` for another record, got: {opened:?}"
+                "expected `Error::Aead` for another unique ID, got: {opened:?}"
             );
         }
     }
@@ -427,8 +421,9 @@ mod tests {
             let failing = Pending::request(&keyset, Vec::new(), |_| Err(Error::ResponseShape));
 
             let merged: Result<(Plain, ()), _> = ciphertext()
-                .partition(42u64)
-                .bind(9u64)
+                .path(segment!("users"))
+                .partition(TenantId(42u64))
+                .bind(UniqueId(9u64))
                 .decrypt(encrypted, &keyset)
                 .pending()
                 .zip(failing)
@@ -454,11 +449,12 @@ mod tests {
             let encrypted = sealed(&cipher).await;
 
             let opened: Result<u64, _> = ciphertext()
-                .partition(given::<String>())
-                .bind(given::<u64>())
+                .path(segment!("users"))
+                .partition(given::<TenantId<String>>())
+                .bind(given::<UniqueId<u64>>())
                 .decrypt(encrypted, &cipher)
-                .with_partition(String::new())
-                .with_bind(9u64)
+                .with_partition(TenantId(String::new()))
+                .with_bind(UniqueId(9))
                 .await;
 
             assert!(

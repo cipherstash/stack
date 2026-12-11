@@ -11,7 +11,7 @@ mod common;
 
 use common::{recording_cipher, RecordingSource};
 use stack_encrypt::decrypt::DecryptionDeclaration;
-use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration, PathDeclaration as _};
+use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration};
 use stack_encrypt::{
     nonempty, segment, CipherText, EncryptInto as _, Error, StackCipher, StackCipherText,
 };

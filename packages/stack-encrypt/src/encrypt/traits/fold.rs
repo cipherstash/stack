@@ -58,7 +58,7 @@ pub trait EncryptFold: Declaration {
     /// starts the fold with no part in `outer`. Only this crate makes an
     /// [`OuterContext`] or adds a part to one.
     ///
-    /// The fold of the [`path`](super::PathDeclaration::path) adapter:
+    /// The fold of the [`path`](super::Declaration::path) adapter:
     ///
     /// ```text
     /// fn fold_encrypt(self, staged, cipher, outer) -> Pending<StackCipherText, K> {

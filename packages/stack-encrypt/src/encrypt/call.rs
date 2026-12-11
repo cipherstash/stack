@@ -24,10 +24,8 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// A call that has every value can be awaited:
 ///
 /// ```
-/// use stack_encrypt::context::given;
-/// use stack_encrypt::encrypt::{
-///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
-/// };
+/// use stack_encrypt::context::{given, TenantId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
 /// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::{segment, StackCipher};
 ///
@@ -41,12 +39,12 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// // The value is walked. Nothing is sent.
 /// let call = ciphertext()
 ///     .path(segment!("users"))
-///     .partition(given::<u64>())
+///     .partition(given::<TenantId<u64>>())
 ///     .encrypt("ada@example.com", &keyset);
 ///
 /// // The call has the tenant now, so it can be awaited. The key is
 /// // requested, and the value is sealed.
-/// let encrypted = call.with_partition(42u64).await?;
+/// let encrypted = call.with_partition(TenantId(42)).await?;
 /// # let _ = encrypted;
 /// # Ok::<(), stack_encrypt::Error>(())
 /// # }).unwrap();
@@ -55,10 +53,10 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// A call that lacks a value cannot be awaited, and the compiler says so:
 ///
 /// ```compile_fail
-/// use stack_encrypt::context::given;
-/// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _};
+/// use stack_encrypt::context::{given, TenantId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
 /// use stack_encrypt::kms::FakeDataKeySource;
-/// use stack_encrypt::StackCipher;
+/// use stack_encrypt::{segment, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
 /// let cipher = StackCipher::builder()
@@ -67,7 +65,8 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 ///     .await?;
 /// let keyset = cipher.default_keyset();
 /// let encrypted = ciphertext()
-///     .partition(given::<u64>())
+///     .path(segment!("users"))
+///     .partition(given::<TenantId<u64>>())
 ///     .encrypt("ada@example.com", &keyset)
 ///     .await?;
 /// # Ok::<(), stack_encrypt::Error>(())
@@ -114,70 +113,19 @@ impl<'a, D, K, P, B> EncryptCall<'a, D, K, P, B>
 where
     D: EncryptFold,
 {
-    /// Give the partitions that the declaration takes from the caller.
+    /// Give the partition that the declaration takes from the caller.
     ///
     /// A partition splits data into groups. A value that is encrypted for
     /// one group does not decrypt for another.
     ///
-    /// # One partition: the tenant of a request
+    /// # The tenant of a request
     ///
-    /// The declaration says the type, and each request gives its tenant.
-    /// `TenantId` is a type of the application:
-    ///
-    /// ```
-    /// use stack_encrypt::context::given;
-    /// use stack_encrypt::encrypt::{
-    ///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
-    /// };
-    /// use stack_encrypt::kms::FakeDataKeySource;
-    /// use stack_encrypt::{segment, ContextPiece, IntoContext, MaybeEmpty, StackCipher};
-    ///
-    /// /// The ID of a tenant.
-    /// struct TenantId(u64);
-    ///
-    /// impl MaybeEmpty for TenantId {
-    ///     fn is_empty(&self) -> bool {
-    ///         false
-    ///     }
-    /// }
-    ///
-    /// impl<'a> IntoContext<'a> for TenantId {
-    ///     fn into_context(self) -> ContextPiece<'a> {
-    ///         self.0.into_context()
-    ///     }
-    /// }
-    ///
-    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
-    /// let keyset = cipher.default_keyset();
-    ///
-    /// // The context is `((users, email), 42)`.
-    /// let encrypted = ciphertext()
-    ///     .path(segment!("users"))
-    ///     .path(segment!("email"))
-    ///     .partition(given::<TenantId>())
-    ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_partition(TenantId(42))
-    ///     .await?;
-    /// # let _ = encrypted;
-    /// # Ok::<(), stack_encrypt::Error>(())
-    /// # }).unwrap();
-    /// ```
-    ///
-    /// # Several partitions: a tuple
-    ///
-    /// Several [`given`](crate::context::given()) partitions take a tuple,
-    /// in the order of the declaration. Here the context is
-    /// `((users, eu), 42)`:
+    /// The declaration says the type of the partition, and each request
+    /// gives its tenant:
     ///
     /// ```
-    /// use stack_encrypt::context::given;
-    /// use stack_encrypt::encrypt::{
-    ///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
-    /// };
+    /// use stack_encrypt::context::{given, TenantId};
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
@@ -187,45 +135,14 @@ where
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
-    /// let region = String::from("eu");
-    /// let tenant = 42u64;
     ///
+    /// // The context is `((users, email), (tenant_id, 42))`.
     /// let encrypted = ciphertext()
     ///     .path(segment!("users"))
-    ///     .partition(given::<String>())
-    ///     .partition(given::<u64>())
+    ///     .path(segment!("email"))
+    ///     .partition(given::<TenantId<u64>>())
     ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_partition((region, tenant))
-    ///     .await?;
-    /// # let _ = encrypted;
-    /// # Ok::<(), stack_encrypt::Error>(())
-    /// # }).unwrap();
-    /// ```
-    ///
-    /// A partition that the declaration fixes takes no value. Only the
-    /// given ones are in the tuple:
-    ///
-    /// ```
-    /// use stack_encrypt::context::given;
-    /// use stack_encrypt::encrypt::{
-    ///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _,
-    /// };
-    /// use stack_encrypt::kms::FakeDataKeySource;
-    /// use stack_encrypt::{nonempty, StackCipher};
-    ///
-    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
-    /// let keyset = cipher.default_keyset();
-    ///
-    /// // The context is `(production, 42)`.
-    /// let encrypted = ciphertext()
-    ///     .partition(nonempty!("production"))
-    ///     .partition(given::<u64>())
-    ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_partition(42u64)
+    ///     .with_partition(TenantId(42))
     ///     .await?;
     /// # let _ = encrypted;
     /// # Ok::<(), stack_encrypt::Error>(())
@@ -234,13 +151,14 @@ where
     ///
     /// # What the compiler refuses
     ///
-    /// The values must match the declaration in number, in type and in
-    /// order. A declaration with no given partition takes none:
+    /// The value must match the declaration in type. A declaration with
+    /// no given partition takes none:
     ///
     /// ```compile_fail
-    /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _};
+    /// use stack_encrypt::context::TenantId;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
-    /// use stack_encrypt::StackCipher;
+    /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
     /// let cipher = StackCipher::builder()
@@ -249,20 +167,21 @@ where
     ///     .await?;
     /// let keyset = cipher.default_keyset();
     /// let call = ciphertext()
-    ///     .partition(42u64)
+    ///     .path(segment!("users"))
+    ///     .partition(TenantId(42u64))
     ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_partition(42u64);
+    ///     .with_partition(TenantId(42u64));
     /// # Ok::<(), stack_encrypt::Error>(())
     /// # }).unwrap();
     /// ```
     ///
-    /// A value of another type than the declaration says:
+    /// A value with no name:
     ///
     /// ```compile_fail
-    /// use stack_encrypt::context::given;
-    /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _};
+    /// use stack_encrypt::context::{given, TenantId};
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
-    /// use stack_encrypt::StackCipher;
+    /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
     /// let cipher = StackCipher::builder()
@@ -271,9 +190,10 @@ where
     ///     .await?;
     /// let keyset = cipher.default_keyset();
     /// let call = ciphertext()
-    ///     .partition(given::<u64>())
+    ///     .path(segment!("users"))
+    ///     .partition(given::<TenantId<u64>>())
     ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_partition("tenant-a");
+    ///     .with_partition(42u64);
     /// # Ok::<(), stack_encrypt::Error>(())
     /// # }).unwrap();
     /// ```
@@ -291,19 +211,17 @@ where
         self.with_outer(|outer| outer.with_given_partitions(values.into_parts()))
     }
 
-    /// Give the binds that the declaration takes from the caller.
+    /// Give the bind that the declaration takes from the caller.
     ///
-    /// A bind ties one ciphertext to one record. A ciphertext that is
-    /// copied to another record does not decrypt there.
+    /// A bind ties one ciphertext to one value. A ciphertext that is
+    /// copied to the place of another value does not decrypt there.
     ///
-    /// # One bind: the ID of a record
+    /// # The unique ID of a record
     ///
     /// ```
-    /// use stack_encrypt::context::given;
+    /// use stack_encrypt::context::{given, UniqueId};
     /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
-    /// use stack_encrypt::encrypt::{
-    ///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PathDeclaration as _,
-    /// };
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, Error, StackCipher};
     ///
@@ -313,23 +231,21 @@ where
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
-    /// let email = || {
-    ///     ciphertext()
-    ///         .path(segment!("users"))
-    ///         .path(segment!("email"))
-    ///         .bind(given::<u128>())
-    /// };
+    /// let email = ciphertext()
+    ///     .path(segment!("users"))
+    ///     .path(segment!("email"))
+    ///     .bind(given::<UniqueId<u128>>());
     ///
     /// // The email of the record 7.
-    /// let encrypted = email()
+    /// let encrypted = email
     ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_bind(7u128)
+    ///     .with_bind(UniqueId(7))
     ///     .await?;
     ///
     /// // It does not decrypt as the email of the record 8.
-    /// let moved: Result<String, _> = email()
+    /// let moved: Result<String, _> = email
     ///     .decrypt(encrypted, &cipher)
-    ///     .with_bind(8u128)
+    ///     .with_bind(UniqueId(8))
     ///     .await;
     /// assert!(matches!(moved, Err(Error::Aead)));
     /// # Ok::<(), stack_encrypt::Error>(())
@@ -339,14 +255,11 @@ where
     /// # A partition and a bind
     ///
     /// The two calls can be in either order. Here the context is
-    /// `((users, 42), 7)`:
+    /// `((users, (tenant_id, 42)), (unique_id, 7))`:
     ///
     /// ```
-    /// use stack_encrypt::context::given;
-    /// use stack_encrypt::encrypt::{
-    ///     ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
-    ///     PathDeclaration as _,
-    /// };
+    /// use stack_encrypt::context::{given, TenantId, UniqueId};
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
@@ -356,48 +269,14 @@ where
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
-    /// let tenant = 42u64;
-    /// let record = 7u128;
     ///
     /// let encrypted = ciphertext()
     ///     .path(segment!("users"))
-    ///     .partition(given::<u64>())
-    ///     .bind(given::<u128>())
+    ///     .partition(given::<TenantId<u64>>())
+    ///     .bind(given::<UniqueId<u128>>())
     ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_partition(tenant)
-    ///     .with_bind(record)
-    ///     .await?;
-    /// # let _ = encrypted;
-    /// # Ok::<(), stack_encrypt::Error>(())
-    /// # }).unwrap();
-    /// ```
-    ///
-    /// # Several binds: a tuple
-    ///
-    /// Several given binds take a tuple, in the order of the declaration,
-    /// as [`with_partition`](Self::with_partition) does. Here a value is
-    /// tied to a record and to one version of it:
-    ///
-    /// ```
-    /// use stack_encrypt::context::given;
-    /// use stack_encrypt::encrypt::{ciphertext, BindDeclaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
-    /// use stack_encrypt::StackCipher;
-    ///
-    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
-    /// let keyset = cipher.default_keyset();
-    /// let record = 7u128;
-    /// let version = 3u32;
-    ///
-    /// let encrypted = ciphertext()
-    ///     .bind(given::<u128>())
-    ///     .bind(given::<u32>())
-    ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_bind((record, version))
+    ///     .with_bind(UniqueId(7))
+    ///     .with_partition(TenantId(42))
     ///     .await?;
     /// # let _ = encrypted;
     /// # Ok::<(), stack_encrypt::Error>(())
@@ -445,10 +324,8 @@ where
     /// Two calls that are merged make one key request:
     ///
     /// ```
-    /// use stack_encrypt::context::given;
-    /// use stack_encrypt::encrypt::{
-    ///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
-    /// };
+    /// use stack_encrypt::context::{given, TenantId};
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
@@ -458,19 +335,17 @@ where
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
-    /// let email = || {
-    ///     ciphertext()
-    ///         .path(segment!("users"))
-    ///         .partition(given::<u64>())
-    /// };
+    /// let email = ciphertext()
+    ///     .path(segment!("users"))
+    ///     .partition(given::<TenantId<u64>>());
     ///
-    /// let ada = email()
+    /// let ada = email
     ///     .encrypt("ada@example.com", &keyset)
-    ///     .with_partition(1u64)
+    ///     .with_partition(TenantId(1))
     ///     .pending();
-    /// let grace = email()
+    /// let grace = email
     ///     .encrypt("grace@example.com", &keyset)
-    ///     .with_partition(2u64)
+    ///     .with_partition(TenantId(2))
     ///     .pending();
     ///
     /// // One key request for the two values.
@@ -506,37 +381,34 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::context::given;
-    use crate::encrypt::{
-        ciphertext, BindDeclaration as _, EncryptionDeclaration as _, PartitionDeclaration as _,
-        PathDeclaration as _,
-    };
+    use crate::context::{given, TenantId, UniqueId};
+    use crate::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     use crate::plan::PlanError;
     use crate::tests::{cipher, sealed_node};
     use crate::{segment, Error};
 
-    mod given_one_partition_from_the_caller {
+    mod given_a_partition_from_the_caller {
         use super::*;
 
         #[tokio::test]
-        async fn seals_under_the_value_that_the_caller_gives() {
+        async fn seals_under_the_named_value_that_the_caller_gives() {
             let cipher = cipher().await;
 
             let encrypted = ciphertext()
                 .path(segment!("users"))
-                .partition(given::<u64>())
+                .partition(given::<TenantId<u64>>())
                 .encrypt(7u64, &cipher.default_keyset())
-                .with_partition(42u64)
+                .with_partition(TenantId(42))
                 .await
                 .expect("the call should run");
 
             let opened: Result<u64, _> = cipher
-                .decrypt(sealed_node(encrypted), ("users", 42u64))
+                .decrypt(sealed_node(encrypted), ("users", ("tenant_id", 42u64)))
                 .await;
             assert_eq!(
-                opened.expect("`(users, 42)` should open the ciphertext"),
+                opened.expect("`(users, (tenant_id, 42))` should open the ciphertext"),
                 7,
-                "the value should be sealed under `(users, 42)`"
+                "the value should be sealed under `(users, (tenant_id, 42))`"
             );
         }
 
@@ -546,65 +418,25 @@ mod tests {
             let keyset = cipher.default_keyset();
 
             let from_the_caller = ciphertext()
-                .partition(given::<u64>())
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
                 .encrypt(7u64, &keyset)
-                .with_partition(42u64)
+                .with_partition(TenantId(42))
                 .await
                 .expect("the call should run");
 
-            let opened: Result<u64, _> = cipher.decrypt(sealed_node(from_the_caller), 42u64).await;
+            let opened: Result<u64, _> = crate::decrypt::DecryptionDeclaration::decrypt(
+                ciphertext()
+                    .path(segment!("users"))
+                    .partition(TenantId(42u64)),
+                from_the_caller,
+                &cipher,
+            )
+            .await;
             assert_eq!(
-                opened.expect("the context of `.partition(42u64)` should open it"),
+                opened.expect("`.partition(TenantId(42u64))` should open it"),
                 7,
                 "a given value and a value in the declaration should give one context"
-            );
-        }
-    }
-
-    mod given_two_partitions_from_the_caller {
-        use super::*;
-
-        #[tokio::test]
-        async fn takes_a_tuple_in_the_order_of_the_declaration() {
-            let cipher = cipher().await;
-
-            let encrypted = ciphertext()
-                .partition(given::<&str>())
-                .partition(given::<u64>())
-                .encrypt(7u64, &cipher.default_keyset())
-                .with_partition(("eu", 42u64))
-                .await
-                .expect("the call should run");
-
-            let opened: Result<u64, _> =
-                cipher.decrypt(sealed_node(encrypted), ("eu", 42u64)).await;
-            assert_eq!(
-                opened.expect("`(eu, 42)` should open the ciphertext"),
-                7,
-                "the value should be sealed under `(eu, 42)`"
-            );
-        }
-
-        #[tokio::test]
-        async fn keeps_a_partition_of_the_declaration_in_its_place() {
-            let cipher = cipher().await;
-
-            let encrypted = ciphertext()
-                .partition(given::<&str>())
-                .partition(1u8)
-                .partition(given::<u64>())
-                .encrypt(7u64, &cipher.default_keyset())
-                .with_partition(("eu", 42u64))
-                .await
-                .expect("the call should run");
-
-            let opened: Result<u64, _> = cipher
-                .decrypt(sealed_node(encrypted), (("eu", 1u8), 42u64))
-                .await;
-            assert_eq!(
-                opened.expect("`((eu, 1), 42)` should open the ciphertext"),
-                7,
-                "the value should be sealed under `((eu, 1), 42)`"
             );
         }
     }
@@ -617,20 +449,25 @@ mod tests {
             let cipher = cipher().await;
 
             let encrypted = ciphertext()
-                .partition(given::<u64>())
-                .bind(given::<u64>())
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u64>>())
                 .encrypt(7u64, &cipher.default_keyset())
-                .with_partition(42u64)
-                .with_bind(9u64)
+                .with_partition(TenantId(42))
+                .with_bind(UniqueId(9))
                 .await
                 .expect("the call should run");
 
-            let opened: Result<u64, _> =
-                cipher.decrypt(sealed_node(encrypted), (42u64, 9u64)).await;
+            let opened: Result<u64, _> = cipher
+                .decrypt(
+                    sealed_node(encrypted),
+                    (("users", ("tenant_id", 42u64)), ("unique_id", 9u64)),
+                )
+                .await;
             assert_eq!(
-                opened.expect("`(42, 9)` should open the ciphertext"),
+                opened.expect("the three parts in order should open the ciphertext"),
                 7,
-                "the value should be sealed under `(42, 9)`"
+                "the context should be `((users, (tenant_id, 42)), (unique_id, 9))`"
             );
         }
 
@@ -639,20 +476,51 @@ mod tests {
             let cipher = cipher().await;
 
             let encrypted = ciphertext()
-                .partition(given::<u64>())
-                .bind(given::<u64>())
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u64>>())
                 .encrypt(7u64, &cipher.default_keyset())
-                .with_bind(9u64)
-                .with_partition(42u64)
+                .with_bind(UniqueId(9))
+                .with_partition(TenantId(42))
                 .await
                 .expect("the call should run");
 
-            let opened: Result<u64, _> =
-                cipher.decrypt(sealed_node(encrypted), (42u64, 9u64)).await;
+            let opened: Result<u64, _> = cipher
+                .decrypt(
+                    sealed_node(encrypted),
+                    (("users", ("tenant_id", 42u64)), ("unique_id", 9u64)),
+                )
+                .await;
             assert_eq!(
-                opened.expect("`(42, 9)` should open the ciphertext"),
+                opened.expect("the three parts in order should open the ciphertext"),
                 7,
                 "the order of the two calls should not change the context"
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_the_partition_and_the_bind_apart_when_their_values_are_equal() {
+            let cipher = cipher().await;
+
+            let encrypted = ciphertext()
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u64>>())
+                .encrypt(7u64, &cipher.default_keyset())
+                .with_partition(TenantId(1))
+                .with_bind(UniqueId(2))
+                .await
+                .expect("the call should run");
+
+            let swapped: Result<u64, _> = cipher
+                .decrypt(
+                    sealed_node(encrypted),
+                    (("users", ("tenant_id", 2u64)), ("unique_id", 1u64)),
+                )
+                .await;
+            assert!(
+                matches!(swapped, Err(Error::Aead)),
+                "the two values should not change places, got: {swapped:?}"
             );
         }
     }
@@ -665,9 +533,10 @@ mod tests {
             let cipher = cipher().await;
 
             let refused = ciphertext()
-                .partition(given::<String>())
+                .path(segment!("users"))
+                .partition(given::<TenantId<String>>())
                 .encrypt(7u64, &cipher.default_keyset())
-                .with_partition(String::new())
+                .with_partition(TenantId(String::new()))
                 .await
                 .err();
 
@@ -687,9 +556,10 @@ mod tests {
             let keyset = cipher.default_keyset();
             let tenant = |tenant: u64| {
                 ciphertext()
-                    .partition(given::<u64>())
+                    .path(segment!("users"))
+                    .partition(given::<TenantId<u64>>())
                     .encrypt(7u64, &keyset)
-                    .with_partition(tenant)
+                    .with_partition(TenantId(tenant))
                     .pending()
             };
 
@@ -698,8 +568,12 @@ mod tests {
                 .await
                 .expect("the two calls should run as one");
 
-            let first: Result<u64, _> = cipher.decrypt(sealed_node(first), 1u64).await;
-            let second: Result<u64, _> = cipher.decrypt(sealed_node(second), 2u64).await;
+            let first: Result<u64, _> = cipher
+                .decrypt(sealed_node(first), ("users", ("tenant_id", 1u64)))
+                .await;
+            let second: Result<u64, _> = cipher
+                .decrypt(sealed_node(second), ("users", ("tenant_id", 2u64)))
+                .await;
             assert_eq!(
                 (first.ok(), second.ok()),
                 (Some(7), Some(7)),

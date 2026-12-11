@@ -1,114 +1,347 @@
-error[E0599]: no method named `path` found for struct `Partition<A, P>` in the current scope
-  --> tests/ui/context_parts_out_of_order.rs:15:10
+error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a partition
+  --> tests/ui/context_parts_out_of_order.rs:12:26
    |
-13 |       let _ = ciphertext()
-   |  _____________-
-14 | |         .partition(nonempty!("tenant-a"))
-15 | |         .path(segment!("users"));
-   | |         -^^^^ method not found in `Partition<stack_encrypt::encrypt::Ciphertext, NonEmpty<&str>>`
-   | |_________|
+12 |     let _ = ciphertext().partition(TenantId(42u64));
+   |                          ^^^^^^^^^ the trait `PartitionDeclaration` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    |
-
-error[E0599]: no method named `path` found for struct `stack_encrypt::encrypt::Bind<A, B>` in the current scope
-  --> tests/ui/context_parts_out_of_order.rs:18:38
+   = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
+   = note: a declaration takes one partition, and a value in the clear takes none
+help: the following other types implement trait `PartitionDeclaration`
+  --> src/encrypt/adapters/path.rs
    |
-18 |     let _ = ciphertext().bind(42u64).path(segment!("users"));
-   |                                      ^^^^ method not found in `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Ciphertext, u64>`
-
-error[E0599]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Ciphertext, u64>` is not an iterator
-  --> tests/ui/context_parts_out_of_order.rs:21:38
-   |
-21 |     let _ = ciphertext().bind(42u64).partition(nonempty!("tenant-a"));
-   |                                      ^^^^^^^^^ `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Ciphertext, u64>` is not an iterator
-   |
-  ::: src/encrypt/adapters/bind.rs
-   |
-   | pub struct Bind<A, B>(pub(crate) A, pub(crate) B);
-   | --------------------- doesn't satisfy `_: Iterator`
-   |
-   = note: the following trait bounds were not satisfied:
-           `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Ciphertext, u64>: Iterator`
-           which is required by `&mut stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Ciphertext, u64>: Iterator`
-
-error[E0599]: no method named `path` found for struct `stack_encrypt::encrypt::Passthrough` in the current scope
-  --> tests/ui/context_parts_out_of_order.rs:24:27
-   |
-24 |     let _ = passthrough().path(segment!("users"));
-   |                           ^^^^ method not found in `stack_encrypt::encrypt::Passthrough`
-
-error[E0599]: `stack_encrypt::encrypt::Passthrough` is not an iterator
-  --> tests/ui/context_parts_out_of_order.rs:25:27
-   |
-25 |     let _ = passthrough().partition(nonempty!("tenant-a"));
-   |                           ^^^^^^^^^ `stack_encrypt::encrypt::Passthrough` is not an iterator
-   |
-  ::: src/encrypt/operations/passthrough.rs
-   |
-   | pub struct Passthrough;
-   | ---------------------- doesn't satisfy `stack_encrypt::encrypt::Passthrough: Iterator`
-   |
-   = note: the following trait bounds were not satisfied:
-           `stack_encrypt::encrypt::Passthrough: Iterator`
-           which is required by `&mut stack_encrypt::encrypt::Passthrough: Iterator`
-
-error[E0599]: no method named `bind` found for struct `stack_encrypt::encrypt::Passthrough` in the current scope
-  --> tests/ui/context_parts_out_of_order.rs:26:27
-   |
-26 |     let _ = passthrough().bind(42u64);
-   |                           ^^^^ method not found in `stack_encrypt::encrypt::Passthrough`
-
-error[E0277]: `&str` cannot be a partition
-  --> tests/ui/context_parts_out_of_order.rs:29:36
-   |
-29 |     let _ = ciphertext().partition("tenant-a");
-   |                          --------- ^^^^^^^^^^ the trait `IntoPartition` is not implemented for `&str`
-   |                          |
-   |                          required by a bound introduced by this call
-   |
-   = note: a partition is a value that is never empty: an integer, or a `NonEmpty` value such as `nonempty!("tenant-a")`
-   = help: the following other types implement trait `IntoPartition`:
-             Given<T>
-             NonEmpty<T>
-             i128
-             i16
-             i32
-             i64
-             i8
-             u128
-           and $N others
-note: required by a bound in `stack_encrypt::encrypt::PartitionDeclaration::partition`
-  --> src/encrypt/traits/partition.rs
+   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
+   | | where
+   | |     Path<A, Q>: PartitionDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
    |
    |     fn partition<P>(self, partition: P) -> Partition<Self, P>
    |        --------- required by a bound in this associated function
    |     where
-   |         P: IntoPartition,
-   |            ^^^^^^^^^^^^^ required by this bound in `PartitionDeclaration::partition`
+   |         Self: PartitionDeclaration,
+   |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
 
-error[E0277]: `&str` cannot be a bind
-  --> tests/ui/context_parts_out_of_order.rs:30:31
+error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a bind
+  --> tests/ui/context_parts_out_of_order.rs:15:26
    |
-30 |     let _ = ciphertext().bind("record-7");
-   |                          ---- ^^^^^^^^^^ the trait `IntoBind` is not implemented for `&str`
-   |                          |
-   |                          required by a bound introduced by this call
+15 |     let _ = ciphertext().bind(UniqueId(42u64));
+   |                          ^^^^ the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    |
-   = note: a bind is a value that is never empty: an integer, or a `NonEmpty` value such as `nonempty!("record-7")`
-   = help: the following other types implement trait `IntoBind`:
-             Given<T>
-             NonEmpty<T>
-             i128
-             i16
-             i32
-             i64
-             i8
-             u128
-           and $N others
-note: required by a bound in `stack_encrypt::encrypt::BindDeclaration::bind`
-  --> src/encrypt/traits/bind.rs
+   = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
+   = note: a declaration takes one bind, and a value in the clear takes none
+help: the following other types implement trait `BindDeclaration`
+  --> src/encrypt/adapters/partition.rs
+   |
+   | / impl<A, P> BindDeclaration for Partition<A, P>
+   | | where
+   | |     A: BindDeclaration,
+   | |     P: IntoPartition,
+   | |     P::Given<A::GivenPartitions>: AtMostFour,
+   | |_____________________________________________^ `Partition<A, P>`
+   |
+  ::: src/encrypt/adapters/path.rs
+   |
+   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
+   | | where
+   | |     Path<A, Q>: BindDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
    |
    |     fn bind<B>(self, bind: B) -> Bind<Self, B>
    |        ---- required by a bound in this associated function
    |     where
-   |         B: IntoBind,
-   |            ^^^^^^^^ required by this bound in `BindDeclaration::bind`
+   |         Self: BindDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
+
+error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>` does not take a partition
+  --> tests/ui/context_parts_out_of_order.rs:21:10
+   |
+21 |         .partition(TenantId(43u64));
+   |          ^^^^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `PartitionDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>`
+   = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
+   = note: a declaration takes one partition, and a value in the clear takes none
+help: the following other types implement trait `PartitionDeclaration`
+  --> src/encrypt/adapters/path.rs
+   |
+   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
+   | | where
+   | |     Path<A, Q>: PartitionDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn partition<P>(self, partition: P) -> Partition<Self, P>
+   |        --------- required by a bound in this associated function
+   |     where
+   |         Self: PartitionDeclaration,
+   |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: PartitionDeclaration` trivially holds
+   |
+19 -         .path(segment!("users"))
+20 -         .partition(TenantId(42u64))
+19 +         .path(segment!("users"))
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` does not take a bind
+  --> tests/ui/context_parts_out_of_order.rs:27:10
+   |
+27 |         .bind(UniqueId(43u64));
+   |          ^^^^ unsatisfied trait bound
+   |
+   = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
+   = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
+   = note: a declaration takes one bind, and a value in the clear takes none
+help: the following other types implement trait `BindDeclaration`
+  --> src/encrypt/adapters/partition.rs
+   |
+   | / impl<A, P> BindDeclaration for Partition<A, P>
+   | | where
+   | |     A: BindDeclaration,
+   | |     P: IntoPartition,
+   | |     P::Given<A::GivenPartitions>: AtMostFour,
+   | |_____________________________________________^ `Partition<A, P>`
+   |
+  ::: src/encrypt/adapters/path.rs
+   |
+   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
+   | | where
+   | |     Path<A, Q>: BindDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: BindDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: BindDeclaration` trivially holds
+   |
+25 -         .path(segment!("users"))
+26 -         .bind(UniqueId(42u64))
+25 +         .path(segment!("users"))
+   |
+
+error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>` does not take a path
+  --> tests/ui/context_parts_out_of_order.rs:33:10
+   |
+33 |         .path(segment!("email"));
+   |          ^^^^ unsatisfied trait bound
+   |
+   = help: the trait `PathDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>`
+   = note: the paths go first: before the partition and before the bind
+   = note: a value in the clear takes no path
+help: the following other types implement trait `PathDeclaration`
+  --> src/encrypt/operations/ciphertext.rs
+   |
+   |   impl PathDeclaration for Ciphertext {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   |
+  ::: src/encrypt/adapters/path.rs
+   |
+   | / impl<A, P> PathDeclaration for Path<A, P>
+   | | where
+   | |     A: PathDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<A, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: PathDeclaration` trivially holds
+   |
+31 -         .path(segment!("users"))
+32 -         .partition(TenantId(42u64))
+31 +         .path(segment!("users"))
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` does not take a path
+  --> tests/ui/context_parts_out_of_order.rs:39:10
+   |
+39 |         .path(segment!("email"));
+   |          ^^^^ unsatisfied trait bound
+   |
+   = help: the trait `PathDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
+   = note: the paths go first: before the partition and before the bind
+   = note: a value in the clear takes no path
+help: the following other types implement trait `PathDeclaration`
+  --> src/encrypt/operations/ciphertext.rs
+   |
+   |   impl PathDeclaration for Ciphertext {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   |
+  ::: src/encrypt/adapters/path.rs
+   |
+   | / impl<A, P> PathDeclaration for Path<A, P>
+   | | where
+   | |     A: PathDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<A, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: PathDeclaration` trivially holds
+   |
+37 -         .path(segment!("users"))
+38 -         .bind(UniqueId(42u64))
+37 +         .path(segment!("users"))
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` does not take a partition
+  --> tests/ui/context_parts_out_of_order.rs:45:10
+   |
+45 |         .partition(TenantId(42u64));
+   |          ^^^^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `PartitionDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
+   = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
+   = note: a declaration takes one partition, and a value in the clear takes none
+help: the following other types implement trait `PartitionDeclaration`
+  --> src/encrypt/adapters/path.rs
+   |
+   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
+   | | where
+   | |     Path<A, Q>: PartitionDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn partition<P>(self, partition: P) -> Partition<Self, P>
+   |        --------- required by a bound in this associated function
+   |     where
+   |         Self: PartitionDeclaration,
+   |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: PartitionDeclaration` trivially holds
+   |
+43 -         .path(segment!("users"))
+44 -         .bind(UniqueId(42u64))
+43 +         .path(segment!("users"))
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a path
+  --> tests/ui/context_parts_out_of_order.rs:48:27
+   |
+48 |     let _ = passthrough().path(segment!("users"));
+   |                           ^^^^ the trait `PathDeclaration` is not implemented for `stack_encrypt::encrypt::Passthrough`
+   |
+   = note: the paths go first: before the partition and before the bind
+   = note: a value in the clear takes no path
+help: the following other types implement trait `PathDeclaration`
+  --> src/encrypt/operations/ciphertext.rs
+   |
+   |   impl PathDeclaration for Ciphertext {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   |
+  ::: src/encrypt/adapters/path.rs
+   |
+   | / impl<A, P> PathDeclaration for Path<A, P>
+   | | where
+   | |     A: PathDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<A, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+
+error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a partition
+  --> tests/ui/context_parts_out_of_order.rs:49:27
+   |
+49 |     let _ = passthrough().partition(TenantId(42u64));
+   |                           ^^^^^^^^^ the trait `PartitionDeclaration` is not implemented for `stack_encrypt::encrypt::Passthrough`
+   |
+   = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
+   = note: a declaration takes one partition, and a value in the clear takes none
+help: the following other types implement trait `PartitionDeclaration`
+  --> src/encrypt/adapters/path.rs
+   |
+   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
+   | | where
+   | |     Path<A, Q>: PartitionDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn partition<P>(self, partition: P) -> Partition<Self, P>
+   |        --------- required by a bound in this associated function
+   |     where
+   |         Self: PartitionDeclaration,
+   |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
+
+error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a bind
+  --> tests/ui/context_parts_out_of_order.rs:50:27
+   |
+50 |     let _ = passthrough().bind(UniqueId(42u64));
+   |                           ^^^^ the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Passthrough`
+   |
+   = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
+   = note: a declaration takes one bind, and a value in the clear takes none
+help: the following other types implement trait `BindDeclaration`
+  --> src/encrypt/adapters/partition.rs
+   |
+   | / impl<A, P> BindDeclaration for Partition<A, P>
+   | | where
+   | |     A: BindDeclaration,
+   | |     P: IntoPartition,
+   | |     P::Given<A::GivenPartitions>: AtMostFour,
+   | |_____________________________________________^ `Partition<A, P>`
+   |
+  ::: src/encrypt/adapters/path.rs
+   |
+   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
+   | | where
+   | |     Path<A, Q>: BindDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: BindDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`

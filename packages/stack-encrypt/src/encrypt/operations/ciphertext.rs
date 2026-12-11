@@ -6,9 +6,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
-use crate::encrypt::{
-    outputs, BindDeclaration, Declaration, EncryptFold, PartitionDeclaration, PathDeclaration,
-};
+use crate::encrypt::{outputs, Declaration, EncryptFold, PathDeclaration};
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
     Context, ContextPiece, Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher, Node,
@@ -25,7 +23,7 @@ pub struct Ciphertext;
 ///
 /// A ciphertext needs a context. So this declaration cannot run until an
 /// adapter gives it one, such as
-/// [`path`](crate::encrypt::PathDeclaration::path).
+/// [`path`](crate::encrypt::Declaration::path).
 pub fn ciphertext() -> Ciphertext {
     Ciphertext
 }
@@ -128,14 +126,9 @@ impl Under {
     }
 }
 
-/// A ciphertext takes a path.
+/// A ciphertext takes a path. A partition or a bind needs a path before
+/// it, so a ciphertext with no path takes neither.
 impl PathDeclaration for Ciphertext {}
-
-/// A ciphertext takes a partition.
-impl PartitionDeclaration for Ciphertext {}
-
-/// A ciphertext takes a bind.
-impl BindDeclaration for Ciphertext {}
 
 #[cfg(test)]
 mod tests {

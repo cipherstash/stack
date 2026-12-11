@@ -4,7 +4,7 @@ use crate::__private::PrivateTrait;
 use crate::context::OuterContext;
 use crate::{ContextPiece, IntoContext as _, Label, NonEmpty};
 
-/// What [`path`](crate::encrypt::PathDeclaration::path) takes.
+/// What [`path`](crate::encrypt::Declaration::path) takes.
 ///
 /// [`segment!`](crate::segment) makes the one type that implements it.
 pub trait IntoPath: PrivateTrait {
@@ -60,7 +60,7 @@ impl IntoPath for PathSegment {
 /// - It does not begin with `b64:`, a digit or `-`.
 ///
 /// ```
-/// use stack_encrypt::encrypt::{ciphertext, PathDeclaration as _};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
 /// use stack_encrypt::segment;
 ///
 /// let email = ciphertext().path(segment!("users")).path(segment!("email"));

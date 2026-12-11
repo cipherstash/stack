@@ -1,15 +1,11 @@
 //! The traits of a declaration.
 
-mod bind;
 mod declaration;
 mod encryption;
 mod fold;
-mod partition;
-mod path;
+mod takes;
 
-pub use bind::BindDeclaration;
 pub use declaration::Declaration;
 pub use encryption::EncryptionDeclaration;
 pub use fold::{EncryptFold, WalkError};
-pub use partition::PartitionDeclaration;
-pub use path::PathDeclaration;
+pub use takes::{BindDeclaration, PartitionDeclaration, PathDeclaration};

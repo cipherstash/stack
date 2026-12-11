@@ -42,9 +42,15 @@ use crate::{ContextPiece, Error, LabelError};
 /// | A partition | Yes | Yes |
 /// | A bind | No | Yes |
 ///
-/// The types of a declaration allow the parts in one order only: the
-/// paths, then the partitions, then the binds. So the parts of each
-/// context are in that order.
+/// The types of a declaration allow one order only: one or more paths,
+/// then at most one partition, then at most one bind. So each context is
+/// in that order.
+///
+/// A path is text. A partition or a bind is a pair of its name and its
+/// value, such as `(tenant_id, 42)`. The first one is always a path.
+///
+/// So text is always a path. A pair is always a partition or a bind. No
+/// two declarations that differ give the same context.
 ///
 /// It also has the values that the caller gave for the
 /// [`given`](crate::context::given()) parts. An adapter with a given part

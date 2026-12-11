@@ -12,7 +12,7 @@ use crate::encrypt::{
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a partition. See
-/// [`PartitionDeclaration::partition`].
+/// [`Declaration::partition`].
 #[derive(Clone, Copy)]
 pub struct Partition<A, P>(pub(crate) A, pub(crate) P);
 
@@ -91,17 +91,11 @@ where
     }
 }
 
-// A `Partition` does not take a path. So every path is before every
+// A `Partition` does not take a path. So every path is before the
 // partition.
-
-/// A partition can follow a partition.
-impl<A, P> PartitionDeclaration for Partition<A, P>
-where
-    A: PartitionDeclaration,
-    P: IntoPartition,
-    P::Given<A::GivenPartitions>: AtMostFour,
-{
-}
+//
+// A `Partition` does not take a partition. A declaration has at most
+// one. The only partition is a `TenantId`. Each name is used once.
 
 /// A bind can follow a partition, when the declaration inside takes a
 /// bind.
@@ -136,7 +130,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::encrypt::{ciphertext, PathDeclaration as _};
+    use crate::context::TenantId;
+    use crate::encrypt::ciphertext;
     use crate::tests::{cipher, open, pair, seal, sealed_node, text, with_paths};
     use crate::{nonempty, segment, Error};
 
@@ -144,15 +139,15 @@ mod tests {
         use super::*;
 
         #[test]
-        fn adds_its_partition() {
-            let partition = Partition(ciphertext(), nonempty!("tenant-a"));
+        fn adds_its_partition_with_its_name() {
+            let partition = Partition(ciphertext(), TenantId(nonempty!("acme")));
 
             let (_, outer) = partition.inside(OuterContext::empty());
 
             assert_eq!(
                 outer.ciphertext(),
-                Some(text("tenant-a")),
-                "the partition should be the whole ciphertext context"
+                Some(pair(text("tenant_id"), text("acme"))),
+                "the partition should be the part `(tenant_id, acme)`"
             );
         }
     }
@@ -162,13 +157,13 @@ mod tests {
 
         #[test]
         fn puts_its_partition_before_that_part() {
-            let partition = Partition(ciphertext(), nonempty!("tenant-a"));
+            let partition = Partition(ciphertext(), TenantId(nonempty!("acme")));
 
             let (_, outer) = partition.inside(with_paths(["later"]));
 
             assert_eq!(
                 outer.ciphertext(),
-                Some(pair(text("tenant-a"), text("later"))),
+                Some(pair(pair(text("tenant_id"), text("acme")), text("later"))),
                 "the adapter's partition should be before the part it was handed"
             );
         }
@@ -178,87 +173,73 @@ mod tests {
         use super::*;
 
         #[tokio::test]
-        async fn seals_under_the_path_then_the_partition() {
+        async fn seals_under_the_path_then_the_named_partition() {
             let cipher = cipher().await;
             let chained = ciphertext()
                 .path(segment!("users"))
-                .partition(nonempty!("tenant-a"));
+                .partition(TenantId(nonempty!("acme")));
 
             let encrypted = seal(&cipher, chained, OuterContext::empty()).await;
 
             let opened: Result<u64, _> = cipher
-                .decrypt(sealed_node(encrypted), ("users", "tenant-a"))
+                .decrypt(sealed_node(encrypted), ("users", ("tenant_id", "acme")))
                 .await;
             assert_eq!(
-                opened.expect("`(users, tenant-a)` should open the ciphertext"),
+                opened.expect("`(users, (tenant_id, acme))` should open the ciphertext"),
                 7,
-                "the value should be sealed under `(users, tenant-a)`"
+                "the value should be sealed under `(users, (tenant_id, acme))`"
             );
         }
-    }
-
-    mod given_two_partitions {
-        use super::*;
 
         #[tokio::test]
-        async fn seals_under_them_in_the_order_of_the_calls() {
+        async fn does_not_seal_under_the_value_with_no_name() {
             let cipher = cipher().await;
-            let chained = ciphertext().partition(7u64).partition(9u64);
+            let chained = ciphertext()
+                .path(segment!("users"))
+                .partition(TenantId(nonempty!("acme")));
 
             let encrypted = seal(&cipher, chained, OuterContext::empty()).await;
 
-            let opened: Result<u64, _> = cipher.decrypt(sealed_node(encrypted), (7u64, 9u64)).await;
-            assert_eq!(
-                opened.expect("`(7, 9)` should open the ciphertext"),
-                7,
-                "the value should be sealed under `(7, 9)`"
+            let opened: Result<u64, _> = cipher
+                .decrypt(sealed_node(encrypted), ("users", "acme"))
+                .await;
+            assert!(
+                matches!(opened, Err(Error::Aead)),
+                "`(users, acme)` should not open the ciphertext, got: {opened:?}"
             );
         }
 
         #[tokio::test]
-        async fn does_not_open_in_the_other_order() {
+        async fn does_not_open_as_a_path_with_the_same_text() {
             let cipher = cipher().await;
-            let sealed = ciphertext().partition(7u64).partition(9u64);
-            let other_order = ciphertext().partition(9u64).partition(7u64);
-            let encrypted = seal(&cipher, sealed, OuterContext::empty()).await;
+            let partitioned = ciphertext()
+                .path(segment!("users"))
+                .partition(TenantId(nonempty!("email")));
+            let two_paths = ciphertext().path(segment!("users")).path(segment!("email"));
+            let encrypted = seal(&cipher, partitioned, OuterContext::empty()).await;
 
-            let refused = open(&cipher, other_order, encrypted, OuterContext::empty())
+            let refused = open(&cipher, two_paths, encrypted, OuterContext::empty())
                 .await
                 .err();
 
             assert!(
                 matches!(refused, Some(Error::Aead)),
-                "expected `Error::Aead`, got: {refused:?}"
-            );
-        }
-    }
-
-    mod given_a_value_to_encrypt {
-        use super::*;
-
-        #[tokio::test]
-        async fn seals_under_its_partition() {
-            let cipher = cipher().await;
-            let declaration = ciphertext().partition(nonempty!("tenant-a"));
-
-            let encrypted = seal(&cipher, declaration, OuterContext::empty()).await;
-
-            let opened: Result<u64, _> = cipher.decrypt(sealed_node(encrypted), "tenant-a").await;
-            assert_eq!(
-                opened.expect("`tenant-a` should open the ciphertext"),
-                7,
-                "the value should be sealed under the partition"
+                "a path should not open a value of a partition, got: {refused:?}"
             );
         }
 
         #[tokio::test]
         async fn seals_under_an_integer_of_its_own_width() {
             let cipher = cipher().await;
-            let declaration = ciphertext().partition(42u64);
+            let declaration = ciphertext()
+                .path(segment!("users"))
+                .partition(TenantId(42u64));
 
             let encrypted = seal(&cipher, declaration, OuterContext::empty()).await;
 
-            let other_width: Result<u64, _> = cipher.decrypt(sealed_node(encrypted), 42u32).await;
+            let other_width: Result<u64, _> = cipher
+                .decrypt(sealed_node(encrypted), ("users", ("tenant_id", 42u32)))
+                .await;
             assert!(
                 matches!(other_width, Err(Error::Aead)),
                 "a `u32` should not open a value sealed under a `u64`, got: {other_width:?}"
@@ -272,7 +253,11 @@ mod tests {
         #[tokio::test]
         async fn opens_under_its_partition() {
             let cipher = cipher().await;
-            let tenant = || ciphertext().partition(nonempty!("tenant-a"));
+            let tenant = || {
+                ciphertext()
+                    .path(segment!("users"))
+                    .partition(TenantId(nonempty!("acme")))
+            };
             let encrypted = seal(&cipher, tenant(), OuterContext::empty()).await;
 
             let opened = open(&cipher, tenant(), encrypted, OuterContext::empty()).await;
@@ -287,11 +272,12 @@ mod tests {
         #[tokio::test]
         async fn does_not_open_under_another_partition() {
             let cipher = cipher().await;
-            let tenant_a = ciphertext().partition(nonempty!("tenant-a"));
-            let tenant_b = ciphertext().partition(nonempty!("tenant-b"));
-            let encrypted = seal(&cipher, tenant_a, OuterContext::empty()).await;
+            let users = || ciphertext().path(segment!("users"));
+            let acme = users().partition(TenantId(nonempty!("acme")));
+            let globex = users().partition(TenantId(nonempty!("globex")));
+            let encrypted = seal(&cipher, acme, OuterContext::empty()).await;
 
-            let refused = open(&cipher, tenant_b, encrypted, OuterContext::empty())
+            let refused = open(&cipher, globex, encrypted, OuterContext::empty())
                 .await
                 .err();
 

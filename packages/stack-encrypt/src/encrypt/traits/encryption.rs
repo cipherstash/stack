@@ -29,7 +29,7 @@ use crate::{Encrypt, Error, KeysetCipher, Unspecified};
 /// With a path, it compiles:
 ///
 /// ```
-/// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
 /// use stack_encrypt::{segment, KeysetCipher};
 ///
 /// fn seal<K>(cipher: &KeysetCipher<'_, K>)
@@ -47,10 +47,10 @@ use crate::{Encrypt, Error, KeysetCipher, Unspecified};
 /// |---|---|
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | No: it has no context |
 /// | [`passthrough()`](crate::encrypt::passthrough) | Yes: it has no context to need |
-/// | `a` with a path, a partition or a bind | Yes: each one is a part of the context |
+/// | `a` with a path, and then a partition or a bind | Yes: each one is a part of the context |
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot encrypt: a ciphertext in it has no context",
-    note = "give the declaration a part of a context, such as a path: `.path(segment!(\"users\"))`"
+    note = "give the declaration a path: `.path(segment!(\"users\"))`"
 )]
 pub trait EncryptionDeclaration: EncryptFold {
     /// Encrypt `value` as this declaration says.
@@ -69,7 +69,7 @@ pub trait EncryptionDeclaration: EncryptFold {
     /// | The `Pending` is awaited | The keys are requested, as one batch. Each operation then seals what the walk staged |
     ///
     /// ```
-    /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, CipherText, StackCipher};
     ///
@@ -153,7 +153,7 @@ mod tests {
 
     use super::*;
     use crate::context::OuterContext;
-    use crate::encrypt::{ciphertext, outputs, passthrough, Declaration, PathDeclaration as _};
+    use crate::encrypt::{ciphertext, outputs, passthrough, Declaration};
     use crate::tests::cipher;
     use crate::{segment, CipherText};
     use crate::{Pending, StackCipherText};
@@ -424,7 +424,7 @@ mod tests {
 
     mod given_one_declaration_and_two_values {
         use super::*;
-        use crate::encrypt::{BindDeclaration as _, PartitionDeclaration as _};
+        use crate::context::{TenantId, UniqueId};
         use crate::nonempty;
 
         #[tokio::test]
@@ -433,8 +433,8 @@ mod tests {
             let keyset = cipher.default_keyset();
             let declaration = ciphertext()
                 .path(segment!("users"))
-                .partition(nonempty!("tenant-a"))
-                .bind(42u64);
+                .partition(TenantId(nonempty!("acme")))
+                .bind(UniqueId(42u64));
 
             let first = declaration.encrypt(7u64, &keyset).await.err();
             let second = declaration.encrypt(9u64, &keyset).await.err();

@@ -1,0 +1,245 @@
+error[E0277]: `u64` cannot be a partition
+  --> tests/ui/partition_or_bind_of_the_wrong_kind.rs:12:60
+   |
+12 |     let _ = ciphertext().path(segment!("users")).partition(42u64);
+   |                                                  --------- ^^^^^ the trait `IntoPartition` is not implemented for `u64`
+   |                                                  |
+   |                                                  required by a bound introduced by this call
+   |
+   = note: a partition is a `TenantId`: `TenantId(42u64)`, `TenantId(nonempty!("acme"))` or `given::<TenantId<u64>>()`
+   = note: a `UniqueId` is different for each value. As a partition, no two values would have equal terms, so a search would find nothing. Use `.bind(..)` for a `UniqueId`
+help: the following other types implement trait `IntoPartition`
+  --> src/context/partition/tenant_id.rs
+   |
+   | / impl<'c, V> IntoPartition for TenantId<V>
+   | | where
+   | |     V: IntoNonEmpty,
+   | |     V::Value: IntoContext<'c>,
+   | |______________________________^ `TenantId<V>`
+...
+   | / impl<T> IntoPartition for Given<TenantId<T>>
+   | | where
+   | |     T: IntoContext<'static> + MaybeEmpty,
+   | |_________________________________________^ `Given<TenantId<T>>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn partition<P>(self, partition: P) -> Partition<Self, P>
+   |        --------- required by a bound in this associated function
+...
+   |         P: IntoPartition,
+   |            ^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
+
+error[E0277]: `u128` cannot be a bind
+  --> tests/ui/partition_or_bind_of_the_wrong_kind.rs:13:55
+   |
+13 |     let _ = ciphertext().path(segment!("users")).bind(9u128);
+   |                                                  ---- ^^^^^ the trait `IntoBind` is not implemented for `u128`
+   |                                                  |
+   |                                                  required by a bound introduced by this call
+   |
+   = note: a bind is a `UniqueId`: `UniqueId(42u64)`, `UniqueId(nonempty!("record-7"))` or `given::<UniqueId<u128>>()`
+   = note: a `TenantId` splits data into groups. As a bind, it would not be in the context of a term, so the terms of two tenants would be the same. Use `.partition(..)` for a `TenantId`
+help: the following other types implement trait `IntoBind`
+  --> src/context/bind/unique_id.rs
+   |
+   | / impl<'c, V> IntoBind for UniqueId<V>
+   | | where
+   | |     V: IntoNonEmpty,
+   | |     V::Value: IntoContext<'c>,
+   | |______________________________^ `UniqueId<V>`
+...
+   | / impl<T> IntoBind for Given<UniqueId<T>>
+   | | where
+   | |     T: IntoContext<'static> + MaybeEmpty,
+   | |_________________________________________^ `Given<UniqueId<T>>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+...
+   |         B: IntoBind,
+   |            ^^^^^^^^ required by this bound in `Declaration::bind`
+
+error[E0277]: `UniqueId<u64>` cannot be a partition
+  --> tests/ui/partition_or_bind_of_the_wrong_kind.rs:18:20
+   |
+18 |         .partition(UniqueId(42u64));
+   |          --------- ^^^^^^^^^^^^^^^ the trait `IntoPartition` is not implemented for `UniqueId<u64>`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = note: a partition is a `TenantId`: `TenantId(42u64)`, `TenantId(nonempty!("acme"))` or `given::<TenantId<u64>>()`
+   = note: a `UniqueId` is different for each value. As a partition, no two values would have equal terms, so a search would find nothing. Use `.bind(..)` for a `UniqueId`
+help: the following other types implement trait `IntoPartition`
+  --> src/context/partition/tenant_id.rs
+   |
+   | / impl<'c, V> IntoPartition for TenantId<V>
+   | | where
+   | |     V: IntoNonEmpty,
+   | |     V::Value: IntoContext<'c>,
+   | |______________________________^ `TenantId<V>`
+...
+   | / impl<T> IntoPartition for Given<TenantId<T>>
+   | | where
+   | |     T: IntoContext<'static> + MaybeEmpty,
+   | |_________________________________________^ `Given<TenantId<T>>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn partition<P>(self, partition: P) -> Partition<Self, P>
+   |        --------- required by a bound in this associated function
+...
+   |         P: IntoPartition,
+   |            ^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
+
+error[E0277]: `Given<UniqueId<u64>>` cannot be a partition
+  --> tests/ui/partition_or_bind_of_the_wrong_kind.rs:21:20
+   |
+21 |         .partition(given::<UniqueId<u64>>());
+   |          --------- ^^^^^^^^^^^^^^^^^^^^^^^^ the trait `IntoPartition` is not implemented for `Given<UniqueId<u64>>`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = note: a partition is a `TenantId`: `TenantId(42u64)`, `TenantId(nonempty!("acme"))` or `given::<TenantId<u64>>()`
+   = note: a `UniqueId` is different for each value. As a partition, no two values would have equal terms, so a search would find nothing. Use `.bind(..)` for a `UniqueId`
+help: the trait `IntoPartition` is implemented for `Given<TenantId<T>>`
+  --> src/context/partition/tenant_id.rs
+   |
+   | / impl<T> IntoPartition for Given<TenantId<T>>
+   | | where
+   | |     T: IntoContext<'static> + MaybeEmpty,
+   | |_________________________________________^
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn partition<P>(self, partition: P) -> Partition<Self, P>
+   |        --------- required by a bound in this associated function
+...
+   |         P: IntoPartition,
+   |            ^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
+
+error[E0277]: `TenantId<u64>` cannot be a bind
+  --> tests/ui/partition_or_bind_of_the_wrong_kind.rs:24:55
+   |
+24 |     let _ = ciphertext().path(segment!("users")).bind(TenantId(42u64));
+   |                                                  ---- ^^^^^^^^^^^^^^^ the trait `IntoBind` is not implemented for `TenantId<u64>`
+   |                                                  |
+   |                                                  required by a bound introduced by this call
+   |
+   = note: a bind is a `UniqueId`: `UniqueId(42u64)`, `UniqueId(nonempty!("record-7"))` or `given::<UniqueId<u128>>()`
+   = note: a `TenantId` splits data into groups. As a bind, it would not be in the context of a term, so the terms of two tenants would be the same. Use `.partition(..)` for a `TenantId`
+help: the following other types implement trait `IntoBind`
+  --> src/context/bind/unique_id.rs
+   |
+   | / impl<'c, V> IntoBind for UniqueId<V>
+   | | where
+   | |     V: IntoNonEmpty,
+   | |     V::Value: IntoContext<'c>,
+   | |______________________________^ `UniqueId<V>`
+...
+   | / impl<T> IntoBind for Given<UniqueId<T>>
+   | | where
+   | |     T: IntoContext<'static> + MaybeEmpty,
+   | |_________________________________________^ `Given<UniqueId<T>>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+...
+   |         B: IntoBind,
+   |            ^^^^^^^^ required by this bound in `Declaration::bind`
+
+error[E0277]: `Given<TenantId<u64>>` cannot be a bind
+  --> tests/ui/partition_or_bind_of_the_wrong_kind.rs:27:15
+   |
+27 |         .bind(given::<TenantId<u64>>());
+   |          ---- ^^^^^^^^^^^^^^^^^^^^^^^^ the trait `IntoBind` is not implemented for `Given<TenantId<u64>>`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = note: a bind is a `UniqueId`: `UniqueId(42u64)`, `UniqueId(nonempty!("record-7"))` or `given::<UniqueId<u128>>()`
+   = note: a `TenantId` splits data into groups. As a bind, it would not be in the context of a term, so the terms of two tenants would be the same. Use `.partition(..)` for a `TenantId`
+help: the trait `IntoBind` is implemented for `Given<UniqueId<T>>`
+  --> src/context/bind/unique_id.rs
+   |
+   | / impl<T> IntoBind for Given<UniqueId<T>>
+   | | where
+   | |     T: IntoContext<'static> + MaybeEmpty,
+   | |_________________________________________^
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+...
+   |         B: IntoBind,
+   |            ^^^^^^^^ required by this bound in `Declaration::bind`
+
+error[E0277]: `&str` can be empty
+  --> tests/ui/partition_or_bind_of_the_wrong_kind.rs:32:10
+   |
+32 |         .partition(TenantId("acme"));
+   |          ^^^^^^^^^ the trait `IntoNonEmpty` is not implemented for `&str`
+   |
+   = note: an integer is never empty
+   = note: another value needs a proof: `nonempty!("acme")` for a literal, or `NonEmpty::new(value)` for a value that is checked when the program runs
+   = help: the following other types implement trait `IntoNonEmpty`:
+             NonEmpty<T>
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `TenantId<&str>` to implement `IntoPartition`
+
+error[E0277]: `std::string::String` can be empty
+  --> tests/ui/partition_or_bind_of_the_wrong_kind.rs:35:10
+   |
+35 |         .bind(UniqueId(String::from("record-7")));
+   |          ^^^^ the trait `IntoNonEmpty` is not implemented for `std::string::String`
+   |
+   = note: an integer is never empty
+   = note: another value needs a proof: `nonempty!("acme")` for a literal, or `NonEmpty::new(value)` for a value that is checked when the program runs
+   = help: the following other types implement trait `IntoNonEmpty`:
+             NonEmpty<T>
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `UniqueId<std::string::String>` to implement `IntoBind`
+
+error[E0277]: `Given<u64>` cannot be a partition
+  --> tests/ui/partition_or_bind_of_the_wrong_kind.rs:40:20
+   |
+40 |         .partition(given::<u64>());
+   |          --------- ^^^^^^^^^^^^^^ the trait `IntoPartition` is not implemented for `Given<u64>`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = note: a partition is a `TenantId`: `TenantId(42u64)`, `TenantId(nonempty!("acme"))` or `given::<TenantId<u64>>()`
+   = note: a `UniqueId` is different for each value. As a partition, no two values would have equal terms, so a search would find nothing. Use `.bind(..)` for a `UniqueId`
+help: the trait `IntoPartition` is implemented for `Given<TenantId<T>>`
+  --> src/context/partition/tenant_id.rs
+   |
+   | / impl<T> IntoPartition for Given<TenantId<T>>
+   | | where
+   | |     T: IntoContext<'static> + MaybeEmpty,
+   | |_________________________________________^
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn partition<P>(self, partition: P) -> Partition<Self, P>
+   |        --------- required by a bound in this associated function
+...
+   |         P: IntoPartition,
+   |            ^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
