@@ -739,6 +739,7 @@ pub mod encrypt;
 pub mod eql_simulator;
 pub mod field_reference;
 pub mod index;
+mod non_empty;
 pub mod op;
 pub mod plan;
 pub mod target;
@@ -863,6 +864,7 @@ pub use vitaminc_prf::PrfContext;
 // (a literal, checked at compile time) or `NonEmpty::new` (a runtime value,
 // checked once); `MaybeEmpty` is what a context type of your own implements
 // to be wrapped. `#[derive(EncryptTarget)]` names these through this crate.
+pub use non_empty::IntoNonEmpty;
 pub use vitaminc_protected::{nonempty, nonempty_bytes, EmptyError, MaybeEmpty, NonEmpty};
 
 // And the wrapper plaintext comes back in (`OwnedFrame::into_buffer`, a
