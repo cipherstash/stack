@@ -3,7 +3,6 @@
 use std::marker::PhantomData;
 
 use crate::__private::PrivateTrait;
-use crate::context::{IntoBind, IntoPartition, OuterContext};
 use crate::{ContextPiece, IntoContext, MaybeEmpty};
 
 /// A part of a context that the caller gives. [`given`] returns it.
@@ -21,45 +20,21 @@ impl<T> Clone for Given<T> {
 
 impl<T> Copy for Given<T> {}
 
-/// The caller gives this partition.
-impl<T> IntoPartition for Given<T>
-where
-    T: IntoContext<'static> + MaybeEmpty,
-{
-    type Given<Inner> = (T, Inner);
-
-    fn into_partition(self, outer: &mut OuterContext) -> ContextPiece<'static> {
-        outer.take_given_partition()
-    }
-}
-
-/// The caller gives this bind.
-impl<T> IntoBind for Given<T>
-where
-    T: IntoContext<'static> + MaybeEmpty,
-{
-    type Given<Inner> = (T, Inner);
-
-    fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static> {
-        outer.take_given_bind()
-    }
-}
-
 /// A part of a context whose value the caller gives at each call.
 ///
-/// The declaration says the type of the value. The caller gives the value
+/// The declaration says the type: a
+/// [`TenantId`](crate::context::TenantId) for a partition, or a
+/// [`UniqueId`](crate::context::UniqueId) for a bind. The caller gives it
 /// on the call, with
 /// [`with_partition`](crate::encrypt::EncryptCall::with_partition) or
 /// [`with_bind`](crate::encrypt::EncryptCall::with_bind):
 ///
 /// ```
-/// use stack_encrypt::context::given;
-/// use stack_encrypt::encrypt::{
-///     ciphertext, EncryptionDeclaration as _, PartitionDeclaration as _, PathDeclaration as _,
-/// };
+/// use stack_encrypt::context::{given, TenantId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
 /// use stack_encrypt::{segment, KeysetCipher, Pending, StackCipherText};
 ///
-/// // The context is `(users, tenant)`, for the tenant of each call.
+/// // The context is `(users, (tenant_id, tenant))`, for the tenant of each call.
 /// fn seal<'a, K>(
 ///     tenant: u64,
 ///     keyset: &'a KeysetCipher<'_, K>,
@@ -69,9 +44,9 @@ where
 /// {
 ///     ciphertext()
 ///         .path(segment!("users"))
-///         .partition(given::<u64>())
+///         .partition(given::<TenantId<u64>>())
 ///         .encrypt("ada@example.com", keyset)
-///         .with_partition(tenant)
+///         .with_partition(TenantId(tenant))
 ///         .pending()
 /// }
 /// ```
@@ -79,6 +54,16 @@ where
 /// A value that the caller gives can be empty, such as an empty `String`.
 /// An empty value is refused when the call runs, before any key is
 /// requested.
+///
+/// A value with no name is not a partition and not a bind:
+///
+/// ```compile_fail
+/// use stack_encrypt::context::given;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// let email = ciphertext().path(segment!("users")).partition(given::<u64>());
+/// ```
 pub fn given<T>() -> Given<T>
 where
     T: IntoContext<'static> + MaybeEmpty,
@@ -91,42 +76,39 @@ where
 ///
 /// A call takes the values of one kind as one value or as a tuple of up
 /// to four. So a declaration takes at most four `given` partitions and at
-/// most four `given` binds. A fifth does not compile, at the line that
-/// declares it:
+/// most four `given` binds.
+///
+/// A declaration has at most one partition and at most one bind today.
+/// So no declaration reaches this limit yet. A list of four types is
+/// within it, and a list of five is not:
+///
+/// ```
+/// use stack_encrypt::context::AtMostFour;
+///
+/// fn within_the_limit<Slots>()
+/// where
+///     Slots: AtMostFour,
+/// {
+/// }
+///
+/// within_the_limit::<(u8, (u16, (u32, (u64, ()))))>();
+/// ```
 ///
 /// ```compile_fail
-/// use stack_encrypt::context::given;
-/// use stack_encrypt::encrypt::{ciphertext, PartitionDeclaration as _};
+/// use stack_encrypt::context::AtMostFour;
 ///
-/// let declaration = ciphertext()
-///     .partition(given::<u8>())
-///     .partition(given::<u16>())
-///     .partition(given::<u32>())
-///     .partition(given::<u64>())
-///     .partition(given::<u128>());
-/// ```
+/// fn within_the_limit<Slots>()
+/// where
+///     Slots: AtMostFour,
+/// {
+/// }
 ///
-/// A value in the declaration is not counted, so a declaration can have
-/// any number of those:
-///
-/// ```
-/// use stack_encrypt::context::given;
-/// use stack_encrypt::encrypt::{ciphertext, PartitionDeclaration as _};
-/// use stack_encrypt::nonempty;
-///
-/// let declaration = ciphertext()
-///     .partition(given::<u8>())
-///     .partition(given::<u16>())
-///     .partition(nonempty!("eu"))
-///     .partition(given::<u32>())
-///     .partition(given::<u64>())
-///     .partition(7u64);
-/// # let _ = declaration;
+/// within_the_limit::<(u8, (u16, (u32, (u64, (u128, ())))))>();
 /// ```
 #[diagnostic::on_unimplemented(
     message = "a declaration takes at most four `given` partitions and four `given` binds",
     label = "this is the fifth `given` part of its kind",
-    note = "put a value in the declaration, or give two values as one part: `given::<(A, B)>()`"
+    note = "put the value of one part in the declaration"
 )]
 pub trait AtMostFour: PrivateTrait {}
 
@@ -240,36 +222,42 @@ given_values!(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::context::{IntoPartition as _, OuterContext, TenantId, UniqueId};
 
     /// The parts of `values`, for a declaration that takes `Slots`.
     fn parts<Slots>(values: impl GivenValues<Slots>) -> GivenParts {
         values.into_parts()
     }
 
+    /// The pair of a name and a value, as a named part is in a context.
+    fn named(name: &'static str, value: ContextPiece<'static>) -> ContextPiece<'static> {
+        ContextPiece::List(vec![ContextPiece::Text(name.into()), value])
+    }
+
     mod given_one_value {
         use super::*;
 
         #[test]
-        fn is_one_part() {
-            let given = parts::<(u64, ())>(42u64);
+        fn is_one_part_with_its_name() {
+            let given = parts::<(TenantId<u64>, ())>(TenantId(42u64));
 
             assert_eq!(
                 given.pieces,
-                [ContextPiece::U64(42)],
-                "one value should be one part"
+                [named("tenant_id", ContextPiece::U64(42))],
+                "one value should be one part: `(tenant_id, 42)`"
             );
         }
 
         #[test]
         fn is_not_empty_for_an_integer() {
-            let given = parts::<(u64, ())>(0u64);
+            let given = parts::<(TenantId<u64>, ())>(TenantId(0u64));
 
             assert!(!given.empty, "an integer should never be empty");
         }
 
         #[test]
         fn is_empty_for_empty_text() {
-            let given = parts::<(String, ())>(String::new());
+            let given = parts::<(TenantId<String>, ())>(TenantId(String::new()));
 
             assert!(given.empty, "empty text should be an empty part");
         }
@@ -280,29 +268,40 @@ mod tests {
 
         #[test]
         fn keeps_two_values_in_the_order_of_the_declaration() {
-            let given = parts::<(u8, (&str, ()))>(("eu", 7u8));
+            let given =
+                parts::<(UniqueId<u8>, (TenantId<&str>, ()))>((TenantId("eu"), UniqueId(7u8)));
 
             assert_eq!(
                 given.pieces,
-                [ContextPiece::Text("eu".into()), ContextPiece::U8(7)],
+                [
+                    named("tenant_id", ContextPiece::Text("eu".into())),
+                    named("unique_id", ContextPiece::U8(7)),
+                ],
                 "the parts should be in the order of the tuple"
             );
         }
 
         #[test]
         fn keeps_four_values_in_the_order_of_the_declaration() {
-            let given = parts::<(u8, (u8, (u8, (u8, ()))))>((1u8, 2u8, 3u8, 4u8));
+            type Slot = TenantId<u8>;
+            let given = parts::<(Slot, (Slot, (Slot, (Slot, ()))))>((
+                TenantId(1u8),
+                TenantId(2u8),
+                TenantId(3u8),
+                TenantId(4u8),
+            ));
 
             assert_eq!(
                 given.pieces,
-                [1u8, 2, 3, 4].map(ContextPiece::U8),
+                [1u8, 2, 3, 4].map(|value| named("tenant_id", ContextPiece::U8(value))),
                 "the parts should be in the order of the tuple"
             );
         }
 
         #[test]
         fn is_empty_when_one_value_is_empty() {
-            let given = parts::<(&str, (u8, ()))>((7u8, ""));
+            let given =
+                parts::<(TenantId<&str>, (UniqueId<u8>, ()))>((UniqueId(7u8), TenantId("")));
 
             assert!(given.empty, "one empty value should make the parts empty");
         }
@@ -313,9 +312,10 @@ mod tests {
 
         #[test]
         fn is_copied_for_a_type_that_is_not_copy() {
-            let values = GivenValues::<(String, ())>::into_parts(String::from("eu"));
+            let values =
+                GivenValues::<(TenantId<String>, ())>::into_parts(TenantId(String::from("eu")));
             let mut outer = OuterContext::empty().with_given_partitions(values);
-            let part = given::<String>();
+            let part = given::<TenantId<String>>();
 
             // This line moves `part` when a `Given` is not `Copy`. Then the
             // next line does not compile.
@@ -323,33 +323,29 @@ mod tests {
 
             assert_eq!(
                 part.into_partition(&mut outer),
-                ContextPiece::Text("eu".into()),
+                named("tenant_id", ContextPiece::Text("eu".into())),
                 "the part should still take the value after it was copied"
             );
         }
+    }
 
-        #[test]
-        fn takes_a_partition_out_of_the_outer_context() {
-            let values = GivenValues::<(u64, ())>::into_parts(42u64);
-            let mut outer = OuterContext::empty().with_given_partitions(values);
+    mod given_a_list_of_the_types_of_the_given_parts {
+        use super::*;
 
-            assert_eq!(
-                given::<u64>().into_partition(&mut outer),
-                ContextPiece::U64(42),
-                "the partition should be the value that the caller gave"
-            );
+        fn within_the_limit<Slots>()
+        where
+            Slots: AtMostFour,
+        {
         }
 
         #[test]
-        fn takes_a_bind_out_of_the_outer_context() {
-            let values = GivenValues::<(u64, ())>::into_parts(42u64);
-            let mut outer = OuterContext::empty().with_given_binds(values);
-
-            assert_eq!(
-                given::<u64>().into_bind(&mut outer),
-                ContextPiece::U64(42),
-                "the bind should be the value that the caller gave"
-            );
+        fn is_within_the_limit_with_up_to_four_types() {
+            // Each line compiles only when the list is within the limit.
+            within_the_limit::<()>();
+            within_the_limit::<(u8, ())>();
+            within_the_limit::<(u8, (u8, ()))>();
+            within_the_limit::<(u8, (u8, (u8, ())))>();
+            within_the_limit::<(u8, (u8, (u8, (u8, ()))))>();
         }
     }
 }

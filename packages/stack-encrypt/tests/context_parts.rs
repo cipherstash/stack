@@ -1,27 +1,25 @@
-//! The parts of a context: paths, partitions and binds.
+//! The parts of a context: paths, a partition and a bind.
 //!
-//! The types of a declaration allow the parts in one order: the paths,
-//! then the partitions, then the binds. Each later part is nested after
-//! the earlier ones:
+//! The types of a declaration allow the parts in one order: one or more
+//! paths, then at most one partition, then at most one bind. A path is
+//! text. A partition or a bind is a pair of its name and its value. Each
+//! later part is nested after the earlier ones:
 //!
 //! | Declaration | Context of the ciphertext |
 //! |---|---|
-//! | `.path(a).partition(p)` | `(a, p)` |
-//! | `.path(a).path(b).partition(p)` | `((a, b), p)` |
-//! | `.path(a).partition(p).bind(r)` | `((a, p), r)` |
-//! | `.bind(r)` | `r` |
+//! | `.path(a).partition(TenantId(t))` | `(a, (tenant_id, t))` |
+//! | `.path(a).path(b).partition(TenantId(t))` | `((a, b), (tenant_id, t))` |
+//! | `.path(a).bind(UniqueId(u))` | `(a, (unique_id, u))` |
+//! | `.path(a).partition(TenantId(t)).bind(UniqueId(u))` | `((a, (tenant_id, t)), (unique_id, u))` |
 //!
 //! The fake key source does not check a descriptor. So a test reads the
 //! context from whether the ciphertext opens under it.
 mod common;
 
 use common::{recording_cipher, RecordingSource};
-use stack_encrypt::context::Scope;
+use stack_encrypt::context::{Scope, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration;
-use stack_encrypt::encrypt::{
-    ciphertext, BindDeclaration as _, EncryptionDeclaration, PartitionDeclaration as _,
-    PathDeclaration as _,
-};
+use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration};
 use stack_encrypt::{
     nonempty, segment, CallerContext, CipherText, Error, IntoContext, StackCipher, StackCipherText,
 };
@@ -76,22 +74,32 @@ mod given_two_paths_and_a_partition {
             ciphertext()
                 .path(segment!("users"))
                 .path(segment!("email"))
-                .partition(nonempty!("tenant-a")),
+                .partition(TenantId(nonempty!("acme"))),
         )
         .await
     }
 
     #[tokio::test]
-    async fn seals_under_the_paths_then_the_partition() {
+    async fn seals_under_the_paths_then_the_named_partition() {
         let opened = scenario()
             .await
-            .open((("users", "email"), "tenant-a"))
+            .open((("users", "email"), ("tenant_id", "acme")))
             .await;
 
         assert_eq!(
-            opened.expect("`((users, email), tenant-a)` opens the ciphertext"),
+            opened.expect("`((users, email), (tenant_id, acme))` opens the ciphertext"),
             EMAIL,
-            "the context should be `((users, email), tenant-a)`"
+            "the context should be `((users, email), (tenant_id, acme))`"
+        );
+    }
+
+    #[tokio::test]
+    async fn does_not_seal_under_the_partition_with_no_name() {
+        let opened = scenario().await.open((("users", "email"), "acme")).await;
+
+        assert!(
+            matches!(opened, Err(Error::Aead)),
+            "expected `Error::Aead` under `((users, email), acme)`, got: {opened:?}"
         );
     }
 
@@ -99,12 +107,12 @@ mod given_two_paths_and_a_partition {
     async fn does_not_seal_under_another_nesting() {
         let opened = scenario()
             .await
-            .open(("users", ("email", "tenant-a")))
+            .open(("users", ("email", ("tenant_id", "acme"))))
             .await;
 
         assert!(
             matches!(opened, Err(Error::Aead)),
-            "expected `Error::Aead` under `(users, (email, tenant-a))`, got: {opened:?}"
+            "expected `Error::Aead` under `(users, (email, (tenant_id, acme)))`, got: {opened:?}"
         );
     }
 
@@ -113,7 +121,7 @@ mod given_two_paths_and_a_partition {
         let declaration = ciphertext()
             .path(segment!("users"))
             .path(segment!("email"))
-            .partition(nonempty!("tenant-a"));
+            .partition(TenantId(nonempty!("acme")));
 
         let opened = scenario().await.decrypt(declaration).await;
 
@@ -129,7 +137,7 @@ mod given_two_paths_and_a_partition {
         let declaration = ciphertext()
             .path(segment!("users"))
             .path(segment!("email"))
-            .partition(nonempty!("tenant-b"));
+            .partition(TenantId(nonempty!("globex")));
 
         let opened = scenario().await.decrypt(declaration).await;
 
@@ -140,47 +148,43 @@ mod given_two_paths_and_a_partition {
     }
 }
 
-mod given_two_partitions {
+mod given_a_partition_with_the_text_of_a_path {
     use super::*;
 
-    #[tokio::test]
-    async fn seals_under_them_in_the_order_of_the_calls() {
-        let sealed = seal(
+    /// `.path(users).partition(TenantId(email))`: the value of the
+    /// partition is the name of a column.
+    async fn scenario() -> Sealed {
+        seal(
             ciphertext()
                 .path(segment!("users"))
-                .partition(nonempty!("eu"))
-                .partition(7u64),
+                .partition(TenantId(nonempty!("email"))),
         )
-        .await;
+        .await
+    }
 
-        let opened = sealed.open((("users", "eu"), 7u64)).await;
+    #[tokio::test]
+    async fn does_not_decrypt_as_the_two_paths() {
+        let column = ciphertext().path(segment!("users")).path(segment!("email"));
 
-        assert_eq!(
-            opened.expect("`((users, eu), 7)` opens the ciphertext"),
-            EMAIL,
-            "the context should be `((users, eu), 7)`"
+        let opened = scenario().await.decrypt(column).await;
+
+        assert!(
+            matches!(opened, Err(Error::Aead)),
+            "a path should never open a value of a partition, got: {opened:?}"
         );
     }
 
     #[tokio::test]
-    async fn does_not_decrypt_with_the_partitions_in_the_other_order() {
-        let sealed = seal(
-            ciphertext()
-                .path(segment!("users"))
-                .partition(nonempty!("eu"))
-                .partition(7u64),
-        )
-        .await;
-        let other_order = ciphertext()
+    async fn does_not_decrypt_as_a_bind_with_the_same_value() {
+        let bound = ciphertext()
             .path(segment!("users"))
-            .partition(7u64)
-            .partition(nonempty!("eu"));
+            .bind(UniqueId(nonempty!("email")));
 
-        let opened = sealed.decrypt(other_order).await;
+        let opened = scenario().await.decrypt(bound).await;
 
         assert!(
             matches!(opened, Err(Error::Aead)),
-            "expected `Error::Aead` for the other order, got: {opened:?}"
+            "a bind should never open a value of a partition, got: {opened:?}"
         );
     }
 }
@@ -192,37 +196,40 @@ mod given_a_path_a_partition_and_a_bind {
         seal(
             ciphertext()
                 .path(segment!("users"))
-                .partition(nonempty!("tenant-a"))
-                .bind(42u64),
+                .partition(TenantId(nonempty!("acme")))
+                .bind(UniqueId(42u64)),
         )
         .await
     }
 
     #[tokio::test]
     async fn seals_under_the_path_then_the_partition_then_the_bind() {
-        let opened = scenario().await.open((("users", "tenant-a"), 42u64)).await;
+        let opened = scenario()
+            .await
+            .open((("users", ("tenant_id", "acme")), ("unique_id", 42u64)))
+            .await;
 
         assert_eq!(
-            opened.expect("`((users, tenant-a), 42)` opens the ciphertext"),
+            opened.expect("the three parts in order open the ciphertext"),
             EMAIL,
-            "the context should be `((users, tenant-a), 42)`"
+            "the context should be `((users, (tenant_id, acme)), (unique_id, 42))`"
         );
     }
 
     #[tokio::test]
-    async fn seals_under_the_context_that_a_scope_and_a_bind_give_today() {
-        // The same parts, with the combinators that a record uses today:
-        // the field's own context, a scope from the caller, and a bind.
-        let today = CallerContext::from(Scope::new("tenant-a").bind(42u64))
+    async fn seals_under_the_context_that_a_scope_and_a_bind_give() {
+        // The same parts, with the combinators that a record uses: the
+        // field's own context, a scope from the caller, and a bind.
+        let record = CallerContext::from(Scope::new("acme").bind(42u64))
             .extend(nonempty!("users"))
             .stored();
 
-        let opened = scenario().await.open(today).await;
+        let opened = scenario().await.open(record).await;
 
         assert_eq!(
-            opened.expect("the context of today's combinators opens the ciphertext"),
+            opened.expect("the context of a record's combinators opens the ciphertext"),
             EMAIL,
-            "the declaration and today's combinators should give one context"
+            "the declaration and a record's combinators should give one context"
         );
     }
 
@@ -230,8 +237,8 @@ mod given_a_path_a_partition_and_a_bind {
     async fn decrypts_with_the_same_declaration() {
         let declaration = ciphertext()
             .path(segment!("users"))
-            .partition(nonempty!("tenant-a"))
-            .bind(42u64);
+            .partition(TenantId(nonempty!("acme")))
+            .bind(UniqueId(42u64));
 
         let opened = scenario().await.decrypt(declaration).await;
 
@@ -246,14 +253,14 @@ mod given_a_path_a_partition_and_a_bind {
     async fn does_not_decrypt_with_another_bind() {
         let declaration = ciphertext()
             .path(segment!("users"))
-            .partition(nonempty!("tenant-a"))
-            .bind(43u64);
+            .partition(TenantId(nonempty!("acme")))
+            .bind(UniqueId(43u64));
 
         let opened = scenario().await.decrypt(declaration).await;
 
         assert!(
             matches!(opened, Err(Error::Aead)),
-            "expected `Error::Aead` for another record, got: {opened:?}"
+            "expected `Error::Aead` for another unique ID, got: {opened:?}"
         );
     }
 
@@ -261,7 +268,7 @@ mod given_a_path_a_partition_and_a_bind {
     async fn does_not_decrypt_without_the_bind() {
         let declaration = ciphertext()
             .path(segment!("users"))
-            .partition(nonempty!("tenant-a"));
+            .partition(TenantId(nonempty!("acme")));
 
         let opened = scenario().await.decrypt(declaration).await;
 
@@ -272,53 +279,33 @@ mod given_a_path_a_partition_and_a_bind {
     }
 }
 
-mod given_a_bind_alone {
+mod given_a_path_and_a_bind {
     use super::*;
 
     #[tokio::test]
-    async fn seals_under_that_bind() {
-        let opened = seal(ciphertext().bind(42u64)).await.open(42u64).await;
+    async fn seals_under_the_path_then_the_named_bind() {
+        let sealed = seal(ciphertext().path(segment!("users")).bind(UniqueId(42u64))).await;
+
+        let opened = sealed.open(("users", ("unique_id", 42u64))).await;
 
         assert_eq!(
-            opened.expect("the bind alone opens the ciphertext"),
+            opened.expect("`(users, (unique_id, 42))` opens the ciphertext"),
             EMAIL,
-            "a bind alone should be the context of a ciphertext"
+            "the context should be `(users, (unique_id, 42))`"
         );
     }
 
     #[tokio::test]
     async fn decrypts_with_the_same_declaration() {
-        let sealed = seal(ciphertext().bind(42u64)).await;
+        let declaration = || ciphertext().path(segment!("users")).bind(UniqueId(42u64));
+        let sealed = seal(declaration()).await;
 
-        let opened = sealed.decrypt(ciphertext().bind(42u64)).await;
+        let opened = sealed.decrypt(declaration()).await;
 
         assert_eq!(
             opened.expect("the declaration opens what it sealed"),
             EMAIL,
             "the opened value should be the sealed value"
-        );
-    }
-}
-
-mod given_two_binds {
-    use super::*;
-
-    #[tokio::test]
-    async fn seals_under_them_in_the_order_of_the_calls() {
-        let sealed = seal(
-            ciphertext()
-                .path(segment!("users"))
-                .bind(nonempty!("record-7"))
-                .bind(2u8),
-        )
-        .await;
-
-        let opened = sealed.open((("users", "record-7"), 2u8)).await;
-
-        assert_eq!(
-            opened.expect("`((users, record-7), 2)` opens the ciphertext"),
-            EMAIL,
-            "the context should be `((users, record-7), 2)`"
         );
     }
 }

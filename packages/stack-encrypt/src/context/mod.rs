@@ -32,20 +32,20 @@
 // `legacy` has the context types of the combinators in `target` and of the
 // plan in `dynamic`. A declaration in `encrypt` uses `outer`, `path`,
 // `partition` and `bind`, and none of the types in `legacy`.
-mod bind;
+pub mod bind;
 pub mod descriptor;
 pub mod display;
 mod given;
 mod legacy;
 mod outer;
-mod partition;
+pub mod partition;
 mod path;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-pub use bind::IntoBind;
+pub use bind::{IntoBind, UniqueId};
 pub use given::{given, AtMostFour, Given, GivenParts, GivenValues};
 pub use legacy::*;
 pub use outer::OuterContext;
-pub use partition::IntoPartition;
+pub use partition::{IntoPartition, TenantId};
 pub use path::{IntoPath, PathSegment};

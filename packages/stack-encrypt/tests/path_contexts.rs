@@ -15,7 +15,7 @@
 #![cfg(feature = "testing")]
 
 use stack_encrypt::decrypt::DecryptionDeclaration;
-use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration, PathDeclaration as _};
+use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::{assert_context, segment, CallContexts, StackCipher, StackCipherText};
 

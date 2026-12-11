@@ -1,0 +1,200 @@
+//! The [`UniqueId`] bind.
+
+use vitaminc_protected::OpaqueDebug;
+
+use crate::__private::PrivateTrait;
+use crate::context::{Given, IntoBind, OuterContext};
+use crate::{ContextPiece, IntoContext, IntoNonEmpty, MaybeEmpty};
+
+/// The name of a [`UniqueId`] in a context.
+const UNIQUE_ID: &str = "unique_id";
+
+/// A [`UniqueId`] as it is in a context: the pair of its name and `value`.
+fn named<'a>(value: ContextPiece<'a>) -> ContextPiece<'a> {
+    ContextPiece::List(vec![ContextPiece::Text(UNIQUE_ID.into()), value])
+}
+
+/// An ID that is different for each value: a bind.
+///
+/// It ties one ciphertext to one value, such as the ID of the record that
+/// has the value. A ciphertext that is copied to the place of another
+/// value does not decrypt there.
+///
+/// The value is in the declaration, or the caller gives it at each call:
+///
+/// ```
+/// use stack_encrypt::context::{given, UniqueId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// // The context is `(users, (unique_id, id))`, for the ID of each call.
+/// let email = ciphertext()
+///     .path(segment!("users"))
+///     .bind(given::<UniqueId<u128>>());
+/// # let _ = email;
+/// ```
+///
+/// A value in the declaration is never empty: an integer, or a
+/// [`NonEmpty`](crate::NonEmpty) value. Text that is not proven non-empty
+/// does not compile:
+///
+/// ```compile_fail
+/// use stack_encrypt::context::UniqueId;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// let email = ciphertext().path(segment!("users")).bind(UniqueId("record-7"));
+/// ```
+///
+/// A unique ID is not a partition. It is different for each value. So no
+/// two values would have equal terms. A search would then find nothing:
+///
+/// ```compile_fail
+/// use stack_encrypt::context::UniqueId;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// let email = ciphertext().path(segment!("users")).partition(UniqueId(42u64));
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, OpaqueDebug)]
+pub struct UniqueId<T>(#[non_sensitive] pub T);
+
+impl<T> PrivateTrait for UniqueId<T> {}
+
+/// The pair of the name `unique_id` and the value.
+impl<'a, T> IntoContext<'a> for UniqueId<T>
+where
+    T: IntoContext<'a>,
+{
+    fn into_context(self) -> ContextPiece<'a> {
+        named(self.0.into_context())
+    }
+}
+
+/// A unique ID is empty when its value is empty. The name does not count.
+impl<T> MaybeEmpty for UniqueId<T>
+where
+    T: MaybeEmpty,
+{
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// A unique ID in the declaration. Its value is never empty.
+impl<'c, V> IntoBind for UniqueId<V>
+where
+    V: IntoNonEmpty,
+    V::Value: IntoContext<'c>,
+{
+    type Given<Inner> = Inner;
+
+    fn into_bind(self, _: &mut OuterContext) -> ContextPiece<'static> {
+        named(self.0.into_non_empty().into_context().into_owned())
+    }
+}
+
+/// A unique ID that the caller gives at each call.
+impl<T> IntoBind for Given<UniqueId<T>>
+where
+    T: IntoContext<'static> + MaybeEmpty,
+{
+    type Given<Inner> = (UniqueId<T>, Inner);
+
+    fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static> {
+        outer.take_given_bind()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::{given, GivenValues, TenantId};
+    use crate::{nonempty, Label};
+
+    fn pair(name: &'static str, value: ContextPiece<'static>) -> ContextPiece<'static> {
+        ContextPiece::List(vec![ContextPiece::Text(name.into()), value])
+    }
+
+    mod given_a_unique_id {
+        use super::*;
+
+        #[test]
+        fn has_a_name_that_a_path_segment_can_be() {
+            assert!(
+                Label::check_segment(0, UNIQUE_ID).is_ok(),
+                "the name should be plain text, so that a descriptor shows it as it is"
+            );
+        }
+
+        #[test]
+        fn is_the_pair_of_its_name_and_its_value_as_a_context() {
+            assert_eq!(
+                UniqueId(9u128).into_context(),
+                pair("unique_id", ContextPiece::U128(9)),
+                "a unique ID should be `(unique_id, 9)`"
+            );
+        }
+
+        #[test]
+        fn is_the_same_pair_as_a_bind() {
+            assert_eq!(
+                UniqueId(9u128).into_bind(&mut OuterContext::empty()),
+                UniqueId(9u128).into_context(),
+                "a unique ID in a declaration and one from the caller should be one context"
+            );
+        }
+
+        #[test]
+        fn takes_text_that_is_not_empty() {
+            assert_eq!(
+                UniqueId(nonempty!("record-7")).into_bind(&mut OuterContext::empty()),
+                pair("unique_id", ContextPiece::Text("record-7".into())),
+                "a unique ID should be `(unique_id, record-7)`"
+            );
+        }
+
+        #[test]
+        fn is_empty_when_its_value_is_empty() {
+            assert!(
+                UniqueId(String::new()).is_empty(),
+                "a unique ID with empty text should be empty"
+            );
+        }
+
+        #[test]
+        fn is_not_a_tenant_id_with_the_same_value() {
+            assert_ne!(
+                UniqueId(7u64).into_context(),
+                TenantId(7u64).into_context(),
+                "the name should make a unique ID and a tenant ID differ"
+            );
+        }
+
+        #[test]
+        fn shows_its_value_in_debug_output() {
+            let shown = format!("{:?}", UniqueId(9u128));
+
+            assert!(
+                shown.contains('9'),
+                "a unique ID is not a secret, so `Debug` should show it, got: {shown}"
+            );
+        }
+    }
+
+    mod given_a_unique_id_that_the_caller_gives {
+        use super::*;
+
+        #[test]
+        fn is_taken_out_of_the_outer_context() {
+            let values = GivenValues::<(UniqueId<u64>, ())>::into_parts(UniqueId(42u64));
+            let mut outer = OuterContext::empty().with_given_binds(values);
+
+            assert_eq!(
+                given::<UniqueId<u64>>().into_bind(&mut outer),
+                pair("unique_id", ContextPiece::U64(42)),
+                "the bind should be the unique ID that the caller gave"
+            );
+        }
+    }
+}

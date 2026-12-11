@@ -33,7 +33,7 @@ use crate::{Decrypt, StackCipherText};
 ///
 /// ```
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
-/// use stack_encrypt::encrypt::{ciphertext, PathDeclaration as _};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
 /// use stack_encrypt::{segment, Pending, StackCipher, StackCipherText};
 ///
 /// fn open<K>(encrypted: StackCipherText, cipher: &StackCipher<K>) -> Pending<'_, String, K> {
@@ -87,7 +87,7 @@ pub trait DecryptionDeclaration: DecryptFold {
     ///
     /// ```
     /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
-    /// use stack_encrypt::encrypt::{ciphertext, EncryptionDeclaration as _, PathDeclaration as _};
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, CipherText, Error, StackCipher};
     ///
@@ -146,7 +146,7 @@ pub trait DecryptionDeclaration: DecryptFold {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::encrypt::{ciphertext, outputs, EncryptionDeclaration as _, PathDeclaration as _};
+    use crate::encrypt::{ciphertext, outputs, Declaration as _, EncryptionDeclaration as _};
     use crate::kms::FakeDataKeySource;
     use crate::tests::cipher;
     use crate::{nonempty, segment, EncryptInto as _, Error, StackCipher};

@@ -7,12 +7,12 @@ use crate::cipher::CipherRef;
 use crate::context::{IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
 use crate::encrypt::{
-    BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
-    PathDeclaration,
+    BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration,
+    PartitionDeclaration, PathDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
-/// A declaration with a path. See [`PathDeclaration::path`].
+/// A declaration with a path. See [`Declaration::path`].
 #[derive(Clone, Copy)]
 pub struct Path<A, P>(pub(crate) A, pub(crate) P);
 
@@ -96,18 +96,28 @@ where
 {
 }
 
-/// A partition can follow a path.
-impl<A, P> PartitionDeclaration for Path<A, P>
+// A partition or a bind needs a path before it. So the first declaration
+// that takes one is a path over an operation, and not the operation.
+
+/// A partition can follow the path of a ciphertext.
+impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+
+/// A partition can follow a later path too.
+impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
 where
-    A: PartitionDeclaration,
+    Path<A, Q>: PartitionDeclaration,
     P: IntoPath,
 {
 }
 
-/// A bind can follow a path, when the declaration inside takes a bind.
-impl<A, P> BindDeclaration for Path<A, P>
+/// A bind can follow the path of a ciphertext.
+impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+
+/// A bind can follow a later path too, when the declaration inside takes
+/// a bind.
+impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
 where
-    A: BindDeclaration,
+    Path<A, Q>: BindDeclaration,
     P: IntoPath,
 {
 }

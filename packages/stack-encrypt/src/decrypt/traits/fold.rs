@@ -50,7 +50,7 @@ pub trait DecryptFold: Declaration {
     /// starts the fold with no part in `outer`. Only this crate makes an
     /// [`OuterContext`] or adds a part to one.
     ///
-    /// The fold of the [`path`](crate::encrypt::PathDeclaration::path)
+    /// The fold of the [`path`](crate::encrypt::Declaration::path)
     /// adapter:
     ///
     /// ```text

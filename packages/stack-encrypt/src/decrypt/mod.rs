@@ -6,7 +6,7 @@
 //!
 //! ```
 //! use stack_encrypt::decrypt::DecryptionDeclaration as _;
-//! use stack_encrypt::encrypt::{ciphertext, PathDeclaration as _};
+//! use stack_encrypt::encrypt::{ciphertext, Declaration as _};
 //! use stack_encrypt::{segment, Pending, StackCipher, StackCipherText};
 //!
 //! // The context of the ciphertext is `(users, email)`.
@@ -38,9 +38,9 @@
 //! |---|---|
 //! | [`ciphertext()`](crate::encrypt::ciphertext) | The sealed value, under `c` |
 //! | [`passthrough()`](crate::encrypt::passthrough) | Nothing: it does not decrypt |
-//! | [`a.path(path)`](crate::encrypt::PathDeclaration::path) | What `a` opens, with `path` as the next part of its context |
-//! | [`a.partition(value)`](crate::encrypt::PartitionDeclaration::partition) | What `a` opens, with `value` as the next part of its context |
-//! | [`a.bind(value)`](crate::encrypt::BindDeclaration::bind) | What `a` opens, with `value` as the next part of its context |
+//! | [`a.path(path)`](crate::encrypt::Declaration::path) | What `a` opens, with `path` as the next part of its context |
+//! | [`a.partition(value)`](crate::encrypt::Declaration::partition) | What `a` opens, with `value` as the next part of its context |
+//! | [`a.bind(value)`](crate::encrypt::Declaration::bind) | What `a` opens, with `value` as the next part of its context |
 //! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
 
 mod call;
