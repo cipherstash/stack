@@ -21,6 +21,14 @@ help: the following other types implement trait `IntoPartition`
    | | where
    | |     T: IntoContext<'static> + MaybeEmpty,
    | |_________________________________________^ `Given<TenantId<T>>`
+   |
+  ::: src/context/label/mod.rs
+   |
+   | / impl<P> IntoPartition for Labelled<P>
+   | | where
+   | |     P: IntoPartition,
+   | |     Self: Label,
+   | |________________^ `Labelled<P>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |
@@ -53,6 +61,14 @@ help: the following other types implement trait `IntoBind`
    | | where
    | |     T: IntoContext<'static> + MaybeEmpty,
    | |_________________________________________^ `Given<UniqueId<T>>`
+   |
+  ::: src/context/label/mod.rs
+   |
+   | / impl<B> IntoBind for Labelled<B>
+   | | where
+   | |     B: IntoBind,
+   | |     Self: Label,
+   | |________________^ `Labelled<B>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -85,6 +101,14 @@ help: the following other types implement trait `IntoPartition`
    | | where
    | |     T: IntoContext<'static> + MaybeEmpty,
    | |_________________________________________^ `Given<TenantId<T>>`
+   |
+  ::: src/context/label/mod.rs
+   |
+   | / impl<P> IntoPartition for Labelled<P>
+   | | where
+   | |     P: IntoPartition,
+   | |     Self: Label,
+   | |________________^ `Labelled<P>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |
@@ -143,6 +167,14 @@ help: the following other types implement trait `IntoBind`
    | | where
    | |     T: IntoContext<'static> + MaybeEmpty,
    | |_________________________________________^ `Given<UniqueId<T>>`
+   |
+  ::: src/context/label/mod.rs
+   |
+   | / impl<B> IntoBind for Labelled<B>
+   | | where
+   | |     B: IntoBind,
+   | |     Self: Label,
+   | |________________^ `Labelled<B>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -187,6 +219,7 @@ error[E0277]: `&str` can be empty
    = note: an integer is never empty
    = note: another value needs a proof: `nonempty!("acme")` for a literal, or `NonEmpty::new(value)` for a value that is checked when the program runs
    = help: the following other types implement trait `IntoNonEmpty`:
+             DynamicValue
              NonEmpty<T>
              i128
              i16
@@ -194,7 +227,6 @@ error[E0277]: `&str` can be empty
              i64
              i8
              u128
-             u16
            and $N others
    = note: required for `TenantId<&str>` to implement `IntoPartition`
 
@@ -207,6 +239,7 @@ error[E0277]: `std::string::String` can be empty
    = note: an integer is never empty
    = note: another value needs a proof: `nonempty!("acme")` for a literal, or `NonEmpty::new(value)` for a value that is checked when the program runs
    = help: the following other types implement trait `IntoNonEmpty`:
+             DynamicValue
              NonEmpty<T>
              i128
              i16
@@ -214,7 +247,6 @@ error[E0277]: `std::string::String` can be empty
              i64
              i8
              u128
-             u16
            and $N others
    = note: required for `UniqueId<std::string::String>` to implement `IntoBind`
 

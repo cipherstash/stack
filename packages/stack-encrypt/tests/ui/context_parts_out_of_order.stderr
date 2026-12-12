@@ -170,7 +170,7 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
    |     fn path<P>(self, path: P) -> Path<Self, P>
    |        ---- required by a bound in this associated function
    |     where
-   |         Self: PathDeclaration,
+   |         Self: PathDeclaration + PathLabelling<P>,
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
 help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: PathDeclaration` trivially holds
    |
@@ -207,7 +207,7 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
    |     fn path<P>(self, path: P) -> Path<Self, P>
    |        ---- required by a bound in this associated function
    |     where
-   |         Self: PathDeclaration,
+   |         Self: PathDeclaration + PathLabelling<P>,
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
 help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: PathDeclaration` trivially holds
    |
@@ -278,7 +278,7 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
    |     fn path<P>(self, path: P) -> Path<Self, P>
    |        ---- required by a bound in this associated function
    |     where
-   |         Self: PathDeclaration,
+   |         Self: PathDeclaration + PathLabelling<P>,
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
 
 error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a partition

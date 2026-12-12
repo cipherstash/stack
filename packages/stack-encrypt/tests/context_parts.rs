@@ -48,7 +48,7 @@ impl Sealed {
     /// Decrypt the value as `declaration` says.
     async fn decrypt(
         self,
-        declaration: impl DecryptionDeclaration<GivenPartitions = (), GivenBinds = ()>,
+        declaration: impl DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
     ) -> Result<String, Error> {
         declaration.decrypt(self.encrypted, &self.cipher).await
     }

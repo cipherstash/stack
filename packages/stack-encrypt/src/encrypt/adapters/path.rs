@@ -4,11 +4,11 @@ use recipher_aead::{Node, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::{IntoPath, OuterContext};
+use crate::context::{IntoPath, Labelled, OuterContext, PathSegment};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
 use crate::encrypt::{
     BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration,
-    PartitionDeclaration, PathDeclaration,
+    PartitionDeclaration, ZipDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -23,9 +23,18 @@ where
     /// The declaration inside, and `outer` with this adapter's path
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
-    fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
-        let path = self.1.into_path(&mut outer);
-        (self.0, outer.preceded_by_path(path))
+    pub(crate) fn inside(self, outer: OuterContext) -> (A, OuterContext) {
+        (self.0, self.1.preceding(outer))
+    }
+
+    /// [`inside`](Self::inside) at decryption. A path that is a label is
+    /// read from `encrypted`.
+    pub(crate) fn inside_at_decryption(
+        self,
+        encrypted: &mut StackCipherText,
+        outer: OuterContext,
+    ) -> (A, OuterContext) {
+        (self.0, self.1.preceding_at_decryption(encrypted, outer))
     }
 }
 
@@ -38,6 +47,15 @@ where
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = A::GivenBinds;
+
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic(
+        self,
+        outer: OuterContext,
+    ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        let (inside, outer) = self.inside(outer);
+        inside.to_dynamic(outer)
+    }
 }
 
 impl<A, P> EncryptFold for Path<A, P>
@@ -74,6 +92,9 @@ where
     A: DecryptFold,
     P: IntoPath,
 {
+    type DecryptPartitions = A::DecryptPartitions;
+    type DecryptBinds = A::DecryptBinds;
+
     fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
@@ -83,10 +104,51 @@ where
     where
         K: 'a,
     {
-        let (inside, outer) = self.inside(outer);
+        let (inside, outer) = self.inside_at_decryption(encrypted, outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
 }
+
+/// A declaration that takes a path, with [`path`](Declaration::path):
+/// [`ciphertext()`](crate::encrypt::ciphertext), and a declaration whose
+/// last call was a path.
+///
+/// This trait is the bound of that method. A declaration that does not
+/// have it does not compile with `.path(..)`, and the text of the trait
+/// is what the compiler says.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not take a path",
+    note = "the paths go first: before the partition and before the bind",
+    note = "a value in the clear takes no path"
+)]
+pub trait PathDeclaration: Declaration {}
+
+/// A declaration whose next path segment can be a `Segment`: every
+/// segment of a path is a label, or none is.
+///
+/// A [`ciphertext()`](crate::encrypt::ciphertext) takes a first segment
+/// of either kind. A declaration with a path takes a next segment of the
+/// kind of its last one only.
+///
+/// A declaration that takes no path has this trait for every segment. So
+/// for a path on such a declaration, the compiler says only that it
+/// takes no path.
+#[diagnostic::on_unimplemented(
+    message = "a path is a label as a whole, or not at all",
+    label = "this segment differs from the segments before it",
+    note = "label every segment of the path with `label(..)`, or none of them"
+)]
+pub trait PathLabelling<Segment>: Declaration {}
+
+/// A type that is never a path segment.
+///
+/// A declaration with a path has [`PathLabelling`] for the kind of its
+/// last segment, and also for this type. With one impl only, the compiler
+/// would take the type of the next segment from that impl. A segment of
+/// the other kind would then be "mismatched types", and not the text of
+/// `PathLabelling`.
+#[doc(hidden)]
+pub enum NotAPathSegment {}
 
 /// A path can follow a path.
 impl<A, P> PathDeclaration for Path<A, P>
@@ -95,6 +157,22 @@ where
     P: IntoPath,
 {
 }
+
+// The next segment is a label when this one is, and only then. Each impl
+// names its types, so a mix is a trait that is not implemented, and the
+// compiler says the text of `PathLabelling`.
+
+/// After a labelled segment, the next segment is labelled.
+impl<A> PathLabelling<Labelled<PathSegment>> for Path<A, Labelled<PathSegment>> where A: Declaration {}
+
+/// After a segment that is not labelled, the next segment is not labelled.
+impl<A> PathLabelling<PathSegment> for Path<A, PathSegment> where A: Declaration {}
+
+// The second impl for each type. See `NotAPathSegment`.
+
+impl<A> PathLabelling<NotAPathSegment> for Path<A, Labelled<PathSegment>> where A: Declaration {}
+
+impl<A> PathLabelling<NotAPathSegment> for Path<A, PathSegment> where A: Declaration {}
 
 // A partition or a bind needs a path before it. So the first declaration
 // that takes one is a path over an operation, and not the operation.
@@ -118,6 +196,15 @@ impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
 impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
 where
     Path<A, Q>: BindDeclaration,
+    P: IntoPath,
+{
+}
+
+/// A declaration with a path can be a side of a `zip`, when the
+/// declaration inside can.
+impl<A, P> ZipDeclaration for Path<A, P>
+where
+    A: ZipDeclaration,
     P: IntoPath,
 {
 }

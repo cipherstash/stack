@@ -27,6 +27,28 @@ pub(crate) fn passthrough(frame: PassthroughFrame) -> StackCipherText {
     one(PASSTHROUGH, CipherText::Passthrough(frame))
 }
 
+/// `outputs` with one more node for each label: the frame of its value,
+/// under its key.
+///
+/// `outputs` is a map of the outputs of one operation. Each operation
+/// returns a map, so another value is returned as it is.
+pub(crate) fn with_labels(
+    outputs: StackCipherText,
+    labels: Vec<(&'static str, PassthroughFrame)>,
+) -> StackCipherText {
+    match outputs {
+        CipherText::Map(mut nodes) => {
+            nodes.extend(
+                labels
+                    .into_iter()
+                    .map(|(key, frame)| (key.to_owned(), CipherText::Label(frame))),
+            );
+            CipherText::Map(nodes)
+        }
+        other => other,
+    }
+}
+
 /// A map of one output.
 fn one(key: &str, node: StackCipherText) -> StackCipherText {
     CipherText::Map(vec![(key.to_owned(), node)])
@@ -59,18 +81,76 @@ pub(crate) fn join(
 /// - `no_ciphertext_node` when no node is under `c`;
 /// - `repeated_key` when more than one node is.
 pub(crate) fn take_ciphertext(encrypted: &mut StackCipherText) -> Result<StackCipherText, Error> {
+    take(encrypted, CIPHERTEXT, Reason::NoCiphertextNode)
+}
+
+/// Take the value in the clear out of `encrypted`: the frame of the one
+/// node under `passthrough`.
+///
+/// # Errors
+///
+/// - `outputs_not_map` when `encrypted` is not a map;
+/// - `no_passthrough_node` when no node is under `passthrough`;
+/// - `repeated_key` when more than one node is;
+/// - `not_passthrough` when the node is not a value in the clear. The
+///   node is taken out of `encrypted` then.
+pub(crate) fn take_passthrough(encrypted: &mut StackCipherText) -> Result<PassthroughFrame, Error> {
+    match take(encrypted, PASSTHROUGH, Reason::NoPassthroughNode)? {
+        CipherText::Passthrough(frame) => Ok(frame),
+        _ => Err(refused(Reason::NotPassthrough)),
+    }
+}
+
+/// Take the label under `key` out of `encrypted`: the frame of the one
+/// label node under that key.
+///
+/// # Errors
+///
+/// The reason of the refusal:
+///
+/// - `outputs_not_map` when `encrypted` is not a map;
+/// - `no_label_node` when no node is under `key`;
+/// - `repeated_key` when more than one node is;
+/// - `not_label` when the node is not a label. The node is taken out of
+///   `encrypted` then.
+pub(crate) fn take_label(
+    encrypted: &mut StackCipherText,
+    key: &str,
+) -> Result<PassthroughFrame, Reason> {
+    match take_node(encrypted, key, Reason::NoLabelNode)? {
+        CipherText::Label(frame) => Ok(frame),
+        _ => Err(Reason::NotLabel),
+    }
+}
+
+/// Take the one node under `key` out of `encrypted`. `missing` is the
+/// refusal when no node is under `key`.
+fn take(
+    encrypted: &mut StackCipherText,
+    key: &str,
+    missing: Reason,
+) -> Result<StackCipherText, Error> {
+    take_node(encrypted, key, missing).map_err(refused)
+}
+
+/// [`take`], with the reason of a refusal and not the error.
+fn take_node(
+    encrypted: &mut StackCipherText,
+    key: &str,
+    missing: Reason,
+) -> Result<StackCipherText, Reason> {
     let CipherText::Map(outputs) = encrypted else {
-        return Err(refused(Reason::OutputsNotMap));
+        return Err(Reason::OutputsNotMap);
     };
     let mut places = outputs
         .iter()
         .enumerate()
-        .filter(|(_, (name, _))| name == CIPHERTEXT)
+        .filter(|(_, (name, _))| name == key)
         .map(|(place, _)| place);
     match (places.next(), places.next()) {
         (Some(place), None) => Ok(outputs.remove(place).1),
-        (Some(_), Some(_)) => Err(refused(Reason::RepeatedKey)),
-        (None, _) => Err(refused(Reason::NoCiphertextNode)),
+        (Some(_), Some(_)) => Err(Reason::RepeatedKey),
+        (None, _) => Err(missing),
     }
 }
 
@@ -290,6 +370,230 @@ mod tests {
                 entries(&encrypted),
                 [("c", Some(1)), ("c", Some(2))],
                 "a refused map should be as it was"
+            );
+        }
+    }
+
+    mod given_labels {
+        use super::*;
+
+        /// Each key of `encrypted`, with the byte of its node when the
+        /// node is a label.
+        fn labels(encrypted: &StackCipherText) -> Vec<(&str, Option<u8>)> {
+            match encrypted {
+                CipherText::Map(entries) => entries
+                    .iter()
+                    .map(|(key, node)| match node {
+                        CipherText::Label(frame) => (key.as_str(), frame.0.first().copied()),
+                        _ => (key.as_str(), None),
+                    })
+                    .collect(),
+                other => panic!("expected a map of outputs, got: {other:?}"),
+            }
+        }
+
+        #[test]
+        fn adds_a_label_node_for_each_one_after_the_outputs() {
+            let outputs = map([("c", node(1))]);
+            let two = vec![
+                ("tenant_id", PassthroughFrame(vec![2])),
+                ("unique_id", PassthroughFrame(vec![3])),
+            ];
+
+            let with = with_labels(outputs, two);
+
+            assert_eq!(
+                labels(&with),
+                [("c", None), ("tenant_id", Some(2)), ("unique_id", Some(3))],
+                "each label should be a label node under its key, in order"
+            );
+        }
+
+        #[test]
+        fn adds_nothing_with_no_label() {
+            let with = with_labels(map([("c", node(1))]), Vec::new());
+
+            assert_eq!(
+                entries(&with),
+                [("c", Some(1))],
+                "the outputs should be as they were"
+            );
+        }
+    }
+
+    mod given_an_encrypted_value_with_a_label {
+        use super::*;
+
+        /// A label node that a test can tell from another.
+        fn label_node(byte: u8) -> StackCipherText {
+            CipherText::Label(PassthroughFrame(vec![byte]))
+        }
+
+        #[test]
+        fn takes_the_frame_of_the_label_under_its_key() {
+            let mut encrypted = map([("c", node(1)), ("unique_id", label_node(2))]);
+
+            let taken = take_label(&mut encrypted, "unique_id");
+
+            assert_eq!(
+                taken.ok().and_then(|frame| frame.0.first().copied()),
+                Some(2),
+                "the frame of the label should be taken"
+            );
+        }
+
+        #[test]
+        fn leaves_the_other_outputs() {
+            let mut encrypted = map([
+                ("c", node(1)),
+                ("tenant_id", label_node(2)),
+                ("unique_id", label_node(3)),
+            ]);
+
+            let _ = take_label(&mut encrypted, "unique_id");
+
+            let keys: Vec<&str> = match &encrypted {
+                CipherText::Map(entries) => entries.iter().map(|(key, _)| key.as_str()).collect(),
+                _ => Vec::new(),
+            };
+            assert_eq!(
+                keys,
+                ["c", "tenant_id"],
+                "only the label under the key should be taken"
+            );
+        }
+
+        #[test]
+        fn refuses_a_map_with_no_node_under_the_key() {
+            let mut encrypted = map([("c", node(1))]);
+
+            assert_eq!(
+                take_label(&mut encrypted, "unique_id").err(),
+                Some(Reason::NoLabelNode),
+                "a map with no label under the key should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_a_node_that_is_not_a_label() {
+            let mut encrypted = map([("unique_id", node(1))]);
+
+            assert_eq!(
+                take_label(&mut encrypted, "unique_id").err(),
+                Some(Reason::NotLabel),
+                "a value in the clear under the key of a label should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_two_nodes_under_the_key() {
+            let mut encrypted = map([("unique_id", label_node(1)), ("unique_id", label_node(2))]);
+
+            assert_eq!(
+                take_label(&mut encrypted, "unique_id").err(),
+                Some(Reason::RepeatedKey),
+                "two labels under one key should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_a_value_that_is_not_a_map() {
+            let mut encrypted = label_node(1);
+
+            assert_eq!(
+                take_label(&mut encrypted, "unique_id").err(),
+                Some(Reason::OutputsNotMap),
+                "a value that is not a map should be refused"
+            );
+        }
+    }
+
+    mod given_an_encrypted_value_with_a_value_in_the_clear {
+        use super::*;
+
+        /// The byte of the frame that was taken.
+        fn taken_byte(taken: &Result<PassthroughFrame, Error>) -> Option<u8> {
+            taken
+                .as_ref()
+                .ok()
+                .and_then(|frame| frame.0.first().copied())
+        }
+
+        #[test]
+        fn takes_the_frame_under_passthrough() {
+            let mut encrypted = map([("c", node(1)), ("passthrough", node(2))]);
+
+            let taken = take_passthrough(&mut encrypted);
+
+            assert_eq!(
+                taken_byte(&taken),
+                Some(2),
+                "the frame under `passthrough` should be taken, got: {taken:?}"
+            );
+        }
+
+        #[test]
+        fn leaves_the_other_outputs() {
+            let mut encrypted = map([("c", node(1)), ("passthrough", node(2))]);
+
+            let _ = take_passthrough(&mut encrypted);
+
+            assert_eq!(
+                entries(&encrypted),
+                [("c", Some(1))],
+                "only the node under `passthrough` should be taken"
+            );
+        }
+
+        #[test]
+        fn refuses_a_value_that_is_not_a_map() {
+            let mut encrypted = node(1);
+
+            let taken = take_passthrough(&mut encrypted).map(|_| ());
+
+            assert_eq!(
+                reason(&taken),
+                Some(Reason::OutputsNotMap),
+                "a value that is not a map should be refused, got: {taken:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_a_map_with_no_node_under_passthrough() {
+            let mut encrypted = map([("c", node(1))]);
+
+            let taken = take_passthrough(&mut encrypted).map(|_| ());
+
+            assert_eq!(
+                reason(&taken),
+                Some(Reason::NoPassthroughNode),
+                "a map with no `passthrough` should be refused, got: {taken:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_a_map_with_two_nodes_under_passthrough() {
+            let mut encrypted = map([("passthrough", node(1)), ("passthrough", node(2))]);
+
+            let taken = take_passthrough(&mut encrypted).map(|_| ());
+
+            assert_eq!(
+                reason(&taken),
+                Some(Reason::RepeatedKey),
+                "a map with two `passthrough` nodes should be refused, got: {taken:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_a_node_that_is_not_a_value_in_the_clear() {
+            let mut encrypted = map([("passthrough", map([("c", node(1))]))]);
+
+            let taken = take_passthrough(&mut encrypted).map(|_| ());
+
+            assert_eq!(
+                reason(&taken),
+                Some(Reason::NotPassthrough),
+                "a map under `passthrough` should be refused, got: {taken:?}"
             );
         }
     }

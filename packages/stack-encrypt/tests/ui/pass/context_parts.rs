@@ -5,14 +5,14 @@
 //! and decrypt. `tests/ui/context_parts_out_of_order.rs` and
 //! `tests/ui/partition_or_bind_of_the_wrong_kind.rs` have the chains that the
 //! compiler refuses.
-use stack_encrypt::context::{given, TenantId, UniqueId};
+use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::{DecryptFold, DecryptionDeclaration};
 use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _, EncryptionDeclaration};
 use stack_encrypt::{nonempty, segment, KeysetCipher, StackCipher, StackCipherText};
 
 /// A declaration that can encrypt and decrypt.
 fn runs(
-    _: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptionDeclaration,
+    _: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
 ) {
 }
 
@@ -22,11 +22,39 @@ fn encrypts(_: impl EncryptionDeclaration) {}
 /// A declaration that has the decrypt step.
 fn has_the_decrypt_step(_: impl DecryptFold) {}
 
+/// An encrypted value, for a call that is only compiled.
+fn labelled_value() -> StackCipherText {
+    stack_encrypt::CipherText::Map(Vec::new())
+}
+
 /// The calls of a declaration with parts that the caller gives.
 fn given_parts<K>(keyset: &KeysetCipher<'_, K>, cipher: &StackCipher<K>, encrypted: StackCipherText)
 where
     K: 'static,
 {
+    // A given bind that is a label: the caller gives it to encrypt. To
+    // decrypt, the caller gives nothing, or says what it expects.
+    let labelled = ciphertext()
+        .path(segment!("users"))
+        .partition(label(TenantId(42u64)))
+        .bind(label(given::<UniqueId<u128>>()));
+    let _ = labelled
+        .encrypt("ada@example.com", keyset)
+        .with_bind(UniqueId(9u128))
+        .pending();
+    let _ = labelled
+        .decrypt::<String, _>(labelled_value(), cipher)
+        .pending();
+    let _ = labelled
+        .decrypt::<String, _>(labelled_value(), cipher)
+        .expect(UniqueId(9u128))
+        .expect(TenantId(42u64))
+        .pending();
+    let _ = labelled
+        .decrypt::<String, _>(labelled_value(), cipher)
+        .expect((TenantId(42u64), UniqueId(9u128)))
+        .pending();
+
     // A given partition takes a tenant ID.
     let _ = ciphertext()
         .path(segment!("users"))
@@ -120,9 +148,27 @@ fn main() {
             .bind(UniqueId(42u64)),
     );
 
+    // A path with every segment labelled, a labelled partition and a
+    // labelled bind.
+    runs(
+        ciphertext()
+            .path(label(segment!("users")))
+            .path(label(segment!("email")))
+            .partition(label(TenantId(nonempty!("acme"))))
+            .bind(label(UniqueId(42u64))),
+    );
+
+    // A label on some of the three kinds and not on the others.
+    runs(
+        ciphertext()
+            .path(segment!("users"))
+            .partition(TenantId(42u64))
+            .bind(label(UniqueId(42u64))),
+    );
+
     // A value in the clear has no context to need.
     encrypts(passthrough());
 
     // The first side of a `zip` decrypts.
-    has_the_decrypt_step(ciphertext().zip(passthrough()));
+    has_the_decrypt_step(ciphertext().zip(ciphertext()));
 }

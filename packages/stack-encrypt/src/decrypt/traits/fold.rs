@@ -3,13 +3,13 @@
 use recipher_aead::{Node, Plaintext};
 
 use crate::cipher::CipherRef;
-use crate::context::OuterContext;
+use crate::context::{AtMostFour, OuterContext};
 use crate::encrypt::Declaration;
 use crate::{Pending, StackCipherText};
 
 /// The step of decryption: a fold.
 ///
-/// Every operation and every adapter that has an output to open implements
+/// Every operation and every adapter that has an output to read implements
 /// this trait. An adapter calls the step of the declaration inside it.
 ///
 /// A declaration that has the step cannot always decrypt. A ciphertext
@@ -19,10 +19,23 @@ use crate::{Pending, StackCipherText};
 /// | Declaration | Has the step |
 /// |---|---|
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | Yes: it opens the sealed value, under `c` |
-/// | [`passthrough()`](crate::encrypt::passthrough) | No |
+/// | [`passthrough()`](crate::encrypt::passthrough) | Yes: it reads the value in the clear, under `passthrough` |
 /// | `a` with a path, a partition or a bind | When `a` has it |
 /// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | When `a` has it. `b` is not opened |
 pub trait DecryptFold: Declaration {
+    /// The types of the partitions that a decrypt call takes from the
+    /// caller: one for each [`given`](crate::context::given()) partition
+    /// that is not a [label](crate::context::label()). The encrypted
+    /// value has the value of a label.
+    ///
+    /// It is a list of the types. The part that was declared last is
+    /// first, and the list ends with `()`.
+    type DecryptPartitions: AtMostFour;
+
+    /// The types of the binds that a decrypt call takes from the caller,
+    /// in the same form.
+    type DecryptBinds: AtMostFour;
+
     /// Fold this declaration into the pending decryption of `encrypted`,
     /// under `outer`.
     ///

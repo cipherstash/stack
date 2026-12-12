@@ -19,11 +19,13 @@
 
 mod unique_id;
 
+#[cfg(feature = "dynamic")]
+pub(crate) use unique_id::unique_id_value;
 pub use unique_id::UniqueId;
 
 use crate::__private::PrivateTrait;
 use crate::context::OuterContext;
-use crate::ContextPiece;
+use crate::{ContextPiece, StackCipherText};
 
 /// What [`bind`](crate::encrypt::Declaration::bind) takes: a
 /// [`UniqueId`].
@@ -58,15 +60,41 @@ use crate::ContextPiece;
     note = "a bind is a `UniqueId`: `UniqueId(42u64)`, `UniqueId(nonempty!(\"record-7\"))` or `given::<UniqueId<u128>>()`",
     note = "a `TenantId` splits data into groups. As a bind, it would not be in the context of a term, so the terms of two tenants would be the same. Use `.partition(..)` for a `TenantId`"
 )]
-pub trait IntoBind: PrivateTrait {
-    /// The given binds of a declaration, when the declaration inside it
-    /// has `Inner`. It is `Inner`. When the caller gives this bind, the
-    /// type of this bind is before it.
+pub trait IntoBind: PrivateTrait + Sized {
+    /// The given binds of a declaration at encryption, when the
+    /// declaration inside it has `Inner`. It is `Inner`. When the caller
+    /// gives this bind, the type of this bind is before it.
     #[doc(hidden)]
     type Given<Inner>;
+
+    /// The given binds of a declaration at decryption. It differs from
+    /// [`Given`](Self::Given) for a label: the encrypted value has the
+    /// value of a label, so the caller does not give it.
+    #[doc(hidden)]
+    type GivenAtDecryption<Inner>;
+
+    /// The bind as it is in a context, when its value is in the
+    /// declaration. It is `None` when the caller gives the value.
+    #[doc(hidden)]
+    fn into_declared(self) -> Option<ContextPiece<'static>>;
 
     /// The bind, as it is in a context. A bind that the caller gives
     /// is taken out of `outer`.
     #[doc(hidden)]
-    fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static>;
+    fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static> {
+        self.into_declared()
+            .unwrap_or_else(|| outer.take_given_bind())
+    }
+
+    /// The bind at decryption, as it is in a context. A label is read
+    /// from `encrypted`. Any other bind is the one of encryption.
+    #[doc(hidden)]
+    fn into_bind_at_decryption(
+        self,
+        encrypted: &mut StackCipherText,
+        outer: &mut OuterContext,
+    ) -> ContextPiece<'static> {
+        let _ = encrypted;
+        self.into_bind(outer)
+    }
 }

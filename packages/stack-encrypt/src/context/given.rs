@@ -166,7 +166,8 @@ impl GivenParts {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not match the parts that the declaration takes from the caller",
     note = "give one value for one `given` part, or a tuple of the values in the order of the declaration",
-    note = "a declaration with no `given` part of this kind takes no value"
+    note = "a declaration with no `given` part of this kind takes no value",
+    note = "a decrypt call takes no value for a label: the encrypted value has it. Say what it must be with `expect(..)`"
 )]
 pub trait GivenValues<Slots>: PrivateTrait<Slots> {
     /// The values, as parts of a context.

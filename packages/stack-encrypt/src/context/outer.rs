@@ -1,8 +1,10 @@
 //! The [`OuterContext`]: the accumulator of the fold of a declaration.
 
-use crate::context::GivenParts;
-use crate::error::refusal;
-use crate::{ContextPiece, Error, LabelError};
+use crate::context::path::PATH;
+use crate::context::{named, value_in, GivenParts};
+use crate::encrypt::outputs;
+use crate::error::refusal::{self, Reason};
+use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
 
 /// The accumulator of the fold of a declaration: the parts of a context
 /// that the adapters outside a declaration have added.
@@ -70,12 +72,34 @@ pub struct OuterContext {
     given_partitions: Vec<ContextPiece<'static>>,
     /// The binds that the caller gave, in the same order.
     given_binds: Vec<ContextPiece<'static>>,
+    /// The labelled partition and bind: the key of each label's node, and
+    /// the value. The one that was declared last is first.
+    labels: Vec<(&'static str, ContextPiece<'static>)>,
+    /// The segments of a labelled path. The one that was declared last is
+    /// first.
+    path_label: Vec<ContextPiece<'static>>,
+    /// At decryption, each partition and bind that the caller expects a
+    /// label to be, as it is in a context.
+    expected: Vec<ContextPiece<'static>>,
+    /// At decryption, the label of the path that was read from the
+    /// encrypted value, after the first labelled segment ran.
+    read_path: Option<ReadPath>,
     /// Why no operation may run under this outer context, if one may not.
     refusal: Option<Refusal>,
 }
 
+/// The label of a path that was read from an encrypted value.
+#[derive(Clone)]
+struct ReadPath {
+    /// The whole label: the list of the segments.
+    whole: ContextPiece<'static>,
+    /// The segments that no adapter has taken yet, in the order of the
+    /// path. An adapter takes the last one.
+    left: Vec<ContextPiece<'static>>,
+}
+
 /// Why no operation may run under an outer context.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Refusal {
     /// A value that the caller gave is empty.
     EmptyPart,
@@ -86,6 +110,12 @@ enum Refusal {
     /// An adapter found no value for its given part. The types of a call
     /// do not allow that, so it is a bug in this crate.
     MissingValue,
+    /// A label could not be read from the encrypted value, for this
+    /// reason.
+    NoLabel(Reason),
+    /// A label of the encrypted value is not the value that the
+    /// declaration or the caller expects. This is the label.
+    LabelDiffers(ContextPiece<'static>),
 }
 
 impl OuterContext {
@@ -96,6 +126,10 @@ impl OuterContext {
             ciphertext: Vec::new(),
             given_partitions: Vec::new(),
             given_binds: Vec::new(),
+            labels: Vec::new(),
+            path_label: Vec::new(),
+            expected: Vec::new(),
+            read_path: None,
             refusal: None,
         }
     }
@@ -116,7 +150,15 @@ impl OuterContext {
 
     fn refuse_if_empty(&mut self, given: &GivenParts) {
         if given.empty {
-            self.refusal = self.refusal.or(Some(Refusal::EmptyPart));
+            self.refuse(Refusal::EmptyPart);
+        }
+    }
+
+    /// Refuse every operation, for the reason `why`. The first reason is
+    /// kept.
+    fn refuse(&mut self, why: Refusal) {
+        if self.refusal.is_none() {
+            self.refusal = Some(why);
         }
     }
 
@@ -139,14 +181,14 @@ impl OuterContext {
     /// Refuse every operation: a path segment is not plain text, and
     /// `why` says how.
     pub(crate) fn refuse_path(&mut self, why: LabelError) {
-        self.refusal = self.refusal.or(Some(Refusal::PathNotPlain(why)));
+        self.refuse(Refusal::PathNotPlain(why));
     }
 
     /// The value that was taken. With no value, this outer context refuses
     /// every operation, and the part is the unit context.
     fn taken(&mut self, value: Option<ContextPiece<'static>>) -> ContextPiece<'static> {
         value.unwrap_or_else(|| {
-            self.refusal = self.refusal.or(Some(Refusal::MissingValue));
+            self.refuse(Refusal::MissingValue);
             ContextPiece::Unit
         })
     }
@@ -161,15 +203,32 @@ impl OuterContext {
     /// - [`PlanError::ContextLabel`](crate::plan::PlanError::ContextLabel)
     ///   when a path segment is not plain text;
     /// - an internal error when an adapter found no value for its given
-    ///   part.
+    ///   part;
+    /// - a refusal of the encrypted value when a label could not be read
+    ///   from it: `no_label_node`, `not_label`, `repeated_key` or
+    ///   `outputs_not_map`;
+    /// - [`Error::ContextMismatch`] when a label is not the value that
+    ///   the declaration or the caller expects. A label of a path with
+    ///   more segments than the declaration gives this error too.
     pub(crate) fn check(&self) -> Result<(), Error> {
-        match self.refusal {
-            None => Ok(()),
+        match &self.refusal {
+            None => self.check_the_path_was_read(),
             Some(Refusal::EmptyPart) => Err(crate::plan::PlanError::EmptyPart.into()),
             Some(Refusal::PathNotPlain(why)) => {
-                Err(crate::plan::PlanError::ContextLabel(why).into())
+                Err(crate::plan::PlanError::ContextLabel(*why).into())
             }
             Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into_crate()),
+            Some(Refusal::NoLabel(reason)) => Err(refusal::Error::bad_record(*reason).into_crate()),
+            Some(Refusal::LabelDiffers(label)) => Err(differs(label)),
+        }
+    }
+
+    /// Refuse a label of a path with a segment that no adapter took: the
+    /// label has more segments than the declaration.
+    fn check_the_path_was_read(&self) -> Result<(), Error> {
+        match &self.read_path {
+            Some(read) if !read.left.is_empty() => Err(differs(&read.whole)),
+            _ => Ok(()),
         }
     }
 
@@ -201,9 +260,155 @@ impl OuterContext {
         self
     }
 
+    /// Make `part` a label too, under `key`. `part` is a partition or a
+    /// bind as it is in a context: the pair of its name and its value.
+    /// The label is the value.
+    pub(crate) fn label(&mut self, key: &'static str, part: &ContextPiece<'static>) {
+        let value = named::value_of(key, part).unwrap_or(part);
+        self.labels.push((key, value.clone()));
+    }
+
+    /// This outer context with the path that was added last as a label
+    /// too.
+    pub(crate) fn with_its_last_path_labelled(mut self) -> Self {
+        if let Some(path) = self.ciphertext.last() {
+            self.path_label.push(path.clone());
+        }
+        self
+    }
+
+    /// This outer context with one more value that the caller expects a
+    /// label to be. `part` is a partition or a bind, as it is in a
+    /// context.
+    pub(crate) fn expecting(mut self, part: ContextPiece<'static>) -> Self {
+        self.expected.push(part);
+        self
+    }
+
+    /// At decryption, the partition or the bind that the label under
+    /// `key` of `encrypted` says, as it is in a context. The label is
+    /// taken out of `encrypted`.
+    ///
+    /// Every operation is refused when the label cannot be read. It is
+    /// also refused when the label is not `declared`, or is not a value
+    /// that the caller expects. `declared` is the part when its value is
+    /// in the declaration.
+    pub(crate) fn read_label(
+        &mut self,
+        key: &'static str,
+        declared: Option<ContextPiece<'static>>,
+        encrypted: &mut StackCipherText,
+    ) -> ContextPiece<'static> {
+        let value = match read(encrypted, key) {
+            Ok(value) => value,
+            Err(reason) => {
+                self.refuse(Refusal::NoLabel(reason));
+                return ContextPiece::Unit;
+            }
+        };
+        let part = named::pair(key, value);
+        let expected_here = self
+            .expected
+            .iter()
+            .filter(|expected| named::value_of(key, expected).is_some());
+        if declared
+            .iter()
+            .chain(expected_here)
+            .any(|expected| *expected != part)
+        {
+            self.refuse(Refusal::LabelDiffers(part.clone()));
+        }
+        part
+    }
+
+    /// At decryption, this outer context with the next segment of a
+    /// labelled path before every part that it has. The segment is read
+    /// from the label of the path in `encrypted`.
+    ///
+    /// The adapter of the segment that was declared last runs first. It
+    /// takes the whole label out of `encrypted`. Each adapter then takes
+    /// the last segment that is left.
+    ///
+    /// Every operation is refused when the label cannot be read, and when
+    /// the segment is not `declared`.
+    pub(crate) fn preceded_by_labelled_path(
+        mut self,
+        declared: ContextPiece<'static>,
+        encrypted: &mut StackCipherText,
+    ) -> Self {
+        if self.read_path.is_none() {
+            let (whole, left) = match read(encrypted, PATH) {
+                Ok(ContextPiece::List(segments)) => {
+                    (ContextPiece::List(segments.clone()), segments)
+                }
+                Ok(other) => {
+                    self.refuse(Refusal::NoLabel(Reason::NotLabel));
+                    (other, Vec::new())
+                }
+                Err(reason) => {
+                    self.refuse(Refusal::NoLabel(reason));
+                    (ContextPiece::Unit, Vec::new())
+                }
+            };
+            self.read_path = Some(ReadPath { whole, left });
+        }
+        let found = self.read_path.as_mut().and_then(|read| read.left.pop());
+        if found.as_ref() != Some(&declared) {
+            let whole = self
+                .read_path
+                .as_ref()
+                .map_or(ContextPiece::Unit, |read| read.whole.clone());
+            self.refuse(Refusal::LabelDiffers(whole));
+        }
+        self.preceded_by_path(found.unwrap_or(declared))
+    }
+
+    /// Each label of the ciphertext context: the key of its node, and its
+    /// value. They are in the order of the declaration: the path, then the
+    /// partition, then the bind.
+    ///
+    /// A labelled path is one label: the list of its segments.
+    pub(crate) fn labels(&self) -> Vec<(&'static str, ContextPiece<'static>)> {
+        let segments: Vec<_> = self.path_label.iter().rev().cloned().collect();
+        let path = (!segments.is_empty()).then_some((PATH, ContextPiece::List(segments)));
+        path.into_iter()
+            .chain(self.labels.iter().rev().cloned())
+            .collect()
+    }
+
     /// The context of a ciphertext, or `None` when it has no part.
     pub(crate) fn ciphertext(&self) -> Option<ContextPiece<'static>> {
         tree(&self.ciphertext)
+    }
+
+    /// Whether an adapter found no value for its `given` partition or
+    /// bind. That is the state of a declaration with a `given` value
+    /// before a call gives the value.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn lacks_a_given_value(&self) -> bool {
+        matches!(self.refusal, Some(Refusal::MissingValue))
+    }
+
+    /// Each path, partition and bind of the ciphertext context, in the
+    /// order of the declaration.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn declared(&self) -> impl Iterator<Item = &ContextPiece<'static>> {
+        self.ciphertext.iter().rev()
+    }
+}
+
+/// The value of the label under `key` of `encrypted`, or the reason that
+/// it cannot be read. The label is taken out of `encrypted`.
+fn read(encrypted: &mut StackCipherText, key: &str) -> Result<ContextPiece<'static>, Reason> {
+    let frame = outputs::take_label(encrypted, key)?;
+    value_in(&frame).ok_or(Reason::NotLabel)
+}
+
+/// The error for a label that is not the value that was expected. It has
+/// the descriptor of the label.
+fn differs(label: &ContextPiece<'static>) -> Error {
+    Error::ContextMismatch {
+        stored: Descriptor::from_piece(label),
     }
 }
 

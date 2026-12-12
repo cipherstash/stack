@@ -7,7 +7,7 @@ use crate::cipher::CipherRef;
 use crate::context::{AtMostFour, IntoPartition, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
 use crate::encrypt::{
-    BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
+    BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PathLabelling, ZipDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -23,8 +23,19 @@ where
     /// The declaration inside, and `outer` with this adapter's partition
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
-    fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
+    pub(crate) fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
         let partition = self.1.into_partition(&mut outer);
+        (self.0, outer.preceded_by_partition(partition))
+    }
+
+    /// [`inside`](Self::inside) at decryption. A partition that is a
+    /// label is read from `encrypted`.
+    pub(crate) fn inside_at_decryption(
+        self,
+        encrypted: &mut StackCipherText,
+        mut outer: OuterContext,
+    ) -> (A, OuterContext) {
+        let partition = self.1.into_partition_at_decryption(encrypted, &mut outer);
         (self.0, outer.preceded_by_partition(partition))
     }
 }
@@ -39,6 +50,15 @@ where
 {
     type GivenPartitions = P::Given<A::GivenPartitions>;
     type GivenBinds = A::GivenBinds;
+
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic(
+        self,
+        outer: OuterContext,
+    ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        let (inside, outer) = self.inside(outer);
+        inside.to_dynamic(outer)
+    }
 }
 
 impl<A, P> EncryptFold for Partition<A, P>
@@ -76,7 +96,11 @@ where
     A: DecryptFold,
     P: IntoPartition,
     P::Given<A::GivenPartitions>: AtMostFour,
+    P::GivenAtDecryption<A::DecryptPartitions>: AtMostFour,
 {
+    type DecryptPartitions = P::GivenAtDecryption<A::DecryptPartitions>;
+    type DecryptBinds = A::DecryptBinds;
+
     fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
@@ -86,10 +110,24 @@ where
     where
         K: 'a,
     {
-        let (inside, outer) = self.inside(outer);
+        let (inside, outer) = self.inside_at_decryption(encrypted, outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
 }
+
+/// A declaration that takes a partition, with
+/// [`partition`](Declaration::partition): a declaration whose last call
+/// was a path.
+///
+/// This trait is the bound of that method. A declaration that does not
+/// have it does not compile with `.partition(..)`, and the text of the
+/// trait is what the compiler says.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not take a partition",
+    note = "a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`",
+    note = "a declaration takes one partition, and a value in the clear takes none"
+)]
+pub trait PartitionDeclaration: Declaration {}
 
 // A `Partition` does not take a path. So every path is before the
 // partition.
@@ -97,11 +135,31 @@ where
 // A `Partition` does not take a partition. A declaration has at most
 // one. The only partition is a `TenantId`. Each name is used once.
 
+/// A `Partition` takes no path. So only
+/// [`PathDeclaration`](crate::encrypt::PathDeclaration) refuses one.
+impl<A, P, Segment> PathLabelling<Segment> for Partition<A, P>
+where
+    A: Declaration,
+    P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
+{
+}
+
 /// A bind can follow a partition, when the declaration inside takes a
 /// bind.
 impl<A, P> BindDeclaration for Partition<A, P>
 where
     A: BindDeclaration,
+    P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
+{
+}
+
+/// A declaration with a partition can be a side of a `zip`, when the
+/// declaration inside can.
+impl<A, P> ZipDeclaration for Partition<A, P>
+where
+    A: ZipDeclaration,
     P: IntoPartition,
     P::Given<A::GivenPartitions>: AtMostFour,
 {
@@ -124,6 +182,7 @@ where
     A: PartitionDeclaration + DecryptFold,
     P: IntoPartition,
     P::Given<A::GivenPartitions>: AtMostFour,
+    P::GivenAtDecryption<A::DecryptPartitions>: AtMostFour,
 {
 }
 

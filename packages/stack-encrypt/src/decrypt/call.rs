@@ -7,7 +7,7 @@ use zeroize::Zeroize;
 
 use crate::cipher::{walk_opened, CipherRef};
 use crate::context::{GivenValues, OuterContext};
-use crate::decrypt::DecryptFold;
+use crate::decrypt::{DecryptFold, Expectation};
 use crate::{Decrypt, Pending, StackCipherText};
 
 /// One call of
@@ -17,7 +17,9 @@ use crate::{Decrypt, Pending, StackCipherText};
 /// Nothing is sent. The call waits for the values of the
 /// [`given`](crate::context::given()) parts of the declaration, as an
 /// [`EncryptCall`](crate::encrypt::EncryptCall) does. The caller gives the
-/// values that it gave to encrypt. A call that has every value can be
+/// values that it gave to encrypt, but not the value of a
+/// [label](crate::context::label()): the encrypted value has that one.
+/// [`expect`](Self::expect) says what a label must be. A call that has every value can be
 /// awaited:
 ///
 /// ```
@@ -70,7 +72,7 @@ pub struct DecryptCall<'a, D, T, K, P, B> {
     needs: PhantomData<fn() -> (P, B)>,
 }
 
-impl<'a, D, T, K> DecryptCall<'a, D, T, K, D::GivenPartitions, D::GivenBinds>
+impl<'a, D, T, K> DecryptCall<'a, D, T, K, D::DecryptPartitions, D::DecryptBinds>
 where
     D: DecryptFold,
 {
@@ -215,6 +217,66 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
         V: GivenValues<B>,
     {
         self.with_outer(|outer| outer.with_given_binds(values.into_parts()))
+    }
+
+    /// Say what a label of the encrypted value must be.
+    ///
+    /// At decryption, the value of a [label](crate::context::label()) comes
+    /// from the encrypted value. Nothing authenticates a label before
+    /// the ciphertext opens under it. So an encrypted value that was
+    /// moved to the place of another one still decrypts, as the value
+    /// that it was.
+    ///
+    /// `expect` is the check for that. The label is compared with
+    /// `expected` before any key is requested, and a label that differs
+    /// is refused:
+    ///
+    /// ```
+    /// use stack_encrypt::context::{given, label, UniqueId};
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::kms::FakeDataKeySource;
+    /// use stack_encrypt::{segment, Error, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// let cipher = StackCipher::builder()
+    ///     .kms(FakeDataKeySource::new())
+    ///     .init()
+    ///     .await?;
+    /// let keyset = cipher.default_keyset();
+    /// let email = ciphertext()
+    ///     .path(segment!("users"))
+    ///     .bind(label(given::<UniqueId<u128>>()));
+    ///
+    /// // Encryption: the caller gives the unique ID. It is written as a
+    /// // label too.
+    /// let encrypted = email
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_bind(UniqueId(9))
+    ///     .await?;
+    ///
+    /// // Decryption: the label gives the unique ID. The caller says the
+    /// // ID of the record that it reads.
+    /// let moved = email
+    ///     .decrypt::<String, _>(encrypted, &cipher)
+    ///     .expect(UniqueId(8))
+    ///     .await;
+    ///
+    /// assert!(matches!(moved, Err(Error::ContextMismatch { .. })));
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// A call takes one value, a tuple of two, or one value in each of
+    /// two calls of `expect`.
+    ///
+    /// `expect` is optional. A call with no expectation decrypts under
+    /// the labels that the encrypted value has.
+    pub fn expect<E>(self, expected: E) -> Self
+    where
+        E: Expectation<D>,
+    {
+        self.with_outer(|outer| expected.expected_in(outer))
     }
 
     /// This call with the values from the caller changed by `change`, and

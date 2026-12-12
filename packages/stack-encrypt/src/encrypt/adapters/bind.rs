@@ -6,7 +6,9 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{AtMostFour, IntoBind, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration};
-use crate::encrypt::{BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration};
+use crate::encrypt::{
+    Declaration, EncryptFold, EncryptionDeclaration, PathLabelling, ZipDeclaration,
+};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a bind. See [`Declaration::bind`].
@@ -20,8 +22,19 @@ where
     /// The declaration inside, and `outer` with this adapter's bind
     /// added. Encryption and decryption both call it, so the two add the
     /// same part.
-    fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
+    pub(crate) fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
         let bind = self.1.into_bind(&mut outer);
+        (self.0, outer.preceded_by_bind(bind))
+    }
+
+    /// [`inside`](Self::inside) at decryption. A bind that is a label is
+    /// read from `encrypted`.
+    pub(crate) fn inside_at_decryption(
+        self,
+        encrypted: &mut StackCipherText,
+        mut outer: OuterContext,
+    ) -> (A, OuterContext) {
+        let bind = self.1.into_bind_at_decryption(encrypted, &mut outer);
         (self.0, outer.preceded_by_bind(bind))
     }
 }
@@ -36,6 +49,15 @@ where
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = B::Given<A::GivenBinds>;
+
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic(
+        self,
+        outer: OuterContext,
+    ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        let (inside, outer) = self.inside(outer);
+        inside.to_dynamic(outer)
+    }
 }
 
 impl<A, B> EncryptFold for Bind<A, B>
@@ -73,7 +95,11 @@ where
     A: DecryptFold,
     B: IntoBind,
     B::Given<A::GivenBinds>: AtMostFour,
+    B::GivenAtDecryption<A::DecryptBinds>: AtMostFour,
 {
+    type DecryptPartitions = A::DecryptPartitions;
+    type DecryptBinds = B::GivenAtDecryption<A::DecryptBinds>;
+
     fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
@@ -83,7 +109,7 @@ where
     where
         K: 'a,
     {
-        let (inside, outer) = self.inside(outer);
+        let (inside, outer) = self.inside_at_decryption(encrypted, outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
 }
@@ -91,8 +117,41 @@ where
 // A `Bind` takes no path and no partition. So every bind is after every
 // path and every partition.
 
+/// A declaration that takes a bind, with [`bind`](Declaration::bind): a
+/// declaration whose last call was a path or a partition.
+///
+/// This trait is the bound of that method. A declaration that does not
+/// have it does not compile with `.bind(..)`, and the text of the trait
+/// is what the compiler says.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not take a bind",
+    note = "a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`",
+    note = "a declaration takes one bind, and a value in the clear takes none"
+)]
+pub trait BindDeclaration: Declaration {}
+
 // A `Bind` does not take a bind. A declaration has at most one. The only
 // bind is a `UniqueId`. Each name is used once.
+
+/// A `Bind` takes no path. So only
+/// [`PathDeclaration`](crate::encrypt::PathDeclaration) refuses one.
+impl<A, B, Segment> PathLabelling<Segment> for Bind<A, B>
+where
+    A: Declaration,
+    B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
+{
+}
+
+/// A declaration with a bind can be a side of a `zip`, when the
+/// declaration inside can.
+impl<A, B> ZipDeclaration for Bind<A, B>
+where
+    A: ZipDeclaration,
+    B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
+{
+}
 
 /// A bind is a part of the context of a ciphertext. So a declaration with
 /// a bind can encrypt.
@@ -111,6 +170,7 @@ where
     A: BindDeclaration + DecryptFold,
     B: IntoBind,
     B::Given<A::GivenBinds>: AtMostFour,
+    B::GivenAtDecryption<A::DecryptBinds>: AtMostFour,
 {
 }
 

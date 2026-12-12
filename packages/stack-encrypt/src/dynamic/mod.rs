@@ -100,6 +100,7 @@
 //! binding has to be taught, and an exhaustive match is how the compiler
 //! tells a binding author that.
 mod context;
+mod declaration;
 mod json;
 mod json_query;
 mod kind;
@@ -127,6 +128,7 @@ pub mod value;
 /// the engine through this module.
 pub use crate::index::json::JsonPlaintext;
 pub use context::{borrowed, context};
+pub use declaration::{DynamicCiphertext, DynamicDeclaration, DynamicValue, NotDynamic};
 pub use json::{json_frame, read_json, JsonValueError};
 pub use kind::{admits, not_admitted, read};
 pub use label::IntoLabel;

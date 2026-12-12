@@ -22,6 +22,15 @@
 //! | [`ciphertext()`] | `c` | The sealed value |
 //! | [`passthrough()`] | `passthrough` | The value in the clear, not authenticated |
 //!
+//! A [`ciphertext()`] also writes one node for each
+//! [label](crate::context::label()) of its context, after its own output:
+//!
+//! | Label | Output key | The node |
+//! |---|---|---|
+//! | A path, with every segment labelled | `path` | The list of the segments, in the clear |
+//! | A labelled [`TenantId`](crate::context::TenantId) | `tenant_id` | The value, in the clear |
+//! | A labelled [`UniqueId`](crate::context::UniqueId) | `unique_id` | The value, in the clear |
+//!
 //! An adapter takes a declaration and returns a small struct. That struct
 //! is a declaration too, as an adapter of [`Iterator`] is an iterator.
 //!
@@ -75,13 +84,13 @@
 //! it can make. Each trait below is one of those rules. A declaration that
 //! breaks a rule does not compile.
 //!
-//! | Declaration | `.path` | `.partition` | `.bind` |
-//! |---|---|---|---|
-//! | [`ciphertext()`] | Yes | No | No |
-//! | [`passthrough()`] | No | No | No |
-//! | A declaration with a path | Yes | Yes | Yes |
-//! | A declaration with a partition | No | No | Yes |
-//! | A declaration with a bind | No | No | No |
+//! | Declaration | `.path` | `.partition` | `.bind` | `.zip` |
+//! |---|---|---|---|---|
+//! | [`ciphertext()`] | Yes | No | No | Yes |
+//! | [`passthrough()`] | No | No | No | No |
+//! | A declaration with a path | Yes | Yes | Yes | Yes |
+//! | A declaration with a partition | No | No | Yes | Yes |
+//! | A declaration with a bind | No | No | No | Yes |
 //!
 //! | Value | `.partition` | `.bind` |
 //! |---|---|---|
@@ -93,11 +102,13 @@
 //! |---|---|---|
 //! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], and a declaration with a path |
 //! | [`PartitionDeclaration`] | Takes a partition | A declaration with a path and no later part |
+//! | [`PathLabelling`] | Takes a path that is a label, or one that is not | [`ciphertext()`] takes either. A declaration with a path takes the kind of its last segment |
 //! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
+//! | [`ZipDeclaration`] | Can be a side of a `zip` | Every operation and adapter here but [`passthrough()`] |
 //! | [`EncryptFold`] | Has the steps of encryption | Every operation and adapter here |
-//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], and an adapter over a declaration that has it |
+//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], and an adapter over a declaration that has it |
 //! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, and [`passthrough()`] |
-//! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: it has a ciphertext, and each ciphertext in it has a context | A ciphertext with a path |
+//! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, and [`passthrough()`] |
 //!
 //! # The outputs
 //!
@@ -172,10 +183,10 @@ pub mod operations;
 pub(crate) mod outputs;
 pub mod traits;
 
-pub use adapters::{Bind, Partition, Path, Zip};
+pub use adapters::{
+    Bind, BindDeclaration, Partition, PartitionDeclaration, Path, PathDeclaration, PathLabelling,
+    Zip, ZipDeclaration,
+};
 pub use call::EncryptCall;
 pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
-pub use traits::{
-    BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PartitionDeclaration,
-    PathDeclaration, WalkError,
-};
+pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, WalkError};

@@ -37,15 +37,21 @@
 //! | Declaration | What it opens |
 //! |---|---|
 //! | [`ciphertext()`](crate::encrypt::ciphertext) | The sealed value, under `c` |
-//! | [`passthrough()`](crate::encrypt::passthrough) | Nothing: it does not decrypt |
+//! | [`passthrough()`](crate::encrypt::passthrough) | Nothing. It reads the value in the clear, under `passthrough`, and requests no key |
 //! | [`a.path(path)`](crate::encrypt::Declaration::path) | What `a` opens, with `path` as the next part of its context |
 //! | [`a.partition(value)`](crate::encrypt::Declaration::partition) | What `a` opens, with `value` as the next part of its context |
 //! | [`a.bind(value)`](crate::encrypt::Declaration::bind) | What `a` opens, with `value` as the next part of its context |
 //! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
+//!
+//! An adapter whose value is a [label](crate::context::label()) reads
+//! that value from the encrypted value, and not from the declaration or
+//! the caller. [`DecryptCall::expect`] says what a label must be.
 
 mod call;
+mod expect;
 mod traits;
 
 pub use call::DecryptCall;
+pub use expect::{Expectation, ExpectsBind, ExpectsPartition};
 
 pub use traits::{DecryptFold, DecryptionDeclaration};

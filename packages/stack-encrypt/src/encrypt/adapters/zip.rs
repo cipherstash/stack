@@ -7,7 +7,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
-use crate::encrypt::{outputs, Declaration, EncryptFold};
+use crate::encrypt::{outputs, Declaration, EncryptFold, PathLabelling};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// Two declarations that read one walk, under the same outer context. See
@@ -26,6 +26,43 @@ where
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = A::GivenBinds;
+}
+
+/// A `Zip` takes no path. So only
+/// [`PathDeclaration`](crate::encrypt::PathDeclaration) refuses one.
+impl<A, B, Segment> PathLabelling<Segment> for Zip<A, B>
+where
+    A: Declaration,
+    B: Declaration<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
+{
+}
+
+/// A declaration that can be a side of a [`zip`](Declaration::zip).
+///
+/// A [`ciphertext()`](crate::encrypt::ciphertext) can. So can a path, a
+/// partition or a bind over one, and a `zip` of two.
+///
+/// A [`passthrough()`](crate::encrypt::passthrough) cannot. A `zip` gives
+/// one value to both of its sides. So the other side would seal the
+/// value. The passthrough would keep the same value in the clear beside
+/// it.
+///
+/// This trait is the bound of that method, for both sides. The text of
+/// the trait is what the compiler says for a side that does not have it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be a side of a `zip`",
+    note = "a `zip` gives one value to both sides. A value in the clear would be beside its own ciphertext",
+    note = "a value in the clear has one output: use `passthrough()` alone"
+)]
+pub trait ZipDeclaration: Declaration {}
+
+/// A `zip` can be a side of another `zip`.
+impl<A, B> ZipDeclaration for Zip<A, B>
+where
+    A: ZipDeclaration,
+    B: ZipDeclaration
+        + Declaration<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
+{
 }
 
 /// Both sides encrypt. The outputs of the second side follow the outputs
@@ -68,6 +105,9 @@ where
     A: DecryptFold,
     B: Declaration<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
 {
+    type DecryptPartitions = A::DecryptPartitions;
+    type DecryptBinds = A::DecryptBinds;
+
     fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
@@ -85,13 +125,54 @@ where
 mod tests {
     use super::*;
     use crate::cipher::walk_opened;
-    use crate::encrypt::{ciphertext, passthrough, EncryptionDeclaration as _};
+    use crate::encrypt::{ciphertext, passthrough, EncryptionDeclaration as _, Passthrough};
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
     use crate::{CipherText, Encrypt as _, Error, StackCipher};
 
     // No type says that a `Zip` can encrypt or decrypt yet. So these tests
     // call the steps of a declaration themselves, under the context `users`.
+
+    /// A stand-in for an operation that has no decrypt step, as a term
+    /// operation has none. It writes what a passthrough writes, under the
+    /// key `passthrough`. A passthrough is not a side of a `zip`. This
+    /// module has no other operation.
+    #[derive(Clone, Copy)]
+    struct WritesOnly;
+
+    fn writes_only() -> WritesOnly {
+        WritesOnly
+    }
+
+    impl PrivateTrait for WritesOnly {}
+
+    impl Declaration for WritesOnly {
+        type GivenPartitions = ();
+        type GivenBinds = ();
+    }
+
+    impl EncryptFold for WritesOnly {
+        type StagedPlaintext = <Passthrough as EncryptFold>::StagedPlaintext;
+        type Sink<'s> = <Passthrough as EncryptFold>::Sink<'s>;
+
+        fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
+            EncryptFold::sink(&Passthrough, staged)
+        }
+
+        fn fold_encrypt<'a, K>(
+            self,
+            staged: Self::StagedPlaintext,
+            cipher: &'a KeysetCipher<'_, K>,
+            outer: OuterContext,
+        ) -> Pending<'a, StackCipherText, K>
+        where
+            K: 'static,
+        {
+            passthrough().fold_encrypt(staged, cipher, outer)
+        }
+    }
+
+    impl ZipDeclaration for WritesOnly {}
 
     /// The outer context of a declaration with the one path `users`.
     fn users() -> OuterContext {
@@ -132,8 +213,8 @@ mod tests {
         async fn gives_the_outputs_of_the_first_side_then_the_second() {
             let cipher = cipher().await;
 
-            let sealed_first = seal(&cipher, ciphertext().zip(passthrough())).await;
-            let sealed_second = seal(&cipher, passthrough().zip(ciphertext())).await;
+            let sealed_first = seal(&cipher, ciphertext().zip(writes_only())).await;
+            let sealed_second = seal(&cipher, writes_only().zip(ciphertext())).await;
 
             assert_eq!(
                 keys(sealed_first),
@@ -150,7 +231,7 @@ mod tests {
         #[tokio::test]
         async fn encrypts_two_values_with_one_zip() {
             let cipher = cipher().await;
-            let zip = ciphertext().zip(passthrough());
+            let zip = ciphertext().zip(writes_only());
 
             let first = seal(&cipher, zip).await;
             let second = seal(&cipher, zip).await;
@@ -196,7 +277,7 @@ mod tests {
                     .collect()
             };
 
-            let both = seal(&cipher, passthrough().zip(passthrough())).await;
+            let both = seal(&cipher, writes_only().zip(writes_only())).await;
             let alone = passthrough()
                 .encrypt(7u64, &cipher.default_keyset())
                 .await
@@ -233,9 +314,9 @@ mod tests {
         #[tokio::test]
         async fn opens_what_the_first_side_opens() {
             let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, ciphertext().zip(passthrough())).await;
+            let mut encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
 
-            let zip = ciphertext().zip(passthrough());
+            let zip = ciphertext().zip(writes_only());
             let opened = open(&cipher, zip, &mut encrypted, users()).await;
 
             assert_eq!(
@@ -248,9 +329,9 @@ mod tests {
         #[tokio::test]
         async fn leaves_the_outputs_of_the_second_side() {
             let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, ciphertext().zip(passthrough())).await;
+            let mut encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
 
-            let zip = ciphertext().zip(passthrough());
+            let zip = ciphertext().zip(writes_only());
             let _ = open(&cipher, zip, &mut encrypted, users()).await;
 
             assert_eq!(
@@ -265,7 +346,7 @@ mod tests {
             let cipher = cipher().await;
             // The encrypted value has one `c`. The first side takes it. A
             // second side that was opened would find no `c`, and refuse.
-            let mut encrypted = seal(&cipher, ciphertext().zip(passthrough())).await;
+            let mut encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
 
             let zip = ciphertext().zip(ciphertext());
             let opened = open(&cipher, zip, &mut encrypted, users()).await;
@@ -280,9 +361,9 @@ mod tests {
         #[tokio::test]
         async fn does_not_open_under_another_context() {
             let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, ciphertext().zip(passthrough())).await;
+            let mut encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
 
-            let zip = ciphertext().zip(passthrough());
+            let zip = ciphertext().zip(writes_only());
             let refused = open(&cipher, zip, &mut encrypted, with_paths(["teams"]))
                 .await
                 .err();

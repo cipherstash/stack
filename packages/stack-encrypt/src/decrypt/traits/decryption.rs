@@ -6,7 +6,7 @@ use crate::cipher::CipherRef;
 use crate::decrypt::{DecryptCall, DecryptFold};
 use crate::{Decrypt, StackCipherText};
 
-/// A declaration that can decrypt: it has a ciphertext to open, and each
+/// A declaration that can decrypt: it has a value to read back, and each
 /// ciphertext in it has a context.
 ///
 /// The declaration that encrypted a value decrypts it. So the paths, the
@@ -47,11 +47,11 @@ use crate::{Decrypt, StackCipherText};
 /// | Declaration | Can decrypt |
 /// |---|---|
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | No: it has no context |
-/// | [`passthrough()`](crate::encrypt::passthrough) | No: it has no ciphertext to open |
+/// | [`passthrough()`](crate::encrypt::passthrough) | Yes: it has no context to need. It reads the value in the clear, and nothing authenticates that value |
 /// | `a` with a path, a partition or a bind | When `a` takes that part and has the decrypt step |
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot decrypt",
-    note = "a declaration decrypts when it has a ciphertext, and each ciphertext in it has a context"
+    note = "a declaration decrypts when each ciphertext in it has a context"
 )]
 pub trait DecryptionDeclaration: DecryptFold {
     /// Decrypt `encrypted` into a `T`, as this declaration says.
@@ -134,7 +134,7 @@ pub trait DecryptionDeclaration: DecryptFold {
         self,
         encrypted: StackCipherText,
         cipher: impl Into<CipherRef<'a, K>>,
-    ) -> DecryptCall<'a, Self, T, K, Self::GivenPartitions, Self::GivenBinds>
+    ) -> DecryptCall<'a, Self, T, K, Self::DecryptPartitions, Self::DecryptBinds>
     where
         T: Decrypt + Zeroize + 'a,
         K: 'a,

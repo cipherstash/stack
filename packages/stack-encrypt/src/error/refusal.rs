@@ -863,6 +863,9 @@ reasons! {
         ContextNotUtf8 => "context_not_utf8", "a context string is not UTF-8";
         /// A context renders empty.
         EmptyContext => "empty_context", "the context renders empty";
+        /// The value of a label is not text, bytes, an integer or a list
+        /// of those. So it has no frame to write in the encrypted value.
+        LabelKind => "label_kind", "the value of a label is not text, bytes, an integer or a list of those";
         /// A part of the plan's `"bind"` list is empty. A binding ties a row
         /// to a context of its own, and an empty one would bind every row
         /// to one context.
@@ -995,6 +998,12 @@ reasons! {
         NoCiphertextNode => "no_ciphertext_node", r#"no "c" node"#;
         /// A stored passthrough field has no `"passthrough"` node.
         NoPassthroughNode => "no_passthrough_node", r#"no "passthrough" node"#;
+        /// The declaration names a label, and the encrypted value has no
+        /// node for it.
+        NoLabelNode => "no_label_node", "no node for a label that the declaration names";
+        /// A node under the key of a label is not a label, or its value is
+        /// not one that a label can have.
+        NotLabel => "not_label", "a node under the key of a label is not a label with a value that a label can have";
         /// A stored target field has no `"eql"` node.
         NoEqlNode => "no_eql_node", r#"no "eql" node"#;
         /// A stored `"passthrough"` or `"eql"` node is not a passthrough

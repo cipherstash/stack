@@ -1,9 +1,13 @@
 //! The [`Declaration`] trait.
 
 use crate::__private::PrivateTrait;
+#[cfg(feature = "dynamic")]
+use crate::context::OuterContext;
 use crate::context::{AtMostFour, IntoBind, IntoPartition, IntoPath};
 use crate::encrypt::adapters::{Bind, Partition, Path, Zip};
-use crate::encrypt::{BindDeclaration, PartitionDeclaration, PathDeclaration};
+use crate::encrypt::{
+    BindDeclaration, PartitionDeclaration, PathDeclaration, PathLabelling, ZipDeclaration,
+};
 
 /// How one value is encrypted, and how it is decrypted.
 ///
@@ -169,7 +173,7 @@ pub trait Declaration: Sized + PrivateTrait {
     /// ```
     fn path<P>(self, path: P) -> Path<Self, P>
     where
-        Self: PathDeclaration,
+        Self: PathDeclaration + PathLabelling<P>,
         P: IntoPath,
     {
         Path(self, path)
@@ -327,6 +331,21 @@ pub trait Declaration: Sized + PrivateTrait {
         Bind(self, bind)
     }
 
+    /// This declaration as data, with the context that the adapters
+    /// outside it added to `outer`.
+    ///
+    /// An adapter adds its own to `outer` and asks the declaration inside
+    /// it, as the folds do. An operation reads `outer`.
+    #[cfg(feature = "dynamic")]
+    #[doc(hidden)]
+    fn to_dynamic(
+        self,
+        outer: OuterContext,
+    ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        let _ = outer;
+        Err(crate::dynamic::NotDynamic::Kind)
+    }
+
     /// This declaration and `other`, from one walk of the value, under the
     /// same outer context.
     ///
@@ -335,25 +354,32 @@ pub trait Declaration: Sized + PrivateTrait {
     /// | Encryption | The outputs of this declaration, then the outputs of `other` |
     /// | Decryption | What this declaration opens. `other` is not opened |
     ///
-    /// So the declaration that decrypts goes first. A `Zip` whose first
-    /// side has no decrypt step has none, and the compiler says so:
+    /// So the declaration that decrypts goes first:
     ///
     /// ```
     /// use stack_encrypt::decrypt::DecryptFold;
-    /// use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
     ///
     /// fn has_the_decrypt_step(_: &impl DecryptFold) {}
     ///
-    /// has_the_decrypt_step(&ciphertext().zip(passthrough()));
+    /// has_the_decrypt_step(&ciphertext().zip(ciphertext()));
+    /// ```
+    ///
+    /// One value goes to both sides. So a
+    /// [`passthrough()`](crate::encrypt::passthrough) is not a side of a
+    /// `zip`: the value would be in the clear beside its own ciphertext.
+    /// It does not compile on either side:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
+    ///
+    /// let both = ciphertext().zip(passthrough());
     /// ```
     ///
     /// ```compile_fail
-    /// use stack_encrypt::decrypt::DecryptFold;
     /// use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
     ///
-    /// fn has_the_decrypt_step(_: &impl DecryptFold) {}
-    ///
-    /// has_the_decrypt_step(&passthrough().zip(ciphertext()));
+    /// let both = passthrough().zip(ciphertext());
     /// ```
     ///
     /// Both sides are under the same outer context. So both take the same
@@ -361,7 +387,9 @@ pub trait Declaration: Sized + PrivateTrait {
     /// parts as this declaration.
     fn zip<B>(self, other: B) -> Zip<Self, B>
     where
-        B: Declaration<GivenPartitions = Self::GivenPartitions, GivenBinds = Self::GivenBinds>,
+        Self: ZipDeclaration,
+        B: ZipDeclaration
+            + Declaration<GivenPartitions = Self::GivenPartitions, GivenBinds = Self::GivenBinds>,
     {
         Zip(self, other)
     }

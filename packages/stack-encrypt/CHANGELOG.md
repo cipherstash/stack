@@ -18,7 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     tree's reader calls it. The default refuses the label.
   - A label needs no data key. It counts as nothing sealed.
   - A record or a row that is a label is refused, naming `Found::Label`.
-  - Nothing writes a label yet, and nothing reads one as context.
+  - A declaration writes a label for a value that `context::label(..)`
+    takes, and reads it back as context at decryption. The record path
+    writes no label.
 
 ### Changed
 

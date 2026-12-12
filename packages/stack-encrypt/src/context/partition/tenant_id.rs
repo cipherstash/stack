@@ -3,7 +3,8 @@
 use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
-use crate::context::{Given, IntoPartition, OuterContext};
+use crate::context::named;
+use crate::context::{Given, IntoPartition, Label, Labelled};
 use crate::{ContextPiece, IntoContext, IntoNonEmpty, MaybeEmpty};
 
 /// The name of a [`TenantId`] in a context.
@@ -11,7 +12,14 @@ const TENANT_ID: &str = "tenant_id";
 
 /// A [`TenantId`] as it is in a context: the pair of its name and `value`.
 fn named<'a>(value: ContextPiece<'a>) -> ContextPiece<'a> {
-    ContextPiece::List(vec![ContextPiece::Text(TENANT_ID.into()), value])
+    named::pair(TENANT_ID, value)
+}
+
+/// The value of the [`TenantId`] that `piece` is, or `None` when `piece` is
+/// not the pair that [`named()`] makes.
+#[cfg(feature = "dynamic")]
+pub(crate) fn tenant_id_value<'p, 'a>(piece: &'p ContextPiece<'a>) -> Option<&'p ContextPiece<'a>> {
+    named::value_of(TENANT_ID, piece)
 }
 
 /// The ID of a tenant: a partition.
@@ -65,6 +73,46 @@ pub struct TenantId<T>(#[non_sensitive] pub T);
 
 impl<T> PrivateTrait for TenantId<T> {}
 
+/// A labelled tenant ID is a label. Its node is under `tenant_id`.
+impl<T> Label for Labelled<TenantId<T>> {
+    const KEY: &'static str = TENANT_ID;
+}
+
+/// So is a labelled tenant ID that the caller gives.
+impl<T> Label for Labelled<Given<TenantId<T>>> {
+    const KEY: &'static str = TENANT_ID;
+}
+
+/// As data, a tenant ID is a map with the one key `tenant_id`:
+/// `{ "tenant_id": 42 }`.
+#[cfg(feature = "dynamic")]
+impl<T> serde::Serialize for TenantId<T>
+where
+    T: serde::Serialize,
+{
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        named::serialize(TENANT_ID, &self.0, serializer)
+    }
+}
+
+/// A tenant ID is read from a map with the one key `tenant_id`. A map with
+/// another key is refused.
+#[cfg(feature = "dynamic")]
+impl<'de, T> serde::Deserialize<'de> for TenantId<T>
+where
+    T: serde::Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        named::deserialize(TENANT_ID, deserializer).map(Self)
+    }
+}
+
 /// The pair of the name `tenant_id` and the value.
 impl<'a, T> IntoContext<'a> for TenantId<T>
 where
@@ -92,9 +140,10 @@ where
     V::Value: IntoContext<'c>,
 {
     type Given<Inner> = Inner;
+    type GivenAtDecryption<Inner> = Inner;
 
-    fn into_partition(self, _: &mut OuterContext) -> ContextPiece<'static> {
-        named(self.0.into_non_empty().into_context().into_owned())
+    fn into_declared(self) -> Option<ContextPiece<'static>> {
+        Some(named(self.0.into_non_empty().into_context().into_owned()))
     }
 }
 
@@ -104,15 +153,17 @@ where
     T: IntoContext<'static> + MaybeEmpty,
 {
     type Given<Inner> = (TenantId<T>, Inner);
+    type GivenAtDecryption<Inner> = (TenantId<T>, Inner);
 
-    fn into_partition(self, outer: &mut OuterContext) -> ContextPiece<'static> {
-        outer.take_given_partition()
+    fn into_declared(self) -> Option<ContextPiece<'static>> {
+        None
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::context::OuterContext;
     use crate::context::{given, GivenValues};
     use crate::{nonempty, Label};
 
@@ -202,6 +253,55 @@ mod tests {
                 given::<TenantId<u64>>().into_partition(&mut outer),
                 pair("tenant_id", ContextPiece::U64(42)),
                 "the partition should be the tenant ID that the caller gave"
+            );
+        }
+    }
+
+    #[cfg(feature = "dynamic")]
+    mod given_a_tenant_id_as_data {
+        use serde_json::json;
+
+        use super::*;
+
+        #[test]
+        fn is_written_under_its_name() {
+            assert_eq!(
+                serde_json::to_value(TenantId(42u64)).ok(),
+                Some(json!({ "tenant_id": 42 })),
+                "a tenant ID should be written under `tenant_id`"
+            );
+        }
+
+        #[test]
+        fn is_read_from_under_its_name() {
+            let read: Option<TenantId<u64>> =
+                serde_json::from_value(json!({ "tenant_id": 42 })).ok();
+
+            assert_eq!(
+                read,
+                Some(TenantId(42)),
+                "a tenant ID should be read from under `tenant_id`"
+            );
+        }
+
+        #[test]
+        fn is_read_back_from_its_pair_in_a_context() {
+            let piece = TenantId(42u64).into_context();
+
+            assert_eq!(
+                tenant_id_value(&piece),
+                Some(&ContextPiece::U64(42)),
+                "the value of a tenant ID should be read back from its pair"
+            );
+        }
+
+        #[test]
+        fn is_not_read_from_the_name_of_another_kind() {
+            let read: Result<TenantId<u64>, _> = serde_json::from_value(json!({ "unique_id": 42 }));
+
+            assert!(
+                read.is_err(),
+                "the name of another kind should be refused, got: {read:?}"
             );
         }
     }

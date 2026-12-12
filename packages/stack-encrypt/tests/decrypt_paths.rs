@@ -21,8 +21,8 @@ const EMAIL: &str = "ada@example.com";
 
 /// The declaration that seals [`EMAIL`]: a ciphertext under
 /// `(users, email)`.
-fn users_email(
-) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptionDeclaration {
+fn users_email() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+       + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()> {
     ciphertext().path(segment!("users")).path(segment!("email"))
 }
 

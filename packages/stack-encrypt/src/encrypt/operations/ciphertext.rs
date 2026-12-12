@@ -4,13 +4,16 @@ use recipher_aead::{EncryptSink, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
+use crate::context::frame_of;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
-use crate::encrypt::{outputs, Declaration, EncryptFold, PathDeclaration};
+use crate::encrypt::{
+    outputs, Declaration, EncryptFold, PathDeclaration, PathLabelling, ZipDeclaration,
+};
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
     Context, ContextPiece, Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher, Node,
-    Pending, StackCipherText, Unspecified,
+    PassthroughFrame, Pending, StackCipherText, Unspecified,
 };
 
 /// Seal the value. [`ciphertext()`] returns it.
@@ -33,6 +36,15 @@ impl PrivateTrait for Ciphertext {}
 impl Declaration for Ciphertext {
     type GivenPartitions = ();
     type GivenBinds = ();
+
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic(
+        self,
+        outer: OuterContext,
+    ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        crate::dynamic::DynamicCiphertext::from_outer(&outer)
+            .map(crate::dynamic::DynamicDeclaration::Ciphertext)
+    }
 }
 
 impl EncryptFold for Ciphertext {
@@ -62,11 +74,14 @@ impl EncryptFold for Ciphertext {
         };
         seal_pending(cipher, tree, under.aad, under.descriptor)
             .under_context(under.context.clone(), under.context)
-            .map(outputs::ciphertext)
+            .map(move |sealed| outputs::with_labels(outputs::ciphertext(sealed), under.labels))
     }
 }
 
 impl DecryptFold for Ciphertext {
+    type DecryptPartitions = ();
+    type DecryptBinds = ();
+
     fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
@@ -100,6 +115,8 @@ struct Under {
     descriptor: Descriptor,
     /// What each leaf's AAD is derived from.
     aad: Context<'static>,
+    /// The node of each label of the context, with its key.
+    labels: Vec<(&'static str, PassthroughFrame)>,
 }
 
 impl Under {
@@ -110,6 +127,7 @@ impl Under {
     ///   an `OuterContext` that this crate made with no part.
     /// - [`Error::DescriptorTooLong`] when the descriptor of the context is
     ///   too long.
+    /// - `label_kind` when the value of a label has no frame.
     fn new(outer: &OuterContext) -> Result<Self, Error> {
         outer.check()?;
         let context = outer
@@ -118,10 +136,16 @@ impl Under {
         let descriptor = Descriptor::from_piece(&context);
         descriptor.check()?;
         let aad = context.clone().into_aad().into_owned();
+        let labels = outer
+            .labels()
+            .into_iter()
+            .map(|(key, value)| frame_of(&value).map(|frame| (key, frame)))
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             context,
             descriptor,
             aad,
+            labels,
         })
     }
 }
@@ -129,6 +153,12 @@ impl Under {
 /// A ciphertext takes a path. A partition or a bind needs a path before
 /// it, so a ciphertext with no path takes neither.
 impl PathDeclaration for Ciphertext {}
+
+/// The first segment of a path can be a label, or not.
+impl<Segment> PathLabelling<Segment> for Ciphertext {}
+
+/// A ciphertext can be a side of a `zip`.
+impl ZipDeclaration for Ciphertext {}
 
 #[cfg(test)]
 mod tests {
@@ -193,6 +223,119 @@ mod tests {
                 opened.expect("`users` should open the ciphertext"),
                 7,
                 "the value should be sealed under the context it was handed"
+            );
+        }
+    }
+
+    mod given_a_context_with_labels {
+        use recipher_aead::plaintext::Encrypt;
+        use recipher_aead::{to_frame, OwnedFrame};
+
+        use super::*;
+        use crate::context::{label, IntoBind as _, IntoPartition as _, IntoPath as _};
+        use crate::context::{TenantId, UniqueId};
+        use crate::segment;
+
+        /// The frame that a Rust value has.
+        fn frame_in_rust(value: impl Encrypt) -> Vec<u8> {
+            let buffer = to_frame(value).expect("the value should have a frame");
+            let frame = OwnedFrame::from_buffer(buffer).expect("the frame should be whole");
+            frame.frame().as_bytes().to_vec()
+        }
+
+        /// The outer context of
+        /// `.path(label(users)).path(label(email)).partition(label(TenantId(42))).bind(label(UniqueId(9)))`.
+        /// The adapter of the last call runs first.
+        fn labelled() -> OuterContext {
+            let mut outer = OuterContext::empty();
+            let bind = label(UniqueId(9u128)).into_bind(&mut outer);
+            let mut outer = outer.preceded_by_bind(bind);
+            let partition = label(TenantId(42u64)).into_partition(&mut outer);
+            let outer = outer.preceded_by_partition(partition);
+            let outer = label(segment!("email")).preceding(outer);
+            label(segment!("users")).preceding(outer)
+        }
+
+        /// Each output of `encrypted`: its key, and its frame when it is a
+        /// label.
+        fn outputs(encrypted: StackCipherText) -> Vec<(String, Option<Vec<u8>>)> {
+            match encrypted {
+                CipherText::Map(outputs) => outputs
+                    .into_iter()
+                    .map(|(key, node)| match node {
+                        CipherText::Label(frame) => (key, Some(frame.0)),
+                        _ => (key, None),
+                    })
+                    .collect(),
+                other => panic!("expected a map of outputs, got: {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn writes_one_node_for_each_label_after_the_ciphertext() {
+            let cipher = cipher().await;
+
+            let encrypted = seal(&cipher, labelled())
+                .await
+                .expect("the value should be sealed");
+
+            assert_eq!(
+                outputs(encrypted),
+                [
+                    ("c".to_owned(), None),
+                    (
+                        "path".to_owned(),
+                        Some(frame_in_rust(vec!["users", "email"]))
+                    ),
+                    ("tenant_id".to_owned(), Some(frame_in_rust(42u64))),
+                    ("unique_id".to_owned(), Some(frame_in_rust(9u128))),
+                ],
+                "each label should be a node with the frame of its value"
+            );
+        }
+
+        #[tokio::test]
+        async fn seals_under_the_context_that_it_has_with_no_label() {
+            let cipher = cipher().await;
+            let mut plain = OuterContext::empty();
+            let bind = UniqueId(9u128).into_bind(&mut plain);
+            let mut plain = plain.preceded_by_bind(bind);
+            let partition = TenantId(42u64).into_partition(&mut plain);
+            let plain = plain.preceded_by_partition(partition);
+            let plain = segment!("email").preceding(plain);
+            let plain = segment!("users").preceding(plain);
+            let mut encrypted = seal(&cipher, labelled())
+                .await
+                .expect("the value should be sealed");
+
+            let opened = ciphertext()
+                .fold_decrypt(&mut encrypted, (&cipher).into(), plain)
+                .await
+                .and_then(walk_opened::<u64>);
+
+            assert_eq!(
+                opened.ok(),
+                Some(7),
+                "a label should not change the context of the ciphertext"
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_a_label_with_a_value_that_has_no_frame() {
+            let cipher = cipher().await;
+            let mut outer = users();
+            outer.label("unique_id", &ContextPiece::Unit);
+
+            let refused = seal(&cipher, outer).await;
+
+            let reason = match &refused {
+                Err(Error::Input(refusal)) => refusal.reason(),
+                _ => None,
+            };
+            assert_eq!(
+                reason,
+                Some(Reason::LabelKind),
+                "a label with no frame should be refused, got: {refused:?}"
             );
         }
     }

@@ -3,7 +3,8 @@
 use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
-use crate::context::{Given, IntoBind, OuterContext};
+use crate::context::named;
+use crate::context::{Given, IntoBind, Label, Labelled};
 use crate::{ContextPiece, IntoContext, IntoNonEmpty, MaybeEmpty};
 
 /// The name of a [`UniqueId`] in a context.
@@ -11,7 +12,14 @@ const UNIQUE_ID: &str = "unique_id";
 
 /// A [`UniqueId`] as it is in a context: the pair of its name and `value`.
 fn named<'a>(value: ContextPiece<'a>) -> ContextPiece<'a> {
-    ContextPiece::List(vec![ContextPiece::Text(UNIQUE_ID.into()), value])
+    named::pair(UNIQUE_ID, value)
+}
+
+/// The value of the [`UniqueId`] that `piece` is, or `None` when `piece` is
+/// not the pair that [`named()`] makes.
+#[cfg(feature = "dynamic")]
+pub(crate) fn unique_id_value<'p, 'a>(piece: &'p ContextPiece<'a>) -> Option<&'p ContextPiece<'a>> {
+    named::value_of(UNIQUE_ID, piece)
 }
 
 /// An ID that is different for each value: a bind.
@@ -61,6 +69,46 @@ pub struct UniqueId<T>(#[non_sensitive] pub T);
 
 impl<T> PrivateTrait for UniqueId<T> {}
 
+/// A labelled unique ID is a label. Its node is under `unique_id`.
+impl<T> Label for Labelled<UniqueId<T>> {
+    const KEY: &'static str = UNIQUE_ID;
+}
+
+/// So is a labelled unique ID that the caller gives.
+impl<T> Label for Labelled<Given<UniqueId<T>>> {
+    const KEY: &'static str = UNIQUE_ID;
+}
+
+/// As data, a unique ID is a map with the one key `unique_id`:
+/// `{ "unique_id": 42 }`.
+#[cfg(feature = "dynamic")]
+impl<T> serde::Serialize for UniqueId<T>
+where
+    T: serde::Serialize,
+{
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        named::serialize(UNIQUE_ID, &self.0, serializer)
+    }
+}
+
+/// A unique ID is read from a map with the one key `unique_id`. A map with
+/// another key is refused.
+#[cfg(feature = "dynamic")]
+impl<'de, T> serde::Deserialize<'de> for UniqueId<T>
+where
+    T: serde::Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        named::deserialize(UNIQUE_ID, deserializer).map(Self)
+    }
+}
+
 /// The pair of the name `unique_id` and the value.
 impl<'a, T> IntoContext<'a> for UniqueId<T>
 where
@@ -88,9 +136,10 @@ where
     V::Value: IntoContext<'c>,
 {
     type Given<Inner> = Inner;
+    type GivenAtDecryption<Inner> = Inner;
 
-    fn into_bind(self, _: &mut OuterContext) -> ContextPiece<'static> {
-        named(self.0.into_non_empty().into_context().into_owned())
+    fn into_declared(self) -> Option<ContextPiece<'static>> {
+        Some(named(self.0.into_non_empty().into_context().into_owned()))
     }
 }
 
@@ -100,15 +149,17 @@ where
     T: IntoContext<'static> + MaybeEmpty,
 {
     type Given<Inner> = (UniqueId<T>, Inner);
+    type GivenAtDecryption<Inner> = (UniqueId<T>, Inner);
 
-    fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static> {
-        outer.take_given_bind()
+    fn into_declared(self) -> Option<ContextPiece<'static>> {
+        None
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::context::OuterContext;
     use crate::context::{given, GivenValues, TenantId};
     use crate::{nonempty, Label};
 
@@ -194,6 +245,55 @@ mod tests {
                 given::<UniqueId<u64>>().into_bind(&mut outer),
                 pair("unique_id", ContextPiece::U64(42)),
                 "the bind should be the unique ID that the caller gave"
+            );
+        }
+    }
+
+    #[cfg(feature = "dynamic")]
+    mod given_a_unique_id_as_data {
+        use serde_json::json;
+
+        use super::*;
+
+        #[test]
+        fn is_written_under_its_name() {
+            assert_eq!(
+                serde_json::to_value(UniqueId(42u64)).ok(),
+                Some(json!({ "unique_id": 42 })),
+                "a unique ID should be written under `unique_id`"
+            );
+        }
+
+        #[test]
+        fn is_read_from_under_its_name() {
+            let read: Option<UniqueId<u64>> =
+                serde_json::from_value(json!({ "unique_id": 42 })).ok();
+
+            assert_eq!(
+                read,
+                Some(UniqueId(42)),
+                "a unique ID should be read from under `unique_id`"
+            );
+        }
+
+        #[test]
+        fn is_read_back_from_its_pair_in_a_context() {
+            let piece = UniqueId(42u64).into_context();
+
+            assert_eq!(
+                unique_id_value(&piece),
+                Some(&ContextPiece::U64(42)),
+                "the value of a unique ID should be read back from its pair"
+            );
+        }
+
+        #[test]
+        fn is_not_read_from_the_name_of_another_kind() {
+            let read: Result<UniqueId<u64>, _> = serde_json::from_value(json!({ "tenant_id": 42 }));
+
+            assert!(
+                read.is_err(),
+                "the name of another kind should be refused, got: {read:?}"
             );
         }
     }

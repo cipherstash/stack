@@ -40,7 +40,8 @@ struct Calls {
 /// builds the same declaration each time it is called.
 async fn calls<D>(declaration: impl Fn() -> D) -> Calls
 where
-    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptionDeclaration,
+    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
 {
     let cipher = cipher().await;
     let keyset = cipher.default_keyset();
