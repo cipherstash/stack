@@ -177,21 +177,27 @@ pub fn check_shape<L>(node: &Node<L>) -> Result<(), Malformed> {
             {
                 return Err(Malformed);
             }
-            entries
-                .iter()
-                .filter(|(_, n)| !matches!(n, CipherText::Term(_)))
-                .try_for_each(|(_, n)| check_shape(n))
+            entries.iter().try_for_each(|(_, n)| match n {
+                CipherText::Term(_) => Ok(()),
+                CipherText::Label(frame) => frame.parse().map(|_| ()).map_err(|_| Malformed),
+                other => check_shape(other),
+            })
         }
         CipherText::Passthrough(frame) => frame.parse().map(|_| ()).map_err(|_| Malformed),
-        CipherText::Term(_) => Err(Malformed),
+        CipherText::Term(_) | CipherText::Label(_) => Err(Malformed),
         CipherText::Single(_) | CipherText::EmptySequence(_) | CipherText::EmptyMap(_) => Ok(()),
     }
 }
 
-/// Whether any of `nodes` holds something sealed: a passthrough and a term
-/// do not.
+/// Whether any of `nodes` holds something sealed: a passthrough, a term
+/// and a label do not.
 pub(crate) fn sealed_any<'n, L: 'n>(mut nodes: impl Iterator<Item = &'n Node<L>>) -> bool {
-    nodes.any(|n| !matches!(n, CipherText::Passthrough(_) | CipherText::Term(_)))
+    nodes.any(|n| {
+        !matches!(
+            n,
+            CipherText::Passthrough(_) | CipherText::Term(_) | CipherText::Label(_)
+        )
+    })
 }
 
 /// Every leaf of a tree mapped through `leaf`. `leaf` is given the AAD
@@ -231,6 +237,7 @@ pub(crate) fn map_under<L, M, E>(
         CipherText::EmptyMap(l) => CipherText::EmptyMap(leaf(l, &aad.for_empty_map())?),
         CipherText::Passthrough(p) => CipherText::Passthrough(p),
         CipherText::Term(term) => CipherText::Term(term),
+        CipherText::Label(label) => CipherText::Label(label),
     })
 }
 
@@ -267,7 +274,7 @@ pub fn leaves<L>(node: &Node<L>) -> Vec<&L> {
             | CipherText::EmptyMap(leaf) => out.push(leaf),
             CipherText::Sequence(items) => items.iter().for_each(|n| collect(n, out)),
             CipherText::Map(entries) => entries.iter().for_each(|(_, n)| collect(n, out)),
-            CipherText::Passthrough(_) | CipherText::Term(_) => {}
+            CipherText::Passthrough(_) | CipherText::Term(_) | CipherText::Label(_) => {}
         }
     }
     let mut out = Vec::new();
