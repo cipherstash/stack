@@ -134,6 +134,7 @@ fn leaf_bytes(node: StackCipherText) -> Node<Vec<u8>> {
         ),
         CipherText::Passthrough(payload) => CipherText::Passthrough(payload),
         CipherText::Term(term) => CipherText::Term(term),
+        CipherText::Label(label) => CipherText::Label(label),
     }
 }
 
@@ -162,6 +163,7 @@ fn sealed_values(node: Node<Vec<u8>>) -> Result<StackCipherText> {
         ),
         CipherText::Passthrough(payload) => CipherText::Passthrough(payload),
         CipherText::Term(term) => CipherText::Term(term),
+        CipherText::Label(label) => CipherText::Label(label),
     })
 }
 
