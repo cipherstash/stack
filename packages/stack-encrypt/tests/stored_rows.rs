@@ -76,8 +76,9 @@ fn unhex(text: &str) -> Vec<u8> {
 /// A stored tree as JSON, one object per node, so every shape round-trips:
 /// `{"leaf": hex}` (a `SealedValue`'s frozen bytes), `{"seq": [..]}`,
 /// `{"empty_seq": hex}`, `{"map": [[key, node], ..]}` (in stored order),
-/// `{"empty_map": hex}`, `{"passthrough": hex}` (the payload's frame) and
-/// `{"term": hex}` (the term's bytes).
+/// `{"empty_map": hex}`, `{"passthrough": hex}` (the payload's frame),
+/// `{"term": hex}` (the term's bytes) and `{"label": hex}` (the frame of
+/// the label's value).
 fn json_of_node(node: Node) -> Json {
     match node {
         CipherText::Single(leaf) => json!({ "leaf": hex(&leaf.to_bytes()) }),
@@ -94,6 +95,7 @@ fn json_of_node(node: Node) -> Json {
         CipherText::EmptyMap(leaf) => json!({ "empty_map": hex(&leaf.to_bytes()) }),
         CipherText::Passthrough(payload) => json!({ "passthrough": hex(&payload.0) }),
         CipherText::Term(term) => json!({ "term": hex(term.as_bytes()) }),
+        CipherText::Label(value) => json!({ "label": hex(&value.0) }),
     }
 }
 
@@ -135,6 +137,7 @@ fn node_of_json(json: &Json) -> Node {
             CipherText::Passthrough(PassthroughFrame(unhex(value.as_str().expect("hex"))))
         }
         "term" => CipherText::Term(Term::new(unhex(value.as_str().expect("hex")))),
+        "label" => CipherText::Label(PassthroughFrame(unhex(value.as_str().expect("hex")))),
         other => panic!("not a node kind: {other}"),
     }
 }

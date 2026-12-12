@@ -565,6 +565,40 @@ async fn native_readers_preserve_map_keys_and_authenticated_markers() {
     );
 }
 
+/// A visitor that takes a label is given the frame of the label's value.
+#[test]
+fn a_label_reaches_a_visitor_that_takes_one() {
+    struct Labels;
+    impl Visitor for Labels {
+        type Value = Vec<u8>;
+        fn label(self, value: PassthroughFrame) -> Result<Vec<u8>, Error> {
+            Ok(value.0)
+        }
+    }
+    let frame = CipherText::Label(PassthroughFrame(vec![0x00]))
+        .read(Labels)
+        .unwrap();
+    assert_eq!(
+        frame,
+        [0x00],
+        "a label's frame reaches the visitor as given"
+    );
+}
+
+/// A visitor that does not take a label refuses one.
+#[test]
+fn a_label_is_refused_by_a_visitor_that_does_not_take_one() {
+    struct Nothing;
+    impl Visitor for Nothing {
+        type Value = ();
+    }
+    let result = CipherText::Label(PassthroughFrame(vec![0x00])).read(Nothing);
+    assert!(
+        matches!(result, Err(Error::UnsupportedShape)),
+        "the default refuses a label"
+    );
+}
+
 /// A visitor that does not take a term refuses one.
 #[test]
 fn a_term_is_refused_by_a_visitor_that_does_not_take_one() {
