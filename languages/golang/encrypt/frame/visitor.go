@@ -34,7 +34,7 @@ var errNoChildVisitor = errors.New("frame: NextElement and NextValue need a Visi
 // children of a sequence or a map through the reader it is given, with
 // another visitor for each child.
 //
-// The seven methods are for the seven kinds of node:
+// The eight methods are for the eight kinds of node:
 //
 //   - Sealed is one sealed leaf: one encrypted value, or a sealed null. The
 //     bytes are the leaf as it is encrypted.
@@ -45,9 +45,13 @@ var errNoChildVisitor = errors.New("frame: NextElement and NextValue need a Visi
 //   - Passthrough is a value that is neither encrypted nor authenticated.
 //   - Term is a search term: bytes that an index derived from a value. The
 //     map key above the term says which index.
+//   - Label is a part of a context that is safe to show. The map key above
+//     the label says which label.
 //
 // No method authenticates what it is given. A sealed leaf or marker is
-// checked when it is decrypted. A passthrough or a term is never checked.
+// checked when it is decrypted. A passthrough or a term is never checked. A
+// label is not checked either. A value whose label was changed does not
+// decrypt.
 //
 // Every visitor embeds [DefaultVisitor]. That default refuses every kind of
 // node with [ErrUnsupportedShape]. A visitor then writes only the methods
@@ -69,6 +73,7 @@ type Visitor[T any] interface {
 	EmptyMap(marker []byte) (T, error)
 	Passthrough(plain value.Plain) (T, error)
 	Term(term Term) (T, error)
+	Label(label Label) (T, error)
 	defaultVisitor()
 }
 
@@ -100,6 +105,9 @@ func (DefaultVisitor[T]) Passthrough(value.Plain) (T, error) { return refuseShap
 
 // Term refuses a search term.
 func (DefaultVisitor[T]) Term(Term) (T, error) { return refuseShape[T]() }
+
+// Label refuses a label.
+func (DefaultVisitor[T]) Label(Label) (T, error) { return refuseShape[T]() }
 
 func (DefaultVisitor[T]) defaultVisitor() {}
 
@@ -228,6 +236,13 @@ func visitNode[T any](c *cursor, depth int, v Visitor[T]) (T, error) {
 			return zero, err
 		}
 		return v.Term(Term(term))
+	case ctLabel:
+		// A label's value is read as a passthrough's value is.
+		plain, err := passthroughValue(r, depth)
+		if err != nil {
+			return zero, err
+		}
+		return v.Label(Label{V: plain.V})
 	default:
 		return zero, ErrMalformed
 	}
@@ -283,7 +298,8 @@ func skipNode(r *reader, depth int) error {
 			}
 		}
 		return nil
-	case ctPassthrough:
+	case ctPassthrough, ctLabel:
+		// A label's value is checked as a passthrough's value is.
 		return checkPassthrough(r, depth)
 	default:
 		// An unknown kind. 0x02 is not a kind either.

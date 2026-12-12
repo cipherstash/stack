@@ -299,6 +299,8 @@ func TestCipherTextTermAndPassthroughBytes(t *testing.T) {
 		{"passthrough", value.Plain{V: nil}, []byte{0x05, 1, 0, 0, 0, 0x00}},
 		{"term in a sequence", []any{Term{1}}, []byte{0x03, 1, 0, 0, 0, 0x08, 1, 0, 0, 0, 1}},
 		{"term in a map", map[string]any{"eq": Term{1}}, []byte{0x04, 1, 0, 0, 0, 2, 0, 0, 0, 'e', 'q', 0x08, 1, 0, 0, 0, 1}},
+		{"label", Label{V: nil}, []byte{0x09, 1, 0, 0, 0, 0x00}},
+		{"label in a map", map[string]any{"id": Label{V: nil}}, []byte{0x04, 1, 0, 0, 0, 2, 0, 0, 0, 'i', 'd', 0x09, 1, 0, 0, 0, 0x00}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			buf, err := EncodeCipherText(testLeaves(), tc.tree)

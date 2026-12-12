@@ -21,6 +21,9 @@ import (
 //   - [Term], a search term: bytes that an index derived from a value. A
 //     term is not encrypted and not authenticated. A term is an entry of a
 //     map.
+//   - [Label], a part of a context that is safe to show, kept beside what
+//     it is bound to. A label is not encrypted. A label is an entry of a
+//     map.
 //   - []any, a sequence of ciphertext nodes.
 //   - map[string]any, a record of named nodes.
 //
@@ -51,6 +54,7 @@ const (
 	ctEmptySeq    byte = 0x06
 	ctEmptyMap    byte = 0x07
 	ctTerm        byte = 0x08
+	ctLabel       byte = 0x09
 )
 
 // Term is a search term in a ciphertext tree: the bytes that an index, such
@@ -62,6 +66,20 @@ const (
 // bytes. The codec reads and writes a term anywhere in a tree. Opening a
 // tree refuses a term at the root or as an element of a sequence.
 type Term []byte
+
+// Label is a label in a ciphertext tree: a part of a context that is safe
+// to show, such as a field path or a row ID. It is kept beside the value
+// that it is bound to. The map key above the label says which label it is.
+// V is the label's value. A label is not encrypted. A value whose label
+// was changed does not decrypt.
+//
+// In the transport bytes a label is the tag 0x09, a 32-bit length, and the
+// label's value as one value node. The codec reads and writes a label
+// anywhere in a tree. Opening a tree refuses a label at the root or as an
+// element of a sequence.
+type Label struct {
+	V any
+}
 
 // LeafKind is one of the three kinds of sealed leaf in the ciphertext
 // encoding. The stored bytes of a leaf do not record its kind. The kind is
@@ -85,8 +103,8 @@ const (
 //
 // Classify reports whether v is one of the caller's leaf values. If v is
 // one, Classify returns its kind and its bytes. The codec never passes one
-// of its own node types to Classify: []any, map[string]any, Plain, or
-// Term. A LeafSet therefore cannot treat a subtree as one leaf. The encoder
+// of its own node types to Classify: []any, map[string]any, Plain, Term, or
+// Label. A LeafSet therefore cannot treat a subtree as one leaf. The encoder
 // refuses a value that Classify does not accept, as plaintext that is not
 // marked.
 //
@@ -198,37 +216,10 @@ func encodeNode(leaves LeafSet, out []byte, v any, depth int) ([]byte, error) {
 		}
 		return out, nil
 	case value.Plain:
-		// The value inside a Plain is one level deeper. Refuse it here if
-		// that level is too deep, because the scalar methods of the value
-		// encoder do not check the depth. The decoder applies the same limit
-		// in decodeValue. Without this check, the encoder would write bytes
-		// that the decoder always refuses.
-		if depth+1 > maxDepth {
-			return nil, ErrTooDeep
-		}
-		out = append(out, ctPassthrough)
-		// The length of the value comes first, so a reader can skip the
-		// node. Reserve it, encode the value, then write the length.
-		at := len(out)
-		out = append(out, 0, 0, 0, 0)
-		// Encode the plaintext value as one value node. The node counts
-		// against the same depth limit as the ciphertext around it, at
-		// depth+1. The Rust codec encodes CT_PASSTHROUGH the same way.
-		st := &encState{buf: out}
-		var done int
-		encodeAny(Encoder{st: st, depth: depth + 1, done: &done}, n.V)
-		if st.err != nil {
-			return nil, st.err
-		}
-		if done != 1 {
-			return nil, fmt.Errorf("frame: EncryptValue must write exactly one complete passthrough value, and wrote %d", done)
-		}
-		size := len(st.buf) - at - 4
-		if uint64(size) > maxUint32 {
-			return nil, fmt.Errorf("frame: length %d out of range", size)
-		}
-		binary.LittleEndian.PutUint32(st.buf[at:], uint32(size))
-		return st.buf, nil
+		return appendValueNode(out, ctPassthrough, n.V, depth)
+	case Label:
+		// A label's value is written as a passthrough's value is.
+		return appendValueNode(out, ctLabel, n.V, depth)
 	case Term:
 		out = append(out, ctTerm)
 		return appendChunk(out, n)
@@ -243,4 +234,41 @@ func encodeNode(leaves LeafSet, out []byte, v any, depth int) ([]byte, error) {
 		}
 		return nil, fmt.Errorf("frame: %T is not a ciphertext node; wrap a passthrough value in Plain", v)
 	}
+}
+
+// appendValueNode writes a node that contains one plaintext value: a
+// passthrough or a label. It writes the tag, the length of the value, and
+// the value as one value node.
+func appendValueNode(out []byte, tag byte, v any, depth int) ([]byte, error) {
+	// The value is one level deeper than its node. Refuse it here if that
+	// level is too deep, because the scalar methods of the value encoder do
+	// not check the depth. The decoder applies the same limit in
+	// decodeValue. Without this check, the encoder would write bytes that
+	// the decoder always refuses.
+	if depth+1 > maxDepth {
+		return nil, ErrTooDeep
+	}
+	out = append(out, tag)
+	// The length of the value comes first, so a reader can skip the node.
+	// Reserve it, encode the value, then write the length.
+	at := len(out)
+	out = append(out, 0, 0, 0, 0)
+	// Encode the plaintext value as one value node. The node counts against
+	// the same depth limit as the ciphertext around it, at depth+1. The Rust
+	// codec encodes CT_PASSTHROUGH and CT_LABEL the same way.
+	st := &encState{buf: out}
+	var done int
+	encodeAny(Encoder{st: st, depth: depth + 1, done: &done}, v)
+	if st.err != nil {
+		return nil, st.err
+	}
+	if done != 1 {
+		return nil, fmt.Errorf("frame: EncryptValue must write exactly one complete passthrough value, and wrote %d", done)
+	}
+	size := len(st.buf) - at - 4
+	if uint64(size) > maxUint32 {
+		return nil, fmt.Errorf("frame: length %d out of range", size)
+	}
+	binary.LittleEndian.PutUint32(st.buf[at:], uint32(size))
+	return st.buf, nil
 }
