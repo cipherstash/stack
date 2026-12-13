@@ -46,7 +46,7 @@ mod path;
 pub mod testing;
 
 pub use bind::{IntoBind, UniqueId};
-pub use given::{given, AtMostFour, Given, GivenParts, GivenValues};
+pub use given::{given, AtMostFour, Given, GivenComponents, GivenValues};
 #[cfg(feature = "dynamic")]
 pub(crate) use label::LABEL;
 pub(crate) use label::{frame_of, value_in};

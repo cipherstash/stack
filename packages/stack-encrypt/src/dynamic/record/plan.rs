@@ -510,7 +510,7 @@ pub(super) fn refusal(error: crate::Error) -> (Option<String>, Reason) {
         P::FieldType { field, .. } => (Some(field), Reason::FieldType),
         P::NoSuchField { field } => (Some(field), Reason::NoSuchField),
         P::BindInQuery => (None, Reason::BindInQuery),
-        P::EmptyPart => (None, Reason::EmptyBinding),
+        P::EmptyComponent => (None, Reason::EmptyBinding),
         P::TwoContextSources { .. } | P::ContextNotStorable { .. } => (None, Reason::Refused),
     }
 }

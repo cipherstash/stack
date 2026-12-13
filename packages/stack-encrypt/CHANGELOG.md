@@ -1532,7 +1532,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `CallerContext` holds the scopes and the bindings apart, with `query()`
     and `stored()`. `AeadContext` is the stored context. An empty `Scope`
     or `Bind` is refused before any key is requested
-    (`PlanError::EmptyPart`).
+    (`PlanError::EmptyComponent`).
   - The dynamic record grammar has a plan-level `"bind"` key, a list of
     parts. A query on a plan with a binding is refused, `bind_in_query`,
     before any key is requested. `dynamic::record::Plan::with_bindings` and

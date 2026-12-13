@@ -1,26 +1,26 @@
 //! The [`OuterContext`]: the accumulator of the fold of a declaration.
 
 use crate::context::path::PATH;
-use crate::context::{named, value_in, GivenParts};
+use crate::context::{named, value_in, GivenComponents};
 use crate::encrypt::outputs;
 use crate::error::refusal::{self, Reason};
 use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
 
-/// The accumulator of the fold of a declaration: the parts of a context
+/// The accumulator of the fold of a declaration: the components of a context
 /// that the adapters outside a declaration have added.
 ///
-/// The declaration is the only source of the parts. Nothing builds a
+/// The declaration is the only source of the components. Nothing builds a
 /// context apart from it:
 ///
 /// 1. [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) and
 ///    [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt) start a fold
 ///    with an empty accumulator.
-/// 2. Each adapter adds its own part, and hands the accumulator to the
+/// 2. Each adapter adds its own component, and hands the accumulator to the
 ///    declaration inside it.
 /// 3. An operation reads the context that it needs from the accumulator.
 ///
 /// The operation that needs a context is the innermost declaration. The
-/// parts are in the adapters around it. So the accumulator is handed
+/// components are in the adapters around it. So the accumulator is handed
 /// inward, as [`Iterator::fold`] hands its accumulator to the iterator
 /// inside an adapter.
 ///
@@ -29,16 +29,16 @@ use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
 /// - It is not the result of the fold. The result is the
 ///   [`Pending`](crate::Pending) that the operation returns.
 /// - A [`zip`](crate::encrypt::Declaration::zip) hands a copy to each
-///   side. So each operation gets the parts of the adapters around it.
+///   side. So each operation gets the components of the adapters around it.
 ///
-/// A fold collects the parts of two contexts:
+/// A fold collects the components of two contexts:
 ///
 /// | Context | What is derived under it |
 /// |---|---|
 /// | The term context | A search term |
 /// | The ciphertext context | The key and the AAD of a ciphertext |
 ///
-/// | Part | The term context | The ciphertext context |
+/// | Component | The term context | The ciphertext context |
 /// |---|---|---|
 /// | A path | Yes | Yes |
 /// | A partition | Yes | Yes |
@@ -55,17 +55,17 @@ use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
 /// two declarations that differ give the same context.
 ///
 /// It also has the values that the caller gave for the
-/// [`given`](crate::context::given()) parts. An adapter with a given part
+/// [`given`](crate::context::given()) components. An adapter with a given component
 /// takes its value from here.
 ///
-/// Only this crate makes an `OuterContext`, or adds a part to one. So
+/// Only this crate makes an `OuterContext`, or adds a component to one. So
 /// only those two calls can start a fold of a declaration.
 #[derive(Clone)]
 pub struct OuterContext {
-    /// The parts of the term context. The part that was declared last is
+    /// The components of the term context. The component that was declared last is
     /// first.
     term: Vec<ContextPiece<'static>>,
-    /// The parts of the ciphertext context, in the same order.
+    /// The components of the ciphertext context, in the same order.
     ciphertext: Vec<ContextPiece<'static>>,
     /// The partitions that the caller gave, in the order of the
     /// declaration. An adapter takes the last one.
@@ -102,12 +102,12 @@ struct ReadPath {
 #[derive(Clone, Debug, PartialEq)]
 enum Refusal {
     /// A value that the caller gave is empty.
-    EmptyPart,
+    EmptyComponent,
     /// A path segment is not plain text. `segment!` refuses such a
     /// segment when the program compiles. So this segment was not made by
     /// that macro.
     PathNotPlain(LabelError),
-    /// An adapter found no value for its given part. The types of a call
+    /// An adapter found no value for its given component. The types of a call
     /// do not allow that, so it is a bug in this crate.
     MissingValue,
     /// A label could not be read from the encrypted value, for this
@@ -119,7 +119,7 @@ enum Refusal {
 }
 
 impl OuterContext {
-    /// No part in either context, and no value from the caller.
+    /// No component in either context, and no value from the caller.
     pub(crate) fn empty() -> Self {
         Self {
             term: Vec::new(),
@@ -135,22 +135,22 @@ impl OuterContext {
     }
 
     /// This outer context with the partitions that the caller gave.
-    pub(crate) fn with_given_partitions(mut self, given: GivenParts) -> Self {
+    pub(crate) fn with_given_partitions(mut self, given: GivenComponents) -> Self {
         self.refuse_if_empty(&given);
         self.given_partitions = given.pieces;
         self
     }
 
     /// This outer context with the binds that the caller gave.
-    pub(crate) fn with_given_binds(mut self, given: GivenParts) -> Self {
+    pub(crate) fn with_given_binds(mut self, given: GivenComponents) -> Self {
         self.refuse_if_empty(&given);
         self.given_binds = given.pieces;
         self
     }
 
-    fn refuse_if_empty(&mut self, given: &GivenParts) {
+    fn refuse_if_empty(&mut self, given: &GivenComponents) {
         if given.empty {
-            self.refuse(Refusal::EmptyPart);
+            self.refuse(Refusal::EmptyComponent);
         }
     }
 
@@ -185,7 +185,7 @@ impl OuterContext {
     }
 
     /// The value that was taken. With no value, this outer context refuses
-    /// every operation, and the part is the unit context.
+    /// every operation, and the component is the unit context.
     fn taken(&mut self, value: Option<ContextPiece<'static>>) -> ContextPiece<'static> {
         value.unwrap_or_else(|| {
             self.refuse(Refusal::MissingValue);
@@ -198,12 +198,12 @@ impl OuterContext {
     ///
     /// # Errors
     ///
-    /// - [`PlanError::EmptyPart`](crate::plan::PlanError::EmptyPart) when a
+    /// - [`PlanError::EmptyComponent`](crate::plan::PlanError::EmptyComponent) when a
     ///   value that the caller gave is empty;
     /// - [`PlanError::ContextLabel`](crate::plan::PlanError::ContextLabel)
     ///   when a path segment is not plain text;
     /// - an internal error when an adapter found no value for its given
-    ///   part;
+    ///   component;
     /// - a refusal of the encrypted value when a label could not be read
     ///   from it: `no_label_node`, `not_label`, `repeated_key` or
     ///   `outputs_not_map`;
@@ -213,7 +213,7 @@ impl OuterContext {
     pub(crate) fn check(&self) -> Result<(), Error> {
         match &self.refusal {
             None => self.check_the_path_was_read(),
-            Some(Refusal::EmptyPart) => Err(crate::plan::PlanError::EmptyPart.into()),
+            Some(Refusal::EmptyComponent) => Err(crate::plan::PlanError::EmptyComponent.into()),
             Some(Refusal::PathNotPlain(why)) => {
                 Err(crate::plan::PlanError::ContextLabel(*why).into())
             }
@@ -232,39 +232,39 @@ impl OuterContext {
         }
     }
 
-    /// This outer context with `path` before every part that it has.
+    /// This outer context with `path` before every component that it has.
     ///
     /// The outer adapter of a chain is the one that was declared last, and
-    /// it runs first. So each adapter puts its part before the parts that it
-    /// is handed. The parts are then in the order they were declared.
+    /// it runs first. So each adapter puts its component before the components that it
+    /// is handed. The components are then in the order they were declared.
     pub(crate) fn preceded_by_path(mut self, path: ContextPiece<'static>) -> Self {
         self.term.push(path.clone());
         self.ciphertext.push(path);
         self
     }
 
-    /// This outer context with `partition` before every part that it has.
+    /// This outer context with `partition` before every component that it has.
     ///
-    /// A partition is a part of both contexts, as a path is.
+    /// A partition is a component of both contexts, as a path is.
     pub(crate) fn preceded_by_partition(self, partition: ContextPiece<'static>) -> Self {
         self.preceded_by_path(partition)
     }
 
-    /// This outer context with `bind` before every part that the
+    /// This outer context with `bind` before every component that the
     /// ciphertext context has.
     ///
     /// A term is never derived under a bind. So the term context does not
-    /// get this part.
+    /// get this component.
     pub(crate) fn preceded_by_bind(mut self, bind: ContextPiece<'static>) -> Self {
         self.ciphertext.push(bind);
         self
     }
 
-    /// Make `part` a label too, under `key`. `part` is a partition or a
+    /// Make `component` a label too, under `key`. `component` is a partition or a
     /// bind as it is in a context: the pair of its name and its value.
     /// The label is the value.
-    pub(crate) fn label(&mut self, key: &'static str, part: &ContextPiece<'static>) {
-        let value = named::value_of(key, part).unwrap_or(part);
+    pub(crate) fn label(&mut self, key: &'static str, component: &ContextPiece<'static>) {
+        let value = named::value_of(key, component).unwrap_or(component);
         self.labels.push((key, value.clone()));
     }
 
@@ -278,10 +278,10 @@ impl OuterContext {
     }
 
     /// This outer context with one more value that the caller expects a
-    /// label to be. `part` is a partition or a bind, as it is in a
+    /// label to be. `component` is a partition or a bind, as it is in a
     /// context.
-    pub(crate) fn expecting(mut self, part: ContextPiece<'static>) -> Self {
-        self.expected.push(part);
+    pub(crate) fn expecting(mut self, component: ContextPiece<'static>) -> Self {
+        self.expected.push(component);
         self
     }
 
@@ -291,7 +291,7 @@ impl OuterContext {
     ///
     /// Every operation is refused when the label cannot be read. It is
     /// also refused when the label is not `declared`, or is not a value
-    /// that the caller expects. `declared` is the part when its value is
+    /// that the caller expects. `declared` is the component when its value is
     /// in the declaration.
     pub(crate) fn read_label(
         &mut self,
@@ -306,7 +306,7 @@ impl OuterContext {
                 return ContextPiece::Unit;
             }
         };
-        let part = named::pair(key, value);
+        let component = named::pair(key, value);
         let expected_here = self
             .expected
             .iter()
@@ -314,15 +314,15 @@ impl OuterContext {
         if declared
             .iter()
             .chain(expected_here)
-            .any(|expected| *expected != part)
+            .any(|expected| *expected != component)
         {
-            self.refuse(Refusal::LabelDiffers(part.clone()));
+            self.refuse(Refusal::LabelDiffers(component.clone()));
         }
-        part
+        component
     }
 
     /// At decryption, this outer context with the next segment of a
-    /// labelled path before every part that it has. The segment is read
+    /// labelled path before every component that it has. The segment is read
     /// from the label of the path in `encrypted`.
     ///
     /// The adapter of the segment that was declared last runs first. It
@@ -376,7 +376,7 @@ impl OuterContext {
             .collect()
     }
 
-    /// The context of a ciphertext, or `None` when it has no part.
+    /// The context of a ciphertext, or `None` when it has no component.
     pub(crate) fn ciphertext(&self) -> Option<ContextPiece<'static>> {
         tree(&self.ciphertext)
     }
@@ -412,14 +412,14 @@ fn differs(label: &ContextPiece<'static>) -> Error {
     }
 }
 
-/// The parts as one context: the first part that was declared, and each
-/// later part nested after it. Three parts give `((a, b), c)`.
-fn tree(parts: &[ContextPiece<'static>]) -> Option<ContextPiece<'static>> {
-    parts
+/// The components as one context: the first component that was declared, and each
+/// later component nested after it. Three components give `((a, b), c)`.
+fn tree(components: &[ContextPiece<'static>]) -> Option<ContextPiece<'static>> {
+    components
         .iter()
         .rev()
         .cloned()
-        .reduce(|context, part| ContextPiece::List(vec![context, part]))
+        .reduce(|context, component| ContextPiece::List(vec![context, component]))
 }
 
 #[cfg(test)]
@@ -427,7 +427,7 @@ mod tests {
     use super::*;
     use crate::tests::{pair, text, with_paths};
 
-    mod given_no_part {
+    mod given_no_component {
         use super::*;
 
         #[test]
@@ -435,7 +435,7 @@ mod tests {
             assert_eq!(
                 OuterContext::empty().ciphertext(),
                 None,
-                "a context with no part should not be a context"
+                "a context with no component should not be a context"
             );
         }
     }
@@ -554,13 +554,13 @@ mod tests {
         }
 
         #[test]
-        fn leaves_the_term_context_with_no_part() {
+        fn leaves_the_term_context_with_no_component() {
             let outer = OuterContext::empty().preceded_by_bind(text("record"));
 
             assert_eq!(
                 tree(&outer.term),
                 None,
-                "a bind should add no part to the term context"
+                "a bind should add no component to the term context"
             );
         }
     }
@@ -585,8 +585,8 @@ mod tests {
 
     /// The values `values`, as the caller gives them: in the order of the
     /// declaration.
-    fn given<const N: usize>(values: [&'static str; N]) -> GivenParts {
-        GivenParts {
+    fn given<const N: usize>(values: [&'static str; N]) -> GivenComponents {
+        GivenComponents {
             pieces: values.into_iter().map(text).collect(),
             empty: values.iter().any(|value| value.is_empty()),
         }
@@ -647,9 +647,9 @@ mod tests {
             assert!(
                 matches!(
                     refused,
-                    Some(Error::Plan(crate::plan::PlanError::EmptyPart))
+                    Some(Error::Plan(crate::plan::PlanError::EmptyComponent))
                 ),
-                "expected `PlanError::EmptyPart`, got: {refused:?}"
+                "expected `PlanError::EmptyComponent`, got: {refused:?}"
             );
         }
 
@@ -662,9 +662,9 @@ mod tests {
             assert!(
                 matches!(
                     refused,
-                    Some(Error::Plan(crate::plan::PlanError::EmptyPart))
+                    Some(Error::Plan(crate::plan::PlanError::EmptyComponent))
                 ),
-                "expected `PlanError::EmptyPart`, got: {refused:?}"
+                "expected `PlanError::EmptyComponent`, got: {refused:?}"
             );
         }
     }
@@ -700,14 +700,14 @@ mod tests {
             assert!(
                 matches!(
                     refused,
-                    Some(Error::Plan(crate::plan::PlanError::EmptyPart))
+                    Some(Error::Plan(crate::plan::PlanError::EmptyComponent))
                 ),
-                "expected the first refusal, `PlanError::EmptyPart`, got: {refused:?}"
+                "expected the first refusal, `PlanError::EmptyComponent`, got: {refused:?}"
             );
         }
     }
 
-    mod given_no_value_for_a_given_part {
+    mod given_no_value_for_a_given_component {
         use super::*;
 
         #[test]

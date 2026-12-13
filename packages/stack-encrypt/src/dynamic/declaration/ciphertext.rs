@@ -51,7 +51,7 @@ use crate::{ContextPiece, KeysetCipher, LabelError, Pending, StackCipherText};
 /// | `{ "label": { "tenant_id": 42 } }` | `.partition(label(TenantId(42u64)))` |
 /// | `{ "label": { "unique_id": 9 } }` | `.bind(label(UniqueId(9u64)))` |
 ///
-/// A label in the data has its value, as every part of the data has
+/// A label in the data has its value, as every component of the data has
 /// today. So at decryption the label of the encrypted value must be that
 /// value.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
@@ -117,7 +117,7 @@ impl DynamicCiphertext {
     /// The ciphertext inside, and `outer` with the context of this data
     /// added.
     ///
-    /// Each part is added by the adapter that adds it for a declaration in
+    /// Each component is added by the adapter that adds it for a declaration in
     /// Rust. The adapters run in the order that Rust allows. The bind is
     /// outside the partition. The partition is outside the paths.
     /// Encryption calls it, and so does the data of a declaration.

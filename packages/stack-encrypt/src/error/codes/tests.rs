@@ -168,7 +168,7 @@ fn every_variant() -> Vec<Row> {
             index: "eq",
         },
         PlanError::EmptyIndexes => PlanError::EmptyIndexes,
-        PlanError::EmptyPart => PlanError::EmptyPart,
+        PlanError::EmptyComponent => PlanError::EmptyComponent,
         PlanError::ContextNotStorable { .. } => PlanError::ContextNotStorable {
             field: "users/email".into(),
         },

@@ -21,7 +21,7 @@ where
 {
     /// The declaration inside, and `outer` with this adapter's bind
     /// added. Encryption and decryption both call it, so the two add the
-    /// same part.
+    /// same component.
     pub(crate) fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
         let bind = self.1.into_bind(&mut outer);
         (self.0, outer.preceded_by_bind(bind))
@@ -153,7 +153,7 @@ where
 {
 }
 
-/// A bind is a part of the context of a ciphertext. So a declaration with
+/// A bind is a component of the context of a ciphertext. So a declaration with
 /// a bind can encrypt.
 impl<A, B> EncryptionDeclaration for Bind<A, B>
 where
@@ -182,7 +182,7 @@ mod tests {
     use crate::tests::{cipher, open, pair, seal, sealed_node, text, with_paths};
     use crate::{nonempty, segment, Error};
 
-    mod given_an_outer_context_with_no_part {
+    mod given_an_outer_context_with_no_component {
         use super::*;
 
         #[test]
@@ -194,16 +194,16 @@ mod tests {
             assert_eq!(
                 outer.ciphertext(),
                 Some(pair(text("unique_id"), text("record-7"))),
-                "the bind should be the part `(unique_id, record-7)`"
+                "the bind should be the component `(unique_id, record-7)`"
             );
         }
     }
 
-    mod given_an_outer_context_that_has_a_part {
+    mod given_an_outer_context_that_has_a_component {
         use super::*;
 
         #[test]
-        fn puts_its_bind_before_that_part() {
+        fn puts_its_bind_before_that_component() {
             let bind = Bind(ciphertext(), UniqueId(nonempty!("record-7")));
 
             let (_, outer) = bind.inside(with_paths(["later"]));
@@ -214,7 +214,7 @@ mod tests {
                     pair(text("unique_id"), text("record-7")),
                     text("later")
                 )),
-                "the adapter's bind should be before the part it was handed"
+                "the adapter's bind should be before the component it was handed"
             );
         }
     }
@@ -239,7 +239,7 @@ mod tests {
                 )
                 .await;
             assert_eq!(
-                opened.expect("the three parts in order should open the ciphertext"),
+                opened.expect("the three components in order should open the ciphertext"),
                 7,
                 "the context should be `((users, (tenant_id, acme)), (unique_id, 42))`"
             );

@@ -1,11 +1,11 @@
-//! A part that the caller gives: [`given`], and the values that fill it.
+//! A component that the caller gives: [`given`], and the values that fill it.
 
 use std::marker::PhantomData;
 
 use crate::__private::PrivateTrait;
 use crate::{ContextPiece, IntoContext, MaybeEmpty};
 
-/// A part of a context that the caller gives. [`given`] returns it.
+/// A component of a context that the caller gives. [`given`] returns it.
 pub struct Given<T>(PhantomData<fn() -> T>);
 
 impl<T> PrivateTrait for Given<T> {}
@@ -20,7 +20,7 @@ impl<T> Clone for Given<T> {
 
 impl<T> Copy for Given<T> {}
 
-/// A part of a context whose value the caller gives at each call.
+/// A component of a context whose value the caller gives at each call.
 ///
 /// The declaration says the type: a
 /// [`TenantId`](crate::context::TenantId) for a partition, or a
@@ -71,7 +71,7 @@ where
     Given(PhantomData)
 }
 
-/// The types of the given parts of one kind that one call can fill: a
+/// The types of the given components of one kind that one call can fill: a
 /// list of at most four.
 ///
 /// A call takes the values of one kind as one value or as a tuple of up
@@ -107,12 +107,12 @@ where
 /// ```
 #[diagnostic::on_unimplemented(
     message = "a declaration takes at most four `given` partitions and four `given` binds",
-    label = "this is the fifth `given` part of its kind",
-    note = "put the value of one part in the declaration"
+    label = "this is the fifth `given` component of its kind",
+    note = "put the value of one component in the declaration"
 )]
 pub trait AtMostFour: PrivateTrait {}
 
-/// `AtMostFour` for a list of the slots, with the part that was declared
+/// `AtMostFour` for a list of the slots, with the component that was declared
 /// last first.
 macro_rules! at_most_four {
     ($([$($slot:ident),*] $slots:ty),+ $(,)?) => {$(
@@ -130,18 +130,18 @@ at_most_four!(
     [A, B, C, D](D, (C, (B, (A, ())))),
 );
 
-/// The values that the caller gave for the parts of one kind, as parts of
+/// The values that the caller gave for the components of one kind, as components of
 /// a context.
 #[derive(Default)]
-pub struct GivenParts {
-    /// The parts, in the order of the declaration.
+pub struct GivenComponents {
+    /// The components, in the order of the declaration.
     pub(crate) pieces: Vec<ContextPiece<'static>>,
     /// Whether one of the values is empty.
     pub(crate) empty: bool,
 }
 
-impl GivenParts {
-    /// These parts, then `value`.
+impl GivenComponents {
+    /// These components, then `value`.
     fn then<T>(mut self, value: T) -> Self
     where
         T: IntoContext<'static> + MaybeEmpty,
@@ -152,30 +152,30 @@ impl GivenParts {
     }
 }
 
-/// The values that fill the given parts of one kind, for one call.
+/// The values that fill the given components of one kind, for one call.
 ///
 /// `Slots` is the list of the types that the declaration takes. The
 /// values match it in number, in type and in order:
 ///
 /// | The declaration has | The caller gives |
 /// |---|---|
-/// | One given part, of the type `A` | An `A` |
+/// | One given component, of the type `A` | An `A` |
 /// | Two, of the types `A` then `B` | `(A, B)` |
 /// | Three or four | A tuple of three or four, in the same order |
 /// | None | Nothing: the call does not compile |
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` does not match the parts that the declaration takes from the caller",
-    note = "give one value for one `given` part, or a tuple of the values in the order of the declaration",
-    note = "a declaration with no `given` part of this kind takes no value",
+    message = "`{Self}` does not match the components that the declaration takes from the caller",
+    note = "give one value for one `given` component, or a tuple of the values in the order of the declaration",
+    note = "a declaration with no `given` component of this kind takes no value",
     note = "a decrypt call takes no value for a label: the encrypted value has it. Say what it must be with `expect(..)`"
 )]
 pub trait GivenValues<Slots>: PrivateTrait<Slots> {
-    /// The values, as parts of a context.
+    /// The values, as components of a context.
     #[doc(hidden)]
-    fn into_parts(self) -> GivenParts;
+    fn into_components(self) -> GivenComponents;
 }
 
-/// `GivenValues` for a tuple of values. The list of the slots has the part
+/// `GivenValues` for a tuple of values. The list of the slots has the component
 /// that was declared last first. Each adapter adds its own slot before the
 /// slots of the declaration inside it.
 macro_rules! given_values {
@@ -190,8 +190,8 @@ macro_rules! given_values {
         where
             $($value: IntoContext<'static> + MaybeEmpty),+
         {
-            fn into_parts(self) -> GivenParts {
-                GivenParts::default()$(.then(self.$index))+
+            fn into_components(self) -> GivenComponents {
+                GivenComponents::default()$(.then(self.$index))+
             }
         }
     };
@@ -203,8 +203,8 @@ impl<A> GivenValues<(A, ())> for A
 where
     A: IntoContext<'static> + MaybeEmpty,
 {
-    fn into_parts(self) -> GivenParts {
-        GivenParts::default().then(self)
+    fn into_components(self) -> GivenComponents {
+        GivenComponents::default().then(self)
     }
 }
 
@@ -225,12 +225,12 @@ mod tests {
     use super::*;
     use crate::context::{IntoPartition as _, OuterContext, TenantId, UniqueId};
 
-    /// The parts of `values`, for a declaration that takes `Slots`.
-    fn parts<Slots>(values: impl GivenValues<Slots>) -> GivenParts {
-        values.into_parts()
+    /// The components of `values`, for a declaration that takes `Slots`.
+    fn components<Slots>(values: impl GivenValues<Slots>) -> GivenComponents {
+        values.into_components()
     }
 
-    /// The pair of a name and a value, as a named part is in a context.
+    /// The pair of a name and a value, as a named component is in a context.
     fn named(name: &'static str, value: ContextPiece<'static>) -> ContextPiece<'static> {
         ContextPiece::List(vec![ContextPiece::Text(name.into()), value])
     }
@@ -239,28 +239,28 @@ mod tests {
         use super::*;
 
         #[test]
-        fn is_one_part_with_its_name() {
-            let given = parts::<(TenantId<u64>, ())>(TenantId(42u64));
+        fn is_one_component_with_its_name() {
+            let given = components::<(TenantId<u64>, ())>(TenantId(42u64));
 
             assert_eq!(
                 given.pieces,
                 [named("tenant_id", ContextPiece::U64(42))],
-                "one value should be one part: `(tenant_id, 42)`"
+                "one value should be one component: `(tenant_id, 42)`"
             );
         }
 
         #[test]
         fn is_not_empty_for_an_integer() {
-            let given = parts::<(TenantId<u64>, ())>(TenantId(0u64));
+            let given = components::<(TenantId<u64>, ())>(TenantId(0u64));
 
             assert!(!given.empty, "an integer should never be empty");
         }
 
         #[test]
         fn is_empty_for_empty_text() {
-            let given = parts::<(TenantId<String>, ())>(TenantId(String::new()));
+            let given = components::<(TenantId<String>, ())>(TenantId(String::new()));
 
-            assert!(given.empty, "empty text should be an empty part");
+            assert!(given.empty, "empty text should be an empty component");
         }
     }
 
@@ -270,7 +270,7 @@ mod tests {
         #[test]
         fn keeps_two_values_in_the_order_of_the_declaration() {
             let given =
-                parts::<(UniqueId<u8>, (TenantId<&str>, ()))>((TenantId("eu"), UniqueId(7u8)));
+                components::<(UniqueId<u8>, (TenantId<&str>, ()))>((TenantId("eu"), UniqueId(7u8)));
 
             assert_eq!(
                 given.pieces,
@@ -278,14 +278,14 @@ mod tests {
                     named("tenant_id", ContextPiece::Text("eu".into())),
                     named("unique_id", ContextPiece::U8(7)),
                 ],
-                "the parts should be in the order of the tuple"
+                "the components should be in the order of the tuple"
             );
         }
 
         #[test]
         fn keeps_four_values_in_the_order_of_the_declaration() {
             type Slot = TenantId<u8>;
-            let given = parts::<(Slot, (Slot, (Slot, (Slot, ()))))>((
+            let given = components::<(Slot, (Slot, (Slot, (Slot, ()))))>((
                 TenantId(1u8),
                 TenantId(2u8),
                 TenantId(3u8),
@@ -295,42 +295,46 @@ mod tests {
             assert_eq!(
                 given.pieces,
                 [1u8, 2, 3, 4].map(|value| named("tenant_id", ContextPiece::U8(value))),
-                "the parts should be in the order of the tuple"
+                "the components should be in the order of the tuple"
             );
         }
 
         #[test]
         fn is_empty_when_one_value_is_empty() {
             let given =
-                parts::<(TenantId<&str>, (UniqueId<u8>, ()))>((UniqueId(7u8), TenantId("")));
+                components::<(TenantId<&str>, (UniqueId<u8>, ()))>((UniqueId(7u8), TenantId("")));
 
-            assert!(given.empty, "one empty value should make the parts empty");
-        }
-    }
-
-    mod given_a_part_that_the_caller_gives {
-        use super::*;
-
-        #[test]
-        fn is_copied_for_a_type_that_is_not_copy() {
-            let values =
-                GivenValues::<(TenantId<String>, ())>::into_parts(TenantId(String::from("eu")));
-            let mut outer = OuterContext::empty().with_given_partitions(values);
-            let part = given::<TenantId<String>>();
-
-            // This line moves `part` when a `Given` is not `Copy`. Then the
-            // next line does not compile.
-            let _copy = part;
-
-            assert_eq!(
-                part.into_partition(&mut outer),
-                named("tenant_id", ContextPiece::Text("eu".into())),
-                "the part should still take the value after it was copied"
+            assert!(
+                given.empty,
+                "one empty value should make the components empty"
             );
         }
     }
 
-    mod given_a_list_of_the_types_of_the_given_parts {
+    mod given_a_component_that_the_caller_gives {
+        use super::*;
+
+        #[test]
+        fn is_copied_for_a_type_that_is_not_copy() {
+            let values = GivenValues::<(TenantId<String>, ())>::into_components(TenantId(
+                String::from("eu"),
+            ));
+            let mut outer = OuterContext::empty().with_given_partitions(values);
+            let component = given::<TenantId<String>>();
+
+            // This line moves `component` when a `Given` is not `Copy`. Then the
+            // next line does not compile.
+            let _copy = component;
+
+            assert_eq!(
+                component.into_partition(&mut outer),
+                named("tenant_id", ContextPiece::Text("eu".into())),
+                "the component should still take the value after it was copied"
+            );
+        }
+    }
+
+    mod given_a_list_of_the_types_of_the_given_components {
         use super::*;
 
         fn within_the_limit<Slots>()

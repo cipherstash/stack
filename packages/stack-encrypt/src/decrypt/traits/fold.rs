@@ -28,7 +28,7 @@ pub trait DecryptFold: Declaration {
     /// that is not a [label](crate::context::label()). The encrypted
     /// value has the value of a label.
     ///
-    /// It is a list of the types. The part that was declared last is
+    /// It is a list of the types. The component that was declared last is
     /// first, and the list ends with `()`.
     type DecryptPartitions: AtMostFour;
 
@@ -39,9 +39,9 @@ pub trait DecryptFold: Declaration {
     /// Fold this declaration into the pending decryption of `encrypted`,
     /// under `outer`.
     ///
-    /// `outer` is the accumulator of the fold. It has the parts of the
+    /// `outer` is the accumulator of the fold. It has the components of the
     /// context that the adapters outside this declaration have added. The
-    /// declaration is the only source of those parts.
+    /// declaration is the only source of those components.
     ///
     /// This method sends nothing. It returns a [`Pending`]. The `Pending`
     /// has the key requests, and the step that opens the output when the
@@ -49,7 +49,7 @@ pub trait DecryptFold: Declaration {
     ///
     /// | Declaration | What its `fold_decrypt` does |
     /// |---|---|
-    /// | An adapter | Adds its own part to `outer`, and calls `fold_decrypt` of the declaration inside it |
+    /// | An adapter | Adds its own component to `outer`, and calls `fold_decrypt` of the declaration inside it |
     /// | An operation | Takes its own output out of `encrypted`, reads its context from `outer`, and makes one key request for each leaf of that output |
     ///
     /// A refusal that `fold_decrypt` finds is in the `Pending`. An
@@ -60,8 +60,8 @@ pub trait DecryptFold: Declaration {
     /// plaintext. Each plaintext is wiped when the tree is dropped.
     ///
     /// Only an adapter calls this method, and [`decrypt`](super::DecryptionDeclaration::decrypt)
-    /// starts the fold with no part in `outer`. Only this crate makes an
-    /// [`OuterContext`] or adds a part to one.
+    /// starts the fold with no component in `outer`. Only this crate makes an
+    /// [`OuterContext`] or adds a component to one.
     ///
     /// The fold of the [`path`](crate::encrypt::Declaration::path)
     /// adapter:

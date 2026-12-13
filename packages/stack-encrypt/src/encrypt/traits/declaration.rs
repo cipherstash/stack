@@ -11,7 +11,7 @@ use crate::encrypt::{
 
 /// How one value is encrypted, and how it is decrypted.
 ///
-/// See the [module docs](crate::encrypt) for the parts of a declaration
+/// See the [module docs](crate::encrypt) for the components of a declaration
 /// and the order they run in.
 ///
 /// This trait has what both directions share. Each direction has two
@@ -384,7 +384,7 @@ pub trait Declaration: Sized + PrivateTrait {
     ///
     /// Both sides are under the same outer context. So both take the same
     /// values from the caller, and `other` must declare the same given
-    /// parts as this declaration.
+    /// components as this declaration.
     fn zip<B>(self, other: B) -> Zip<Self, B>
     where
         Self: ZipDeclaration,

@@ -48,7 +48,7 @@ use crate::{Decrypt, StackCipherText};
 /// |---|---|
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | No: it has no context |
 /// | [`passthrough()`](crate::encrypt::passthrough) | Yes: it has no context to need. It reads the value in the clear, and nothing authenticates that value |
-/// | `a` with a path, a partition or a bind | When `a` takes that part and has the decrypt step |
+/// | `a` with a path, a partition or a bind | When `a` takes that component and has the decrypt step |
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot decrypt",
     note = "a declaration decrypts when each ciphertext in it has a context"
@@ -61,14 +61,14 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// map of each output under its key.
     ///
     /// The method returns a [`DecryptCall`]. A declaration with a
-    /// [`given`](crate::context::given()) part takes its values on that
+    /// [`given`](crate::context::given()) component takes its values on that
     /// call, with [`with_partition`](DecryptCall::with_partition) and
     /// [`with_bind`](DecryptCall::with_bind).
     ///
     /// | When | What happens |
     /// |---|---|
     /// | `decrypt` is called | Nothing yet |
-    /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no part in the outer context: each adapter adds its part, and each operation takes its output and makes its key requests |
+    /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no component in the outer context: each adapter adds its component, and each operation takes its output and makes its key requests |
     /// | The `Pending` is awaited | The keys are requested, as one batch. Each operation then opens its output. The opened value is walked into the sink of `T` |
     ///
     /// The `T` is returned to the caller. The caller must wipe it. A
@@ -224,14 +224,14 @@ mod tests {
         use super::*;
 
         #[tokio::test]
-        async fn starts_with_no_part_in_the_contexts() {
+        async fn starts_with_no_component_in_the_contexts() {
             let cipher = cipher().await;
             let sealed: StackCipherText = 7u64
                 .encrypt_into_with_context(&cipher.default_keyset(), nonempty!("users"))
                 .await
                 .expect("the cipher should seal the value");
 
-            // A part that `decrypt` added would make the context a pair.
+            // A component that `decrypt` added would make the context a pair.
             // Then the path `users` would not open this ciphertext.
             let opened: Result<u64, _> = ciphertext()
                 .path(segment!("users"))

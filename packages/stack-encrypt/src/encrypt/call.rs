@@ -12,14 +12,14 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// is awaited.
 ///
 /// The value has been walked. Nothing is sent. The call waits for the
-/// values of the [`given`](crate::context::given()) parts of the
+/// values of the [`given`](crate::context::given()) components of the
 /// declaration:
 ///
 /// | The declaration has | The call needs |
 /// |---|---|
 /// | A given partition | [`with_partition`](Self::with_partition) |
 /// | A given bind | [`with_bind`](Self::with_bind) |
-/// | No given part | Nothing |
+/// | No given component | Nothing |
 ///
 /// A call that has every value can be awaited:
 ///
@@ -202,13 +202,13 @@ where
     ///
     /// A value from the caller can be empty, such as an empty `String`. The
     /// call is then refused when it runs, with
-    /// [`PlanError::EmptyPart`](crate::PlanError::EmptyPart). No key is
+    /// [`PlanError::EmptyComponent`](crate::PlanError::EmptyComponent). No key is
     /// requested.
     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
     where
         V: GivenValues<P>,
     {
-        self.with_outer(|outer| outer.with_given_partitions(values.into_parts()))
+        self.with_outer(|outer| outer.with_given_partitions(values.into_components()))
     }
 
     /// Give the bind that the declaration takes from the caller.
@@ -291,7 +291,7 @@ where
     where
         V: GivenValues<B>,
     {
-        self.with_outer(|outer| outer.with_given_binds(values.into_parts()))
+        self.with_outer(|outer| outer.with_given_binds(values.into_components()))
     }
 
     /// This call with the values from the caller changed by `change`, and
@@ -465,7 +465,7 @@ mod tests {
                 )
                 .await;
             assert_eq!(
-                opened.expect("the three parts in order should open the ciphertext"),
+                opened.expect("the three components in order should open the ciphertext"),
                 7,
                 "the context should be `((users, (tenant_id, 42)), (unique_id, 9))`"
             );
@@ -492,7 +492,7 @@ mod tests {
                 )
                 .await;
             assert_eq!(
-                opened.expect("the three parts in order should open the ciphertext"),
+                opened.expect("the three components in order should open the ciphertext"),
                 7,
                 "the order of the two calls should not change the context"
             );
@@ -541,8 +541,8 @@ mod tests {
                 .err();
 
             assert!(
-                matches!(refused, Some(Error::Plan(PlanError::EmptyPart))),
-                "expected `PlanError::EmptyPart`, got: {refused:?}"
+                matches!(refused, Some(Error::Plan(PlanError::EmptyComponent))),
+                "expected `PlanError::EmptyComponent`, got: {refused:?}"
             );
         }
     }

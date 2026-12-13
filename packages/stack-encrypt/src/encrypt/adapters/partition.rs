@@ -22,7 +22,7 @@ where
 {
     /// The declaration inside, and `outer` with this adapter's partition
     /// added. Encryption and decryption both call it, so the two add the
-    /// same part.
+    /// same component.
     pub(crate) fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
         let partition = self.1.into_partition(&mut outer);
         (self.0, outer.preceded_by_partition(partition))
@@ -165,7 +165,7 @@ where
 {
 }
 
-/// A partition is a part of the context of a ciphertext and of a term. So
+/// A partition is a component of the context of a ciphertext and of a term. So
 /// a declaration with a partition can encrypt.
 impl<A, P> EncryptionDeclaration for Partition<A, P>
 where
@@ -194,7 +194,7 @@ mod tests {
     use crate::tests::{cipher, open, pair, seal, sealed_node, text, with_paths};
     use crate::{nonempty, segment, Error};
 
-    mod given_an_outer_context_with_no_part {
+    mod given_an_outer_context_with_no_component {
         use super::*;
 
         #[test]
@@ -206,16 +206,16 @@ mod tests {
             assert_eq!(
                 outer.ciphertext(),
                 Some(pair(text("tenant_id"), text("acme"))),
-                "the partition should be the part `(tenant_id, acme)`"
+                "the partition should be the component `(tenant_id, acme)`"
             );
         }
     }
 
-    mod given_an_outer_context_that_has_a_part {
+    mod given_an_outer_context_that_has_a_component {
         use super::*;
 
         #[test]
-        fn puts_its_partition_before_that_part() {
+        fn puts_its_partition_before_that_component() {
             let partition = Partition(ciphertext(), TenantId(nonempty!("acme")));
 
             let (_, outer) = partition.inside(with_paths(["later"]));
@@ -223,7 +223,7 @@ mod tests {
             assert_eq!(
                 outer.ciphertext(),
                 Some(pair(pair(text("tenant_id"), text("acme")), text("later"))),
-                "the adapter's partition should be before the part it was handed"
+                "the adapter's partition should be before the component it was handed"
             );
         }
     }

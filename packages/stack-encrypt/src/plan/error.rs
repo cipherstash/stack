@@ -177,10 +177,10 @@ pub enum PlanError {
     /// every row under one context. Refused before any key is requested.
     #[error("a scope or binding is empty")]
     #[diagnostic(
-        code(stack_encrypt::plan_empty_part),
+        code(stack_encrypt::plan_empty_component),
         help("Give the scope or binding a value. An empty part would put every row under one context.")
     )]
-    EmptyPart,
+    EmptyComponent,
     /// A field's type stores the field's own context in the row, and
     /// cannot store this one. The own context is the declared part: the
     /// record's scope and the field's name. An EQL type stores it as a
@@ -247,7 +247,7 @@ impl crate::ErrorPayload for PlanError {
             Self::TwoContextSources { first, second } => {
                 payload([("first", (*first).into()), ("second", (*second).into())])
             }
-            Self::EmptyIndexes | Self::BindInQuery | Self::EmptyPart => serde_json::Map::new(),
+            Self::EmptyIndexes | Self::BindInQuery | Self::EmptyComponent => serde_json::Map::new(),
         }
     }
 }

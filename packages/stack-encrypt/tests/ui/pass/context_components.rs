@@ -1,8 +1,8 @@
-//! Every chain of context parts that a declaration allows.
+//! Every chain of context components that a declaration allows.
 //!
-//! The parts go in one order: one or more paths, then at most one
+//! The components go in one order: one or more paths, then at most one
 //! partition, then at most one bind. A ciphertext with a path can encrypt
-//! and decrypt. `tests/ui/context_parts_out_of_order.rs` and
+//! and decrypt. `tests/ui/context_components_out_of_order.rs` and
 //! `tests/ui/partition_or_bind_of_the_wrong_kind.rs` have the chains that the
 //! compiler refuses.
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
@@ -27,8 +27,8 @@ fn labelled_value() -> StackCipherText {
     stack_encrypt::CipherText::Map(Vec::new())
 }
 
-/// The calls of a declaration with parts that the caller gives.
-fn given_parts<K>(keyset: &KeysetCipher<'_, K>, cipher: &StackCipher<K>, encrypted: StackCipherText)
+/// The calls of a declaration with components that the caller gives.
+fn given_components<K>(keyset: &KeysetCipher<'_, K>, cipher: &StackCipher<K>, encrypted: StackCipherText)
 where
     K: 'static,
 {
@@ -71,7 +71,7 @@ where
         .with_bind(UniqueId(9u128))
         .pending();
 
-    // The value of a given part can be text.
+    // The value of a given component can be text.
     let _ = ciphertext()
         .path(segment!("users"))
         .partition(given::<TenantId<String>>())
@@ -98,7 +98,7 @@ where
         .with_partition(TenantId(42u64))
         .pending();
 
-    // Decryption takes the same parts.
+    // Decryption takes the same components.
     let _ = ciphertext()
         .path(segment!("users"))
         .partition(given::<TenantId<u64>>())
@@ -111,7 +111,7 @@ where
 
 fn main() {
     // The function is checked by the compiler. It is not run.
-    let _ = given_parts::<stack_kms::FakeDataKeySource>;
+    let _ = given_components::<stack_kms::FakeDataKeySource>;
 
     // One path, or several.
     runs(ciphertext().path(segment!("users")));

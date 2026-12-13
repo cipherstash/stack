@@ -2,7 +2,7 @@
 //!
 //! A partition is a `TenantId`. A bind is a `UniqueId`. Each has a value
 //! that is never empty, or the caller gives it.
-//! `tests/ui/pass/context_parts.rs` has the parts that compile.
+//! `tests/ui/pass/context_components.rs` has the components that compile.
 use stack_encrypt::context::{given, TenantId, UniqueId};
 use stack_encrypt::encrypt::{ciphertext, Declaration as _};
 use stack_encrypt::segment;

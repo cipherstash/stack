@@ -1,4 +1,4 @@
-error[E0277]: `UniqueId<u128>` does not match the parts that the declaration takes from the caller
+error[E0277]: `UniqueId<u128>` does not match the components that the declaration takes from the caller
   --> tests/ui/label_misuse.rs:19:20
    |
 19 |         .with_bind(UniqueId(9u128));
@@ -6,8 +6,8 @@ error[E0277]: `UniqueId<u128>` does not match the parts that the declaration tak
    |          |
    |          required by a bound introduced by this call
    |
-   = note: give one value for one `given` part, or a tuple of the values in the order of the declaration
-   = note: a declaration with no `given` part of this kind takes no value
+   = note: give one value for one `given` component, or a tuple of the values in the order of the declaration
+   = note: a declaration with no `given` component of this kind takes no value
    = note: a decrypt call takes no value for a label: the encrypted value has it. Say what it must be with `expect(..)`
 help: the following other types implement trait `GivenValues<Slots>`
   --> src/context/given.rs

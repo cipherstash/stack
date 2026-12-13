@@ -18,7 +18,7 @@ pub struct Zip<A, B>(pub(crate) A, pub(crate) B);
 impl<A, B> PrivateTrait for Zip<A, B> {}
 
 /// Both sides are under the same outer context. So both sides declare the
-/// same given parts, and both take the same values from the caller.
+/// same given components, and both take the same values from the caller.
 impl<A, B> Declaration for Zip<A, B>
 where
     A: Declaration,

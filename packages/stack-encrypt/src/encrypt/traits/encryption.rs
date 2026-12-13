@@ -47,7 +47,7 @@ use crate::{Encrypt, Error, KeysetCipher, Unspecified};
 /// |---|---|
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | No: it has no context |
 /// | [`passthrough()`](crate::encrypt::passthrough) | Yes: it has no context to need |
-/// | `a` with a path, and then a partition or a bind | Yes: each one is a part of the context |
+/// | `a` with a path, and then a partition or a bind | Yes: each one is a component of the context |
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot encrypt: a ciphertext in it has no context",
     note = "give the declaration a path: `.path(segment!(\"users\"))`"
@@ -58,14 +58,14 @@ pub trait EncryptionDeclaration: EncryptFold {
     /// The result is a map of each output under its key.
     ///
     /// The method returns an [`EncryptCall`]. A declaration with a
-    /// [`given`](crate::context::given()) part takes its values on that
+    /// [`given`](crate::context::given()) component takes its values on that
     /// call, with [`with_partition`](EncryptCall::with_partition) and
     /// [`with_bind`](EncryptCall::with_bind).
     ///
     /// | When | What happens |
     /// |---|---|
     /// | `encrypt` is called | The value is walked once into the declaration's sink |
-    /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_encrypt`](EncryptFold::fold_encrypt) starts with no part in the outer context: each adapter adds its part, and each operation makes its key requests |
+    /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_encrypt`](EncryptFold::fold_encrypt) starts with no component in the outer context: each adapter adds its component, and each operation makes its key requests |
     /// | The `Pending` is awaited | The keys are requested, as one batch. Each operation then seals what the walk staged |
     ///
     /// ```
@@ -273,7 +273,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn starts_with_no_part_in_the_contexts() {
+        async fn starts_with_no_component_in_the_contexts() {
             let cipher = cipher().await;
 
             let mut encrypted = ciphertext()
@@ -282,7 +282,7 @@ mod tests {
                 .await
                 .expect("the declaration should run");
 
-            // A part that `encrypt` added would make the context a pair.
+            // A component that `encrypt` added would make the context a pair.
             // Then `users` alone would not open the ciphertext.
             let sealed = outputs::take_ciphertext(&mut encrypted).expect("a node under `c`");
             let opened: Result<u64, _> = cipher.decrypt(sealed, "users").await;
@@ -428,7 +428,7 @@ mod tests {
         use crate::nonempty;
 
         #[tokio::test]
-        async fn encrypts_both_with_a_ciphertext_and_each_kind_of_part() {
+        async fn encrypts_both_with_a_ciphertext_and_each_kind_of_component() {
             let cipher = cipher().await;
             let keyset = cipher.default_keyset();
             let declaration = ciphertext()

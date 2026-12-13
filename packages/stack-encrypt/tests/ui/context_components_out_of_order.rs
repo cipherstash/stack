@@ -1,8 +1,8 @@
-//! The chains of context parts that the compiler refuses.
+//! The chains of context components that the compiler refuses.
 //!
-//! The parts go in one order: one or more paths, then at most one
-//! partition, then at most one bind. A value in the clear takes no part.
-//! `tests/ui/pass/context_parts.rs` has the chains that compile.
+//! The components go in one order: one or more paths, then at most one
+//! partition, then at most one bind. A value in the clear takes no component.
+//! `tests/ui/pass/context_components.rs` has the chains that compile.
 use stack_encrypt::context::{TenantId, UniqueId};
 use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
 use stack_encrypt::segment;
@@ -44,7 +44,7 @@ fn main() {
         .bind(UniqueId(42u64))
         .partition(TenantId(42u64));
 
-    // Any part on a value in the clear.
+    // Any component on a value in the clear.
     let _ = passthrough().path(segment!("users"));
     let _ = passthrough().partition(TenantId(42u64));
     let _ = passthrough().bind(UniqueId(42u64));

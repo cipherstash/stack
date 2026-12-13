@@ -39,7 +39,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// that type. It sends the declaration as data, and serde reads the data
 /// into this type.
 ///
-/// The data is a [`Declaration`], as a declaration in Rust is. Each part
+/// The data is a [`Declaration`], as a declaration in Rust is. Each component
 /// of its context is added by the adapter that adds it in Rust. So the
 /// two give the same context for the same paths, partition and bind.
 ///

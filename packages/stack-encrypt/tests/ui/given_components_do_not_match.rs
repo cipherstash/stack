@@ -1,9 +1,9 @@
-//! The calls that the compiler refuses for the parts that the caller
+//! The calls that the compiler refuses for the components that the caller
 //! gives.
 //!
-//! The parts of a call must match the `given` parts of the declaration in
-//! type. A call that lacks a part cannot run.
-//! `tests/ui/pass/context_parts.rs` has the calls that compile.
+//! The components of a call must match the `given` components of the declaration in
+//! type. A call that lacks a component cannot run.
+//! `tests/ui/pass/context_components.rs` has the calls that compile.
 use stack_encrypt::context::{given, TenantId, UniqueId};
 use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
 use stack_encrypt::{segment, KeysetCipher};
@@ -55,7 +55,7 @@ where
         .with_partition(TenantId(42u64))
         .with_partition(TenantId(42u64));
 
-    // A call with a part missing.
+    // A call with a component missing.
     let _ = ciphertext()
         .path(segment!("users"))
         .partition(given::<TenantId<u64>>())

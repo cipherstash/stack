@@ -38,9 +38,9 @@ pub trait EncryptFold: Declaration {
     /// Fold this declaration into the pending encryption of what the walk
     /// staged, under `outer`.
     ///
-    /// `outer` is the accumulator of the fold. It has the parts of the
+    /// `outer` is the accumulator of the fold. It has the components of the
     /// context that the adapters outside this declaration have added. The
-    /// declaration is the only source of those parts.
+    /// declaration is the only source of those components.
     ///
     /// This method sends nothing. It returns a [`Pending`]. The `Pending`
     /// has the key requests, and the step that seals the staged value when
@@ -48,15 +48,15 @@ pub trait EncryptFold: Declaration {
     ///
     /// | Declaration | What its `fold_encrypt` does |
     /// |---|---|
-    /// | An adapter | Adds its own part to `outer`, and calls `fold_encrypt` of the declaration inside it |
+    /// | An adapter | Adds its own component to `outer`, and calls `fold_encrypt` of the declaration inside it |
     /// | An operation | Reads its context from `outer`, and makes one key request for each leaf of the staged value |
     ///
     /// A refusal that `fold_encrypt` finds is in the `Pending`. Awaiting
     /// that `Pending` gives the refusal, and sends nothing.
     ///
     /// Only an adapter calls this method, and [`encrypt`](super::EncryptionDeclaration::encrypt)
-    /// starts the fold with no part in `outer`. Only this crate makes an
-    /// [`OuterContext`] or adds a part to one.
+    /// starts the fold with no component in `outer`. Only this crate makes an
+    /// [`OuterContext`] or adds a component to one.
     ///
     /// The fold of the [`path`](super::Declaration::path) adapter:
     ///

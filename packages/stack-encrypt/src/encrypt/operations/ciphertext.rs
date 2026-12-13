@@ -122,9 +122,9 @@ struct Under {
 impl Under {
     /// # Errors
     ///
-    /// - An `EmptyError` when the ciphertext context has no part. A
-    ///   declaration that can run has a part in it. So this refusal is for
-    ///   an `OuterContext` that this crate made with no part.
+    /// - An `EmptyError` when the ciphertext context has no component. A
+    ///   declaration that can run has a component in it. So this refusal is for
+    ///   an `OuterContext` that this crate made with no component.
     /// - [`Error::DescriptorTooLong`] when the descriptor of the context is
     ///   too long.
     /// - `label_kind` when the value of a label has no frame.
@@ -169,7 +169,7 @@ mod tests {
     use crate::tests::{cipher, with_paths};
     use crate::{CipherText, Encrypt as _, StackCipher};
 
-    // A declaration that can run has a part in its context, so no public
+    // A declaration that can run has a component in its context, so no public
     // call reaches these cases. The tests call the steps themselves.
 
     /// The outer context of a declaration with the one path `users`.
@@ -359,7 +359,7 @@ mod tests {
         }
     }
 
-    mod given_a_context_with_no_part {
+    mod given_a_context_with_no_component {
         use super::*;
 
         #[tokio::test]

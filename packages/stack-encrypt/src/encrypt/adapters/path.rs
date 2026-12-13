@@ -22,7 +22,7 @@ where
 {
     /// The declaration inside, and `outer` with this adapter's path
     /// added. Encryption and decryption both call it, so the two add the
-    /// same part.
+    /// same component.
     pub(crate) fn inside(self, outer: OuterContext) -> (A, OuterContext) {
         (self.0, self.1.preceding(outer))
     }
@@ -209,7 +209,7 @@ where
 {
 }
 
-/// A path is a part of the context of a ciphertext and of a term. So a
+/// A path is a component of the context of a ciphertext and of a term. So a
 /// declaration with a path can encrypt.
 impl<A, P> EncryptionDeclaration for Path<A, P>
 where
@@ -234,13 +234,13 @@ mod tests {
     use crate::tests::{cipher, open, pair, seal, sealed_node, text, with_paths};
     use crate::{segment, CipherText, Error};
 
-    /// An outer context with the one part `email`, as an outer adapter
+    /// An outer context with the one component `email`, as an outer adapter
     /// hands it.
     fn email() -> OuterContext {
         with_paths(["email"])
     }
 
-    mod given_contexts_with_no_part {
+    mod given_contexts_with_no_component {
         use super::*;
 
         #[test]
@@ -270,11 +270,11 @@ mod tests {
         }
     }
 
-    mod given_contexts_that_have_a_part {
+    mod given_contexts_that_have_a_component {
         use super::*;
 
         #[test]
-        fn puts_its_path_before_that_part() {
+        fn puts_its_path_before_that_component() {
             let path = Path(ciphertext(), segment!("users"));
 
             let (_, outer) = path.inside(email());
@@ -282,7 +282,7 @@ mod tests {
             assert_eq!(
                 outer.ciphertext(),
                 Some(pair(text("users"), text("email"))),
-                "the adapter's path should be before the part it was handed"
+                "the adapter's path should be before the component it was handed"
             );
         }
     }
@@ -365,7 +365,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn seals_under_its_path_then_the_part_it_is_handed() {
+        async fn seals_under_its_path_then_the_component_it_is_handed() {
             let cipher = cipher().await;
             let declaration = ciphertext().path(segment!("users"));
 
@@ -460,7 +460,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn opens_under_its_path_then_the_part_it_is_handed() {
+        async fn opens_under_its_path_then_the_component_it_is_handed() {
             let cipher = cipher().await;
             let users = || ciphertext().path(segment!("users"));
             let encrypted = seal(&cipher, users(), email()).await;
@@ -492,7 +492,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn does_not_open_without_the_part_it_was_sealed_with() {
+        async fn does_not_open_without_the_component_it_was_sealed_with() {
             let cipher = cipher().await;
             let users = || ciphertext().path(segment!("users"));
             let encrypted = seal(&cipher, users(), email()).await;

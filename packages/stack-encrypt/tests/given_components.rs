@@ -1,7 +1,7 @@
-//! The parts of a context that the caller gives at each call.
+//! The components of a context that the caller gives at each call.
 //!
-//! A declaration says the type of a given part with `given::<T>()`. The
-//! caller gives the part on the call, with `with_partition` or
+//! A declaration says the type of a given component with `given::<T>()`. The
+//! caller gives the component on the call, with `with_partition` or
 //! `with_bind`:
 //!
 //! | Declaration | Call | Context of the ciphertext |
@@ -60,7 +60,7 @@ mod given_a_tenant_and_a_unique_id_from_the_caller {
             .await;
 
         assert_eq!(
-            opened.expect("the three parts in order open the ciphertext"),
+            opened.expect("the three components in order open the ciphertext"),
             EMAIL,
             "the context should be `((users, (tenant_id, 10)), (unique_id, 7))`"
         );
@@ -114,7 +114,7 @@ mod given_a_tenant_and_a_unique_id_from_the_caller {
         assert_eq!(
             opened.expect("the same values in the declaration open the value"),
             EMAIL,
-            "a part from the caller and a part in the declaration should be one part"
+            "a component from the caller and a component in the declaration should be one component"
         );
     }
 
@@ -232,7 +232,7 @@ mod given_a_tenant_and_a_unique_id_with_one_value {
 
         assert!(
             matches!(opened, Err(Error::Aead)),
-            "the name of a part should be in the context, got: {opened:?}"
+            "the name of a component should be in the context, got: {opened:?}"
         );
     }
 }
@@ -253,8 +253,8 @@ mod given_an_empty_value_from_the_caller {
             .err();
 
         assert!(
-            matches!(refused, Some(Error::Plan(PlanError::EmptyPart))),
-            "expected `PlanError::EmptyPart`, got: {refused:?}"
+            matches!(refused, Some(Error::Plan(PlanError::EmptyComponent))),
+            "expected `PlanError::EmptyComponent`, got: {refused:?}"
         );
         assert!(
             sent.lock().expect("lock").generated().is_empty(),
@@ -275,8 +275,8 @@ mod given_an_empty_value_from_the_caller {
             .err();
 
         assert!(
-            matches!(refused, Some(Error::Plan(PlanError::EmptyPart))),
-            "expected `PlanError::EmptyPart`, got: {refused:?}"
+            matches!(refused, Some(Error::Plan(PlanError::EmptyComponent))),
+            "expected `PlanError::EmptyComponent`, got: {refused:?}"
         );
         assert!(
             sent.lock().expect("lock").generated().is_empty(),

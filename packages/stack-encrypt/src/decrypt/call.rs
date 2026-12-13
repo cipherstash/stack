@@ -15,7 +15,7 @@ use crate::{Decrypt, Pending, StackCipherText};
 /// is awaited.
 ///
 /// Nothing is sent. The call waits for the values of the
-/// [`given`](crate::context::given()) parts of the declaration, as an
+/// [`given`](crate::context::given()) components of the declaration, as an
 /// [`EncryptCall`](crate::encrypt::EncryptCall) does. The caller gives the
 /// values that it gave to encrypt, but not the value of a
 /// [label](crate::context::label()): the encrypted value has that one.
@@ -165,7 +165,7 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     where
         V: GivenValues<P>,
     {
-        self.with_outer(|outer| outer.with_given_partitions(values.into_parts()))
+        self.with_outer(|outer| outer.with_given_partitions(values.into_components()))
     }
 
     /// Give the bind that the declaration takes from the caller.
@@ -216,7 +216,7 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     where
         V: GivenValues<B>,
     {
-        self.with_outer(|outer| outer.with_given_binds(values.into_parts()))
+        self.with_outer(|outer| outer.with_given_binds(values.into_components()))
     }
 
     /// Say what a label of the encrypted value must be.
@@ -520,8 +520,8 @@ mod tests {
                 .await;
 
             assert!(
-                matches!(opened, Err(Error::Plan(PlanError::EmptyPart))),
-                "expected `PlanError::EmptyPart`, got: {opened:?}"
+                matches!(opened, Err(Error::Plan(PlanError::EmptyComponent))),
+                "expected `PlanError::EmptyComponent`, got: {opened:?}"
             );
         }
     }

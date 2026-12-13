@@ -1,4 +1,4 @@
-//! A path: the part of a context that names the data.
+//! A path: the component of a context that names the data.
 
 use std::borrow::Cow;
 
@@ -239,7 +239,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn is_its_text_as_a_part_of_a_context() {
+        fn is_its_text_as_a_component_of_a_context() {
             let users = crate::segment!("users");
 
             assert_eq!(

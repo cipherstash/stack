@@ -1,9 +1,9 @@
-//! The parts of a context: paths, a partition and a bind.
+//! The components of a context: paths, a partition and a bind.
 //!
-//! The types of a declaration allow the parts in one order: one or more
+//! The types of a declaration allow the components in one order: one or more
 //! paths, then at most one partition, then at most one bind. A path is
 //! text. A partition or a bind is a pair of its name and its value. Each
-//! later part is nested after the earlier ones:
+//! later component is nested after the earlier ones:
 //!
 //! | Declaration | Context of the ciphertext |
 //! |---|---|
@@ -210,7 +210,7 @@ mod given_a_path_a_partition_and_a_bind {
             .await;
 
         assert_eq!(
-            opened.expect("the three parts in order open the ciphertext"),
+            opened.expect("the three components in order open the ciphertext"),
             EMAIL,
             "the context should be `((users, (tenant_id, acme)), (unique_id, 42))`"
         );
@@ -218,7 +218,7 @@ mod given_a_path_a_partition_and_a_bind {
 
     #[tokio::test]
     async fn seals_under_the_context_that_a_scope_and_a_bind_give() {
-        // The same parts, with the combinators that a record uses: the
+        // The same components, with the combinators that a record uses: the
         // field's own context, a scope from the caller, and a bind.
         let record = CallerContext::from(Scope::new("acme").bind(42u64))
             .extend(nonempty!("users"))

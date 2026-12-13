@@ -238,7 +238,7 @@ mod tests {
 
         #[test]
         fn is_taken_out_of_the_outer_context() {
-            let values = GivenValues::<(UniqueId<u64>, ())>::into_parts(UniqueId(42u64));
+            let values = GivenValues::<(UniqueId<u64>, ())>::into_components(UniqueId(42u64));
             let mut outer = OuterContext::empty().with_given_binds(values);
 
             assert_eq!(

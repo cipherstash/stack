@@ -113,7 +113,7 @@ where
 
 /// Make a value of a context a label too.
 ///
-/// The value is a part of the context, as it is with no label. Encryption
+/// The value is a component of the context, as it is with no label. Encryption
 /// also writes it in the encrypted value, in the clear.
 ///
 /// ```
@@ -332,7 +332,7 @@ mod tests {
 
         #[test]
         fn labels_the_value_that_the_caller_gives() {
-            let values = GivenValues::<(UniqueId<u128>, ())>::into_parts(UniqueId(9u128));
+            let values = GivenValues::<(UniqueId<u128>, ())>::into_components(UniqueId(9u128));
             let mut outer = OuterContext::empty().with_given_binds(values);
 
             let bind = label(given::<UniqueId<u128>>()).into_bind(&mut outer);

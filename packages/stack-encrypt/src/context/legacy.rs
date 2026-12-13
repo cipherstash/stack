@@ -23,7 +23,7 @@ pub(crate) fn nonempty<T: MaybeEmpty>(value: T) -> Result<NonEmpty<T>, Error> {
 /// Refused before any key is requested, as an empty context is, with an
 /// error a caller can match on.
 fn refuse_empty_part() -> Error {
-    crate::plan::PlanError::EmptyPart.into()
+    crate::plan::PlanError::EmptyComponent.into()
 }
 
 /// Nest `tail` under `head`, as [`NonEmpty::with`] nests: `(head, tail)`.

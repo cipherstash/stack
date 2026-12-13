@@ -23,8 +23,8 @@
 //!
 //! | | Encryption | Decryption |
 //! |---|---|---|
-//! | 1 | The value is walked into the declaration's sink | Each adapter adds its part to the outer context |
-//! | 2 | Each adapter adds its part to the outer context | Each operation takes its output, and makes its key requests |
+//! | 1 | The value is walked into the declaration's sink | Each adapter adds its component to the outer context |
+//! | 2 | Each adapter adds its component to the outer context | Each operation takes its output, and makes its key requests |
 //! | 3 | Each operation makes its key requests | |
 //! | 4 | The keys are requested, as one batch | The keys are requested, as one batch |
 //! | 5 | Each operation seals what the walk staged | Each operation opens its output |
@@ -38,9 +38,9 @@
 //! |---|---|
 //! | [`ciphertext()`](crate::encrypt::ciphertext) | The sealed value, under `c` |
 //! | [`passthrough()`](crate::encrypt::passthrough) | Nothing. It reads the value in the clear, under `passthrough`, and requests no key |
-//! | [`a.path(path)`](crate::encrypt::Declaration::path) | What `a` opens, with `path` as the next part of its context |
-//! | [`a.partition(value)`](crate::encrypt::Declaration::partition) | What `a` opens, with `value` as the next part of its context |
-//! | [`a.bind(value)`](crate::encrypt::Declaration::bind) | What `a` opens, with `value` as the next part of its context |
+//! | [`a.path(path)`](crate::encrypt::Declaration::path) | What `a` opens, with `path` as the next component of its context |
+//! | [`a.partition(value)`](crate::encrypt::Declaration::partition) | What `a` opens, with `value` as the next component of its context |
+//! | [`a.bind(value)`](crate::encrypt::Declaration::bind) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
 //!
 //! An adapter whose value is a [label](crate::context::label()) reads

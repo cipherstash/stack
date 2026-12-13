@@ -9,7 +9,7 @@
 //! 2. **A fold.** [`fold_encrypt`](EncryptFold::fold_encrypt) takes
 //!    what the walk staged, the cipher, and the
 //!    [`OuterContext`](crate::context::OuterContext). That is the
-//!    accumulator of the fold: the parts of the context that the adapters
+//!    accumulator of the fold: the components of the context that the adapters
 //!    outside the declaration have added. The fold
 //!    makes the key requests, and returns a [`Pending`](crate::Pending). When
 //!    the `Pending` is awaited, the keys are requested. The staged value
@@ -36,23 +36,23 @@
 //!
 //! | Adapter | Struct | What it changes |
 //! |---|---|---|
-//! | [`a.path(path)`](Declaration::path) | [`Path`] | `path` is the next part of the context of `a` |
-//! | [`a.partition(tenant)`](Declaration::partition) | [`Partition`] | `tenant` is the next part of the context of `a` |
-//! | [`a.bind(id)`](Declaration::bind) | [`Bind`] | `id` is the next part of the context of the ciphertext of `a`. A term is never derived under it |
+//! | [`a.path(path)`](Declaration::path) | [`Path`] | `path` is the next component of the context of `a` |
+//! | [`a.partition(tenant)`](Declaration::partition) | [`Partition`] | `tenant` is the next component of the context of `a` |
+//! | [`a.bind(id)`](Declaration::bind) | [`Bind`] | `id` is the next component of the context of the ciphertext of `a`. A term is never derived under it |
 //! | [`a.zip(b)`](Declaration::zip) | [`Zip`] | Both declarations read one walk, under the same outer context. Their outputs are joined |
 //!
-//! # The parts of a context
+//! # The components of a context
 //!
-//! A context has three kinds of part:
+//! A context has three kinds of component:
 //!
-//! | Part | What it is | The value | A ciphertext is under it | A term is derived under it |
+//! | Component | What it is | The value | A ciphertext is under it | A term is derived under it |
 //! |---|---|---|---|---|
 //! | A path | What the value is | [`segment!`](crate::segment): `users`, then `email` | Yes | Yes |
 //! | A partition | A value that splits data into groups | A [`TenantId`](crate::context::TenantId) | Yes | Yes |
 //! | A bind | A value that ties one ciphertext to one value | A [`UniqueId`](crate::context::UniqueId) | Yes | No |
 //!
-//! The parts go in one order: one or more paths, then at most one
-//! partition, then at most one bind. Each later part is nested after the
+//! The components go in one order: one or more paths, then at most one
+//! partition, then at most one bind. Each later component is nested after the
 //! earlier ones. A ciphertext needs a path.
 //!
 //! A path is in the context as text. A partition or a bind is in the
@@ -60,7 +60,7 @@
 //! `.path(a).partition(TenantId(t)).bind(UniqueId(u))` gives the context
 //! `((a, (tenant_id, t)), (unique_id, u))`.
 //!
-//! The first part is always a path. So text is always a path. A pair is
+//! The first component is always a path. So text is always a path. A pair is
 //! always a partition or a bind. A value from the caller is never read as
 //! a path. A tenant ID is never read as a unique ID.
 //!
@@ -101,7 +101,7 @@
 //! | Trait | The declaration | Implemented by |
 //! |---|---|---|
 //! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], and a declaration with a path |
-//! | [`PartitionDeclaration`] | Takes a partition | A declaration with a path and no later part |
+//! | [`PartitionDeclaration`] | Takes a partition | A declaration with a path and no later component |
 //! | [`PathLabelling`] | Takes a path that is a label, or one that is not | [`ciphertext()`] takes either. A declaration with a path takes the kind of its last segment |
 //! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
 //! | [`ZipDeclaration`] | Can be a side of a `zip` | Every operation and adapter here but [`passthrough()`] |
@@ -122,11 +122,11 @@
 //! the call is awaited. [`EncryptCall::pending`] gives the call as a
 //! [`Pending`](crate::Pending), to merge with other calls.
 //!
-//! # A part that the caller gives
+//! # A component that the caller gives
 //!
 //! A partition or a bind can change with each call, as the tenant of a
-//! request does. [`given`](crate::context::given()) declares such a part by
-//! its type. The caller gives the part on the call:
+//! request does. [`given`](crate::context::given()) declares such a component by
+//! its type. The caller gives the component on the call:
 //!
 //! ```
 //! use stack_encrypt::context::{given, TenantId, UniqueId};
