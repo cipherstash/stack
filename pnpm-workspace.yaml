@@ -52,7 +52,6 @@ catalogs:
   security:
     '@clerk/nextjs': 7.12.2
     next: 15.5.29
-    vite: 8.4.1
 
 # Security overrides for Dependabot alerts on transitive deps that Dependabot
 # cannot PR against (it only PRs direct dependencies). Each selector is scoped
