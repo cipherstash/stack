@@ -1,7 +1,12 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 6 December 2026. The decisions in
+Status: draft, 1 December 2026, updated 13 December 2026. The decisions in
 [Decisions](#decisions) are Dan Draper's. The steps are a proposal.
+
+A design review on 8 December 2026 changed the declaration design.
+[A declaration](#a-declaration) states the design as it stands. A section
+that this update did not change can still have the older words: "scope",
+"binding", "label" for a path, and `zip`.
 
 A spike of the encrypt, decrypt, and query paths is in draft PR #2043. That
 PR is not for merging. The table in [Groundwork](#groundwork) says which
@@ -53,9 +58,10 @@ After this plan:
 - A target is declared once. That one declaration encrypts it, decrypts it,
   and gives its query terms.
 - A value with an index is walked once. Today each operation walks it.
-- A Rust struct and a record from a language binding use field
-  declarations of the same kind. A struct's record reads its fields with
-  closures. A plan's record reads them by name.
+- A plan from a language binding is the serialized form of a declaration
+  in Rust. Both read the fields of a record by name.
+- A context is built from three kinds of context component: a path, a
+  partition, and a bind. The types of a declaration fix their order.
 - The two crates have a layout a reader can follow: the three calls at the
   top, and one place for each index.
 
@@ -70,11 +76,16 @@ The format of a stored type is written once for each language.
 | EQL | Encrypt Query Language: the SQL library that stores and queries encrypted values in PostgreSQL |
 | Language binding | The interface between the Rust code and Go or TypeScript |
 | Record | A set of named fields encrypted together, such as one database row |
-| Plan | The description of a record that a language binding sends as data: its fields, and each field's indexes and context |
+| Plan | The description of a record that a language binding sends as data: its fields, and each field's indexes and context. It is the serialized form of a declaration |
 | Target | The type a plaintext is encrypted into, such as `Ciphertext` or an EQL type |
 | Walk | One pass over a value. It reports each scalar, map, and sequence, in order, to a sink |
 | Sink | What a walk reports to. A sink stages what an operation needs from the value |
-| Declaration | A value that says how a plaintext becomes a target: a sink for the walk, and a finishing step. See [A declaration](#a-declaration) |
+| Declaration | A value that says how a plaintext becomes a target: a sink for the walk, a finishing step, and the context. See [A declaration](#a-declaration) |
+| Context component | A path, a partition, or a bind: the three kinds of value that a context is built from |
+| Path | A context component that says what the value is, as plain text: `users`, then `email` |
+| Partition | A context component that splits data into groups, such as a tenant ID. The word takes the place of "scope" |
+| Bind | A context component that ties one ciphertext to one value, such as a unique ID. A term is never derived under it |
+| Label | A context component that is also written to the stack ciphertext. In text from before 8 December 2026, "label" means a path as text |
 | Term | The bytes an index derives from a value, such as an equality term. A record stores terms beside the ciphertext, and a query sends them |
 | Leaf | One sealed scalar in the encrypted tree |
 | JSON tree | The stored form of a JSON document that can be searched: one entry for each node, with selectors and tokens. It is EQL's `JsonSearch`. The code in `stack-encrypt` calls it the JSON index |
@@ -96,7 +107,8 @@ Decisions by Dan Draper:
 - One walk of a record reproduces what is stored today. No stored format
   changes. The one exception is the prefix on an EQL value's `c`, below.
 - A record's plan implements `EncryptTarget`. The plan builds an interim
-  step with the combinators, and the cipher seals that step.
+  step with the combinators, and the cipher seals that step. Replaced on
+  8 December 2026: a plan is the serialized form of a declaration.
 - The tree crosses to a language binding in the transport codec.
 - Each language defines its stored types, and builds them from the tree with
   a deserializer and a visitor. The resolvers are removed.
@@ -120,7 +132,9 @@ Decisions by Dan Draper:
   December 2026.
 - `zip` leaves a side that opens nothing out of what decrypt takes. A
   declaration says in its type whether it opens, so a term that opens can
-  be added later. Decided on 5 December 2026.
+  be added later. Decided on 5 December 2026. Replaced on 8 December 2026:
+  a term joins a ciphertext with its own adapter,
+  `ciphertext().index(eq())`, and not with `zip`.
 - A plan says which of two forms a null takes: a value that is missing
   from the stored record, or a null that is sealed. The two are different
   stored forms. The choice has nothing to do with a database, so the first
@@ -133,7 +147,9 @@ Decisions by Dan Draper:
   time as a deprecated spelling. Decided on 5 December 2026.
 - A record of a Rust struct is built from closures, with no field names.
   The closure reads the field and gives its type. A plan's record still
-  reads fields by name. Decided on 6 December 2026.
+  reads fields by name. Decided on 6 December 2026. Replaced on 8 December
+  2026: every record joins its fields by name from one walk, and no
+  adapter takes a function.
 - The Go SDK needs no code generator. It reads the fields of a struct while
   the program runs, as `encoding/json` does. The call is
   `cipher.Encrypt(ctx, users, &rows)`. A stored struct can also have a
@@ -142,7 +158,9 @@ Decisions by Dan Draper:
 - An SDK mirrors the Rust API as closely as is idiomatic in its language.
   The Go principle "Generate code with a Go tool" is dropped. The rule that
   no call takes a context is dropped too. In Go the encryption context is
-  given with `Scope` and `Bind`. Decided on 5 December 2026.
+  given with `Scope` and `Bind`. Decided on 5 December 2026. Since 8
+  December 2026, the word for a scope is "partition". The Go names for a
+  partition and a bind are not decided.
 - The next EQL release waits until this plan is done. What the plan no
   longer needs is deleted, with no deprecation. Decided on 5 December 2026.
 - An EQL value's `c` is written with the prefix `rc:1:`, in place of
@@ -151,7 +169,8 @@ Decisions by Dan Draper:
 - On decrypt, the stored `i` of an EQL value has to match the plan's label,
   as in the Go SDK today. The label is independent of the name of the
   database column, so a renamed column does not stop old rows from opening.
-  Decided on 5 December 2026.
+  Decided on 5 December 2026. Here "label" means the path of the
+  declaration, as text.
 - On decrypt, a term that the declaration has no index for is ignored. A
   field that the declaration does not name is ignored too, unless the
   declaration asks for it to be refused. Decided on 5 December 2026.
@@ -161,6 +180,43 @@ Decisions by Dan Draper:
   decides what a missing field means. The record path does not refuse a
   record for a field that is not there. Stack Encrypt does not model the
   database: EQL and an ORM adapter do. Decided on 5 December 2026.
+
+Decisions from the design review of 8 December 2026, and from the answers
+up to 13 December 2026. Each is of 8 December 2026 unless it says another
+date. [A declaration](#a-declaration) has the detail:
+
+- A context has three kinds of context component: a path, a partition,
+  and a bind. A label is not a fourth kind. A label is a component that is
+  also written to the stack ciphertext.
+- A path is plain text. The declaration always gives it. The caller never
+  does.
+- A partition is a `TenantId`. A bind is a `UniqueId`. In a context, each
+  is the pair of its name and its value. More kinds will be added. An
+  application cannot add its own yet. Decided on 11 December 2026.
+- The components go in one order: paths, then partitions, then binds. A
+  type state gives that order as compile errors.
+- A partition or a bind needs a path before it. Decided on 11 December
+  2026.
+- A bind is never in the context of a term or of a query.
+- The argument of an adapter says who gives a value: a static value,
+  `field(..)`, `given::<T>()`, or `identity("sub")`.
+- The caller gives a `given` value on the call, with `.with_partition(..)`
+  or `.with_bind(..)`. Decided on 9 December 2026.
+- The function `label(..)` marks a label. There is no method form. Decided
+  on 13 December 2026.
+- A path is a label as a whole, or not at all. Decided on 11 December
+  2026.
+- A term joins a ciphertext with `ciphertext().index(eq())`, and not with
+  `zip`.
+- A record is `record().path(..).field(name, declaration)`. Its fields are
+  joined by name from one walk. No adapter takes a function.
+- A plan is the serialized form of a declaration. The layout of its frame
+  is free.
+- For a record in a record, the outer record is first in the context.
+- The developer adds `#[derive(Encrypt)]` to the plaintext struct of a
+  record. The derive attribute is `path`.
+- The word for a path, a partition, or a bind is "context component".
+  Decided on 13 December 2026.
 
 Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 
@@ -305,26 +361,30 @@ A stored type is three things in the host language:
 2. A visitor that reads the field's map and builds the value.
 3. A function that returns the sealed leaf from a stored value, for decrypt.
    For a type that stores its context, such as an EQL type's `i`, the
-   function first checks that context against the plan's label.
+   function first checks that context against the plan's path.
 
 The field's context is the plan's, as it is today. The resolver uses the
-plan's parts under the field's label
+plan's scopes and bindings under the field's path
 (`packages/eql/crates/eql-bindings/src/encryption/targets.rs:448`). So a
 plain field `email` under `users` has the same context as the EQL type
 `TextEq` for `users.email`. So the two have the same equality term.
 
 An EQL value stores its context in `i`, and that `i` is built from the
-plan's label. On decrypt, the stored `i` has to match the plan's label. A
+plan's path. On decrypt, the stored `i` has to match the plan's path. A
 value whose `i` differs is refused with `ContextMismatch`, as the Go SDK
 refuses it today (`packages/stack-encrypt/src/target/context.rs:999`). The
 host type makes that check.
 
-The label and the name of a database column are independent. The label
+The path and the name of a database column are independent. The path
 comes from the declaration, such as a Go struct tag. So a column can be
-renamed in the database, and old rows still open: neither the label nor
+renamed in the database, and old rows still open: neither the path nor
 `i` changes.
 
-A changed name in the declaration is a different act. It changes the label,
+In the design of 8 December 2026, an EQL identifier is a label of a path:
+the path is also written to the stack ciphertext. How the `i` of an EQL
+value becomes that label is not decided.
+
+A changed name in the declaration is a different act. It changes the path,
 so old rows stop opening. The Go SDK's guide says not to do it
 (`languages/golang/cmd/stashgen/README.md:95`).
 
@@ -335,213 +395,288 @@ are in the checks to make first.
 
 ### A declaration
 
-A declaration is a value that says how a plaintext becomes a target. It has
-two parts:
+The design review of 8 December 2026 changed this section. Later answers,
+up to 13 December 2026, changed it again. It states the design as it
+stands. Each table says what is built.
+
+A declaration is a value that says how a plaintext becomes a target. To
+encrypt, it has two steps:
 
 1. **A sink.** The plaintext is walked into it once. The sink stages what
    the target needs: the plaintext tree to seal, and the normalized scalar
    of each term. Nothing is sealed or keyed. The sink has no context.
 2. **A finishing step.** It is handed what the walk staged, the cipher, and
-   one context. It requests the keys, seals the leaves, keys the terms, and
-   builds the target.
+   the context that the adapters built. It requests the keys, seals the
+   leaves, keys the terms, and builds the target.
+
+In the code, the two steps are the trait `EncryptFold`. The step of
+decryption is the trait `DecryptFold`.
 
 A declaration is built as an iterator is built. An operation starts one.
 Each adapter returns a small struct that is a declaration too.
 
-| Kind | Name | What it declares |
+A declaration has only data in it. No adapter takes a function. So a plan
+from a language adapter is the serialized form of a declaration. The two
+are the same thing.
+
+| Kind | Name | What it declares | Built |
+|---|---|---|---|
+| Operation | `ciphertext()` | Seal the value | Yes |
+| Operation | `passthrough()` | Keep the value in the clear | Yes |
+| Operation | `json_document(options)` | Seal a document as a JSON tree | No |
+| Adapter | `a.index(eq())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | No |
+| Adapter | `a.path(segment)` | The next path of the context | Yes |
+| Adapter | `a.partition(value)` | The partition of the context | Yes |
+| Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
+| Record | `record().path(..).field("email", a).passthrough("id")` | A record. Each field has a name and a declaration | No |
+| Adapter | `a.under(segment)` | A path before the context of `a`, for a record that is a field of a record | No |
+
+The code also has `a.zip(b)`: both declarations, from one walk, under one
+context. A term joins a ciphertext with `index(..)`, and not with `zip`.
+A record joins its fields with `field(..)`. So the public `zip` goes when
+`index(..)` is built.
+
+**The context of a declaration.** A context has three kinds of context
+component:
+
+| Component | What it is | The value | A ciphertext is under it | A term is derived under it |
+|---|---|---|---|---|
+| A path | What the value is. Paths nest | Plain text, written with `segment!(..)`: `users`, then `email` | Yes | Yes |
+| A partition | A value that splits data into groups | A `TenantId<T>` | Yes | Yes |
+| A bind | A value that ties one ciphertext to one value | A `UniqueId<T>` | Yes | No |
+
+The rules:
+
+- **One order.** The paths are first, then the partitions, then the binds.
+  A call out of that order does not compile.
+- **A path first.** A partition or a bind needs a path before it. So
+  `ciphertext().bind(..)` does not compile.
+- **A kind is a type with a name.** `TenantId<T>` is a partition, with the
+  name `tenant_id`. `UniqueId<T>` is a bind, with the name `unique_id`. A
+  type has one kind. A bare value such as `42u64` is not a partition and
+  not a bind. An application cannot add a kind of its own yet.
+- **A partition or a bind is a pair in the context:** its name and its
+  value, such as `(tenant_id, 42)`. A path is text. So text is always a
+  path, and a value from the caller is never read as a path.
+- **Each kind is used once in a context.** The code has one kind of
+  partition and one kind of bind today. So a declaration takes one
+  partition and one bind for now. More kinds will be added. The order of
+  two partitions in a context is not decided.
+- **A bind is never in the context of a term.** A bind on a term alone is
+  a compile error. A query takes no bind.
+- **A value in the clear has no context.** A component on `passthrough()`
+  alone is a compile error.
+
+For `.path(users).path(email).partition(TenantId(t)).bind(UniqueId(u))`:
+
+- the context of a term is `((users, email), (tenant_id, t))`;
+- the context of the ciphertext is
+  `(((users, email), (tenant_id, t)), (unique_id, u))`.
+
+**Who gives a value.** The argument of the adapter says it:
+
+| Argument | Who gives the value | Allowed in | Built |
+|---|---|---|---|
+| A value, such as `segment!("users")` or `TenantId(42u64)` | The declaration, statically | `path`, `partition`, `bind` | Yes |
+| `field(..)` | The declaration, by naming a field of the input | `path`, `partition`, `bind` | No |
+| `given::<T>()` | The caller, on each call | `partition`, `bind` | Yes |
+| `identity("sub")` | A claim of the token that the key request is made with | `bind` only, for now | No |
+
+A path is never given by the caller.
+
+With `given::<T>()`, the caller gives the value on the call, with
+`.with_partition(..)` or `.with_bind(..)`. The types of the call must match
+the `given` components of the declaration. A call that lacks a value does
+not compile.
+
+ZeroKMS reads the value of a claim from the token. The client does not
+give it. So only ZeroKMS, or a fake key source that mocks it, can serve a
+component from an identity.
+
+Not decided: how `field(..)` says its kind. A bind is a `UniqueId`, so
+`field("id")` needs a way to say that the field is a unique ID.
+
+**A label.** A label is not a fourth kind. It is a path, a partition, or a
+bind that is also written to the stack ciphertext.
+
+The function `label(..)` marks one: `.bind(label(UniqueId(9u128)))`. There
+is no method form. A sealed trait lists what `label(..)` takes.
+
+| | A component that is a label | A component that is not a label |
 |---|---|---|
-| Operation | `ciphertext()` | Seal the value |
-| Operation | `equality()`, and one for each other index | Derive the index's term |
-| Operation | `passthrough()` | Keep the value in the clear |
-| Operation | `json_document(options)` | Seal a document as a JSON tree |
-| Adapter | `a.zip(b)` | Both, from one walk, under one context |
-| Adapter | `a.convert_into(to)`, `a.try_convert_into(to)` | Convert what encrypt returns |
-| Adapter | `a.convert_from(from)` | Convert what decrypt takes into the parts that `a` opens |
-| Adapter | `a.accepting::<C>()` | Take a context that converts to the one `a` needs |
-| Adapter | `a.under(own)` | Run under a context of its own |
-| Record | `record::<User>().field(select, a)` | A record of a Rust struct. The closure `select` reads one field, and `a` is that field's declaration. No field has a name |
-| Adapter | `a.entry("email")` | Read the entry of that name from a record. A plan from a language binding uses it |
-| Adapter | `a.under_field("email")` | Run `a` under the record's context, then its own name. For a record whose context is one of its fields |
-| Adapter | `fields.context_from("tenant")` | Read the record's context from its entry `tenant`, keep that entry in the clear, and hand the context to each field |
-| Adapter | `fields.record()` | On encrypt, refuse an entry that no field takes |
-| Collection | `Option<A>` | A part that a field has or does not have |
-| Collection | `Fields<A>` | The fields of a record, collected from an iterator |
+| At encryption | Written to the stack ciphertext, as a node of its own beside the outputs | Written nowhere |
+| At decryption | The stack ciphertext alone can give it | The declaration or the caller must give it |
+| In a query's output | Never written | Never written |
 
-**A field.** A value stored as a ciphertext with an equality term is one
-declaration. The spike calls it `indexed_equality()`, and it does what
-today's `indexed(Equality)` does
-(`packages/stack-encrypt/src/target/declaration.rs:507` in the spike):
+- The key of the node is `path`, `tenant_id`, or `unique_id`.
+- A path is a label as a whole, or not at all. A path with only some
+  segments labelled is a compile error. The node has the whole path, as a
+  list of its segments.
+- At decryption, a declared label that the stack ciphertext lacks is
+  refused. A value that differs from the label is refused before any key is
+  requested.
+- The caller can say the value that it expects of a labelled partition or
+  bind, with `.expect(..)` on the call. `expect` is optional. A path has
+  none: the declaration gives the path.
+- The visitor that builds a typed value decides if that value keeps the
+  label.
+- A label is not a secret.
+
+An EQL identifier is a label of a path. The identifier is in the context of
+the query terms. It is also in the output.
+
+**A field.** A value with a ciphertext and an equality term is one
+declaration:
 
 ```rust
-fn indexed_equality() -> impl Declaration<Output = Encrypted<EqualityTerm>> {
-    ciphertext()                         // seal the value
-        .accepting::<CallerContext>()    // take the context the term takes
-        .zip(equality())                 // and derive its equality term
-        // Encrypt returns a pair: (StackCipherText, EqualityTerm).
-        // `convert_into` makes the pair the stored type.
-        .convert_into(|(ciphertext, terms)| Encrypted { ciphertext, terms })
-        // Decrypt takes the parts that open. An equality term opens
-        // nothing, so `zip` leaves it out. `convert_from` gives the
-        // ciphertext from a stored value.
-        .convert_from(|stored: Encrypted<EqualityTerm>| stored.ciphertext)
+let email = ciphertext().index(eq()).path(segment!("email"));
+```
+
+The result takes a bind, because the ciphertext does. The term is never
+derived under the bind.
+
+**A record.** A record has its own path. A field does not name the record,
+so the same field can go into another record:
+
+```rust
+let email = ciphertext().index(eq()).path(segment!("email"));
+
+let user = record()
+    .path(segment!("users"))
+    .field("email", email)
+    .passthrough("id")
+    .partition(given::<TenantId<u64>>())
+    .bind(label(field("id")));
+```
+
+One more trait is beside `PathDeclaration`, `PartitionDeclaration`, and
+`BindDeclaration`:
+
+```rust
+pub trait RecordDeclaration: Declaration {
+    fn field<D: Declaration>(self, name: &'static str, field: D) -> WithField<Self, D>;
+    fn passthrough(self, name: &'static str) -> WithPassthrough<Self>;
 }
 ```
 
-`zip` joins two declarations, and encrypt returns a pair. The two
-conversions are separate:
+| Rule | How the types give it |
+|---|---|
+| The order in a record is paths, then fields, then partitions, then binds | A record takes a field once it has a path. A record with a field takes no path. A record with a partition or a bind takes no field |
+| A record takes a partition or a bind when every field takes it | The same rule as `DoubleEndedIterator` for `Zip` |
+| A passthrough field has no context | It does not change what the record takes |
+| A record has a context | A record has no field before it has a path |
+| A path is a label as a whole, or not at all | Not designed yet. The path of the record and the path of a field are in two declarations |
 
-- `convert_into` changes only what encrypt returns. Here it turns the pair
-  into a named type.
-- `convert_from` changes only what decrypt takes. Here it takes a stored
-  value apart, and gives the ciphertext. Decrypt never reads the term.
+The fields are joined by name. A walk of a struct gives a map of its
+fields. The sink of the record sends the walk of each field to the
+declaration of that name. `field("id")` names a field in the same way.
 
-Each declaration says, in its type, whether it has something to open.
-`zip` reads that from its two sides:
+A field starts from the context that the record has when the field is
+added. The components of the field follow. The components that are added
+to the record afterwards follow those. For `email`:
 
-- when both sides open, decrypt takes a pair;
-- when one side opens, decrypt takes that side's part alone.
+- the context of the term is `((users, email), (tenant_id, t))`;
+- the context of the ciphertext is
+  `(((users, email), (tenant_id, t)), (unique_id, id))`.
 
-Every index today is one-way, so a term has no part. A later index could
-store something that opens: the similarity work opens an embedding to
-filter on the client. Such a term would say that it opens. It would then
-have a part in the pair. Nothing else would change.
-
-A small prototype of `zip` and the two conversions compiled on Rust 1.94.1.
-It had no position marker such as `Right<Here>` in any signature. It did
-not cover `Option`, `Fields`, or `under`.
-
-A second prototype did the same for the query lookup. Each index says
-whether it has an index for each operator, in one line for each operator.
-`zip` reads that from its two sides. So `field.query::<Eq>()` needs no
-position marker either.
-
-Two mistakes still do not compile: a query for an operator that no index
-has, and a `zip` of two indexes for one operator.
-
-The spike has one adapter for both, `convert(to, from)`, and `map` for a
-conversion with no way back. Step 1.4 builds the two separate adapters.
-
-**A record of a Rust struct.** A struct of two fields is one expression.
-The derive writes it. `label(..)` stands for a field's own label:
+A record can be a field of another record. `.field(..)` adds no path.
+`under(..)` adds a path before the context of a declaration, so the outer
+field says its own path:
 
 ```rust
-struct User { email: String, age: i32 }
+let team = record()
+    .path(segment!("teams"))
+    .field("lead", user.under(segment!("lead")));
+```
 
-struct EncryptedUser {
-    email: Encrypted<EqualityTerm>,
-    age: StackCipherText,
+The context of `email` is then `(((teams, lead), users), email)`: the outer
+record is first.
+
+**The derive.** The developer adds `#[derive(Encrypt)]` to the plaintext
+struct of a record. A record joins its fields by name from one walk, so
+the plaintext struct must implement `Encrypt`. The derive attribute is
+`path`:
+
+- On a record, `path = ".."` is required. It is never inferred, because a
+  renamed struct would change the path.
+- On a field, the derive sets the path from the name of the field.
+  `path = ".."` overrides it.
+
+**A plan.** A plan is the serialized form of a declaration. The layout of
+the frame is free, as long as the frame can represent every declaration.
+The language adapters build the frame, so they change with it.
+
+One declaration is built as data today: a ciphertext with its context.
+
+```json
+{
+  "ciphertext": {
+    "path": { "label": ["users", "email"] },
+    "partition": { "tenant_id": 42 },
+    "bind": { "label": { "unique_id": 9 } }
+  }
 }
-
-record::<User>()
-    .field(|u| &u.email, indexed_equality().under(label("users/email")))
-    .field(|u| &u.age, ciphertext().under(label("users/age")))
-    .convert_into(|(email, age)| EncryptedUser { email, age })
-    .convert_from(|stored: EncryptedUser| (stored.email, stored.age))
-    .plaintext_from(|(email, age)| User { email, age })
 ```
 
-No field has a name. Each closure reads one field of the struct, and gives
-the compiler that field's type. So the sealed value always has the type
-that the compiler checked. `field` takes the closure with the field's
-declaration, so the two cannot get out of order. The name `plaintext_from`
-is proposed.
+The data calls the same adapters as a declaration in Rust. So the two give
+the same context, the same outputs, and the same errors.
 
-Each field's declaration is still a sink. Its trait has no plaintext type.
-Only the record has the struct's type.
+Not built, and not decided:
 
-On encrypt, each closure is called once. Its field is then walked into its
-declaration's sink. The `email` value goes to both the ciphertext's sink
-and the equality term's sink. In the finishing step, each field takes the
-caller's context under its own label. One key request covers both
-ciphertexts.
+- a record as data;
+- `given` as data. The values of the caller are not in the frame. The
+  caller gives them with the call, and the data checks their number and
+  their types before any key is requested;
+- which integers a frame can have in a partition or a bind. A declaration
+  takes every width from `u8` to `u128`. A frame reads fewer today.
 
-On decrypt, `convert_from` takes an `EncryptedUser` apart, and each
-ciphertext opens under its field's context. `plaintext_from` builds the
-`User` from the opened fields.
-
-One mistake stays possible. `plaintext_from` takes the fields by position.
-Two fields of the same type can be exchanged there, and the code compiles.
-`next` has the same limit: `Decryption::zip` and `map` build a struct from
-a tuple (`packages/stack-encrypt/src/target/operations.rs:1471`).
-
-Fields of distinct types cannot be exchanged. A struct is safe when each
-field has a type of its own, such as `Email` for one and `Name` for
-another.
-
-A prototype of a record built this way compiled and ran on Rust 1.94.1. It
-did not cover a record whose context is one of its fields, or a batch.
-
-The spike built a struct's record by name, with `entry` and `record`. A
-name is a string that a person writes, so a hand-written declaration could
-check one field's type and seal another field's value.
-
-**A plan.** A plan builds a record at run time, from field declarations of
-the same kind. A plan has no Rust struct, so it reads each field by name.
-Each field's label and name come from the plan:
-
-```rust
-plan.fields().iter()
-    .map(|field| {
-        // `label` is the plan's label. With the field's identity it
-        // gives the field's own label, such as `users/email`.
-        let own = join(label, field.identity())?;
-        Ok(planned(field)?.under(own).entry(field.name()))
-    })
-    .collect::<Result<Fields<_>, _>>()?
-    .record()
-```
-
-`planned(field)` is the field's declaration. The plan says whether the
-field has a ciphertext, a term, and a value in the clear. So the
-declaration has each of the three as an `Option`. In the spike,
-`fields_under_label` builds the record and `planned` builds a field
-(`packages/stack-encrypt/src/dynamic/record/one_sink.rs:588` and `:504`).
-
-`zip` cannot join a plan's fields. Each `zip` makes a new type, and the
-number of a plan's fields is known only at run time. So every field of a
-plan has one type, with an `Option` for each part a field may lack. The
-fields are then collected into a `Fields`, as a `Vec` is collected from an
-iterator.
+The older plan, in `dynamic/record/`, is not moved to this form yet.
 
 **One declaration serves three calls.**
 
-| Call | Trait | What the declaration gives |
-|---|---|---|
-| Encrypt | `Declaration` | The sink and the finishing step |
-| Decrypt | `Open` | `Open` has an input type of its own: the parts of the stored target that open. Those parts are taken apart under the one context, and one key request follows. Each tree is then opened, and its plaintext is walked into the sink of the output. That sink is a frame for a binding, or a Rust type |
-| Query | `Answers<Op>` | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context |
+| Call | Trait | What the declaration gives | Built |
+|---|---|---|---|
+| Encrypt | `EncryptionDeclaration` | `declaration.encrypt(value, &keyset)`. A declaration has the trait only when each ciphertext in it has a context. So `ciphertext().encrypt(..)` does not compile | Yes |
+| Decrypt | `DecryptionDeclaration` | `declaration.decrypt(encrypted, &cipher)`. Each adapter adds its component to the context, each operation takes its output, and one key request follows. The opened value is walked into the sink of the type that the caller names | Yes |
+| Query | `Answers<Op>` | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context | No |
 
-**One structure, two conversions.** The fields, their names, and each
-field's context are declared once, and both directions use them. A
-conversion is declared for one direction:
+Every declaration returns a `StackCipherText`: a map of each node under
+its output key. A `ciphertext()` writes `c`. A `passthrough()` writes
+`passthrough`. Each label has a node of its own.
 
-- A declaration with `convert_into` and no `convert_from` encrypts and
-  gives its query terms. It does not decrypt, and the compiler says so. A
-  query type is declared this way: a query term has nothing to open.
-- A declaration with `convert_from` decrypts. Its input can be smaller than
-  what encrypt returns. A field with an index can decrypt from its
-  ciphertext alone.
+**Typed targets and conversions.** The decision of 5 December 2026 has two
+adapters that take a function: `convert_into` for what encrypt returns, and
+`convert_from` for what decrypt takes. The review of 8 December 2026
+decided that no adapter takes a function. The two decisions do not agree,
+and no later decision settles it. Neither adapter is built.
 
-A separate declaration for decrypt was considered. It would state each
-field's label and entry name a second time. A mismatch between the two
-would fail only at run time, as an AEAD error. One structure cannot
-disagree with itself.
+What is decided: a typed value is built from the tree by a visitor, and
+the visitor decides if the value keeps a label.
 
 **What the compiler checks.**
 
-- **One context for each target.** `zip` asks both sides to name the same
-  context type.
-- **The plaintext's type.** `EncryptTarget<S>` is this design's
-  `FromIterator<A>`. `plaintext.encrypt_into::<T>()` is its
-  `collect::<B>()`. A target's impl says which plaintext types it takes. For
-  a field of a struct's record, the closure in `field(|u| &u.email, ..)`
-  gives the compiler the field's type, and reads the value.
+- **The order and the kinds of the context components.** The rules that
+  the built code has are trait bounds. Each has a compile test with its
+  own error text.
+- **A context for each ciphertext.** A declaration with no path has no
+  `encrypt` call and no `decrypt` call.
+- **The values of the caller.** A call must give one value for each
+  `given` component, of the declared type.
 - **The operator.** A declaration with no index that answers `Eq` has no
   `query::<Eq>()`. Two indexes that both answer one operator do not
-  compile either. Today that second case is refused at run time.
+  compile either. This check is not built.
 
-A record from a language binding has no Rust type, so its checks are made
-during the walk, as they are today.
+A declaration that is read from data has no Rust type. Each compile error
+above is, for the data, an error before any key is requested.
+
+**Older encrypted data.** A context of paths only has the same bytes as
+before. A context with a partition or a bind does not. The older scope and
+the older binding had a bare value. A partition or a bind is a pair with
+its name.
+
+So a value that was encrypted under a scope or a binding does not open
+under the new context. The older code still opens it. How the older data
+moves is not decided.
 
 ## What was checked
 
@@ -663,6 +798,10 @@ a key is requested:
 - the key descriptor fits in a ZeroKMS request;
 - for a record whose context is a field: the field is present, with a label
   as its value.
+
+With the context components of 8 December 2026, the first check is that
+no partition and no bind is empty. The second check is gone: a term needs
+a path, and a declaration with no path does not compile.
 
 In the spike's encrypt, `run` walks the value first. These checks run
 afterwards, in the finishing step (`target/declaration.rs:231`). The
@@ -946,19 +1085,23 @@ encrypt/
   mod.rs        the keyset's encrypt methods, EncryptInto, run
   traits/
     declaration.rs   Declaration
-    target.rs        EncryptTarget<S>, and record()
+    fold.rs          EncryptFold
+    encryption.rs    EncryptionDeclaration
+    target.rs        EncryptTarget<S>
   operations/
     ciphertext.rs    ciphertext(), with its finishing step
     passthrough.rs   passthrough()
-  adapters/     one file each: zip, convert_into, convert_from, accepting,
-                under, entry, record, fields, option, under_field,
-                context_from
+  adapters/     one file each: path, partition, bind. Each file has the
+                trait that says which declaration takes its adapter.
+                Later: index, record, under
+  call.rs       EncryptCall: the values that the caller gives
   targets.rs    EncryptTarget for Ciphertext and StackCipherText
   collections.rs  Vec<S> into Vec<T>, and Option<S> into Option<T>
 
 decrypt/
   mod.rs        the keyset's and the cipher's decrypt methods, DecryptFrom
-  traits.rs     Open, DecryptSource
+  traits/       DecryptFold, DecryptionDeclaration, DecryptSource
+  call.rs       DecryptCall: the values that the caller gives, and expect
   targets.rs    DecryptSource for Ciphertext and StackCipherText
   collections.rs  Vec<T> into Vec<P>, and Option<T> into Option<P>
 
@@ -988,6 +1131,8 @@ cipher/
 
 sealed/         ciphertext.rs, tree.rs, leaves.rs, transcode.rs, leaf_layout.rs
 context/        mod.rs, input.rs, descriptor.rs, label.rs, display.rs, testing.rs
+                path.rs, partition/, bind/, label/, given.rs, outer.rs:
+                the context components
 value/          mod.rs, json.rs, blob.rs
 
 dynamic/
@@ -996,6 +1141,7 @@ dynamic/
                 source.rs, error.rs
   query/        mod.rs, json.rs, field_handle.rs
   term.rs  json.rs  frame_context.rs  cipher_directed.rs
+  declaration/  a declaration that is read from data
 
 error/          mod.rs, refusal.rs, found.rs
 ```
@@ -1019,7 +1165,7 @@ Three points about `encrypt/`:
   `sealed` and `encrypt` use each other.
 
 `decrypt/` is small, because the adapters are shared. Each adapter's file in
-`encrypt/adapters/` has its `Open` impl too.
+`encrypt/adapters/` has its `DecryptFold` impl too.
 
 The operators are a top-level module, renamed from `op`. They cannot be
 inside `query/`. Each index says which operators it answers, so `index` uses
@@ -1442,26 +1588,34 @@ seals the leaves and keys the terms.
      `eql-bindings` names a `stack-encrypt` version, so that version reaches
      crates.io before `eql-bindings` is published with it.
 2. **The trait and its adapters.** `Declaration`, `ciphertext()`,
-   `passthrough()`, and the adapters, in `encrypt/`. Today's combinators
-   stay where they are. The caller's context is checked before the walk
-   ([The order of the checks](#the-order-of-the-checks)).
-3. **Decrypt.** `Open`, and `decrypt/`. `Open` has an input type of its
-   own: the parts of a stored value that open. So a stored value with no
-   term decrypts. `convert_into` and `convert_from` replace the spike's
-   `map`, `try_map`, and `convert`.
-4. **Each index as a declaration:** its operation, and the operators it
-   answers (`Answers`). The order is equality, order, match, and the JSON
+   `passthrough()`, and the adapters, in `encrypt/`. The adapters are
+   `path`, `partition`, and `bind`, with `given` and `label`. Today's
+   combinators stay where they are. The caller's context is checked before
+   the walk ([The order of the checks](#the-order-of-the-checks)). Draft
+   PR #2106 has this step and the next one.
+3. **Decrypt.** `DecryptFold` and `DecryptionDeclaration`, in `decrypt/`.
+   The declaration that encrypted a value decrypts it. Each operation
+   takes its own output, so an encrypted value with no term decrypts. The
+   same pull request has one declaration as data: a ciphertext with its
+   context. The two conversions are not settled. See
+   [A declaration](#a-declaration).
+4. **The record.** `record()`, `field(name, declaration)`, and
+   `passthrough(name)`, with `field(..)` as the giver of a context
+   component.
+5. **Each index as a declaration:** its operation, and the operators it
+   answers (`Answers`). A term joins a ciphertext with `index(..)`. The order is equality, order, match, and the JSON
    tree. A typed `JsonPlaintext` is handed to the JSON tree directly, as on
    `next`. It is not written to text. A map from a language binding is not
    turned into a frame first. See open questions 26 and 28.
-5. **The targets.** The built-in targets and the 19 targets of
+6. **The targets.** The built-in targets and the 19 targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
-6. **The derive** writes a struct's record: `record::<P>()`, with a
-   closure for each field.
-7. **The plan** builds a declaration. The dynamic record path encrypts,
-   decrypts, and queries through it. Step 7 may take two or three pull
-   requests.
-8. **Removals and clean-ups.**
+7. **The derive** writes a struct's record: `record()`, with a named
+   field for each field of the struct. The plaintext struct has
+   `#[derive(Encrypt)]`.
+8. **The plan** is the serialized form of a declaration. The dynamic
+   record path encrypts, decrypts, and queries through it. This step may
+   take two or three pull requests.
+9. **Removals and clean-ups.**
    - Today's combinators are deleted.
    - `encrypt_tree` and `decrypt_tree` are removed, and `run_decryption`
      becomes private.
@@ -1483,7 +1637,7 @@ seals the leaves and keys the terms.
 | Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field. The spike has it. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
 | Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration |
 | A batch | A sequence of records | A declaration for a sequence, with each row its own root |
-| A plan's scopes and bindings | In the context of each field | The context the declaration is handed. The spike passes the plan's, with no values |
+| A plan's scopes and bindings | In the context of each field | Partitions and binds of the declaration. The caller gives each `given` value with the call |
 | The kinds of error | A refusal names its field and its reason | The walk's errors have to keep both. The spike has one error |
 
 Two parts stay as they are and join the record's one key request:
@@ -1519,6 +1673,8 @@ Done when:
 - a stored value that keeps only its ciphertext decrypts;
 - a declaration lists its contexts without a run, as `contexts()` does
   today;
+- a declaration in Rust and the same declaration as data give the same
+  context, the same outputs, and the same errors;
 - a plaintext given by value is wiped, also when the call is refused;
 - a context that is refused is refused before the plaintext is walked,
   unless the context is read from a field of the record;
@@ -1782,7 +1938,8 @@ reflection. `encoding/json` works the same way.
 
 A value that changes with the caller, such as a tenant, is given with
 `cipher.Scope(..)` or `cipher.Bind(..)`, as today
-(`languages/golang/encrypt/cipher.go:70`).
+(`languages/golang/encrypt/cipher.go:70`). Since 8 December 2026, the
+word for a scope is "partition". The Go names are not decided.
 
 **The stage of each check.** Go cannot compare the fields of two structs
 when it compiles. So these mistakes are found when the code runs:
@@ -2063,7 +2220,9 @@ codec. After step 1.3, that fuzzing covers the new node.
 1. Context rules: do a record's context rules belong in `stack-encrypt` or
    in the cipher's data model? Answered: in `stack-encrypt`, in the
    adapters of a declaration (`under`, `under_field`, and `context_from`).
-   The spike changed no sink trait.
+   The spike changed no sink trait. Since 8 December 2026, the adapters
+   are `path`, `partition`, and `bind`. `field(..)` reads a value from a
+   field.
 2. Passthrough: does a passthrough node get a length? Answered: yes, a
    `u32` length before the frame, as step 1.3 describes.
 3. A term outside a record: what does opening a tree do with a term node
@@ -2134,7 +2293,8 @@ codec. After step 1.3, that fuzzing covers the new node.
     one. This question came from #2003.
 17. `EncryptTarget`: does the record's plan still implement it? Answered:
     the third decision stands. The plan builds a declaration from the
-    combinators, and the cipher runs it.
+    combinators, and the cipher runs it. Replaced on 8 December 2026: a
+    plan is the serialized form of a declaration.
 18. The main calls: how are the keyset's `encrypt` and `decrypt` overloaded
     through traits, so that one method serves a scalar, a tree, and a
     record? Answered: `EncryptTarget<S>` chooses the declaration for
@@ -2176,11 +2336,15 @@ codec. After step 1.3, that fuzzing covers the new node.
     sides. The return type is then `Answers<Eq, Query = ..>`, as a function
     that returns `impl Iterator` states `Item`. A prototype compiled. Each
     index has one line for each operator, written out, with no macro.
+    Since 8 December 2026, a term joins with `index(..)`, and not with
+    `zip`. The rule for an operator is not designed again yet.
 25. `field(..)` and `entry(..)`: is it enough that a derive writes both
     from one name? Answered: no. In the spike the compiler does not check
     that the closure and the name mean the same field. A hand-written
     declaration could get them wrong. A struct's record is built from
-    closures, with no names. See [A declaration](#a-declaration).
+    closures, with no names. Replaced on 8 December 2026: a record joins
+    its fields by name from one walk, and `field(name, declaration)` is
+    the one call. See [A declaration](#a-declaration).
 26. The JSON tree's walk: does it become a sink? Answered: a sink is the
     aim, and the JSON check decides. In the spike the sink stages the whole
     document, and the tree's own walk runs in the finishing step. A sink
@@ -2246,6 +2410,8 @@ codec. After step 1.3, that fuzzing covers the new node.
     opens nothing, and a term that opens later has a part. A prototype
     compiled, and its closure types were inferred. Step 1.4 has to apply
     the same rule to `Option`, `Fields`, `under`, and the query lookup.
+    Since 8 December 2026, no adapter takes a function. So `convert_from`
+    is not settled.
 35. A row that comes back in part: how does decrypt open some fields of a
     record and not others? Answered: decrypt opens the fields that are
     there, and the output type decides what a missing field means. See
@@ -2329,3 +2495,5 @@ codec. After step 1.3, that fuzzing covers the new node.
     `context_from` and a batch work for a record that is built from
     closures? Such a record is not itself a sink. The prototype did not
     cover either.
+    Replaced on 8 December 2026: a record is not built from closures.
+    `field(..)` gives a context component from a field of the record.
