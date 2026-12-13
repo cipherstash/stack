@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `Unencryptable` has three more reasons: `UnknownKey`, `MissingKey`, and `NotAMap`. They are for a sink that takes a fixed set of keys, such as the fields of a record. The decode error already refuses the same three things.
   `Refusal::new(reason, path)` makes a refusal, so that a sink in another crate can give one.
+- `decrypt::Nothing` and `decrypt::Never` have a type parameter for the error of the walk. Its default is `DecodeError`, so code that names `Nothing` or `Never<T>` does not change. A sink of another walk, such as a sink that encrypts, can now use them: `Nothing<EncryptError<E>>`.
   No sink in this crate gives the new reasons.
 
 ### Wire format
