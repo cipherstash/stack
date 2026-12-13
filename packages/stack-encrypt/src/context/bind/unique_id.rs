@@ -190,8 +190,8 @@ mod tests {
         #[test]
         fn is_the_same_pair_as_a_bind() {
             assert_eq!(
-                UniqueId(9u128).into_bind(&mut OuterContext::empty()),
-                UniqueId(9u128).into_context(),
+                UniqueId(9u128).into_declared(),
+                Some(UniqueId(9u128).into_context()),
                 "a unique ID in a declaration and one from the caller should be one context"
             );
         }
@@ -199,8 +199,8 @@ mod tests {
         #[test]
         fn takes_text_that_is_not_empty() {
             assert_eq!(
-                UniqueId(nonempty!("record-7")).into_bind(&mut OuterContext::empty()),
-                pair("unique_id", ContextPiece::Text("record-7".into())),
+                UniqueId(nonempty!("record-7")).into_declared(),
+                Some(pair("unique_id", ContextPiece::Text("record-7".into()))),
                 "a unique ID should be `(unique_id, record-7)`"
             );
         }
@@ -239,11 +239,13 @@ mod tests {
         #[test]
         fn is_taken_out_of_the_outer_context() {
             let values = GivenValues::<(UniqueId<u64>, ())>::into_components(UniqueId(42u64));
-            let mut outer = OuterContext::empty().with_given_binds(values);
+            let outer = OuterContext::empty().with_given_binds(values);
+            let bind = given::<UniqueId<u64>>();
 
+            assert_eq!(bind.into_declared(), None, "the declaration has no value");
             assert_eq!(
-                given::<UniqueId<u64>>().into_bind(&mut outer),
-                pair("unique_id", ContextPiece::U64(42)),
+                outer.preceded_by_bind(None, None).ciphertext(),
+                Some(pair("unique_id", ContextPiece::U64(42))),
                 "the bind should be the unique ID that the caller gave"
             );
         }

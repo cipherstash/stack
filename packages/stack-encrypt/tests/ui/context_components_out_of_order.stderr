@@ -6,8 +6,14 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a partition
    |
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
+   = note: a record takes its partition after its paths, and before its bind and its fields
 help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/adapters/path.rs
+  --> src/encrypt/record/mod.rs
+   |
+   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+   |
+  ::: src/encrypt/adapters/path.rs
    |
    |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
@@ -34,6 +40,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a bind
    |
    = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
    = note: a declaration takes one bind, and a value in the clear takes none
+   = note: a record takes its bind after its paths and its partition, and before its fields
 help: the following other types implement trait `BindDeclaration`
   --> src/encrypt/adapters/partition.rs
    |
@@ -54,6 +61,11 @@ help: the following other types implement trait `BindDeclaration`
    | |     Path<A, Q>: BindDeclaration,
    | |     P: IntoPath,
    | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -72,8 +84,14 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
    = help: the trait `PartitionDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>`
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
+   = note: a record takes its partition after its paths, and before its bind and its fields
 help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/adapters/path.rs
+  --> src/encrypt/record/mod.rs
+   |
+   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+   |
+  ::: src/encrypt/adapters/path.rs
    |
    |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
@@ -107,6 +125,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
    = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
    = note: a declaration takes one bind, and a value in the clear takes none
+   = note: a record takes its bind after its paths and its partition, and before its fields
 help: the following other types implement trait `BindDeclaration`
   --> src/encrypt/adapters/partition.rs
    |
@@ -127,6 +146,11 @@ help: the following other types implement trait `BindDeclaration`
    | |     Path<A, Q>: BindDeclaration,
    | |     P: IntoPath,
    | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -151,6 +175,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
    = help: the trait `PathDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>`
    = note: the paths go first: before the partition and before the bind
    = note: a value in the clear takes no path
+   = note: a record takes its paths first: before its partition, its bind and its fields
 help: the following other types implement trait `PathDeclaration`
   --> src/encrypt/operations/ciphertext.rs
    |
@@ -164,6 +189,11 @@ help: the following other types implement trait `PathDeclaration`
    | |     A: PathDeclaration,
    | |     P: IntoPath,
    | |________________^ `stack_encrypt::encrypt::Path<A, P>`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   |   impl PathDeclaration for Record {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -188,6 +218,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the trait `PathDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
    = note: the paths go first: before the partition and before the bind
    = note: a value in the clear takes no path
+   = note: a record takes its paths first: before its partition, its bind and its fields
 help: the following other types implement trait `PathDeclaration`
   --> src/encrypt/operations/ciphertext.rs
    |
@@ -201,6 +232,11 @@ help: the following other types implement trait `PathDeclaration`
    | |     A: PathDeclaration,
    | |     P: IntoPath,
    | |________________^ `stack_encrypt::encrypt::Path<A, P>`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   |   impl PathDeclaration for Record {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -225,8 +261,14 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the trait `PartitionDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
+   = note: a record takes its partition after its paths, and before its bind and its fields
 help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/adapters/path.rs
+  --> src/encrypt/record/mod.rs
+   |
+   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+   |
+  ::: src/encrypt/adapters/path.rs
    |
    |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
@@ -259,6 +301,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a path
    |
    = note: the paths go first: before the partition and before the bind
    = note: a value in the clear takes no path
+   = note: a record takes its paths first: before its partition, its bind and its fields
 help: the following other types implement trait `PathDeclaration`
   --> src/encrypt/operations/ciphertext.rs
    |
@@ -272,6 +315,11 @@ help: the following other types implement trait `PathDeclaration`
    | |     A: PathDeclaration,
    | |     P: IntoPath,
    | |________________^ `stack_encrypt::encrypt::Path<A, P>`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   |   impl PathDeclaration for Record {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -289,8 +337,14 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a partition
    |
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
+   = note: a record takes its partition after its paths, and before its bind and its fields
 help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/adapters/path.rs
+  --> src/encrypt/record/mod.rs
+   |
+   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+   |
+  ::: src/encrypt/adapters/path.rs
    |
    |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
@@ -317,6 +371,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a bind
    |
    = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
    = note: a declaration takes one bind, and a value in the clear takes none
+   = note: a record takes its bind after its paths and its partition, and before its fields
 help: the following other types implement trait `BindDeclaration`
   --> src/encrypt/adapters/partition.rs
    |
@@ -337,6 +392,11 @@ help: the following other types implement trait `BindDeclaration`
    | |     Path<A, Q>: BindDeclaration,
    | |     P: IntoPath,
    | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |

@@ -26,16 +26,6 @@ where
     pub(crate) fn inside(self, outer: OuterContext) -> (A, OuterContext) {
         (self.0, self.1.preceding(outer))
     }
-
-    /// [`inside`](Self::inside) at decryption. A path that is a label is
-    /// read from `encrypted`.
-    pub(crate) fn inside_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: OuterContext,
-    ) -> (A, OuterContext) {
-        (self.0, self.1.preceding_at_decryption(encrypted, outer))
-    }
 }
 
 impl<A, P> PrivateTrait for Path<A, P> {}
@@ -104,7 +94,7 @@ where
     where
         K: 'a,
     {
-        let (inside, outer) = self.inside_at_decryption(encrypted, outer);
+        let (inside, outer) = self.inside(outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
 }
@@ -113,13 +103,17 @@ where
 /// [`ciphertext()`](crate::encrypt::ciphertext), and a declaration whose
 /// last call was a path.
 ///
+/// A [record](crate::encrypt::record()) takes its paths first: before its
+/// partition, its bind and its fields.
+///
 /// This trait is the bound of that method. A declaration that does not
 /// have it does not compile with `.path(..)`, and the text of the trait
 /// is what the compiler says.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not take a path",
     note = "the paths go first: before the partition and before the bind",
-    note = "a value in the clear takes no path"
+    note = "a value in the clear takes no path",
+    note = "a record takes its paths first: before its partition, its bind and its fields"
 )]
 pub trait PathDeclaration: Declaration {}
 

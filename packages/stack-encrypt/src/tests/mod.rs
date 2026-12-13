@@ -77,7 +77,7 @@ where
     D: DecryptFold,
 {
     let opened = declaration
-        .fold_decrypt(&mut encrypted, cipher.into(), outer)
+        .fold_decrypt(&mut encrypted, cipher.into(), outer.at_decryption())
         .await?;
     walk_opened(opened)
 }

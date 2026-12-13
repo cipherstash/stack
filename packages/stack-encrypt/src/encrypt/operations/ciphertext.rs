@@ -95,7 +95,7 @@ impl DecryptFold for Ciphertext {
             Ok(sealed) => sealed,
             Err(error) => return Pending::failed(cipher, error),
         };
-        let under = match Under::new(&outer) {
+        let under = match Under::new(&outer.with_labels_read(encrypted)) {
             Ok(under) => under,
             Err(error) => return Pending::failed(cipher, error),
         };
@@ -232,8 +232,9 @@ mod tests {
         use recipher_aead::{to_frame, OwnedFrame};
 
         use super::*;
-        use crate::context::{label, IntoBind as _, IntoPartition as _, IntoPath as _};
+        use crate::context::{label, IntoPath as _};
         use crate::context::{TenantId, UniqueId};
+        use crate::encrypt::{Bind, Partition};
         use crate::segment;
 
         /// The frame that a Rust value has.
@@ -247,11 +248,10 @@ mod tests {
         /// `.path(label(users)).path(label(email)).partition(label(TenantId(42))).bind(label(UniqueId(9)))`.
         /// The adapter of the last call runs first.
         fn labelled() -> OuterContext {
-            let mut outer = OuterContext::empty();
-            let bind = label(UniqueId(9u128)).into_bind(&mut outer);
-            let mut outer = outer.preceded_by_bind(bind);
-            let partition = label(TenantId(42u64)).into_partition(&mut outer);
-            let outer = outer.preceded_by_partition(partition);
+            let outer = Bind((), label(UniqueId(9u128)))
+                .inside(OuterContext::empty())
+                .1;
+            let outer = Partition((), label(TenantId(42u64))).inside(outer).1;
             let outer = label(segment!("email")).preceding(outer);
             label(segment!("users")).preceding(outer)
         }
@@ -297,11 +297,8 @@ mod tests {
         #[tokio::test]
         async fn seals_under_the_context_that_it_has_with_no_label() {
             let cipher = cipher().await;
-            let mut plain = OuterContext::empty();
-            let bind = UniqueId(9u128).into_bind(&mut plain);
-            let mut plain = plain.preceded_by_bind(bind);
-            let partition = TenantId(42u64).into_partition(&mut plain);
-            let plain = plain.preceded_by_partition(partition);
+            let plain = Bind((), UniqueId(9u128)).inside(OuterContext::empty()).1;
+            let plain = Partition((), TenantId(42u64)).inside(plain).1;
             let plain = segment!("email").preceding(plain);
             let plain = segment!("users").preceding(plain);
             let mut encrypted = seal(&cipher, labelled())
@@ -323,8 +320,7 @@ mod tests {
         #[tokio::test]
         async fn refuses_a_label_with_a_value_that_has_no_frame() {
             let cipher = cipher().await;
-            let mut outer = users();
-            outer.label("unique_id", &ContextPiece::Unit);
+            let outer = users().preceded_by_bind(Some(ContextPiece::Unit), Some("unique_id"));
 
             let refused = seal(&cipher, outer).await;
 

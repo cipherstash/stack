@@ -86,7 +86,7 @@ where
             declaration,
             encrypted,
             cipher,
-            outer: OuterContext::empty(),
+            outer: OuterContext::empty().at_decryption(),
             into: PhantomData,
             needs: PhantomData,
         }

@@ -132,29 +132,6 @@ impl DynamicCiphertext {
         };
         Path(ciphertext(), self.path).inside(outer)
     }
-
-    /// [`inside`](Self::inside) at decryption. The adapters run in the
-    /// same order. Each one that is a label reads its label from
-    /// `encrypted`, as it does for a declaration in Rust.
-    fn inside_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: OuterContext,
-    ) -> (Ciphertext, OuterContext) {
-        let outer = match self.bind {
-            Some(bind) => Bind((), bind).inside_at_decryption(encrypted, outer).1,
-            None => outer,
-        };
-        let outer = match self.partition {
-            Some(partition) => {
-                Partition((), partition)
-                    .inside_at_decryption(encrypted, outer)
-                    .1
-            }
-            None => outer,
-        };
-        Path(ciphertext(), self.path).inside_at_decryption(encrypted, outer)
-    }
 }
 
 impl PrivateTrait for DynamicCiphertext {}
@@ -207,7 +184,7 @@ impl DecryptFold for DynamicCiphertext {
     where
         K: 'a,
     {
-        let (inside, outer) = self.inside_at_decryption(encrypted, outer);
+        let (inside, outer) = self.inside(outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
 }
@@ -661,12 +638,10 @@ mod tests {
 
         #[test]
         fn reads_a_label_of_the_outer_context_as_a_label() {
-            let mut outer = OuterContext::empty();
             let bind = pair(text("unique_id"), ContextPiece::U64(9));
-            outer.label("unique_id", &bind);
-            let outer = outer
-                .preceded_by_bind(bind)
-                .preceded_by_partition(pair(text("tenant_id"), text("acme")))
+            let outer = OuterContext::empty()
+                .preceded_by_bind(Some(bind), Some("unique_id"))
+                .preceded_by_partition(Some(pair(text("tenant_id"), text("acme"))), None)
                 .preceded_by_path(text("users"));
 
             assert_eq!(
@@ -710,8 +685,8 @@ mod tests {
         #[test]
         fn reads_a_pair_by_its_name() {
             let outer = OuterContext::empty()
-                .preceded_by_bind(pair(text("unique_id"), ContextPiece::U64(9)))
-                .preceded_by_partition(pair(text("tenant_id"), text("acme")))
+                .preceded_by_bind(Some(pair(text("unique_id"), ContextPiece::U64(9))), None)
+                .preceded_by_partition(Some(pair(text("tenant_id"), text("acme"))), None)
                 .preceded_by_path(text("users"));
 
             assert_eq!(
@@ -739,7 +714,7 @@ mod tests {
         #[test]
         fn has_no_data_for_a_pair_with_a_name_that_it_does_not_know() {
             let outer = OuterContext::empty()
-                .preceded_by_partition(pair(text("region"), text("eu")))
+                .preceded_by_partition(Some(pair(text("region"), text("eu"))), None)
                 .preceded_by_path(text("users"));
 
             let refused = DynamicCiphertext::from_outer(&outer).err();

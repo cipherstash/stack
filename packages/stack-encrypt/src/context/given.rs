@@ -319,7 +319,7 @@ mod tests {
             let values = GivenValues::<(TenantId<String>, ())>::into_components(TenantId(
                 String::from("eu"),
             ));
-            let mut outer = OuterContext::empty().with_given_partitions(values);
+            let outer = OuterContext::empty().with_given_partitions(values);
             let component = given::<TenantId<String>>();
 
             // This line moves `component` when a `Given` is not `Copy`. Then the
@@ -327,8 +327,13 @@ mod tests {
             let _copy = component;
 
             assert_eq!(
-                component.into_partition(&mut outer),
-                named("tenant_id", ContextPiece::Text("eu".into())),
+                component.into_declared(),
+                None,
+                "a given value is not declared"
+            );
+            assert_eq!(
+                outer.preceded_by_partition(None, None).ciphertext(),
+                Some(named("tenant_id", ContextPiece::Text("eu".into()))),
                 "the component should still take the value after it was copied"
             );
         }

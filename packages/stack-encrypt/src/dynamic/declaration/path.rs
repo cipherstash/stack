@@ -5,10 +5,9 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::context::{
-    labelled_segment_preceding, labelled_segment_preceding_at_decryption, segment_preceding,
-    IntoPath, Labelled, OuterContext, PATH,
+    labelled_segment_preceding, segment_preceding, IntoPath, Labelled, OuterContext, PATH,
 };
-use crate::{Label, LabelError, StackCipherText};
+use crate::{Label, LabelError};
 
 /// The paths of a context, as a list of segments: one segment or more,
 /// each of them plain.
@@ -82,17 +81,6 @@ impl IntoPath for Labelled<Paths> {
             labelled_segment_preceding(segment.into(), outer)
         })
     }
-
-    fn preceding_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: OuterContext,
-    ) -> OuterContext {
-        let Paths(segments) = self.0;
-        segments.into_iter().rev().fold(outer, |outer, segment| {
-            labelled_segment_preceding_at_decryption(segment.into(), encrypted, outer)
-        })
-    }
 }
 
 #[cfg(test)]
@@ -100,6 +88,7 @@ mod tests {
     use super::*;
     use crate::segment;
     use crate::tests::{pair, text, with_paths};
+    use crate::StackCipherText;
 
     fn paths<const N: usize>(segments: [&str; N]) -> Paths {
         Paths::try_from(segments.map(str::to_owned).to_vec()).expect("the segments are plain")
@@ -270,7 +259,8 @@ mod tests {
             let mut encrypted = with_the_label(["users", "email"]);
 
             let outer = Labelled(paths(["users", "email"]))
-                .preceding_at_decryption(&mut encrypted, OuterContext::empty());
+                .preceding(OuterContext::empty().at_decryption())
+                .with_labels_read(&mut encrypted);
 
             assert!(
                 outer.check().is_ok(),
@@ -288,7 +278,8 @@ mod tests {
             let mut encrypted = with_the_label(["users", "name"]);
 
             let outer = Labelled(paths(["users", "email"]))
-                .preceding_at_decryption(&mut encrypted, OuterContext::empty());
+                .preceding(OuterContext::empty().at_decryption())
+                .with_labels_read(&mut encrypted);
 
             let refused = outer.check();
             assert!(
@@ -302,7 +293,8 @@ mod tests {
             let mut encrypted = with_the_label(["app", "users", "email"]);
 
             let outer = Labelled(paths(["users", "email"]))
-                .preceding_at_decryption(&mut encrypted, OuterContext::empty());
+                .preceding(OuterContext::empty().at_decryption())
+                .with_labels_read(&mut encrypted);
 
             let refused = outer.check();
             assert!(
@@ -316,7 +308,8 @@ mod tests {
             let mut encrypted = recipher_aead::CipherText::Map(Vec::new());
 
             let outer = Labelled(paths(["users"]))
-                .preceding_at_decryption(&mut encrypted, OuterContext::empty());
+                .preceding(OuterContext::empty().at_decryption())
+                .with_labels_read(&mut encrypted);
 
             let reason = match outer.check() {
                 Err(Error::Input(refusal)) => refusal.reason(),

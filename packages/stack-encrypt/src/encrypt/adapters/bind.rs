@@ -22,20 +22,10 @@ where
     /// The declaration inside, and `outer` with this adapter's bind
     /// added. Encryption and decryption both call it, so the two add the
     /// same component.
-    pub(crate) fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
-        let bind = self.1.into_bind(&mut outer);
-        (self.0, outer.preceded_by_bind(bind))
-    }
-
-    /// [`inside`](Self::inside) at decryption. A bind that is a label is
-    /// read from `encrypted`.
-    pub(crate) fn inside_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        mut outer: OuterContext,
-    ) -> (A, OuterContext) {
-        let bind = self.1.into_bind_at_decryption(encrypted, &mut outer);
-        (self.0, outer.preceded_by_bind(bind))
+    pub(crate) fn inside(self, outer: OuterContext) -> (A, OuterContext) {
+        let label = self.1.label();
+        let declared = self.1.into_declared();
+        (self.0, outer.preceded_by_bind(declared, label))
     }
 }
 
@@ -109,7 +99,7 @@ where
     where
         K: 'a,
     {
-        let (inside, outer) = self.inside_at_decryption(encrypted, outer);
+        let (inside, outer) = self.inside(outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
 }
@@ -120,13 +110,18 @@ where
 /// A declaration that takes a bind, with [`bind`](Declaration::bind): a
 /// declaration whose last call was a path or a partition.
 ///
+/// A [record](crate::encrypt::record()) takes a bind after its paths and
+/// its partition, and before its fields. It is the bind of every field of
+/// the record.
+///
 /// This trait is the bound of that method. A declaration that does not
 /// have it does not compile with `.bind(..)`, and the text of the trait
 /// is what the compiler says.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not take a bind",
     note = "a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`",
-    note = "a declaration takes one bind, and a value in the clear takes none"
+    note = "a declaration takes one bind, and a value in the clear takes none",
+    note = "a record takes its bind after its paths and its partition, and before its fields"
 )]
 pub trait BindDeclaration: Declaration {}
 
@@ -203,18 +198,18 @@ mod tests {
         use super::*;
 
         #[test]
-        fn puts_its_bind_before_that_component() {
+        fn puts_its_bind_after_a_path_whatever_the_order_of_the_calls() {
             let bind = Bind(ciphertext(), UniqueId(nonempty!("record-7")));
 
-            let (_, outer) = bind.inside(with_paths(["later"]));
+            let (_, outer) = bind.inside(with_paths(["users"]));
 
             assert_eq!(
                 outer.ciphertext(),
                 Some(pair(
-                    pair(text("unique_id"), text("record-7")),
-                    text("later")
+                    text("users"),
+                    pair(text("unique_id"), text("record-7"))
                 )),
-                "the adapter's bind should be before the component it was handed"
+                "a bind should be after every path"
             );
         }
     }

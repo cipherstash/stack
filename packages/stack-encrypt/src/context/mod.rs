@@ -55,7 +55,5 @@ pub use legacy::*;
 pub use outer::OuterContext;
 pub use partition::{IntoPartition, TenantId};
 #[cfg(feature = "dynamic")]
-pub(crate) use path::{
-    labelled_segment_preceding, labelled_segment_preceding_at_decryption, segment_preceding, PATH,
-};
+pub(crate) use path::{labelled_segment_preceding, segment_preceding, PATH};
 pub use path::{IntoPath, PathSegment};

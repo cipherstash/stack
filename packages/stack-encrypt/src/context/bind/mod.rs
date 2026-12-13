@@ -23,9 +23,8 @@ mod unique_id;
 pub(crate) use unique_id::unique_id_value;
 pub use unique_id::UniqueId;
 
+use crate::ContextPiece;
 use crate::__private::PrivateTrait;
-use crate::context::OuterContext;
-use crate::{ContextPiece, StackCipherText};
 
 /// What [`bind`](crate::encrypt::Declaration::bind) takes: a
 /// [`UniqueId`].
@@ -78,23 +77,9 @@ pub trait IntoBind: PrivateTrait + Sized {
     #[doc(hidden)]
     fn into_declared(self) -> Option<ContextPiece<'static>>;
 
-    /// The bind, as it is in a context. A bind that the caller gives
-    /// is taken out of `outer`.
+    /// The key of the label of this bind, when it is a label.
     #[doc(hidden)]
-    fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static> {
-        self.into_declared()
-            .unwrap_or_else(|| outer.take_given_bind())
-    }
-
-    /// The bind at decryption, as it is in a context. A label is read
-    /// from `encrypted`. Any other bind is the one of encryption.
-    #[doc(hidden)]
-    fn into_bind_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: &mut OuterContext,
-    ) -> ContextPiece<'static> {
-        let _ = encrypted;
-        self.into_bind(outer)
+    fn label(&self) -> Option<&'static str> {
+        None
     }
 }

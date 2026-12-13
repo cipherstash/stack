@@ -1,5 +1,6 @@
 //! The [`EncryptionDeclaration`] trait.
 
+use recipher_aead::plaintext::Step;
 use recipher_aead::{EncryptError, Unencryptable};
 
 use crate::encrypt::{EncryptCall, EncryptFold, WalkError};
@@ -130,17 +131,30 @@ pub trait EncryptionDeclaration: EncryptFold {
 
 /// The error of a walk, as the refusal that a record described as data
 /// gives for the same value.
-fn walk_refusal(error: WalkError) -> Error {
+///
+/// A refusal of a record names the field that it is about: an entry that
+/// no field takes, or a field that the value lacks.
+pub(crate) fn walk_refusal(error: WalkError) -> Error {
     let refused = match error {
         EncryptError::Source(cause) => refusal::Error::SourceFailed {
             field: None,
             row: None,
             cause,
         },
-        EncryptError::Shape(shape) => refusal::Error::bad_source(match shape.reason() {
-            Unencryptable::DuplicateKey => Reason::RepeatedKey,
-            _ => Reason::Unframeable,
-        }),
+        EncryptError::Shape(shape) => {
+            let (reason, names_a_field) = match shape.reason() {
+                Unencryptable::DuplicateKey => (Reason::RepeatedKey, false),
+                Unencryptable::UnknownKey => (Reason::UnknownField, true),
+                Unencryptable::MissingKey => (Reason::FieldMissing, true),
+                Unencryptable::NotAMap => (Reason::NotAnObject, false),
+                _ => (Reason::Unframeable, false),
+            };
+            let refused = refusal::Error::bad_source(reason);
+            match shape.path().steps().last() {
+                Some(Step::Key(field)) if names_a_field => refused.in_field(field),
+                _ => refused,
+            }
+        }
         // A walk uses no cipher. So a walk does not give this error.
         EncryptError::Cipher(Unspecified) => return Error::Aead,
     };

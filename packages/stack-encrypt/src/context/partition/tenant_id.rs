@@ -194,8 +194,8 @@ mod tests {
         #[test]
         fn is_the_same_pair_as_a_partition() {
             assert_eq!(
-                TenantId(42u64).into_partition(&mut OuterContext::empty()),
-                TenantId(42u64).into_context(),
+                TenantId(42u64).into_declared(),
+                Some(TenantId(42u64).into_context()),
                 "a tenant ID in a declaration and one from the caller should be one context"
             );
         }
@@ -203,8 +203,8 @@ mod tests {
         #[test]
         fn takes_text_that_is_not_empty() {
             assert_eq!(
-                TenantId(nonempty!("acme")).into_partition(&mut OuterContext::empty()),
-                pair("tenant_id", ContextPiece::Text("acme".into())),
+                TenantId(nonempty!("acme")).into_declared(),
+                Some(pair("tenant_id", ContextPiece::Text("acme".into()))),
                 "a tenant ID should be `(tenant_id, acme)`"
             );
         }
@@ -212,8 +212,8 @@ mod tests {
         #[test]
         fn keeps_the_type_of_an_integer() {
             assert_ne!(
-                TenantId(42u64).into_partition(&mut OuterContext::empty()),
-                TenantId(42u32).into_partition(&mut OuterContext::empty()),
+                TenantId(42u64).into_declared(),
+                TenantId(42u32).into_declared(),
                 "the width of an integer should be in the context"
             );
         }
@@ -247,11 +247,17 @@ mod tests {
         #[test]
         fn is_taken_out_of_the_outer_context() {
             let values = GivenValues::<(TenantId<u64>, ())>::into_components(TenantId(42u64));
-            let mut outer = OuterContext::empty().with_given_partitions(values);
+            let outer = OuterContext::empty().with_given_partitions(values);
+            let partition = given::<TenantId<u64>>();
 
             assert_eq!(
-                given::<TenantId<u64>>().into_partition(&mut outer),
-                pair("tenant_id", ContextPiece::U64(42)),
+                partition.into_declared(),
+                None,
+                "the declaration has no value"
+            );
+            assert_eq!(
+                outer.preceded_by_partition(None, None).ciphertext(),
+                Some(pair("tenant_id", ContextPiece::U64(42))),
                 "the partition should be the tenant ID that the caller gave"
             );
         }

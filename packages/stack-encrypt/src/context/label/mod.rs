@@ -11,7 +11,7 @@ use crate::__private::PrivateTrait;
 #[cfg(feature = "dynamic")]
 use crate::context::named;
 use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext, PathSegment};
-use crate::{ContextPiece, StackCipherText};
+use crate::ContextPiece;
 
 /// A value of a context that is a label. In Rust, only [`label`] makes
 /// one.
@@ -202,14 +202,6 @@ impl IntoPath for Labelled<PathSegment> {
     fn preceding(self, outer: OuterContext) -> OuterContext {
         self.0.preceding_as_a_label(outer)
     }
-
-    fn preceding_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: OuterContext,
-    ) -> OuterContext {
-        self.0.preceding_as_a_label_at_decryption(encrypted, outer)
-    }
 }
 
 /// A labelled partition is the same partition. It is also a label.
@@ -225,18 +217,8 @@ where
         self.0.into_declared()
     }
 
-    fn into_partition(self, outer: &mut OuterContext) -> ContextPiece<'static> {
-        let partition = self.0.into_partition(outer);
-        outer.label(<Self as Label>::KEY, &partition);
-        partition
-    }
-
-    fn into_partition_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: &mut OuterContext,
-    ) -> ContextPiece<'static> {
-        outer.read_label(<Self as Label>::KEY, self.0.into_declared(), encrypted)
+    fn label(&self) -> Option<&'static str> {
+        Some(<Self as Label>::KEY)
     }
 }
 
@@ -253,18 +235,8 @@ where
         self.0.into_declared()
     }
 
-    fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static> {
-        let bind = self.0.into_bind(outer);
-        outer.label(<Self as Label>::KEY, &bind);
-        bind
-    }
-
-    fn into_bind_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: &mut OuterContext,
-    ) -> ContextPiece<'static> {
-        outer.read_label(<Self as Label>::KEY, self.0.into_declared(), encrypted)
+    fn label(&self) -> Option<&'static str> {
+        Some(<Self as Label>::KEY)
     }
 }
 
@@ -272,28 +244,38 @@ where
 mod tests {
     use super::*;
     use crate::context::{given, GivenValues, TenantId, UniqueId};
+    use crate::encrypt::{Bind, Partition};
     use crate::tests::{pair, text, with_paths};
     use crate::{nonempty, segment};
+
+    /// `outer` with `partition`, as the adapter of a declaration adds it.
+    fn with_partition(partition: impl IntoPartition, outer: OuterContext) -> OuterContext {
+        Partition((), partition).inside(outer).1
+    }
+
+    /// `outer` with `bind`, as the adapter of a declaration adds it.
+    fn with_bind(bind: impl IntoBind, outer: OuterContext) -> OuterContext {
+        Bind((), bind).inside(outer).1
+    }
 
     mod given_a_labelled_partition {
         use super::*;
 
         #[test]
         fn is_the_partition_that_it_is_with_no_label() {
-            let mut outer = OuterContext::empty();
+            let labelled = with_partition(label(TenantId(42u64)), OuterContext::empty());
+            let plain = with_partition(TenantId(42u64), OuterContext::empty());
 
             assert_eq!(
-                label(TenantId(42u64)).into_partition(&mut outer),
-                TenantId(42u64).into_partition(&mut OuterContext::empty()),
+                labelled.ciphertext(),
+                plain.ciphertext(),
                 "a label should not change the partition"
             );
         }
 
         #[test]
         fn is_a_label_under_the_name_of_its_kind() {
-            let mut outer = OuterContext::empty();
-
-            let _ = label(TenantId(nonempty!("acme"))).into_partition(&mut outer);
+            let outer = with_partition(label(TenantId(nonempty!("acme"))), OuterContext::empty());
 
             assert_eq!(
                 outer.labels(),
@@ -308,20 +290,19 @@ mod tests {
 
         #[test]
         fn is_the_bind_that_it_is_with_no_label() {
-            let mut outer = OuterContext::empty();
+            let labelled = with_bind(label(UniqueId(9u64)), OuterContext::empty());
+            let plain = with_bind(UniqueId(9u64), OuterContext::empty());
 
             assert_eq!(
-                label(UniqueId(9u64)).into_bind(&mut outer),
-                UniqueId(9u64).into_bind(&mut OuterContext::empty()),
+                labelled.ciphertext(),
+                plain.ciphertext(),
                 "a label should not change the bind"
             );
         }
 
         #[test]
         fn is_a_label_under_the_name_of_its_kind() {
-            let mut outer = OuterContext::empty();
-
-            let _ = label(UniqueId(9u128)).into_bind(&mut outer);
+            let outer = with_bind(label(UniqueId(9u128)), OuterContext::empty());
 
             assert_eq!(
                 outer.labels(),
@@ -333,13 +314,13 @@ mod tests {
         #[test]
         fn labels_the_value_that_the_caller_gives() {
             let values = GivenValues::<(UniqueId<u128>, ())>::into_components(UniqueId(9u128));
-            let mut outer = OuterContext::empty().with_given_binds(values);
+            let outer = OuterContext::empty().with_given_binds(values);
 
-            let bind = label(given::<UniqueId<u128>>()).into_bind(&mut outer);
+            let outer = with_bind(label(given::<UniqueId<u128>>()), outer);
 
             assert_eq!(
-                bind,
-                pair(text("unique_id"), ContextPiece::U128(9)),
+                outer.ciphertext(),
+                Some(pair(text("unique_id"), ContextPiece::U128(9))),
                 "the bind should be the value that the caller gave"
             );
             assert_eq!(
@@ -435,9 +416,7 @@ mod tests {
 
         #[test]
         fn has_no_label() {
-            let mut outer = with_paths(["users"]);
-
-            let _ = TenantId(42u64).into_partition(&mut outer);
+            let outer = with_partition(TenantId(42u64), with_paths(["users"]));
 
             assert_eq!(
                 outer.labels(),

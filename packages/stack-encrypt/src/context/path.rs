@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use crate::__private::PrivateTrait;
 use crate::context::{Labelled, OuterContext};
-use crate::{ContextPiece, Label, NonEmpty, StackCipherText};
+use crate::{ContextPiece, Label, NonEmpty};
 
 /// What [`path`](crate::encrypt::Declaration::path) takes.
 ///
@@ -15,21 +15,6 @@ pub trait IntoPath: PrivateTrait {
     /// is not plain text makes `outer` refuse every operation.
     #[doc(hidden)]
     fn preceding(self, outer: OuterContext) -> OuterContext;
-
-    /// [`preceding`](Self::preceding) at decryption. A label is read from
-    /// `encrypted`. Any other path is the one of encryption.
-    #[doc(hidden)]
-    fn preceding_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: OuterContext,
-    ) -> OuterContext
-    where
-        Self: Sized,
-    {
-        let _ = encrypted;
-        self.preceding(outer)
-    }
 }
 
 /// One segment of a path: plain text that is not empty.
@@ -104,37 +89,11 @@ pub(crate) fn labelled_segment_preceding(
     segment_preceding(text, outer).with_its_last_path_labelled()
 }
 
-/// [`labelled_segment_preceding`] at decryption. The segment is read from
-/// the label of the path in `encrypted`. It must be `text`.
-pub(crate) fn labelled_segment_preceding_at_decryption(
-    text: Cow<'static, str>,
-    encrypted: &mut StackCipherText,
-    mut outer: OuterContext,
-) -> OuterContext {
-    let declared = checked_segment(text, &mut outer);
-    outer.preceded_by_labelled_path(declared, encrypted)
-}
-
 impl PathSegment {
     /// `outer` with this segment before everything that it has, when the
     /// segment is a label.
     pub(crate) fn preceding_as_a_label(self, outer: OuterContext) -> OuterContext {
         labelled_segment_preceding(Cow::Borrowed(self.0.into_inner()), outer)
-    }
-
-    /// [`preceding_as_a_label`](Self::preceding_as_a_label) at
-    /// decryption. The segment is read from the label of the path in
-    /// `encrypted`. It must be this segment.
-    pub(crate) fn preceding_as_a_label_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: OuterContext,
-    ) -> OuterContext {
-        labelled_segment_preceding_at_decryption(
-            Cow::Borrowed(self.0.into_inner()),
-            encrypted,
-            outer,
-        )
     }
 }
 
@@ -222,11 +181,9 @@ mod tests {
         fn refuses_an_encrypted_value_with_no_label_at_decryption() {
             let mut encrypted = recipher_aead::CipherText::Map(Vec::new());
 
-            let outer = labelled_segment_preceding_at_decryption(
-                "users".into(),
-                &mut encrypted,
-                OuterContext::empty(),
-            );
+            let outer =
+                labelled_segment_preceding("users".into(), OuterContext::empty().at_decryption())
+                    .with_labels_read(&mut encrypted);
 
             assert!(
                 outer.check().is_err(),

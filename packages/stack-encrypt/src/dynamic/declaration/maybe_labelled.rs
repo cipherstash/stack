@@ -15,7 +15,7 @@ use crate::__private::PrivateTrait;
 use crate::context::{
     IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, TenantId, UniqueId, LABEL,
 };
-use crate::{ContextPiece, StackCipherText};
+use crate::ContextPiece;
 
 /// A value of a context as data: the value alone, or the value as a
 /// label.
@@ -62,17 +62,6 @@ impl IntoPath for MaybeLabelled<Paths> {
             Self::Label(path) => path.preceding(outer),
         }
     }
-
-    fn preceding_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: OuterContext,
-    ) -> OuterContext {
-        match self {
-            Self::Plain(path) => path.preceding_at_decryption(encrypted, outer),
-            Self::Label(path) => path.preceding_at_decryption(encrypted, outer),
-        }
-    }
 }
 
 /// The partition that the data chose: the tenant ID, or the tenant ID as
@@ -88,21 +77,10 @@ impl IntoPartition for MaybeLabelled<TenantId<DynamicValue>> {
         }
     }
 
-    fn into_partition(self, outer: &mut OuterContext) -> ContextPiece<'static> {
+    fn label(&self) -> Option<&'static str> {
         match self {
-            Self::Plain(partition) => partition.into_partition(outer),
-            Self::Label(partition) => partition.into_partition(outer),
-        }
-    }
-
-    fn into_partition_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: &mut OuterContext,
-    ) -> ContextPiece<'static> {
-        match self {
-            Self::Plain(partition) => partition.into_partition_at_decryption(encrypted, outer),
-            Self::Label(partition) => partition.into_partition_at_decryption(encrypted, outer),
+            Self::Plain(partition) => partition.label(),
+            Self::Label(partition) => partition.label(),
         }
     }
 }
@@ -120,21 +98,10 @@ impl IntoBind for MaybeLabelled<UniqueId<DynamicValue>> {
         }
     }
 
-    fn into_bind(self, outer: &mut OuterContext) -> ContextPiece<'static> {
+    fn label(&self) -> Option<&'static str> {
         match self {
-            Self::Plain(bind) => bind.into_bind(outer),
-            Self::Label(bind) => bind.into_bind(outer),
-        }
-    }
-
-    fn into_bind_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: &mut OuterContext,
-    ) -> ContextPiece<'static> {
-        match self {
-            Self::Plain(bind) => bind.into_bind_at_decryption(encrypted, outer),
-            Self::Label(bind) => bind.into_bind_at_decryption(encrypted, outer),
+            Self::Plain(bind) => bind.label(),
+            Self::Label(bind) => bind.label(),
         }
     }
 }
@@ -253,6 +220,16 @@ mod tests {
     use super::*;
     use crate::tests::{pair, text, with_paths};
 
+    /// `outer` with `partition`, as the adapter of a declaration adds it.
+    fn with_partition(partition: impl IntoPartition, outer: OuterContext) -> OuterContext {
+        crate::encrypt::Partition((), partition).inside(outer).1
+    }
+
+    /// `outer` with `bind`, as the adapter of a declaration adds it.
+    fn with_bind(bind: impl IntoBind, outer: OuterContext) -> OuterContext {
+        crate::encrypt::Bind((), bind).inside(outer).1
+    }
+
     type Partition = MaybeLabelled<TenantId<DynamicValue>>;
     type Bind = MaybeLabelled<UniqueId<DynamicValue>>;
     type Path = MaybeLabelled<Paths>;
@@ -309,9 +286,7 @@ mod tests {
         #[test]
         fn adds_no_label() {
             let partition = read::<Partition>(json!({ "tenant_id": 42 })).expect("data is read");
-            let mut outer = OuterContext::empty();
-
-            let _ = partition.into_partition(&mut outer);
+            let outer = with_partition(partition, OuterContext::empty());
 
             assert_eq!(
                 outer.labels(),
@@ -361,13 +336,13 @@ mod tests {
             let labelled = read::<Partition>(json!({ "label": { "tenant_id": 42 } }));
             let plain = read::<Partition>(json!({ "tenant_id": 42 }));
 
+            let labelled =
+                with_partition(labelled.expect("the data is read"), OuterContext::empty());
+            let plain = with_partition(plain.expect("the data is read"), OuterContext::empty());
+
             assert_eq!(
-                labelled
-                    .expect("the data is read")
-                    .into_partition(&mut OuterContext::empty()),
-                plain
-                    .expect("the data is read")
-                    .into_partition(&mut OuterContext::empty()),
+                labelled.ciphertext(),
+                plain.ciphertext(),
                 "a label should not change the partition"
             );
         }
@@ -375,11 +350,7 @@ mod tests {
         #[test]
         fn adds_the_label_of_a_partition() {
             let partition = read::<Partition>(json!({ "label": { "tenant_id": "acme" } }));
-            let mut outer = OuterContext::empty();
-
-            let _ = partition
-                .expect("the data is read")
-                .into_partition(&mut outer);
+            let outer = with_partition(partition.expect("the data is read"), OuterContext::empty());
 
             assert_eq!(
                 outer.labels(),
@@ -391,9 +362,7 @@ mod tests {
         #[test]
         fn adds_the_label_of_a_bind() {
             let bind = read::<Bind>(json!({ "label": { "unique_id": "record-7" } }));
-            let mut outer = OuterContext::empty();
-
-            let _ = bind.expect("the data is read").into_bind(&mut outer);
+            let outer = with_bind(bind.expect("the data is read"), OuterContext::empty());
 
             assert_eq!(
                 outer.labels(),

@@ -24,7 +24,7 @@
 //! | | Encryption | Decryption |
 //! |---|---|---|
 //! | 1 | The value is walked into the declaration's sink | Each adapter adds its component to the outer context |
-//! | 2 | Each adapter adds its component to the outer context | Each operation takes its output, and makes its key requests |
+//! | 2 | Each adapter adds its component to the outer context | Each operation takes its output, reads each label from its outputs, and makes its key requests |
 //! | 3 | Each operation makes its key requests | |
 //! | 4 | The keys are requested, as one batch | The keys are requested, as one batch |
 //! | 5 | Each operation seals what the walk staged | Each operation opens its output |
@@ -42,10 +42,22 @@
 //! | [`a.partition(value)`](crate::encrypt::Declaration::partition) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.bind(value)`](crate::encrypt::Declaration::bind) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
+//! | A [record](crate::encrypt::record()) | Each field that the encrypted record has, as its declaration opens it. The result is a map of each field under its name |
 //!
-//! An adapter whose value is a [label](crate::context::label()) reads
-//! that value from the encrypted value, and not from the declaration or
-//! the caller. [`DecryptCall::expect`] says what a label must be.
+//! The value of a [label](crate::context::label()) is in the encrypted
+//! value. An operation reads each label from its own outputs. So the
+//! caller does not give the value of a label. [`DecryptCall::expect`]
+//! says what a label must be.
+//!
+//! A label is refused, before any key is requested, when:
+//!
+//! - the outputs lack a label that the declaration names;
+//! - the label differs from the value in the declaration;
+//! - the label differs from what the caller expects;
+//! - the label of the path differs from the path of the declaration.
+//!
+//! In a record, each field with a ciphertext has the labels in its own
+//! outputs, and reads them from there.
 
 mod call;
 mod expect;

@@ -1,0 +1,361 @@
+//! A record: a value with named fields, where each field has a declaration
+//! of its own.
+//!
+//! | File | What it has |
+//! |---|---|
+//! | `mod` | [`record()`], and [`RecordDeclaration`]: the calls that add a field |
+//! | `field` | [`WithField`], and the three traits that say what can be a field |
+//! | `sink` | The sink of the walk of a record |
+//!
+//! A record is not an operation: it has no output of its own. It is not an
+//! adapter: it has several declarations inside it, one for each field.
+
+mod field;
+mod sink;
+
+pub use field::{FieldDeclaration, TakesTheBind, TakesThePartition, WithField, WithPassthrough};
+
+use crate::__private::PrivateTrait;
+use crate::context::{
+    AtMostFour, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
+};
+use crate::encrypt::{
+    Bind, BindDeclaration, Declaration, Partition, PartitionDeclaration, Passthrough, Path,
+    PathDeclaration, PathLabelling,
+};
+
+/// The start of a record. [`record()`] returns it.
+///
+/// A `Record` has no field yet, so it encrypts nothing. It takes a path.
+/// A record with a path takes a partition, a bind, and a field: see
+/// [`RecordDeclaration`].
+#[derive(Clone, Copy)]
+pub struct Record;
+
+/// A record: a value with named fields, such as a struct. Each field has
+/// a name and a declaration of its own.
+///
+/// A record has a path of its own. A field does not name the record, so
+/// the same field can go into another record.
+///
+/// ```
+/// use stack_encrypt::context::{given, TenantId};
+/// use stack_encrypt::encrypt::{ciphertext, passthrough, record};
+/// use stack_encrypt::encrypt::{Declaration as _, RecordDeclaration as _};
+/// use stack_encrypt::segment;
+///
+/// let email = ciphertext().path(segment!("email"));
+///
+/// // The context of `email` is `((users, email), (tenant_id, tenant))`.
+/// let user = record()
+///     .path(segment!("users"))
+///     .partition(given::<TenantId<u64>>())
+///     .field("email", email)
+///     .field("id", passthrough());
+/// # let _ = user;
+/// ```
+///
+/// The calls go in one order: the paths of the record, then its
+/// partition, then its bind, then its fields. What is before the first
+/// field belongs to the record. A call out of that order does not
+/// compile:
+///
+/// ```compile_fail
+/// use stack_encrypt::context::TenantId;
+/// use stack_encrypt::encrypt::{ciphertext, record};
+/// use stack_encrypt::encrypt::{Declaration as _, RecordDeclaration as _};
+/// use stack_encrypt::segment;
+///
+/// // The partition of a record goes before its fields.
+/// let user = record()
+///     .path(segment!("users"))
+///     .field("email", ciphertext().path(segment!("email")))
+///     .partition(TenantId(42u64));
+/// ```
+///
+/// # The partition and the bind of a record
+///
+/// A record has no ciphertext of its own. So a partition or a bind on a
+/// record is a short form. It is the partition or the bind of every field.
+/// In the context of a field, it goes after the path of the field, as it
+/// does when the field says it:
+///
+/// ```
+/// use stack_encrypt::context::TenantId;
+/// use stack_encrypt::encrypt::{ciphertext, record};
+/// use stack_encrypt::encrypt::{Declaration as _, RecordDeclaration as _};
+/// use stack_encrypt::segment;
+///
+/// // In both records, the context of `email` is
+/// // `((users, email), (tenant_id, 42))`.
+/// let on_the_record = record()
+///     .path(segment!("users"))
+///     .partition(TenantId(42u64))
+///     .field("email", ciphertext().path(segment!("email")));
+///
+/// let on_the_field = record().path(segment!("users")).field(
+///     "email",
+///     ciphertext()
+///         .path(segment!("email"))
+///         .partition(TenantId(42u64)),
+/// );
+/// # let _ = (on_the_record, on_the_field);
+/// ```
+///
+/// A field in the clear has no context. It takes no partition and no
+/// bind.
+pub fn record() -> Record {
+    Record
+}
+
+impl PrivateTrait for Record {}
+
+impl Declaration for Record {
+    type GivenPartitions = ();
+    type GivenBinds = ();
+}
+
+/// A record takes a path.
+impl PathDeclaration for Record {}
+
+/// The first segment of the path of a record can be a label, or not.
+impl<Segment> PathLabelling<Segment> for Record {}
+
+/// A record with a path takes a partition.
+impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
+
+/// A record with a path takes a bind.
+impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
+
+/// A declaration that takes a field: a record with a path.
+///
+/// | Declaration | Takes a field |
+/// |---|---|
+/// | [`record()`] | No. It has no path yet |
+/// | A record with a path | Yes |
+/// | A record with a partition, or with a bind | Yes |
+/// | A record with a field | Yes |
+/// | Every other declaration | No |
+///
+/// [`RecordDeclaration`] has the methods. Every type with this trait has
+/// them.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not take a field",
+    label = "this is not a record with a path",
+    note = "a record takes a field once it has a path: `record().path(..).field(..)`",
+    note = "only a record takes a field"
+)]
+pub trait TakesAField: Declaration {
+    /// Whether the path of the record is a label: [`IsALabel`] or
+    /// [`NotALabel`].
+    #[doc(hidden)]
+    type PathLabel;
+
+    /// Whether the record has a partition: [`Has`] or [`HasNot`].
+    #[doc(hidden)]
+    type Partition;
+
+    /// Whether the record has a bind: [`Has`] or [`HasNot`].
+    #[doc(hidden)]
+    type Bind;
+}
+
+/// The methods of a record that takes a field: [`field`](Self::field)
+/// and [`passthrough`](Self::passthrough).
+///
+/// A record takes a field once it has a path. Its partition and its bind,
+/// if it has them, go before its first field. A record with a field takes
+/// another field, and nothing else.
+///
+/// The encrypted value of a record is a map. Each field is under its
+/// name, as the outputs of its declaration:
+///
+/// | Field | Under its name |
+/// |---|---|
+/// | `.field("email", ciphertext()..)` | `c`: the sealed value. Then one node for each label |
+/// | `.field("id", passthrough())`, or `.passthrough("id")` | `passthrough`: the value in the clear, not authenticated |
+///
+/// Only a type with [`TakesAField`] has this trait. So the methods are
+/// not there for a declaration that takes no field.
+pub trait RecordDeclaration: TakesAField {
+    /// This record with the field `name`. The field is encrypted as
+    /// `field` says.
+    ///
+    /// The value to encrypt is a map, such as a struct. The entry `name`
+    /// of that map is walked into the sink of `field`.
+    ///
+    /// The context of the field starts with the paths of the record. The
+    /// components of `field` follow. The partition and the bind of the
+    /// record follow those.
+    ///
+    /// A record with two fields of one name is refused when it runs,
+    /// before any key is requested.
+    fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+    where
+        D: FieldDeclaration<Self::PathLabel>
+            + TakesThePartition<Self::Partition>
+            + TakesTheBind<Self::Bind>,
+    {
+        WithField(self, name, field)
+    }
+
+    /// This record with the field `name`. The field stays in the clear.
+    ///
+    /// It is a short form of `.field(name, passthrough())`. The field has
+    /// no context. Nothing authenticates its value.
+    fn passthrough(self, name: &'static str) -> WithPassthrough<Self> {
+        WithField(self, name, Passthrough)
+    }
+}
+
+impl<T> RecordDeclaration for T where T: TakesAField {}
+
+/// The path of a record is a label.
+#[doc(hidden)]
+pub enum IsALabel {}
+
+/// The path of a record is not a label.
+#[doc(hidden)]
+pub enum NotALabel {}
+
+/// The record has a partition, or a bind.
+#[doc(hidden)]
+pub enum Has {}
+
+/// The record has no partition, or no bind.
+#[doc(hidden)]
+pub enum HasNot {}
+
+/// A record with a path takes a field.
+impl<A> TakesAField for Path<A, PathSegment>
+where
+    A: RecordPaths,
+{
+    type PathLabel = NotALabel;
+    type Partition = HasNot;
+    type Bind = HasNot;
+}
+
+/// A record with a labelled path takes a field.
+impl<A> TakesAField for Path<A, Labelled<PathSegment>>
+where
+    A: RecordPaths,
+{
+    type PathLabel = IsALabel;
+    type Partition = HasNot;
+    type Bind = HasNot;
+}
+
+/// A record with a partition takes a field.
+impl<A, P> TakesAField for Partition<A, P>
+where
+    A: TakesAField + RecordBase,
+    P: IntoPartition,
+    Self: Declaration,
+{
+    type PathLabel = A::PathLabel;
+    type Partition = Has;
+    type Bind = A::Bind;
+}
+
+/// A record with a bind takes a field.
+impl<A, B> TakesAField for Bind<A, B>
+where
+    A: TakesAField + RecordBase,
+    B: IntoBind,
+    Self: Declaration,
+{
+    type PathLabel = A::PathLabel;
+    type Partition = A::Partition;
+    type Bind = Has;
+}
+
+/// The paths of a record: a [`Record`], or a path over one.
+///
+/// Only this crate implements this trait, and only this crate calls its
+/// method.
+#[doc(hidden)]
+pub trait RecordPaths: Declaration {
+    /// `paths` with the paths of this record before every path that it
+    /// has.
+    fn preceding(self, paths: OuterContext) -> OuterContext;
+}
+
+impl RecordPaths for Record {
+    fn preceding(self, paths: OuterContext) -> OuterContext {
+        paths
+    }
+}
+
+/// A path over the paths of a record is the next path of that record.
+impl<A, P> RecordPaths for Path<A, P>
+where
+    A: RecordPaths,
+    P: IntoPath,
+{
+    fn preceding(self, paths: OuterContext) -> OuterContext {
+        self.0.preceding(self.1.preceding(paths))
+    }
+}
+
+/// A record before its first field: its paths, then its partition, then
+/// its bind.
+///
+/// Only this crate implements this trait, and only this crate calls its
+/// methods.
+#[doc(hidden)]
+pub trait RecordBase: Declaration {
+    /// The partitions that the caller gives to decrypt.
+    type DecryptPartitions: AtMostFour;
+
+    /// The binds that the caller gives to decrypt.
+    type DecryptBinds: AtMostFour;
+
+    /// `outer` for a field of this record: with the partition and the
+    /// bind of the record, and with its paths.
+    fn for_a_field(self, outer: OuterContext) -> OuterContext;
+}
+
+impl<A, P> RecordBase for Path<A, P>
+where
+    Self: RecordPaths,
+{
+    type DecryptPartitions = ();
+    type DecryptBinds = ();
+
+    fn for_a_field(self, outer: OuterContext) -> OuterContext {
+        outer.in_record(self.preceding(OuterContext::empty()))
+    }
+}
+
+impl<A, P> RecordBase for Partition<A, P>
+where
+    A: RecordBase,
+    P: IntoPartition,
+    Self: Declaration,
+    P::GivenAtDecryption<A::DecryptPartitions>: AtMostFour,
+{
+    type DecryptPartitions = P::GivenAtDecryption<A::DecryptPartitions>;
+    type DecryptBinds = A::DecryptBinds;
+
+    fn for_a_field(self, outer: OuterContext) -> OuterContext {
+        let (record, outer) = self.inside(outer);
+        record.for_a_field(outer)
+    }
+}
+
+impl<A, B> RecordBase for Bind<A, B>
+where
+    A: RecordBase,
+    B: IntoBind,
+    Self: Declaration,
+    B::GivenAtDecryption<A::DecryptBinds>: AtMostFour,
+{
+    type DecryptPartitions = A::DecryptPartitions;
+    type DecryptBinds = B::GivenAtDecryption<A::DecryptBinds>;
+
+    fn for_a_field(self, outer: OuterContext) -> OuterContext {
+        let (record, outer) = self.inside(outer);
+        record.for_a_field(outer)
+    }
+}

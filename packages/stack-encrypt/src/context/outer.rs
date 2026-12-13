@@ -1,4 +1,4 @@
-//! The [`OuterContext`]: the accumulator of the fold of a declaration.
+//! The context that a declaration says: [`OuterContext`].
 
 use crate::context::path::PATH;
 use crate::context::{named, value_in, GivenComponents};
@@ -6,37 +6,13 @@ use crate::encrypt::outputs;
 use crate::error::refusal::{self, Reason};
 use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
 
-/// The accumulator of the fold of a declaration: the components of a context
-/// that the adapters outside a declaration have added.
+/// The accumulator of the fold of a declaration: the context that the
+/// declaration says.
 ///
-/// The declaration is the only source of the components. Nothing builds a
-/// context apart from it:
-///
-/// 1. [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) and
-///    [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt) start a fold
-///    with an empty accumulator.
-/// 2. Each adapter adds its own component, and hands the accumulator to the
-///    declaration inside it.
-/// 3. An operation reads the context that it needs from the accumulator.
-///
-/// The operation that needs a context is the innermost declaration. The
-/// components are in the adapters around it. So the accumulator is handed
-/// inward, as [`Iterator::fold`] hands its accumulator to the iterator
-/// inside an adapter.
-///
-/// It differs from the accumulator of [`Iterator::fold`] in two ways:
-///
-/// - It is not the result of the fold. The result is the
-///   [`Pending`](crate::Pending) that the operation returns.
-/// - A [`zip`](crate::encrypt::Declaration::zip) hands a copy to each
-///   side. So each operation gets the components of the adapters around it.
-///
-/// A fold collects the components of two contexts:
-///
-/// | Context | What is derived under it |
-/// |---|---|
-/// | The term context | A search term |
-/// | The ciphertext context | The key and the AAD of a ciphertext |
+/// A fold starts with an empty `OuterContext`. Each adapter adds its own
+/// component, and hands the accumulator to the declaration inside it. An
+/// operation is the last to get it. The operation reads its two contexts
+/// from it:
 ///
 /// | Component | The term context | The ciphertext context |
 /// |---|---|---|
@@ -44,104 +20,111 @@ use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
 /// | A partition | Yes | Yes |
 /// | A bind | No | Yes |
 ///
-/// The types of a declaration allow one order only: one or more paths,
-/// then at most one partition, then at most one bind. So each context is
-/// in that order.
+/// The paths are first in a context, then the partitions, then the binds.
+/// Each kind is in the order of the declaration. So three paths give
+/// `((a, b), c)`.
 ///
-/// A path is text. A partition or a bind is a pair of its name and its
-/// value, such as `(tenant_id, 42)`. The first one is always a path.
+/// A component can be a label. To encrypt, an operation writes each label
+/// beside its output. To decrypt, an operation reads the labels from its
+/// own outputs, once. No adapter reads the encrypted value.
 ///
-/// So text is always a path. A pair is always a partition or a bind. No
-/// two declarations that differ give the same context.
-///
-/// It also has the values that the caller gave for the
-/// [`given`](crate::context::given()) components. An adapter with a given component
-/// takes its value from here.
-///
-/// Only this crate makes an `OuterContext`, or adds a component to one. So
-/// only those two calls can start a fold of a declaration.
+/// Only this crate makes an `OuterContext`, or adds a component to one.
+/// So the declaration is the only source of the components.
 #[derive(Clone)]
 pub struct OuterContext {
-    /// The components of the term context. The component that was declared last is
-    /// first.
-    term: Vec<ContextPiece<'static>>,
-    /// The components of the ciphertext context, in the same order.
-    ciphertext: Vec<ContextPiece<'static>>,
-    /// The partitions that the caller gave, in the order of the
-    /// declaration. An adapter takes the last one.
+    /// The paths of each record that the declaration is a field of. The
+    /// record outside is first. They go before `paths` in a context.
+    record_paths: Vec<Component>,
+    /// The paths. The one that was declared last is first.
+    paths: Vec<Component>,
+    /// The partitions. The one that was declared last is first.
+    partitions: Vec<Component>,
+    /// The binds. The one that was declared last is first.
+    binds: Vec<Component>,
+    /// The values of the given partitions that the caller gave. The one
+    /// for the partition that was declared last is last.
     given_partitions: Vec<ContextPiece<'static>>,
-    /// The binds that the caller gave, in the same order.
+    /// The values of the given binds that the caller gave, in the same
+    /// order.
     given_binds: Vec<ContextPiece<'static>>,
-    /// The labelled partition and bind: the key of each label's node, and
-    /// the value. The one that was declared last is first.
-    labels: Vec<(&'static str, ContextPiece<'static>)>,
-    /// The segments of a labelled path. The one that was declared last is
-    /// first.
-    path_label: Vec<ContextPiece<'static>>,
     /// At decryption, each partition and bind that the caller expects a
     /// label to be, as it is in a context.
     expected: Vec<ContextPiece<'static>>,
-    /// At decryption, the label of the path that was read from the
-    /// encrypted value, after the first labelled segment ran.
-    read_path: Option<ReadPath>,
+    /// Whether the fold is for decryption. A label with no value in the
+    /// declaration is then read from the encrypted value.
+    decrypting: bool,
     /// Why no operation may run under this outer context, if one may not.
     refusal: Option<Refusal>,
 }
 
-/// The label of a path that was read from an encrypted value.
+/// One path, partition or bind, as the declaration says it.
 #[derive(Clone)]
-struct ReadPath {
-    /// The whole label: the list of the segments.
-    whole: ContextPiece<'static>,
-    /// The segments that no adapter has taken yet, in the order of the
-    /// path. An adapter takes the last one.
-    left: Vec<ContextPiece<'static>>,
+struct Component {
+    /// The component as it is in a context. `None` at decryption for a
+    /// label that has no value in the declaration: the operation reads
+    /// the value from its outputs.
+    value: Option<ContextPiece<'static>>,
+    /// The key of its label, when it is a label.
+    label: Option<&'static str>,
 }
 
 /// Why no operation may run under an outer context.
 #[derive(Clone, Debug, PartialEq)]
 enum Refusal {
-    /// A value that the caller gave is empty.
+    /// A value from the caller is empty.
     EmptyComponent,
-    /// A path segment is not plain text. `segment!` refuses such a
-    /// segment when the program compiles. So this segment was not made by
-    /// that macro.
+    /// A path segment is not plain text.
     PathNotPlain(LabelError),
-    /// An adapter found no value for its given component. The types of a call
-    /// do not allow that, so it is a bug in this crate.
+    /// A component has no value: the caller gave none for a `given` one,
+    /// or a label was not read. The types of a call refuse this, so it is
+    /// an internal error.
     MissingValue,
-    /// A label could not be read from the encrypted value, for this
-    /// reason.
+    /// A label that the declaration names could not be read from the
+    /// encrypted value.
     NoLabel(Reason),
-    /// A label of the encrypted value is not the value that the
-    /// declaration or the caller expects. This is the label.
+    /// A label of the encrypted value differs from the declaration, or
+    /// from what the caller expects. It has the label that was read.
     LabelDiffers(ContextPiece<'static>),
 }
 
 impl OuterContext {
-    /// No component in either context, and no value from the caller.
+    /// An outer context with no component, for the start of a fold.
     pub(crate) fn empty() -> Self {
         Self {
-            term: Vec::new(),
-            ciphertext: Vec::new(),
+            record_paths: Vec::new(),
+            paths: Vec::new(),
+            partitions: Vec::new(),
+            binds: Vec::new(),
             given_partitions: Vec::new(),
             given_binds: Vec::new(),
-            labels: Vec::new(),
-            path_label: Vec::new(),
             expected: Vec::new(),
-            read_path: None,
+            decrypting: false,
             refusal: None,
         }
     }
 
-    /// This outer context with the partitions that the caller gave.
+    /// This outer context for the fold of a decryption.
+    ///
+    /// A label with no value in the declaration then has no value until
+    /// the operation reads it ([`with_labels_read`]). The caller does not
+    /// give one.
+    ///
+    /// [`with_labels_read`]: Self::with_labels_read
+    pub(crate) fn at_decryption(mut self) -> Self {
+        self.decrypting = true;
+        self
+    }
+
+    /// This outer context with the values that the caller gave for the
+    /// given partitions.
     pub(crate) fn with_given_partitions(mut self, given: GivenComponents) -> Self {
         self.refuse_if_empty(&given);
         self.given_partitions = given.pieces;
         self
     }
 
-    /// This outer context with the binds that the caller gave.
+    /// This outer context with the values that the caller gave for the
+    /// given binds.
     pub(crate) fn with_given_binds(mut self, given: GivenComponents) -> Self {
         self.refuse_if_empty(&given);
         self.given_binds = given.pieces;
@@ -154,38 +137,20 @@ impl OuterContext {
         }
     }
 
-    /// Refuse every operation, for the reason `why`. The first reason is
-    /// kept.
+    /// Keep `why` as the refusal, unless an earlier refusal is kept.
     fn refuse(&mut self, why: Refusal) {
         if self.refusal.is_none() {
             self.refusal = Some(why);
         }
     }
 
-    /// Take the partition that the caller gave for the adapter that runs
-    /// now.
-    ///
-    /// The adapter of the partition that was declared last runs first. So
-    /// it takes the last value.
-    pub(crate) fn take_given_partition(&mut self) -> ContextPiece<'static> {
-        let taken = self.given_partitions.pop();
-        self.taken(taken)
-    }
-
-    /// Take the bind that the caller gave for the adapter that runs now.
-    pub(crate) fn take_given_bind(&mut self) -> ContextPiece<'static> {
-        let taken = self.given_binds.pop();
-        self.taken(taken)
-    }
-
-    /// Refuse every operation: a path segment is not plain text, and
-    /// `why` says how.
+    /// Refuse a path segment that is not plain text.
     pub(crate) fn refuse_path(&mut self, why: LabelError) {
         self.refuse(Refusal::PathNotPlain(why));
     }
 
-    /// The value that was taken. With no value, this outer context refuses
-    /// every operation, and the component is the unit context.
+    /// The value that the caller gave, or the unit context and a refusal
+    /// when the caller gave none.
     fn taken(&mut self, value: Option<ContextPiece<'static>>) -> ContextPiece<'static> {
         value.unwrap_or_else(|| {
             self.refuse(Refusal::MissingValue);
@@ -193,26 +158,23 @@ impl OuterContext {
         })
     }
 
-    /// Refuse to run an operation under this outer context, if it must be
-    /// refused. An operation calls this before it makes a key request.
+    /// Whether an operation may run under this outer context.
     ///
     /// # Errors
     ///
     /// - [`PlanError::EmptyComponent`](crate::plan::PlanError::EmptyComponent) when a
-    ///   value that the caller gave is empty;
+    ///   value from the caller is empty;
     /// - [`PlanError::ContextLabel`](crate::plan::PlanError::ContextLabel)
     ///   when a path segment is not plain text;
-    /// - an internal error when an adapter found no value for its given
-    ///   component;
     /// - a refusal of the encrypted value when a label could not be read
-    ///   from it: `no_label_node`, `not_label`, `repeated_key` or
-    ///   `outputs_not_map`;
-    /// - [`Error::ContextMismatch`] when a label is not the value that
-    ///   the declaration or the caller expects. A label of a path with
-    ///   more segments than the declaration gives this error too.
+    ///   from it;
+    /// - [`Error::ContextMismatch`] when a label differs from the
+    ///   declaration, or from what the caller expects;
+    /// - an internal error when a component has no value.
     pub(crate) fn check(&self) -> Result<(), Error> {
         match &self.refusal {
-            None => self.check_the_path_was_read(),
+            None if self.lacks_a_value() => Err(refusal::Error::Internal.into_crate()),
+            None => Ok(()),
             Some(Refusal::EmptyComponent) => Err(crate::plan::PlanError::EmptyComponent.into()),
             Some(Refusal::PathNotPlain(why)) => {
                 Err(crate::plan::PlanError::ContextLabel(*why).into())
@@ -223,209 +185,291 @@ impl OuterContext {
         }
     }
 
-    /// Refuse a label of a path with a segment that no adapter took: the
-    /// label has more segments than the declaration.
-    fn check_the_path_was_read(&self) -> Result<(), Error> {
-        match &self.read_path {
-            Some(read) if !read.left.is_empty() => Err(differs(&read.whole)),
-            _ => Ok(()),
-        }
+    /// Whether a component has no value.
+    fn lacks_a_value(&self) -> bool {
+        self.components().any(|component| component.value.is_none())
     }
 
-    /// This outer context with `path` before every component that it has.
+    /// This outer context with `path` before every path that it has.
     ///
-    /// The outer adapter of a chain is the one that was declared last, and
-    /// it runs first. So each adapter puts its component before the components that it
-    /// is handed. The components are then in the order they were declared.
+    /// The adapter that was declared last runs first. So each adapter puts
+    /// its path before the paths that it is handed.
     pub(crate) fn preceded_by_path(mut self, path: ContextPiece<'static>) -> Self {
-        self.term.push(path.clone());
-        self.ciphertext.push(path);
+        self.paths.push(Component {
+            value: Some(path),
+            label: None,
+        });
         self
     }
 
-    /// This outer context with `partition` before every component that it has.
-    ///
-    /// A partition is a component of both contexts, as a path is.
-    pub(crate) fn preceded_by_partition(self, partition: ContextPiece<'static>) -> Self {
-        self.preceded_by_path(partition)
-    }
-
-    /// This outer context with `bind` before every component that the
-    /// ciphertext context has.
-    ///
-    /// A term is never derived under a bind. So the term context does not
-    /// get this component.
-    pub(crate) fn preceded_by_bind(mut self, bind: ContextPiece<'static>) -> Self {
-        self.ciphertext.push(bind);
-        self
-    }
-
-    /// Make `component` a label too, under `key`. `component` is a partition or a
-    /// bind as it is in a context: the pair of its name and its value.
-    /// The label is the value.
-    pub(crate) fn label(&mut self, key: &'static str, component: &ContextPiece<'static>) {
-        let value = named::value_of(key, component).unwrap_or(component);
-        self.labels.push((key, value.clone()));
-    }
-
-    /// This outer context with the path that was added last as a label
-    /// too.
+    /// This outer context with its last path a label too.
     pub(crate) fn with_its_last_path_labelled(mut self) -> Self {
-        if let Some(path) = self.ciphertext.last() {
-            self.path_label.push(path.clone());
+        if let Some(path) = self.paths.last_mut() {
+            path.label = Some(PATH);
         }
         self
     }
 
-    /// This outer context with one more value that the caller expects a
-    /// label to be. `component` is a partition or a bind, as it is in a
-    /// context.
+    /// This outer context with a partition before every partition that it
+    /// has. `declared` is the partition when its value is in the
+    /// declaration. `label` is the key of its label, when it is one.
+    ///
+    /// A partition with no value in the declaration takes the value that
+    /// the caller gave. At decryption, a label takes none: the operation
+    /// reads it.
+    pub(crate) fn preceded_by_partition(
+        mut self,
+        declared: Option<ContextPiece<'static>>,
+        label: Option<&'static str>,
+    ) -> Self {
+        let value = match declared {
+            None if self.reads(label) => None,
+            None => {
+                let given = self.given_partitions.pop();
+                Some(self.taken(given))
+            }
+            declared => declared,
+        };
+        self.partitions.push(Component { value, label });
+        self
+    }
+
+    /// This outer context with a bind before every bind that it has. See
+    /// [`preceded_by_partition`](Self::preceded_by_partition).
+    pub(crate) fn preceded_by_bind(
+        mut self,
+        declared: Option<ContextPiece<'static>>,
+        label: Option<&'static str>,
+    ) -> Self {
+        let value = match declared {
+            None if self.reads(label) => None,
+            None => {
+                let given = self.given_binds.pop();
+                Some(self.taken(given))
+            }
+            declared => declared,
+        };
+        self.binds.push(Component { value, label });
+        self
+    }
+
+    /// Whether the value of a component with `label` is read from the
+    /// encrypted value.
+    fn reads(&self, label: Option<&'static str>) -> bool {
+        self.decrypting && label.is_some()
+    }
+
+    /// This outer context for a field of a record. `record` has the paths
+    /// of the record, and nothing else.
+    ///
+    /// The paths of a record go before the paths of its fields. A record
+    /// can be in a record: the record outside is first.
+    pub(crate) fn in_record(mut self, record: Self) -> Self {
+        self.record_paths.extend(record.paths.into_iter().rev());
+        if let Some(why) = record.refusal {
+            self.refuse(why);
+        }
+        self
+    }
+
+    /// This outer context with `component`: what the caller expects a label
+    /// to be. `component` is a partition or a bind, as it is in a context.
     pub(crate) fn expecting(mut self, component: ContextPiece<'static>) -> Self {
         self.expected.push(component);
         self
     }
 
-    /// At decryption, the partition or the bind that the label under
-    /// `key` of `encrypted` says, as it is in a context. The label is
-    /// taken out of `encrypted`.
+    /// This outer context with each label read from `encrypted`: the
+    /// outputs of the operation that calls it. An operation calls it once,
+    /// to decrypt.
     ///
-    /// Every operation is refused when the label cannot be read. It is
-    /// also refused when the label is not `declared`, or is not a value
-    /// that the caller expects. `declared` is the component when its value is
-    /// in the declaration.
-    pub(crate) fn read_label(
-        &mut self,
-        key: &'static str,
-        declared: Option<ContextPiece<'static>>,
-        encrypted: &mut StackCipherText,
-    ) -> ContextPiece<'static> {
-        let value = match read(encrypted, key) {
-            Ok(value) => value,
-            Err(reason) => {
-                self.refuse(Refusal::NoLabel(reason));
-                return ContextPiece::Unit;
+    /// Each node of a label is taken out of `encrypted`. A label takes
+    /// the value that was read. The outer context is refused when:
+    ///
+    /// - `encrypted` lacks a label that the declaration names;
+    /// - a label differs from the value in the declaration;
+    /// - a label differs from what the caller expects;
+    /// - the label of the path differs from the path of the declaration.
+    pub(crate) fn with_labels_read(mut self, encrypted: &mut StackCipherText) -> Self {
+        let mut refusals = Vec::new();
+        let expected = &self.expected;
+        let named = self.binds.iter_mut().chain(self.partitions.iter_mut());
+        for component in named {
+            let Some(key) = component.label else { continue };
+            match read(encrypted, key) {
+                Ok(value) => {
+                    let found = named::pair(key, value);
+                    let expected_here = expected
+                        .iter()
+                        .filter(|expected| named::value_of(key, expected).is_some());
+                    if component
+                        .value
+                        .iter()
+                        .chain(expected_here)
+                        .any(|wanted| *wanted != found)
+                    {
+                        refusals.push(Refusal::LabelDiffers(found.clone()));
+                    }
+                    component.value = Some(found);
+                }
+                Err(reason) => refusals.push(Refusal::NoLabel(reason)),
             }
-        };
-        let component = named::pair(key, value);
-        let expected_here = self
-            .expected
-            .iter()
-            .filter(|expected| named::value_of(key, expected).is_some());
-        if declared
-            .iter()
-            .chain(expected_here)
-            .any(|expected| *expected != component)
-        {
-            self.refuse(Refusal::LabelDiffers(component.clone()));
         }
-        component
+        let declared = self.path_label();
+        if !declared.is_empty() {
+            match read(encrypted, PATH) {
+                Ok(ContextPiece::List(found)) if found == declared => {}
+                Ok(found @ ContextPiece::List(_)) => refusals.push(Refusal::LabelDiffers(found)),
+                Ok(_) => refusals.push(Refusal::NoLabel(Reason::NotLabel)),
+                Err(reason) => refusals.push(Refusal::NoLabel(reason)),
+            }
+        }
+        for why in refusals {
+            self.refuse(why);
+        }
+        self
     }
 
-    /// At decryption, this outer context with the next segment of a
-    /// labelled path before every component that it has. The segment is read
-    /// from the label of the path in `encrypted`.
-    ///
-    /// The adapter of the segment that was declared last runs first. It
-    /// takes the whole label out of `encrypted`. Each adapter then takes
-    /// the last segment that is left.
-    ///
-    /// Every operation is refused when the label cannot be read, and when
-    /// the segment is not `declared`.
-    pub(crate) fn preceded_by_labelled_path(
-        mut self,
-        declared: ContextPiece<'static>,
-        encrypted: &mut StackCipherText,
-    ) -> Self {
-        if self.read_path.is_none() {
-            let (whole, left) = match read(encrypted, PATH) {
-                Ok(ContextPiece::List(segments)) => {
-                    (ContextPiece::List(segments.clone()), segments)
-                }
-                Ok(other) => {
-                    self.refuse(Refusal::NoLabel(Reason::NotLabel));
-                    (other, Vec::new())
-                }
-                Err(reason) => {
-                    self.refuse(Refusal::NoLabel(reason));
-                    (ContextPiece::Unit, Vec::new())
-                }
-            };
-            self.read_path = Some(ReadPath { whole, left });
-        }
-        let found = self.read_path.as_mut().and_then(|read| read.left.pop());
-        if found.as_ref() != Some(&declared) {
-            let whole = self
-                .read_path
-                .as_ref()
-                .map_or(ContextPiece::Unit, |read| read.whole.clone());
-            self.refuse(Refusal::LabelDiffers(whole));
-        }
-        self.preceded_by_path(found.unwrap_or(declared))
-    }
-
-    /// Each label of the ciphertext context: the key of its node, and its
-    /// value. They are in the order of the declaration: the path, then the
-    /// partition, then the bind.
-    ///
-    /// A labelled path is one label: the list of its segments.
-    pub(crate) fn labels(&self) -> Vec<(&'static str, ContextPiece<'static>)> {
-        let segments: Vec<_> = self.path_label.iter().rev().cloned().collect();
-        let path = (!segments.is_empty()).then_some((PATH, ContextPiece::List(segments)));
-        path.into_iter()
-            .chain(self.labels.iter().rev().cloned())
+    /// The segments of the path that are a label, in the order of the
+    /// declaration.
+    fn path_label(&self) -> Vec<ContextPiece<'static>> {
+        self.record_paths
+            .iter()
+            .chain(self.paths.iter().rev())
+            .filter(|path| path.label.is_some())
+            .filter_map(|path| path.value.clone())
             .collect()
+    }
+
+    /// Each label and its value, for an operation to write beside its
+    /// output: the path, then each partition, then each bind.
+    ///
+    /// The label of the path is the list of its labelled segments, under
+    /// the key `path`. The label of a partition or a bind is its value,
+    /// under its name.
+    pub(crate) fn labels(&self) -> Vec<(&'static str, ContextPiece<'static>)> {
+        let segments = self.path_label();
+        let path = (!segments.is_empty()).then_some((PATH, ContextPiece::List(segments)));
+        let named = self.partitions.iter().rev().chain(self.binds.iter().rev());
+        let named = named.filter_map(|component| {
+            let key = component.label?;
+            let value = component.value.as_ref()?;
+            Some((key, named::value_of(key, value).unwrap_or(value).clone()))
+        });
+        path.into_iter().chain(named).collect()
+    }
+
+    /// The paths and the partitions, in the order of a context.
+    fn in_a_term(&self) -> impl Iterator<Item = &Component> {
+        self.record_paths
+            .iter()
+            .chain(self.paths.iter().rev())
+            .chain(self.partitions.iter().rev())
+    }
+
+    /// Every component, in the order of a context.
+    fn components(&self) -> impl Iterator<Item = &Component> {
+        self.in_a_term().chain(self.binds.iter().rev())
+    }
+
+    /// The context of a term, or `None` when it has no component.
+    #[cfg(test)]
+    pub(crate) fn term(&self) -> Option<ContextPiece<'static>> {
+        tree(self.in_a_term())
     }
 
     /// The context of a ciphertext, or `None` when it has no component.
     pub(crate) fn ciphertext(&self) -> Option<ContextPiece<'static>> {
-        tree(&self.ciphertext)
+        tree(self.components())
     }
 
-    /// Whether an adapter found no value for its `given` partition or
-    /// bind. That is the state of a declaration with a `given` value
-    /// before a call gives the value.
+    /// Whether the caller gave no value for a `given` component.
     #[cfg(feature = "dynamic")]
     pub(crate) fn lacks_a_given_value(&self) -> bool {
         matches!(self.refusal, Some(Refusal::MissingValue))
     }
 
-    /// Each path, partition and bind of the ciphertext context, in the
+    /// Each path, partition, and bind of the ciphertext context, in the
     /// order of the declaration.
     #[cfg(feature = "dynamic")]
     pub(crate) fn declared(&self) -> impl Iterator<Item = &ContextPiece<'static>> {
-        self.ciphertext.iter().rev()
+        self.components()
+            .filter_map(|component| component.value.as_ref())
     }
 }
 
-/// The value of the label under `key` of `encrypted`, or the reason that
-/// it cannot be read. The label is taken out of `encrypted`.
+/// The value of the label under `key`, taken out of `encrypted`.
 fn read(encrypted: &mut StackCipherText, key: &str) -> Result<ContextPiece<'static>, Reason> {
     let frame = outputs::take_label(encrypted, key)?;
     value_in(&frame).ok_or(Reason::NotLabel)
 }
 
-/// The error for a label that is not the value that was expected. It has
-/// the descriptor of the label.
+/// The error for a label that differs. It has the label that was read.
 fn differs(label: &ContextPiece<'static>) -> Error {
     Error::ContextMismatch {
         stored: Descriptor::from_piece(label),
     }
 }
 
-/// The components as one context: the first component that was declared, and each
-/// later component nested after it. Three components give `((a, b), c)`.
-fn tree(components: &[ContextPiece<'static>]) -> Option<ContextPiece<'static>> {
+/// The components as one context: the first one, and each later one
+/// nested after it. Three components give `((a, b), c)`. A component with
+/// no value is left out.
+fn tree<'c>(components: impl Iterator<Item = &'c Component>) -> Option<ContextPiece<'static>> {
     components
-        .iter()
-        .rev()
-        .cloned()
+        .filter_map(|component| component.value.clone())
         .reduce(|context, component| ContextPiece::List(vec![context, component]))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::context::frame_of;
     use crate::tests::{pair, text, with_paths};
+    use crate::CipherText;
+
+    /// The values `values`, as the caller gives them: in the order of the
+    /// declaration.
+    fn given<const N: usize>(values: [&'static str; N]) -> GivenComponents {
+        GivenComponents {
+            pieces: values.into_iter().map(text).collect(),
+            empty: values.iter().any(|value| value.is_empty()),
+        }
+    }
+
+    /// The partition `(tenant_id, value)`, as it is in a context.
+    fn tenant(value: &'static str) -> ContextPiece<'static> {
+        pair(text("tenant_id"), text(value))
+    }
+
+    /// The bind `(unique_id, value)`, as it is in a context.
+    fn unique(value: &'static str) -> ContextPiece<'static> {
+        pair(text("unique_id"), text(value))
+    }
+
+    /// The outputs of an operation, with a label node for each of `labels`.
+    fn outputs<const N: usize>(labels: [(&str, ContextPiece<'static>); N]) -> StackCipherText {
+        let nodes = labels.into_iter().map(|(key, value)| {
+            let frame = frame_of(&value).expect("the value should have a frame");
+            (key.to_owned(), CipherText::Label(frame))
+        });
+        CipherText::Map(nodes.collect())
+    }
+
+    /// Whether `outer` is refused with a label that differs.
+    fn differs_from_its_label(outer: &OuterContext) -> bool {
+        matches!(outer.check(), Err(Error::ContextMismatch { .. }))
+    }
+
+    /// Whether `outer` is refused with the internal error.
+    fn is_internal(outer: &OuterContext) -> bool {
+        match outer.check() {
+            Err(Error::Other(error)) => matches!(
+                error.downcast_ref::<refusal::Error>(),
+                Some(refusal::Error::Internal)
+            ),
+            _ => false,
+        }
+    }
 
     mod given_no_component {
         use super::*;
@@ -440,210 +484,163 @@ mod tests {
         }
     }
 
-    mod given_one_path {
+    mod given_paths {
         use super::*;
 
         #[test]
-        fn is_that_path() {
+        fn is_one_path() {
             assert_eq!(
                 with_paths(["users"]).ciphertext(),
                 Some(text("users")),
                 "one path should be the whole context"
             );
         }
-    }
-
-    mod given_two_paths {
-        use super::*;
 
         #[test]
         fn is_the_first_path_then_the_second() {
             assert_eq!(
                 with_paths(["users", "email"]).ciphertext(),
                 Some(pair(text("users"), text("email"))),
-                "the ciphertext context should be `(users, email)`"
+                "the context should be `(users, email)`"
             );
         }
-    }
-
-    mod given_three_paths {
-        use super::*;
 
         #[test]
         fn nests_each_later_path_after_the_earlier_ones() {
             assert_eq!(
-                with_paths(["teams", "users", "email"]).ciphertext(),
-                Some(pair(pair(text("teams"), text("users")), text("email"))),
-                "the ciphertext context should be `((teams, users), email)`"
+                with_paths(["a", "b", "c"]).ciphertext(),
+                Some(pair(pair(text("a"), text("b")), text("c"))),
+                "three paths should give `((a, b), c)`"
             );
         }
     }
 
-    mod given_a_partition_after_a_path {
+    mod given_a_partition_and_a_bind {
         use super::*;
 
-        /// The outer context of `.path(users).partition(tenant)`. The
-        /// partition was declared last, so its adapter adds it first.
+        /// The adapters run in this order: the bind, the partition, the
+        /// path.
         fn scenario() -> OuterContext {
             OuterContext::empty()
-                .preceded_by_partition(text("tenant"))
+                .preceded_by_bind(Some(unique("7")), None)
+                .preceded_by_partition(Some(tenant("acme")), None)
                 .preceded_by_path(text("users"))
         }
 
         #[test]
-        fn is_in_the_ciphertext_context_after_the_path() {
+        fn puts_the_path_then_the_partition_then_the_bind_in_the_ciphertext_context() {
             assert_eq!(
                 scenario().ciphertext(),
-                Some(pair(text("users"), text("tenant"))),
-                "the ciphertext context should be `(users, tenant)`"
+                Some(pair(pair(text("users"), tenant("acme")), unique("7"))),
+                "the context should be `((users, tenant), unique)`"
             );
         }
 
         #[test]
-        fn is_in_the_term_context_after_the_path() {
+        fn leaves_the_bind_out_of_the_term_context() {
             assert_eq!(
-                tree(&scenario().term),
-                Some(pair(text("users"), text("tenant"))),
-                "the term context should be `(users, tenant)`"
+                scenario().term(),
+                Some(pair(text("users"), tenant("acme"))),
+                "a term should not be under a bind"
             );
         }
-    }
 
-    mod given_a_bind_after_a_partition {
-        use super::*;
-
-        /// The outer context of `.path(users).partition(tenant).bind(record)`.
-        fn scenario() -> OuterContext {
-            OuterContext::empty()
-                .preceded_by_bind(text("record"))
-                .preceded_by_partition(text("tenant"))
+        #[test]
+        fn puts_a_path_first_whatever_the_order_of_the_calls() {
+            // The path is added first here. It is still first in the
+            // context.
+            let outer = OuterContext::empty()
                 .preceded_by_path(text("users"))
-        }
-
-        #[test]
-        fn is_last_in_the_ciphertext_context() {
-            assert_eq!(
-                scenario().ciphertext(),
-                Some(pair(pair(text("users"), text("tenant")), text("record"))),
-                "the ciphertext context should be `((users, tenant), record)`"
-            );
-        }
-
-        #[test]
-        fn is_not_in_the_term_context() {
-            assert_eq!(
-                tree(&scenario().term),
-                Some(pair(text("users"), text("tenant"))),
-                "a term should never be derived under a bind"
-            );
-        }
-    }
-
-    mod given_a_bind_alone {
-        use super::*;
-
-        #[test]
-        fn is_the_whole_ciphertext_context() {
-            let outer = OuterContext::empty().preceded_by_bind(text("record"));
+                .preceded_by_bind(Some(unique("7")), None)
+                .preceded_by_partition(Some(tenant("acme")), None);
 
             assert_eq!(
                 outer.ciphertext(),
-                Some(text("record")),
-                "a bind alone should be the context of a ciphertext"
+                Some(pair(pair(text("users"), tenant("acme")), unique("7"))),
+                "the kinds should go in one order: paths, partitions, binds"
             );
         }
 
         #[test]
-        fn leaves_the_term_context_with_no_component() {
-            let outer = OuterContext::empty().preceded_by_bind(text("record"));
+        fn keeps_two_binds_in_the_order_of_the_declaration() {
+            // The adapter of the bind that was declared last runs first.
+            let outer = OuterContext::empty()
+                .preceded_by_bind(Some(unique("second")), None)
+                .preceded_by_bind(Some(unique("first")), None);
 
             assert_eq!(
-                tree(&outer.term),
+                outer.ciphertext(),
+                Some(pair(unique("first"), unique("second"))),
+                "the bind that was declared first should be first"
+            );
+        }
+
+        #[test]
+        fn leaves_the_term_context_with_no_component_for_a_bind_alone() {
+            let outer = OuterContext::empty().preceded_by_bind(Some(unique("7")), None);
+
+            assert_eq!(
+                outer.term(),
                 None,
                 "a bind should add no component to the term context"
             );
         }
     }
 
-    mod given_two_binds {
-        use super::*;
-
-        #[test]
-        fn keeps_them_in_the_order_of_the_calls() {
-            // `.bind(first).bind(second)`: the second adapter runs first.
-            let outer = OuterContext::empty()
-                .preceded_by_bind(text("second"))
-                .preceded_by_bind(text("first"));
-
-            assert_eq!(
-                outer.ciphertext(),
-                Some(pair(text("first"), text("second"))),
-                "the ciphertext context should be `(first, second)`"
-            );
-        }
-    }
-
-    /// The values `values`, as the caller gives them: in the order of the
-    /// declaration.
-    fn given<const N: usize>(values: [&'static str; N]) -> GivenComponents {
-        GivenComponents {
-            pieces: values.into_iter().map(text).collect(),
-            empty: values.iter().any(|value| value.is_empty()),
-        }
-    }
-
-    mod given_two_partitions_from_the_caller {
+    mod given_values_from_the_caller {
         use super::*;
 
         #[test]
         fn hands_the_last_one_to_the_adapter_that_runs_first() {
-            let mut outer = OuterContext::empty().with_given_partitions(given(["eu", "tenant"]));
-
             // The adapter of the partition that was declared last runs
             // first.
-            let last_declared = outer.take_given_partition();
-            let first_declared = outer.take_given_partition();
+            let outer = OuterContext::empty()
+                .with_given_partitions(given(["eu", "tenant"]))
+                .preceded_by_partition(None, None)
+                .preceded_by_partition(None, None);
 
             assert_eq!(
-                (first_declared, last_declared),
-                (text("eu"), text("tenant")),
+                outer.ciphertext(),
+                Some(pair(text("eu"), text("tenant"))),
                 "each adapter should take the value of its own partition"
             );
-        }
-
-        #[test]
-        fn passes_the_check_when_every_value_is_taken() {
-            let mut outer = OuterContext::empty().with_given_partitions(given(["eu", "tenant"]));
-
-            let _ = outer.take_given_partition();
-            let _ = outer.take_given_partition();
-
             assert!(outer.check().is_ok(), "nothing should be refused");
         }
 
         #[test]
         fn keeps_the_binds_apart() {
-            let mut outer = OuterContext::empty()
+            let outer = OuterContext::empty()
                 .with_given_partitions(given(["tenant"]))
-                .with_given_binds(given(["record"]));
+                .with_given_binds(given(["record"]))
+                .preceded_by_bind(None, None)
+                .preceded_by_partition(None, None);
 
             assert_eq!(
-                (outer.take_given_bind(), outer.take_given_partition()),
-                (text("record"), text("tenant")),
+                outer.ciphertext(),
+                Some(pair(text("tenant"), text("record"))),
                 "a bind should not take the value of a partition"
             );
         }
-    }
 
-    mod given_an_empty_value_from_the_caller {
-        use super::*;
+        #[test]
+        fn takes_no_value_for_a_component_that_the_declaration_has() {
+            let outer = OuterContext::empty()
+                .with_given_partitions(given(["tenant"]))
+                .preceded_by_partition(Some(tenant("acme")), None)
+                .preceded_by_partition(None, None);
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(text("tenant"), tenant("acme"))),
+                "a declared value should not use up a value from the caller"
+            );
+        }
 
         #[test]
         fn refuses_an_empty_partition() {
             let outer = OuterContext::empty().with_given_partitions(given([""]));
 
             let refused = outer.check().err();
-
             assert!(
                 matches!(
                     refused,
@@ -655,16 +652,25 @@ mod tests {
 
         #[test]
         fn refuses_an_empty_bind() {
-            let outer = OuterContext::empty().with_given_binds(given(["record", ""]));
+            let outer = OuterContext::empty().with_given_binds(given([""]));
 
             let refused = outer.check().err();
-
             assert!(
                 matches!(
                     refused,
                     Some(Error::Plan(crate::plan::PlanError::EmptyComponent))
                 ),
                 "expected `PlanError::EmptyComponent`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn is_an_internal_error_when_a_value_is_missing() {
+            let outer = OuterContext::empty().preceded_by_partition(None, None);
+
+            assert!(
+                is_internal(&outer),
+                "a missing value should be the internal error"
             );
         }
     }
@@ -707,23 +713,387 @@ mod tests {
         }
     }
 
-    mod given_no_value_for_a_given_component {
+    mod given_the_paths_of_a_record {
         use super::*;
 
         #[test]
-        fn is_an_internal_error() {
-            let mut outer = OuterContext::empty();
+        fn puts_them_before_the_paths_of_the_field() {
+            // The record has the path `users`. The field has `email`.
+            let field = with_paths(["email"]).in_record(with_paths(["users"]));
 
-            let _ = outer.take_given_partition();
+            assert_eq!(
+                field.ciphertext(),
+                Some(pair(text("users"), text("email"))),
+                "the context should be `(users, email)`"
+            );
+        }
 
-            let internal = match outer.check() {
-                Err(Error::Other(error)) => matches!(
-                    error.downcast_ref::<refusal::Error>(),
-                    Some(refusal::Error::Internal)
-                ),
-                _ => false,
-            };
-            assert!(internal, "a missing value should be the internal error");
+        #[test]
+        fn puts_them_before_a_path_that_the_field_adds_later() {
+            let field = OuterContext::empty()
+                .in_record(with_paths(["users"]))
+                .preceded_by_path(text("email"));
+
+            assert_eq!(
+                field.ciphertext(),
+                Some(pair(text("users"), text("email"))),
+                "the paths of the record should be first, whenever the field adds its own"
+            );
+        }
+
+        #[test]
+        fn keeps_two_paths_of_one_record_in_the_order_of_the_calls() {
+            let field = with_paths(["email"]).in_record(with_paths(["org", "users"]));
+
+            assert_eq!(
+                field.ciphertext(),
+                Some(pair(pair(text("org"), text("users")), text("email"))),
+                "the context should be `((org, users), email)`"
+            );
+        }
+
+        #[test]
+        fn puts_the_record_outside_first() {
+            // The record `teams` has a field that is the record `users`.
+            let field = with_paths(["email"])
+                .in_record(with_paths(["teams"]))
+                .in_record(with_paths(["users"]));
+
+            assert_eq!(
+                field.ciphertext(),
+                Some(pair(pair(text("teams"), text("users")), text("email"))),
+                "the context should be `((teams, users), email)`"
+            );
+        }
+
+        #[test]
+        fn puts_the_partition_of_the_record_after_the_path_of_the_field() {
+            // The record gives its partition, then its paths. The field
+            // adds its own path last.
+            let field = OuterContext::empty()
+                .preceded_by_partition(Some(tenant("acme")), None)
+                .in_record(with_paths(["users"]))
+                .preceded_by_path(text("email"));
+
+            assert_eq!(
+                field.ciphertext(),
+                Some(pair(pair(text("users"), text("email")), tenant("acme"))),
+                "the context should be `((users, email), tenant)`"
+            );
+        }
+
+        #[test]
+        fn labels_the_whole_path_when_the_record_and_the_field_are_labels() {
+            let users = with_paths(["users"]).with_its_last_path_labelled();
+            let field = with_paths(["email"])
+                .with_its_last_path_labelled()
+                .in_record(users);
+
+            assert_eq!(
+                field.labels(),
+                [(PATH, ContextPiece::List(vec![text("users"), text("email")]))],
+                "the label should be the whole path: the record, then the field"
+            );
+        }
+
+        #[test]
+        fn keeps_the_refusal_of_a_path_of_the_record() {
+            let mut users = with_paths(["users"]);
+            users.refuse_path(LabelError::Separator { index: 0 });
+
+            let field = with_paths(["email"]).in_record(users);
+
+            assert!(
+                field.check().is_err(),
+                "a record with a path that is refused should refuse its fields"
+            );
+        }
+    }
+
+    mod given_labels_to_write {
+        use super::*;
+
+        #[test]
+        fn writes_no_label_for_a_component_that_is_not_one() {
+            let outer = with_paths(["users"])
+                .preceded_by_partition(Some(tenant("acme")), None)
+                .preceded_by_bind(Some(unique("7")), None);
+
+            assert!(
+                outer.labels().is_empty(),
+                "a component that is not a label should not be written"
+            );
+        }
+
+        #[test]
+        fn writes_the_path_then_the_partition_then_the_bind() {
+            let outer = OuterContext::empty()
+                .preceded_by_bind(Some(unique("7")), Some("unique_id"))
+                .preceded_by_partition(Some(tenant("acme")), Some("tenant_id"))
+                .preceded_by_path(text("users"))
+                .with_its_last_path_labelled();
+
+            assert_eq!(
+                outer.labels(),
+                [
+                    (PATH, ContextPiece::List(vec![text("users")])),
+                    ("tenant_id", text("acme")),
+                    ("unique_id", text("7")),
+                ],
+                "each label should be its value, under its key"
+            );
+        }
+    }
+
+    mod given_labels_to_read {
+        use super::*;
+
+        /// A declaration with the path `users` and a labelled bind, at
+        /// decryption. `declared` is the bind when the declaration has
+        /// its value.
+        fn labelled_bind(declared: Option<ContextPiece<'static>>) -> OuterContext {
+            OuterContext::empty()
+                .at_decryption()
+                .preceded_by_bind(declared, Some("unique_id"))
+                .preceded_by_path(text("users"))
+        }
+
+        #[test]
+        fn takes_the_value_of_a_label_with_no_value_in_the_declaration() {
+            let mut encrypted = outputs([("unique_id", text("7"))]);
+
+            let outer = labelled_bind(None).with_labels_read(&mut encrypted);
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(text("users"), unique("7"))),
+                "the bind should be the label that was read"
+            );
+            assert!(outer.check().is_ok(), "nothing should be refused");
+        }
+
+        #[test]
+        fn takes_each_label_node_out_of_the_outputs() {
+            let mut encrypted = outputs([("unique_id", text("7"))]);
+
+            let _ = labelled_bind(None).with_labels_read(&mut encrypted);
+
+            assert!(
+                matches!(&encrypted, CipherText::Map(nodes) if nodes.is_empty()),
+                "the node of the label should be taken out"
+            );
+        }
+
+        #[test]
+        fn has_no_value_for_the_label_before_it_is_read() {
+            assert!(
+                is_internal(&labelled_bind(None)),
+                "a label that was not read should not pass the check"
+            );
+        }
+
+        #[test]
+        fn takes_a_value_from_the_caller_when_it_is_not_at_decryption() {
+            // At encryption the caller gives the value of a label.
+            let outer = OuterContext::empty()
+                .with_given_binds(given(["7"]))
+                .preceded_by_bind(None, Some("unique_id"));
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(text("7")),
+                "the value should be the one from the caller"
+            );
+        }
+
+        #[test]
+        fn passes_a_label_that_is_the_declared_value() {
+            let mut encrypted = outputs([("unique_id", text("7"))]);
+
+            let outer = labelled_bind(Some(unique("7"))).with_labels_read(&mut encrypted);
+
+            assert!(outer.check().is_ok(), "an equal label should pass");
+        }
+
+        #[test]
+        fn refuses_a_label_that_differs_from_the_declared_value() {
+            let mut encrypted = outputs([("unique_id", text("8"))]);
+
+            let outer = labelled_bind(Some(unique("7"))).with_labels_read(&mut encrypted);
+
+            assert!(
+                differs_from_its_label(&outer),
+                "a label that differs from the declaration should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_a_label_that_differs_from_what_the_caller_expects() {
+            let mut encrypted = outputs([("unique_id", text("8"))]);
+
+            let outer = labelled_bind(None)
+                .expecting(unique("7"))
+                .with_labels_read(&mut encrypted);
+
+            assert!(
+                differs_from_its_label(&outer),
+                "a label that differs from the expectation should be refused"
+            );
+        }
+
+        #[test]
+        fn passes_an_expectation_of_another_kind() {
+            // The caller expects a tenant. The declaration has no
+            // labelled partition, so nothing is compared with it.
+            let mut encrypted = outputs([("unique_id", text("7"))]);
+
+            let outer = labelled_bind(None)
+                .expecting(tenant("acme"))
+                .with_labels_read(&mut encrypted);
+
+            assert!(
+                outer.check().is_ok(),
+                "an expectation should apply to its own kind only"
+            );
+        }
+
+        #[test]
+        fn refuses_outputs_with_no_node_for_the_label() {
+            let mut encrypted = outputs([]);
+
+            let outer = labelled_bind(None).with_labels_read(&mut encrypted);
+
+            let refused = outer.check();
+            assert!(
+                matches!(&refused, Err(Error::Input(refusal)) if refusal.reason() == Some(Reason::NoLabelNode)),
+                "expected `no_label_node`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn reads_a_labelled_partition() {
+            let mut encrypted = outputs([("tenant_id", text("acme"))]);
+
+            let outer = OuterContext::empty()
+                .at_decryption()
+                .preceded_by_partition(None, Some("tenant_id"))
+                .preceded_by_path(text("users"))
+                .with_labels_read(&mut encrypted);
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(text("users"), tenant("acme"))),
+                "the partition should be the label that was read"
+            );
+        }
+
+        #[test]
+        fn reads_no_label_for_a_declaration_with_none() {
+            let mut encrypted = outputs([]);
+
+            let outer = with_paths(["users"])
+                .at_decryption()
+                .with_labels_read(&mut encrypted);
+
+            assert!(
+                outer.check().is_ok(),
+                "a declaration with no label should need none in the outputs"
+            );
+        }
+    }
+
+    mod given_the_label_of_a_path_to_read {
+        use super::*;
+
+        /// A declaration with the labelled path `(users, email)`, at
+        /// decryption.
+        fn labelled_path() -> OuterContext {
+            OuterContext::empty()
+                .at_decryption()
+                .preceded_by_path(text("email"))
+                .with_its_last_path_labelled()
+                .preceded_by_path(text("users"))
+                .with_its_last_path_labelled()
+        }
+
+        #[test]
+        fn passes_a_label_that_is_the_declared_path() {
+            let label = ContextPiece::List(vec![text("users"), text("email")]);
+            let mut encrypted = outputs([(PATH, label)]);
+
+            let outer = labelled_path().with_labels_read(&mut encrypted);
+
+            assert!(outer.check().is_ok(), "an equal path should pass");
+        }
+
+        #[test]
+        fn refuses_a_label_with_another_segment() {
+            let label = ContextPiece::List(vec![text("teams"), text("email")]);
+            let mut encrypted = outputs([(PATH, label)]);
+
+            let outer = labelled_path().with_labels_read(&mut encrypted);
+
+            assert!(
+                differs_from_its_label(&outer),
+                "a label of another path should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_a_label_with_more_segments() {
+            let label = ContextPiece::List(vec![text("org"), text("users"), text("email")]);
+            let mut encrypted = outputs([(PATH, label)]);
+
+            let outer = labelled_path().with_labels_read(&mut encrypted);
+
+            assert!(
+                differs_from_its_label(&outer),
+                "a label with one more segment should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_a_label_that_is_not_a_list() {
+            let mut encrypted = outputs([(PATH, text("users"))]);
+
+            let outer = labelled_path().with_labels_read(&mut encrypted);
+
+            let refused = outer.check();
+            assert!(
+                matches!(&refused, Err(Error::Input(refusal)) if refusal.reason() == Some(Reason::NotLabel)),
+                "expected `not_label`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_outputs_with_no_label_of_the_path() {
+            let mut encrypted = outputs([]);
+
+            let outer = labelled_path().with_labels_read(&mut encrypted);
+
+            assert!(
+                outer.check().is_err(),
+                "a labelled path with no label in the outputs should be refused"
+            );
+        }
+
+        #[test]
+        fn reads_the_path_of_a_record_and_of_its_field_as_one_label() {
+            let users = with_paths(["users"]).with_its_last_path_labelled();
+            let field = OuterContext::empty()
+                .at_decryption()
+                .preceded_by_path(text("email"))
+                .with_its_last_path_labelled()
+                .in_record(users);
+            let label = ContextPiece::List(vec![text("users"), text("email")]);
+            let mut encrypted = outputs([(PATH, label)]);
+
+            let outer = field.with_labels_read(&mut encrypted);
+
+            assert!(
+                outer.check().is_ok(),
+                "the label should be the path of the record, then of the field"
+            );
         }
     }
 }

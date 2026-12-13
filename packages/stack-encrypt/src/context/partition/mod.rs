@@ -24,9 +24,8 @@ mod tenant_id;
 pub(crate) use tenant_id::tenant_id_value;
 pub use tenant_id::TenantId;
 
+use crate::ContextPiece;
 use crate::__private::PrivateTrait;
-use crate::context::OuterContext;
-use crate::{ContextPiece, StackCipherText};
 
 /// What [`partition`](crate::encrypt::Declaration::partition) takes: a
 /// [`TenantId`].
@@ -79,23 +78,9 @@ pub trait IntoPartition: PrivateTrait + Sized {
     #[doc(hidden)]
     fn into_declared(self) -> Option<ContextPiece<'static>>;
 
-    /// The partition, as it is in a context. A partition that the caller gives
-    /// is taken out of `outer`.
+    /// The key of the label of this partition, when it is a label.
     #[doc(hidden)]
-    fn into_partition(self, outer: &mut OuterContext) -> ContextPiece<'static> {
-        self.into_declared()
-            .unwrap_or_else(|| outer.take_given_partition())
-    }
-
-    /// The partition at decryption, as it is in a context. A label is read
-    /// from `encrypted`. Any other partition is the one of encryption.
-    #[doc(hidden)]
-    fn into_partition_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        outer: &mut OuterContext,
-    ) -> ContextPiece<'static> {
-        let _ = encrypted;
-        self.into_partition(outer)
+    fn label(&self) -> Option<&'static str> {
+        None
     }
 }

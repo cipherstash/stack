@@ -123,6 +123,26 @@ pub(crate) fn take_label(
     }
 }
 
+/// Take the outputs of the field `name` out of an encrypted record.
+///
+/// A record with no entry of that name gives `None`. Decryption reads the
+/// fields that a record has.
+///
+/// # Errors
+///
+/// - `not_an_object` when the encrypted value is not a map.
+/// - `repeated_key` when the map has the name twice.
+pub(crate) fn take_field(
+    encrypted: &mut StackCipherText,
+    name: &str,
+) -> Result<Option<StackCipherText>, Error> {
+    let CipherText::Map(fields) = encrypted else {
+        return Err(refused(Reason::NotAnObject));
+    };
+    let place = place_of(fields, name).map_err(refused)?;
+    Ok(place.map(|place| fields.remove(place).1))
+}
+
 /// Take the one node under `key` out of `encrypted`. `missing` is the
 /// refusal when no node is under `key`.
 fn take(
@@ -142,15 +162,26 @@ fn take_node(
     let CipherText::Map(outputs) = encrypted else {
         return Err(Reason::OutputsNotMap);
     };
-    let mut places = outputs
+    match place_of(outputs, key)? {
+        Some(place) => Ok(outputs.remove(place).1),
+        None => Err(missing),
+    }
+}
+
+/// The place of the one entry under `key`, or `None` when no entry has it.
+///
+/// # Errors
+///
+/// `repeated_key` when two entries have the key.
+fn place_of(entries: &[(String, StackCipherText)], key: &str) -> Result<Option<usize>, Reason> {
+    let mut places = entries
         .iter()
         .enumerate()
         .filter(|(_, (name, _))| name == key)
         .map(|(place, _)| place);
     match (places.next(), places.next()) {
-        (Some(place), None) => Ok(outputs.remove(place).1),
-        (Some(_), Some(_)) => Err(Reason::RepeatedKey),
-        (None, _) => Err(missing),
+        (place, None) => Ok(place),
+        (_, Some(_)) => Err(Reason::RepeatedKey),
     }
 }
 
@@ -214,6 +245,66 @@ mod tests {
                 Some(refusal::Error::Internal)
             ),
             _ => false,
+        }
+    }
+
+    mod given_an_encrypted_record {
+        use super::*;
+
+        #[test]
+        fn takes_the_outputs_of_a_field_out() {
+            let mut record = map([("email", node(1)), ("id", node(2))]);
+
+            let field = take_field(&mut record, "id");
+
+            assert_eq!(
+                field.ok().flatten().as_ref().and_then(byte),
+                Some(2),
+                "the node under the name of the field should be taken"
+            );
+            assert_eq!(
+                entries(&record),
+                [("email", Some(1))],
+                "the other field should stay in the record"
+            );
+        }
+
+        #[test]
+        fn takes_nothing_for_a_field_that_the_record_lacks() {
+            let mut record = map([("email", node(1))]);
+
+            let field = take_field(&mut record, "id");
+
+            assert!(
+                matches!(field, Ok(None)),
+                "a field that the record lacks should be no field, and not an error"
+            );
+        }
+
+        #[test]
+        fn refuses_a_record_with_the_field_twice() {
+            let mut record = map([("id", node(1)), ("id", node(2))]);
+
+            let field = take_field(&mut record, "id");
+
+            assert_eq!(
+                reason(&field),
+                Some(Reason::RepeatedKey),
+                "a field that is in the record twice should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_a_value_that_is_not_a_map() {
+            let mut not_a_map = node(1);
+
+            let field = take_field(&mut not_a_map, "id");
+
+            assert_eq!(
+                reason(&field),
+                Some(Reason::NotAnObject),
+                "an encrypted value that is not a map should be refused"
+            );
         }
     }
 

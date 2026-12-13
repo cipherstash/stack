@@ -41,6 +41,62 @@
 //! | [`a.bind(id)`](Declaration::bind) | [`Bind`] | `id` is the next component of the context of the ciphertext of `a`. A term is never derived under it |
 //! | [`a.zip(b)`](Declaration::zip) | [`Zip`] | Both declarations read one walk, under the same outer context. Their outputs are joined |
 //!
+//! # A record
+//!
+//! [`record()`] starts a record: a value with named fields, such as a
+//! struct. A record has a path of its own. Each field has a name and a
+//! declaration:
+//!
+//! ```
+//! use stack_encrypt::context::{given, TenantId};
+//! use stack_encrypt::encrypt::{ciphertext, record, Declaration as _, RecordDeclaration as _};
+//! use stack_encrypt::segment;
+//!
+//! // The context of `email` is `((users, email), (tenant_id, tenant))`.
+//! let user = record()
+//!     .path(segment!("users"))
+//!     .partition(given::<TenantId<u64>>())
+//!     .field("email", ciphertext().path(segment!("email")))
+//!     .passthrough("id");
+//! # let _ = user;
+//! ```
+//!
+//! | Call | What it adds |
+//! |---|---|
+//! | [`record.path(path)`](Declaration::path) | The next path of the record |
+//! | [`record.partition(tenant)`](Declaration::partition) | The partition of every field. A short form of the same partition on each field |
+//! | [`record.bind(id)`](Declaration::bind) | The bind of every field. A short form of the same bind on each field |
+//! | [`record.field(name, a)`](RecordDeclaration::field) | The field `name`. It is encrypted as `a` says |
+//! | [`record.passthrough(name)`](RecordDeclaration::passthrough) | The field `name`. It stays in the clear |
+//!
+//! The calls go in that order. What is before the first field belongs to
+//! the record.
+//!
+//! The value to encrypt is a map. One walk of it gives each entry to the
+//! declaration of the field of that name. The encrypted value is a map
+//! too: each field is under its name, as the outputs of its declaration.
+//!
+//! The context of a field has the components in this order:
+//!
+//! 1. the paths of the record;
+//! 2. the components of the field's own declaration;
+//! 3. the partition of the record, then its bind.
+//!
+//! A record refuses a value before any key is requested when:
+//!
+//! - the value is not a map;
+//! - the value lacks a field of the record;
+//! - the value has an entry that no field takes, or one entry twice;
+//! - two fields of the record have one name.
+//!
+//! The walk of the value gives the first three. So the call is refused
+//! before the fold starts.
+//!
+//! To decrypt, a record opens the fields that the encrypted record has. A
+//! field that the encrypted record lacks is left out, and the type that
+//! the caller decrypts into says what that means. An entry that no field
+//! takes is not read.
+//!
 //! # The components of a context
 //!
 //! A context has three kinds of component:
@@ -92,6 +148,24 @@
 //! | A declaration with a partition | No | No | Yes | Yes |
 //! | A declaration with a bind | No | No | No | Yes |
 //!
+//! | Record | `.path` | `.partition` | `.bind` | `.field` |
+//! |---|---|---|---|---|
+//! | [`record()`] | Yes | No | No | No |
+//! | A record with a path | Yes | Yes | Yes | Yes |
+//! | A record with a partition | No | No | Yes | Yes |
+//! | A record with a bind | No | No | No | Yes |
+//! | A record with a field | No | No | No | Yes |
+//!
+//! | Field | In a record |
+//! |---|---|
+//! | A declaration with a path that is a label | When the path of the record is a label too |
+//! | A declaration with a path that is not a label | When the path of the record is not a label |
+//! | A declaration with a partition of its own | When the record has no partition |
+//! | A declaration with a bind of its own | When the record has no partition and no bind |
+//! | A declaration with a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
+//! | [`passthrough()`] | Yes. It has no context |
+//! | [`ciphertext()`] with no path of its own | No. Two such fields of one record would have one context |
+//!
 //! | Value | `.partition` | `.bind` |
 //! |---|---|---|
 //! | A [`TenantId`](crate::context::TenantId) | Yes | No |
@@ -104,11 +178,13 @@
 //! | [`PartitionDeclaration`] | Takes a partition | A declaration with a path and no later component |
 //! | [`PathLabelling`] | Takes a path that is a label, or one that is not | [`ciphertext()`] takes either. A declaration with a path takes the kind of its last segment |
 //! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
+//! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | A record with a path, with a partition, with a bind, or with a field |
+//! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
 //! | [`ZipDeclaration`] | Can be a side of a `zip` | Every operation and adapter here but [`passthrough()`] |
 //! | [`EncryptFold`] | Has the steps of encryption | Every operation and adapter here |
 //! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], and an adapter over a declaration that has it |
-//! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, and [`passthrough()`] |
-//! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, and [`passthrough()`] |
+//! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], and a record with a field |
+//! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], and a record with a field |
 //!
 //! # The outputs
 //!
@@ -116,6 +192,9 @@
 //! a map of each node under its output key. A record that is described as
 //! data has the same outputs under the same keys. So a value has one
 //! encrypted form, whichever way it was declared.
+//!
+//! A [`record()`] returns a map of its fields. Each field is under its
+//! name, as the map of the outputs of its declaration.
 //!
 //! [`EncryptionDeclaration::encrypt`] is the last call of the chain. The call
 //! takes the value, and returns an [`EncryptCall`]. Nothing is sent until
@@ -181,6 +260,7 @@ pub mod adapters;
 mod call;
 pub mod operations;
 pub(crate) mod outputs;
+pub mod record;
 pub mod traits;
 
 pub use adapters::{
@@ -189,4 +269,7 @@ pub use adapters::{
 };
 pub use call::EncryptCall;
 pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
+pub use record::{
+    record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
+};
 pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, WalkError};

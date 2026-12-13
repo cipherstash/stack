@@ -23,20 +23,10 @@ where
     /// The declaration inside, and `outer` with this adapter's partition
     /// added. Encryption and decryption both call it, so the two add the
     /// same component.
-    pub(crate) fn inside(self, mut outer: OuterContext) -> (A, OuterContext) {
-        let partition = self.1.into_partition(&mut outer);
-        (self.0, outer.preceded_by_partition(partition))
-    }
-
-    /// [`inside`](Self::inside) at decryption. A partition that is a
-    /// label is read from `encrypted`.
-    pub(crate) fn inside_at_decryption(
-        self,
-        encrypted: &mut StackCipherText,
-        mut outer: OuterContext,
-    ) -> (A, OuterContext) {
-        let partition = self.1.into_partition_at_decryption(encrypted, &mut outer);
-        (self.0, outer.preceded_by_partition(partition))
+    pub(crate) fn inside(self, outer: OuterContext) -> (A, OuterContext) {
+        let label = self.1.label();
+        let declared = self.1.into_declared();
+        (self.0, outer.preceded_by_partition(declared, label))
     }
 }
 
@@ -110,7 +100,7 @@ where
     where
         K: 'a,
     {
-        let (inside, outer) = self.inside_at_decryption(encrypted, outer);
+        let (inside, outer) = self.inside(outer);
         inside.fold_decrypt(encrypted, cipher, outer)
     }
 }
@@ -119,13 +109,18 @@ where
 /// [`partition`](Declaration::partition): a declaration whose last call
 /// was a path.
 ///
+/// A [record](crate::encrypt::record()) takes a partition after its
+/// paths, and before its bind and its fields. It is the partition of
+/// every field of the record.
+///
 /// This trait is the bound of that method. A declaration that does not
 /// have it does not compile with `.partition(..)`, and the text of the
 /// trait is what the compiler says.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not take a partition",
     note = "a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`",
-    note = "a declaration takes one partition, and a value in the clear takes none"
+    note = "a declaration takes one partition, and a value in the clear takes none",
+    note = "a record takes its partition after its paths, and before its bind and its fields"
 )]
 pub trait PartitionDeclaration: Declaration {}
 
@@ -215,15 +210,30 @@ mod tests {
         use super::*;
 
         #[test]
-        fn puts_its_partition_before_that_component() {
+        fn puts_its_partition_after_a_path_whatever_the_order_of_the_calls() {
             let partition = Partition(ciphertext(), TenantId(nonempty!("acme")));
 
-            let (_, outer) = partition.inside(with_paths(["later"]));
+            let (_, outer) = partition.inside(with_paths(["users"]));
 
             assert_eq!(
                 outer.ciphertext(),
-                Some(pair(pair(text("tenant_id"), text("acme")), text("later"))),
-                "the adapter's partition should be before the component it was handed"
+                Some(pair(text("users"), pair(text("tenant_id"), text("acme")))),
+                "a partition should be after every path"
+            );
+        }
+
+        #[test]
+        fn puts_its_partition_before_a_bind_that_it_was_handed() {
+            let partition = Partition(ciphertext(), TenantId(nonempty!("acme")));
+            let bind = pair(text("unique_id"), text("record-7"));
+            let handed = OuterContext::empty().preceded_by_bind(Some(bind.clone()), None);
+
+            let (_, outer) = partition.inside(handed);
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(pair(text("tenant_id"), text("acme")), bind)),
+                "a partition should be before every bind"
             );
         }
     }
