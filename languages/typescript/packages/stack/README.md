@@ -352,7 +352,7 @@ npm install @cipherstash/stack   # or: yarn / pnpm / bun add @cipherstash/stack
 > native `require`. For edge and serverless runtimes (Cloudflare Workers, Deno, Bun), use the bundler-friendly
 > `@cipherstash/stack/wasm-inline` entry instead. [Bundling guide →][bundling]
 
-**Requirements:** Node.js ≥ 22.
+**Requirements:** Node.js ≥ 24.
 
 ## Documentation & community
 

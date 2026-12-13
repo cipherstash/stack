@@ -1,6 +1,6 @@
 ---
 status: accepted
-supersedes: ADR-0002
+supersedes: ADR-0005
 ---
 
 # Swap Blacksmith for RunsOn machines of the same size
@@ -17,7 +17,7 @@ On RunsOn machines of the same size, we estimate $1,140 to $1,350 a month for th
 RunsOn's own AWS resources add $40 to $60 a month.
 The estimate applies the cost ratios from the runner trial in pull request #1297 to Blacksmith's November bill.
 
-This architecture decision record (ADR) supersedes [ADR 0002](0002-light-ci-jobs-on-github-hosted-runners-heavy-jobs-on-runs-on.md).
+This architecture decision record (ADR) supersedes [ADR 0005](0005-light-ci-jobs-on-github-hosted-runners-heavy-jobs-on-runs-on.md).
 The $1,000 monthly budget in the CI budget entry of `.github/CONTEXT.md` is not this decision's measure of success.
 Work on ADR 0003 is paused until the swap is in place.
 
@@ -116,7 +116,7 @@ We rejected each of these options:
 - **Match Blacksmith's disk sizes.**
   A 750 GB disk adds about a fifth to the spot price of a 16 vCPU machine.
   In the pull requests open at the time, 16 vCPU jobs ran on 80 GB disks, and every check passed.
-- **Keep ADR 0002's plan.**
+- **Keep ADR 0005's plan.**
   Light jobs on GitHub-hosted runners and heavy jobs on 8 vCPU machines cost less than the same-size swap.
   That plan gives its full saving only after more changes and ADR 0003's merge queues.
 - **Switch in stages, starting with Test EQL.**

@@ -8,7 +8,7 @@ The function imports from the `@cipherstash/stack/wasm-inline` subpath — the W
 
 ## Prerequisites
 
-- Node ≥ 22 and pnpm 10 (matches the repo root); only needed for the local install step.
+- Node ≥ 24 and pnpm 10 (matches the repo root); only needed for the local install step.
 - A CipherStash workspace + service-to-service credentials (client ID, client key, access key) — see the [CipherStash docs](https://cipherstash.com/docs).
 - [Supabase CLI](https://supabase.com/docs/guides/cli) installed locally.
 

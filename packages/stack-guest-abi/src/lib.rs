@@ -32,8 +32,8 @@
 //!
 //! The Go binding reaches Rust through WASI modules run by wazero: the
 //! crypto guest (`languages/golang/encrypt/guest`, `stack-encrypt` over a
-//! host-provided transport) and, per ADR-0005, the credential guest
-//! (`stack-profile` and `stack-auth`). Everything a guest needs that is
+//! host-provided transport) and, per stack-encrypt ADR-0005, the credential
+//! guest (`stack-profile` and `stack-auth`). Everything a guest needs that is
 //! *not* about what it does — how the host gets bytes in and out, how a
 //! result is packed, what a status number means, how an HTTP request
 //! crosses to the host — lives here, once, so the memory-hygiene rules are
