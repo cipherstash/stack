@@ -22,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   A label is an entry of a map. Opening and walking a tree skip it, as they skip a term, and refuse one at the root or as an element of a sequence.
   Nothing in this crate writes a label or reads its value.
 
+- `Unencryptable` has three more reasons: `UnknownKey`, `MissingKey`, and `NotAMap`. They are for a sink that takes a fixed set of keys, such as the fields of a record. The decode error already refuses the same three things.
+  `Refusal::new(reason, path)` makes a refusal, so that a sink in another crate can give one.
+  No sink in this crate gives the new reasons.
+
 ### Wire format
 
 - A timestamp is always sealed in nanoseconds.
