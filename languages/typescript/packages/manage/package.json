@@ -1,6 +1,6 @@
 {
   "name": "@cipherstash/manage",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "TypeScript management SDK for CipherStash: workspaces, access keys, members, OIDC providers, keysets and clients.",
   "repository": {
     "type": "git",
