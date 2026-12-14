@@ -99,7 +99,8 @@ describe('supply chain — pnpm configuration', () => {
   it('@cipherstash/auth and its six platform bindings resolve from the workspace in lockstep', () => {
     // Not tidiness — a load-bearing invariant. @cipherstash/auth pins its
     // bindings as EXACT-version optional peerDependencies, while stash /
-    // stack / wizard declare the bindings in their own optionalDependencies
+    // stack / wizard / manage declare the bindings in their own
+    // optionalDependencies
     // (pnpm doesn't auto-install optional peer deps). If the seven skew, npm
     // nests per-consumer binding copies that the hoisted auth package cannot
     // resolve, and every project-local install of the CLI/SDK dies at startup
@@ -129,8 +130,9 @@ describe('supply chain — pnpm configuration', () => {
           .map(([name, range]) => `${file} ${name}@${range}`),
       )
     })
-    // stack, stash and wizard declare all seven; the protect-ffi suite one.
-    expect(specifiers.length).toBeGreaterThanOrEqual(22)
+    // stack, stash, wizard and manage declare all seven; the protect-ffi
+    // suite one. The floor is the exact count, so a lost declaration fails.
+    expect(specifiers.length).toBeGreaterThanOrEqual(29)
     expect(
       specifiers.filter((entry) => !entry.endsWith('@workspace:*')),
     ).toEqual([])
