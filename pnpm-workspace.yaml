@@ -177,6 +177,10 @@ overrides:
   # #246 GHSA-wq5f-xc86-pv6w / CVE-2026-96889 — bundled librsvg memory-safety
   # bug (possible RCE); raised to 0.35.5 (published 2026-09-27).
   'sharp@<0.35.5': '0.35.5'
+  # #303 GHSA-6jpm-p5cq-9q44 / CVE-2026-140012 — terser >=5.0.0 <5.51.3, patched
+  # 5.51.3 (published 2026-11-20). Reached only as vite's optional peer, which
+  # nothing declares directly, so an in-range update cannot move it.
+  'terser@>=5.0.0 <5.51.3': '5.51.3'
 
 # Supply-chain hardening — see skills/stash-supply-chain-security/
 # 7 days in minutes; mirrors the Dependabot cooldown so manual + automated
