@@ -68,7 +68,7 @@
 		"fta-cli": "3.1.0",
 		"dotenv": "17.4.2",
 		"drizzle-orm": "^0.45.4",
-		"postgres": "^3.4.8",
+		"postgres": "^3.4.10",
 		"tsup": "catalog:repo",
 		"typescript": "catalog:repo",
 		"vitest": "catalog:repo"
