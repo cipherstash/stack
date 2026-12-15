@@ -57,7 +57,9 @@ After this plan:
 - A query is a tree of terms, read by the same deserializer.
 - A target is declared once. That one declaration encrypts it, decrypts it,
   and gives its query terms.
-- A value with an index is walked once. Today each operation walks it.
+- A value with an index is walked once. Today each operation walks it. One
+  case has two walks: a child of a container with a type parameter, under
+  a `Tee`. See [A declaration](#a-declaration).
 - A plan from a language binding is the serialized form of a declaration
   in Rust. Both read the fields of a record by name.
 - A context is built from three kinds of context component: a path, a
@@ -234,8 +236,8 @@ date. [A declaration](#a-declaration) has the detail:
     before a new trait is added.
   - `MapSink` and `SeqSink` keep their names, and what they mean.
   - `TakesScalar` exists as a marker, and gets the methods for a scalar.
-    `TakesMap`, `TakesSeq`, and `TakesClear` are new. `AnySink` is all
-    four.
+    `TakesMap`, `TakesSeq`, and `TakesClear` are new. `AnySink` is every
+    capability.
   - One public type, `Checked<S, Shape>`, checks a shape when the code
     runs.
   - `Encrypt<S>` has the sink as a parameter, so the compiler checks the
@@ -246,6 +248,15 @@ date. [A declaration](#a-declaration) has the detail:
   - The trait for `DEPTH` and `FIXED` is `Dimensions`. `FIXED` becomes
     `NULL_TYPE`, because it says which type a null stands for.
   - `plaintext::Error` gets `wrong_shape`, for a typed refusal.
+  - A null is a capability of its own, `TakesNull`. The sink of an
+    `Option<T>` target takes a null. If a null were a scalar, that sink
+    would be a `TakesScalar`, and `ciphertext()` would decrypt into an
+    `Option<User>` until the code ran.
+  - `Tee` gives a child of a container with a type parameter to its two
+    sides in two walks: by reference, then by value. The compiler refuses
+    the form with one walk for a sink that borrows. A scalar, and a value
+    whose shape is known only when the code runs, still get one walk. The
+    cost is to be measured.
 - The bound at the top of a call is `Encrypts<V>` to encrypt, and
   `Decrypts<T>` to decrypt. Those two names are decided.
 - A declaration is `'static`. Decided on 14 December 2026.
@@ -684,11 +695,12 @@ refused when the code runs. Each sink has methods that only refuse.
 | Trait or type | Today | After the change |
 |---|---|---|
 | `Sink` | Has every shape | The base: `Ok`, `Error`, `Checked`, and `checked()` |
-| `TakesScalar` | A marker with no method, for a sink that builds its value from one scalar | Has `scalar` and `typed_null` |
+| `TakesScalar` | A marker with no method, for a sink that builds its value from one scalar | Has `scalar` |
 | `TakesMap` | Does not exist | Has `map`, which returns a `MapSink` |
 | `TakesSeq` | Does not exist | Has `seq`, which returns a `SeqSink` |
+| `TakesNull` | Does not exist | Has `null` and `typed_null` |
 | `TakesClear` | Does not exist | Has `passthrough`, for a subtree in the clear |
-| `AnySink` | Does not exist | All four. This is what `Sink` is today |
+| `AnySink` | Does not exist | All five. This is what `Sink` is today |
 | `MapSink`, `SeqSink` | The sink of the entries of a map, and the sink of the elements of a sequence | The same. The sink of an entry or of an element is an `AnySink` |
 | `Checked<S, Shape>` | Does not exist | One public type. It checks a shape when the code runs |
 | `Encrypt` | `visit` takes any `Sink` | `Encrypt<S>`: the sink is a parameter of the trait |
@@ -709,14 +721,15 @@ pub trait Sink: Sized {
     type Checked: AnySink<Ok = Self::Ok, Error = Self::Error>;
     fn checked(self) -> Self::Checked;
 }
-pub trait TakesScalar: Sink { fn scalar(self, ..) -> Result<Self::Ok, ..>; fn typed_null(self, ..) -> Result<Self::Ok, ..>; }
+pub trait TakesScalar: Sink { fn scalar(self, ..) -> Result<Self::Ok, ..>; }
+pub trait TakesNull: Sink { fn null(self) -> Result<Self::Ok, ..>; fn typed_null(self, ..) -> Result<Self::Ok, ..>; }
 pub trait TakesMap: Sink { type Map: MapSink<Ok = Self::Ok>; fn map(self, ..) -> Result<Self::Map, ..>; }
 pub trait TakesSeq: Sink { type Seq: SeqSink<Ok = Self::Ok>; fn seq(self, ..) -> Result<Self::Seq, ..>; }
 /// A subtree in the clear. The source walks the subtree into `Clear`.
 pub trait TakesClear: Sink { type Clear: AnySink<Ok = Self::Ok>; fn passthrough(self) -> Result<Self::Clear, ..>; }
 
 /// Any shape, at every depth. This is what `Sink` is today.
-pub trait AnySink: TakesScalar + TakesMap + TakesSeq + TakesClear {}
+pub trait AnySink: TakesScalar + TakesNull + TakesMap + TakesSeq + TakesClear {}
 
 /// A value that can be walked into the sink `S`.
 pub trait Encrypt<S: Sink> { fn visit(self, sink: S) -> Result<S::Ok, ..>; }
@@ -736,10 +749,10 @@ the declaration takes:
 
 | Declaration | Its sink implements | So it takes |
 |---|---|---|
-| `ciphertext()` | `TakesScalar` | One leaf, or a null |
+| `ciphertext()` | `TakesScalar` and `TakesNull` | One leaf, or a null |
 | A record | `TakesMap` | A struct with named fields, or a map |
 | `sequence().each(declaration)` | `TakesSeq` | A sequence |
-| `passthrough()` | Every one of the four | A value of any shape |
+| `passthrough()` | Every one of the five | A value of any shape |
 
 A value of the wrong shape at the top of a call is a compile error, to
 encrypt and to decrypt. The bound on the declaration is `Encrypts<V>` for
@@ -757,8 +770,9 @@ So the sink of an entry accepts any shape. A sink of one shape becomes such
 a sink with `checked()`.
 
 `checked()` returns a `Checked<S, Shape>`. It wraps the sink `S`. `Shape`
-is a marker for a scalar, a map, a sequence, or a subtree in the clear. The
-type accepts that one shape, and refuses the others when the code runs.
+is a marker: for a scalar, for a scalar or a null, for a map, for a
+sequence, or for a subtree in the clear. The type accepts what the marker
+says, and refuses the rest when the code runs.
 
 The type is public, because every sink names it: the sinks of
 `stack-encrypt`, the sinks that the `Decrypt` derive writes, and a sink
@@ -773,7 +787,10 @@ that is written by hand.
 | A declaration is `'static` | It has no borrowed value in it. A sequence, `zip`, and the data form need this. A value that changes with each call is given with `given::<T>()`. A borrowed value is refused where it is given to the declaration |
 | The depth of a type, and the type that its null stands for, are in a trait with no sink | The trait is `Dimensions`. It has `DEPTH` and `NULL_TYPE`, and `Encrypt<S>` has it as a supertrait. With the sink as a parameter, a constant on `Encrypt<S>` would be one for each sink, and a container has no sink to read the depth of its element type under. The derive reads `DEPTH` to refuse a type that nests too deep |
 | A container with a type parameter names the sink of its entries | `Vec<T>` has the bound `S::Seq: TakesElement<T>`. A struct has the bound `S::Map: TakesEntry<F>` for the type `F` of each field, and the derive writes it. A bound on the value, `T: for<'e> Encrypt<Element<'e>>`, compiles as an impl, and the compiler then refuses each call: "implementation is not general enough". Each map sink and each sequence sink has one impl of its trait |
-| A null is a leaf | `TakesScalar` takes a null with a scalar. An `Option<T>` needs a sink that takes a leaf and that takes what `T` is. So `Option<User>` at the top of a record call is a compile error. A `None` in a field with a ciphertext is sealed as a null. A `None` in a field with a record is refused when the code runs |
+| A null is a capability of its own | `TakesNull` has `null` and `typed_null`. An `Option<T>` needs a sink that takes a null and that takes what `T` is. So `Option<User>` at the top of a record call is a compile error, and `ciphertext()` does not decrypt into an `Option<User>`. A `None` in a field with a ciphertext is sealed as a null. A `None` in a field with a record is refused when the code runs |
+| A sink keeps its own refusal | `Checked::refusing(sink, ..)` takes the error that the sink gave before the change, such as "expected a sequence". So no error value changes |
+| A value that a sink refuses is still wiped | `put` and `push` do not drop a value that was not walked. They walk it into `Discard`, a public sink that takes any shape and wipes what the value owns. So each impl of `TakesEntry<V>` or `TakesElement<V>` has the bound `V: Encrypt<Discard>` |
+| A passthrough field of a derived struct has a wrapper | The derive wraps the value of such a field in `InClear<T>`. A bound over the clear sink of an entry has the same limit of the compiler as a bound over the sink of an entry |
 | A value by reference has the same form | `EncryptRef<S>` has the sink as a parameter, with one blanket impl |
 | A subtree in the clear is a fourth shape | `TakesClear` has one method. The method takes no value, and returns the sink that the source walks the subtree into. A sink with no use for a clear subtree does not implement the trait, so a value in the clear given to `ciphertext()` or to the top of a record is a compile error. The decrypt target of a passthrough field implements `TakesClear` only |
 
@@ -1924,7 +1941,8 @@ Done when:
 - a record sealed before the change opens after it, and the reverse;
 - the tests that count key requests still count one for a batch;
 - no field's value is copied into a frame of its own;
-- a value with an index is walked once;
+- a value with an index is walked once. A child of a container with a type
+  parameter, under a `Tee`, is walked twice, and the cost is measured;
 - a stored value that keeps only its ciphertext decrypts;
 - a declaration lists its contexts without a run, as `contexts()` does
   today;
