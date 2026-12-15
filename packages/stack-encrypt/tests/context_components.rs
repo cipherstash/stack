@@ -217,19 +217,22 @@ mod given_a_path_a_partition_and_a_bind {
     }
 
     #[tokio::test]
-    async fn seals_under_the_context_that_a_scope_and_a_bind_give() {
-        // The same components, with the combinators that a record uses: the
-        // field's own context, a scope from the caller, and a bind.
+    async fn does_not_seal_under_the_context_that_a_scope_and_a_bind_give() {
+        // The same values, with the older combinators of a record: the
+        // field's own context, a `Scope` from the caller, and a `Bind`. Each
+        // of the two is in a context as the bare value. A partition or a
+        // bind is the pair of its name and its value. So the two contexts
+        // differ, and a value that is sealed under one does not open under
+        // the other.
         let record = CallerContext::from(Scope::new("acme").bind(42u64))
             .extend(nonempty!("users"))
             .stored();
 
         let opened = scenario().await.open(record).await;
 
-        assert_eq!(
-            opened.expect("the context of a record's combinators opens the ciphertext"),
-            EMAIL,
-            "the declaration and a record's combinators should give one context"
+        assert!(
+            matches!(opened, Err(Error::Aead)),
+            "expected `Error::Aead` under the context of a `Scope` and a `Bind`, got: {opened:?}"
         );
     }
 
