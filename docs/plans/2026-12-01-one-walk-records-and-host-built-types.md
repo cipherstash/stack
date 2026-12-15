@@ -238,6 +238,14 @@ date. [A declaration](#a-declaration) has the detail:
     four.
   - One public type, `Checked<S, Shape>`, checks a shape when the code
     runs.
+  - `Encrypt<S>` has the sink as a parameter, so the compiler checks the
+    shape. A marker for the shape on today's `Encrypt` is not taken: it
+    is a promise, and the compiler does not check it.
+  - `TakesEntry<V>` and `TakesElement<V>` are added. A spike showed that a
+    container with a type parameter needs them.
+  - The trait for `DEPTH` and `FIXED` is `Dimensions`. `FIXED` becomes
+    `NULL_TYPE`, because it says which type a null stands for.
+  - `plaintext::Error` gets `wrong_shape`, for a typed refusal.
 - The bound at the top of a call is `Encrypts<V>` to encrypt, and
   `Decrypts<T>` to decrypt. Those two names are decided.
 - A declaration is `'static`. Decided on 14 December 2026.
@@ -651,11 +659,13 @@ the plaintext struct must implement `Encrypt`. The derive attribute is
   `path = ".."` overrides it.
 
 **The shape of a value.** A declaration says the shape of the value that it
-takes. The design below was decided on 15 December 2026. It is not built,
-and it is not tested in this form. A spike in the tree comes first.
+takes. The design below was decided on 15 December 2026. It is not built.
 
-An earlier model outside the tree tested the split, with other names for
-the traits.
+A spike tested it, as one module of `recipher-aead` on the local branch
+`spike/sink-traits-by-shape`. The spike is not merged. It has the traits,
+a sink for each kind of declaration, a few values, and a compile test for
+each rule. An earlier model outside the tree tested the split, with other
+names for the traits.
 
 The rules for the change:
 
@@ -682,11 +692,14 @@ refused when the code runs. Each sink has methods that only refuse.
 | `MapSink`, `SeqSink` | The sink of the entries of a map, and the sink of the elements of a sequence | The same. The sink of an entry or of an element is an `AnySink` |
 | `Checked<S, Shape>` | Does not exist | One public type. It checks a shape when the code runs |
 | `Encrypt` | `visit` takes any `Sink` | `Encrypt<S>`: the sink is a parameter of the trait |
+| `TakesEntry<V>`, `TakesElement<V>` | Do not exist | A map sink that takes a `V` as the value of an entry, and a sequence sink that takes a `V` as an element |
+| `Dimensions` | `DEPTH` and `FIXED` are on `Encrypt` | Has `DEPTH` and `NULL_TYPE`. `Encrypt<S>` has it as a supertrait |
+| `plaintext::Error` | Has `source` | Also has `wrong_shape`, for the refusal that `Checked<S, Shape>` gives |
 
 The names `Encrypts<V>` and `Decrypts<T>` are decided too. Those two traits
 are in `stack-encrypt`.
 
-This is a sketch. The spike gives the signatures:
+This is a sketch. The spike has the signatures:
 
 ```rust
 pub trait Sink: Sized {
@@ -758,27 +771,23 @@ that is written by hand.
 | The data form uses the same declarations | It walks a value into `checked()` of the sink. So it refuses a wrong shape when the code runs, with the same refusals. A value in the data form has no type for the compiler. That is the reason for this one difference from the static side |
 | A declaration says which target types it decrypts into | A declaration implements `Decrypts<T>`, a trait with no method. Each impl has a bound on the sink of the target, such as `T::Sink: TakesScalar` for `ciphertext()`. The decrypt fold returns the opened tree, and the call walks that tree into `checked()` of the sink |
 | A declaration is `'static` | It has no borrowed value in it. A sequence, `zip`, and the data form need this. A value that changes with each call is given with `given::<T>()`. A borrowed value is refused where it is given to the declaration |
-| The depth and the fixed width of a type are in a trait with no sink | The trait has `DEPTH` and `FIXED`, and `Encrypt<S>` has it as a supertrait. A container reads the depth of its element type from it. The derive reads it to refuse a type that nests too deep |
+| The depth of a type, and the type that its null stands for, are in a trait with no sink | The trait is `Dimensions`. It has `DEPTH` and `NULL_TYPE`, and `Encrypt<S>` has it as a supertrait. With the sink as a parameter, a constant on `Encrypt<S>` would be one for each sink, and a container has no sink to read the depth of its element type under. The derive reads `DEPTH` to refuse a type that nests too deep |
+| A container with a type parameter names the sink of its entries | `Vec<T>` has the bound `S::Seq: TakesElement<T>`. A struct has the bound `S::Map: TakesEntry<F>` for the type `F` of each field, and the derive writes it. A bound on the value, `T: for<'e> Encrypt<Element<'e>>`, compiles as an impl, and the compiler then refuses each call: "implementation is not general enough". Each map sink and each sequence sink has one impl of its trait |
+| A null is a leaf | `TakesScalar` takes a null with a scalar. An `Option<T>` needs a sink that takes a leaf and that takes what `T` is. So `Option<User>` at the top of a record call is a compile error. A `None` in a field with a ciphertext is sealed as a null. A `None` in a field with a record is refused when the code runs |
+| A value by reference has the same form | `EncryptRef<S>` has the sink as a parameter, with one blanket impl |
 | A subtree in the clear is a fourth shape | `TakesClear` has one method. The method takes no value, and returns the sink that the source walks the subtree into. A sink with no use for a clear subtree does not implement the trait, so a value in the clear given to `ciphertext()` or to the top of a record is a compile error. The decrypt target of a passthrough field implements `TakesClear` only |
 
-The spike has to settle these. The earlier model had an answer for some of
-them, and none of those answers is decided:
+The spike did not cover these:
 
 - how the encrypt sink writes a subtree in the clear. It needs a frame sink
   with a buffer of its own, at a given depth. That is not built;
-- a struct or a sequence with a type parameter. The earlier model needed
-  two more traits, `TakesEntry<V>` and `TakesElement<V>`. A bound over the
-  sink of an entry made the compiler require `'static` of the map sink,
-  and a map sink borrows the staged plaintext;
-- a null, and `Option<T>`. In the earlier model a null is a leaf, so
-  `Option<User>` at the top of a record call is a compile error;
-- a value by reference, with `EncryptRef`;
-- the name of the trait for `DEPTH` and `FIXED`;
+- the sinks that are built from other sinks, such as the sink of an
+  `Option<T>` target, which takes a null and what `T` takes. The change
+  starts in `recipher-aead`, where these are. If they need a trait that is
+  not in the table, that is decided before any other crate changes;
 - `zip` of two records;
 - what happens to `Scalar` and `ScalarTarget`. They are the compile-time
   check of one shape that `recipher-aead` has today.
-
-The spike ends with the list of the traits that the change needs.
 
 The traits are public, so the change is a breaking change. About 116
 impls of a sink trait change, and about 194 impls of `Encrypt` or
@@ -1850,13 +1859,17 @@ step 5. It changes `recipher-aead` and every crate that has a sink or a
 value type. Each index of step 5 adds a sink, so the change is smaller
 before that step. It has four parts:
 
-1. **A spike in the tree.** It changes the traits in `recipher-aead`, with
-   a few impls and compile tests. It ends with the list of the traits that
-   the change needs.
+1. **A spike in the tree.** Done on 15 December 2026, as a model beside
+   the real traits. [The shape of a value](#a-declaration) has what it
+   found.
 2. **The change with no change of behaviour.** The traits and every impl
    change, in the root workspace and in the detached workspaces. Every
    sink takes what it took before, through `Checked<S, Shape>`. No stored
-   byte changes, and no conformance corpus changes.
+   byte changes, and no conformance corpus changes. `recipher-aead` and
+   its derive change first. There are about 190 impls of `Encrypt` or
+   `EncryptRef` that are written by hand, and about 115 of a sink trait.
+   About 115 of the first and 25 of the second are in tests. A type with
+   `#[derive(Encrypt)]` changes with the derive.
 3. **The guarantees.** The sink of `ciphertext()` takes a scalar only, and
    the sink of a record takes a map only. `Encrypts<V>` and `Decrypts<T>`
    are added, with a compile test and a message for each rule. The methods
