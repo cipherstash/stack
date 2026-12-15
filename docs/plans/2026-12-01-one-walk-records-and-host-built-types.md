@@ -255,8 +255,17 @@ date. [A declaration](#a-declaration) has the detail:
   - `Tee` gives a child of a container with a type parameter to its two
     sides in two walks: by reference, then by value. The compiler refuses
     the form with one walk for a sink that borrows. A scalar, and a value
-    whose shape is known only when the code runs, still get one walk. The
-    cost is to be measured.
+    whose shape is known only when the code runs, still get one walk.
+    Measured on 15 December 2026, with an encrypting sink on each side:
+    20,000 structs of 3 fields took 23.0 to 24.3 ms before the change and
+    20.6 ms after it. 100,000 strings took 11.9 to 12.5 ms before and
+    12.2 ms after. The difference is within the noise of the runs.
+  - `#[derive(Encrypt)]` does not take a recursive type. The derive names
+    the type of each field in a bound on the sink. For a type that names
+    itself, the compiler refuses that bound as a cycle. The derive gives
+    its own error, and such a type has an impl that is written by hand, for
+    a sink of any shape. No crate here derives `Encrypt` on a recursive
+    type.
 - The bound at the top of a call is `Encrypts<V>` to encrypt, and
   `Decrypts<T>` to decrypt. Those two names are decided.
 - A declaration is `'static`. Decided on 14 December 2026.
@@ -1882,8 +1891,10 @@ before that step. It has four parts:
 2. **The change with no change of behaviour.** The traits and every impl
    change, in the root workspace and in the detached workspaces. Every
    sink takes what it took before, through `Checked<S, Shape>`. No stored
-   byte changes, and no conformance corpus changes. `recipher-aead` and
-   its derive change first. There are about 190 impls of `Encrypt` or
+   byte changes, and no conformance corpus changes. `recipher-aead`, its
+   derive, and `recipher-frame` change first. They are done on the local
+   branch `refactor/sink-traits-by-shape`, and every other crate is still
+   to change. There are about 190 impls of `Encrypt` or
    `EncryptRef` that are written by hand, and about 115 of a sink trait.
    About 115 of the first and 25 of the second are in tests. A type with
    `#[derive(Encrypt)]` changes with the derive.
@@ -1942,7 +1953,8 @@ Done when:
 - the tests that count key requests still count one for a batch;
 - no field's value is copied into a frame of its own;
 - a value with an index is walked once. A child of a container with a type
-  parameter, under a `Tee`, is walked twice, and the cost is measured;
+  parameter, under a `Tee`, is walked twice. That cost was measured, and it
+  is within the noise;
 - a stored value that keeps only its ciphertext decrypts;
 - a declaration lists its contexts without a run, as `contexts()` does
   today;
