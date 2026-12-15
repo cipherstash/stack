@@ -36,8 +36,5 @@ export const DETECTION_TIMEOUT_MS = 10_000
 /** Health check timeout (ms). */
 export const HEALTH_CHECK_TIMEOUT_MS = 10_000
 
-/** Minimum Node.js version. */
-export const MIN_NODE_VERSION = '22.0.0'
-
 /** GitHub issues URL. */
 export const ISSUES_URL = 'https://github.com/cipherstash/stack/issues'

@@ -5,8 +5,9 @@
 # author is a member of the @cipherstash/developers team. A team member can also ask for a review, on drafts too, by
 # commenting on a pull request with a first line starting `@cipherstash-agent review`; the rest of the comment is passed
 # on as instructions, and the comment gets a 👀 reaction once the request is sent. A team member can also request a
-# review from cipherstash-agent in a pull request's Reviewers box, on drafts too. The rules live in the shared
-# workflow, pinned below by commit.
+# review from cipherstash-agent in a pull request's Reviewers box, but not on drafts: the shared workflow skips those
+# unless `review-drafts: true` is set in `with:` below. A pull request opened with cipherstash-agent already requested
+# gets one review, not two. The rules live in the shared workflow, pinned below by commit.
 #
 # Comments run this file from the default branch, so the comment command works only once this file is merged there.
 #
@@ -44,12 +45,16 @@ jobs:
       && contains(github.event.comment.body, '@cipherstash-agent')
       ))
       && (github.event.action != 'review_requested' || github.event.requested_reviewer.login == 'cipherstash-agent')
-    # The shared workflow's jobs can hold no more than this. Only its reaction job uses it, to add 👀 to a comment
-    # command; its other jobs hold no permissions.
+    # The shared workflow's jobs can hold no more than this, and GitHub refuses to start it if a job asks for more.
+    # Its reaction job uses issues: write and pull-requests: write, to add 👀 to a comment command. Its settle job
+    # needs contents: read to compare commits. That job runs only for Push reviews, which are off here because
+    # `synchronize` is not in the pull_request types above, but GitHub checks its permissions on every run. The other
+    # jobs hold no permissions.
     permissions:
+      contents: read
       issues: write
       pull-requests: write
-    uses: cipherstash/workflows/.github/workflows/claude-review.yml@38f13f4210ddc6e81d4e8ac69011ceb1069880c6 # v1.0.0
+    uses: cipherstash/workflows/.github/workflows/claude-review.yml@c1dc375199ca60dd263e9ea53eed78ba89e8d475 # v2.0.0
     with:
       routine-trigger-id: ${{ vars.CLAUDE_ROUTINE_TRIGGER_ID }}
       app-client-id: ${{ vars.CLAUDE_REVIEW_APP_CLIENT_ID }}

@@ -44,7 +44,7 @@ The `languages/typescript/examples/` directory contains applications demonstrati
 
 ### Prerequisites
 
-- **Node.js** >= 22
+- **Node.js** >= 24
 - **pnpm** (the version pinned in `package.json`'s `packageManager` field)
 - CipherStash credentials if you want to run integration tests or examples (see [AGENTS.md](./AGENTS.md) for the required environment variables)
 - For Go work: mise and the Go and Rust toolchains pinned in `mise.toml`

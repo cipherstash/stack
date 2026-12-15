@@ -45,7 +45,7 @@ async function publishAdminPort(target, port, network, resources) {
     '64m',
     '-p',
     `127.0.0.1::${port}`,
-    'public.ecr.aws/docker/library/node:22-bookworm-slim',
+    'public.ecr.aws/docker/library/node:24-bookworm-slim',
     'node',
     '-e',
     `const net = require('node:net');

@@ -52,10 +52,7 @@
 	"publishConfig": {
 		"access": "public"
 	},
-	"optionalDependencies": {
-		"@rollup/rollup-linux-x64-gnu": "4.67.4"
-	},
 	"dependencies": {
-		"jose": "^6.2.14"
+		"jose": "^6.3.0"
 	}
 }

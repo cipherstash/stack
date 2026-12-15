@@ -83,7 +83,7 @@
 		"@prisma/orm-family-sql": "0.17.0",
 		"@prisma/orm-framework": "0.17.0",
 		"@prisma/orm-toolchain": "0.17.0",
-		"arktype": "^2.2.9"
+		"arktype": "^2.2.10"
 	},
 	"peerDependencies": {
 		"@prisma/orm-target-postgres": "0.17.0"
@@ -92,9 +92,9 @@
 		"@cipherstash/test-kit": "workspace:*",
 		"@prisma/orm-target-postgres": "0.17.0",
 		"dotenv": "17.4.2",
-		"fast-check": "^4.10.2",
+		"fast-check": "^4.11.0",
 		"pathe": "^2.0.3",
-		"postgres": "^3.4.8",
+		"postgres": "^3.4.10",
 		"tsup": "catalog:repo",
 		"typescript": "catalog:repo",
 		"vitest": "catalog:repo"

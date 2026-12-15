@@ -6,6 +6,7 @@ import {
   isNativeBinaryMissing,
   reportNativeBinaryMissing,
 } from '../../native.js'
+import { MIN_NODE_MAJOR, meetsMinimumNode } from './node-version.js'
 
 // Native-bearing packages the CLI loads at runtime, and — per package — the
 // operation that forces its platform binary to resolve.
@@ -83,12 +84,11 @@ export async function doctorCommand(): Promise<void> {
   let incomplete = false
   let nativeError: unknown
 
-  const nodeMajor = Number(process.versions.node.split('.')[0])
-  const nodeOk = Number.isFinite(nodeMajor) && nodeMajor >= 22
+  const nodeOk = meetsMinimumNode(process.versions.node)
   report(
     nodeOk ? 'ok' : 'fail',
     `Node.js ${process.versions.node}`,
-    nodeOk ? '' : 'requires >= 22',
+    nodeOk ? '' : `requires >= ${MIN_NODE_MAJOR}`,
   )
   if (!nodeOk) failed = true
 

@@ -479,9 +479,39 @@ client-side strategy model applies to apps behind the Proxy.
 ## Quick diagnosis
 
 1. **`NOT_AUTHENTICATED` locally** → `npx stash auth login` (dev profile),
-   or export the four `CS_*` variables. With `@cipherstash/auth`'s
-   `AutoStrategy` and `CS_WORKSPACE_CRN` set, log in to that workspace, or
-   unset it; the default client follows the CLI's current workspace.
+   or export the four `CS_*` variables. An agent starts the login itself:
+
+   - Run `npx stash auth login --json --region <slug>` in the background.
+     Show the user the `verificationUriComplete` URL and the `userCode` it
+     prints, and wait for `device_bound`. The code lets the user check that
+     the approval page is the one you started.
+   - The code expires after about 15 minutes. If the process prints
+     `{ "status": "error", ... }` or exits without `device_bound`, show the
+     user its `message` and `hint`. Then start the login again, with a new
+     code.
+   - Do not guess the region. Take it from `CS_WORKSPACE_CRN`
+     (`crn:<region>.<provider>:<workspace-id>`) when one is set. Otherwise
+     ask the user, offering the slugs from `npx stash auth regions --json`.
+   - The login gives a key for the workspace the user approves in the
+     browser. Tell them which one to approve: the one the error names, or
+     the one in `CS_WORKSPACE_CRN`. If neither names a workspace, ask the
+     user which workspace the project uses before they approve.
+   - After `device_bound`, run the failing command again to confirm it
+     works.
+
+   The full loop is in `stash-cli` under Authentication. Do the same for an
+   SDK in any language that reports no credentials or no client key, except
+   `@cipherstash/stack/wasm-inline`. That client never reads the profile, so
+   a login does not help it: it needs `clientId` and `clientKey` in its
+   config (see `stash-edge`).
+
+   The CLI needs Node 22 or later. Where there is none, ask the user to
+   install it or to log in there themselves. Never run `stash env` to get
+   local credentials: it mints a new access key.
+
+   With `@cipherstash/auth`'s `AutoStrategy` and `CS_WORKSPACE_CRN` set, log
+   in to that workspace, or unset it. The default client follows the CLI's
+   current workspace.
 2. **Works locally, 401 in CI/production** → the deployed environment lacks
    the `CS_*` variables, or they're from the wrong workspace — mint with
    `stash env`, compare `CS_WORKSPACE_CRN`.

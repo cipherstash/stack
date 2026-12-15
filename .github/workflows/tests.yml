@@ -36,10 +36,10 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          # Node 22 is the supply-chain hardening baseline every pnpm-using job
+          # Node 24 is the supply-chain hardening baseline every pnpm-using job
           # must pin (enforced by e2e/tests/supply-chain.e2e.test.ts). Lint is
           # runtime-agnostic, so a single pinned version is fine.
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       # node-pty's install hook falls back to `node-gyp rebuild` when no
@@ -215,7 +215,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       # node-pty's install hook falls back to `node-gyp rebuild` when no
@@ -315,12 +315,12 @@ jobs:
     timeout-minutes: 25
     strategy:
       matrix:
-        node-version: [22, 24]
+        node-version: [24, 26]
         postgres-version: [16, 17]
         exclude:
-          - node-version: 22
-            postgres-version: 17
           - node-version: 24
+            postgres-version: 17
+          - node-version: 26
             postgres-version: 16
 
     # Postgres + EQL for the integration tests. Official EQL image —
@@ -496,6 +496,13 @@ jobs:
       - name: Typecheck (migrate)
         run: pnpm exec turbo run typecheck --filter @cipherstash/migrate
 
+      # tsup transpiles without typechecking, and the package's `test` does
+      # not run `tsc`. `typecheck` also compiles `src` a second time without
+      # the `node` condition, as a `moduleResolution: "bundler"` consumer
+      # resolves `@cipherstash/auth`; that guard runs nowhere else.
+      - name: Typecheck (manage)
+        run: pnpm exec turbo run typecheck --filter @cipherstash/manage
+
       - name: Typecheck (nextjs)
         run: pnpm exec turbo run typecheck --filter @cipherstash/nextjs
 
@@ -632,7 +639,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       # node-pty's install hook falls back to `node-gyp rebuild` when no
@@ -824,7 +831,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       # node-pty (a dev-dep of @cipherstash/cli used by its E2E PTY
@@ -974,7 +981,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       - name: Install node-gyp
