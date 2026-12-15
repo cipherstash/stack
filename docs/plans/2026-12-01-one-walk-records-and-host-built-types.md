@@ -217,6 +217,25 @@ date. [A declaration](#a-declaration) has the detail:
   record. The derive attribute is `path`.
 - The word for a path, a partition, or a bind is "context component".
   Decided on 13 December 2026.
+- The calls on a record go in one order: paths, then partitions, then
+  binds, then fields. A partition or a bind on a record is the partition or
+  the bind of every field.
+- A ciphertext field of a record has a path of its own. A passthrough
+  field needs none.
+- A declaration says the shape of the value that it takes. `ciphertext()`
+  takes a scalar only. Decided on 13 December 2026, and confirmed on 14
+  December 2026.
+- The sink traits are split, one for each shape. Agreed in direction on 14
+  December 2026. The bound at the top of a call is `Encrypts<V>` to
+  encrypt, and `Decrypts<T>` to decrypt. Those two names are decided.
+- A declaration is `'static`. Decided on 14 December 2026.
+- The depth and the fixed width of a type are in a trait with no sink.
+  Decided on 14 December 2026.
+- A subtree in the clear is a fourth shape, with a sink trait of its own.
+  The method of that trait takes no value. The method returns the sink that
+  the subtree is walked into. Decided on 15 December 2026.
+- The name of a field becomes a type, as a step after the sink traits.
+  Agreed on 14 December 2026.
 
 Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 
@@ -543,11 +562,17 @@ let email = ciphertext().index(eq()).path(segment!("email"));
 
 let user = record()
     .path(segment!("users"))
-    .field("email", email)
-    .passthrough("id")
     .partition(given::<TenantId<u64>>())
-    .bind(label(field("id")));
+    .bind(label(field("id")))
+    .field("email", email)
+    .passthrough("id");
 ```
+
+A partition or a bind on a record is a short form. It is the partition or
+the bind of every field.
+
+Not decided: how `field(..)` says its kind. A bind is a `UniqueId`, so
+`field("id")` needs a way to say that the field is a unique ID.
 
 One more trait is beside `PathDeclaration`, `PartitionDeclaration`, and
 `BindDeclaration`:
@@ -561,19 +586,20 @@ pub trait RecordDeclaration: Declaration {
 
 | Rule | How the types give it |
 |---|---|
-| The order in a record is paths, then fields, then partitions, then binds | A record takes a field once it has a path. A record with a field takes no path. A record with a partition or a bind takes no field |
-| A record takes a partition or a bind when every field takes it | The same rule as `DoubleEndedIterator` for `Zip` |
+| The order of the calls on a record is paths, then partitions, then binds, then fields | A record takes a field once it has a path. A record with a field takes no path, no partition, and no bind |
+| A field goes into a record when it takes the partition and the bind of the record | `.field(..)` has a bound for each. The field must take the partition, and the bind, that the record has |
 | A passthrough field has no context | It does not change what the record takes |
+| A ciphertext field has a path of its own | `.field(..)` takes a `ciphertext()` only under a path. Two fields with no path would have one context. A passthrough field needs no path |
 | A record has a context | A record has no field before it has a path |
-| A path is a label as a whole, or not at all | Not designed yet. The path of the record and the path of a field are in two declarations |
+| A path is a label as a whole, or not at all | `.field(..)` checks the rule across both declarations. The path of a field is a label when the path of the record is one, and only then |
 
 The fields are joined by name. A walk of a struct gives a map of its
 fields. The sink of the record sends the walk of each field to the
 declaration of that name. `field("id")` names a field in the same way.
 
-A field starts from the context that the record has when the field is
-added. The components of the field follow. The components that are added
-to the record afterwards follow those. For `email`:
+The context of a field starts with the paths of the record. The components
+of the field follow, then the partition of the record, then its bind. For
+`email`:
 
 - the context of the term is `((users, email), (tenant_id, t))`;
 - the context of the ciphertext is
@@ -601,6 +627,142 @@ the plaintext struct must implement `Encrypt`. The derive attribute is
   renamed struct would change the path.
 - On a field, the derive sets the path from the name of the field.
   `path = ".."` overrides it.
+
+**The shape of a value.** A declaration says the shape of the value that it
+takes. This part is agreed in direction. It is not built. A model outside
+the tree has it.
+
+The names `Encrypts<V>` and `Decrypts<T>` are decided. Every other new
+name in this part is a placeholder.
+
+The traits are in `recipher-aead`. The other sections of this document
+name that crate `vitaminc-aead`. That was its name before it moved.
+
+Today `Sink` is one trait with every shape in it. So a declaration cannot
+say that it takes only a leaf, or only a map. A value of the wrong shape is
+refused when the code runs. Each sink has methods that only refuse.
+
+The sink traits are split, one for each shape. The trait for any shape is
+below them:
+
+```rust
+pub trait Sink: Sized {
+    type Ok;
+    /// This sink, with the shape checked when the code runs.
+    type Checked: AnySink<Ok = Self::Ok>;
+    fn checked(self) -> Self::Checked;
+}
+pub trait ScalarSink: Sink { fn scalar(self, ..) -> Result<Self::Ok, ..>; }
+pub trait MapSink: Sink { type Entries: MapEntries<Ok = Self::Ok>; fn map(self) -> Result<Self::Entries, ..>; }
+pub trait SeqSink: Sink { type Elements: SeqElements<Ok = Self::Ok>; fn seq(self) -> Result<Self::Elements, ..>; }
+/// A subtree in the clear. The source walks the subtree into `Clear`.
+pub trait PassSink: Sink { type Clear: AnySink<Ok = Self::Ok>; fn passthrough(self) -> Result<Self::Clear, ..>; }
+
+/// Any shape, at every depth. This is what `Sink` is today.
+pub trait AnySink: ScalarSink + MapSink + SeqSink + PassSink {}
+
+/// A value that can be walked into the sink `S`.
+pub trait Encrypt<S: Sink> { fn visit(self, sink: S) -> Result<S::Ok, ..>; }
+```
+
+The sink is a parameter of `Encrypt`. The bound on it in an impl says the
+shape of the value, so a value needs no trait for its shape:
+
+```rust
+impl<S: ScalarSink> Encrypt<S> for u64 { .. }    // one leaf
+impl<S: MapSink> Encrypt<S> for User { .. }      // a map. The derive writes this.
+impl<S: AnySink> Encrypt<S> for Frame { .. }     // a shape that is known only when the code runs
+```
+
+The sink of a declaration implements only the traits of the shapes that
+the declaration takes:
+
+| Declaration | Its sink implements | So it takes |
+|---|---|---|
+| `ciphertext()` | `ScalarSink` | One leaf, or a null |
+| A record | `MapSink` | A struct with named fields, or a map |
+| `sequence().each(declaration)` | `SeqSink` | A sequence |
+| `passthrough()` | Every sink trait | A value of any shape |
+
+A value of the wrong shape at the top of a call is a compile error, to
+encrypt and to decrypt. The bound on the declaration is `Encrypts<V>` for
+the type of the value, or `Decrypts<T>` for the type of the target. The
+message names the declaration and the type: "`Ciphertext` does not encrypt
+a `User`", or "`Ciphertext` does not decrypt into a `User`".
+
+`sequence()` is a starting point, like `record()` and `ciphertext()`. A
+sequence takes no path, no partition, and no bind. Each element has the
+context of the declaration inside.
+
+| Rule | How |
+|---|---|
+| A field checks its own value | The sink of an entry is an `AnySink`. The record gives the value of each field to the sink of that field's declaration, through `checked()`. The record does no check of a value. A wrong shape in a field is refused when the code runs |
+| Few types refuse a shape | They are the wrappers that `checked()` returns: one for a leaf, one for a map, one for a sequence, and one for a subtree in the clear. No sink of a declaration has a method that only refuses. No sink of a decrypt target has one |
+| The data form uses the same declarations | It walks a value into `checked()` of the sink. So it refuses a wrong shape when the code runs, with the same refusals. A value in the data form has no type for the compiler. That is the reason for this one difference from the static side |
+| A struct or a sequence can have a type parameter | The derive names `TakesEntry<V>` or `TakesElement<V>` in the bound. A bound over the sink of an entry makes the compiler require `'static` of the map sink, and a map sink borrows the staged plaintext. Each map sink and each sequence sink implements one of the two traits once |
+| A declaration says which target types it decrypts into | A declaration implements `Decrypts<T>`, a trait with no method. Each impl has a bound on the sink of the target, such as `T::Sink: ScalarSink` for `ciphertext()`. The decrypt fold returns the opened tree, and the call walks that tree into `checked()` of the sink |
+| A declaration is `'static` | It has no borrowed value in it. A sequence, `zip`, and the data form need this. A value that changes with each call is given with `given::<T>()`. A borrowed value is refused where it is given to the declaration |
+| The depth and the fixed width of a type are in a trait with no sink | The trait has `DEPTH` and `FIXED`, and `Encrypt<S>` has it as a supertrait. A container reads the depth of its element type from it. The derive reads it to refuse a type that nests too deep |
+| A subtree in the clear is a fourth shape | `PassSink` has one method. The method takes no value, and returns the sink that the source walks the subtree into. A sink with no use for a clear subtree does not implement the trait, so a value in the clear given to `ciphertext()` or to the top of a record is a compile error. The decrypt target of a passthrough field implements `PassSink` only. The `Clear` sink of a sink, and the `Clear` sink of that one, must come back to one type |
+
+The model also has these three results. None of them is decided:
+
+- A null is a leaf: `ScalarSink` takes a null with a scalar. So
+  `Option<User>` at the top of a record call is a compile error. A `None`
+  in a field with a ciphertext is sealed as a null.
+- A value by reference has the same form. `EncryptRef<S>` takes the sink
+  as a parameter.
+- `zip` gives one walk to both sides. The pair of two sinks has each sink
+  trait that both sides have, so two records make a map sink.
+
+Not decided:
+
+- the names of the other traits and of the wrappers;
+- how the encrypt sink writes a subtree in the clear. For the fourth shape
+  it needs a frame sink with a buffer of its own, at a given depth. That is
+  not built;
+- the name of the trait for `DEPTH` and `FIXED`;
+- where this change goes in the order of the pull requests.
+
+The traits are public, so the change is a breaking change. About 116
+impls of a sink trait change, and about 194 impls of `Encrypt` or
+`EncryptRef`, in twelve crates of this repository.
+
+**Field names as types.** This is a step after the sink traits. It is not
+built. A model outside the tree has it. The names are placeholders.
+
+With the sink traits split, a wrong shape in a field is refused when the
+code runs. A field name that is in the record only, or in the value only,
+is refused then too. The key of an entry is text, so the compiler cannot
+join a field of a struct to a field of the record.
+
+The name of a field can be a type. The derive writes a constant for each
+field of the struct, and the record takes that constant in place of the
+text:
+
+```rust
+let user = record()
+    .path(segment!("users"))
+    .field(User::EMAIL, email);
+```
+
+The type of the constant comes from the name alone, not from `User`. So
+the same record takes any struct that has the same field names. The
+compiler then refuses four mistakes:
+
+- a value of the wrong shape in a field;
+- a field in the value that the record does not have;
+- a field in the record that the value does not have;
+- one field named twice in the record.
+
+A map with keys that are text, such as a `HashMap`, cannot use this form.
+It is checked when the code runs.
+
+Not decided:
+
+- the form of the `.field(..)` call. It must be settled before a release,
+  because a change to it later is a breaking change;
+- the compile messages. The compiler prints a name as its characters today.
 
 **A plan.** A plan is the serialized form of a declaration. The layout of
 the frame is free, as long as the frame can represent every declaration.
@@ -1624,6 +1786,12 @@ seals the leaves and keys the terms.
      `KnownLogical`, and `UnknownLogicalId`.
    - `decrypt_through` and `open_opaque`, merged if they are one function.
    - The first decision record of `vitaminc-aead`, and the changelogs.
+
+**The sink traits.** The change in
+[The shape of a value](#a-declaration) is not in the list above. It changes
+`recipher-aead` and every crate that has a sink or a value type. Its place
+in the order is not decided. The record of step 4 has a sink, so the
+change is smaller when it comes before that step.
 
 **What a plan's declaration needs beyond the spike:**
 
