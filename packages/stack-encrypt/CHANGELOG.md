@@ -89,10 +89,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `frame.visit(u32::sink().checked())`. `checked` is a method of
     `recipher_aead::plaintext::Sink`. A value of the wrong shape is
     refused with the same error as before.
-  - `EncryptFold::Sink` is still bounded by `Sink`. A declaration walks a
-    value into the checked sink.
+  - `EncryptFold::Sink` is still bounded by `Sink`.
   - `JsonPlaintext` is a `Scalar`, as before. Its walk is
     `Scalar::visit_scalar`.
+
+- **Breaking: a declaration takes a value of one shape, and the compiler
+  checks it.** A value of another shape given to `encrypt`, and a type
+  that is built from another shape given to `decrypt`, do not compile. The
+  error names the declaration and the type: "`Ciphertext` does not encrypt
+  a `User`".
+  - `EncryptionDeclaration::encrypt` has the bound `Self: Encrypts<V>`,
+    for the type `V` of the value. `DecryptionDeclaration::decrypt` has
+    the bound `Self: Decrypts<T>`, for the type `T` that it decrypts into.
+    `Encrypts` and `Decrypts` are new, in `encrypt` and in `decrypt`.
+  - `encrypt` keeps the bound `V: Encrypt`, which every value with a
+    shape has. A record that refuses the call needs it, to walk the value
+    into a sink that keeps nothing.
+  - `ciphertext()` encrypts one scalar, or an `Option` of one, and
+    decrypts into a type that is built from one scalar, or an `Option` of
+    one. Before, `encrypt` took a value of any shape, and a ciphertext
+    sealed a struct as a tree.
+  - A record encrypts a struct with named fields, or a map, and decrypts
+    into a type that is built from a map.
+  - `passthrough()` and a declaration that is data take a value of any
+    shape, and decrypt into any type, as before.
+  - A function that returns a declaration as `impl EncryptionDeclaration`
+    must also say what it encrypts, such as `+ Encrypts<String>`. The same
+    goes for `impl DecryptionDeclaration` and `Decrypts<T>`.
+  - The value of each field of a record is not checked by the compiler. A
+    ciphertext that is a field, and a ciphertext in a declaration that is
+    data, still seal a value of any shape.
+  - No stored byte changes.
 
 - **`SealedValue` is the one type for one sealed value.** The type
   `Ciphertext` is removed. `keyset.encrypt` returns a `SealedValue`, and

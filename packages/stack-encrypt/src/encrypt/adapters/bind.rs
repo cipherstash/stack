@@ -5,9 +5,10 @@ use recipher_aead::{Node, Plaintext};
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{AtMostFour, IntoBind, OuterContext};
-use crate::decrypt::{DecryptFold, DecryptionDeclaration};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::{
-    Declaration, EncryptFold, EncryptionDeclaration, PathLabelling, ZipDeclaration,
+    Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling, WalkError,
+    ZipDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -78,6 +79,29 @@ where
         let (inside, outer) = self.inside(outer);
         inside.fold_encrypt(staged, cipher, outer)
     }
+}
+
+/// A bind changes the context only. So a declaration with a bind
+/// encrypts what the declaration inside encrypts.
+impl<A, B, V> Encrypts<V> for Bind<A, B>
+where
+    A: Encrypts<V>,
+    B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        self.0.stage(value, staged)
+    }
+}
+
+/// It decrypts into what the declaration inside decrypts into.
+impl<A, B, T> Decrypts<T> for Bind<A, B>
+where
+    A: Decrypts<T>,
+    B: IntoBind,
+    B::Given<A::GivenBinds>: AtMostFour,
+    B::GivenAtDecryption<A::DecryptBinds>: AtMostFour,
+{
 }
 
 impl<A, B> DecryptFold for Bind<A, B>

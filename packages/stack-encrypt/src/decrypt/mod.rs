@@ -66,4 +66,4 @@ mod traits;
 pub use call::DecryptCall;
 pub use expect::{Expectation, ExpectsBind, ExpectsPartition};
 
-pub use traits::{DecryptFold, DecryptionDeclaration};
+pub use traits::{DecryptFold, DecryptionDeclaration, Decrypts};

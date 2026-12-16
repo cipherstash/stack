@@ -5,10 +5,10 @@ use recipher_aead::{Node, Plaintext};
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{IntoPath, Labelled, OuterContext, PathSegment};
-use crate::decrypt::{DecryptFold, DecryptionDeclaration};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::{
-    BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration,
-    PartitionDeclaration, ZipDeclaration,
+    BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
+    PartitionDeclaration, WalkError, ZipDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -75,6 +75,26 @@ where
         let (inside, outer) = self.inside(outer);
         inside.fold_encrypt(staged, cipher, outer)
     }
+}
+
+/// A path changes the context only. So a declaration with a path
+/// encrypts what the declaration inside encrypts.
+impl<A, P, V> Encrypts<V> for Path<A, P>
+where
+    A: Encrypts<V>,
+    P: IntoPath,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        self.0.stage(value, staged)
+    }
+}
+
+/// It decrypts into what the declaration inside decrypts into.
+impl<A, P, T> Decrypts<T> for Path<A, P>
+where
+    A: Decrypts<T>,
+    P: IntoPath,
+{
 }
 
 impl<A, P> DecryptFold for Path<A, P>

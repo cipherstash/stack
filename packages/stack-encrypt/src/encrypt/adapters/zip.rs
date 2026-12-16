@@ -1,13 +1,13 @@
 //! The [`Zip`] adapter.
 
-use recipher_aead::plaintext::Tee;
-use recipher_aead::{Node, Plaintext};
+use recipher_aead::plaintext::{Sink as _, Tee};
+use recipher_aead::{Encrypt, Node, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
-use crate::decrypt::DecryptFold;
-use crate::encrypt::{outputs, Declaration, EncryptFold, PathLabelling};
+use crate::decrypt::{DecryptFold, Decrypts};
+use crate::encrypt::{outputs, Declaration, EncryptFold, Encrypts, PathLabelling, WalkError};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// Two declarations that read one walk, under the same outer context. See
@@ -98,6 +98,33 @@ where
     }
 }
 
+/// A `zip` gives one value to both sides. So it encrypts a value that both
+/// sides encrypt.
+///
+/// The bounds on the two sides are what the compiler checks. The walk is
+/// one walk, into both sinks at once. So the value is walked as a value of
+/// any shape, and each side's sink checks the shape again when the code
+/// runs.
+impl<A, B, V> Encrypts<V> for Zip<A, B>
+where
+    A: Encrypts<V>,
+    B: Encrypts<V> + EncryptFold<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
+    V: Encrypt,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        value.visit(self.sink(staged).checked()).map(drop)
+    }
+}
+
+/// The first side decrypts. So a `zip` decrypts into what its first side
+/// decrypts into.
+impl<A, B, T> Decrypts<T> for Zip<A, B>
+where
+    A: Decrypts<T>,
+    B: Declaration<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
+{
+}
+
 /// The first side decrypts. The second side is not opened. Its outputs
 /// stay in the encrypted value. No key is requested for them.
 impl<A, B> DecryptFold for Zip<A, B>
@@ -130,7 +157,7 @@ mod tests {
     use crate::encrypt::{ciphertext, passthrough, EncryptionDeclaration as _, Passthrough};
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
-    use crate::{CipherText, Encrypt as _, Error, StackCipher};
+    use crate::{CipherText, Error, StackCipher};
 
     // No type says that a `Zip` can encrypt or decrypt yet. So these tests
     // call the steps of a declaration themselves, under the context `users`.
@@ -227,6 +254,26 @@ mod tests {
                 keys(sealed_second),
                 ["passthrough", "c"],
                 "the outputs should be in the order of the two sides"
+            );
+        }
+
+        #[tokio::test]
+        async fn stages_a_value_that_both_sides_encrypt() {
+            let cipher = cipher().await;
+            let zip = ciphertext().zip(ciphertext());
+            let mut staged = Default::default();
+
+            let walked = zip.stage(7u64, &mut staged);
+            let encrypted = zip
+                .fold_encrypt(staged, &cipher.default_keyset(), users())
+                .await
+                .expect("both sides should finish");
+
+            assert!(walked.is_ok(), "the walk should take a scalar");
+            assert_eq!(
+                keys(encrypted),
+                ["c", "c"],
+                "one walk should stage the value for both sides"
             );
         }
 

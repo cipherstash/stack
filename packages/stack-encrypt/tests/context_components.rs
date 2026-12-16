@@ -18,8 +18,8 @@ mod common;
 
 use common::{recording_cipher, RecordingSource};
 use stack_encrypt::context::{Scope, TenantId, UniqueId};
-use stack_encrypt::decrypt::DecryptionDeclaration;
-use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration};
+use stack_encrypt::decrypt::{DecryptionDeclaration, Decrypts};
+use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration, Encrypts};
 use stack_encrypt::{
     nonempty, segment, CallerContext, CipherText, Error, IntoContext, StackCipher, StackCipherText,
 };
@@ -48,7 +48,8 @@ impl Sealed {
     /// Decrypt the value as `declaration` says.
     async fn decrypt(
         self,
-        declaration: impl DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
+        declaration: impl DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<String>,
     ) -> Result<String, Error> {
         declaration.decrypt(self.encrypted, &self.cipher).await
     }
@@ -56,7 +57,8 @@ impl Sealed {
 
 /// Encrypt [`EMAIL`] as `declaration` says.
 async fn seal(
-    declaration: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>,
+    declaration: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        + Encrypts<&'static str>,
 ) -> Sealed {
     let (cipher, _) = recording_cipher().await;
     let encrypted = declaration

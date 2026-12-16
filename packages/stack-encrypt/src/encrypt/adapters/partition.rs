@@ -5,9 +5,10 @@ use recipher_aead::{Node, Plaintext};
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{AtMostFour, IntoPartition, OuterContext};
-use crate::decrypt::{DecryptFold, DecryptionDeclaration};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::{
-    BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, PathLabelling, ZipDeclaration,
+    BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling,
+    WalkError, ZipDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -79,6 +80,29 @@ where
         let (inside, outer) = self.inside(outer);
         inside.fold_encrypt(staged, cipher, outer)
     }
+}
+
+/// A partition changes the context only. So a declaration with a partition
+/// encrypts what the declaration inside encrypts.
+impl<A, P, V> Encrypts<V> for Partition<A, P>
+where
+    A: Encrypts<V>,
+    P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        self.0.stage(value, staged)
+    }
+}
+
+/// It decrypts into what the declaration inside decrypts into.
+impl<A, P, T> Decrypts<T> for Partition<A, P>
+where
+    A: Decrypts<T>,
+    P: IntoPartition,
+    P::Given<A::GivenPartitions>: AtMostFour,
+    P::GivenAtDecryption<A::DecryptPartitions>: AtMostFour,
+{
 }
 
 impl<A, P> DecryptFold for Partition<A, P>

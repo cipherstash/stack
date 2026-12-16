@@ -3,7 +3,7 @@
 use zeroize::Zeroize;
 
 use crate::cipher::CipherRef;
-use crate::decrypt::{DecryptCall, DecryptFold};
+use crate::decrypt::{DecryptCall, DecryptFold, Decrypts};
 use crate::{Decrypt, StackCipherText};
 
 /// A declaration that can decrypt: it has a value to read back, and each
@@ -55,6 +55,10 @@ use crate::{Decrypt, StackCipherText};
 )]
 pub trait DecryptionDeclaration: DecryptFold {
     /// Decrypt `encrypted` into a `T`, as this declaration says.
+    ///
+    /// `T` is built from the shape that the declaration holds: the bound
+    /// is [`Decrypts<T>`](Decrypts). A type that is built from another
+    /// shape does not compile.
     ///
     /// `encrypted` is what
     /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) returned: a
@@ -137,6 +141,7 @@ pub trait DecryptionDeclaration: DecryptFold {
         cipher: impl Into<CipherRef<'a, K>>,
     ) -> DecryptCall<'a, Self, T, K, Self::DecryptPartitions, Self::DecryptBinds>
     where
+        Self: Decrypts<T>,
         T: Decrypt + Zeroize + 'a,
         K: 'a,
     {

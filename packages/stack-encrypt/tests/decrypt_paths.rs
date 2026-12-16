@@ -10,8 +10,8 @@
 mod common;
 
 use common::{recording_cipher, RecordingSource};
-use stack_encrypt::decrypt::DecryptionDeclaration;
-use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration};
+use stack_encrypt::decrypt::{DecryptionDeclaration, Decrypts};
+use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration, Encrypts};
 use stack_encrypt::{
     nonempty, segment, CipherText, EncryptInto as _, Error, StackCipher, StackCipherText,
 };
@@ -22,7 +22,10 @@ const EMAIL: &str = "ada@example.com";
 /// The declaration that seals [`EMAIL`]: a ciphertext under
 /// `(users, email)`.
 fn users_email() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-       + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()> {
+       + Encrypts<&'static str>
+       + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+       + Decrypts<String>
+       + Decrypts<u64> {
     ciphertext().path(segment!("users")).path(segment!("email"))
 }
 

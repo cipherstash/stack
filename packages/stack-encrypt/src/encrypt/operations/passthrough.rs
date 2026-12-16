@@ -1,14 +1,15 @@
 //! The [`passthrough()`] operation.
 
 use recipher_aead::plaintext::EncryptRef;
-use recipher_aead::{FrameWriter, Node, OwnedFrame, Plaintext};
+use recipher_aead::{Decrypt, Encrypt, FrameWriter, Node, OwnedFrame, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
-use crate::decrypt::{DecryptFold, DecryptionDeclaration};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::{
-    outputs, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, PathLabelling, WalkError,
+    outputs, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling,
+    WalkError,
 };
 use crate::error::refusal::{self, Reason};
 use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText};
@@ -94,6 +95,16 @@ impl<Segment> PathLabelling<Segment> for Passthrough {}
 /// A passthrough has no context to need. So it can encrypt.
 impl EncryptionDeclaration for Passthrough {}
 
+/// A passthrough takes a value of any shape.
+impl<V> Encrypts<V> for Passthrough
+where
+    V: Encrypt,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        value.visit(self.sink(staged)).map(drop)
+    }
+}
+
 /// Read the value back from its frame, under the key `passthrough`.
 ///
 /// No key is requested. The context is not used. The value is **not
@@ -123,6 +134,10 @@ impl DecryptFold for Passthrough {
 /// A passthrough has no context to need. So it can decrypt.
 impl DecryptionDeclaration for Passthrough {}
 
+/// A passthrough holds a value of any shape. So it decrypts into any
+/// type, and the value is checked against the type when the code runs.
+impl<T> Decrypts<T> for Passthrough where T: Decrypt {}
+
 /// The value in `frame`, as the tree of plaintext that a [`Ciphertext`]
 /// stages for the same value.
 ///
@@ -146,7 +161,7 @@ mod tests {
     use super::*;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
-    use crate::{CipherText, Encrypt as _, StackCipher};
+    use crate::{CipherText, StackCipher};
 
     /// The value 7, kept in the clear under `outer`.
     async fn keep(cipher: &StackCipher<FakeDataKeySource>, outer: OuterContext) -> StackCipherText {

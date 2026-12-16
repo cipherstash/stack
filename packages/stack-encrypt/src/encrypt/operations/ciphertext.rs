@@ -1,14 +1,16 @@
 //! The [`ciphertext()`] operation.
 
-use recipher_aead::{EncryptSink, Plaintext};
+use recipher_aead::plaintext::TakesScalar;
+use recipher_aead::{Decrypt, EncryptSink, Plaintext, ScalarOrNull};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::frame_of;
 use crate::context::OuterContext;
-use crate::decrypt::DecryptFold;
+use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::{
-    outputs, Declaration, EncryptFold, PathDeclaration, PathLabelling, ZipDeclaration,
+    outputs, Declaration, EncryptFold, Encrypts, PathDeclaration, PathLabelling, WalkError,
+    ZipDeclaration,
 };
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
@@ -76,6 +78,33 @@ impl EncryptFold for Ciphertext {
             .under_context(under.context.clone(), under.context)
             .map(move |sealed| outputs::with_labels(outputs::ciphertext(sealed), under.labels))
     }
+}
+
+/// A ciphertext encrypts one scalar, or an `Option` of one. The compiler
+/// checks the walk of the value against a sink that takes a scalar and a
+/// null, and nothing else.
+// The compiler reports this impl's own bound, with the text of the trait,
+// and does not go on to the bound inside it.
+#[diagnostic::do_not_recommend]
+impl<V> Encrypts<V> for Ciphertext
+where
+    V: ScalarOrNull,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        value.visit_scalar_or_null(self.sink(staged)).map(drop)
+    }
+}
+
+/// A ciphertext decrypts into a type that is built from one scalar, or
+/// into an `Option` of one.
+// The compiler reports this impl's own bound, with the text of the trait,
+// and does not go on to the bound inside it.
+#[diagnostic::do_not_recommend]
+impl<T> Decrypts<T> for Ciphertext
+where
+    T: Decrypt,
+    T::Sink: TakesScalar,
+{
 }
 
 impl DecryptFold for Ciphertext {

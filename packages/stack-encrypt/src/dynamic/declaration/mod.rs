@@ -15,7 +15,8 @@ mod serialize;
 mod value;
 
 use recipher_aead::decrypt::Either;
-use recipher_aead::{Node, Plaintext};
+use recipher_aead::plaintext::Sink as _;
+use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
 use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
 
@@ -26,9 +27,10 @@ pub use value::DynamicValue;
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
-use crate::decrypt::{DecryptFold, DecryptionDeclaration};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::{
-    passthrough, Declaration, EncryptFold, EncryptionDeclaration, Passthrough, PathLabelling,
+    passthrough, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Passthrough,
+    PathLabelling, WalkError,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -286,6 +288,23 @@ impl EncryptionDeclaration for DynamicDeclaration {}
 
 /// For the same reasons, the data can decrypt.
 impl DecryptionDeclaration for DynamicDeclaration {}
+
+/// The data says the operation only when the code runs. So it takes a
+/// value of any shape for the compiler, and the walk goes into the checked
+/// sink of the operation. That sink refuses, when the code runs, a shape
+/// that the operation does not take.
+impl<V> Encrypts<V> for DynamicDeclaration
+where
+    V: Encrypt,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        value.visit(self.sink(staged).checked()).map(drop)
+    }
+}
+
+/// The data decrypts into any type for the compiler. The value is checked
+/// against the type when the code runs.
+impl<T> Decrypts<T> for DynamicDeclaration where T: Decrypt {}
 
 #[cfg(test)]
 mod tests;

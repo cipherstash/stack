@@ -3,8 +3,8 @@
 
 use recipher_aead::decrypt::{Either, Nothing};
 use recipher_aead::plaintext::__private::discard_one;
-use recipher_aead::plaintext::{AnySink, Sink};
-use recipher_aead::{Node, Plaintext, Unencryptable};
+use recipher_aead::plaintext::{AnySink, Sink, TakesMap};
+use recipher_aead::{Decrypt, EncryptMap, Node, Plaintext, Unencryptable};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -12,14 +12,14 @@ use crate::context::{
     AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
     TenantId, UniqueId,
 };
-use crate::decrypt::{DecryptFold, DecryptionDeclaration, ExpectsBind, ExpectsPartition};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
 use crate::encrypt::record::sink::RecordSink;
 use crate::encrypt::record::{Has, HasNot, IsALabel, NotALabel, RecordBase, TakesAField};
 use crate::encrypt::traits::walk;
 use crate::encrypt::{
     outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptCall, EncryptFold,
-    EncryptionDeclaration, Partition, PartitionDeclaration, Passthrough, Path, PathLabelling,
-    WalkError,
+    EncryptionDeclaration, Encrypts, Partition, PartitionDeclaration, Passthrough, Path,
+    PathLabelling, WalkError,
 };
 use crate::error::refusal::{self, Reason};
 use crate::{CipherText, ContextPiece, Encrypt, Error, KeysetCipher, Pending, StackCipherText};
@@ -676,12 +676,14 @@ where
     /// walked into the sink of the record, so nothing is staged. It is
     /// walked into a sink that keeps nothing instead, so that it is wiped
     /// as a walk wipes it.
-    fn encrypt<'a, K>(
+    fn encrypt<'a, V, K>(
         self,
-        value: impl Encrypt,
+        value: V,
         cipher: &'a KeysetCipher<'_, K>,
     ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
     where
+        Self: Encrypts<V>,
+        V: Encrypt,
         K: 'static,
     {
         match refusal(&self) {
@@ -691,6 +693,25 @@ where
             }
             None => walk(self, value, cipher),
         }
+    }
+}
+
+/// A record encrypts a map: a struct with named fields, or a map of names
+/// to values. The compiler checks the walk of the value against a sink
+/// that takes a map, and nothing else.
+///
+/// The value of each field has any shape for the compiler. The sink of the
+/// field checks it when the code runs.
+// The compiler reports this impl's own bound, with the text of the trait,
+// and does not go on to the bound inside it.
+#[diagnostic::do_not_recommend]
+impl<A, D, V> Encrypts<V> for WithField<A, D>
+where
+    Self: RecordEncryptFold + RecordFields,
+    V: EncryptMap,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        value.visit_map(self.sink(staged))
     }
 }
 
@@ -739,6 +760,19 @@ where
 }
 
 impl<A, D> DecryptionDeclaration for WithField<A, D> where Self: DecryptFold {}
+
+/// A record decrypts into a type that is built from a map: a struct with
+/// named fields, or a map of names to values.
+// The compiler reports this impl's own bound, with the text of the trait,
+// and does not go on to the bound inside it.
+#[diagnostic::do_not_recommend]
+impl<A, D, T> Decrypts<T> for WithField<A, D>
+where
+    Self: RecordDecryptFold + RecordFields,
+    T: Decrypt,
+    T::Sink: TakesMap,
+{
+}
 
 /// A record with a labelled partition of the type `V`. The caller can say
 /// what it expects that label to be, with
@@ -838,6 +872,16 @@ mod tests {
         fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
         where
             S: AnySink,
+        {
+            self.visit_map(sink)
+        }
+    }
+
+    /// The value is a map, so a record encrypts it.
+    impl EncryptMap for OnlyEmail {
+        fn visit_map<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: TakesMap,
         {
             let mut map = sink.map(Some(1))?;
             "ada@example.com".visit(map.entry("email")?).map(drop)?;
@@ -1312,9 +1356,11 @@ mod tests {
     mod given_two_fields_of_one_name {
         use super::*;
 
-        fn twice(
-        ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptFold + RecordFields
-        {
+        fn twice() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+               + Encrypts<OnlyEmail>
+               + Encrypts<std::collections::BTreeMap<&'static str, &'static str>>
+               + DecryptFold
+               + RecordFields {
             record()
                 .path(segment!("users"))
                 .field("email", ciphertext().path(segment!("email")))
@@ -1346,11 +1392,13 @@ mod tests {
 
         #[tokio::test]
         async fn refuses_it_before_the_value_is_walked() {
-            // A walk of a scalar into the record would be refused as not a
-            // map. The record is refused first.
+            // A walk of this map into the record would be refused for the
+            // entry `name`, which no field takes. The record is refused
+            // first.
             let cipher = cipher().await;
+            let value = std::collections::BTreeMap::from([("name", "Ada")]);
 
-            let encrypted = twice().encrypt(7u64, &cipher.default_keyset()).await;
+            let encrypted = twice().encrypt(value, &cipher.default_keyset()).await;
 
             assert_eq!(
                 reason_of(&encrypted),
@@ -1381,9 +1429,10 @@ mod tests {
 
         /// Two fields under the path `pii`. With the path of the record,
         /// both have the context `(users, pii)`.
-        fn one_context(
-        ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptFold + RecordFields
-        {
+        fn one_context() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+               + Encrypts<std::collections::BTreeMap<&'static str, &'static str>>
+               + DecryptFold
+               + RecordFields {
             record()
                 .path(segment!("users"))
                 .field("email", ciphertext().path(segment!("pii")))
