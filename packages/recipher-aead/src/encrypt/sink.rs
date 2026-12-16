@@ -9,9 +9,9 @@
 //! - the value keeps the [`shape`] rules: no duplicate keys,
 //!   at least one leaf sealed in every container with children, no child
 //!   sink dropped without a value (as
-//!   [`FrameWriter`](crate::frame::FrameWriter) refuses it, so a tee of the
+//!   [`FrameWriter`] refuses it, so a tee of the
 //!   two agrees on every walk), and nothing deeper than
-//!   [`MAX_DEPTH`](crate::frame::MAX_DEPTH), counted as the transport
+//!   [`MAX_DEPTH`], counted as the transport
 //!   decoder counts it, so every ciphertext planned here can be read back.
 //!
 //! A refusal is a [`Refusal`]: the rule, and the
@@ -177,7 +177,7 @@ impl<'s, E> EncryptSink<E, &'s mut Option<Node<Plaintext>>> {
     ///
     /// Use it to tee this sink with a sink that also writes to a place
     /// the caller lends, such as a
-    /// [`FrameWriter`](crate::frame::FrameWriter).
+    /// [`FrameWriter`].
     pub fn into(place: &'s mut Option<Node<Plaintext>>) -> Self {
         Self {
             out: place,
