@@ -7,6 +7,7 @@
 mod common;
 
 use std::cmp::Ordering;
+use vitaminc_aead::plaintext::{AnySink, EncryptRef};
 
 use common::{key, Down, Fixed, Mock, MockTerm, WrongKeyLength};
 use quickcheck_macros::quickcheck;
@@ -523,13 +524,12 @@ fn the_space_refuses_before_the_scheme_and_passes_the_schemes_failure_through() 
 #[test]
 fn a_container_or_a_failing_source_has_no_single_term() {
     use vitaminc_aead::plaintext::SourceError;
-    use vitaminc_aead::Sink;
     use vitaminc_ore::Encrypt;
 
     /// A source whose getter throws.
     struct Throws;
     impl Encrypt for Throws {
-        fn visit<S: Sink>(self, _: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, _: S) -> Result<S::Ok, S::Error> {
             Err(<S::Error as vitaminc_aead::plaintext::Error>::source(
                 SourceError::msg("getter threw"),
             ))
@@ -538,8 +538,8 @@ fn a_container_or_a_failing_source_has_no_single_term() {
     /// A value that hands its contents on as a passthrough.
     struct Passed;
     impl Encrypt for Passed {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&"public")
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            "public".visit_ref(sink.passthrough()?)
         }
     }
 

@@ -15,7 +15,9 @@ use core::cmp::Ordering;
 use core::fmt;
 use std::sync::OnceLock;
 
-use vitaminc_aead::plaintext::{self, Checked, ScalarOrNull, SourceError, TakesNull, TakesScalar};
+use vitaminc_aead::plaintext::{
+    self, Checked, ScalarOrNullOnly, SourceError, TakesNull, TakesScalar,
+};
 use vitaminc_aead::{Encrypt, FixedType, Logical, Physical, Sink};
 use vitaminc_context::{Context, IntoContext};
 use vitaminc_normalize::NormalizeError;
@@ -614,7 +616,7 @@ impl<'s, S: Supports<T> + Supports<OrderTarget> + ?Sized, T: Target> OrderSpace<
     /// [`OrderError::NotScalar`] if the value is a container,
     /// [`OrderError::Source`] if the value could not be read,
     /// [`OrderError::Backend`] if the scheme failed.
-    pub fn encrypt_checked<V: Encrypt<OrderSink>>(
+    pub fn encrypt_checked<V: Encrypt>(
         &self,
         value: V,
     ) -> Result<OrderTerm<S::Term, T>, OrderError<S::Error>> {
@@ -968,18 +970,15 @@ pub trait OrderKeyInit: OrderScheme + Sized {
 /// space's target, under the space's null policy. It takes a scalar and a
 /// null. [`OrderSink`] is this sink for a value of any shape: it refuses a
 /// container with [`ScalarError::NotScalar`].
-///
-/// Public so that a bound can say what a value is walked into. The crate
-/// does not export it.
 #[derive(Clone, Copy)]
-pub struct Scalar {
+pub(crate) struct Scalar {
     target: OrderTarget,
     nulls: Option<NullOrder>,
 }
 
 /// The sink that this crate walks one value into. It takes every shape,
 /// and refuses every shape but a scalar and a null when the code runs.
-pub(crate) type OrderSink = Checked<Scalar, ScalarOrNull>;
+pub(crate) type OrderSink = Checked<Scalar, ScalarOrNullOnly>;
 
 impl Scalar {
     /// The sink for a space of `target`.
@@ -994,7 +993,7 @@ impl Scalar {
 
 /// How one scalar fails to become a plaintext.
 #[derive(Debug, thiserror::Error)]
-pub enum ScalarError {
+pub(crate) enum ScalarError {
     #[error(transparent)]
     Term(NormalizeError),
     #[error("not a scalar")]
