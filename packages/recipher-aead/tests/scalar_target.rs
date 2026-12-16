@@ -14,7 +14,7 @@
 //! and a protected sequence. The same tests check that no one can implement
 //! the trait for such a target directly.
 
-use recipher_aead::plaintext::Raw;
+use recipher_aead::plaintext::{Checked, Raw, ScalarOnly, Sink};
 use recipher_aead::{
     Decrypt, Encrypt, FixedType, FromScalar, Logical, OwnedFrame, Physical, ScalarTarget,
     ValueKind, Width,
@@ -26,7 +26,7 @@ use vitaminc_protected::{Controlled, Protected};
 /// the scalar `source` builds it.
 fn built_by_one_scalar<T: ScalarTarget>(source: impl Encrypt) -> T {
     source
-        .visit(T::sink())
+        .visit(T::sink().checked())
         .expect("one scalar builds a scalar target")
 }
 
@@ -224,8 +224,8 @@ fn a_protected_newtype_is_a_scalar_target_through_wrap() {
 /// implements `TakesScalar`.
 #[test]
 fn a_hand_written_sink_opts_in_by_its_marker() {
-    use recipher_aead::typed::{Never, TakesScalar};
-    use recipher_aead::{DecodeError, EncryptRef, Sink};
+    use recipher_aead::typed::TakesScalar;
+    use recipher_aead::DecodeError;
 
     #[derive(Debug, PartialEq)]
     struct Flag(bool);
@@ -233,26 +233,18 @@ fn a_hand_written_sink_opts_in_by_its_marker() {
     impl Sink for FlagSink {
         type Ok = Flag;
         type Error = DecodeError;
-        type Seq = Never<Flag>;
-        type Map = Never<Flag>;
+        type Checked = Checked<Self, ScalarOnly>;
+        fn checked(self) -> Self::Checked {
+            Checked::refusing(self, |_| DecodeError::Expected("flag"))
+        }
+    }
+    impl TakesScalar for FlagSink {
         fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<Flag, DecodeError> {
             match (ty, value) {
                 (None, Physical::Text("yes")) => Ok(Flag(true)),
                 (None, Physical::Text("no")) => Ok(Flag(false)),
                 _ => Err(DecodeError::Expected("flag")),
             }
-        }
-        fn typed_null(self, _: FixedType) -> Result<Flag, DecodeError> {
-            Err(DecodeError::Expected("flag"))
-        }
-        fn seq(self, _: Option<usize>) -> Result<Never<Flag>, DecodeError> {
-            Err(DecodeError::Expected("flag"))
-        }
-        fn map(self, _: Option<usize>) -> Result<Never<Flag>, DecodeError> {
-            Err(DecodeError::Expected("flag"))
-        }
-        fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<Flag, DecodeError> {
-            Err(DecodeError::Expected("flag"))
         }
     }
     impl Decrypt for Flag {
@@ -261,7 +253,6 @@ fn a_hand_written_sink_opts_in_by_its_marker() {
             FlagSink
         }
     }
-    impl TakesScalar for FlagSink {}
     assert_eq!(
         built_by_one_scalar::<Flag>("no"),
         Flag(false),

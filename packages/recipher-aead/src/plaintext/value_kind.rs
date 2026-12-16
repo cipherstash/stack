@@ -102,7 +102,7 @@ pub enum SealedNull {
     /// leaf is its tag alone, one byte, as the plain null's is.
     Plain,
     /// A typed null of this type
-    /// ([`Sink::typed_null`](crate::plaintext::Sink::typed_null)), padded
+    /// ([`TakesNull::typed_null`](crate::plaintext::TakesNull::typed_null)), padded
     /// to the length of the type's leaf.
     Typed(FixedType),
 }

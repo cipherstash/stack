@@ -30,10 +30,10 @@ struct User {
 }
 # fn round_trip<T: recipher_aead::Encrypt + recipher_aead::Decrypt>(value: T) -> T {
 #     use vitaminc::protected::Controlled;
-#     use recipher_aead::Encrypt;
+#     use recipher_aead::{Encrypt, Sink};
 #     let bytes = recipher_aead::to_frame(value).unwrap();
 #     let frame = recipher_aead::Frame::parse(bytes.risky_ref()).unwrap();
-#     frame.visit(T::sink()).unwrap()
+#     frame.visit(T::sink().checked()).unwrap()
 # }
 # let user = round_trip(User { name: "Ada".into() });
 # assert_eq!(user.name, "Ada");
@@ -74,7 +74,7 @@ struct Tree {
 ```
 
 This example checks recursive encoding. Decoding this `Tree` with
-`Frame::visit(Tree::sink())` currently hits a compiler recursion limit.
+`Frame::visit(Tree::sink().checked())` currently hits a compiler recursion limit.
 
 The derive looks for the type's bare name. A field that names the type
 through a path, such as `crate::models::Tree`, is read as another type with the
@@ -100,10 +100,10 @@ struct Odd {
 }
 # fn round_trip<T: recipher_aead::Encrypt + recipher_aead::Decrypt>(value: T) -> T {
 #     use vitaminc::protected::Controlled;
-#     use recipher_aead::Encrypt;
+#     use recipher_aead::{Encrypt, Sink};
 #     let bytes = recipher_aead::to_frame(value).unwrap();
 #     let frame = recipher_aead::Frame::parse(bytes.risky_ref()).unwrap();
-#     frame.visit(T::sink()).unwrap()
+#     frame.visit(T::sink().checked()).unwrap()
 # }
 # let even = round_trip(Even { next: vec![Odd { next: vec![] }] });
 # assert_eq!(even.next.len(), 1);
@@ -129,10 +129,10 @@ struct User {
 // ciphertext: Map { "n": … }
 # fn round_trip<T: recipher_aead::Encrypt + recipher_aead::Decrypt>(value: T) -> T {
 #     use vitaminc::protected::Controlled;
-#     use recipher_aead::Encrypt;
+#     use recipher_aead::{Encrypt, Sink};
 #     let bytes = recipher_aead::to_frame(value).unwrap();
 #     let frame = recipher_aead::Frame::parse(bytes.risky_ref()).unwrap();
-#     frame.visit(T::sink()).unwrap()
+#     frame.visit(T::sink().checked()).unwrap()
 # }
 # let user = round_trip(User { name: "Ada".into() });
 # assert_eq!(user.name, "Ada");
@@ -167,10 +167,10 @@ struct Row {
 }
 # fn round_trip<T: recipher_aead::Encrypt + recipher_aead::Decrypt>(value: T) -> T {
 #     use vitaminc::protected::Controlled;
-#     use recipher_aead::Encrypt;
+#     use recipher_aead::{Encrypt, Sink};
 #     let bytes = recipher_aead::to_frame(value).unwrap();
 #     let frame = recipher_aead::Frame::parse(bytes.risky_ref()).unwrap();
-#     frame.visit(T::sink()).unwrap()
+#     frame.visit(T::sink().checked()).unwrap()
 # }
 # let row = round_trip(Row { tenant: "acme".into(), ssn: "example-only".into() });
 # assert_eq!(row.tenant, "acme");
@@ -239,10 +239,10 @@ struct User {
 }
 # fn round_trip<T: recipher_aead::Encrypt + recipher_aead::Decrypt>(value: T) -> T {
 #     use vitaminc::protected::Controlled;
-#     use recipher_aead::Encrypt;
+#     use recipher_aead::{Encrypt, Sink};
 #     let bytes = recipher_aead::to_frame(value).unwrap();
 #     let frame = recipher_aead::Frame::parse(bytes.risky_ref()).unwrap();
-#     frame.visit(T::sink()).unwrap()
+#     frame.visit(T::sink().checked()).unwrap()
 # }
 # let user = round_trip(User { id: 42, password: "example-only".into() });
 # assert_eq!(user.id, 0);
@@ -276,10 +276,10 @@ use zeroize::ZeroizeOnDrop;
 struct SecretToken(#[aead(take)] String);
 # fn round_trip<T: recipher_aead::Encrypt + recipher_aead::Decrypt>(value: T) -> T {
 #     use vitaminc::protected::Controlled;
-#     use recipher_aead::Encrypt;
+#     use recipher_aead::{Encrypt, Sink};
 #     let bytes = recipher_aead::to_frame(value).unwrap();
 #     let frame = recipher_aead::Frame::parse(bytes.risky_ref()).unwrap();
-#     frame.visit(T::sink()).unwrap()
+#     frame.visit(T::sink().checked()).unwrap()
 # }
 # let token = round_trip(SecretToken("example-only".into()));
 # assert_eq!(token.0, "example-only");

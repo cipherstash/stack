@@ -3,6 +3,9 @@
 //! and refuses. Sealing goes through a cipher that keeps the plaintext in
 //! the clear and authenticates the AAD, so the tests need no AES.
 
+use recipher_aead::plaintext::{
+    AnySink, Discard, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+};
 use std::collections::BTreeMap;
 
 use recipher_aead::{
@@ -42,9 +45,14 @@ struct Record<'l>(&'l mut Vec<Event>);
 impl Sink for Record<'_> {
     type Ok = ();
     type Error = RecordError;
-    type Seq = Self;
-    type Map = Self;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl TakesScalar for Record<'_> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), RecordError> {
         let shown = match value {
             Physical::Null => "null".to_owned(),
@@ -57,25 +65,43 @@ impl Sink for Record<'_> {
         self.0.push(Event::Scalar(ty, shown));
         Ok(())
     }
+}
+
+impl TakesNull for Record<'_> {
+    fn null(self) -> Result<(), RecordError> {
+        self.scalar(None, Physical::Null)
+    }
 
     fn typed_null(self, ty: FixedType) -> Result<(), RecordError> {
         self.0.push(Event::TypedNull(ty));
         Ok(())
     }
+}
+
+impl TakesSeq for Record<'_> {
+    type Seq = Self;
 
     fn seq(self, len: Option<usize>) -> Result<Self, RecordError> {
         self.0.push(Event::Seq(len));
         Ok(self)
     }
+}
+
+impl TakesMap for Record<'_> {
+    type Map = Self;
 
     fn map(self, len: Option<usize>) -> Result<Self, RecordError> {
         self.0.push(Event::Map(len));
         Ok(self)
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<(), RecordError> {
+impl TakesPassthrough for Record<'_> {
+    type Passthrough = Self;
+
+    fn passthrough(self) -> Result<Self, RecordError> {
         self.0.push(Event::Passthrough);
-        value.visit_ref(Record(self.0))
+        Ok(self)
     }
 }
 
@@ -179,7 +205,7 @@ struct User {
 struct HandWritten(User);
 
 impl Encrypt for HandWritten {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(3))?;
         self.0.email.visit(map.entry("email")?)?;
         self.0.age.visit(map.entry("age")?)?;
@@ -221,7 +247,7 @@ fn a_derived_struct_round_trips() {
     // struct, and a map of the same entries reads as the struct.
     struct AsMap;
     impl Encrypt for AsMap {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(Some(3))?;
             36u32.visit(map.entry("age")?)?;
             "ada@example.com".visit(map.entry("email")?)?;
@@ -272,7 +298,7 @@ fn nested_structs_options_and_vecs_round_trip() {
 fn an_unknown_key_and_a_missing_field_are_refused_by_name() {
     struct Extra;
     impl Encrypt for Extra {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(Some(4))?;
             "ada@example.com".visit(map.entry("email")?)?;
             36u32.visit(map.entry("age")?)?;
@@ -300,7 +326,7 @@ fn an_unknown_key_and_a_missing_field_are_refused_by_name() {
 fn a_missing_option_or_passthrough_field_is_refused() {
     struct NoNickname;
     impl Encrypt for NoNickname {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(Some(4))?;
             ada().visit(map.entry("owner")?)?;
             vec!["ada"].visit(map.entry("aliases")?)?;
@@ -316,9 +342,9 @@ fn a_missing_option_or_passthrough_field_is_refused() {
 
     struct NoTenant;
     impl Encrypt for NoTenant {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(Some(3))?;
-            map.entry("tags")?.passthrough(&vec![1u32])?;
+            vec![1u32].visit_ref(map.entry("tags")?.passthrough()?)?;
             "123".visit(map.entry("ssn")?)?;
             "hi".visit(map.entry("n")?)?;
             map.end()
@@ -354,8 +380,8 @@ fn a_struct_target_refuses_a_scalar_a_sequence_and_a_passthrough() {
     ));
     struct Clear;
     impl Encrypt for Clear {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&ada())
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            ada().visit_ref(sink.passthrough()?)
         }
     }
     assert!(matches!(
@@ -371,7 +397,7 @@ fn a_struct_target_refuses_a_scalar_a_sequence_and_a_passthrough() {
 fn a_repeated_key_is_refused_by_the_sink_itself() {
     struct Repeats;
     impl Encrypt for Repeats {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(None)?;
             "a@b".visit(map.entry("email")?)?;
             "c@d".visit(map.entry("email")?)?;
@@ -379,7 +405,7 @@ fn a_repeated_key_is_refused_by_the_sink_itself() {
         }
     }
     assert!(matches!(
-        Repeats.visit(User::sink()),
+        Repeats.visit(User::sink().checked()),
         Err(DecodeError::DuplicateKey(key)) if key == "email"
     ));
 }
@@ -434,11 +460,11 @@ fn passthrough_fields_travel_in_the_clear_and_come_back() {
 fn a_passthrough_field_refuses_a_sealed_value_and_a_sealed_field_refuses_a_passthrough() {
     struct Swapped;
     impl Encrypt for Swapped {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(Some(4))?;
             "acme".visit(map.entry("tenant")?)?;
-            map.entry("tags")?.passthrough(&vec![1u32])?;
-            map.entry("ssn")?.passthrough(&"123")?;
+            vec![1u32].visit_ref(map.entry("tags")?.passthrough()?)?;
+            "123".visit_ref(map.entry("ssn")?.passthrough()?)?;
             "hi".visit(map.entry("n")?)?;
             map.end()
         }
@@ -449,11 +475,11 @@ fn a_passthrough_field_refuses_a_sealed_value_and_a_sealed_field_refuses_a_passt
     ));
     struct SealedPassthrough;
     impl Encrypt for SealedPassthrough {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(Some(4))?;
-            map.entry("tenant")?.passthrough(&"acme")?;
-            map.entry("tags")?.passthrough(&vec![1u32])?;
-            map.entry("ssn")?.passthrough(&"123")?;
+            "acme".visit_ref(map.entry("tenant")?.passthrough()?)?;
+            vec![1u32].visit_ref(map.entry("tags")?.passthrough()?)?;
+            "123".visit_ref(map.entry("ssn")?.passthrough()?)?;
             "hi".visit(map.entry("n")?)?;
             map.end()
         }
@@ -471,10 +497,10 @@ fn a_passthrough_field_refuses_a_sealed_value_and_a_sealed_field_refuses_a_passt
 fn an_entry_under_a_skipped_key_is_refused() {
     struct WithCached;
     impl Encrypt for WithCached {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(Some(5))?;
-            map.entry("tenant")?.passthrough(&"acme")?;
-            map.entry("tags")?.passthrough(&vec![1u32])?;
+            "acme".visit_ref(map.entry("tenant")?.passthrough()?)?;
+            vec![1u32].visit_ref(map.entry("tags")?.passthrough()?)?;
             "123".visit(map.entry("ssn")?)?;
             9u64.visit(map.entry("cached")?)?;
             "hi".visit(map.entry("n")?)?;
@@ -702,8 +728,8 @@ fn a_newtype_over_a_container_is_transparent_and_refuses_a_passthrough() {
     );
     struct Clear;
     impl Encrypt for Clear {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&vec![1u16])
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            vec![1u16].visit_ref(sink.passthrough()?)
         }
     }
     assert!(matches!(
@@ -835,13 +861,13 @@ impl zeroize::Zeroize for Counted {
 }
 
 impl Encrypt for Counted {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         Protected::new(self).visit(sink)
     }
 }
 
 impl Encrypt for &Counted {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Null)
     }
 }
@@ -860,27 +886,50 @@ struct StopAt(&'static str);
 impl Sink for StopAt {
     type Ok = ();
     type Error = RecordError;
-    type Seq = Self;
-    type Map = Self;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl TakesScalar for StopAt {
     fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), RecordError> {
         Ok(())
+    }
+}
+
+impl TakesNull for StopAt {
+    fn null(self) -> Result<(), RecordError> {
+        self.scalar(None, Physical::Null)
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), RecordError> {
         Ok(())
     }
+}
+
+impl TakesSeq for StopAt {
+    type Seq = Self;
 
     fn seq(self, _: Option<usize>) -> Result<Self, RecordError> {
         Ok(self)
     }
+}
+
+impl TakesMap for StopAt {
+    type Map = Self;
 
     fn map(self, _: Option<usize>) -> Result<Self, RecordError> {
         Ok(self)
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), RecordError> {
-        Ok(())
+impl TakesPassthrough for StopAt {
+    type Passthrough = Discard<RecordError>;
+
+    fn passthrough(self) -> Result<Self::Passthrough, RecordError> {
+        Ok(Discard::new())
     }
 }
 
@@ -949,11 +998,13 @@ fn a_failed_walk_wipes_the_fields_it_did_not_reach() {
 fn a_walk_refused_at_the_map_or_at_a_value_wipes_every_field() {
     // The sink refuses the map: all three fields are discarded.
     let (value, wipes) = three();
-    assert!(value.visit(u32::sink()).is_err());
+    assert!(value.visit(u32::sink().checked()).is_err());
     assert_eq!(wipes.get(), 3);
     // `a`'s value is refused: `a` wipes itself; `b` and `c` are discarded.
     let (value, wipes) = three();
-    assert!(value.visit(BTreeMap::<String, u32>::sink()).is_err());
+    assert!(value
+        .visit(BTreeMap::<String, u32>::sink().checked())
+        .is_err());
     assert_eq!(wipes.get(), 3);
 }
 

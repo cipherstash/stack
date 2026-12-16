@@ -1,10 +1,10 @@
-mod clear;
 mod dict;
 mod either;
 mod forward;
 mod list;
 mod nothing;
 mod optional;
+mod passthrough;
 mod protected_list;
 mod protected_optional;
 mod scalar;
@@ -12,13 +12,13 @@ mod scalar_protected;
 mod wrap;
 mod wrapped;
 
-pub use clear::Clear;
 pub use dict::{Dict, DictEntries};
 pub use either::Either;
 pub use forward::{Forward, ForwardEnd, Insert, Push, Put, Slot};
 pub use list::{List, ListSeq};
 pub use nothing::{Never, Nothing};
 pub use optional::{Optional, Some_};
+pub use passthrough::Passthrough;
 pub use protected_list::{ProtectedList, ProtectedListSeq, ProtectedPush};
 pub use protected_optional::{ProtectedOptional, SomeProtected};
 pub use scalar::ScalarSink;

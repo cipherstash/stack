@@ -2,12 +2,13 @@ use core::marker::PhantomData;
 use std::collections::{BTreeMap, HashMap};
 
 use crate::decrypt::{DecodeError, Decrypt};
-use crate::plaintext::{EncryptRef, FixedType, Logical, MapSink, Physical, Sink};
+use crate::plaintext::{Checked, MapOnly, MapSink, Sink, TakesMap};
 
-use super::{Forward, Insert, Never};
+use super::{Forward, Insert};
 
 /// `HashMap<String, T>` and `BTreeMap<String, T>`: a map, each value
-/// decoded by `T`'s sink. The walk has already refused repeated keys.
+/// decoded by `T`'s sink. The walk has already refused repeated keys. It
+/// takes a map, and no other shape.
 pub struct Dict<M>(PhantomData<M>);
 
 /// The entries of a [`Dict`].
@@ -19,27 +20,18 @@ macro_rules! dict_target {
             impl<T: Decrypt> Sink for Dict<$map<String, T>> {
                 type Ok = $map<String, T>;
                 type Error = DecodeError;
-                type Seq = Never<$map<String, T>>;
+                type Checked = Checked<Self, MapOnly>;
+
+                fn checked(self) -> Self::Checked {
+                    Checked::refusing(self, |_| DecodeError::Expected("map"))
+                }
+            }
+
+            impl<T: Decrypt> TakesMap for Dict<$map<String, T>> {
                 type Map = DictEntries<$map<String, T>>;
-
-                fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<Self::Ok, DecodeError> {
-                    Err(DecodeError::Expected("map"))
-                }
-
-                fn typed_null(self, _: FixedType) -> Result<Self::Ok, DecodeError> {
-                    Err(DecodeError::Expected("map"))
-                }
-
-                fn seq(self, _: Option<usize>) -> Result<Self::Seq, DecodeError> {
-                    Err(DecodeError::Expected("map"))
-                }
 
                 fn map(self, _: Option<usize>) -> Result<Self::Map, DecodeError> {
                     Ok(DictEntries($map::new()))
-                }
-
-                fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<Self::Ok, DecodeError> {
-                    Err(DecodeError::Expected("map"))
                 }
             }
 
@@ -47,12 +39,12 @@ macro_rules! dict_target {
                 type Ok = $map<String, T>;
                 type Error = DecodeError;
                 type Entry<'s>
-                    = Forward<T, Insert<'s, $map<String, T>>>
+                    = Forward<<T::Sink as Sink>::Checked, Insert<'s, $map<String, T>>>
                 where
                     Self: 's;
 
                 fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, DecodeError> {
-                    Ok(Forward(T::sink(), Insert(&mut self.0, key.to_owned())))
+                    Ok(Forward(T::sink().checked(), Insert(&mut self.0, key.to_owned())))
                 }
 
                 fn end(self) -> Result<Self::Ok, DecodeError> {

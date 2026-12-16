@@ -13,24 +13,39 @@ use vitaminc_protected::{Controlled, OpaqueDebug, Protected, ProtectedRef};
 use zeroize::Zeroize;
 
 use crate::plaintext::kinds::{FixedType, Float, Logical, Physical, Width};
-use crate::plaintext::{depth, visit_seq, Encrypt, EncryptRef, MapSink, Scalar, SeqSink, Sink};
+use crate::plaintext::{
+    depth, visit_seq, AnySink, Encrypt, EncryptMap, EncryptRef, EncryptSeq, MapSink, Scalar,
+    ScalarOrNull, SeqSink, Sink, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+};
 
 macro_rules! int {
     ($($ty:ty => $width:ident),* $(,)?) => {
         $(
             impl Encrypt for $ty {
                 const DEPTH: Option<usize> = depth::SCALAR;
-                const FIXED: Option<FixedType> = FixedType::plain(Width::$width);
-                fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::$width);
+                fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                    self.visit_scalar(sink)
+                }
+            }
+
+            impl Scalar for $ty {
+                fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
                     sink.scalar(None, Physical::Int(self.into()))
                 }
             }
 
             impl Encrypt for &$ty {
                 const DEPTH: Option<usize> = depth::SCALAR;
-                const FIXED: Option<FixedType> = <$ty as Encrypt>::FIXED;
-                fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-                    (*self).visit(sink)
+                const NULL_TYPE: Option<FixedType> = <$ty as Encrypt>::NULL_TYPE;
+                fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                    self.visit_scalar(sink)
+                }
+            }
+
+            impl Scalar for &$ty {
+                fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+                    (*self).visit_scalar(sink)
                 }
             }
         )*
@@ -44,23 +59,41 @@ int! {
 
 impl Encrypt for bool {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for bool {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Bool(self))
     }
 }
 
 impl Encrypt for f32 {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = FixedType::plain(Width::F32);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::F32);
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for f32 {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Float(Float::F32(self)))
     }
 }
 
 impl Encrypt for f64 {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = FixedType::plain(Width::F64);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::F64);
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for f64 {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Float(Float::F64(self)))
     }
 }
@@ -72,9 +105,15 @@ macro_rules! by_ref {
         $(
             impl Encrypt for &$ty {
                 const DEPTH: Option<usize> = depth::SCALAR;
-                const FIXED: Option<FixedType> = <$ty as Encrypt>::FIXED;
-                fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-                    (*self).visit(sink)
+                const NULL_TYPE: Option<FixedType> = <$ty as Encrypt>::NULL_TYPE;
+                fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                    self.visit_scalar(sink)
+                }
+            }
+
+            impl Scalar for &$ty {
+                fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+                    (*self).visit_scalar(sink)
                 }
             }
         )*
@@ -85,7 +124,13 @@ by_ref!(bool, f32, f64);
 
 impl Encrypt for &str {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &str {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Text(self))
     }
 }
@@ -96,21 +141,39 @@ impl Encrypt for &str {
 /// bare, still has its buffer wiped when the walk is done with it.
 impl Encrypt for String {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        Protected::new(self).visit(sink)
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for String {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        Protected::new(self).visit_scalar(sink)
     }
 }
 
 impl Encrypt for &String {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &String {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Text(self))
     }
 }
 
 impl Encrypt for &[u8] {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &[u8] {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Bytes(self))
     }
 }
@@ -119,29 +182,53 @@ impl Encrypt for &[u8] {
 /// shape `String` describes, and the shape `Vec<u8>` will read back.
 impl Encrypt for Vec<u8> {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        Protected::new(self).visit(sink)
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for Vec<u8> {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        Protected::new(self).visit_scalar(sink)
     }
 }
 
 impl<const N: usize> Encrypt for [u8; N] {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        Protected::new(self).visit(sink)
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl<const N: usize> Scalar for [u8; N] {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        Protected::new(self).visit_scalar(sink)
     }
 }
 
 /// Borrowed byte leaves: the caller owns the buffer and its wiping.
 impl Encrypt for &Vec<u8> {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &Vec<u8> {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Bytes(self))
     }
 }
 
 impl<const N: usize> Encrypt for &[u8; N] {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl<const N: usize> Scalar for &[u8; N] {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Bytes(self))
     }
 }
@@ -154,15 +241,27 @@ pub struct Bytes<'a>(pub &'a [u8]);
 
 impl Encrypt for Bytes<'_> {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for Bytes<'_> {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Bytes(self.0))
     }
 }
 
 impl Encrypt for &Bytes<'_> {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (*self).visit(sink)
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &Bytes<'_> {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (*self).visit_scalar(sink)
     }
 }
 
@@ -174,25 +273,36 @@ pub struct Raw<'a>(pub Option<Logical>, pub Physical<'a>);
 
 impl Encrypt for Raw<'_> {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for Raw<'_> {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(self.0, self.1)
     }
 }
 
 impl Encrypt for &Raw<'_> {
     const DEPTH: Option<usize> = depth::SCALAR;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (*self).visit(sink)
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
     }
 }
 
-/// Mark each type as a [`Scalar`], and check that its `DEPTH` agrees, so
-/// the marker can never sit on a container. The check is a named `const`,
-/// so `cargo check` reports a disagreement where the impl is.
+impl Scalar for &Raw<'_> {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (*self).visit_scalar(sink)
+    }
+}
+
+/// Check that the `DEPTH` of each [`Scalar`] type agrees, so the trait can
+/// never sit on a type that says it is a container. The check is a named
+/// `const`, so `cargo check` reports a disagreement where the impl is.
 macro_rules! scalar {
     ($($ty:ty),* $(,)?) => {
         $(
-            impl Scalar for $ty {}
             const _: () = assert!(
                 depth::is_scalar(<$ty as Encrypt>::DEPTH),
                 "a `Scalar` type's walk must be exactly one leaf",
@@ -212,11 +322,9 @@ scalar! {
     Bytes<'_>, &Bytes<'_>, Raw<'_>, &Raw<'_>,
 }
 
-/// A byte array of any length is one byte leaf. Its `DEPTH` is
-/// [`depth::SCALAR`] for every `N`; the agreement check for a generic impl
-/// is in the tests, at a concrete length.
-impl<const N: usize> Scalar for [u8; N] {}
-impl<const N: usize> Scalar for &[u8; N] {}
+// A byte array of any length is one byte leaf. Its `DEPTH` is
+// `depth::SCALAR` for every `N`; the agreement check for a generic impl
+// is in the tests, at a concrete length.
 
 /// A borrow of a borrowed source is the same source. This is what a
 /// derived struct with a borrowed field (`&'a str`, `&'a [u8]`,
@@ -224,13 +332,20 @@ impl<const N: usize> Scalar for &[u8; N] {}
 /// inside a `Protected`: each field is then visited as `&&'a str`.
 impl<T: ?Sized + EncryptRef> Encrypt for &&T {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const FIXED: Option<FixedType> = T::REF_FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (**self).visit_ref(sink)
     }
 }
 
-impl<'b, T: ?Sized + EncryptRef> Scalar for &&'b T where &'b T: Scalar {}
+impl<'b, T: ?Sized + EncryptRef> Scalar for &&'b T
+where
+    &'b T: Scalar,
+{
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (*self).visit_scalar(sink)
+    }
+}
 
 /// `None` is a null. There is no separate "absent" in the data model: a
 /// Rust `None` and a host null mean the same thing.
@@ -240,7 +355,7 @@ impl<'b, T: ?Sized + EncryptRef> Scalar for &&'b T where &'b T: Scalar {}
 /// `Some(vec![1i32, 2])` is a sequence of two int leaves.
 ///
 /// A `None` is always one leaf, whatever `T` is. When `T` has a
-/// [`FIXED`](Encrypt::FIXED) type (an int, a float, a date, a timestamp,
+/// [`NULL_TYPE`](Encrypt::NULL_TYPE) type (an int, a float, a date, a timestamp,
 /// a decimal, a uuid), that leaf is a typed null, which the encrypting
 /// sink pads to the length of a `Some`, to prevent differentiating between
 /// an absent value and a present value.
@@ -313,8 +428,8 @@ impl<'b, T: ?Sized + EncryptRef> Scalar for &&'b T where &'b T: Scalar {}
 /// ```
 impl<T: Encrypt> Encrypt for Option<T> {
     const DEPTH: Option<usize> = T::DEPTH;
-    const FIXED: Option<FixedType> = T::FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = T::NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             Some(v) => v.visit(sink),
             None => null::<T, S>(sink),
@@ -324,25 +439,43 @@ impl<T: Encrypt> Encrypt for Option<T> {
 
 impl<T: EncryptRef> Encrypt for &Option<T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const FIXED: Option<FixedType> = T::REF_FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             Some(v) => v.visit_ref(sink),
-            None => null_of(T::REF_FIXED, sink),
+            None => null_of(T::REF_NULL_TYPE, sink),
         }
     }
 }
 
 /// The null an absent `T` walks as: typed if `T` is fixed width.
-fn null<T: Encrypt, S: Sink>(sink: S) -> Result<S::Ok, S::Error> {
-    null_of(T::FIXED, sink)
+fn null<T: Encrypt, S: TakesNull>(sink: S) -> Result<S::Ok, S::Error> {
+    null_of(T::NULL_TYPE, sink)
 }
 
 /// The null of a value whose fixed type is `fixed`.
-fn null_of<S: Sink>(fixed: Option<FixedType>, sink: S) -> Result<S::Ok, S::Error> {
+fn null_of<S: TakesNull>(fixed: Option<FixedType>, sink: S) -> Result<S::Ok, S::Error> {
     match fixed {
         Some(ty) => sink.typed_null(ty),
-        None => sink.scalar(None, Physical::Null),
+        None => sink.null(),
+    }
+}
+
+/// A scalar that is present is a scalar or a null.
+impl<T: Scalar> ScalarOrNull for T {
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+/// An `Option` of a scalar is a scalar or a null. Its `None` is the null
+/// that an `Option<T>` always walks as: typed if `T` is fixed width.
+impl<T: Scalar> ScalarOrNull for Option<T> {
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Some(value) => value.visit_scalar(sink),
+            None => null::<T, S>(sink),
+        }
     }
 }
 
@@ -351,27 +484,42 @@ fn null_of<S: Sink>(fixed: Option<FixedType>, sink: S) -> Result<S::Ok, S::Error
 /// zeroized when the wrapper drops at the end of it.
 impl<T: Zeroize + EncryptRef> Encrypt for Protected<T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const FIXED: Option<FixedType> = T::REF_FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_ref(sink)
         // `self` drops here and zeroizes the whole value.
     }
 }
 
 /// A protected scalar is the scalar it wraps, walked as a borrow.
-impl<T: Zeroize + EncryptRef> Scalar for Protected<T> where for<'a> &'a T: Scalar {}
+impl<T: Zeroize + EncryptRef> Scalar for Protected<T>
+where
+    for<'a> &'a T: Scalar,
+{
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar(sink)
+        // `self` drops here and zeroizes the whole value.
+    }
+}
 
 /// A borrowed protected value is the same borrow; the caller's wrapper
 /// does the wiping.
 impl<T: Zeroize + EncryptRef> Encrypt for &Protected<T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const FIXED: Option<FixedType> = T::REF_FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_ref(sink)
     }
 }
 
-impl<'a, T: Zeroize + EncryptRef> Scalar for &'a Protected<T> where &'a T: Scalar {}
+impl<'a, T: Zeroize + EncryptRef> Scalar for &'a Protected<T>
+where
+    &'a T: Scalar,
+{
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar(sink)
+    }
+}
 
 /// A protected borrow ([`AsProtectedRef`](vitaminc_protected::AsProtectedRef))
 /// walks as the borrow it wraps, exactly as `&Protected<T>` does: the
@@ -397,28 +545,42 @@ impl<'a, T: Zeroize + EncryptRef> Scalar for &'a Protected<T> where &'a T: Scala
 /// nothing, because nothing wipes it.
 impl<T: ?Sized + EncryptRef> Encrypt for ProtectedRef<'_, T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const FIXED: Option<FixedType> = T::REF_FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_ref(sink)
     }
 }
 
 /// A protected borrow of a scalar is that scalar.
-impl<'a, T: ?Sized + EncryptRef> Scalar for ProtectedRef<'a, T> where &'a T: Scalar {}
+impl<'a, T: ?Sized + EncryptRef> Scalar for ProtectedRef<'a, T>
+where
+    &'a T: Scalar,
+{
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar(sink)
+    }
+}
 
 /// A borrowed protected borrow is the same borrow. A derived struct with a
 /// `ProtectedRef` field, or an `&Option<ProtectedRef<_>>`, walks it this way.
 impl<T: ?Sized + EncryptRef> Encrypt for &ProtectedRef<'_, T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const FIXED: Option<FixedType> = T::REF_FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         // `ProtectedRef` is not `Copy`, so walk the borrow it wraps, which
         // is what the owned impl does.
         self.risky_ref().visit_ref(sink)
     }
 }
 
-impl<'a, T: ?Sized + EncryptRef> Scalar for &ProtectedRef<'a, T> where &'a T: Scalar {}
+impl<'a, T: ?Sized + EncryptRef> Scalar for &ProtectedRef<'a, T>
+where
+    &'a T: Scalar,
+{
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar(sink)
+    }
+}
 
 /// An owned sequence takes its elements out one at a time, so a walk that
 /// stops part way never drops an unvisited element bare: the elements the
@@ -428,7 +590,13 @@ impl<'a, T: ?Sized + EncryptRef> Scalar for &ProtectedRef<'a, T> where &'a T: Sc
 /// and is zeroized whole with its wrapper.)
 impl<T: Encrypt> Encrypt for Vec<T> {
     const DEPTH: Option<usize> = depth::container(T::DEPTH);
-    fn visit<S: Sink>(mut self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_seq(sink)
+    }
+}
+
+impl<T: Encrypt> EncryptSeq for Vec<T> {
+    fn visit_seq<S: TakesSeq>(mut self, sink: S) -> Result<S::Ok, S::Error> {
         let result = visit_popping(sink, &mut self);
         discard(self);
         result
@@ -437,7 +605,7 @@ impl<T: Encrypt> Encrypt for Vec<T> {
 
 /// Walk `items` in order, popping each element only once its sink exists,
 /// so on an error every element not yet visited is still in `items`.
-fn visit_popping<S: Sink, T: Encrypt>(sink: S, items: &mut Vec<T>) -> Result<S::Ok, S::Error> {
+fn visit_popping<S: TakesSeq, T: Encrypt>(sink: S, items: &mut Vec<T>) -> Result<S::Ok, S::Error> {
     items.reverse();
     let mut seq = sink.seq(Some(items.len()))?;
     for _ in 0..items.len() {
@@ -466,14 +634,32 @@ fn discard<T: Encrypt>(items: Vec<T>) {
 pub fn discard_one<P: Encrypt>(value: P) {
     // `Discard` never fails, and a source error is no longer anyone's
     // concern once the walk has already failed.
-    let _ = value.visit(Discard);
+    let _ = value.visit(Discard::<Discarded>::new());
 }
 
-/// A sink that keeps nothing. Walking a value into it runs the value's own
-/// wiping without sending its contents anywhere.
-struct Discard;
+/// A sink that takes every shape and keeps nothing. Walking a value into it
+/// runs the value's own wiping without sending its contents anywhere.
+///
+/// `E` is the error type of the walk. A sink that ignores a subtree, such
+/// as a passthrough beside a sink that keeps it, hands out a `Discard` with
+/// its own error type.
+pub struct Discard<E>(core::marker::PhantomData<fn() -> E>);
 
-/// [`Discard`] never fails on its own; this only carries a source's error.
+impl<E> Discard<E> {
+    /// A sink that keeps nothing. `E` is the error type of the walk.
+    pub fn new() -> Self {
+        Self(core::marker::PhantomData)
+    }
+}
+
+impl<E> Default for Discard<E> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The error of the walk in [`discard_one`]. A [`Discard`] never fails on
+/// its own; this only carries a source's error.
 struct Discarded;
 
 impl crate::plaintext::Error for Discarded {
@@ -482,72 +668,112 @@ impl crate::plaintext::Error for Discarded {
     }
 }
 
-impl Sink for Discard {
+impl<E: crate::plaintext::Error> Sink for Discard<E> {
     type Ok = ();
-    type Error = Discarded;
-    type Seq = Discard;
-    type Map = Discard;
+    type Error = E;
+    type Checked = Self;
 
-    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), Discarded> {
-        Ok(())
+    fn checked(self) -> Self {
+        self
     }
+}
 
-    fn typed_null(self, _: FixedType) -> Result<(), Discarded> {
-        Ok(())
-    }
-
-    fn seq(self, _: Option<usize>) -> Result<Discard, Discarded> {
-        Ok(Discard)
-    }
-
-    fn map(self, _: Option<usize>) -> Result<Discard, Discarded> {
-        Ok(Discard)
-    }
-
-    /// Passthrough is cleartext by contract, so it is not walked.
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), Discarded> {
+impl<E: crate::plaintext::Error> TakesScalar for Discard<E> {
+    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), E> {
         Ok(())
     }
 }
 
-impl SeqSink for Discard {
-    type Ok = ();
-    type Error = Discarded;
-    type Element<'s> = Discard;
-
-    fn element(&mut self) -> Result<Discard, Discarded> {
-        Ok(Discard)
+impl<E: crate::plaintext::Error> TakesNull for Discard<E> {
+    fn null(self) -> Result<(), E> {
+        Ok(())
     }
 
-    fn end(self) -> Result<(), Discarded> {
+    fn typed_null(self, _: FixedType) -> Result<(), E> {
         Ok(())
     }
 }
 
-impl MapSink for Discard {
-    type Ok = ();
-    type Error = Discarded;
-    type Entry<'s> = Discard;
+impl<E: crate::plaintext::Error> TakesSeq for Discard<E> {
+    type Seq = Self;
 
-    fn entry(&mut self, _: &str) -> Result<Discard, Discarded> {
-        Ok(Discard)
+    fn seq(self, _: Option<usize>) -> Result<Self, E> {
+        Ok(self)
+    }
+}
+
+impl<E: crate::plaintext::Error> TakesMap for Discard<E> {
+    type Map = Self;
+
+    fn map(self, _: Option<usize>) -> Result<Self, E> {
+        Ok(self)
+    }
+}
+
+impl<E: crate::plaintext::Error> TakesPassthrough for Discard<E> {
+    type Passthrough = Self;
+
+    fn passthrough(self) -> Result<Self, E> {
+        Ok(self)
+    }
+}
+
+impl<E: crate::plaintext::Error> SeqSink for Discard<E> {
+    type Ok = ();
+    type Error = E;
+    type Element<'s>
+        = Self
+    where
+        Self: 's;
+
+    fn element(&mut self) -> Result<Self, E> {
+        Ok(Self::new())
     }
 
-    fn end(self) -> Result<(), Discarded> {
+    fn end(self) -> Result<(), E> {
+        Ok(())
+    }
+}
+
+impl<E: crate::plaintext::Error> MapSink for Discard<E> {
+    type Ok = ();
+    type Error = E;
+    type Entry<'s>
+        = Self
+    where
+        Self: 's;
+
+    fn entry(&mut self, _: &str) -> Result<Self, E> {
+        Ok(Self::new())
+    }
+
+    fn end(self) -> Result<(), E> {
         Ok(())
     }
 }
 
 impl<T: EncryptRef> Encrypt for &Vec<T> {
     const DEPTH: Option<usize> = depth::container(T::REF_DEPTH);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_seq(sink)
+    }
+}
+
+impl<T: EncryptRef> EncryptSeq for &Vec<T> {
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
         visit_seq(sink, Some(self.len()), self.iter().map(EncryptRef::lend))
     }
 }
 
 impl<T: EncryptRef> Encrypt for &[T] {
     const DEPTH: Option<usize> = depth::container(T::REF_DEPTH);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_seq(sink)
+    }
+}
+
+impl<T: EncryptRef> EncryptSeq for &[T] {
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
         visit_seq(sink, Some(self.len()), self.iter().map(EncryptRef::lend))
     }
 }
@@ -556,7 +782,13 @@ impl<T: EncryptRef> Encrypt for &[T] {
 /// (`String`), as 0.5's `Encrypt` impl did.
 impl<K: AsRef<str>, V: Encrypt> Encrypt for HashMap<K, V> {
     const DEPTH: Option<usize> = depth::container(V::DEPTH);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_map(sink)
+    }
+}
+
+impl<K: AsRef<str>, V: Encrypt> EncryptMap for HashMap<K, V> {
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(self.len()))?;
         for (key, value) in self {
             value.visit(map.entry(key.as_ref())?)?;
@@ -567,7 +799,13 @@ impl<K: AsRef<str>, V: Encrypt> Encrypt for HashMap<K, V> {
 
 impl<K: AsRef<str>, V: Encrypt> Encrypt for BTreeMap<K, V> {
     const DEPTH: Option<usize> = depth::container(V::DEPTH);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_map(sink)
+    }
+}
+
+impl<K: AsRef<str>, V: Encrypt> EncryptMap for BTreeMap<K, V> {
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(self.len()))?;
         for (key, value) in self {
             value.visit(map.entry(key.as_ref())?)?;
@@ -578,7 +816,13 @@ impl<K: AsRef<str>, V: Encrypt> Encrypt for BTreeMap<K, V> {
 
 impl<K: AsRef<str>, V: EncryptRef> Encrypt for &HashMap<K, V> {
     const DEPTH: Option<usize> = depth::container(V::REF_DEPTH);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_map(sink)
+    }
+}
+
+impl<K: AsRef<str>, V: EncryptRef> EncryptMap for &HashMap<K, V> {
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(self.len()))?;
         for (key, value) in self {
             value.visit_ref(map.entry(key.as_ref())?)?;
@@ -589,7 +833,13 @@ impl<K: AsRef<str>, V: EncryptRef> Encrypt for &HashMap<K, V> {
 
 impl<K: AsRef<str>, V: EncryptRef> Encrypt for &BTreeMap<K, V> {
     const DEPTH: Option<usize> = depth::container(V::REF_DEPTH);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_map(sink)
+    }
+}
+
+impl<K: AsRef<str>, V: EncryptRef> EncryptMap for &BTreeMap<K, V> {
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(self.len()))?;
         for (key, value) in self {
             value.visit_ref(map.entry(key.as_ref())?)?;
@@ -611,8 +861,14 @@ mod jiff_sources {
 
     impl Encrypt for Date {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const FIXED: Option<FixedType> = FixedType::new(Some(Logical::Date), Width::I32);
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        const NULL_TYPE: Option<FixedType> = FixedType::new(Some(Logical::Date), Width::I32);
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.visit_scalar(sink)
+        }
+    }
+
+    impl Scalar for Date {
+        fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
             sink.scalar(
                 Some(Logical::Date),
                 Physical::Int(Int::I32(conv::date_days(self))),
@@ -627,9 +883,15 @@ mod jiff_sources {
     /// built instead.
     impl Encrypt for Timestamp {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const FIXED: Option<FixedType> =
+        const NULL_TYPE: Option<FixedType> =
             FixedType::new(Some(Logical::Timestamp(TimeUnit::Nanos)), Width::I128);
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.visit_scalar(sink)
+        }
+    }
+
+    impl Scalar for Timestamp {
+        fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
             let nanos = conv::timestamp_nanos(self).ok_or_else(|| {
                 S::Error::source(SourceError::msg("a timestamp outside jiff's range"))
             })?;
@@ -642,17 +904,29 @@ mod jiff_sources {
 
     impl Encrypt for &Date {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const FIXED: Option<FixedType> = Date::FIXED;
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            (*self).visit(sink)
+        const NULL_TYPE: Option<FixedType> = Date::NULL_TYPE;
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.visit_scalar(sink)
+        }
+    }
+
+    impl Scalar for &Date {
+        fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+            (*self).visit_scalar(sink)
         }
     }
 
     impl Encrypt for &Timestamp {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const FIXED: Option<FixedType> = <Timestamp as Encrypt>::FIXED;
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            (*self).visit(sink)
+        const NULL_TYPE: Option<FixedType> = <Timestamp as Encrypt>::NULL_TYPE;
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.visit_scalar(sink)
+        }
+    }
+
+    impl Scalar for &Timestamp {
+        fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+            (*self).visit_scalar(sink)
         }
     }
 
@@ -664,9 +938,17 @@ mod jiff_sources {
 impl Encrypt for rust_decimal::Decimal {
     const DEPTH: Option<usize> = depth::SCALAR;
     /// Every scale shares the one typed null: the scale is in the payload.
-    const FIXED: Option<FixedType> =
+    const NULL_TYPE: Option<FixedType> =
         FixedType::new(Some(Logical::Decimal { scale: 0 }), Width::I128);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+#[cfg(feature = "rust_decimal")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rust_decimal")))]
+impl Scalar for rust_decimal::Decimal {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         let (scale, mantissa) = crate::plaintext::kinds::decimal::parts(self);
         sink.scalar(
             Some(Logical::Decimal { scale }),
@@ -679,18 +961,20 @@ impl Encrypt for rust_decimal::Decimal {
 #[cfg_attr(docsrs, doc(cfg(feature = "rust_decimal")))]
 impl Encrypt for &rust_decimal::Decimal {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = <rust_decimal::Decimal as Encrypt>::FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (*self).visit(sink)
+    const NULL_TYPE: Option<FixedType> = <rust_decimal::Decimal as Encrypt>::NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
     }
 }
 
 #[cfg(feature = "rust_decimal")]
 #[cfg_attr(docsrs, doc(cfg(feature = "rust_decimal")))]
-impl Scalar for rust_decimal::Decimal {}
-#[cfg(feature = "rust_decimal")]
-#[cfg_attr(docsrs, doc(cfg(feature = "rust_decimal")))]
-impl Scalar for &rust_decimal::Decimal {}
+impl Scalar for &rust_decimal::Decimal {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (*self).visit_scalar(sink)
+    }
+}
+
 #[cfg(feature = "rust_decimal")]
 const _: () = assert!(depth::is_scalar(<rust_decimal::Decimal as Encrypt>::DEPTH));
 
@@ -700,8 +984,16 @@ impl Encrypt for uuid::Uuid {
     const DEPTH: Option<usize> = depth::SCALAR;
     /// Sixteen bytes under the uuid type: the one bytes leaf whose width is
     /// fixed.
-    const FIXED: Option<FixedType> = FixedType::new(Some(Logical::Uuid), Width::Bytes16);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = FixedType::new(Some(Logical::Uuid), Width::Bytes16);
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+#[cfg(feature = "uuid")]
+#[cfg_attr(docsrs, doc(cfg(feature = "uuid")))]
+impl Scalar for uuid::Uuid {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(Some(Logical::Uuid), Physical::Bytes(self.as_bytes()))
     }
 }
@@ -710,18 +1002,20 @@ impl Encrypt for uuid::Uuid {
 #[cfg_attr(docsrs, doc(cfg(feature = "uuid")))]
 impl Encrypt for &uuid::Uuid {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = <uuid::Uuid as Encrypt>::FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (*self).visit(sink)
+    const NULL_TYPE: Option<FixedType> = <uuid::Uuid as Encrypt>::NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
     }
 }
 
 #[cfg(feature = "uuid")]
 #[cfg_attr(docsrs, doc(cfg(feature = "uuid")))]
-impl Scalar for uuid::Uuid {}
-#[cfg(feature = "uuid")]
-#[cfg_attr(docsrs, doc(cfg(feature = "uuid")))]
-impl Scalar for &uuid::Uuid {}
+impl Scalar for &uuid::Uuid {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (*self).visit_scalar(sink)
+    }
+}
+
 #[cfg(feature = "uuid")]
 const _: () = assert!(depth::is_scalar(<uuid::Uuid as Encrypt>::DEPTH));
 

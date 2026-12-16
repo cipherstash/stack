@@ -384,7 +384,7 @@ impl Width {
 /// anyone who can see the ciphertexts. A null of a `FixedType` is sealed as
 /// a **typed null** padded to the type's own leaf length, so a sealed
 /// `None` and a sealed `Some` are the same length. See
-/// [`Sink::typed_null`](crate::plaintext::Sink::typed_null) and
+/// [`TakesNull::typed_null`](crate::plaintext::TakesNull::typed_null) and
 /// [`tags::TYPED_NULL`](crate::leaf::tags::TYPED_NULL).
 ///
 /// A `FixedType` is normalised to how its leaf is written, so two are equal
@@ -438,7 +438,7 @@ impl FixedType {
     /// The type of `v` under `ty`, or `None` if it has none (see
     /// [`new`](FixedType::new)): what a host that knows the value's type
     /// but holds no value passes to
-    /// [`Sink::typed_null`](crate::plaintext::Sink::typed_null).
+    /// [`TakesNull::typed_null`](crate::plaintext::TakesNull::typed_null).
     pub fn of(ty: Option<Logical>, v: &Physical<'_>) -> Option<Self> {
         Self::new(ty, Width::of(v)?)
     }

@@ -5,7 +5,9 @@
 //! order. Any sinks with the same error type compose, at any depth.
 
 use crate::plaintext::kinds::{FixedType, Logical, Physical};
-use crate::plaintext::{EncryptRef, MapSink, SeqSink, Sink};
+use crate::plaintext::{
+    MapSink, SeqSink, Sink, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+};
 
 /// A pair of sinks that forwards every call to both and pairs the results.
 ///
@@ -14,12 +16,12 @@ use crate::plaintext::{EncryptRef, MapSink, SeqSink, Sink};
 /// One walk of a value, consumed by two sinks that share an error type:
 ///
 /// ```
-/// use recipher_aead::plaintext::{Encrypt, Sink, Tee};
+/// use recipher_aead::plaintext::{AnySink, Encrypt, Tee};
 ///
 /// fn both<A, B>(value: impl Encrypt, a: A, b: B) -> Result<(A::Ok, B::Ok), A::Error>
 /// where
-///     A: Sink,
-///     B: Sink<Error = A::Error>,
+///     A: AnySink,
+///     B: AnySink<Error = A::Error>,
 /// {
 ///     value.visit(Tee(a, b))
 /// }
@@ -28,17 +30,30 @@ use crate::plaintext::{EncryptRef, MapSink, SeqSink, Sink};
 /// Tees nest, so any number of sinks can share the walk: `Tee(Tee(a, b), c)`.
 pub struct Tee<A, B>(pub A, pub B);
 
+/// A `Tee` takes a shape when both sides take it.
 impl<A: Sink, B: Sink<Error = A::Error>> Sink for Tee<A, B> {
     type Ok = (A::Ok, B::Ok);
     type Error = A::Error;
-    type Seq = Tee<A::Seq, B::Seq>;
-    type Map = Tee<A::Map, B::Map>;
+    type Checked = Tee<A::Checked, B::Checked>;
 
+    fn checked(self) -> Self::Checked {
+        Tee(self.0.checked(), self.1.checked())
+    }
+}
+
+impl<A: TakesScalar, B: TakesScalar<Error = A::Error>> TakesScalar for Tee<A, B> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<Self::Ok, A::Error> {
         // `value` is borrowed, so both sides read the same bytes.
         let (a, b) = (self.0, self.1);
         a.scalar(ty, value)
             .and_then(|a| b.scalar(ty, value).map(|b| (a, b)))
+    }
+}
+
+impl<A: TakesNull, B: TakesNull<Error = A::Error>> TakesNull for Tee<A, B> {
+    fn null(self) -> Result<Self::Ok, A::Error> {
+        let (a, b) = (self.0, self.1);
+        a.null().and_then(|a| b.null().map(|b| (a, b)))
     }
 
     fn typed_null(self, ty: FixedType) -> Result<Self::Ok, A::Error> {
@@ -46,23 +61,34 @@ impl<A: Sink, B: Sink<Error = A::Error>> Sink for Tee<A, B> {
         a.typed_null(ty)
             .and_then(|a| b.typed_null(ty).map(|b| (a, b)))
     }
+}
+
+impl<A: TakesSeq, B: TakesSeq<Error = A::Error>> TakesSeq for Tee<A, B> {
+    type Seq = Tee<A::Seq, B::Seq>;
 
     fn seq(self, len: Option<usize>) -> Result<Self::Seq, A::Error> {
         let (a, b) = (self.0, self.1);
         a.seq(len).and_then(|a| b.seq(len).map(|b| Tee(a, b)))
     }
+}
+
+impl<A: TakesMap, B: TakesMap<Error = A::Error>> TakesMap for Tee<A, B> {
+    type Map = Tee<A::Map, B::Map>;
 
     fn map(self, len: Option<usize>) -> Result<Self::Map, A::Error> {
         let (a, b) = (self.0, self.1);
         a.map(len).and_then(|a| b.map(len).map(|b| Tee(a, b)))
     }
+}
 
-    /// Each side walks the subtree for itself, and both are lent the same
-    /// one, so it is never copied.
-    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<Self::Ok, A::Error> {
+/// The subtree is walked once, into both sides.
+impl<A: TakesPassthrough, B: TakesPassthrough<Error = A::Error>> TakesPassthrough for Tee<A, B> {
+    type Passthrough = Tee<A::Passthrough, B::Passthrough>;
+
+    fn passthrough(self) -> Result<Self::Passthrough, A::Error> {
         let (a, b) = (self.0, self.1);
-        a.passthrough(value)
-            .and_then(|a| b.passthrough(value).map(|b| (a, b)))
+        a.passthrough()
+            .and_then(|a| b.passthrough().map(|b| Tee(a, b)))
     }
 }
 
@@ -108,7 +134,7 @@ impl<A: MapSink, B: MapSink<Error = A::Error>> MapSink for Tee<A, B> {
 mod tests {
     use super::*;
     use crate::plaintext::record::{record, Record};
-    use crate::plaintext::Encrypt;
+    use crate::plaintext::{Discard, Encrypt};
     use std::collections::BTreeMap;
 
     #[test]
@@ -209,7 +235,8 @@ mod tests {
 
         let (mut left, mut right) = (Vec::new(), Vec::new());
         Tee(Record(&mut left), Record(&mut right))
-            .passthrough(&vec![1u16, 2])
+            .passthrough()
+            .and_then(|both| vec![1u16, 2].visit(both))
             .expect("ok");
 
         assert_eq!(left, right);
@@ -236,22 +263,49 @@ mod tests {
         impl Sink for Refuse {
             type Ok = ();
             type Error = RecordError;
-            type Seq = Self;
-            type Map = Self;
+            type Checked = Self;
+
+            fn checked(self) -> Self {
+                self
+            }
+        }
+
+        impl TakesScalar for Refuse {
             fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), RecordError> {
                 Err(RecordError("refused".into()))
             }
+        }
+
+        impl TakesNull for Refuse {
+            fn null(self) -> Result<(), RecordError> {
+                self.scalar(None, Physical::Null)
+            }
+
             fn typed_null(self, _: FixedType) -> Result<(), RecordError> {
                 Err(RecordError("refused".into()))
             }
+        }
+
+        impl TakesSeq for Refuse {
+            type Seq = Self;
+
             fn seq(self, _: Option<usize>) -> Result<Self, RecordError> {
                 Ok(self)
             }
+        }
+
+        impl TakesMap for Refuse {
+            type Map = Self;
+
             fn map(self, _: Option<usize>) -> Result<Self, RecordError> {
                 Ok(self)
             }
-            fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), RecordError> {
-                Ok(())
+        }
+
+        impl TakesPassthrough for Refuse {
+            type Passthrough = Discard<RecordError>;
+            fn passthrough(self) -> Result<Self::Passthrough, RecordError> {
+                Ok(Discard::new())
             }
         }
         impl SeqSink for Refuse {

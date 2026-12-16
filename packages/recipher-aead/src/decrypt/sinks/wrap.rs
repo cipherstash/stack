@@ -1,8 +1,11 @@
 use vitaminc_protected::Protected;
 use zeroize::Zeroize;
 
-use crate::decrypt::{DecodeError, TakesScalar};
-use crate::plaintext::{EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink};
+use crate::decrypt::DecodeError;
+use crate::plaintext::{
+    FixedType, Logical, MapSink, Physical, SeqSink, Sink, TakesMap, TakesNull, TakesPassthrough,
+    TakesScalar, TakesSeq,
+};
 
 // Names that the docs in this file link to.
 #[cfg(doc)]
@@ -18,6 +21,9 @@ use crate::decrypt::DecryptProtected;
 /// part way drops what it had built without wiping it. A target that holds
 /// secrets in its own fields can do better by building each field inside
 /// its own wrapper, as [`ProtectedList`] does.
+///
+/// It takes each shape that the inner sink takes. So `Wrap` takes a scalar
+/// exactly when the inner sink does.
 pub struct Wrap<S>(pub S);
 
 impl<S> Sink for Wrap<S>
@@ -27,38 +33,71 @@ where
 {
     type Ok = Protected<S::Ok>;
     type Error = DecodeError;
-    type Seq = WrapEnd<S::Seq>;
-    type Map = WrapEnd<S::Map>;
+    type Checked = Wrap<S::Checked>;
 
+    fn checked(self) -> Self::Checked {
+        Wrap(self.0.checked())
+    }
+}
+
+impl<S> TakesScalar for Wrap<S>
+where
+    S: TakesScalar<Error = DecodeError>,
+    S::Ok: Zeroize,
+{
     fn scalar(self, ty: Option<Logical>, v: Physical<'_>) -> Result<Self::Ok, DecodeError> {
         self.0.scalar(ty, v).map(Protected::new)
+    }
+}
+
+impl<S> TakesNull for Wrap<S>
+where
+    S: TakesNull<Error = DecodeError>,
+    S::Ok: Zeroize,
+{
+    fn null(self) -> Result<Self::Ok, DecodeError> {
+        self.0.null().map(Protected::new)
     }
 
     fn typed_null(self, ty: FixedType) -> Result<Self::Ok, DecodeError> {
         self.0.typed_null(ty).map(Protected::new)
     }
+}
+
+impl<S> TakesSeq for Wrap<S>
+where
+    S: TakesSeq<Error = DecodeError>,
+    S::Ok: Zeroize,
+{
+    type Seq = WrapEnd<S::Seq>;
 
     fn seq(self, len: Option<usize>) -> Result<Self::Seq, DecodeError> {
         Ok(WrapEnd(self.0.seq(len)?))
     }
+}
+
+impl<S> TakesMap for Wrap<S>
+where
+    S: TakesMap<Error = DecodeError>,
+    S::Ok: Zeroize,
+{
+    type Map = WrapEnd<S::Map>;
 
     fn map(self, len: Option<usize>) -> Result<Self::Map, DecodeError> {
         Ok(WrapEnd(self.0.map(len)?))
     }
-
-    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<Self::Ok, DecodeError> {
-        self.0.passthrough(value).map(Protected::new)
-    }
 }
 
-/// `Wrap` passes a scalar to the inner sink and moves the result into
-/// `Protected`. So `Wrap` builds its value from one scalar exactly when the
-/// inner sink does.
-impl<S> TakesScalar for Wrap<S>
+impl<S> TakesPassthrough for Wrap<S>
 where
-    S: Sink<Error = DecodeError> + TakesScalar,
+    S: TakesPassthrough<Error = DecodeError>,
     S::Ok: Zeroize,
 {
+    type Passthrough = Wrap<S::Passthrough>;
+
+    fn passthrough(self) -> Result<Self::Passthrough, DecodeError> {
+        Ok(Wrap(self.0.passthrough()?))
+    }
 }
 
 /// A container sink whose result is moved into `Protected` at its end.

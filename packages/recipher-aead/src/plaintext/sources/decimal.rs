@@ -5,7 +5,9 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::decrypt::FromScalar;
 use crate::plaintext::kinds::{decimal as conv, strip_trailing_zeros};
-use crate::plaintext::{depth, Encrypt, FixedType, Int, Logical, Physical, Scalar, Sink, Width};
+use crate::plaintext::{
+    depth, AnySink, Encrypt, FixedType, Int, Logical, Physical, Scalar, TakesScalar, Width,
+};
 
 /// A decimal number, held as its mantissa and scale and wiped when it is
 /// dropped: the value is `mantissa × 10^-scale`.
@@ -115,18 +117,30 @@ impl From<Decimal> for rust_decimal::Decimal {
 /// The same leaf as `rust_decimal::Decimal`: the mantissa under its scale.
 impl Encrypt for Decimal {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = <&Decimal as Encrypt>::FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (&self).visit(sink)
+    const NULL_TYPE: Option<FixedType> = <&Decimal as Encrypt>::NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for Decimal {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (&self).visit_scalar(sink)
     }
 }
 
 impl Encrypt for &Decimal {
     const DEPTH: Option<usize> = depth::SCALAR;
     /// Every scale shares the one typed null, as for `rust_decimal`.
-    const FIXED: Option<FixedType> =
+    const NULL_TYPE: Option<FixedType> =
         FixedType::new(Some(Logical::Decimal { scale: 0 }), Width::I128);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &Decimal {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(
             Some(Logical::Decimal { scale: self.scale }),
             Physical::Int(Int::I128(self.mantissa)),
@@ -134,8 +148,6 @@ impl Encrypt for &Decimal {
     }
 }
 
-impl Scalar for Decimal {}
-impl Scalar for &Decimal {}
 const _: () = assert!(depth::is_scalar(<Decimal as Encrypt>::DEPTH));
 
 impl FromScalar for Decimal {
@@ -183,8 +195,8 @@ mod tests {
             assert_eq!(rust_decimal::Decimal::from(Decimal::from(value)), value);
         }
         assert_eq!(
-            <Decimal as Encrypt>::FIXED,
-            <rust_decimal::Decimal as Encrypt>::FIXED
+            <Decimal as Encrypt>::NULL_TYPE,
+            <rust_decimal::Decimal as Encrypt>::NULL_TYPE
         );
         assert_eq!(Decimal::default().to_decimal(), rust_decimal::Decimal::ZERO);
         let decoded = Decimal::from_scalar(

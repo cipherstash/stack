@@ -2,6 +2,8 @@ use super::*;
 use crate::frame::{FrameMap, FrameSeq};
 use crate::plaintext::kinds::{MAX_DATE_DAYS, MAX_TIMESTAMP_NANOS};
 use crate::plaintext::record::{record, Event, Owned};
+use crate::plaintext::AnySink;
+use crate::plaintext::{EncryptRef, TakesMap, TakesScalar, TakesSeq};
 use crate::plaintext::{Error as _, Int, Raw, TimeUnit, ValueKind, Width};
 
 /// A value of any shape, to walk into the frame's sinks.
@@ -28,7 +30,7 @@ enum V {
 }
 
 impl Encrypt for &V {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             V::Null => sink.scalar(None, Physical::Null),
             V::Undefined => sink.scalar(Some(Logical::Undefined), Physical::Null),
@@ -54,7 +56,7 @@ impl Encrypt for &V {
                 }
                 map.end()
             }
-            V::Pass(inner) => sink.passthrough(&**inner),
+            V::Pass(inner) => inner.visit_ref(sink.passthrough()?),
             V::DropsAChild => {
                 let mut seq = sink.seq(None)?;
                 1u16.visit(seq.element()?)?;
@@ -73,7 +75,7 @@ impl Encrypt for &V {
 }
 
 impl Encrypt for V {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self).visit(sink)
     }
 }
@@ -93,7 +95,7 @@ fn buffer(bytes: &[u8]) -> Buffer {
 }
 
 fn opened(value: &V) -> Result<OwnedFrame, DecodeError> {
-    value.visit(OwnedFrame::sink())
+    value.visit(OwnedFrame::sink().checked())
 }
 
 fn fixed(ty: Option<Logical>, width: Width) -> FixedType {
@@ -328,7 +330,7 @@ fn a_repeated_key_is_refused() {
 fn an_opened_container_holds_the_children_it_said_it_had() {
     struct Says(usize, bool);
     impl Encrypt for &Says {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             if self.1 {
                 let mut map = sink.map(Some(self.0))?;
                 true.visit(map.entry("k")?)?;
@@ -341,9 +343,9 @@ fn an_opened_container_holds_the_children_it_said_it_had() {
         }
     }
     for map in [false, true] {
-        assert!(Says(1, map).visit(OwnedFrame::sink()).is_ok());
+        assert!(Says(1, map).visit(OwnedFrame::sink().checked()).is_ok());
         assert!(matches!(
-            Says(2, map).visit(OwnedFrame::sink()),
+            Says(2, map).visit(OwnedFrame::sink().checked()),
             Err(DecodeError::Source(ref source))
                 if matches!(
                     source.inner().downcast_ref::<FrameWriteError>(),
@@ -392,14 +394,14 @@ fn an_unfinished_value_is_refused() {
 fn a_failing_source_is_refused_with_its_error() {
     struct Fails;
     impl Encrypt for &Fails {
-        fn visit<S: Sink>(self, _: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, _: S) -> Result<S::Ok, S::Error> {
             Err(S::Error::source(SourceError::msg("getter threw")))
         }
     }
     struct HidesFails;
     impl Encrypt for &HidesFails {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&Fails)
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            Fails.visit_ref(sink.passthrough()?)
         }
     }
     assert!(matches!(
@@ -407,7 +409,7 @@ fn a_failing_source_is_refused_with_its_error() {
         Err(FrameWriteError::Source(ref source)) if source.to_string() == "getter threw"
     ));
     assert!(matches!(
-        (&HidesFails).visit(OwnedFrame::sink()),
+        (&HidesFails).visit(OwnedFrame::sink().checked()),
         Err(DecodeError::Source(ref source)) if source.to_string() == "getter threw"
     ));
 }

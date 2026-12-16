@@ -1,6 +1,9 @@
 use super::*;
 use crate::plaintext::kinds::Int;
 use crate::plaintext::record::{record, Event, Owned, RecordError};
+use crate::plaintext::{
+    AnySink, Discard, EncryptRef, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+};
 use crate::plaintext::{Error, SeqSink, SourceError};
 
 fn scalar(v: Owned) -> Event {
@@ -169,13 +172,13 @@ impl Zeroize for Counted {
 }
 
 impl Encrypt for Counted {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         Protected::new(self).visit(sink)
     }
 }
 
 impl Encrypt for &Counted {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Null)
     }
 }
@@ -282,7 +285,7 @@ fn a_protected_ref_walks_as_the_borrowed_protected_value() {
 #[test]
 fn a_protected_ref_keeps_the_borrowed_metadata() {
     fn meta<P: Encrypt>() -> (Option<usize>, Option<FixedType>) {
-        (P::DEPTH, P::FIXED)
+        (P::DEPTH, P::NULL_TYPE)
     }
     type R<'a, T> = ProtectedRef<'a, T>;
     assert_eq!(meta::<R<'_, u32>>(), meta::<&Protected<u32>>());
@@ -341,13 +344,13 @@ impl Zeroize for Tracked {
 }
 
 impl Encrypt for Tracked {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Null)
     }
 }
 
 impl Encrypt for &Tracked {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Null)
     }
 }
@@ -365,27 +368,50 @@ impl StopAfter {
 impl Sink for StopAfter {
     type Ok = ();
     type Error = RecordError;
-    type Seq = Self;
-    type Map = Self;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl TakesScalar for StopAfter {
     fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), RecordError> {
         Ok(())
+    }
+}
+
+impl TakesNull for StopAfter {
+    fn null(self) -> Result<(), RecordError> {
+        self.scalar(None, Physical::Null)
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), RecordError> {
         Ok(())
     }
+}
+
+impl TakesSeq for StopAfter {
+    type Seq = Self;
 
     fn seq(self, _: Option<usize>) -> Result<Self, RecordError> {
         Ok(self)
     }
+}
+
+impl TakesMap for StopAfter {
+    type Map = Self;
 
     fn map(self, _: Option<usize>) -> Result<Self, RecordError> {
         Ok(self)
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), RecordError> {
-        Ok(())
+impl TakesPassthrough for StopAfter {
+    type Passthrough = Discard<RecordError>;
+
+    fn passthrough(self) -> Result<Self::Passthrough, RecordError> {
+        Ok(Discard::new())
     }
 }
 
@@ -473,10 +499,14 @@ fn discarding_walks_every_kind_of_node() {
     // sink without failing.
     let mut map = BTreeMap::new();
     map.insert("k", vec![String::from("v")]);
-    assert!(map.visit(Discard).is_ok());
-    assert!(Failing.visit(Discard).is_err());
-    assert!(Discard.passthrough(&1u32).is_ok());
-    assert!(Discard.map(None).and_then(MapSink::end).is_ok());
+    let discard = Discard::<Discarded>::new;
+    assert!(map.visit(discard()).is_ok());
+    assert!(Failing.visit(discard()).is_err());
+    assert!(discard()
+        .passthrough()
+        .and_then(|sink| 1u32.visit(sink))
+        .is_ok());
+    assert!(discard().map(None).and_then(MapSink::end).is_ok());
 }
 
 // The borrows are the point: each one picks the reference impl.
@@ -554,6 +584,34 @@ fn a_fixed_width_none_is_a_typed_null() {
     assert_eq!(record(&&None::<i64>).expect("ok"), typed(Width::I64));
 }
 
+/// An `Option` of a scalar, walked as a scalar or a null, gives the null
+/// that `visit` gives: typed when the scalar has a fixed width, and plain
+/// otherwise. A `Some` gives the scalar.
+#[test]
+fn an_option_of_a_scalar_walks_as_a_scalar_or_a_null() {
+    use crate::plaintext::record::Record;
+    use crate::plaintext::ScalarOrNull;
+
+    fn walked<V: ScalarOrNull>(value: V) -> Vec<Event> {
+        let mut log = Vec::new();
+        value
+            .visit_scalar_or_null(Record(&mut log))
+            .expect("records");
+        log
+    }
+
+    assert_eq!(walked(None::<u32>), record(None::<u32>).expect("ok"));
+    assert_eq!(
+        walked(None::<u32>),
+        [Event::TypedNull(
+            FixedType::plain(Width::U32).expect("fixed")
+        )]
+    );
+    assert_eq!(walked(None::<&str>), [Event::Scalar(None, Owned::Null)]);
+    assert_eq!(walked(Some(7u32)), record(7u32).expect("ok"));
+    assert_eq!(walked(7u32), record(7u32).expect("ok"));
+}
+
 #[test]
 fn containers_push_each_child_into_its_own_sink() {
     let mut map = BTreeMap::new();
@@ -602,7 +660,7 @@ fn raw_passes_the_logical_type_through() {
 struct Failing;
 
 impl Encrypt for Failing {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut seq = sink.seq(None)?;
         1u32.visit(seq.element()?)?;
         Err(S::Error::source(SourceError::msg("getter threw")))

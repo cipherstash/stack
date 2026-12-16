@@ -20,7 +20,7 @@ use std::collections::HashSet;
 use vitaminc_protected::Controlled;
 
 use crate::leaf::{self, Item};
-use crate::plaintext::{Error, MapSink, SeqSink, Sink, SourceError};
+use crate::plaintext::{AnySink, Encrypt, Error, MapSink, Physical, SeqSink, SourceError};
 use crate::seal::{open_with, sealed_any, Cipher, Node, OpenError, Plaintext};
 use crate::{CipherText, IntoAad};
 
@@ -104,7 +104,7 @@ pub fn decrypt_into<'a, C, S, A>(
 ) -> Result<S::Ok, DecryptError<S::Error, C::Error>>
 where
     C: Cipher,
-    S: Sink,
+    S: AnySink,
     A: IntoAad<'a>,
 {
     walk(
@@ -131,7 +131,7 @@ where
 /// [`DecryptError::Auth`] for a nonempty empty-container marker, or
 /// [`DecryptError::Sink`] for a refused value. Earlier sink writes are not
 /// rolled back when a later node fails.
-pub fn walk<S: Sink>(node: Node<Plaintext>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
+pub fn walk<S: AnySink>(node: Node<Plaintext>, sink: S) -> Result<S::Ok, DecryptError<S::Error>> {
     let empty_marker = |plaintext: Plaintext| match plaintext.risky_ref().is_empty() {
         true => Ok(()),
         false => Err(DecryptError::Auth),
@@ -141,6 +141,7 @@ pub fn walk<S: Sink>(node: Node<Plaintext>, sink: S) -> Result<S::Ok, DecryptErr
             let item =
                 leaf::read_leaf_item(plaintext.risky_ref()).map_err(|_| DecryptError::Malformed)?;
             Ok(match item {
+                Item::Scalar(None, Physical::Null) => sink.null()?,
                 Item::Scalar(ty, v) => sink.scalar(ty, v)?,
                 Item::TypedNull(ty) => sink.typed_null(ty)?,
             })
@@ -158,7 +159,7 @@ pub fn walk<S: Sink>(node: Node<Plaintext>, sink: S) -> Result<S::Ok, DecryptErr
         }
         CipherText::Passthrough(frame) => {
             let frame = frame.parse().map_err(|_| DecryptError::Malformed)?;
-            Ok(sink.passthrough(&frame)?)
+            Ok(frame.visit(sink.passthrough()?)?)
         }
         // A term and a label are read only as an entry of a map, by
         // `walk_map`.
@@ -166,7 +167,7 @@ pub fn walk<S: Sink>(node: Node<Plaintext>, sink: S) -> Result<S::Ok, DecryptErr
     }
 }
 
-fn walk_seq<S: Sink>(
+fn walk_seq<S: AnySink>(
     items: Vec<Node<Plaintext>>,
     sink: S,
 ) -> Result<S::Ok, DecryptError<S::Error>> {
@@ -180,7 +181,7 @@ fn walk_seq<S: Sink>(
     Ok(seq.end()?)
 }
 
-fn walk_map<S: Sink>(
+fn walk_map<S: AnySink>(
     entries: Vec<(String, Node<Plaintext>)>,
     sink: S,
 ) -> Result<S::Ok, DecryptError<S::Error>> {
@@ -207,6 +208,7 @@ fn left_out(node: &Node<Plaintext>) -> bool {
 mod tests {
     use super::*;
     use crate::plaintext::record::{record, Event, Owned, Record};
+    use crate::plaintext::{EncryptRef, TakesPassthrough};
     use crate::seal::leaves_with_aad;
     use crate::seal::mock::{Leaf, Mock};
     use crate::{encrypt, Encrypt, Int};
@@ -249,9 +251,9 @@ mod tests {
         #[derive(Clone)]
         struct Doc;
         impl Encrypt for Doc {
-            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
                 let mut map = sink.map(Some(2))?;
-                map.entry("id")?.passthrough(&vec![7u16])?;
+                vec![7u16].visit_ref(map.entry("id")?.passthrough()?)?;
                 "secret".visit(map.entry("name")?)?;
                 map.end()
             }

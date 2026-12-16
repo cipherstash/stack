@@ -31,8 +31,8 @@ pub use owned::{OwnedFrame, OwnedFrameContainer, OwnedFrameSink};
 
 use crate::leaf::{self, Form, Item, ScalarError};
 use crate::plaintext::{
-    Encrypt, EncryptRef, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
-    ValueKind,
+    AnySink, Encrypt, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
+    TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq, ValueKind,
 };
 
 /// Framing tag for a sequence: `ARRAY`, `u32` count, then the elements.
@@ -419,7 +419,7 @@ const VALIDATED: &str = "frame was validated by Frame::parse";
 /// A frame walked in place: no scalar leaves the buffer except to go
 /// straight to the sink.
 impl Encrypt for Frame<'_> {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         visit_node(
             &mut Cursor {
                 buf: self.bytes,
@@ -432,7 +432,7 @@ impl Encrypt for Frame<'_> {
 
 /// A borrowed frame is the same frame: it is a view, and `Copy`.
 impl Encrypt for &Frame<'_> {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (*self).visit(sink)
     }
 }
@@ -440,7 +440,7 @@ impl Encrypt for &Frame<'_> {
 /// Walk the node at the cursor into `sink`, leaving the cursor after it.
 /// One pass: each byte is read once, except that a passthrough subtree is
 /// stepped over to find its end before the sink walks it.
-fn visit_node<S: Sink>(c: &mut Cursor<'_>, sink: S) -> Result<S::Ok, S::Error> {
+fn visit_node<S: AnySink>(c: &mut Cursor<'_>, sink: S) -> Result<S::Ok, S::Error> {
     match c.peek().expect(VALIDATED) {
         ARRAY => {
             c.byte().expect(VALIDATED);
@@ -463,9 +463,11 @@ fn visit_node<S: Sink>(c: &mut Cursor<'_>, sink: S) -> Result<S::Ok, S::Error> {
         }
         PASSTHROUGH => {
             c.byte().expect(VALIDATED);
-            sink.passthrough(&c.node(0).expect(VALIDATED))
+            let subtree = c.node(0).expect(VALIDATED);
+            subtree.visit(sink.passthrough()?)
         }
         _ => match c.scalar().expect(VALIDATED) {
+            Item::Scalar(None, Physical::Null) => sink.null(),
             Item::Scalar(ty, v) => sink.scalar(ty, v),
             Item::TypedNull(ty) => sink.typed_null(ty),
         },
@@ -487,7 +489,7 @@ impl PassthroughFrame {
 }
 
 impl Encrypt for PassthroughFrame {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.parse()
             .map_err(|e| S::Error::source(SourceError::new(e)))?
             .visit(sink)
@@ -495,7 +497,7 @@ impl Encrypt for PassthroughFrame {
 }
 
 impl Encrypt for &PassthroughFrame {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.parse()
             .map_err(|e| S::Error::source(SourceError::new(e)))?
             .visit(sink)
@@ -546,14 +548,20 @@ impl Error for FrameWriteError {
 /// The result is checked with [`Frame::parse`] before it is returned, so a
 /// source that opens a container and never ends it is refused here, not by
 /// every later reader of the frame.
-pub fn to_frame<P: Encrypt>(p: P) -> Result<Buffer, FrameWriteError> {
+pub fn to_frame<P>(p: P) -> Result<Buffer, FrameWriteError>
+where
+    P: Encrypt,
+{
     to_frame_at(p, 0)
 }
 
 /// [`to_frame`] for a subtree whose root sits `depth` levels below the top
 /// of a document, so [`MAX_DEPTH`] counts from the top, as the transport
 /// decoder counts it.
-pub(crate) fn to_frame_at<P: Encrypt>(p: P, depth: usize) -> Result<Buffer, FrameWriteError> {
+pub(crate) fn to_frame_at<P>(p: P, depth: usize) -> Result<Buffer, FrameWriteError>
+where
+    P: Encrypt,
+{
     let mut out = Buffer::new();
     p.visit(FrameWriter::at_depth(&mut out, depth))?;
     Frame::parse(out.risky_ref()).map_err(|_| FrameWriteError::Unfinished)?;
@@ -632,7 +640,7 @@ fn write_len(out: &mut Buffer, len: usize) -> Result<(), FrameWriteError> {
 /// children are known, into a buffer `B` it borrows (`&mut Buffer`) or owns
 /// (`Buffer`). Its children write straight into the same buffer, so a
 /// container costs no copy whichever it is.
-struct Container<B, E> {
+pub(crate) struct Container<B, E> {
     out: B,
     depth: usize,
     /// Where the count goes.
@@ -653,7 +661,12 @@ struct Container<B, E> {
 impl<B: BorrowMut<Buffer>, E: Error + From<FrameWriteError>> Container<B, E> {
     /// Write `tag` and room for the count onto `out`, for a container at
     /// `depth` that says it holds `expected` children.
-    fn open(mut out: B, tag: u8, depth: usize, expected: Option<usize>) -> Result<Self, E> {
+    pub(crate) fn open(
+        mut out: B,
+        tag: u8,
+        depth: usize,
+        expected: Option<usize>,
+    ) -> Result<Self, E> {
         if depth > MAX_DEPTH {
             return Err(FrameWriteError::TooDeep.into());
         }
@@ -690,12 +703,12 @@ impl<B: BorrowMut<Buffer>, E: Error + From<FrameWriteError>> Container<B, E> {
         FrameWriter::reporting(out, self.depth + 1)
     }
 
-    fn element(&mut self) -> Result<FrameWriter<'_, E>, E> {
+    pub(crate) fn element(&mut self) -> Result<FrameWriter<'_, E>, E> {
         self.settle()?;
         Ok(self.child())
     }
 
-    fn entry(&mut self, key: &str) -> Result<FrameWriter<'_, E>, E> {
+    pub(crate) fn entry(&mut self, key: &str) -> Result<FrameWriter<'_, E>, E> {
         self.settle()?;
         let out = self.out.borrow_mut();
         out.reserve(key.len().saturating_add(4));
@@ -707,7 +720,7 @@ impl<B: BorrowMut<Buffer>, E: Error + From<FrameWriteError>> Container<B, E> {
     }
 
     /// Check the children and write the count; the buffer, finished.
-    fn end(mut self) -> Result<B, E> {
+    pub(crate) fn end(mut self) -> Result<B, E> {
         self.settle()?;
         // The frame only grows while the container is written, so every
         // range still holds its key.
@@ -730,12 +743,18 @@ impl<B: BorrowMut<Buffer>, E: Error + From<FrameWriteError>> Container<B, E> {
     }
 }
 
+/// A frame writer takes every shape, so it is its own checked sink.
 impl<'o, E: Error + From<FrameWriteError>> Sink for FrameWriter<'o, E> {
     type Ok = ();
     type Error = E;
-    type Seq = FrameSeq<'o, E>;
-    type Map = FrameMap<'o, E>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<E: Error + From<FrameWriteError>> TakesScalar for FrameWriter<'_, E> {
     fn scalar(self, ty: Option<Logical>, v: Physical<'_>) -> Result<(), E> {
         if self.depth > MAX_DEPTH {
             return Err(FrameWriteError::TooDeep.into());
@@ -749,31 +768,42 @@ impl<'o, E: Error + From<FrameWriteError>> Sink for FrameWriter<'o, E> {
             .into()
         })
     }
+}
 
-    /// Written as the plain null. A frame is plaintext, never sealed, so
-    /// padding hides nothing in it. What a frame writer produces goes to a
-    /// host, as a value decrypted into a [`FrameWriter`], or into the clear,
-    /// as a passthrough subtree. There the plain
-    /// null is what every reader already knows. A frame a host sends may
-    /// still carry a typed null, which [`Frame`] reads, so the host's
-    /// absent values are padded when sealed; [`OwnedFrame::typed_null`]
-    /// writes one.
+impl<E: Error + From<FrameWriteError>> TakesNull for FrameWriter<'_, E> {
+    fn null(self) -> Result<(), E> {
+        self.scalar(None, Physical::Null)
+    }
+
     fn typed_null(self, _: FixedType) -> Result<(), E> {
         self.scalar(None, Physical::Null)
     }
+}
+
+impl<'o, E: Error + From<FrameWriteError>> TakesSeq for FrameWriter<'o, E> {
+    type Seq = FrameSeq<'o, E>;
 
     fn seq(self, len: Option<usize>) -> Result<FrameSeq<'o, E>, E> {
         Container::open(self.out, ARRAY, self.depth, len).map(FrameSeq)
     }
+}
+
+impl<'o, E: Error + From<FrameWriteError>> TakesMap for FrameWriter<'o, E> {
+    type Map = FrameMap<'o, E>;
 
     fn map(self, len: Option<usize>) -> Result<FrameMap<'o, E>, E> {
         Container::open(self.out, OBJECT, self.depth, len).map(FrameMap)
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<(), E> {
+/// The subtree is written after the passthrough tag, one level deeper.
+impl<'o, E: Error + From<FrameWriteError>> TakesPassthrough for FrameWriter<'o, E> {
+    type Passthrough = FrameWriter<'o, E>;
+
+    fn passthrough(self) -> Result<FrameWriter<'o, E>, E> {
         let depth = self.depth;
         let out = self.node(PASSTHROUGH)?;
-        value.visit_ref(FrameWriter::reporting(out, depth + 1))
+        Ok(FrameWriter::reporting(out, depth + 1))
     }
 }
 

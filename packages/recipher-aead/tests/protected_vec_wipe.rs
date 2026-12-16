@@ -7,11 +7,14 @@
 //! still in each block as it is freed. It lives in its own test binary so
 //! the allocator sees nothing but this walk.
 
+use recipher_aead::plaintext::{
+    Discard, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use recipher_aead::plaintext::{
-    Encrypt, EncryptRef, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
+    Encrypt, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
 };
 use vitaminc_protected::Protected;
 
@@ -63,27 +66,50 @@ struct Quiet {
 impl Sink for Quiet {
     type Ok = ();
     type Error = Stopped;
-    type Seq = Self;
-    type Map = Self;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl TakesScalar for Quiet {
     fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), Stopped> {
         Ok(())
+    }
+}
+
+impl TakesNull for Quiet {
+    fn null(self) -> Result<(), Stopped> {
+        self.scalar(None, Physical::Null)
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), Stopped> {
         Ok(())
     }
+}
+
+impl TakesSeq for Quiet {
+    type Seq = Self;
 
     fn seq(self, _: Option<usize>) -> Result<Self, Stopped> {
         Ok(self)
     }
+}
+
+impl TakesMap for Quiet {
+    type Map = Self;
 
     fn map(self, _: Option<usize>) -> Result<Self, Stopped> {
         Ok(self)
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), Stopped> {
-        Ok(())
+impl TakesPassthrough for Quiet {
+    type Passthrough = Discard<Stopped>;
+
+    fn passthrough(self) -> Result<Self::Passthrough, Stopped> {
+        Ok(Discard::new())
     }
 }
 

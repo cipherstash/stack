@@ -6,7 +6,9 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::decrypt::FromScalar;
 use crate::plaintext::kinds::jiff as conv;
-use crate::plaintext::{depth, Encrypt, FixedType, Int, Logical, Physical, Scalar, Sink, Width};
+use crate::plaintext::{
+    depth, AnySink, Encrypt, FixedType, Int, Logical, Physical, Scalar, TakesScalar, Width,
+};
 
 /// A calendar date, held as its count of days since 1970-01-01 and wiped
 /// when it is dropped.
@@ -70,22 +72,32 @@ impl From<Date> for civil::Date {
 /// The same leaf as `jiff::civil::Date`: a date over its day count.
 impl Encrypt for Date {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = <&Date as Encrypt>::FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (&self).visit(sink)
+    const NULL_TYPE: Option<FixedType> = <&Date as Encrypt>::NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for Date {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (&self).visit_scalar(sink)
     }
 }
 
 impl Encrypt for &Date {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = FixedType::new(Some(Logical::Date), Width::I32);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = FixedType::new(Some(Logical::Date), Width::I32);
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &Date {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(Some(Logical::Date), Physical::Int(Int::I32(self.days)))
     }
 }
 
-impl Scalar for Date {}
-impl Scalar for &Date {}
 const _: () = assert!(depth::is_scalar(<Date as Encrypt>::DEPTH));
 
 impl FromScalar for Date {
@@ -126,8 +138,14 @@ mod tests {
             assert_eq!(frame(Date::new(date)), frame(date), "{date}");
             assert_eq!(civil::Date::from(Date::from(date)), date);
         }
-        assert_eq!(<Date as Encrypt>::FIXED, <civil::Date as Encrypt>::FIXED);
-        assert_eq!(<&Date as Encrypt>::FIXED, <civil::Date as Encrypt>::FIXED);
+        assert_eq!(
+            <Date as Encrypt>::NULL_TYPE,
+            <civil::Date as Encrypt>::NULL_TYPE
+        );
+        assert_eq!(
+            <&Date as Encrypt>::NULL_TYPE,
+            <civil::Date as Encrypt>::NULL_TYPE
+        );
         assert_eq!(Date::default().to_jiff(), day(1970, 1, 1));
         let decoded =
             Date::from_scalar(Some(Logical::Date), Physical::Int(Int::I32(1))).expect("a date");

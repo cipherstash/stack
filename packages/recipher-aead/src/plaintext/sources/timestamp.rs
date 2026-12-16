@@ -5,7 +5,8 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::decrypt::FromScalar;
 use crate::plaintext::{
-    depth, Encrypt, FixedType, Int, Logical, Physical, Scalar, Sink, TimeUnit, Width,
+    depth, AnySink, Encrypt, FixedType, Int, Logical, Physical, Scalar, TakesScalar, TimeUnit,
+    Width,
 };
 
 /// A UTC instant that is wiped when dropped, and always encrypts.
@@ -113,17 +114,29 @@ impl From<Timestamp> for jiff::Timestamp {
 /// `Timestamp` always has one, so this never fails for its own sake.
 impl Encrypt for Timestamp {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = <&Timestamp as Encrypt>::FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (&self).visit(sink)
+    const NULL_TYPE: Option<FixedType> = <&Timestamp as Encrypt>::NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for Timestamp {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (&self).visit_scalar(sink)
     }
 }
 
 impl Encrypt for &Timestamp {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> =
+    const NULL_TYPE: Option<FixedType> =
         FixedType::new(Some(Logical::Timestamp(TimeUnit::Nanos)), Width::I128);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &Timestamp {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(
             Some(Logical::Timestamp(TimeUnit::Nanos)),
             Physical::Int(Int::I128(self.count())),
@@ -131,8 +144,6 @@ impl Encrypt for &Timestamp {
     }
 }
 
-impl Scalar for Timestamp {}
-impl Scalar for &Timestamp {}
 const _: () = assert!(depth::is_scalar(<Timestamp as Encrypt>::DEPTH));
 
 /// Any unit, as for `jiff::Timestamp`, and the same range: the wire's.

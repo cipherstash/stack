@@ -9,4 +9,4 @@ pub(crate) mod timestamp;
 #[cfg(feature = "uuid")]
 pub(crate) mod uuid;
 
-pub use self::std::{discard_one, Bytes, Raw};
+pub use self::std::{discard_one, Bytes, Discard, Raw};

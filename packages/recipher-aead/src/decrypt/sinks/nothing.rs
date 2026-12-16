@@ -2,7 +2,10 @@ use core::convert::Infallible;
 use core::marker::PhantomData;
 
 use crate::decrypt::DecodeError;
-use crate::plaintext::{EncryptRef, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink};
+use crate::plaintext::{
+    Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, TakesMap, TakesNull,
+    TakesPassthrough, TakesScalar, TakesSeq,
+};
 
 /// A sink nothing is ever walked into: the element and entry type of a
 /// container sink that hands out none, such as [`Never`] and the map sink
@@ -57,26 +60,49 @@ where
 {
     type Ok = ();
     type Error = E;
-    type Seq = Never<(), E>;
-    type Map = Never<(), E>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<E: Error> TakesScalar for Nothing<E> {
     fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), E> {
+        self.absurd()
+    }
+}
+
+impl<E: Error> TakesNull for Nothing<E> {
+    fn null(self) -> Result<(), E> {
         self.absurd()
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), E> {
         self.absurd()
     }
+}
+
+impl<E: Error> TakesSeq for Nothing<E> {
+    type Seq = Never<(), E>;
 
     fn seq(self, _: Option<usize>) -> Result<Never<(), E>, E> {
         self.absurd()
     }
+}
+
+impl<E: Error> TakesMap for Nothing<E> {
+    type Map = Never<(), E>;
 
     fn map(self, _: Option<usize>) -> Result<Never<(), E>, E> {
         self.absurd()
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), E> {
+impl<E: Error> TakesPassthrough for Nothing<E> {
+    type Passthrough = Self;
+
+    fn passthrough(self) -> Result<Self, E> {
         self.absurd()
     }
 }
@@ -94,6 +120,61 @@ impl<T, E> Never<T, E> {
         match *self {
             Never::_Never(never, _, _) => match never {},
         }
+    }
+}
+
+/// `Never` stands for a sink too: the sink of a shape that a
+/// [`Checked`](crate::plaintext::Checked) sink refuses.
+impl<T, E> Sink for Never<T, E>
+where
+    E: Error,
+{
+    type Ok = T;
+    type Error = E;
+    type Checked = Self;
+
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<T, E: Error> TakesScalar for Never<T, E> {
+    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<T, E> {
+        self.absurd()
+    }
+}
+
+impl<T, E: Error> TakesNull for Never<T, E> {
+    fn null(self) -> Result<T, E> {
+        self.absurd()
+    }
+
+    fn typed_null(self, _: FixedType) -> Result<T, E> {
+        self.absurd()
+    }
+}
+
+impl<T, E: Error> TakesSeq for Never<T, E> {
+    type Seq = Self;
+
+    fn seq(self, _: Option<usize>) -> Result<Self, E> {
+        self.absurd()
+    }
+}
+
+impl<T, E: Error> TakesMap for Never<T, E> {
+    type Map = Self;
+
+    fn map(self, _: Option<usize>) -> Result<Self, E> {
+        self.absurd()
+    }
+}
+
+impl<T, E: Error> TakesPassthrough for Never<T, E> {
+    type Passthrough = Self;
+
+    fn passthrough(self) -> Result<Self, E> {
+        self.absurd()
     }
 }
 
@@ -141,7 +222,7 @@ where
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::plaintext::SourceError;
+    use crate::plaintext::{Checked, ScalarOnly, Shape, SourceError};
     use crate::EncryptError;
 
     /// An error type that is not the error of decryption.
@@ -149,35 +230,26 @@ mod tests {
 
     /// A sink that takes a scalar only. Its container sinks are never
     /// built. Their error is `E`.
-    struct ScalarOnly<E>(PhantomData<fn() -> E>);
+    struct OneScalar<E>(PhantomData<fn() -> E>);
 
-    impl<E> Sink for ScalarOnly<E>
+    impl<E> Sink for OneScalar<E>
     where
         E: Error,
     {
         type Ok = bool;
         type Error = E;
-        type Seq = Never<bool, E>;
-        type Map = Never<bool, E>;
+        type Checked = Checked<Self, ScalarOnly>;
 
+        fn checked(self) -> Self::Checked {
+            Checked::refusing(self, |found| {
+                E::source(SourceError::msg(format!("a {found} is not a scalar")))
+            })
+        }
+    }
+
+    impl<E: Error> TakesScalar for OneScalar<E> {
         fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<bool, E> {
             Ok(true)
-        }
-
-        fn typed_null(self, _: FixedType) -> Result<bool, E> {
-            Ok(false)
-        }
-
-        fn seq(self, _: Option<usize>) -> Result<Never<bool, E>, E> {
-            Err(E::source(SourceError::msg("a sequence is not a scalar")))
-        }
-
-        fn map(self, _: Option<usize>) -> Result<Never<bool, E>, E> {
-            Err(E::source(SourceError::msg("a map is not a scalar")))
-        }
-
-        fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<bool, E> {
-            Ok(false)
         }
     }
 
@@ -199,7 +271,7 @@ mod tests {
 
         #[test]
         fn names_a_container_sink_of_a_decrypting_sink() {
-            let refused = ScalarOnly::<DecodeError>(PhantomData).seq(None);
+            let refused = OneScalar::<DecodeError>(PhantomData).checked().seq(None);
 
             assert!(
                 refused.is_err(),
@@ -213,7 +285,7 @@ mod tests {
 
         #[test]
         fn names_a_container_sink_of_a_sink_with_that_error() {
-            let refused = ScalarOnly::<Another>(PhantomData).map(None);
+            let refused = OneScalar::<Another>(PhantomData).checked().map(None);
 
             assert!(
                 refused.is_err(),
@@ -223,11 +295,27 @@ mod tests {
 
         #[test]
         fn walks_a_scalar_into_a_sink_with_that_error() {
-            let taken = ScalarOnly::<Another>(PhantomData)
+            let taken = OneScalar::<Another>(PhantomData)
                 .scalar(None, Physical::Bool(true))
                 .unwrap();
 
             assert!(taken, "the sink should take the scalar");
+        }
+
+        #[test]
+        fn says_which_shape_was_found() {
+            let refused = OneScalar::<Another>(PhantomData).checked().map(None);
+
+            let message = match refused {
+                Err(EncryptError::Source(cause)) => Some(cause.to_string()),
+                _ => None,
+            };
+
+            assert_eq!(
+                message.as_deref(),
+                Some(format!("a {} is not a scalar", Shape::Map).as_str()),
+                "the refusal should be given the shape that was found"
+            );
         }
     }
 }
