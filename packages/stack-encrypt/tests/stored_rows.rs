@@ -34,10 +34,11 @@
 
 mod common;
 
+use recipher_aead::plaintext::AnySink;
 use std::path::PathBuf;
 
 use common::{deterministic_cipher, DeterministicSource};
-use recipher_aead::plaintext::{Float, Int, Logical, MapSink, Physical, SeqSink, Sink};
+use recipher_aead::plaintext::{Float, Int, Logical, MapSink, Physical, SeqSink};
 use recipher_aead::FrameWriter;
 use serde_json::{json, Map, Value as Json};
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};
@@ -569,7 +570,7 @@ enum Scalar {
 }
 
 impl Value {
-    fn write<S: Sink>(&self, sink: S) -> Result<S::Ok, S::Error> {
+    fn write<S: AnySink>(&self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             Value::Scalar(ty, scalar) => {
                 let physical = match scalar {

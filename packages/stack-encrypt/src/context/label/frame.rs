@@ -1,5 +1,7 @@
 //! The value of a label, as the frame in its node.
 
+use recipher_aead::plaintext::AnySink;
+use recipher_aead::plaintext::{TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq};
 use std::borrow::Cow;
 
 use recipher_aead::decrypt::{DecodeError, Never};
@@ -66,7 +68,7 @@ struct Value<'v>(&'v ContextPiece<'static>);
 impl Encrypt for Value<'_> {
     fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
     where
-        S: Sink,
+        S: AnySink,
     {
         match self.0 {
             ContextPiece::List(values) => {
@@ -123,9 +125,14 @@ struct Slot<'s>(&'s mut Vec<ContextPiece<'static>>);
 impl<'s> Sink for Slot<'s> {
     type Ok = ();
     type Error = DecodeError;
-    type Seq = List<'s>;
-    type Map = Never<()>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<'s> TakesScalar for Slot<'s> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), DecodeError> {
         // A value of a label has no logical type. `frame_of` writes none.
         if ty.is_some() {
@@ -149,10 +156,20 @@ impl<'s> Sink for Slot<'s> {
         self.0.push(piece);
         Ok(())
     }
+}
+
+impl<'s> TakesNull for Slot<'s> {
+    fn null(self) -> Result<(), DecodeError> {
+        self.scalar(None, Physical::Null)
+    }
 
     fn typed_null(self, _: FixedType) -> Result<(), DecodeError> {
         Err(DecodeError::Expected(EXPECTED))
     }
+}
+
+impl<'s> TakesSeq for Slot<'s> {
+    type Seq = List<'s>;
 
     fn seq(self, len: Option<usize>) -> Result<List<'s>, DecodeError> {
         Ok(List {
@@ -160,12 +177,20 @@ impl<'s> Sink for Slot<'s> {
             values: Vec::with_capacity(len.unwrap_or(0).min(RESERVED)),
         })
     }
+}
+
+impl<'s> TakesMap for Slot<'s> {
+    type Map = Never<()>;
 
     fn map(self, _: Option<usize>) -> Result<Never<()>, DecodeError> {
         Err(DecodeError::Expected(EXPECTED))
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), DecodeError> {
+impl<'s> TakesPassthrough for Slot<'s> {
+    type Passthrough = Never<()>;
+
+    fn passthrough(self) -> Result<Never<()>, DecodeError> {
         Err(DecodeError::Expected(EXPECTED))
     }
 }

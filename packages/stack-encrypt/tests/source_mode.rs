@@ -12,10 +12,10 @@
 //!   others;
 //! - an owned plaintext is let go before its key request is sent.
 
+use recipher_aead::plaintext::AnySink;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use recipher_aead::plaintext::Sink;
 use stack_encrypt::context::{AeadContext, CallerContext};
 use stack_encrypt::context::{RequiredContext, StoredContext};
 use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms};
@@ -76,12 +76,12 @@ impl Secret {
     }
 }
 impl Encrypt for Secret {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.0.visit(sink)
     }
 }
 impl Encrypt for &Secret {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.0).visit(sink)
     }
 }
@@ -134,12 +134,12 @@ impl Clone for Counted {
     }
 }
 impl Encrypt for Counted {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.text.visit(sink)
     }
 }
 impl Encrypt for &Counted {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.text).visit(sink)
     }
 }
@@ -543,12 +543,12 @@ impl Drop for Dropped {
     }
 }
 impl Encrypt for Dropped {
-    fn visit<S: Sink>(mut self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(mut self, sink: S) -> Result<S::Ok, S::Error> {
         std::mem::take(&mut self.text).visit(sink)
     }
 }
 impl Encrypt for &Dropped {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.text).visit(sink)
     }
 }
@@ -667,14 +667,14 @@ impl Zeroize for Wiped {
     }
 }
 impl Encrypt for Wiped {
-    fn visit<S: Sink>(mut self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(mut self, sink: S) -> Result<S::Ok, S::Error> {
         let walked = self.text.as_str().visit(sink);
         self.zeroize();
         walked
     }
 }
 impl Encrypt for &Wiped {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.text.as_str().visit(sink)
     }
 }
@@ -811,14 +811,14 @@ impl Zeroize for Exploding {
     }
 }
 impl Encrypt for Exploding {
-    fn visit<S: Sink>(mut self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(mut self, sink: S) -> Result<S::Ok, S::Error> {
         let walked = self.text.as_str().visit(sink);
         self.zeroize();
         walked
     }
 }
 impl Encrypt for &Exploding {
-    fn visit<S: Sink>(self, _: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, _: S) -> Result<S::Ok, S::Error> {
         panic!("the value cannot be read in place")
     }
 }

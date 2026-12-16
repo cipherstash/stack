@@ -1,10 +1,10 @@
-error[E0277]: the trait bound `for<'a> &'a u8: Scalar` is not satisfied
+error[E0277]: the trait bound `for<'a> &'a u8: stack_encrypt::dynamic::plaintext::Scalar` is not satisfied
   --> tests/ui/owned_collection_elements.rs:11:26
    |
 11 |     let _ = vec![1u8, 2].encrypt_into::<Vec<SealedValue>, _>(keyset);
-   |                          ^^^^^^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a u8`
+   |                          ^^^^^^^^^^^^ the trait `for<'a> stack_encrypt::dynamic::plaintext::Scalar` is not implemented for `&'a u8`
    |
-   = help: the following other types implement trait `Scalar`:
+   = help: the following other types implement trait `stack_encrypt::dynamic::plaintext::Scalar`:
              &f32
              &f64
              &i128
@@ -19,13 +19,13 @@ error[E0277]: the trait bound `for<'a> &'a u8: Scalar` is not satisfied
    = note: 1 redundant requirement hidden
    = note: required for `Vec<SealedValue>` to implement `EncryptTarget<Vec<u8>>`
 
-error[E0277]: the trait bound `for<'a> &'a Option<i32>: Scalar` is not satisfied
+error[E0277]: the trait bound `for<'a> &'a Option<i32>: stack_encrypt::dynamic::plaintext::Scalar` is not satisfied
   --> tests/ui/owned_collection_elements.rs:12:36
    |
 12 |     let _ = vec![Some(1i32), None].encrypt_into::<Vec<SealedValue>, _>(keyset);
-   |                                    ^^^^^^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a Option<i32>`
+   |                                    ^^^^^^^^^^^^ the trait `for<'a> stack_encrypt::dynamic::plaintext::Scalar` is not implemented for `&'a Option<i32>`
    |
-   = help: the following other types implement trait `Scalar`:
+   = help: the following other types implement trait `stack_encrypt::dynamic::plaintext::Scalar`:
              &&'b T
              &'a Protected<T>
              &JsonPlaintext
@@ -59,32 +59,22 @@ error[E0277]: the trait bound `&str: Zeroize` is not satisfied
    = note: required for `&str` to implement `Zeroize`
    = note: required for `Vec<SealedValue>` to implement `EncryptTarget<Vec<&str>>`
 
-error[E0277]: the trait bound `for<'a> &'a Vec<i32>: Scalar` is not satisfied
+error[E0277]: the trait bound `for<'a> &'a Vec<i32>: stack_encrypt::dynamic::plaintext::Scalar` is not satisfied
   --> tests/ui/owned_collection_elements.rs:14:27
    |
 14 |     let _ = vec![1i32, 2].encrypt_into::<SealedValue, _>(keyset);
-   |                           ^^^^^^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a Vec<i32>`
+   |                           ^^^^^^^^^^^^ the trait `for<'a> stack_encrypt::dynamic::plaintext::Scalar` is not implemented for `&'a Vec<i32>`
    |
-help: the following other types implement trait `Scalar`
+help: the following other types implement trait `stack_encrypt::dynamic::plaintext::Scalar`
   --> $WORKSPACE/packages/recipher-aead/src/plaintext/sources/std.rs
    |
-   |               impl Scalar for $ty {}
-   |               ^^^^^^^^^^^^^^^^^^^
-   |               |
-   |               `&Vec<u8>`
-   |               `Vec<u8>`
+   | impl Scalar for Vec<u8> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `Vec<u8>`
 ...
-   | / scalar! {
-   | |     bool, &bool, f32, &f32, f64, &f64,
-   | |     i8, &i8, i16, &i16, i32, &i32, i64, &i64, i128, &i128,
-   | |     u16, &u16, u32, &u32, u64, &u64, u128, &u128,
-...  |
-   | |     Bytes<'_>, &Bytes<'_>, Raw<'_>, &Raw<'_>,
-   | | }
-   | |_- in this macro invocation
+   | impl Scalar for &Vec<u8> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^ `&Vec<u8>`
    = note: required for `Vec<i32>` to implement `OpaqueEncode`
    = note: required for `SealedValue` to implement `EncryptTarget<Vec<i32>>`
-   = note: this error originates in the macro `scalar` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `u8` cannot be decrypted from one `SealedValue`
   --> tests/ui/owned_collection_elements.rs:15:13

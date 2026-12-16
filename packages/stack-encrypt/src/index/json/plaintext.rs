@@ -1,7 +1,9 @@
 //! A JSON document as a plaintext: [`JsonPlaintext`].
 
+use recipher_aead::plaintext::AnySink;
+use recipher_aead::plaintext::TakesScalar;
 use recipher_aead::plaintext::{depth, Error as _, Scalar, SourceError};
-use recipher_aead::{FixedType, FromScalar, Logical, Physical, Sink};
+use recipher_aead::{FixedType, FromScalar, Logical, Physical};
 use serde_json::Value;
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -392,8 +394,14 @@ const TOO_DEEP: &str = "a JSON document nested deeper than 127 levels";
 /// that would not open is a source error here and is never sealed.
 impl Encrypt for &JsonPlaintext {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = None;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = None;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &JsonPlaintext {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         // Depth first, with a walk that stops at the limit: writing a
         // document recurses once per level, so one nested deep enough would
         // overflow the stack before the parser below could refuse it.
@@ -422,14 +430,17 @@ impl Encrypt for &JsonPlaintext {
 /// wiped.
 impl Encrypt for JsonPlaintext {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = None;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (&self).visit(sink)
+    const NULL_TYPE: Option<FixedType> = None;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
     }
 }
 
-impl Scalar for &JsonPlaintext {}
-impl Scalar for JsonPlaintext {}
+impl Scalar for JsonPlaintext {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (&self).visit_scalar(sink)
+    }
+}
 
 /// A document reads exactly a text scalar that holds JSON text. The text
 /// is parsed where the cipher opened it, so no second copy of it is made.
@@ -446,14 +457,14 @@ impl FromScalar for JsonPlaintext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use recipher_aead::plaintext::Raw;
+    use recipher_aead::plaintext::{Raw, Sink};
     use recipher_aead::{Decrypt, Int};
     use serde_json::json;
 
     /// The text scalar a document describes itself as: what a `String`
     /// reads from the same sink.
     fn text(document: impl Encrypt) -> String {
-        document.visit(String::sink()).unwrap()
+        document.visit(String::sink().checked()).unwrap()
     }
 
     #[test]
@@ -464,7 +475,7 @@ mod tests {
         assert_eq!(sealed, r#"{"a":"é","b":[1,2.5,null]}"#);
         assert_eq!(text(document), sealed, "the owned form");
         assert_eq!(<&JsonPlaintext as Encrypt>::DEPTH, depth::SCALAR);
-        assert_eq!(<JsonPlaintext as Encrypt>::FIXED, None);
+        assert_eq!(<JsonPlaintext as Encrypt>::NULL_TYPE, None);
     }
 
     #[test]
@@ -481,7 +492,10 @@ mod tests {
             json!({"nested": {"list": [1, {"k": null}]}}),
         ] {
             let sealed = text(JsonPlaintext::from(value.clone()));
-            let read = sealed.as_str().visit(JsonPlaintext::sink()).unwrap();
+            let read = sealed
+                .as_str()
+                .visit(JsonPlaintext::sink().checked())
+                .unwrap();
             assert_eq!(read.value(), &value, "{sealed}");
         }
     }
@@ -500,7 +514,7 @@ mod tests {
         assert!(JsonPlaintext::parse(&sealed).is_ok());
 
         let deeper = JsonPlaintext::from(nested(128));
-        let refused = (&deeper).visit(String::sink()).unwrap_err();
+        let refused = (&deeper).visit(String::sink().checked()).unwrap_err();
         assert!(
             matches!(refused, recipher_aead::DecodeError::Source(_)),
             "the source refuses, not the sink: {refused:?}"
@@ -512,10 +526,10 @@ mod tests {
         };
         assert_eq!(source.to_string(), TOO_DEEP);
         // The owned form refuses the same way.
-        assert!(deeper.visit(String::sink()).is_err());
+        assert!(deeper.visit(String::sink().checked()).is_err());
         // So does a document far deeper than writing one could recurse.
         assert!(JsonPlaintext::from(nested(3_000))
-            .visit(String::sink())
+            .visit(String::sink().checked())
             .is_err());
     }
 
@@ -568,7 +582,7 @@ mod tests {
 
     #[test]
     fn only_json_text_reads_as_a_document() {
-        let refused = |value: Raw<'_>| value.visit(JsonPlaintext::sink()).is_err();
+        let refused = |value: Raw<'_>| value.visit(JsonPlaintext::sink().checked()).is_err();
         // Text that is not a document by the engine's rules.
         assert!(refused(Raw(None, Physical::Text("{"))));
         assert!(refused(Raw(None, Physical::Text(r#"{"a":1,"a":2}"#))));
@@ -579,18 +593,21 @@ mod tests {
         assert!(!refused(Raw(None, Physical::Text("1"))));
         // Text with a logical type is not plain text.
         assert!(refused(Raw(Some(Logical::Date), Physical::Text("1"))));
-        assert!(None::<i32>.visit(JsonPlaintext::sink()).is_err(), "a null");
+        assert!(
+            None::<i32>.visit(JsonPlaintext::sink().checked()).is_err(),
+            "a null"
+        );
         assert_eq!(<JsonPlaintext as FromScalar>::EXPECTED, "JSON document");
     }
 
     #[test]
     fn an_absent_document_is_none_and_a_json_null_is_a_document() {
         let absent = None::<JsonPlaintext>
-            .visit(Option::<JsonPlaintext>::sink())
+            .visit(Option::<JsonPlaintext>::sink().checked())
             .unwrap();
         assert!(absent.is_none());
         let null = Some(JsonPlaintext::from(Value::Null))
-            .visit(Option::<JsonPlaintext>::sink())
+            .visit(Option::<JsonPlaintext>::sink().checked())
             .unwrap()
             .expect("a JSON null is present");
         assert_eq!(null.value(), &Value::Null);

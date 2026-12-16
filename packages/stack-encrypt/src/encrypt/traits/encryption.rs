@@ -1,6 +1,6 @@
 //! The [`EncryptionDeclaration`] trait.
 
-use recipher_aead::plaintext::Step;
+use recipher_aead::plaintext::{Sink, Step};
 use recipher_aead::{EncryptError, Unencryptable};
 
 use crate::encrypt::{EncryptCall, EncryptFold, WalkError};
@@ -139,7 +139,11 @@ where
     // The sink borrows the declaration and `staged`, and the walk's `Ok`
     // value can borrow them too. So that value is dropped here, before the
     // declaration and `staged` move.
-    let walked = value.visit(declaration.sink(&mut staged)).map(drop);
+    // The value has any shape. The checked sink refuses, when the code
+    // runs, a shape that the declaration does not take.
+    let walked = value
+        .visit(declaration.sink(&mut staged).checked())
+        .map(drop);
     let staged = walked.map(|()| staged).map_err(walk_refusal);
     EncryptCall::new(declaration, staged, cipher)
 }
@@ -178,7 +182,7 @@ pub(crate) fn walk_refusal(error: WalkError) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use recipher_aead::plaintext::{Error as _, MapSink as _, Sink, SourceError};
+    use recipher_aead::plaintext::{AnySink, Error as _, MapSink as _, SourceError};
 
     use super::*;
     use crate::context::OuterContext;
@@ -205,7 +209,7 @@ mod tests {
     impl Encrypt for RepeatsAKey {
         fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
         where
-            S: Sink,
+            S: AnySink,
         {
             let mut map = sink.map(Some(2))?;
             1u64.visit(map.entry("a")?)?;
@@ -220,7 +224,7 @@ mod tests {
     impl Encrypt for DropsAnEntry {
         fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
         where
-            S: Sink,
+            S: AnySink,
         {
             let mut map = sink.map(Some(1))?;
             drop(map.entry("a")?);

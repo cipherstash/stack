@@ -2,6 +2,7 @@ use super::*;
 use crate::dynamic::test_frame::Tree;
 use crate::ErrorPayload;
 use recipher_aead::frame::{Frame, ARRAY};
+use recipher_aead::plaintext::{AnySink, TakesMap, TakesSeq};
 use recipher_aead::plaintext::{Int, Raw, SourceError, Width};
 
 fn s(value: &str) -> Tree {
@@ -197,7 +198,7 @@ fn a_source_failure_names_the_field_and_row_it_was_reading() {
         after_the_record: bool,
     }
     impl Encrypt for &Fails {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let fail = || {
                 <S::Error as recipher_aead::plaintext::Error>::source(SourceError::msg(
                     "getter threw",
@@ -272,7 +273,7 @@ fn a_source_failure_names_only_the_field_and_row_still_open() {
         BetweenRows,
     }
     impl Encrypt for &At {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let fail = || {
                 <S::Error as recipher_aead::plaintext::Error>::source(SourceError::msg(
                     "getter threw",
@@ -332,7 +333,7 @@ fn a_batch_element_left_unwritten_is_refused_naming_its_row() {
         dropped: usize,
     }
     impl Encrypt for &DropsARow {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(Some(2))?;
             for row in 0..2 {
                 let element = seq.element()?;
@@ -365,7 +366,7 @@ fn a_batch_element_left_unwritten_is_refused_naming_its_row() {
 fn an_unwritten_entry_is_refused_naming_it() {
     struct DropsAnEntry;
     impl Encrypt for &DropsAnEntry {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(None)?;
             let _ = map.entry("dropped")?;
             Raw(None, Physical::Int(Int::I32(1))).visit(map.entry("kept")?)?;
@@ -393,7 +394,7 @@ fn an_unwritten_entry_is_refused_naming_it() {
 fn a_row_that_is_a_known_logical_over_a_null_is_a_null() {
     struct Rows;
     impl recipher_aead::plaintext::Encrypt for &Rows {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(Some(1))?;
             Raw(Some(Logical::Date), Physical::Null).visit(seq.element()?)?;
             seq.end()

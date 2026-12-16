@@ -144,6 +144,7 @@
 //! reported as a successful decrypt. The encrypt-side refusal is what makes
 //! that a round-trip invariant rather than data loss.
 
+use recipher_aead::plaintext::{TakesMap, TakesSeq};
 use std::collections::BTreeSet;
 
 use self::source::check_field;
@@ -151,7 +152,7 @@ use self::source::{into_source_records, SourceRecord};
 use super::one_or_many::OneOrMany;
 use super::ValueKind;
 use recipher_aead::frame::{Frame, FrameWriter, OwnedFrame};
-use recipher_aead::plaintext::{Logical, MapSink, Physical, SeqSink, Sink};
+use recipher_aead::plaintext::{Logical, MapSink, Physical, SeqSink};
 use recipher_aead::Encrypt;
 use vitaminc_protected::{Controlled, Protected};
 

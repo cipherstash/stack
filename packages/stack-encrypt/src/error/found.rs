@@ -17,11 +17,12 @@
 //! a value and the keys of an object. Neither sink copies any part of a
 //! value.
 
+use recipher_aead::plaintext::{TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq};
 use std::cell::{Cell, RefCell};
 
 use recipher_aead::frame::{Frame, FrameWriteError};
 use recipher_aead::plaintext::{
-    Encrypt as _, EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
+    Encrypt as _, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
 };
 
 use crate::error::refusal::Found;
@@ -138,23 +139,42 @@ impl<'c> Probe<'c> {
 impl<'c> Sink for Probe<'c> {
     type Ok = ();
     type Error = FrameWriteError;
-    type Seq = Probe<'c>;
-    type Map = Probe<'c>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<'c> TakesScalar for Probe<'c> {
     fn scalar(self, logical: Option<Logical>, value: Physical<'_>) -> Result<(), FrameWriteError> {
         self.note(Found::scalar(logical, &value));
         Ok(())
+    }
+}
+
+impl<'c> TakesNull for Probe<'c> {
+    fn null(self) -> Result<(), FrameWriteError> {
+        self.scalar(None, Physical::Null)
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), FrameWriteError> {
         self.note(Found::Null);
         Ok(())
     }
+}
+
+impl<'c> TakesSeq for Probe<'c> {
+    type Seq = Probe<'c>;
 
     fn seq(self, _: Option<usize>) -> Result<Probe<'c>, FrameWriteError> {
         self.note(Found::Kind(ValueKind::Array));
         Ok(Probe::past())
     }
+}
+
+impl<'c> TakesMap for Probe<'c> {
+    type Map = Probe<'c>;
 
     fn map(self, _: Option<usize>) -> Result<Probe<'c>, FrameWriteError> {
         self.note(Found::Kind(ValueKind::Object));
@@ -165,10 +185,14 @@ impl<'c> Sink for Probe<'c> {
             keys: self.keys,
         })
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), FrameWriteError> {
+impl<'c> TakesPassthrough for Probe<'c> {
+    type Passthrough = Probe<'c>;
+
+    fn passthrough(self) -> Result<Probe<'c>, FrameWriteError> {
         self.note(Found::Passthrough);
-        Ok(())
+        Ok(Probe::past())
     }
 }
 
@@ -223,27 +247,50 @@ struct Lookup<'k, 'c> {
 impl<'k, 'c> Sink for Lookup<'k, 'c> {
     type Ok = ();
     type Error = FrameWriteError;
-    type Seq = Probe<'c>;
-    type Map = Lookup<'k, 'c>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<'k, 'c> TakesScalar for Lookup<'k, 'c> {
     fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), FrameWriteError> {
         Ok(())
+    }
+}
+
+impl<'k, 'c> TakesNull for Lookup<'k, 'c> {
+    fn null(self) -> Result<(), FrameWriteError> {
+        self.scalar(None, Physical::Null)
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), FrameWriteError> {
         Ok(())
     }
+}
+
+impl<'k, 'c> TakesSeq for Lookup<'k, 'c> {
+    type Seq = Probe<'c>;
 
     fn seq(self, _: Option<usize>) -> Result<Probe<'c>, FrameWriteError> {
         Ok(Probe::past())
     }
+}
+
+impl<'k, 'c> TakesMap for Lookup<'k, 'c> {
+    type Map = Lookup<'k, 'c>;
 
     fn map(self, _: Option<usize>) -> Result<Self, FrameWriteError> {
         Ok(self)
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), FrameWriteError> {
-        Ok(())
+impl<'k, 'c> TakesPassthrough for Lookup<'k, 'c> {
+    type Passthrough = Probe<'c>;
+
+    fn passthrough(self) -> Result<Probe<'c>, FrameWriteError> {
+        Ok(Probe::past())
     }
 }
 

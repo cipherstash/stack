@@ -31,14 +31,12 @@
 //! going to be **stored** should come from the record path, where it shares
 //! one context with the ciphertext beside it.
 
+use recipher_aead::plaintext::{Checked, ScalarOrNullOnly, TakesNull, TakesScalar};
 use std::collections::BTreeSet;
-use std::convert::Infallible;
-use std::marker::PhantomData;
 
 use recipher_aead::frame::OwnedFrame;
 use recipher_aead::plaintext::{
-    Error as SinkError, FixedType, Float, Int, Logical, MapSink, Physical, SeqSink, Sink,
-    SourceError,
+    Error as SinkError, FixedType, Float, Int, Logical, Physical, Sink, SourceError,
 };
 use recipher_aead::{EncryptRef, FromScalar};
 use recipher_normalize::{domain_of, normalize, NormalizeError};
@@ -835,8 +833,13 @@ where
 pub(super) struct OneScalar<F>(F);
 
 impl<F> OneScalar<F> {
-    pub(super) fn new(f: F) -> Self {
-        Self(f)
+    /// The sink, as a sink of any shape. It refuses a sequence, a map and a
+    /// passthrough when the code runs.
+    pub(super) fn new<T>(f: F) -> Checked<Self, ScalarOrNullOnly>
+    where
+        F: FnOnce(Option<Logical>, Physical<'_>) -> Result<T, Option<Error>>,
+    {
+        Self(f).checked()
     }
 }
 
@@ -850,112 +853,42 @@ impl SinkError for Refused {
     }
 }
 
+/// The checked sink refuses a sequence, a map and a passthrough with
+/// `Refused(None)`.
 impl<T, F> Sink for OneScalar<F>
 where
     F: FnOnce(Option<Logical>, Physical<'_>) -> Result<T, Option<Error>>,
 {
     type Ok = T;
     type Error = Refused;
-    type Seq = NoContainer<T>;
-    type Map = NoContainer<T>;
+    type Checked = Checked<Self, ScalarOrNullOnly>;
 
+    fn checked(self) -> Self::Checked {
+        Checked::refusing(self, |_| Refused(None))
+    }
+}
+
+impl<T, F> TakesScalar for OneScalar<F>
+where
+    F: FnOnce(Option<Logical>, Physical<'_>) -> Result<T, Option<Error>>,
+{
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<T, Refused> {
         (self.0)(ty, value).map_err(Refused)
+    }
+}
+
+impl<T, F> TakesNull for OneScalar<F>
+where
+    F: FnOnce(Option<Logical>, Physical<'_>) -> Result<T, Option<Error>>,
+{
+    fn null(self) -> Result<T, Refused> {
+        self.scalar(None, Physical::Null)
     }
 
     /// A typed null is a null to a term: its type hides its length when
     /// sealed, which a term does not seal.
     fn typed_null(self, _: FixedType) -> Result<T, Refused> {
         self.scalar(None, Physical::Null)
-    }
-
-    fn seq(self, _: Option<usize>) -> Result<NoContainer<T>, Refused> {
-        Err(Refused(None))
-    }
-
-    fn map(self, _: Option<usize>) -> Result<NoContainer<T>, Refused> {
-        Err(Refused(None))
-    }
-
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<T, Refused> {
-        Err(Refused(None))
-    }
-}
-
-/// The container sinks a [`OneScalar`] never makes: it refuses a sequence
-/// or a map before one exists, so this type has no values and its methods
-/// cannot be called.
-pub(super) enum NoContainer<T> {
-    #[allow(dead_code)]
-    Never(Infallible, PhantomData<T>),
-}
-
-impl<T> NoContainer<T> {
-    fn unreachable(&self) -> ! {
-        match *self {
-            NoContainer::Never(never, _) => match never {},
-        }
-    }
-}
-
-impl<T> Sink for NoContainer<T> {
-    type Ok = T;
-    type Error = Refused;
-    type Seq = Self;
-    type Map = Self;
-
-    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<T, Refused> {
-        self.unreachable()
-    }
-
-    fn typed_null(self, _: FixedType) -> Result<T, Refused> {
-        self.unreachable()
-    }
-
-    fn seq(self, _: Option<usize>) -> Result<Self, Refused> {
-        self.unreachable()
-    }
-
-    fn map(self, _: Option<usize>) -> Result<Self, Refused> {
-        self.unreachable()
-    }
-
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<T, Refused> {
-        self.unreachable()
-    }
-}
-
-impl<T> SeqSink for NoContainer<T> {
-    type Ok = T;
-    type Error = Refused;
-    type Element<'s>
-        = Self
-    where
-        Self: 's;
-
-    fn element(&mut self) -> Result<Self, Refused> {
-        self.unreachable()
-    }
-
-    fn end(self) -> Result<T, Refused> {
-        self.unreachable()
-    }
-}
-
-impl<T> MapSink for NoContainer<T> {
-    type Ok = T;
-    type Error = Refused;
-    type Entry<'s>
-        = Self
-    where
-        Self: 's;
-
-    fn entry(&mut self, _: &str) -> Result<Self, Refused> {
-        self.unreachable()
-    }
-
-    fn end(self) -> Result<T, Refused> {
-        self.unreachable()
     }
 }
 

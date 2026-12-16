@@ -1,12 +1,12 @@
-error[E0277]: the trait bound `for<'a> &'a Profile: Scalar` is not satisfied
+error[E0277]: the trait bound `for<'a> &'a Profile: stack_encrypt::dynamic::plaintext::Scalar` is not satisfied
   --> tests/ui/opaque_blob_requires_the_wrapper.rs:16:35
    |
 16 |     let _refused = keyset.encrypt(profile).await.unwrap();
-   |                           ------- ^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a Profile`
+   |                           ------- ^^^^^^^ the trait `for<'a> stack_encrypt::dynamic::plaintext::Scalar` is not implemented for `&'a Profile`
    |                           |
    |                           required by a bound introduced by this call
    |
-   = help: the following other types implement trait `Scalar`:
+   = help: the following other types implement trait `stack_encrypt::dynamic::plaintext::Scalar`:
              &&'b T
              &'a Protected<T>
              &JsonPlaintext

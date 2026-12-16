@@ -37,11 +37,14 @@
 //! was writing. So the caller can report where the error happened. An
 //! error that happens outside the value of any field names no field.
 
+use recipher_aead::plaintext::{
+    Discard, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+};
 use std::cell::{Cell, RefCell};
 
 use recipher_aead::frame::{FrameMap, FrameSeq, FrameWriteError, FrameWriter, OwnedFrame};
 use recipher_aead::plaintext::{
-    Encrypt, EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
+    Encrypt, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
 };
 use vitaminc_protected::Buffer;
 
@@ -378,9 +381,14 @@ struct SourceSink<'f>(&'f Cursor);
 impl<'f> Sink for SourceSink<'f> {
     type Ok = OneOrMany<RawRecord>;
     type Error = FrameWriteError;
-    type Seq = BatchSink<'f>;
-    type Map = RecordMap<'f, TopRecord>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<'f> TakesScalar for SourceSink<'f> {
     fn scalar(
         self,
         logical: Option<Logical>,
@@ -390,10 +398,20 @@ impl<'f> Sink for SourceSink<'f> {
             logical, &value,
         )))))
     }
+}
+
+impl<'f> TakesNull for SourceSink<'f> {
+    fn null(self) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
+        self.scalar(None, Physical::Null)
+    }
 
     fn typed_null(self, _: FixedType) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::Null))))
     }
+}
+
+impl<'f> TakesSeq for SourceSink<'f> {
+    type Seq = BatchSink<'f>;
 
     fn seq(self, _: Option<usize>) -> Result<BatchSink<'f>, FrameWriteError> {
         Ok(BatchSink {
@@ -402,16 +420,21 @@ impl<'f> Sink for SourceSink<'f> {
             begun: 0,
         })
     }
+}
+
+impl<'f> TakesMap for SourceSink<'f> {
+    type Map = RecordMap<'f, TopRecord>;
 
     fn map(self, _: Option<usize>) -> Result<RecordMap<'f, TopRecord>, FrameWriteError> {
         Ok(RecordMap::new(self.0, TopRecord))
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(
-        self,
-        _: &P,
-    ) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
-        Ok(OneOrMany::One(Err(NotARecord(Found::Passthrough))))
+impl<'f> TakesPassthrough for SourceSink<'f> {
+    type Passthrough = NotARecordAfter<TopRecord>;
+
+    fn passthrough(self) -> Result<Self::Passthrough, FrameWriteError> {
+        Ok(NotARecordAfter(TopRecord))
     }
 }
 
@@ -478,33 +501,55 @@ struct ElementSink<'f, 's> {
 impl<'f, 's> Sink for ElementSink<'f, 's> {
     type Ok = ();
     type Error = FrameWriteError;
-    type Seq = RecordSeq<'s>;
-    type Map = RecordMap<'f, BatchRecord<'s>>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<'f, 's> TakesScalar for ElementSink<'f, 's> {
     fn scalar(self, logical: Option<Logical>, value: Physical<'_>) -> Result<(), FrameWriteError> {
         self.record
             .put(Err(NotARecord(Found::scalar(logical, &value))));
         Ok(())
+    }
+}
+
+impl<'f, 's> TakesNull for ElementSink<'f, 's> {
+    fn null(self) -> Result<(), FrameWriteError> {
+        self.scalar(None, Physical::Null)
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), FrameWriteError> {
         self.record.put(Err(NotARecord(Found::Null)));
         Ok(())
     }
+}
+
+impl<'f, 's> TakesSeq for ElementSink<'f, 's> {
+    type Seq = RecordSeq<'s>;
 
     fn seq(self, _: Option<usize>) -> Result<RecordSeq<'s>, FrameWriteError> {
         Ok(RecordSeq {
             record: self.record,
         })
     }
+}
+
+impl<'f, 's> TakesMap for ElementSink<'f, 's> {
+    type Map = RecordMap<'f, BatchRecord<'s>>;
 
     fn map(self, _: Option<usize>) -> Result<RecordMap<'f, BatchRecord<'s>>, FrameWriteError> {
         Ok(RecordMap::new(self.cursor, self.record))
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), FrameWriteError> {
-        self.record.put(Err(NotARecord(Found::Passthrough)));
-        Ok(())
+impl<'f, 's> TakesPassthrough for ElementSink<'f, 's> {
+    type Passthrough = NotARecordAfter<BatchRecord<'s>>;
+
+    fn passthrough(self) -> Result<Self::Passthrough, FrameWriteError> {
+        Ok(NotARecordAfter(self.record))
     }
 }
 
@@ -520,12 +565,12 @@ impl SeqSink for RecordSeq<'_> {
     type Ok = ();
     type Error = FrameWriteError;
     type Element<'e>
-        = Discard
+        = Discard<FrameWriteError>
     where
         Self: 'e;
 
-    fn element(&mut self) -> Result<Discard, FrameWriteError> {
-        Ok(Discard)
+    fn element(&mut self) -> Result<Discard<FrameWriteError>, FrameWriteError> {
+        Ok(Discard::new())
     }
 
     fn end(self) -> Result<(), FrameWriteError> {
@@ -535,68 +580,98 @@ impl SeqSink for RecordSeq<'_> {
     }
 }
 
-/// A sink that keeps nothing: it reads past a value that is not a record,
-/// so none of the value's plaintext is copied.
-struct Discard;
+/// A sink for a passthrough that stands where a record should be. It
+/// takes the subtree and keeps nothing of it. When the subtree ends, it
+/// puts "not a record: a passthrough" in the place of the record.
+struct NotARecordAfter<O>(O);
 
-impl Sink for Discard {
-    type Ok = ();
-    type Error = FrameWriteError;
-    type Seq = Discard;
-    type Map = Discard;
-
-    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), FrameWriteError> {
-        Ok(())
-    }
-
-    fn typed_null(self, _: FixedType) -> Result<(), FrameWriteError> {
-        Ok(())
-    }
-
-    fn seq(self, _: Option<usize>) -> Result<Discard, FrameWriteError> {
-        Ok(Discard)
-    }
-
-    fn map(self, _: Option<usize>) -> Result<Discard, FrameWriteError> {
-        Ok(Discard)
-    }
-
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), FrameWriteError> {
-        Ok(())
+impl<O: PutRecord> NotARecordAfter<O> {
+    fn done(self) -> O::Ok {
+        self.0.put(Err(NotARecord(Found::Passthrough)))
     }
 }
 
-impl SeqSink for Discard {
-    type Ok = ();
+impl<O: PutRecord> Sink for NotARecordAfter<O> {
+    type Ok = O::Ok;
+    type Error = FrameWriteError;
+    type Checked = Self;
+
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<O: PutRecord> TakesScalar for NotARecordAfter<O> {
+    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<O::Ok, FrameWriteError> {
+        Ok(self.done())
+    }
+}
+
+impl<O: PutRecord> TakesNull for NotARecordAfter<O> {
+    fn null(self) -> Result<O::Ok, FrameWriteError> {
+        Ok(self.done())
+    }
+
+    fn typed_null(self, _: FixedType) -> Result<O::Ok, FrameWriteError> {
+        Ok(self.done())
+    }
+}
+
+impl<O: PutRecord> TakesSeq for NotARecordAfter<O> {
+    type Seq = Self;
+
+    fn seq(self, _: Option<usize>) -> Result<Self, FrameWriteError> {
+        Ok(self)
+    }
+}
+
+impl<O: PutRecord> TakesMap for NotARecordAfter<O> {
+    type Map = Self;
+
+    fn map(self, _: Option<usize>) -> Result<Self, FrameWriteError> {
+        Ok(self)
+    }
+}
+
+impl<O: PutRecord> TakesPassthrough for NotARecordAfter<O> {
+    type Passthrough = Self;
+
+    fn passthrough(self) -> Result<Self, FrameWriteError> {
+        Ok(self)
+    }
+}
+
+impl<O: PutRecord> SeqSink for NotARecordAfter<O> {
+    type Ok = O::Ok;
     type Error = FrameWriteError;
     type Element<'e>
-        = Discard
+        = Discard<FrameWriteError>
     where
         Self: 'e;
 
-    fn element(&mut self) -> Result<Discard, FrameWriteError> {
-        Ok(Discard)
+    fn element(&mut self) -> Result<Discard<FrameWriteError>, FrameWriteError> {
+        Ok(Discard::new())
     }
 
-    fn end(self) -> Result<(), FrameWriteError> {
-        Ok(())
+    fn end(self) -> Result<O::Ok, FrameWriteError> {
+        Ok(self.done())
     }
 }
 
-impl MapSink for Discard {
-    type Ok = ();
+impl<O: PutRecord> MapSink for NotARecordAfter<O> {
+    type Ok = O::Ok;
     type Error = FrameWriteError;
     type Entry<'e>
-        = Discard
+        = Discard<FrameWriteError>
     where
         Self: 'e;
 
-    fn entry(&mut self, _: &str) -> Result<Discard, FrameWriteError> {
-        Ok(Discard)
+    fn entry(&mut self, _: &str) -> Result<Discard<FrameWriteError>, FrameWriteError> {
+        Ok(Discard::new())
     }
 
-    fn end(self) -> Result<(), FrameWriteError> {
-        Ok(())
+    fn end(self) -> Result<O::Ok, FrameWriteError> {
+        Ok(self.done())
     }
 }
 
@@ -669,13 +744,24 @@ struct FieldWriter<'s, 'f> {
 impl<'s, 'f> Sink for FieldWriter<'s, 'f> {
     type Ok = ();
     type Error = FrameWriteError;
-    type Seq = FieldSeq<'s, 'f>;
-    type Map = FieldMap<'s, 'f>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<'s, 'f> TakesScalar for FieldWriter<'s, 'f> {
     fn scalar(self, logical: Option<Logical>, value: Physical<'_>) -> Result<(), FrameWriteError> {
         self.writer.scalar(logical, value)?;
         self.cursor.field_done();
         Ok(())
+    }
+}
+
+impl<'s, 'f> TakesNull for FieldWriter<'s, 'f> {
+    fn null(self) -> Result<(), FrameWriteError> {
+        self.scalar(None, Physical::Null)
     }
 
     fn typed_null(self, ty: FixedType) -> Result<(), FrameWriteError> {
@@ -683,6 +769,10 @@ impl<'s, 'f> Sink for FieldWriter<'s, 'f> {
         self.cursor.field_done();
         Ok(())
     }
+}
+
+impl<'s, 'f> TakesSeq for FieldWriter<'s, 'f> {
+    type Seq = FieldSeq<'s, 'f>;
 
     fn seq(self, len: Option<usize>) -> Result<FieldSeq<'s, 'f>, FrameWriteError> {
         Ok(FieldSeq {
@@ -690,6 +780,10 @@ impl<'s, 'f> Sink for FieldWriter<'s, 'f> {
             cursor: self.cursor,
         })
     }
+}
+
+impl<'s, 'f> TakesMap for FieldWriter<'s, 'f> {
+    type Map = FieldMap<'s, 'f>;
 
     fn map(self, len: Option<usize>) -> Result<FieldMap<'s, 'f>, FrameWriteError> {
         Ok(FieldMap {
@@ -697,11 +791,17 @@ impl<'s, 'f> Sink for FieldWriter<'s, 'f> {
             cursor: self.cursor,
         })
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<(), FrameWriteError> {
-        self.writer.passthrough(value)?;
-        self.cursor.field_done();
-        Ok(())
+impl<'s, 'f> TakesPassthrough for FieldWriter<'s, 'f> {
+    type Passthrough = Self;
+
+    /// The field is finished when the subtree ends.
+    fn passthrough(self) -> Result<Self, FrameWriteError> {
+        Ok(FieldWriter {
+            writer: self.writer.passthrough()?,
+            cursor: self.cursor,
+        })
     }
 }
 

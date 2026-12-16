@@ -1,5 +1,6 @@
 use super::*;
 use crate::dynamic::test_frame::Tree;
+use recipher_aead::plaintext::{AnySink, TakesMap, TakesPassthrough};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use vitaminc_protected::AsProtectedRef as _;
@@ -6404,7 +6405,10 @@ mod every_refusal_names_its_field_and_reason {
                     .expect("a map");
                 let entry = map.entry(field).expect("an entry");
                 if hidden {
-                    entry.passthrough(&value).expect("written");
+                    entry
+                        .passthrough()
+                        .and_then(|sink| value.visit(sink))
+                        .expect("written");
                 } else {
                     value.visit(entry).expect("written");
                 }
@@ -6479,7 +6483,7 @@ mod every_refusal_names_its_field_and_reason {
         /// `email` in the second record.
         struct Fails;
         impl Encrypt for &Fails {
-            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
                 let mut seq = sink.seq(Some(2))?;
                 row(34).visit(seq.element()?)?;
                 let mut map = seq.element()?.map(Some(4))?;

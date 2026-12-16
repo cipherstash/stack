@@ -99,6 +99,7 @@ pub use pending::{CipherRef, PendingFuture, Request, Responses};
 #[cfg(feature = "dynamic")]
 pub(crate) use pending::{Step, YIELD_EVERY};
 
+use recipher_aead::plaintext::Sink;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use recipher_aead::seal::{open_with, OpenError};
@@ -942,7 +943,8 @@ pub(crate) fn open_plaintext(
 /// A value that is not a `T` is [`Error::OpenedType`]. Every leaf
 /// authenticated, so the value was sealed as another type, not altered.
 pub(crate) fn walk_opened<T: Decrypt>(opened: Node<Plaintext>) -> Result<T, Error> {
-    recipher_aead::walk(opened, T::sink()).map_err(|error| opened_error::<T>(error.with_cipher()))
+    recipher_aead::walk(opened, T::sink().checked())
+        .map_err(|error| opened_error::<T>(error.with_cipher()))
 }
 
 /// Open an encrypted value into `T`: [`open_plaintext`], then the opened

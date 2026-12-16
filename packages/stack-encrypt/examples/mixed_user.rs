@@ -37,6 +37,7 @@
 //! `CS_WORKSPACE_CRN` and `CS_CLIENT_ID` / `CS_CLIENT_KEY` instead (see the
 //! `zerokms_auth` example for the lookup order).
 
+use recipher_aead::plaintext::Sink;
 use recipher_aead::{Decrypt, Encrypt};
 use stack_encrypt::{CipherText, Label, StackCipher, StackCipherText};
 
@@ -74,9 +75,9 @@ fn describe(ciphertext: &StackCipherText, indent: usize) {
                         // Passthrough values are readable without any key:
                         // the frame of the value, in the clear.
                         let Ok(frame) = frame.parse() else { continue };
-                        if let Ok(v) = frame.visit(u32::sink()) {
+                        if let Ok(v) = frame.visit(u32::sink().checked()) {
                             println!("{pad}{key}: {v}  (passthrough, in the clear)");
-                        } else if let Ok(v) = frame.visit(String::sink()) {
+                        } else if let Ok(v) = frame.visit(String::sink().checked()) {
                             println!("{pad}{key}: {v:?}  (passthrough, in the clear)");
                         }
                     }

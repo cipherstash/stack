@@ -19,7 +19,7 @@ use common::leaves::{kept_cipher, parts};
 use common::{hex, unhex, CountingSource, DeterministicSource};
 use miette::Diagnostic as _;
 use recipher_aead::frame::{Frame, PASSTHROUGH};
-use recipher_aead::plaintext::{FixedType, Width};
+use recipher_aead::plaintext::{FixedType, Sink, Width};
 use serde::{Deserialize, Serialize};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, value as single, ValueKind};
 use stack_encrypt::index::json::JsonPlaintext;
@@ -291,7 +291,7 @@ where
     macro_rules! seal_as {
         ($ty:ty) => {{
             let value: $ty = stored
-                .visit(<$ty>::sink())
+                .visit(<$ty>::sink().checked())
                 .expect("the stored value as its Rust type");
             if context.is_empty() {
                 keyset.encrypt(value).await

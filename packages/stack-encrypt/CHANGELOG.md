@@ -74,6 +74,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     because a partition and a bind are still in the descriptor (#1566). A
     labelled value that has no form in a frame is refused with
     `label_kind`.
+- **Breaking: a sink has one trait for each shape that it takes.**
+  `recipher-aead` split its `Sink` trait, and this crate follows. No
+  stored or wire byte changes, and no value is accepted or refused that
+  was not before.
+  - A hand-written `Encrypt` is bounded by `AnySink`:
+    `fn visit<S: AnySink>(self, sink: S)`. The constant `FIXED` is now
+    `NULL_TYPE`. Derived types need no change.
+  - A passthrough is walked into a sink. Write
+    `value.visit(entry.passthrough()?)` where you wrote
+    `entry.passthrough(&value)`.
+  - A target's sink takes only the shapes of the target. To walk a value
+    of any shape into it, call `checked()` on it first:
+    `frame.visit(u32::sink().checked())`. `checked` is a method of
+    `recipher_aead::plaintext::Sink`. A value of the wrong shape is
+    refused with the same error as before.
+  - `EncryptFold::Sink` is still bounded by `Sink`. A declaration walks a
+    value into the checked sink.
+  - `JsonPlaintext` is a `Scalar`, as before. Its walk is
+    `Scalar::visit_scalar`.
 
 - **`SealedValue` is the one type for one sealed value.** The type
   `Ciphertext` is removed. `keyset.encrypt` returns a `SealedValue`, and
