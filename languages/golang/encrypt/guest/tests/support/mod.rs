@@ -12,8 +12,9 @@
 use stack_encrypt::dynamic::frame::{to_frame, Frame};
 use stack_encrypt::dynamic::frame::{FrameError, FrameWriteError};
 use stack_encrypt::dynamic::plaintext::{
-    visit_map, visit_seq, EncryptRef, Error as _, FixedType, Float, Int, Logical, MapSink,
-    Physical, SeqSink, Sink, SourceError,
+    visit_map, visit_seq, AnySink, EncryptRef, Error as _, FixedType, Float, Int, Logical, MapSink,
+    Physical, SeqSink, Sink, SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar,
+    TakesSeq,
 };
 use stack_encrypt::Controlled;
 use stack_encrypt::{DecodeError, Decrypt, Encrypt};
@@ -152,7 +153,7 @@ pub(crate) fn value_of<T: serde::Serialize>(answer: &T) -> Tree {
     Tree::from_frame(stack_encrypt::Controlled::risky_ref(&frame)).expect("a value")
 }
 
-fn scalar<S: Sink>(sink: S, ty: Option<Logical>, value: &Tree) -> Result<S::Ok, S::Error> {
+fn scalar<S: TakesScalar>(sink: S, ty: Option<Logical>, value: &Tree) -> Result<S::Ok, S::Error> {
     let physical = match value {
         Tree::Null => Physical::Null,
         Tree::Bool(b) => Physical::Bool(*b),
@@ -181,7 +182,7 @@ fn scalar<S: Sink>(sink: S, ty: Option<Logical>, value: &Tree) -> Result<S::Ok, 
 
 /// Walks the tree, leaving it where it is.
 impl Encrypt for &Tree {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             Tree::Undefined => sink.scalar(Some(Logical::Undefined), Physical::Null),
             Tree::Typed(ty, inner) => scalar(sink, Some(*ty), inner),
@@ -191,14 +192,14 @@ impl Encrypt for &Tree {
                 Some(entries.len()),
                 entries.iter().map(|(key, value)| (key.as_str(), value)),
             ),
-            Tree::Passthrough(inner) => sink.passthrough(&**inner),
+            Tree::Passthrough(inner) => inner.visit_ref(sink.passthrough()?),
             leaf => scalar(sink, None, leaf),
         }
     }
 }
 
 impl Encrypt for Tree {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self).visit(sink)
     }
 }
@@ -213,15 +214,22 @@ impl Decrypt for Tree {
 
 pub(crate) trait Put {
     type Ok;
+    /// This place, for a subtree that is a passthrough.
+    type Passed: Put<Ok = Self::Ok>;
     fn put(self, value: Tree) -> Self::Ok;
+    fn passed(self) -> Self::Passed;
 }
 
 pub(crate) struct Root;
 
 impl Put for Root {
     type Ok = Tree;
+    type Passed = Passed<Self>;
     fn put(self, value: Tree) -> Tree {
         value
+    }
+    fn passed(self) -> Passed<Self> {
+        Passed::of(self)
     }
 }
 
@@ -229,8 +237,12 @@ pub(crate) struct Element<'s>(&'s mut Vec<Tree>);
 
 impl Put for Element<'_> {
     type Ok = ();
+    type Passed = Passed<Self>;
     fn put(self, value: Tree) {
         self.0.push(value);
+    }
+    fn passed(self) -> Passed<Self> {
+        Passed::of(self)
     }
 }
 
@@ -238,8 +250,48 @@ pub(crate) struct Entry<'s>(&'s mut Vec<(String, Tree)>, String);
 
 impl Put for Entry<'_> {
     type Ok = ();
+    type Passed = Passed<Self>;
     fn put(self, value: Tree) {
         self.0.push((self.1, value));
+    }
+    fn passed(self) -> Passed<Self> {
+        Passed::of(self)
+    }
+}
+
+/// The place of a passthrough: the subtree goes into the place `out`, as a
+/// passthrough node.
+///
+/// A passthrough inside a passthrough has this same type, with one more in
+/// `inside`. A tree can nest passthroughs to any depth, so a type that
+/// grew with each one would have no end.
+pub(crate) struct Passed<O> {
+    out: O,
+    /// How many more passthrough nodes are around the subtree.
+    inside: usize,
+}
+
+impl<O> Passed<O> {
+    fn of(out: O) -> Self {
+        Self { out, inside: 0 }
+    }
+}
+
+impl<O: Put> Put for Passed<O> {
+    type Ok = O::Ok;
+    type Passed = Self;
+    fn put(self, value: Tree) -> O::Ok {
+        let mut value = Tree::Passthrough(Box::new(value));
+        for _ in 0..self.inside {
+            value = Tree::Passthrough(Box::new(value));
+        }
+        self.out.put(value)
+    }
+    fn passed(self) -> Self {
+        Self {
+            out: self.out,
+            inside: self.inside + 1,
+        }
     }
 }
 
@@ -270,9 +322,14 @@ fn physical(value: Physical<'_>) -> Tree {
 impl<O: Put> Sink for TreeSink<O> {
     type Ok = O::Ok;
     type Error = DecodeError;
-    type Seq = TreeSeq<O>;
-    type Map = TreeMap<O>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<O: Put> TakesScalar for TreeSink<O> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<O::Ok, DecodeError> {
         let value = match ty {
             None => physical(value),
@@ -281,10 +338,20 @@ impl<O: Put> Sink for TreeSink<O> {
         };
         Ok(self.0.put(value))
     }
+}
+
+impl<O: Put> TakesNull for TreeSink<O> {
+    fn null(self) -> Result<O::Ok, DecodeError> {
+        self.scalar(None, Physical::Null)
+    }
 
     fn typed_null(self, _: FixedType) -> Result<O::Ok, DecodeError> {
         Ok(self.0.put(Tree::Null))
     }
+}
+
+impl<O: Put> TakesSeq for TreeSink<O> {
+    type Seq = TreeSeq<O>;
 
     fn seq(self, _: Option<usize>) -> Result<TreeSeq<O>, DecodeError> {
         Ok(TreeSeq {
@@ -292,6 +359,10 @@ impl<O: Put> Sink for TreeSink<O> {
             items: Vec::new(),
         })
     }
+}
+
+impl<O: Put> TakesMap for TreeSink<O> {
+    type Map = TreeMap<O>;
 
     fn map(self, _: Option<usize>) -> Result<TreeMap<O>, DecodeError> {
         Ok(TreeMap {
@@ -299,10 +370,13 @@ impl<O: Put> Sink for TreeSink<O> {
             entries: Vec::new(),
         })
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<O::Ok, DecodeError> {
-        let inner = value.visit_ref(TreeSink(Root))?;
-        Ok(self.0.put(Tree::Passthrough(Box::new(inner))))
+impl<O: Put> TakesPassthrough for TreeSink<O> {
+    type Passthrough = TreeSink<O::Passed>;
+
+    fn passthrough(self) -> Result<Self::Passthrough, DecodeError> {
+        Ok(TreeSink(self.0.passed()))
     }
 }
 
