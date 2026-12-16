@@ -10,7 +10,7 @@ use eql_bindings::encryption::targets::{self as targets, Opener, Target, TargetE
 use eql_bindings::v4::text::{TextEq, TextEqQuery};
 use eql_bindings::{v4, Identifier};
 use eql_domains::{Term, CATALOG};
-use stack_encrypt::dynamic::{frame::OwnedFrame, ValueKind};
+use stack_encrypt::dynamic::{frame::OwnedFrame, plaintext::Sink as _, ValueKind};
 use stack_encrypt::{Decrypt, DecryptFrom, Encrypt, EncryptInto, Label};
 
 /// A Rust value as the engine's runtime plaintext: its frame.
@@ -34,7 +34,7 @@ fn text(value: &str) -> OwnedFrame {
 fn opened(value: OwnedFrame) -> String {
     let kind = value.frame().kind();
     value
-        .visit(String::sink())
+        .visit(String::sink().checked())
         .unwrap_or_else(|_| panic!("a text target opens to a string, not {kind:?}"))
 }
 

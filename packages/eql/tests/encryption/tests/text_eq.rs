@@ -6,7 +6,7 @@ use eql_bindings::v3::terms::{Ciphertext, Hmac256};
 use eql_bindings::v4::text::{TextEq, TextEqQuery};
 use eql_bindings::v4::SchemaVersion;
 use eql_bindings::Identifier;
-use recipher_aead::plaintext::Sink;
+use recipher_aead::plaintext::AnySink;
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::sealed::{Reader, Transcode};
 use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, NonEmpty};
@@ -399,12 +399,12 @@ async fn a_column_batches_generation_and_retrieval_under_the_same_descriptors() 
 #[derive(Clone, Zeroize)]
 struct WithoutSerde(String);
 impl Encrypt for WithoutSerde {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.0.visit(sink)
     }
 }
 impl Encrypt for &WithoutSerde {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.0).visit(sink)
     }
 }

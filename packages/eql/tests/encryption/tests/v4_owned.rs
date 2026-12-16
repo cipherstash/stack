@@ -651,7 +651,7 @@ mod the_ciphertext {
     use std::sync::Arc;
 
     use eql_bindings::v4::terms::Ciphertext;
-    use recipher_aead::plaintext::Sink;
+    use recipher_aead::plaintext::AnySink;
     use stack_encrypt::context::{AeadContext, RequiredContext};
     use stack_encrypt::target::EncryptTarget;
     use stack_encrypt::{nonempty, Encrypt};
@@ -672,13 +672,13 @@ mod the_ciphertext {
         }
     }
     impl Encrypt for Counted {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.text.visit(sink)
         }
     }
     /// Sealing a borrowed value reads the text in place.
     impl Encrypt for &Counted {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.text.as_str().visit(sink)
         }
     }

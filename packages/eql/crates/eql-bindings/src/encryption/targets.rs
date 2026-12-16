@@ -99,6 +99,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use stack_encrypt::context::{CallerContext, DeclaredContext, ExpectedContext, StoredContext};
 use stack_encrypt::dynamic::{
     frame::{Frame, OwnedFrame},
+    plaintext::Sink as _,
     TargetOptions, ValueKind,
 };
 use stack_encrypt::index::json::JsonOptions;
@@ -817,7 +818,7 @@ pub trait Plaintext:
         if value.kind() != Some(Self::KIND) {
             return Err(refused());
         }
-        value.visit(Self::sink()).map_err(|_| refused())
+        value.visit(Self::sink().checked()).map_err(|_| refused())
     }
 
     /// The opened plaintext, as the engine's runtime plaintext.
