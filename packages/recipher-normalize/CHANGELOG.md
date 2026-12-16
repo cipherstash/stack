@@ -8,6 +8,12 @@
   The crate depends on `recipher-aead`, the renamed `vitaminc-aead`.
   Every domain label and every term is the same as in 0.10.0.
 
+- **Breaking:** the terms sink follows the split of `Sink` in `recipher-aead`, one trait for each shape.
+  - `Terms` takes every shape, as before. Each shape is a method of its own trait: `TakesScalar`, `TakesNull`, `TakesSeq`, `TakesMap` and `TakesPassthrough`, all in `recipher_aead::plaintext`.
+  - `passthrough` takes no value. It returns the sink that the source walks the subtree into.
+  - `terms`, `terms_by`, `plan_with_terms` and `encrypt_with_terms` do not change.
+  - No term and no domain label changes. A value is refused for the same reason at the same path.
+
 ## [0.10.0] - 2026-11-19
 
 ### Index terms

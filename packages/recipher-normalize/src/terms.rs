@@ -15,12 +15,15 @@
 
 use core::marker::PhantomData;
 
-use recipher_aead::plaintext::{Error, Path, Step};
+use recipher_aead::plaintext::{
+    Discard, Error, Path, Step, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+};
 use recipher_aead::seal::Cipher;
-use recipher_aead::shape::{self, Locate, MapRules, SeqRules, Settle};
+use recipher_aead::shape::{self, Locate, MapRules, PassthroughSink, SeqRules, Settle, Slot};
+use recipher_aead::typed::{Either, Forward, Put};
 use recipher_aead::{
-    Encrypt, EncryptError, EncryptRef, EncryptSink, FixedType, IntoAad, Logical, MapSink, Node,
-    Physical, Plaintext, Refusal, SeqSink, Sink, SourceError, Tee,
+    Encrypt, EncryptError, EncryptSink, FixedType, IntoAad, Logical, MapSink, Node, Physical,
+    Plaintext, Refusal, SeqSink, Sink, SourceError, Tee,
 };
 
 use vitaminc_protected::OpaqueDebug;
@@ -418,12 +421,18 @@ impl<'t, E, N: Normalize> Terms<'t, E, N> {
     }
 }
 
+/// `Terms` takes every shape.
 impl<'t, E: Error, N: Normalize> Sink for Terms<'t, E, N> {
     type Ok = ();
     type Error = E;
-    type Seq = TermsSeq<'t, E, N>;
-    type Map = TermsMap<'t, E, N>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<E: Error, N: Normalize> TakesScalar for Terms<'_, E, N> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), E> {
         if let Some(rules) = &self.rules {
             shape::scalar(rules.depth, ty, &value, &self.at()).map_err(refused)?;
@@ -449,6 +458,12 @@ impl<'t, E: Error, N: Normalize> Sink for Terms<'t, E, N> {
         }
         Ok(())
     }
+}
+
+impl<E: Error, N: Normalize> TakesNull for Terms<'_, E, N> {
+    fn null(self) -> Result<(), E> {
+        self.scalar(None, Physical::Null)
+    }
 
     /// Indexed as a plain null. Equality has no width, so the type adds
     /// nothing: under [`Equality`] a typed null is the same term as a
@@ -456,6 +471,10 @@ impl<'t, E: Error, N: Normalize> Sink for Terms<'t, E, N> {
     fn typed_null(self, _: FixedType) -> Result<(), E> {
         self.scalar(None, Physical::Null)
     }
+}
+
+impl<'t, E: Error, N: Normalize> TakesSeq for Terms<'t, E, N> {
+    type Seq = TermsSeq<'t, E, N>;
 
     fn seq(self, _: Option<usize>) -> Result<Self::Seq, E> {
         let rules = match self.rules {
@@ -486,6 +505,10 @@ impl<'t, E: Error, N: Normalize> Sink for Terms<'t, E, N> {
             _error: PhantomData,
         })
     }
+}
+
+impl<'t, E: Error, N: Normalize> TakesMap for Terms<'t, E, N> {
+    type Map = TermsMap<'t, E, N>;
 
     fn map(self, _: Option<usize>) -> Result<Self::Map, E> {
         let rules = match self.rules {
@@ -515,21 +538,66 @@ impl<'t, E: Error, N: Normalize> Sink for Terms<'t, E, N> {
             _error: PhantomData,
         })
     }
+}
 
-    /// No terms. Keeping the shape rules, the subtree is framed, as
-    /// encryption frames it, and the frame dropped.
-    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<(), E> {
-        if let Some(rules) = self.rules {
-            let at = At {
-                place: &self.at,
-                keys: self.keys.as_str(),
-            };
-            shape::frame_passthrough(value.lend(), rules.depth, &at, refused)?;
-            if let Some(settle) = rules.settle {
-                settle.passthrough();
-            }
+/// The sink of a passthrough subtree, for [`Terms`].
+///
+/// Keeping the shape rules, it writes the subtree to a frame, as
+/// encryption frames it, and drops the frame. Beside an [`EncryptSink`]
+/// that keeps the rules, it keeps nothing.
+type TermsPassthrough<'t, E> = Forward<Either<PassthroughSink<E, Passed<'t>>, Discard<E>>, Dropped>;
+
+/// The place of a passthrough subtree, for [`Terms`]. The frame of the
+/// subtree is dropped here, and the container is told that the node was a
+/// passthrough.
+pub struct Passed<'t> {
+    keys: Keys<'t>,
+    at: Place<'t>,
+    settle: Option<Settle<'t>>,
+}
+
+impl Locate for Passed<'_> {
+    fn locate(&self, steps: &mut Vec<Step>) {
+        self.at.locate(self.keys.as_str(), steps);
+    }
+}
+
+impl Slot for Passed<'_> {
+    type Ok = ();
+
+    fn put(self, _frame: Node<Plaintext>) {
+        if let Some(settle) = self.settle {
+            settle.passthrough();
         }
-        Ok(())
+    }
+}
+
+/// Drops the result of the sink of a passthrough subtree, which is
+/// nothing.
+pub struct Dropped;
+
+impl<L, R> Put<Either<L, R>> for Dropped {
+    fn put(self, _: Either<L, R>) {}
+}
+
+/// No terms. Keeping the shape rules, the subtree is framed, as
+/// encryption frames it, and the frame dropped.
+impl<'t, E: Error, N: Normalize> TakesPassthrough for Terms<'t, E, N> {
+    type Passthrough = TermsPassthrough<'t, E>;
+
+    fn passthrough(self) -> Result<TermsPassthrough<'t, E>, E> {
+        let subtree = match self.rules {
+            Some(rules) => {
+                let at = Passed {
+                    keys: self.keys,
+                    at: self.at,
+                    settle: rules.settle,
+                };
+                Either::Left(PassthroughSink::open(rules.depth, at, refused::<E>)?)
+            }
+            None => Either::Right(Discard::new()),
+        };
+        Ok(Forward(subtree, Dropped))
     }
 }
 

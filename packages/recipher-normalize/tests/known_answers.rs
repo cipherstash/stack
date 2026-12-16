@@ -7,13 +7,14 @@
 //! The second half is the terms sink beside encryption.
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use recipher_aead::plaintext::{AnySink, EncryptRef, TakesPassthrough};
 use std::collections::BTreeMap;
 
 use recipher_aead::plaintext::kinds::jiff as conv;
 use recipher_aead::plaintext::render;
 use recipher_aead::seal::Cipher;
 use recipher_aead::{
-    Context, Encrypt, EncryptError, Float, Int, IntoAad, Logical, Physical, Refusal, SeqSink, Sink,
+    Context, Encrypt, EncryptError, Float, Int, IntoAad, Logical, Physical, Refusal, SeqSink,
     SourceError, TimeUnit, Unencryptable,
 };
 use recipher_normalize::{
@@ -1164,12 +1165,12 @@ fn encrypt_with_terms_seals_the_same_leaves_and_returns_the_terms() {
 fn scalars_without_a_domain_and_passthroughs_get_no_term_and_a_null_gets_one() {
     struct Doc;
     impl Encrypt for Doc {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             use recipher_aead::MapSink;
             let mut map = sink.map(Some(5))?;
             true.visit(map.entry("active")?)?;
             None::<u32>.visit(map.entry("missing")?)?;
-            map.entry("tenant")?.passthrough(&"acme")?;
+            "acme".visit_ref(map.entry("tenant")?.passthrough()?)?;
             recipher_aead::Raw(Some(Logical::Undefined), Physical::Null)
                 .visit(map.entry("undefined")?)?;
             "Ada".visit(map.entry("name")?)?;
@@ -1373,7 +1374,7 @@ fn terms_says_which_field_it_refused() {
 fn terms_passes_a_source_failure_through() {
     struct Throws;
     impl Encrypt for Throws {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(None)?;
             1u32.visit(seq.element()?)?;
             Err(<S::Error as recipher_aead::plaintext::Error>::source(
@@ -1414,7 +1415,7 @@ fn encrypt_with_terms_has_every_term_before_its_first_seal() {
     static WALKED: AtomicBool = AtomicBool::new(false);
     struct Source;
     impl Encrypt for Source {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let out = vec![1u32, 2].visit(sink);
             WALKED.store(true, Ordering::SeqCst);
             out
