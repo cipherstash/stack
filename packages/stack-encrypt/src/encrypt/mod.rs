@@ -203,7 +203,7 @@
 //! | [`ciphertext()`] | One scalar, or an `Option` of one | A type that is built from one scalar, or an `Option` of one |
 //! | A [`record()`] with a field | A struct with named fields, or a map | A type that is built from a map, such as a struct with named fields |
 //! | [`passthrough()`] | A value of any shape | Any type |
-//! | A declaration that is [data](crate::dynamic::DynamicDeclaration) | A value of any shape | Any type |
+//! | A declaration that is data | A value of any shape | Any type |
 //!
 //! ```compile_fail,E0277
 //! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
