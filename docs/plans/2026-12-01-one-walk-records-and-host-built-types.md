@@ -683,8 +683,9 @@ the plaintext struct must implement `Encrypt`. The derive attribute is
 
 **The shape of a value.** A declaration says the shape of the value that it
 takes. The sink traits were decided on 15 December 2026, and the traits of
-a value on 16 December 2026. The change is not merged. It is on the local
-branch `refactor/sink-traits-by-shape`.
+a value on 16 December 2026. The change is not merged. It is in two pull
+requests, PR #2114 and PR #2115, on top of PR #2106.
+[The order of work](#14-one-walk-declarations) says what each has.
 
 A spike tested it, as a module of `recipher-aead` on the local branch
 `spike/sink-traits-by-shape`. The spike is not merged. It has one file for
@@ -1962,22 +1963,27 @@ before that step. It has four parts:
 2. **The change with no change of behaviour.** The traits and every impl
    change, in the root workspace and in the detached workspaces. Every
    sink takes what it took before, through `Checked<S, Shape>`. No stored
-   byte changes, and no conformance corpus changes. `recipher-aead`, its
-   derive, and `recipher-frame` change first. They are done on the local
-   branch `refactor/sink-traits-by-shape`, and every other crate is still
-   to change. There are about 190 impls of `Encrypt` or
+   byte changes, and no conformance corpus changes. This part is PR #2114,
+   on top of PR #2106. It changed about 190 impls of `Encrypt` or
    `EncryptRef` that are written by hand, and about 115 of a sink trait.
-   About 115 of the first and 25 of the second are in tests. A type with
-   `#[derive(Encrypt)]` changes with the derive.
-3. **The guarantees.** The sink of `ciphertext()` takes a scalar only, and
-   the sink of a record takes a map only. `Encrypts<V>` and `Decrypts<T>`
-   are added, with a compile test and a message for each rule. The methods
-   that only refuse are deleted.
+   A type with `#[derive(Encrypt)]` changed with the derive.
+3. **The guarantees.** This part is two pull requests:
+   - **The value at the top of a call.** `Encrypts<V>` and `Decrypts<T>`
+     are added, with a compile test and a message for each rule. The sink
+     of a record takes a map only. This is PR #2115, on top of PR #2114.
+     It changes no stored byte. The sink of `ciphertext()` is not changed
+     in it. So a ciphertext that is a field of a record, or that is in the
+     data form, still seals a struct or a list as a tree.
+   - **The sink of `ciphertext()`, and a sequence.** The sink of
+     `ciphertext()` takes a scalar or a null only, and
+     `sequence().each(declaration)` is added. The two go together. A
+     ciphertext that refuses a list leaves a list with no declaration,
+     until a sequence exists. This pull request is not open yet.
 4. **The clean-up.** What the split makes redundant is removed, and the
    changelogs are written.
 
-Parts 2, 3, and 4 are a pull request each. Part 2 is large and changes no
-behaviour. Part 3 is small and changes behaviour.
+Part 2 is large and changes no behaviour. Part 3 is small and changes
+behaviour.
 
 **What a plan's declaration needs beyond the spike:**
 
