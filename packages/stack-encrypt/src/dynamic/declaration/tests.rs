@@ -3,6 +3,7 @@ use serde_json::json;
 use super::*;
 use crate::context::{label, TenantId, UniqueId};
 use crate::encrypt::ciphertext;
+use crate::error::refusal::Reason;
 use crate::tests::cipher;
 use crate::{nonempty, segment, CipherText, Error};
 
@@ -111,6 +112,61 @@ mod given_data_for_a_ciphertext {
             ["c"],
             "the one output should be the sealed value"
         );
+    }
+
+    /// The reason of a refusal of the caller's input.
+    fn reason_of<T>(result: &Result<T, Error>) -> Option<Reason> {
+        match result {
+            Err(Error::Input(refusal)) => refusal.reason(),
+            _ => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_sequence_as_not_a_scalar() {
+        let cipher = cipher().await;
+        let data = read(json!({ "ciphertext": { "path": ["users"] } })).expect("the data is read");
+
+        let refused = data.encrypt(vec![1u64, 2], &cipher.default_keyset()).await;
+
+        assert_eq!(
+            reason_of(&refused),
+            Some(Reason::NotAScalar),
+            "one ciphertext contains one scalar, got: {refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_map_as_not_a_scalar() {
+        let cipher = cipher().await;
+        let data = read(json!({ "ciphertext": { "path": ["users"] } })).expect("the data is read");
+        let map = std::collections::BTreeMap::from([("email", "ada@example.com")]);
+
+        let refused = data.encrypt(map, &cipher.default_keyset()).await;
+
+        assert_eq!(
+            reason_of(&refused),
+            Some(Reason::NotAScalar),
+            "one ciphertext contains one scalar, got: {refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn seals_a_null() {
+        let cipher = cipher().await;
+        let data = read(json!({ "ciphertext": { "path": ["users"] } })).expect("the data is read");
+
+        let encrypted = data
+            .clone()
+            .encrypt(None::<u64>, &cipher.default_keyset())
+            .await
+            .expect("a null should be sealed");
+        let opened: Option<u64> = data
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the null should decrypt");
+
+        assert_eq!(opened, None);
     }
 }
 

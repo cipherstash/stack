@@ -20,7 +20,7 @@ use crate::encrypt::{EncryptFold, WalkError};
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | A sequence, such as a `Vec` | [`EncryptSeq`](recipher_aead::EncryptSeq) |
 /// | `a` with a path, a partition or a bind | What `a` encrypts | |
 /// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What both `a` and `b` encrypt | |
-/// | A declaration that is data | A value of any shape. A ciphertext or a passthrough in the data takes every shape | [`Encrypt`](crate::Encrypt) |
+/// | A declaration that is data | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) |
 ///
 /// A struct is not one scalar, so a ciphertext does not encrypt it:
 ///

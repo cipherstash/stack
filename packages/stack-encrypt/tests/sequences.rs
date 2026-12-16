@@ -216,6 +216,23 @@ mod given_a_sequence_of_scalars {
     }
 
     #[tokio::test]
+    async fn refuses_an_element_that_is_not_a_scalar() {
+        let (cipher, sent) = recording_cipher().await;
+
+        let refused = sequence()
+            .each(ciphertext().path(segment!("users")).path(segment!("tags")))
+            .encrypt(vec![vec!["admin"], vec!["staff"]], &cipher.default_keyset())
+            .await;
+
+        assert_eq!(
+            reason_of(&refused),
+            Some(Reason::NotAScalar),
+            "a sequence is not one scalar, got: {refused:?}"
+        );
+        assert_eq!(requests(&sent), (0, 0), "a refused call asks for no key");
+    }
+
+    #[tokio::test]
     async fn does_not_decrypt_into_a_sequence_of_another_type() {
         let (cipher, _) = recording_cipher().await;
         let encrypted = tags_of_a_user()

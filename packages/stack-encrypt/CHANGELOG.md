@@ -147,9 +147,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A function that returns a declaration as `impl EncryptionDeclaration`
     must also say what it encrypts, such as `+ Encrypts<String>`. The same
     goes for `impl DecryptionDeclaration` and `Decrypts<T>`.
-  - The value of each field of a record is not checked by the compiler. A
-    ciphertext that is a field, and a ciphertext in a declaration that is
-    data, still seal a value of any shape.
+  - The value of each field of a record is not checked by the compiler.
+    The sink of the field's declaration checks it when the code runs.
   - `#[derive(Encrypt)]` on a newtype, such as `struct Email(String)`,
     writes an impl of `Encrypt` only. So `ciphertext()` does not encrypt a
     derived newtype, though `ciphertext()` decrypts into one. Give
@@ -161,6 +160,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `visit_scalar`. Before, `ciphertext()` called `visit`. Every type in
     this repository walks the same way through both methods. A `Scalar`
     impl written by hand must do the same, as the docs of `Scalar` say.
+
+- **Breaking: a ciphertext of a declaration seals one scalar, wherever it
+  is.** The sink of `ciphertext()` takes one scalar or a null, and no
+  other shape. Before, it sealed a sequence or a map as a tree of leaves
+  under `c`, when the ciphertext was a field of a record, or was in a
+  declaration that is data.
+  - A sequence, a map and a value in the clear are refused before any key
+    is requested. The refusal has the reason `not_a_scalar`.
+  - A `None` is sealed as a null, as before.
+  - To encrypt a sequence, use `sequence().each(ciphertext()..)`. Its
+    encrypted value is a sequence of the outputs of each element. That is
+    not the tree under `c` that a ciphertext wrote.
+  - To encrypt a value with named fields, use a record.
+  - Decryption is not changed. A stored tree under `c` still opens: as a
+    field of a record, into a type that is built from that shape.
+  - `EncryptFold::Sink` of `Ciphertext` and of `DynamicCiphertext` is a
+    sink that takes a scalar and a null. It was the sink that takes every
+    shape.
 
 - **`SealedValue` is the one type for one sealed value.** The type
   `Ciphertext` is removed. `keyset.encrypt` returns a `SealedValue`, and

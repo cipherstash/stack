@@ -76,6 +76,9 @@ pub enum Unencryptable {
     /// The sink takes a sequence, and the value is not one.
     #[error("value is not a sequence")]
     NotASequence,
+    /// The sink takes one scalar or a null, and the value is neither.
+    #[error("value is not a scalar")]
+    NotAScalar,
 }
 
 /// A value refused for its shape: the rule it broke, and where.
@@ -484,6 +487,19 @@ mod tests {
             assert_eq!(
                 Unencryptable::NotASequence.to_string(),
                 "value is not a sequence",
+                "the reason should say what the sink takes"
+            );
+        }
+    }
+
+    mod given_the_reason_of_a_sink_that_takes_a_scalar {
+        use super::*;
+
+        #[test]
+        fn says_the_reason_in_plain_words() {
+            assert_eq!(
+                Unencryptable::NotAScalar.to_string(),
+                "value is not a scalar",
                 "the reason should say what the sink takes"
             );
         }

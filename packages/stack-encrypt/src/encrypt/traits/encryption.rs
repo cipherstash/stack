@@ -168,6 +168,7 @@ pub(crate) fn walk_refusal(error: WalkError) -> Error {
                 Unencryptable::MissingKey => (Reason::FieldMissing, true),
                 Unencryptable::NotAMap => (Reason::NotAnObject, false),
                 Unencryptable::NotASequence => (Reason::NotAnArray, false),
+                Unencryptable::NotAScalar => (Reason::NotAScalar, false),
                 _ => (Reason::Unframeable, false),
             };
             let refused = refusal::Error::bad_source(reason);
@@ -184,12 +185,17 @@ pub(crate) fn walk_refusal(error: WalkError) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use recipher_aead::plaintext::{AnySink, Error as _, MapSink as _, SourceError};
+    use recipher_aead::plaintext::{
+        AnySink, Error as _, Logical, MapSink as _, Physical, SourceError, TakesScalar,
+    };
+    use recipher_aead::Scalar;
 
     use super::*;
     use crate::context::OuterContext;
     use crate::encrypt::traits::stage_any_shape;
-    use crate::encrypt::{ciphertext, outputs, passthrough, Declaration};
+    use crate::encrypt::{
+        ciphertext, outputs, passthrough, record, Declaration, RecordDeclaration as _,
+    };
     use crate::tests::cipher;
     use crate::{segment, CipherText, Encrypt};
     use crate::{Pending, StackCipherText};
@@ -218,6 +224,39 @@ mod tests {
             1u64.visit(map.entry("a")?)?;
             2u64.visit(map.entry("a")?)?;
             map.end()
+        }
+    }
+
+    /// A scalar that is not valid for the logical type that it gives.
+    struct NotADate;
+
+    impl Encrypt for NotADate {
+        fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: AnySink,
+        {
+            self.visit_scalar(sink)
+        }
+    }
+
+    impl Scalar for NotADate {
+        fn visit_scalar<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: TakesScalar,
+        {
+            sink.scalar(Some(Logical::Date), Physical::Text("not a date"))
+        }
+    }
+
+    /// A value that is a subtree in the clear.
+    struct InTheClear;
+
+    impl Encrypt for InTheClear {
+        fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: AnySink,
+        {
+            7u64.visit(sink.passthrough()?)
         }
     }
 
@@ -405,12 +444,15 @@ mod tests {
         use super::*;
 
         #[tokio::test]
-        async fn is_refused_as_a_repeated_key() {
+        async fn is_refused_as_a_repeated_key_by_a_record() {
             let cipher = cipher().await;
+            let record = record()
+                .path(segment!("users"))
+                .field("a", ciphertext().path(segment!("a")));
 
-            // A ciphertext does not encrypt a map, so the compiler refuses
-            // this value. `Unchecked` gives it to the sink all the same.
-            let refused = Unchecked(ciphertext().path(segment!("users")))
+            // The value has no trait of a map, so the compiler refuses it
+            // for a record. `Unchecked` gives it to the sink all the same.
+            let refused = Unchecked(record)
                 .encrypt(RepeatsAKey, &cipher.default_keyset())
                 .await;
 
@@ -418,6 +460,24 @@ mod tests {
                 refusal_of(&refused).and_then(refusal::Error::reason),
                 Some(Reason::RepeatedKey),
                 "expected the reason `repeated_key`, got: {refused:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn is_refused_as_not_a_scalar_by_a_ciphertext() {
+            let cipher = cipher().await;
+
+            // A ciphertext does not encrypt a map, so the compiler refuses
+            // this value. `Unchecked` gives it to the sink all the same.
+            // The sink refuses the map before it reads a key.
+            let refused = Unchecked(ciphertext().path(segment!("users")))
+                .encrypt(RepeatsAKey, &cipher.default_keyset())
+                .await;
+
+            assert_eq!(
+                refusal_of(&refused).and_then(refusal::Error::reason),
+                Some(Reason::NotAScalar),
+                "expected the reason `not_a_scalar`, got: {refused:?}"
             );
         }
 
@@ -444,10 +504,10 @@ mod tests {
         async fn is_refused_as_unframeable() {
             let cipher = cipher().await;
 
-            // A ciphertext does not encrypt a map, so the compiler refuses
-            // this value. `Unchecked` gives it to the sink all the same.
-            let refused = Unchecked(ciphertext().path(segment!("users")))
-                .encrypt(DropsAnEntry, &cipher.default_keyset())
+            // The scalar is text, and it says that it is a date.
+            let refused = ciphertext()
+                .path(segment!("users"))
+                .encrypt(NotADate, &cipher.default_keyset())
                 .await;
 
             assert_eq!(
@@ -469,6 +529,61 @@ mod tests {
                 refusal_of(&refused).and_then(refusal::Error::reason),
                 Some(Reason::Unframeable),
                 "expected the reason `unframeable`, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_a_ciphertext_and_a_value_that_is_not_one_scalar {
+        use super::*;
+
+        /// The reason that a ciphertext refuses `value` for, if it does.
+        /// The compiler refuses each of these values for a ciphertext.
+        /// `Unchecked` gives it to the sink all the same, as a field of a
+        /// record does.
+        async fn reason_for(value: impl Encrypt) -> Option<Reason> {
+            let cipher = cipher().await;
+            let refused = Unchecked(ciphertext().path(segment!("users")))
+                .encrypt(value, &cipher.default_keyset())
+                .await;
+            refusal_of(&refused).and_then(refusal::Error::reason)
+        }
+
+        #[tokio::test]
+        async fn refuses_a_sequence_as_not_a_scalar() {
+            assert_eq!(reason_for(vec![1u64, 2]).await, Some(Reason::NotAScalar));
+        }
+
+        #[tokio::test]
+        async fn refuses_a_sequence_with_no_element_as_not_a_scalar() {
+            assert_eq!(
+                reason_for(Vec::<u64>::new()).await,
+                Some(Reason::NotAScalar)
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_a_map_as_not_a_scalar() {
+            let map = std::collections::BTreeMap::from([("a", 1u64)]);
+
+            assert_eq!(reason_for(map).await, Some(Reason::NotAScalar));
+        }
+
+        #[tokio::test]
+        async fn refuses_a_value_in_the_clear_as_not_a_scalar() {
+            assert_eq!(reason_for(InTheClear).await, Some(Reason::NotAScalar));
+        }
+
+        #[tokio::test]
+        async fn takes_a_null() {
+            let cipher = cipher().await;
+
+            let encrypted = Unchecked(ciphertext().path(segment!("users")))
+                .encrypt(None::<u64>, &cipher.default_keyset())
+                .await;
+
+            assert!(
+                encrypted.is_ok(),
+                "a null should be sealed, got: {encrypted:?}"
             );
         }
     }

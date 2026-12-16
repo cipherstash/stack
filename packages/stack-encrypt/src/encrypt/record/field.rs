@@ -427,7 +427,8 @@ where
         field.walked = true;
         // The compiler does not check the shape of a field's value. So the
         // value goes to the checked sink of the field's declaration. A
-        // ciphertext or a passthrough field takes every shape.
+        // ciphertext field refuses a value that is not a scalar or a null.
+        // A passthrough field takes every shape.
         Ok(Either::Right(self.2.sink(&mut field.staged).checked()))
     }
 
@@ -704,7 +705,8 @@ where
 ///
 /// The compiler does not check the value of each field. The value of a
 /// field goes to the checked sink of the field's declaration. A ciphertext
-/// or a passthrough field takes every shape.
+/// field refuses a value that is not a scalar or a null, when the code
+/// runs. A passthrough field takes every shape.
 // The compiler reports this impl's own bound, with the text of the trait,
 // and does not go on to the bound inside it.
 #[diagnostic::do_not_recommend]

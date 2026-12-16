@@ -19,7 +19,7 @@
 //!
 //! | Operation | Output key | The node |
 //! |---|---|---|
-//! | [`ciphertext()`] | `c` | The sealed value |
+//! | [`ciphertext()`] | `c` | The sealed value: one scalar, or a null |
 //! | [`passthrough()`] | `passthrough` | The value in the clear, not authenticated |
 //!
 //! A [`ciphertext()`] also writes one node for each
@@ -93,9 +93,11 @@
 //!
 //! - the value lacks a field of the record;
 //! - the value has an entry that no field takes, or one entry twice;
+//! - the value of a field has a shape that the declaration of the field
+//!   does not take, such as a sequence in a field with a [`ciphertext()`];
 //! - two fields of the record have one name.
 //!
-//! The walk of the value gives the first two. So the call is refused
+//! The walk of the value gives the first three. So the call is refused
 //! before the fold starts.
 //!
 //! To decrypt, a record opens the fields that the encrypted record has. A
@@ -274,12 +276,13 @@
 //!
 //! - The value of each field of a record. A record joins its fields to the
 //!   entries of the value by name, when the code runs. A ciphertext that
-//!   is a field takes a value of any shape. That ciphertext seals a struct
-//!   or a list as a tree of values.
+//!   is a field refuses a value that is not a scalar or a null, when the
+//!   code runs.
 //! - The value of each element of a sequence. A sequence gives each
 //!   element to the checked sink of the declaration inside it.
-//! - A value given to a declaration that is data. A ciphertext or a
-//!   passthrough in the data takes a value of any shape.
+//! - A value given to a declaration that is data. A ciphertext in the data
+//!   refuses a value that is not a scalar or a null, when the code runs. A
+//!   passthrough in the data takes every shape.
 //! - The type that a [`passthrough()`], or a declaration that is data,
 //!   decrypts into. The decrypt checks the value against that type when
 //!   the code runs.

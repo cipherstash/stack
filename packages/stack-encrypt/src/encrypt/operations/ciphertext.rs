@@ -1,7 +1,12 @@
 //! The [`ciphertext()`] operation.
 
-use recipher_aead::plaintext::TakesScalar;
-use recipher_aead::{Decrypt, EncryptSink, Plaintext, ScalarOrNull};
+use recipher_aead::plaintext::{
+    Checked, FixedType, Logical, Path as PlacePath, Physical, ScalarOrNullOnly, Sink, TakesNull,
+    TakesScalar,
+};
+use recipher_aead::{
+    Decrypt, EncryptError, EncryptSink, Plaintext, Refusal, ScalarOrNull, Unencryptable,
+};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -24,7 +29,17 @@ pub struct Ciphertext;
 
 /// Seal the value, under the ciphertext context of the declaration.
 ///
-/// The output is the sealed value, under the key `c`.
+/// The value is one scalar, or a null. The output is the sealed value,
+/// under the key `c`.
+///
+/// One ciphertext contains one scalar. A sequence, a map and a value in
+/// the clear are refused: by the compiler when the value is given to
+/// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt), and when
+/// the code runs for the value of a field of a record, for an element of a
+/// sequence, and for a declaration that is data. The refusal has the
+/// reason `not_a_scalar`, and no key is requested. A sequence has
+/// [`sequence()`](crate::encrypt::sequence()), and a value with named
+/// fields has [`record()`](crate::encrypt::record()).
 ///
 /// A ciphertext needs a context. So this declaration cannot run until an
 /// adapter gives it one, such as
@@ -49,13 +64,55 @@ impl Declaration for Ciphertext {
     }
 }
 
+/// The sink of a ciphertext. It takes one scalar, or a null. The scalar is
+/// staged as one plaintext leaf.
+///
+/// It takes no sequence, no map and no value in the clear. One ciphertext
+/// contains one scalar: a sequence has
+/// [`sequence()`](crate::encrypt::sequence()), and a value with named
+/// fields has [`record()`](crate::encrypt::record()).
+pub struct CiphertextSink<'s>(EncryptSink<Unspecified, &'s mut Option<Node<Plaintext>>>);
+
+/// A ciphertext takes a scalar or a null. Its checked sink refuses every
+/// other shape as not a scalar.
+impl Sink for CiphertextSink<'_> {
+    type Ok = ();
+    type Error = WalkError;
+    type Checked = Checked<Self, ScalarOrNullOnly>;
+
+    fn checked(self) -> Self::Checked {
+        Checked::refusing(self, |_| {
+            EncryptError::Shape(Refusal::new(
+                Unencryptable::NotAScalar,
+                PlacePath::new(Vec::new()),
+            ))
+        })
+    }
+}
+
+impl TakesScalar for CiphertextSink<'_> {
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), WalkError> {
+        self.0.scalar(ty, value)
+    }
+}
+
+impl TakesNull for CiphertextSink<'_> {
+    fn null(self) -> Result<(), WalkError> {
+        self.0.null()
+    }
+
+    fn typed_null(self, ty: FixedType) -> Result<(), WalkError> {
+        self.0.typed_null(ty)
+    }
+}
+
 impl EncryptFold for Ciphertext {
-    /// The value as a tree of plaintext leaves, or `None` before the walk.
+    /// The scalar as one plaintext leaf, or `None` before the walk.
     type StagedPlaintext = Option<Node<Plaintext>>;
-    type Sink<'s> = EncryptSink<Unspecified, &'s mut Option<Node<Plaintext>>>;
+    type Sink<'s> = CiphertextSink<'s>;
 
     fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        EncryptSink::into(staged)
+        CiphertextSink(EncryptSink::into(staged))
     }
 
     fn fold_encrypt<'a, K>(
@@ -213,7 +270,7 @@ mod tests {
     ) -> Result<StackCipherText, Error> {
         let declaration = ciphertext();
         let mut staged = None;
-        let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
+        let walked = 7u64.visit(declaration.sink(&mut staged).checked()).is_ok();
         assert!(walked, "the walk should take the value");
         declaration
             .fold_encrypt(staged, &cipher.default_keyset(), outer)

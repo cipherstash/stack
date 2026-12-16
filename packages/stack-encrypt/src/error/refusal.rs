@@ -994,6 +994,10 @@ reasons! {
         /// passthrough, or `undefined`. The null can be plain or typed.
         /// [`Error::found`] returns the kind of the value
         /// ([`value::encrypt`](crate::dynamic::value::encrypt)).
+        ///
+        /// A [`ciphertext()`](crate::encrypt::ciphertext) of a declaration
+        /// gives this reason for an array, an object or a passthrough. It
+        /// takes a null, and it names no kind.
         NotAScalar => "not_a_scalar", "the value is not a scalar, and one ciphertext contains one scalar";
         /// A stored field is not a map of outputs.
         OutputsNotMap => "outputs_not_map", "a stored field is not a map of outputs";
