@@ -61,7 +61,7 @@ use napi::bindgen_prelude::{
 };
 use napi::{Env, Status, ValueType};
 use recipher_aead::frame::FrameWriteError;
-use recipher_aead::plaintext::{Error as _, SourceError};
+use recipher_aead::plaintext::{AnySink, Error as _, SourceError};
 use recipher_aead::{
     to_frame, Encrypt, Float, Logical, MapSink, Physical, SeqSink, Sink, TimeUnit,
 };
@@ -106,7 +106,7 @@ impl<'e> JsRef<'e> {
     /// Walk the value into `sink` as a JSON document. The sink receives only
     /// nulls, booleans, 64-bit integers, finite floats, text, sequences, and
     /// maps.
-    pub(crate) fn visit_json<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    pub(crate) fn visit_json<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         js_walk(self.value, self.depth, Model::Json, sink)
     }
 
@@ -124,7 +124,7 @@ impl<'e> JsRef<'e> {
 }
 
 impl Encrypt for JsRef<'_> {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         js_walk(self.value, self.depth, Model::Value, sink)
     }
 }
@@ -167,7 +167,7 @@ fn no_json_form<S: Sink>(form: NoJsonForm) -> S::Error {
 /// The code that reads a scalar or builds a refusal is in helper functions. A
 /// helper's stack frame is gone before the walk enters a nested container. As
 /// a result, a debug build can also walk a document at the depth limit.
-fn js_walk<S: Sink>(
+fn js_walk<S: AnySink>(
     value: Unknown<'_>,
     depth: usize,
     model: Model,
@@ -183,7 +183,7 @@ fn js_walk<S: Sink>(
 }
 
 /// A value of type `ty`. The value is not an object.
-fn js_primitive<S: Sink>(
+fn js_primitive<S: AnySink>(
     value: Unknown<'_>,
     ty: ValueType,
     model: Model,
@@ -285,7 +285,7 @@ fn js_shape(value: Unknown<'_>, model: Model) -> Result<Shape, JsFault> {
 }
 
 /// Dispatch an object by its shape.
-fn js_object<S: Sink>(
+fn js_object<S: AnySink>(
     value: Unknown<'_>,
     depth: usize,
     model: Model,
@@ -310,7 +310,7 @@ fn js_object<S: Sink>(
 /// `Uint8Array` takes a reference before it checks the element type and
 /// never releases it when the check fails, so every refused array would
 /// stay alive until the environment exits.
-fn js_bytes<S: Sink>(value: Unknown<'_>, sink: S) -> Result<S::Ok, S::Error> {
+fn js_bytes<S: AnySink>(value: Unknown<'_>, sink: S) -> Result<S::Ok, S::Error> {
     let arr = Uint8ArraySlice::from_unknown(value)
         .map_err(|_| js_fault::<S>(not_bytes_error("typed array")))?;
     sink.scalar(None, Physical::Bytes(&arr))
@@ -323,7 +323,7 @@ fn not_bytes_error(what: &str) -> JsFault {
     )
 }
 
-fn js_date<S: Sink>(value: Unknown<'_>, sink: S) -> Result<S::Ok, S::Error> {
+fn js_date<S: AnySink>(value: Unknown<'_>, sink: S) -> Result<S::Ok, S::Error> {
     let env = Env::from_raw(value.value().env);
     let date = napi::JsDate::from_unknown(value).map_err(js_fault::<S>)?;
     let ms = date.value_of().map_err(js_fault::<S>)?;
@@ -350,7 +350,7 @@ fn js_classify(value: Unknown<'_>) -> Result<Option<Wrapper>, JsFault> {
     }
 }
 
-fn js_map<S: Sink>(
+fn js_map<S: AnySink>(
     value: Unknown<'_>,
     depth: usize,
     model: Model,
@@ -371,7 +371,7 @@ fn js_map<S: Sink>(
     map.end()
 }
 
-fn js_array<S: Sink>(
+fn js_array<S: AnySink>(
     value: Unknown<'_>,
     depth: usize,
     model: Model,
@@ -408,7 +408,11 @@ fn js_array<S: Sink>(
 /// A wrapper instance as its scalar. The text is read as an own string
 /// property and checked here, so an instance made without the constructor
 /// is held to the same rule.
-fn js_wrapped<S: Sink>(value: Unknown<'_>, wrapper: Wrapper, sink: S) -> Result<S::Ok, S::Error> {
+fn js_wrapped<S: AnySink>(
+    value: Unknown<'_>,
+    wrapper: Wrapper,
+    sink: S,
+) -> Result<S::Ok, S::Error> {
     let env = &Env::from_raw(value.value().env);
     let wrappers = Wrappers::get(env).map_err(js_fault::<S>)?;
     let instance = &Object::from_unknown(value).map_err(js_fault::<S>)?;
