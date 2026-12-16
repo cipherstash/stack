@@ -1,12 +1,12 @@
-error[E0277]: the trait bound `for<'a> &'a Vec<i32>: stack_encrypt::dynamic::plaintext::Scalar` is not satisfied
+error[E0277]: the trait bound `for<'a> &'a Vec<i32>: Scalar` is not satisfied
  --> tests/ui/scalar_collections_and_borrows.rs:2:28
   |
 2 |     let _ = keyset.encrypt(vec![1i32, 2]);
-  |                    ------- ^^^^^^^^^^^^^ the trait `for<'a> stack_encrypt::dynamic::plaintext::Scalar` is not implemented for `&'a Vec<i32>`
+  |                    ------- ^^^^^^^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a Vec<i32>`
   |                    |
   |                    required by a bound introduced by this call
   |
-help: the following other types implement trait `stack_encrypt::dynamic::plaintext::Scalar`
+help: the following other types implement trait `Scalar`
  --> $WORKSPACE/packages/recipher-aead/src/plaintext/sources/std.rs
   |
   | impl Scalar for Vec<u8> {

@@ -120,8 +120,12 @@ macro_rules! checked {
     };
 }
 
-checked!(ScalarOnly, Shape::Scalar, [TakesScalar]);
-checked!(ScalarOrNullOnly, Shape::Scalar, [TakesScalar, TakesNull]);
+checked!(ScalarOnly, Shape::ScalarValue, [TakesScalar]);
+checked!(
+    ScalarOrNullOnly,
+    Shape::ScalarValue,
+    [TakesScalar, TakesNull]
+);
 checked!(SeqOnly, Shape::Seq, [TakesSeq]);
 checked!(MapOnly, Shape::Map, [TakesMap]);
 checked!(PassthroughOnly, Shape::Passthrough, [TakesPassthrough]);
@@ -132,7 +136,7 @@ macro_rules! refuses {
             fn scalar(self, _: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, S::Error> {
                 self.refused(match value {
                     Physical::Null => Shape::Null,
-                    _ => Shape::Scalar,
+                    _ => Shape::ScalarValue,
                 })
             }
         }

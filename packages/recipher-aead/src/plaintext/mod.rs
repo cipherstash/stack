@@ -373,7 +373,11 @@ pub trait EncryptSeq: Encrypt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
     /// One scalar.
-    Scalar,
+    ///
+    /// The name is not `Scalar`, so that the trait [`Scalar`] is the only
+    /// item with that name. A compile error then names the trait by its
+    /// short name.
+    ScalarValue,
     /// A null, typed or not.
     Null,
     /// A sequence.
@@ -387,7 +391,7 @@ pub enum Shape {
 impl core::fmt::Display for Shape {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
-            Self::Scalar => "scalar",
+            Self::ScalarValue => "scalar",
             Self::Null => "null",
             Self::Seq => "sequence",
             Self::Map => "map",

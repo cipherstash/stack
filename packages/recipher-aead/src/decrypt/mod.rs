@@ -106,7 +106,7 @@ impl Error for DecodeError {
     /// sink that names none: it says the shape that the sink takes.
     fn wrong_shape(expected: Shape, _: Shape) -> Self {
         Self::Expected(match expected {
-            Shape::Scalar => "scalar",
+            Shape::ScalarValue => "scalar",
             Shape::Null => "null",
             Shape::Seq => "sequence",
             Shape::Map => "map",
