@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use recipher_aead::plaintext::{Int, Logical, MapSink, Physical, Raw, Sink};
+use recipher_aead::plaintext::{
+    Int, Logical, MapSink, Physical, Raw, TakesMap, TakesPassthrough, TakesScalar, TakesSeq,
+};
 use recipher_aead::{Encrypt, FrameWriter};
 use recipher_frame::serde::{self as transport, from_slice, Error, PathSegment};
 use serde::de::{self, Visitor};
@@ -413,7 +415,8 @@ fn a_logical_scalar_and_a_passthrough_are_refused() {
         let mut map = FrameWriter::new(&mut bytes).map(Some(1)).expect("map");
         map.entry("p")
             .expect("entry")
-            .passthrough(&1u32)
+            .passthrough()
+            .and_then(|sink| 1u32.visit(sink))
             .expect("passthrough");
         map.end().expect("end");
     }
@@ -1170,7 +1173,8 @@ fn a_key_only_a_host_chose_is_placed_by_position() {
             .expect("known");
         map.entry("secret_looking_key")
             .expect("entry")
-            .passthrough(&1u32)
+            .passthrough()
+            .and_then(|sink| 1u32.visit(sink))
             .expect("passthrough");
         map.end().expect("end");
     }
@@ -1486,7 +1490,8 @@ fn a_string_reads_only_text_and_bytes_only_bytes() {
             .expect("map");
         map.entry("p")
             .expect("entry")
-            .passthrough(&1u32)
+            .passthrough()
+            .and_then(|sink| 1u32.visit(sink))
             .expect("passthrough");
         map.end().expect("end");
     }

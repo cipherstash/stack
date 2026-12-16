@@ -6,6 +6,11 @@
   Change the dependency to `recipher-frame`, and the paths from `vitaminc_aead_frame::` to `recipher_frame::`.
   Nothing else changes: the transport frame, the ciphertext codec and the storage profile write and read the same bytes as 0.10.0.
 
+- **Breaking:** the frame types this crate re-exports follow the split of `Sink` in `recipher-aead`, one trait for each shape.
+  - `FrameWriter` takes every shape. Each shape is a method of its own trait: `TakesScalar`, `TakesNull`, `TakesSeq`, `TakesMap` and `TakesPassthrough`, all in `recipher_aead::plaintext`.
+  - `passthrough` takes no value. It returns the sink that the source walks the subtree into.
+  - No byte of a frame, of a ciphertext or of the storage profile changes.
+
 ### Changed
 
 - The crate depends on `recipher-aead`, the renamed `vitaminc-aead`. The types it re-exports come from `recipher-aead`.
