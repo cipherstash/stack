@@ -135,6 +135,47 @@ mod given_an_option_of_a_scalar {
     }
 }
 
+mod given_an_option_of_a_scalar_by_reference {
+    use super::*;
+
+    #[test]
+    fn a_value_walks_as_the_scalar() {
+        let text = Some(String::from("ada"));
+
+        assert_eq!(
+            (&text).visit_scalar_or_null(Option::<String>::sink()).ok(),
+            Some(text),
+            "a borrowed `Some` should walk as the scalar inside it"
+        );
+    }
+
+    #[test]
+    fn no_value_walks_as_a_null() {
+        assert_eq!(
+            (&None::<String>)
+                .visit_scalar_or_null(Option::<String>::sink())
+                .ok(),
+            Some(None),
+            "a borrowed `None` should walk as a null"
+        );
+    }
+
+    #[test]
+    fn no_value_walks_as_the_null_that_visit_gives() {
+        let none = None::<i64>;
+        let mut by_shape = Buffer::new();
+        (&none)
+            .visit_scalar_or_null(FrameWriter::new(&mut by_shape))
+            .expect("the frame writer takes a null");
+
+        assert_eq!(
+            by_shape.risky_ref(),
+            frame_of(none).as_slice(),
+            "a borrowed `None` should be the same null whichever walk writes it"
+        );
+    }
+}
+
 mod given_a_map {
     use super::*;
 

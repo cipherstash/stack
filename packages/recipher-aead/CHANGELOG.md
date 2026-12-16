@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `Checked<S, M>` is new. It is a sink of one shape, as a sink that accepts every shape. It refuses the other shapes when the code runs: with `Error::wrong_shape` from `Checked::new`, or with the sink's own error from `Checked::refusing`. The markers are `ScalarOnly`, `ScalarOrNullOnly`, `SeqOnly`, `MapOnly` and `PassthroughOnly`.
   - `Encrypt::visit` and `EncryptRef::visit_ref` take an `AnySink`. They took a `Sink`. A value whose shape is known only when the code runs is walked into `sink.checked()`.
   - `Scalar` has a method, `visit_scalar`, which takes a sink that takes a scalar and nothing else. It was an empty marker. An impl writes its walk there, and its `visit` calls it.
-  - `ScalarOrNull` is new: a `Scalar`, or an `Option` of one. Its method, `visit_scalar_or_null`, takes a sink that takes a scalar and a null. The crate has its only two impls.
+  - `ScalarOrNull` is new: a `Scalar`, or an `Option` of one. Its method, `visit_scalar_or_null`, takes a sink that takes a scalar and a null. The crate has its only three impls: for a `Scalar`, for an `Option` of one, and for an `Option` of one by reference.
   - `EncryptMap` and `EncryptSeq` are new, with `visit_map` and `visit_seq`. `HashMap`, `BTreeMap`, `Vec<T>`, `&Vec<T>` and `&[T]` have them.
   - `Encrypt::FIXED`, `EncryptRef::REF_FIXED` and `FromScalar::FIXED` are renamed `NULL_TYPE`, `REF_NULL_TYPE` and `NULL_TYPE`.
   - `plaintext::Error` has `wrong_shape`, with a default. `plaintext::Shape` names a shape.

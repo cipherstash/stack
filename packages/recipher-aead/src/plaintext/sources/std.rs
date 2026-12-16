@@ -479,6 +479,21 @@ impl<T: Scalar> ScalarOrNull for Option<T> {
     }
 }
 
+/// An `Option` of a scalar by reference is a scalar or a null too, as it
+/// is an [`Encrypt`]. Its `None` is the same null.
+impl<'a, T> ScalarOrNull for &'a Option<T>
+where
+    T: EncryptRef,
+    &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Some(value) => value.visit_scalar(sink),
+            None => null_of(T::REF_NULL_TYPE, sink),
+        }
+    }
+}
+
 /// A protected value walks as a borrow of what it wraps, so nothing leaves
 /// the wrapper during the walk, and everything in it, visited or not, is
 /// zeroized when the wrapper drops at the end of it.
