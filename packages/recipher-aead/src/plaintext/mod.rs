@@ -204,8 +204,8 @@ where
 /// `Protected` and `ProtectedRef` forms of each, and the jiff,
 /// `rust_decimal` and uuid types behind their features. A container does
 /// not, and neither does an `Option<T>`, even of a scalar: its `None` is
-/// one scalar too, but a caller that bounds on `Scalar` asks for a value
-/// that is present. A caller that takes an absent value too bounds on
+/// a null, not a scalar, and a caller that bounds on `Scalar` asks for a
+/// value that is present. A caller that takes an absent value too bounds on
 /// [`ScalarOrNull`].
 ///
 /// The trait is open: a hand-written scalar, such as a newtype that encodes
