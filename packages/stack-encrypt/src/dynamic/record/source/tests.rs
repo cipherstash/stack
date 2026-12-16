@@ -129,6 +129,119 @@ fn a_sequence_is_a_batch_and_what_is_not_a_map_is_not_a_record() {
     );
 }
 
+/// A passthrough that stands where a record should be is not a record,
+/// whatever its subtree is: a scalar, a map, a sequence or another
+/// passthrough. A map inside a passthrough is not a record either.
+#[test]
+fn a_passthrough_where_a_record_should_be_is_not_a_record() {
+    for subtree in [
+        s("p"),
+        Tree::Null,
+        obj(vec![("a", Tree::Int32(1))]),
+        Tree::Array(vec![obj(vec![("a", Tree::Int32(1))]), s("x")]),
+        Tree::Passthrough(Box::new(obj(vec![("a", Tree::Int32(1))]))),
+    ] {
+        let top = Tree::Passthrough(Box::new(subtree.clone()));
+        let Ok(OneOrMany::One(record)) = into_raw_fields(&top) else {
+            panic!("one place for a record: {subtree:?}");
+        };
+        assert_eq!(
+            bytes(&record),
+            Err(NotARecord(Found::Passthrough)),
+            "a passthrough of {subtree:?} at the top"
+        );
+    }
+}
+
+/// A passthrough in a batch is not a record. The rows before it and
+/// after it are split as they are without it, each at its own position.
+#[test]
+fn a_passthrough_in_a_batch_is_not_a_record_and_the_rows_around_it_are_split() {
+    let source = Tree::Array(vec![
+        obj(vec![("a", Tree::Int32(1))]),
+        Tree::Passthrough(Box::new(obj(vec![("a", Tree::Int32(2))]))),
+        obj(vec![("b", s("x")), ("c", Tree::UInt32(3))]),
+        Tree::Passthrough(Box::new(Tree::Array(vec![s("y"), Tree::Null]))),
+        Tree::Passthrough(Box::new(s("p"))),
+        obj(vec![("d", Tree::Passthrough(Box::new(s("q"))))]),
+    ]);
+    let Ok(OneOrMany::Many(records)) = into_raw_fields(&source) else {
+        panic!("a batch");
+    };
+    let records: Vec<_> = records.iter().map(bytes).collect();
+    assert_eq!(
+        records,
+        [
+            Ok(vec![("a".to_owned(), owned(&Tree::Int32(1)))]),
+            Err(NotARecord(Found::Passthrough)),
+            Ok(vec![
+                ("b".to_owned(), owned(&s("x"))),
+                ("c".to_owned(), owned(&Tree::UInt32(3))),
+            ]),
+            Err(NotARecord(Found::Passthrough)),
+            Err(NotARecord(Found::Passthrough)),
+            Ok(vec![(
+                "d".to_owned(),
+                owned(&Tree::Passthrough(Box::new(s("q"))))
+            )]),
+        ],
+        "a record for each map, and no record for each passthrough"
+    );
+}
+
+/// The split reads the subtree of a passthrough that stands where a
+/// record should be, and keeps nothing of it. So a source that returns
+/// an error inside that subtree gives its own error, not "not a record".
+/// The error names no field. In a batch it names the row of the
+/// passthrough.
+#[test]
+fn the_subtree_of_a_passthrough_where_a_record_should_be_is_read_so_a_source_failure_in_it_is_returned(
+) {
+    /// A passthrough of a map with the field `a`. The source returns an
+    /// error after it writes `a`, before the map ends.
+    ///
+    /// With `in_a_batch`, the passthrough is row 1 of a batch. Row 0 is a
+    /// record with the field `a`.
+    struct FailsInAPassthrough {
+        in_a_batch: bool,
+    }
+    impl Encrypt for &FailsInAPassthrough {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            let fail = || {
+                <S::Error as recipher_aead::plaintext::Error>::source(SourceError::msg(
+                    "getter threw",
+                ))
+            };
+            let one = || Raw(None, Physical::Int(Int::I32(1)));
+            if !self.in_a_batch {
+                let mut subtree = sink.passthrough()?.map(Some(2))?;
+                one().visit(subtree.entry("a")?)?;
+                return Err(fail());
+            }
+            let mut seq = sink.seq(Some(3))?;
+            let mut record = seq.element()?.map(Some(1))?;
+            one().visit(record.entry("a")?)?;
+            record.end()?;
+            let mut subtree = seq.element()?.passthrough()?.map(Some(2))?;
+            one().visit(subtree.entry("a")?)?;
+            Err(fail())
+        }
+    }
+
+    for (in_a_batch, row) in [(false, None), (true, Some(1))] {
+        let failed = into_raw_fields(&FailsInAPassthrough { in_a_batch })
+            .err()
+            .expect("the error of the source");
+        assert!(
+            matches!(&failed.error, FrameWriteError::Source(cause) if cause.to_string() == "getter threw"),
+            "in a batch: {in_a_batch}: the source's own error is kept: {:?}",
+            failed.error
+        );
+        assert_eq!(failed.field, None, "in a batch: {in_a_batch}: no field");
+        assert_eq!(failed.row, row, "in a batch: {in_a_batch}: the row");
+    }
+}
+
 /// When the frame writer refuses a value, the error names the field of
 /// that value. For a batch, the error also names the row.
 #[test]
