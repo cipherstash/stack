@@ -197,7 +197,7 @@ mod tests {
     impl Encrypt for Fails {
         fn visit<S>(self, _: S) -> Result<S::Ok, S::Error>
         where
-            S: Sink,
+            S: AnySink,
         {
             Err(S::Error::source(SourceError::msg("the source failed")))
         }
