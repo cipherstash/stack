@@ -48,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Refusal::new(reason, path)` makes a refusal, so that a sink in another crate can give one.
 - `decrypt::Nothing` and `decrypt::Never` have a type parameter for the error of the walk. Its default is `DecodeError`, so code that names `Nothing` or `Never<T>` does not change. A sink of another walk, such as a sink that encrypts, can now use them: `Nothing<EncryptError<E>>`.
   No sink in this crate gives the new reasons.
+- `Unencryptable::NotASequence` is one more reason, for a sink that takes a sequence and is given another shape. No sink in this crate gives it.
 
 ### Wire format
 

@@ -6,6 +6,7 @@ error[E0277]: `DynamicDeclaration` cannot be a side of a `zip`
    |
    = note: a `zip` gives one value to both sides. A value in the clear would be beside its own ciphertext
    = note: a value in the clear has one output: use `passthrough()` alone
+   = note: a record and a sequence are not a side of a `zip`
    = help: the following other types implement trait `ZipDeclaration`:
              DynamicCiphertext
              Partition<A, P>
@@ -32,6 +33,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` cannot be a side of a `zip`
    |
    = note: a `zip` gives one value to both sides. A value in the clear would be beside its own ciphertext
    = note: a value in the clear has one output: use `passthrough()` alone
+   = note: a record and a sequence are not a side of a `zip`
    = help: the following other types implement trait `ZipDeclaration`:
              DynamicCiphertext
              Partition<A, P>
@@ -56,6 +58,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` cannot be a side of a `zip`
    |
    = note: a `zip` gives one value to both sides. A value in the clear would be beside its own ciphertext
    = note: a value in the clear has one output: use `passthrough()` alone
+   = note: a record and a sequence are not a side of a `zip`
    = help: the following other types implement trait `ZipDeclaration`:
              DynamicCiphertext
              Partition<A, P>
@@ -82,6 +85,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` cannot be a side of a `zip`
    |
    = note: a `zip` gives one value to both sides. A value in the clear would be beside its own ciphertext
    = note: a value in the clear has one output: use `passthrough()` alone
+   = note: a record and a sequence are not a side of a `zip`
    = help: the following other types implement trait `ZipDeclaration`:
              DynamicCiphertext
              Partition<A, P>
@@ -106,6 +110,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` cannot be a side of a `zip`
    |
    = note: a `zip` gives one value to both sides. A value in the clear would be beside its own ciphertext
    = note: a value in the clear has one output: use `passthrough()` alone
+   = note: a record and a sequence are not a side of a `zip`
    = help: the following other types implement trait `ZipDeclaration`:
              DynamicCiphertext
              Partition<A, P>
@@ -132,6 +137,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` cannot be a side of a `zip`
    |
    = note: a `zip` gives one value to both sides. A value in the clear would be beside its own ciphertext
    = note: a value in the clear has one output: use `passthrough()` alone
+   = note: a record and a sequence are not a side of a `zip`
    = help: the following other types implement trait `ZipDeclaration`:
              DynamicCiphertext
              Partition<A, P>

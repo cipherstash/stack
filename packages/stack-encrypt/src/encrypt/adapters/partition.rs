@@ -144,7 +144,8 @@ where
     message = "`{Self}` does not take a partition",
     note = "a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`",
     note = "a declaration takes one partition, and a value in the clear takes none",
-    note = "a record takes its partition after its paths, and before its bind and its fields"
+    note = "a record takes its partition after its paths, and before its bind and its fields",
+    note = "a sequence takes no partition: the partition goes on the declaration inside `each(..)`"
 )]
 pub trait PartitionDeclaration: Declaration {}
 

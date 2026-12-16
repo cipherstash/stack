@@ -167,6 +167,7 @@ pub(crate) fn walk_refusal(error: WalkError) -> Error {
                 Unencryptable::UnknownKey => (Reason::UnknownField, true),
                 Unencryptable::MissingKey => (Reason::FieldMissing, true),
                 Unencryptable::NotAMap => (Reason::NotAnObject, false),
+                Unencryptable::NotASequence => (Reason::NotAnArray, false),
                 _ => (Reason::Unframeable, false),
             };
             let refused = refusal::Error::bad_source(reason);
@@ -509,6 +510,28 @@ mod tests {
             assert!(
                 second.is_none(),
                 "the second call should run with the same declaration, got: {second:?}"
+            );
+        }
+    }
+
+    mod given_a_value_that_is_not_a_sequence {
+        use recipher_aead::plaintext::Path;
+        use recipher_aead::Refusal;
+
+        use super::*;
+
+        #[test]
+        fn is_refused_as_not_an_array() {
+            let error = walk_refusal(EncryptError::Shape(Refusal::new(
+                Unencryptable::NotASequence,
+                Path::new(Vec::new()),
+            )));
+            let refused: Result<(), Error> = Err(error);
+
+            assert_eq!(
+                refusal_of(&refused).and_then(refusal::Error::reason),
+                Some(Reason::NotAnArray),
+                "expected the reason `not_an_array`, got: {refused:?}"
             );
         }
     }

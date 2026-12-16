@@ -50,6 +50,7 @@ pub trait EncryptFold: Declaration {
     /// |---|---|
     /// | An adapter | Adds its own component to `outer`, and calls `fold_encrypt` of the declaration inside it |
     /// | An operation | Reads its context from `outer`, and makes one key request for each leaf of the staged value |
+    /// | A sequence | Calls `fold_encrypt` of the declaration inside it for each element, with `outer` as it is |
     ///
     /// A refusal that `fold_encrypt` finds is in the `Pending`. Awaiting
     /// that `Pending` gives the refusal, and sends nothing.

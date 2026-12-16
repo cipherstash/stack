@@ -854,6 +854,9 @@ reasons! {
         /// [`Error::found`] returns the kind of that value. For a batch,
         /// [`Error::row`] returns the position of the row.
         NotAnObject => "not_an_object", "not an object where one is expected";
+        /// A value to encrypt, or a stored value, is not an array (a
+        /// sequence) where a declaration for a sequence expects one.
+        NotAnArray => "not_an_array", "not an array where one is expected";
         /// A context value is of a kind a context cannot hold: a boolean,
         /// float, null, object or passthrough.
         ContextKind => "context_kind", "a boolean, float, null, object or passthrough cannot be a context";

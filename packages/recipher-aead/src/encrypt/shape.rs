@@ -73,6 +73,9 @@ pub enum Unencryptable {
     /// The sink takes a map, and the value is not one.
     #[error("value is not a map")]
     NotAMap,
+    /// The sink takes a sequence, and the value is not one.
+    #[error("value is not a sequence")]
+    NotASequence,
 }
 
 /// A value refused for its shape: the rule it broke, and where.
@@ -469,6 +472,19 @@ mod tests {
                 texts,
                 ["unknown key", "missing key", "value is not a map"],
                 "each reason should have its own text"
+            );
+        }
+    }
+
+    mod given_the_reason_of_a_sink_that_takes_a_sequence {
+        use super::*;
+
+        #[test]
+        fn says_the_reason_in_plain_words() {
+            assert_eq!(
+                Unencryptable::NotASequence.to_string(),
+                "value is not a sequence",
+                "the reason should say what the sink takes"
             );
         }
     }

@@ -143,6 +143,20 @@ pub(crate) fn take_field(
     Ok(place.map(|place| fields.remove(place).1))
 }
 
+/// Take the elements out of an encrypted sequence, in order.
+///
+/// # Errors
+///
+/// `not_an_array` when the encrypted value is not a sequence.
+pub(crate) fn take_elements(
+    encrypted: &mut StackCipherText,
+) -> Result<Vec<StackCipherText>, Error> {
+    match encrypted {
+        CipherText::Sequence(elements) => Ok(std::mem::take(elements)),
+        _ => Err(refused(Reason::NotAnArray)),
+    }
+}
+
 /// Take the one node under `key` out of `encrypted`. `missing` is the
 /// refusal when no node is under `key`.
 fn take(
@@ -304,6 +318,59 @@ mod tests {
                 reason(&field),
                 Some(Reason::NotAnObject),
                 "an encrypted value that is not a map should be refused"
+            );
+        }
+    }
+
+    mod given_an_encrypted_sequence {
+        use super::*;
+
+        #[test]
+        fn takes_the_elements_out_in_order() {
+            let mut encrypted = CipherText::Sequence(vec![node(1), node(2)]);
+
+            let taken = take_elements(&mut encrypted).expect("a sequence has elements to take");
+
+            assert_eq!(
+                taken.iter().map(byte).collect::<Vec<_>>(),
+                [Some(1), Some(2)],
+                "the elements should come out in the order of the sequence"
+            );
+        }
+
+        #[test]
+        fn takes_no_element_out_of_a_sequence_with_none() {
+            let mut encrypted = CipherText::Sequence(Vec::new());
+
+            let taken = take_elements(&mut encrypted).expect("an empty sequence is a sequence");
+
+            assert!(taken.is_empty(), "an empty sequence has no element");
+        }
+
+        #[test]
+        fn refuses_a_value_that_is_not_a_sequence() {
+            let mut encrypted = map([("c", node(1))]);
+
+            let taken = take_elements(&mut encrypted).map(|_| ());
+
+            assert_eq!(
+                reason(&taken),
+                Some(Reason::NotAnArray),
+                "a map should be refused as not an array, got: {taken:?}"
+            );
+        }
+
+        #[test]
+        fn takes_nothing_from_a_value_that_it_refuses() {
+            let mut encrypted = map([("c", node(1))]);
+
+            let taken = take_elements(&mut encrypted).map(|_| ());
+
+            assert!(taken.is_err(), "a map should be refused");
+            assert_eq!(
+                entries(&encrypted),
+                [("c", Some(1))],
+                "a refused value should keep its nodes"
             );
         }
     }

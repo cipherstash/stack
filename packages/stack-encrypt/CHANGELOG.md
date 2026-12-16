@@ -38,6 +38,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     declaration from data, and a declaration in Rust is written as the
     same data. A declaration with no lossless form as data is refused with
     `dynamic::NotDynamic`.
+- **A declaration for a sequence: `sequence().each(declaration)`.** It
+  encrypts a value with elements, such as a `Vec`, and decrypts into a
+  type that is built from a sequence. `declaration` encrypts every
+  element.
+  - `encrypt::sequence()` is a starting point, like `record()`.
+    `Sequence::each` returns an `Each`, which is the declaration.
+  - A sequence has no context of its own. It takes no path, no partition
+    and no bind: those calls do not compile. Every element is encrypted
+    under the context of the declaration inside. A `given` partition or
+    bind of that declaration is given once with the call, for every
+    element.
+  - The encrypted value is a sequence. Each element is the outputs of the
+    declaration inside for that element, and that declaration opens one
+    element alone. So a batch of records, `sequence().each(record()..)`,
+    is a sequence of encrypted records.
+  - One call makes one key request for every element. A sequence with no
+    element makes none.
+  - A sequence is a field of a record when the declaration inside can be
+    one: `.field("tags", sequence().each(ciphertext().path(segment!("tags"))))`.
+    Its context as a field is the context of the declaration inside. So a
+    record refuses a sequence that has the context of another field, as it
+    refuses two ciphertext fields of one context.
+  - `encrypt` takes a value that is a sequence, and `decrypt` takes a type
+    that is built from one. Another shape does not compile. The value of
+    each element is checked when the code runs.
+  - Nothing authenticates the order of the elements, how many there are,
+    or which sequence an element is in. Each element is sealed alone,
+    under one context.
+  - A sequence is not a side of a `zip`, and it has no form as data.
+  - `Reason::NotAnArray` (`not_an_array`) is new. A value that is not a
+    sequence has it, where a sequence encrypts or decrypts.
 
 - **The ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept

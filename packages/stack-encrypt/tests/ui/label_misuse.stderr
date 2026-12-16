@@ -324,6 +324,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a partition
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
+   = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
 help: the following other types implement trait `PartitionDeclaration`
   --> src/encrypt/adapters/path.rs
    |

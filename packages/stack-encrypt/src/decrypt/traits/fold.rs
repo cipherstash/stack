@@ -22,6 +22,7 @@ use crate::{Pending, StackCipherText};
 /// | [`passthrough()`](crate::encrypt::passthrough) | Yes: it reads the value in the clear, under `passthrough` |
 /// | `a` with a path, a partition or a bind | When `a` has it |
 /// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | When `a` has it. `b` is not opened |
+/// | [`sequence().each(a)`](crate::encrypt::sequence()) | When `a` has it. `a` opens each element |
 pub trait DecryptFold: Declaration {
     /// The types of the partitions that a decrypt call takes from the
     /// caller: one for each [`given`](crate::context::given()) partition
@@ -51,6 +52,7 @@ pub trait DecryptFold: Declaration {
     /// |---|---|
     /// | An adapter | Adds its own component to `outer`, and calls `fold_decrypt` of the declaration inside it |
     /// | An operation | Takes its own output out of `encrypted`, reads its context from `outer`, and makes one key request for each leaf of that output |
+    /// | A sequence | Takes the elements out of `encrypted`, and calls `fold_decrypt` of the declaration inside it for each one, with `outer` as it is |
     ///
     /// A refusal that `fold_decrypt` finds is in the `Pending`. An
     /// `encrypted` that does not have the output is one. Awaiting that

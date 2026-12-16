@@ -53,7 +53,8 @@ where
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be a side of a `zip`",
     note = "a `zip` gives one value to both sides. A value in the clear would be beside its own ciphertext",
-    note = "a value in the clear has one output: use `passthrough()` alone"
+    note = "a value in the clear has one output: use `passthrough()` alone",
+    note = "a record and a sequence are not a side of a `zip`"
 )]
 pub trait ZipDeclaration: Declaration {}
 
