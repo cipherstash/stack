@@ -1,4 +1,4 @@
-// Every scalar kind the build can produce, from one Sink::scalar call each,
+// Every scalar kind the build can produce, from one TakesScalar::scalar call each,
 // converts to its expected JavaScript value, and containers and passthrough
 // build through the whole walk. Run by tests/node.rs with the test addon's
 // path.

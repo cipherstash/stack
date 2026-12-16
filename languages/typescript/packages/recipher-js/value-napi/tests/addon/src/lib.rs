@@ -9,9 +9,10 @@ use std::sync::OnceLock;
 use napi::bindgen_prelude::{AsyncTask, Buffer, FnArgs, JsObjectValue, JsValue, Object, Unknown};
 use napi::{Env, Error, Result, Status, Task};
 use napi_derive::napi;
+use recipher_aead::plaintext::{AnySink, TakesScalar};
 use recipher_aead::{
-    to_frame, CipherText, Encrypt, Float, Frame, Int, Logical, MapSink, Node, OwnedFrame,
-    PassthroughFrame, Physical, SeqSink, Sink, TimeUnit,
+    to_frame, CipherText, Encrypt, EncryptRef, Float, Frame, Int, Logical, MapSink, Node,
+    OwnedFrame, PassthroughFrame, Physical, SeqSink, TimeUnit,
 };
 use recipher_value_napi::{JsBuilder, JsCipherText, JsRef, Refusal, Wrapper, Wrappers};
 use stack_encrypt::kms::FakeDataKeySource;
@@ -386,13 +387,13 @@ struct Nest {
 
 /// Passthrough lends its value, so the nested source walks by reference too.
 impl Encrypt for &Nest {
-    fn visit<S: Sink>(self, sink: S) -> std::result::Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> std::result::Result<S::Ok, S::Error> {
         self.clone().visit(sink)
     }
 }
 
 impl Encrypt for Nest {
-    fn visit<S: Sink>(self, sink: S) -> std::result::Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> std::result::Result<S::Ok, S::Error> {
         if self.levels == 0 {
             return sink.scalar(None, Physical::Bool(true));
         }
@@ -411,7 +412,7 @@ impl Encrypt for Nest {
                 inner.visit(map.entry("k")?)?;
                 map.end()
             }
-            _ => sink.passthrough(&inner),
+            _ => inner.visit_ref(sink.passthrough()?),
         }
     }
 }
@@ -482,7 +483,7 @@ pub fn unit_ciphertext(levels: u32) -> JsCipherText<Vec<u8>, ()> {
     JsCipherText(node)
 }
 
-/// Every scalar kind the binding can build, each from one `Sink::scalar`
+/// Every scalar kind the binding can build, each from one `TakesScalar::scalar`
 /// call, keyed by name: the inventory `tests/kind_inventory.cjs` checks.
 #[napi]
 pub fn kind_inventory<'e>(env: &'e Env) -> Result<Object<'e>> {
