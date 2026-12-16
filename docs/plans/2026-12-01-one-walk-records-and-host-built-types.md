@@ -720,7 +720,7 @@ shape:
 | `AnySink` | Does not exist | All five. This is what `Sink` is today |
 | `MapSink`, `SeqSink` | The sink of the entries of a map, and the sink of the elements of a sequence | The same. The sink of an entry or of an element is an `AnySink` |
 | `Checked<S, Shape>` | Does not exist | One public type. It checks a shape when the code runs |
-| `plaintext::Error` | Has `source` | Also has `wrong_shape`, for the refusal that `Checked<S, Shape>` gives |
+| `plaintext::Error` | Has `source` | Also has `wrong_shape`, for the refusal that `Checked<S, Shape>` gives. It names the two shapes with the enum `Shape`, whose variant for a scalar is `ScalarValue`: a variant named `Scalar` makes the compiler print the full path of the trait `Scalar` in each error |
 | `Encrypt`, `EncryptRef` | The method takes any `Sink`. `DEPTH` and `FIXED` are on them | The method takes an `AnySink`. `FIXED` is `NULL_TYPE` |
 | `Scalar` | A marker with no method, for a value that is one scalar | Has `visit_scalar`, which takes a `TakesScalar` |
 | `ScalarOrNull` | Does not exist | Has `visit_scalar_or_null`. A `Scalar`, or an `Option` of one |
@@ -781,8 +781,15 @@ whose `visit` calls `visit_map`.
 
 The compiler checks the body of `visit_scalar` against a sink that has
 `scalar` and nothing else. So an impl of `Scalar` cannot open a map, and
-cannot write a null. Today `Scalar` is a promise, and an assertion on
-`DEPTH` checks it.
+cannot call `null` or `typed_null`. Today `Scalar` is a promise, and an
+assertion on `DEPTH` checks it.
+
+One spelling of a null is not checked by the compiler. A stored null is
+read back as the value `Physical::Null`, and a source can give that value
+to `scalar`, as it does today. A JavaScript `undefined` is that value with
+a logical type, so it has no other form. Of the impls of `Scalar`, only
+`Raw` can give it, because `Raw` carries a stored value as it is. A sink
+that takes no null refuses that value when the code runs.
 
 A value with no shape of its own has `Encrypt` only: a frame, a value in
 the data form, a passthrough field, and an `Option` of a struct.
