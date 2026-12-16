@@ -13,8 +13,8 @@
 //! through a [`Sink`]. The tests use `decode` to check what a host is given.
 
 use recipher_aead::plaintext::{
-    AnySink, Dimensions, Encrypt, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink,
-    SourceError, TakesClear, TakesMap, TakesNull, TakesScalar, TakesSeq,
+    visit_map, visit_seq, AnySink, Encrypt, FixedType, Float, Logical, MapSink, Physical, SeqSink,
+    Sink, SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 use recipher_aead::typed::Never;
 use recipher_frame::{to_frame, Frame, FrameError, FrameWriteError};
@@ -152,12 +152,9 @@ impl recipher_aead::plaintext::Error for DecodeError {
     }
 }
 
-impl Dimensions for HostValue {}
-
-/// Walks the value, leaving it where it is. A value holds values, so each
-/// child is walked into the sink of its own element or entry.
-impl<S: AnySink> Encrypt<S> for &HostValue {
-    fn visit(self, sink: S) -> Result<S::Ok, S::Error> {
+/// Walks the value, leaving it where it is.
+impl Encrypt for &HostValue {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             HostValue::Null => sink.scalar(None, Physical::Null),
             HostValue::Bool(b) => sink.scalar(None, Physical::Bool(*b)),
@@ -166,20 +163,12 @@ impl<S: AnySink> Encrypt<S> for &HostValue {
             HostValue::Float(f) => sink.scalar(None, Physical::Float(Float::F64(*f))),
             HostValue::Text(text) => sink.scalar(None, Physical::Text(text.as_str())),
             HostValue::Bytes(bytes) => sink.scalar(None, Physical::Bytes(bytes.risky_ref())),
-            HostValue::List(items) => {
-                let mut seq = sink.seq(Some(items.len()))?;
-                for item in items {
-                    drop(item.visit(seq.element()?)?);
-                }
-                seq.end()
-            }
-            HostValue::Map(entries) => {
-                let mut map = sink.map(Some(entries.len()))?;
-                for (key, value) in entries {
-                    drop(value.visit(map.entry(key)?)?);
-                }
-                map.end()
-            }
+            HostValue::List(items) => visit_seq(sink, Some(items.len()), items),
+            HostValue::Map(entries) => visit_map(
+                sink,
+                Some(entries.len()),
+                entries.iter().map(|(key, value)| (key.as_str(), value)),
+            ),
         }
     }
 }
@@ -287,11 +276,11 @@ impl<O: Put> TakesMap for ValueSink<O> {
     }
 }
 
-impl<O: Put> TakesClear for ValueSink<O> {
-    type Clear = Never<O::Ok, DecodeError>;
+impl<O: Put> TakesPassthrough for ValueSink<O> {
+    type Passthrough = Never<O::Ok, DecodeError>;
 
     /// A guest never hands its host a passthrough.
-    fn passthrough(self) -> Result<Self::Clear, DecodeError> {
+    fn passthrough(self) -> Result<Self::Passthrough, DecodeError> {
         Err(DecodeError::Scalar)
     }
 }
