@@ -54,6 +54,12 @@ pub(crate) mod sealed {
 /// A type of your own meets them if its borrow implements `Scalar` and the
 /// type implements `Zeroize`.
 ///
+/// A newtype that derives [`Encrypt`](crate::Encrypt) over a scalar, such
+/// as `struct Email(String)`, meets the first condition with no other code.
+/// The derive writes the impl of `Scalar`. A newtype over a sequence, such
+/// as `struct Tags(Vec<String>)`, is not a `Scalar`. So `keyset.encrypt`
+/// does not compile for it.
+///
 /// [`OpaqueBlob<T>`](crate::OpaqueBlob) is an `OpaqueEncode` type too. It
 /// encodes a whole `Serialize` value as one storage blob first.
 ///
