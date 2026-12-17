@@ -128,7 +128,10 @@ jobs:
     name: Kani (storage reader)
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
-    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    # m8a, not c8a+m8a. ADR 0004 moves a job that runs out of memory to m8a.
+    # The proofs use up to 12 GB. On c8a, which has 8 GB, CBMC ran out of
+    # memory in run 49994851295.
+    runs-on: runs-on=${{ github.run_id }}/family=m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     # About ten minutes of proofs, plus Kani's setup when the cache misses.
     # Anything past this is a hang.
     timeout-minutes: 45
