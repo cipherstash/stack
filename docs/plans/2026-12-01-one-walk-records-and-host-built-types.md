@@ -413,9 +413,9 @@ question of step 1.4. [A declaration](#a-declaration) and
     `Label::check_segment`. The rule refuses a segment that is empty, or
     that begins with `b64:`, a digit, or `-`. The rule also refuses a
     segment with a `/`, a `(`, a `)`, a control character, or an invisible
-    character. The docs of `segment!` list the same rule. That rule was
+    character. The docs of `segment!` listed the same rule. That rule was
     never part of the decision for a path. The check of a path segment
-    stops applying it.
+    no longer applies it.
   - A path segment is any text that is not empty. So the table `users`
     with the column `2fa_secret` has a path. That pair is an EQL
     identifier today.
@@ -433,6 +433,9 @@ question of step 1.4. [A declaration](#a-declaration) and
     readers in the Rust tests, the derive, and Go.
   - An EQL identifier is a table and a column. The identifier then maps to
     a path of two segments that is a label.
+  - Built, in the pull request of item 6 of the stack. Not merged yet.
+    `segment!` and the data form refuse only an empty segment. The
+    attributes of the older derive keep the rule.
 - `Scalar` is not sealed. `Shape` gets no `#[non_exhaustive]`. `Checked`
   gets no `Debug`. The impls of the scalar types get no macro.
 - **`sequence()` takes no null.** A list that can be null is a field with
@@ -716,9 +719,8 @@ The rules:
   path, and a value from the caller is never read as a path.
 - **A segment is any text that is not empty.** Decided on 17 December
   2026. The check of a segment does not apply the rule of the key
-  descriptor. The code still applies that rule, `Label::check_segment`,
-  to a segment: see the docs of `segment!` for the whole rule. A pull
-  request of its own stops the check of a segment from calling it.
+  descriptor, `Label::check_segment`. Built, in the pull request of item 6
+  of the stack: `segment!` and the data form refuse only an empty segment.
 - **The key descriptor keeps its rule for how it prints a segment.**
   `Descriptor::is_plain` keeps calling `Label::check_segment`. A segment
   that passes the rule is printed as it is. Other text is escaped with
@@ -2393,7 +2395,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 3 | A derived newtype has the shape of its inner type (#2012) | Built, in PR #2127. Not merged yet |
 | 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Built. Not merged yet |
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
-| 6 | A path segment is any text that is not empty. The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). `Descriptor::is_plain`, the view of the contexts, `Label`, and `label_segments.json` keep the rule. So no descriptor changes for a context that is accepted today | No |
+| 6 | A path segment is any text that is not empty (#2132). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
 | 7 | A declaration as data takes an integer of every width | No |
 | 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above | No |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
