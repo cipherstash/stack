@@ -1,6 +1,6 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 13 December 2026. The decisions in
+Status: draft, 1 December 2026, updated 18 December 2026. The decisions in
 [Decisions](#decisions) are Dan Draper's. The steps are a proposal.
 
 A design review on 8 December 2026 changed the declaration design.
@@ -8,9 +8,14 @@ A design review on 8 December 2026 changed the declaration design.
 that this update did not change can still have the older words: "scope",
 "binding", "label" for a path, and `zip`.
 
+Dan Draper answered every open design question of step 1.4 on 17 December
+2026. [Decisions](#decisions) lists the answers. Each section that they
+change says so.
+
 A spike of the encrypt, decrypt, and query paths is in draft PR #2043. That
 PR is not for merging. The table in [Groundwork](#groundwork) says which
-groundwork pull requests exist. No other step is built.
+groundwork pull requests exist. Part of step 1.4 is built and merged into
+`next`: see [1.4 One walk: declarations](#14-one-walk-declarations).
 
 Code is cited as it stands on `next` at `b939de404`. The answers of 5 and 6
 December 2026 cite `next` at `bf69526db`.
@@ -192,6 +197,9 @@ date. [A declaration](#a-declaration) has the detail:
   also written to the stack ciphertext.
 - A path is plain text. The declaration always gives it. The caller never
   does.
+  - Since 17 December 2026, "plain text" means text, and not bytes, a
+    number, or a pair. The rule of the key descriptor does not apply to a
+    segment. A segment is any text that is not empty.
 - A partition is a `TenantId`. A bind is a `UniqueId`. In a context, each
   is the pair of its name and its value. More kinds will be added. An
   application cannot add its own yet. Decided on 11 December 2026.
@@ -253,7 +261,9 @@ date. [A declaration](#a-declaration) has the detail:
   - `Scalar` exists as a marker with no method. It gets a method that
     takes a `TakesScalar`. An `Option<T>` is not a `Scalar`, as today.
   - `ScalarOrNull`, `EncryptMap`, and `EncryptSeq` are new. Their names
-    are placeholders.
+    are placeholders. Replaced on 17 December 2026: the names stay, and so
+    does `ScalarOrNullOnly`. They are not placeholders. `ScalarOrNull` is
+    sealed.
   - The compiler checks the body of each of those methods against a sink
     of one shape. A marker for the shape on today's `Encrypt` is not
     taken: it is a promise, and the compiler does not check it.
@@ -277,6 +287,9 @@ date. [A declaration](#a-declaration) has the detail:
   in `expect`. Two refusals of a value from the caller still come after
   the walk. They are open. See
   [The order of the checks](#the-order-of-the-checks).
+  - Replaced on 17 December 2026: the compiler refuses a label whose value
+    has no stored form, so `label_kind` goes. A context that is too long
+    for a key descriptor is still refused after the walk, until #1566.
 - The depth of a type, and the type that its null stands for, stay on
   `Encrypt`. Decided on 16 December 2026. This replaces the decision of 14
   December 2026 that they are in a trait with no sink.
@@ -292,6 +305,115 @@ date. [A declaration](#a-declaration) has the detail:
   2026.
 - The name of a field becomes a type, as a step after the sink traits.
   Agreed on 14 December 2026.
+
+Decisions of 17 December 2026. Dan Draper answered every open design
+question of step 1.4. [A declaration](#a-declaration) and
+[1.4 One walk: declarations](#14-one-walk-declarations) have the detail:
+
+- **A plan field whose value is a list or a map is not handled.** The
+  older plan stores the whole value as one tree under one `c`, as in
+  `{tags: {c: [leaf, leaf]}}`. Since PR #2116, `ciphertext()` seals one
+  scalar, so no declaration writes that form. The only rows stored
+  anywhere are EQL rows. No EQL type stores a list or a map under one `c`:
+  an EQL `c` is one sealed leaf.
+  - No operation seals a tree. A `ciphertext_tree()` was proposed, and not
+    taken.
+  - A list in a field is `sequence().each(..)`. A map or a struct in a
+    field is a record in a record, when that is built. Until then, a plan
+    with such a field is refused when the plan is read.
+  - A plan field with no type takes a scalar or a null only.
+  - This is a second planned exception to the rule that no stored byte
+    changes in step 1.4. The first is a record whose plan has a scope or a
+    binding. The cases `tags` and `prefs` of
+    `packages/stack-encrypt/tests/fixtures/stored_rows_v1.json` change when
+    the plan becomes a declaration.
+- **A newtype that derives `Encrypt` has the shape of its inner type.**
+  - The derive writes one impl for each shape: `Scalar`, `EncryptSeq`, and
+    `EncryptMap`. Each impl has a bound on the inner type, written as
+    `for<'a> String: Scalar`. An impl applies only when the inner type has
+    that shape.
+  - So `struct Email(String)` goes to `ciphertext()`, and
+    `struct Tags(Vec<String>)` goes to `sequence()`. The developer writes
+    the derive and nothing else: no attribute.
+  - This answers issue #2012. PR #2014 is closed. A developer who wrote
+    `impl Scalar for Email` by hand for a derived newtype deletes that
+    impl.
+- **The names `ScalarOrNull`, `EncryptMap`, `EncryptSeq`, and
+  `ScalarOrNullOnly` stay.** They are no longer placeholders.
+  `ScalarOrNull` is sealed: no crate outside `recipher-aead` implements it.
+- **The variants `Ciphertext` and `Passthrough` of `DynamicDeclaration`
+  keep their names.** A rename of them alone changes no compiler message.
+- **The compiler refuses a label whose value has no stored form.**
+  - A labelled `TenantId` or `UniqueId` takes an integer, or text or bytes
+    that are not empty. A type of the caller's own cannot be the value of
+    a label. A partition or a bind that is not a label still takes one.
+  - The name of the trait for this is not chosen.
+  - So no public call is refused with `label_kind` after the walk. The
+    other refusal after the walk is a context that is too long for a key
+    descriptor. That refusal goes with issue #1566.
+- **A record refuses a stored record whose copies of one label differ.**
+  - When a partition or a bind that is a label is on the record, each
+    field stores a copy of the label. To decrypt, the record compares the
+    copies before any key is requested. Two values are refused with
+    `Error::ContextMismatch`. A label of a field's own is not compared.
+  - A changed label alone already fails with `Error::Aead`, because the
+    AAD differs. The check finds a whole field moved from the record of
+    another tenant, when the caller gives no value and calls no
+    `expect(..)`.
+- **`path`, `partition`, `bind`, and `zip` stay methods of `Declaration`.
+  `field` and `passthrough(name)` stay methods of `RecordDeclaration`.**
+  `RecordDeclaration` is an intentional design: only a record has those
+  two methods. Nothing changes.
+- **No code moves between modules.** The serde code stays in `context/`.
+  `frame_of` and `value_in` stay in `context/label/frame.rs`. The module
+  `encrypt/outputs.rs` is a workaround, because `StackCipherText` is a poor
+  fit for the outputs of a declaration. This step does not address that.
+- **A declaration as data takes an integer of every width that Rust
+  takes:** 8, 16, 32, 64, and 128 bits.
+  - Today the reader takes 32 and 64 bits only, so `UniqueId(9u128)` has
+    no form as data. The function `has_a_form` in
+    `dynamic/declaration/value.rs` goes with the change.
+  - The JSON form stays. JSON has no width for an integer, so a JSON
+    number is read as 64 bits. The `Serialize` impl still refuses to write
+    to JSON a value that JSON would read back as another value.
+- **A path segment does not keep the rule of the key descriptor.**
+  - The decision of 8 December 2026 stands: a path is plain text, and the
+    declaration gives it. "Plain text" means text, and not bytes, a
+    number, or a pair.
+  - The code read "plain" as the narrower rule of the key descriptor
+    (`Label::check_segment`): no leading digit or `-`, no `/`, and no
+    parenthesis. That rule was never part of the decision, and it goes.
+  - A path segment is any text that is not empty. So the table `users`
+    with the column `2fa_secret` has a path. That pair is an EQL
+    identifier today.
+  - An EQL identifier is a table and a column. The identifier then maps to
+    a path of two segments that is a label.
+- `Scalar` is not sealed. `Shape` gets no `#[non_exhaustive]`. `Checked`
+  gets no `Debug`. The impls of the scalar types get no macro.
+- **`sequence()` takes no null.** A list that can be null is a field with
+  no stored value. That is the `"omitted"` form of a null, as a plan has
+  it for a record. That form is built with the null rule of the plan as
+  data, for any declaration in a field. Until then, a `None` in a sequence
+  field is refused.
+- **An operation is what starts a declaration:** `ciphertext()`,
+  `passthrough()`, `sequence()`, and `record()`. An adapter takes a
+  declaration and returns another one. "It writes one output" describes
+  `ciphertext()` and `passthrough()`. It no longer defines the word
+  "operation".
+- **A build with the `http` feature off.** The doc examples keep
+  `StackCipher::with_detected_credentials()`. The docs of that function
+  say that it needs the `http` feature, on by default. With the feature
+  off, the cipher takes a key source with
+  `StackCipher::builder().kms(source)`.
+
+Not decided, and waiting for later work:
+
+- whether `IntoNonEmpty` is open or sealed, if it moves to vitaminc;
+- the Go names for a partition and a bind;
+- the name of the trait that refuses a label whose value has no stored
+  form;
+- the rule for an operator in `index(..)`;
+- how data that was encrypted under an older scope or binding moves.
 
 Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 
@@ -459,6 +581,11 @@ In the design of 8 December 2026, an EQL identifier is a label of a path:
 the path is also written to the stack ciphertext. How the `i` of an EQL
 value becomes that label is not decided.
 
+Replaced on 17 December 2026: it is decided in principle. A table and a
+column map to a path of two segments, and that path is a label. A segment
+is any text that is not empty, so every EQL identifier has a path. The
+code for it comes with the targets.
+
 A changed name in the declaration is a different act. It changes the path,
 so old rows stop opening. The Go SDK's guide says not to do it
 (`languages/golang/cmd/stashgen/README.md:95`).
@@ -471,7 +598,7 @@ are in the checks to make first.
 ### A declaration
 
 The design review of 8 December 2026 changed this section. Later answers,
-up to 15 December 2026, changed it again. It states the design as it
+up to 17 December 2026, changed it again. It states the design as it
 stands. Each table says what is built.
 
 A declaration is a value that says how a plaintext becomes a target. To
@@ -490,6 +617,12 @@ decryption is the trait `DecryptFold`.
 A declaration is built as an iterator is built. An operation starts one.
 Each adapter returns a small struct that is a declaration too.
 
+The operations are `ciphertext()`, `passthrough()`, `sequence()`, and
+`record()`. An adapter takes a declaration and returns another one.
+Decided on 17 December 2026. "It writes one output" describes
+`ciphertext()` and `passthrough()` only. It no longer defines the word
+"operation".
+
 A declaration has only data in it. No adapter takes a function. So a plan
 from a language adapter is the serialized form of a declaration. The two
 are the same thing.
@@ -499,11 +632,12 @@ are the same thing.
 | Operation | `ciphertext()` | Seal the value | Yes |
 | Operation | `passthrough()` | Keep the value in the clear | Yes |
 | Operation | `json_document(options)` | Seal a document as a JSON tree | No |
+| Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
 | Adapter | `a.index(eq())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | No |
 | Adapter | `a.path(segment)` | The next path of the context | Yes |
 | Adapter | `a.partition(value)` | The partition of the context | Yes |
 | Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
-| Record | `record().path(..).field("email", a).passthrough("id")` | A record. Each field has a name and a declaration | No |
+| Operation | `record().path(..).field("email", a).passthrough("id")` | A record. Each field has a name and a declaration | Yes |
 | Adapter | `a.under(segment)` | A path before the context of `a`, for a record that is a field of a record | No |
 
 The code also has `a.zip(b)`: both declarations, from one walk, under one
@@ -533,6 +667,10 @@ The rules:
 - **A partition or a bind is a pair in the context:** its name and its
   value, such as `(tenant_id, 42)`. A path is text. So text is always a
   path, and a value from the caller is never read as a path.
+- **A segment is any text that is not empty.** Decided on 17 December
+  2026. The rule of the key descriptor does not apply to a segment. The
+  code still applies that rule: no leading digit or `-`, no `/`, and no
+  parenthesis. A pull request of its own removes it.
 - **Each kind is used once in a context.** The code has one kind of
   partition and one kind of bind today. So a declaration takes one
   partition and one bind for now. More kinds will be added. The order of
@@ -581,6 +719,15 @@ bind that is also written to the stack ciphertext.
 The function `label(..)` marks one: `.bind(label(UniqueId(9u128)))`. There
 is no method form. A sealed trait lists what `label(..)` takes.
 
+Decided on 17 December 2026: the compiler refuses a label whose value has
+no stored form. A labelled `TenantId` or `UniqueId` takes an integer, or
+text or bytes that are not empty. A type of the caller's own cannot be the
+value of a label. A partition or a bind that is not a label still takes
+one.
+
+The name of the trait for this is not chosen. The check is not built:
+today such a value is refused after the walk, with `label_kind`.
+
 | | A component that is a label | A component that is not a label |
 |---|---|---|
 | At encryption | Written to the stack ciphertext, as a node of its own beside the outputs | Written nowhere |
@@ -600,9 +747,19 @@ is no method form. A sealed trait lists what `label(..)` takes.
 - The visitor that builds a typed value decides if that value keeps the
   label.
 - A label is not a secret.
+- A record with a partition or a bind that is a label refuses a stored
+  record whose copies of the label differ. Each field stores a copy of a
+  label of the record. To decrypt, the record compares the copies before
+  any key is requested, and refuses two values with
+  `Error::ContextMismatch`. A label of a field's own is not compared.
+- That check was decided on 17 December 2026. It is not built. A changed
+  label alone already fails with `Error::Aead`, because the AAD differs.
+  The check finds a whole field moved from the record of another tenant,
+  when the caller gives no value and calls no `expect(..)`.
 
 An EQL identifier is a label of a path. The identifier is in the context of
-the query terms. It is also in the output.
+the query terms. It is also in the output. A table and a column map to a
+path of two segments. Decided on 17 December 2026.
 
 **A field.** A value with a ciphertext and an equality term is one
 declaration:
@@ -629,7 +786,8 @@ let user = record()
 ```
 
 A partition or a bind on a record is a short form. It is the partition or
-the bind of every field.
+the bind of every field. So each field stores its own copy of a label of
+the record. See "A label" above for the check of those copies.
 
 This example gives the bind with `field(..)`, which is parked. See
 "Who gives a value" above.
@@ -643,6 +801,10 @@ pub trait RecordDeclaration: Declaration {
     fn passthrough(self, name: &'static str) -> WithPassthrough<Self>;
 }
 ```
+
+Decided on 17 December 2026: `field` and `passthrough(name)` stay methods
+of `RecordDeclaration`, because only a record has them. `path`,
+`partition`, `bind`, and `zip` stay methods of `Declaration`.
 
 | Rule | How the types give it |
 |---|---|
@@ -688,11 +850,26 @@ the plaintext struct must implement `Encrypt`. The derive attribute is
 - On a field, the derive sets the path from the name of the field.
   `path = ".."` overrides it.
 
+A newtype that derives `Encrypt` has the shape of its inner type. Decided
+on 17 December 2026, and not built. The derive writes one impl for each
+shape: `Scalar`, `EncryptSeq`, and `EncryptMap`. Each impl has a bound on
+the inner type, written as `for<'a> String: Scalar`. An impl applies only
+when the inner type has that shape.
+
+So `struct Email(String)` goes to `ciphertext()`, and
+`struct Tags(Vec<String>)` goes to `sequence()`. The developer writes the
+derive and no attribute. Today the derive writes an impl of `Encrypt`
+only, so `ciphertext()` refuses a derived newtype. A developer who wrote
+`impl Scalar for Email` by hand for a derived newtype deletes that impl.
+
 **The shape of a value.** A declaration says the shape of the value that it
 takes. The sink traits were decided on 15 December 2026, and the traits of
-a value on 16 December 2026. The change is not merged. It is in two pull
-requests, PR #2114 and PR #2115, on top of PR #2106.
-[The order of work](#14-one-walk-declarations) says what each has.
+a value on 16 December 2026.
+
+The change is built, and merged into `next` in three pull requests:
+PR #2114, PR #2115, and PR #2116, on top of PR #2106.
+[The order of work](#14-one-walk-declarations) says what each has. The
+clean-up of the sink traits is not built.
 
 A spike tested it, as a module of `recipher-aead` on the local branch
 `spike/sink-traits-by-shape`. The spike is not merged. It has one file for
@@ -717,7 +894,7 @@ is refused when the code runs. Each sink has methods that only refuse.
 `Sink` is split, one trait for each shape. A value gets a trait for its
 shape:
 
-| Trait or type | Today | After the change |
+| Trait or type | Before the change | After the change |
 |---|---|---|
 | `Sink` | Has every shape | The base: `Ok`, `Error`, `Checked`, and `checked()` |
 | `TakesScalar` | A marker with no method, for a sink that builds its value from one scalar | Has `scalar` |
@@ -736,8 +913,9 @@ shape:
 | `EncryptSeq` | Does not exist | Has `visit_seq`, which takes a `TakesSeq` |
 
 The names `ScalarOrNull`, `EncryptMap`, and `EncryptSeq` are placeholders.
-The names `Encrypts<V>` and `Decrypts<T>` are decided. Those two traits are
-in `stack-encrypt`.
+Replaced on 17 December 2026: those names stay, and so does
+`ScalarOrNullOnly`. They are decided. The names `Encrypts<V>` and
+`Decrypts<T>` are decided. Those two traits are in `stack-encrypt`.
 
 This is a sketch. The spike has the signatures:
 
@@ -814,6 +992,10 @@ own. The trait must be in the crate that has `Scalar`. `stack-encrypt`
 cannot write those two impls for a trait of its own: the compiler refuses
 them, because `recipher-aead` could make an `Option` a `Scalar` later.
 
+`ScalarOrNull` is sealed: no crate outside `recipher-aead` implements it.
+Decided on 17 December 2026. The seal comes with the clean-up of the sink
+traits. `Scalar` is not sealed.
+
 The sink of a declaration implements only the traits of the shapes that
 the declaration takes. The declaration takes a value that has the trait of
 that shape:
@@ -832,9 +1014,18 @@ message names the declaration and the type: "`Ciphertext` does not encrypt
 a `User`", or "`Ciphertext` does not decrypt into a `User`". No bound names
 a sink.
 
-`sequence()` is a starting point, like `record()` and `ciphertext()`. A
+`sequence()` is an operation, like `record()` and `ciphertext()`. A
 sequence takes no path, no partition, and no bind. Each element has the
 context of the declaration inside.
+
+`sequence()` takes no null. Decided on 17 December 2026. A list that can
+be null is a field with no stored value: the `"omitted"` form of a null.
+That form comes with the null rule of the plan as data. Until then, a
+`None` in a sequence field is refused.
+
+`sequence()` takes the items of an iterator when the iterator is wrapped in
+`Seq`, a type of `recipher-aead` that `stack-encrypt` exports. A bare
+iterator is not a sequence. `Seq` is built in PR #2124.
 
 **`Checked<S, Shape>`.** The compiler does not know the shape of the value
 of each field of a record, because the fields are joined by name, as text.
@@ -859,7 +1050,7 @@ that is written by hand.
 | A declaration is `'static` | It has no borrowed value in it. A sequence, `zip`, and the data form need this. A value that changes with each call is given with `given::<T>()`. A borrowed value is refused where it is given to the declaration. The walk of a value does not need it |
 | The depth of a type, and the type that its null stands for, stay on `Encrypt` | They are `DEPTH` and `NULL_TYPE`. The derive reads `DEPTH` to refuse a type that nests too deep. A recursive type has no fixed depth, and the walk checks it |
 | A container with a type parameter names no sink | `Vec<T>` has the bound `T: Encrypt`. It walks each element into the sink of the element, which is an `AnySink`. The derive writes the same bound for a struct with a type parameter |
-| A null is a capability of its own | `TakesNull` has `null` and `typed_null`. An `Option<T>` is a `ScalarOrNull` only when `T` is a `Scalar`. So `Option<User>` at the top of a record call is a compile error, and `ciphertext()` does not decrypt into an `Option<User>`. A `None` in a field with a ciphertext is sealed as a null. A `None` in a field with a record is refused when the code runs |
+| A null is a capability of its own | `TakesNull` has `null` and `typed_null`. An `Option<T>` is a `ScalarOrNull` only when `T` is a `Scalar`. So `Option<User>` at the top of a record call is a compile error, and `ciphertext()` does not decrypt into an `Option<User>`. A `None` in a field with a ciphertext is sealed as a null. A `None` in a field with a record, or with a sequence, is refused when the code runs |
 | A sink keeps its own refusal | `Checked::refusing(sink, ..)` takes the error that the sink gave before the change, such as "expected a sequence". So no error value changes |
 | A value by reference has the same form | `EncryptRef` is as it is today. The derive writes the trait of the shape for `&User` as well as for `User` |
 | A passthrough subtree is a fourth shape | `TakesPassthrough` has one method. The method takes no value, and returns the sink that the source walks the subtree into. A sink with no use for a passthrough subtree does not implement the trait. The decrypt target of a passthrough field implements `TakesPassthrough` only |
@@ -938,7 +1129,9 @@ Not decided:
 the frame is free, as long as the frame can represent every declaration.
 The language adapters build the frame, so they change with it.
 
-One declaration is built as data today: a ciphertext with its context.
+Two declarations are built as data today: a ciphertext with its context,
+and a passthrough. The variants of `DynamicDeclaration` for them keep the
+names `Ciphertext` and `Passthrough`. Decided on 17 December 2026.
 
 ```json
 {
@@ -961,8 +1154,20 @@ Not built, and not decided:
   their types before any key is requested;
 - which integers a frame can have in a partition or a bind. A declaration
   takes every width from `u8` to `u128`. A frame reads fewer today.
+  - Replaced on 17 December 2026: decided, and not built. A declaration as
+    data takes 8, 16, 32, 64, and 128 bits, as Rust does. A JSON number is
+    still read as 64 bits, because JSON has no width for an integer.
 
 The older plan, in `dynamic/record/`, is not moved to this form yet.
+Today it stores a field whose value is a list or a map as one tree under
+one `c`. No declaration writes that form. Decided on 17 December 2026, for
+when the plan moves:
+
+- a plan field with no type takes a scalar or a null only;
+- a list in a field is `sequence().each(..)`;
+- a map or a struct in a field is a record in a record. A plan with such a
+  field is refused when the plan is read, until a record in a record is
+  built.
 
 **One declaration serves three calls.**
 
@@ -1063,7 +1268,9 @@ Each row compares the declaration with today's code, on the same input.
 
 Each of these is refused, in every call it applies to:
 
-- a field the declaration does not name, and a missing field;
+- a missing field. The spike refused a field that the declaration does not
+  name too. Replaced on 5 December 2026: decrypt ignores such a field, and
+  the code of step 1.4 ignores it;
 - a changed context field, and another context;
 - a ciphertext moved to another field's place;
 - an operator that the field's index has no term for;
@@ -1165,6 +1372,11 @@ is requested. They are open, not decided:
 - **The value of a label has a form in a frame** (`label_kind`). Text,
   bytes and an integer each have one. A value of a type of the caller's
   own may not.
+
+Replaced on 17 December 2026: both are decided. The compiler refuses a
+label whose value has no stored form, so no public call is refused with
+`label_kind` after the walk. That check is not built yet. The check of the
+key descriptor stays after the walk until #1566.
 
 ### A row that comes back in part
 
@@ -1902,9 +2114,12 @@ derive writes one. Encrypting a record is three steps: one walk of the
 source into the declaration's sink, one key request, and one pass. The pass
 seals the leaves and keys the terms.
 
-**The pull requests.** Each one stacks on the one before it.
+**The pull requests.** Each one stacks on the one before it. Items 1 to
+4 are built and merged into `next`. On 17 December 2026, the rest of the
+step became a stack of twelve pull requests. "The order of the rest of the
+step" below lists them.
 
-1. **One walk for a value.**
+1. **One walk for a value.** Built in PR #2090, merged.
    - The encrypt sink has no context.
    - A staged value is a `Node<Plaintext>`.
    - A tree is sealed and opened by closure.
@@ -1936,8 +2151,8 @@ seals the leaves and keys the terms.
    `passthrough()`, and the adapters, in `encrypt/`. The adapters are
    `path`, `partition`, and `bind`, with `given` and `label`. Today's
    combinators stay where they are. The caller's context is checked before
-   the walk ([The order of the checks](#the-order-of-the-checks)). Draft
-   PR #2106 has this step and the next one.
+   the walk ([The order of the checks](#the-order-of-the-checks)). PR #2106,
+   merged, has this step and the next one.
 3. **Decrypt.** `DecryptFold` and `DecryptionDeclaration`, in `decrypt/`.
    The declaration that encrypted a value decrypts it. Each operation
    takes its own output, so an encrypted value with no term decrypts. The
@@ -1945,7 +2160,7 @@ seals the leaves and keys the terms.
    context. A typed value is built by a visitor, with no conversion
    adapter. See [A declaration](#a-declaration).
 4. **The record.** `record()`, `field(name, declaration)`, and
-   `passthrough(name)`. Draft PR #2106 has these three. Not built: a
+   `passthrough(name)`. PR #2106, merged, has these three. Not built: a
    record in a record, and a record as data. `field(..)` as the giver of a
    context component is parked.
 5. **Each index as a declaration:** its operation, and the operators it
@@ -1957,10 +2172,14 @@ seals the leaves and keys the terms.
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
 7. **The derive** writes a struct's record: `record()`, with a named
    field for each field of the struct. The plaintext struct has
-   `#[derive(Encrypt)]`.
+   `#[derive(Encrypt)]`. A derived newtype has the shape of its inner type
+   in a pull request of its own, before this one.
 8. **The plan** is the serialized form of a declaration. The dynamic
    record path encrypts, decrypts, and queries through it. This step may
    take two or three pull requests.
+   - Decided on 17 December 2026: a plan field with no type takes a scalar
+     or a null only. The null rule of the plan applies to any declaration
+     in a field.
 9. **Removals and clean-ups.**
    - Today's combinators are deleted.
    - `encrypt_tree` and `decrypt_tree` are removed, and `run_decryption`
@@ -1984,22 +2203,25 @@ before that step. It has four parts:
    change, in the root workspace and in the detached workspaces. Every
    sink takes what it took before, through `Checked<S, Shape>`. No stored
    byte changes, and no conformance corpus changes. This part is PR #2114,
-   on top of PR #2106. It changed about 190 impls of `Encrypt` or
+   merged, on top of PR #2106. It changed about 190 impls of `Encrypt` or
    `EncryptRef` that are written by hand, and about 115 of a sink trait.
    A type with `#[derive(Encrypt)]` changed with the derive.
 3. **The guarantees.** This part is two pull requests:
    - **The value at the top of a call.** `Encrypts<V>` and `Decrypts<T>`
      are added, with a compile test and a message for each rule. The sink
-     of a record takes a map only. This is PR #2115, on top of PR #2114.
-     It changes no stored byte. The sink of `ciphertext()` is not changed
-     in it. So a ciphertext that is a field of a record, or that is in the
-     data form, still seals a struct or a list as a tree.
+     of a record takes a map only. This is PR #2115, merged, on top of
+     PR #2114. It changes no stored byte. The sink of `ciphertext()` is
+     not changed in it. So a ciphertext that is a field of a record, or
+     that is in the data form, still seals a struct or a list as a tree.
    - **The sink of `ciphertext()`, and a sequence.** The sink of
      `ciphertext()` takes a scalar or a null only, and
      `sequence().each(declaration)` is added. The two go together. A
      ciphertext that refuses a list leaves a list with no declaration,
-     until a sequence exists. This is PR #2116, on top of PR #2115.
-4. **The clean-up.** What the split makes redundant is removed.
+     until a sequence exists. This is PR #2116, merged, on top of
+     PR #2115.
+4. **The clean-up.** What the split makes redundant is removed. Not
+   built. It is item 4 of the stack below, with the seal of
+   `ScalarOrNull`.
 
 Each part writes its own entries under `[Unreleased]` in the changelogs
 of the crates that it changes. Part 2 wrote entries for `recipher-aead`,
@@ -2011,6 +2233,25 @@ changelog.
 Part 2 is large and changes no behaviour. Part 3 is small and changes
 behaviour.
 
+**The order of the rest of the step.** Decided on 17 December 2026. The
+rest of step 1.4 is a stack of pull requests on top of `next`, with one
+issue for each. Each issue is a sub-issue of #2085:
+
+| | What | Done |
+|---:|---|---|
+| 1 | `Seq`, a wrapper type that makes an iterator a sequence (#2123) | Built, in PR #2124. Not merged yet |
+| 2 | Docs: this document gets the decisions of 17 December 2026 (#2125) | Built, in the pull request of #2125. Not merged yet |
+| 3 | A derived newtype has the shape of its inner type | No |
+| 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` | No |
+| 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ | No |
+| 6 | A path segment is any text that is not empty | No |
+| 7 | A declaration as data takes an integer of every width | No |
+| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above | No |
+| 9 | The targets, and the derives: items 6 and 7 of the list above | No |
+| 10 | The plan as data: item 8 of the list above | No |
+| 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
+| 12 | The checks that no pull request has run yet: mutation tests on the changed lines, the Kani proofs, and Miri | No |
+
 **What a plan's declaration needs beyond the spike:**
 
 | Piece | Today | In a declaration |
@@ -2021,7 +2262,8 @@ behaviour.
 | A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Answers`. `between` sends two terms |
 | The declared type | `check_field` reads the whole value and converts it before sealing | A sink in front of the others |
 | Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field. The spike has it. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
-| Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration |
+| Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration. A null list is an omitted field: a field with no stored value. `sequence()` takes no null. Decided on 17 December 2026 |
+| A field whose value is a list or a map | Stored as one tree under one `c` | A list is `sequence().each(..)`. A map or a struct is a record in a record, and is refused until that is built. A plan field with no type takes a scalar or a null only. Decided on 17 December 2026 |
 | A batch | A sequence of records | A declaration for a sequence, with each row its own root |
 | A plan's scopes and bindings | In the context of each field | Partitions and binds of the declaration. The caller gives each `given` value with the call. A scope or a binding was a bare value, and a partition or a bind is a pair with its name. So a record sealed under a scope or a binding does not open under the declaration. How that data moves is not decided: see "Older encrypted data" in [A declaration](#a-declaration) |
 | The kinds of error | A refusal names its field and its reason | The walk's errors have to keep both. The spike has one error |
@@ -2042,9 +2284,14 @@ Removed from the dynamic record path: `into_raw_fields`, `lift`,
 Every one of these pull requests:
 
 - keeps stored bytes unchanged. The fixture tests, and the Go tests that
-  open records sealed before the change, pass unchanged. A record whose
-  plan has a scope or a binding is the exception. Its context changes when
-  its plan becomes a declaration, as the table above says;
+  open records sealed before the change, pass unchanged. There are two
+  exceptions, as the table above says:
+  - A record whose plan has a scope or a binding. Its context changes when
+    its plan becomes a declaration.
+  - A plan field whose value is a list or a map. The cases `tags` and
+    `prefs` of `packages/stack-encrypt/tests/fixtures/stored_rows_v1.json`
+    change when the plan becomes a declaration. Decided on 17 December
+    2026;
 - runs the full check list, not only the tests. The list is `cargo fmt`,
   clippy, doc examples, and rustdoc. The list also has the Go guests with
   `go test`, the EQL crates, the fuzz builds, and mutation testing on the
@@ -2056,7 +2303,8 @@ Done when:
 - the record conformance suites pass with their expected files unchanged;
 - a record sealed before the change opens after it, and the reverse. A
   record whose plan has a scope or a binding does not, until the move of
-  older data is decided;
+  older data is decided. Nor does a record with a plan field whose value
+  is a list or a map;
 - the tests that count key requests still count one for a batch;
 - no field's value is copied into a frame of its own;
 - a value with an index is walked once. A child of a container with a type
@@ -2073,7 +2321,10 @@ Done when:
   from the caller does not compile. Two refusals of a value from the
   caller still come after the walk, and are open: a context that is too
   long for a key descriptor, and a label with no form in a frame. See
-  [The order of the checks](#the-order-of-the-checks);
+  [The order of the checks](#the-order-of-the-checks).
+  - Replaced on 17 December 2026: a label with no stored form does not
+    compile. Only a context that is too long for a key descriptor is
+    refused after the walk, until #1566;
 - every target has one declaration, and nothing uses `Encryption` or
   `Decryption`;
 - in a record of several fields, a leaf moved to another field's position
