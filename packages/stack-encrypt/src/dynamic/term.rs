@@ -31,12 +31,12 @@
 //! going to be **stored** should come from the record path, where it shares
 //! one context with the ciphertext beside it.
 
-use recipher_aead::plaintext::{Checked, ScalarOrNullOnly, TakesNull, TakesScalar};
 use std::collections::BTreeSet;
 
 use recipher_aead::frame::OwnedFrame;
 use recipher_aead::plaintext::{
-    Error as SinkError, FixedType, Float, Int, Logical, Physical, Sink, SourceError,
+    Checked, Error as SinkError, FixedType, Float, Int, Logical, Physical, ScalarOrNullOnly, Sink,
+    SourceError, TakesNull, TakesScalar,
 };
 use recipher_aead::{EncryptRef, FromScalar};
 use recipher_normalize::{domain_of, normalize, NormalizeError};

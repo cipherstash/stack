@@ -9,11 +9,8 @@
 
 use recipher_aead::frame::{FrameError, FrameWriteError};
 use recipher_aead::plaintext::{
-    visit_map, visit_seq, Error as _, FixedType, Float, Int, Logical, MapSink, Physical, SeqSink,
-    Sink, SourceError,
-};
-use recipher_aead::plaintext::{
-    AnySink, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    visit_map, visit_seq, AnySink, Error as _, FixedType, Float, Int, Logical, MapSink, Physical,
+    SeqSink, Sink, SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 use recipher_aead::{to_frame, DecodeError, Decrypt, Encrypt, EncryptRef, Frame};
 use vitaminc_protected::Controlled;

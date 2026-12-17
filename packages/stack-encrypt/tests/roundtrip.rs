@@ -4,10 +4,9 @@
 //! generate → retrieve round-trips within a test but nothing is reproducible
 //! across processes.
 
-use recipher_aead::plaintext::{AnySink, TakesPassthrough};
 use std::collections::HashMap;
 
-use recipher_aead::plaintext::{MapSink, Sink};
+use recipher_aead::plaintext::{AnySink, MapSink, Sink, TakesPassthrough};
 use recipher_aead::Decrypt;
 use stack_encrypt::{CipherText, Encrypt, PassthroughFrame, SealedValue, StackCipher};
 use stack_kms::FakeDataKeySource;

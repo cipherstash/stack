@@ -1,12 +1,11 @@
 //! The value of a label, as the frame in its node.
 
-use recipher_aead::plaintext::AnySink;
-use recipher_aead::plaintext::{TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq};
 use std::borrow::Cow;
 
 use recipher_aead::decrypt::{DecodeError, Never};
 use recipher_aead::plaintext::{
-    visit_seq, Encrypt, EncryptRef, FixedType, Int, Logical, Physical, SeqSink, Sink,
+    visit_seq, AnySink, Encrypt, EncryptRef, FixedType, Int, Logical, Physical, SeqSink, Sink,
+    TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 use recipher_aead::{to_frame, OwnedFrame};
 

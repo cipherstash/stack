@@ -1,7 +1,6 @@
 //! The sink of the walk of a record: [`RecordSink`].
 
-use recipher_aead::plaintext::{Checked, MapOnly, TakesMap};
-use recipher_aead::plaintext::{MapSink, Path, Sink, Step};
+use recipher_aead::plaintext::{Checked, MapOnly, MapSink, Path, Sink, Step, TakesMap};
 use recipher_aead::{EncryptError, Refusal, Unencryptable};
 
 use crate::encrypt::record::field::RecordEncryptFold;

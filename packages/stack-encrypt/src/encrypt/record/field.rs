@@ -2,9 +2,8 @@
 //! [`FieldDeclaration`].
 
 use recipher_aead::decrypt::{Either, Nothing};
-use recipher_aead::plaintext::AnySink;
-use recipher_aead::plaintext::Sink;
 use recipher_aead::plaintext::__private::discard_one;
+use recipher_aead::plaintext::{AnySink, Sink};
 use recipher_aead::{Node, Plaintext, Unencryptable};
 
 use crate::__private::PrivateTrait;

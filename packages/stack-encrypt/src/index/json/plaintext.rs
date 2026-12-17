@@ -1,8 +1,6 @@
 //! A JSON document as a plaintext: [`JsonPlaintext`].
 
-use recipher_aead::plaintext::AnySink;
-use recipher_aead::plaintext::TakesScalar;
-use recipher_aead::plaintext::{depth, Error as _, Scalar, SourceError};
+use recipher_aead::plaintext::{depth, AnySink, Error as _, Scalar, SourceError, TakesScalar};
 use recipher_aead::{FixedType, FromScalar, Logical, Physical};
 use serde_json::Value;
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};

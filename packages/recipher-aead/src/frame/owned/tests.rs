@@ -2,9 +2,10 @@ use super::*;
 use crate::frame::{FrameMap, FrameSeq};
 use crate::plaintext::kinds::{MAX_DATE_DAYS, MAX_TIMESTAMP_NANOS};
 use crate::plaintext::record::{record, Event, Owned};
-use crate::plaintext::AnySink;
-use crate::plaintext::{EncryptRef, TakesMap, TakesScalar, TakesSeq};
-use crate::plaintext::{Error as _, Int, Raw, TimeUnit, ValueKind, Width};
+use crate::plaintext::{
+    AnySink, EncryptRef, Error as _, Int, Raw, TakesMap, TakesScalar, TakesSeq, TimeUnit,
+    ValueKind, Width,
+};
 
 /// A value of any shape, to walk into the frame's sinks.
 #[derive(Clone)]

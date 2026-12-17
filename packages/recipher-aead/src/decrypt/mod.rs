@@ -46,12 +46,10 @@ mod sinks;
 mod target;
 pub(crate) mod walk;
 
-use crate::plaintext::{Error, Shape, SourceError};
+use crate::plaintext::{Error, Shape, Sink, SourceError};
 use crate::seal::{Cipher, Node};
 use crate::IntoAad;
 use walk::{decrypt_into, DecryptError};
-
-use crate::plaintext::Sink;
 
 pub use crate::plaintext::TakesScalar;
 pub use sinks::{

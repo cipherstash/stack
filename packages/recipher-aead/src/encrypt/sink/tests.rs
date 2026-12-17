@@ -1,10 +1,9 @@
 use super::*;
 use crate::encrypt::*;
 use crate::frame::{FrameWriteError, MAX_DEPTH};
-use crate::plaintext::EncryptRef;
-use crate::plaintext::{render, visit_seq, Int, Raw};
 use crate::plaintext::{
-    AnySink, Discard, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    render, visit_seq, AnySink, Discard, EncryptRef, Int, Raw, TakesMap, TakesNull,
+    TakesPassthrough, TakesScalar, TakesSeq,
 };
 use crate::seal::leaves_with_aad;
 use crate::seal::mock::{Mock, Refused};

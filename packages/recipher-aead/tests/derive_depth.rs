@@ -11,11 +11,10 @@
 // resolve, as it would in any crate that builds one.
 #![recursion_limit = "512"]
 
-use recipher_aead::plaintext::{AnySink, EncryptRef, TakesPassthrough};
 use std::collections::{BTreeMap, HashMap};
 
 use recipher_aead::frame::MAX_DEPTH;
-use recipher_aead::plaintext::depth;
+use recipher_aead::plaintext::{depth, AnySink, EncryptRef, TakesPassthrough};
 use recipher_aead::{plan, Encrypt, EncryptError, MapSink, Unencryptable};
 use vitaminc_protected::Protected;
 

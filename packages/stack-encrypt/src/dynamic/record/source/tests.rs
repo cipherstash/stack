@@ -2,8 +2,7 @@ use super::*;
 use crate::dynamic::test_frame::Tree;
 use crate::ErrorPayload;
 use recipher_aead::frame::{Frame, ARRAY};
-use recipher_aead::plaintext::{AnySink, TakesMap, TakesSeq};
-use recipher_aead::plaintext::{Int, Raw, SourceError, Width};
+use recipher_aead::plaintext::{AnySink, Int, Raw, SourceError, TakesMap, TakesSeq, Width};
 
 fn s(value: &str) -> Tree {
     Tree::String(value.into())

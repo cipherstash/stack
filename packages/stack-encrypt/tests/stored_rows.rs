@@ -34,11 +34,10 @@
 
 mod common;
 
-use recipher_aead::plaintext::AnySink;
 use std::path::PathBuf;
 
 use common::{deterministic_cipher, DeterministicSource};
-use recipher_aead::plaintext::{Float, Int, Logical, MapSink, Physical, SeqSink};
+use recipher_aead::plaintext::{AnySink, Float, Int, Logical, MapSink, Physical, SeqSink};
 use recipher_aead::FrameWriter;
 use serde_json::{json, Map, Value as Json};
 use stack_encrypt::dynamic::record::{self, Plan as DataPlan};

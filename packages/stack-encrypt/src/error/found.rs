@@ -17,12 +17,12 @@
 //! a value and the keys of an object. Neither sink copies any part of a
 //! value.
 
-use recipher_aead::plaintext::{TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq};
 use std::cell::{Cell, RefCell};
 
 use recipher_aead::frame::{Frame, FrameWriteError};
 use recipher_aead::plaintext::{
-    Encrypt as _, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
+    Encrypt as _, FixedType, Logical, MapSink, Physical, SeqSink, Sink, TakesMap, TakesNull,
+    TakesPassthrough, TakesScalar, TakesSeq, ValueKind,
 };
 
 use crate::error::refusal::Found;

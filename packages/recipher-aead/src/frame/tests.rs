@@ -1,8 +1,8 @@
 use super::*;
 use crate::plaintext::record::{record, Event, Owned};
-use crate::plaintext::{visit_seq, Int};
-use crate::plaintext::{AnySink, EncryptRef};
-use crate::plaintext::{TakesMap, TakesPassthrough, TakesScalar, TakesSeq};
+use crate::plaintext::{
+    visit_seq, AnySink, EncryptRef, Int, TakesMap, TakesPassthrough, TakesScalar, TakesSeq,
+};
 use std::collections::BTreeMap;
 
 fn frame_of<P: Encrypt>(p: P) -> Vec<u8> {

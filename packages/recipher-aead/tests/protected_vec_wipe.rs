@@ -7,14 +7,12 @@
 //! still in each block as it is freed. It lives in its own test binary so
 //! the allocator sees nothing but this walk.
 
-use recipher_aead::plaintext::{
-    Discard, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
-};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use recipher_aead::plaintext::{
-    Encrypt, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
+    Discard, Encrypt, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
+    TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 use vitaminc_protected::Protected;
 

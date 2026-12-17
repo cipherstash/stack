@@ -2,9 +2,9 @@ use super::*;
 use crate::plaintext::kinds::Int;
 use crate::plaintext::record::{record, Event, Owned, RecordError};
 use crate::plaintext::{
-    AnySink, Discard, EncryptRef, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    AnySink, Discard, EncryptRef, Error, SeqSink, SourceError, TakesMap, TakesNull,
+    TakesPassthrough, TakesScalar, TakesSeq,
 };
-use crate::plaintext::{Error, SeqSink, SourceError};
 
 fn scalar(v: Owned) -> Event {
     Event::Scalar(None, v)

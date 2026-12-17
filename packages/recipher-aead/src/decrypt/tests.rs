@@ -1,8 +1,8 @@
 use super::*;
 use crate::encrypt;
-use crate::plaintext::Encrypt;
 use crate::plaintext::{
-    AnySink, Checked, MapOnly, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    AnySink, Checked, Encrypt, MapOnly, TakesMap, TakesNull, TakesPassthrough, TakesScalar,
+    TakesSeq,
 };
 use crate::plaintext::{EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink};
 use crate::plaintext::{Int, Raw, Width};

@@ -208,8 +208,7 @@
 //! [`json_open`]: super::json_open
 //! [`JsonSelector::open`]: crate::index::json::JsonSelector::open
 
-use recipher_aead::plaintext::visit_map;
-use recipher_aead::plaintext::AnySink;
+use recipher_aead::plaintext::{visit_map, AnySink};
 use serde::de::{self, Deserializer, Visitor};
 use serde::Deserialize;
 use serde_json::Value;

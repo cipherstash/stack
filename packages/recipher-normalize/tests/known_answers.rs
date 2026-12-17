@@ -7,11 +7,10 @@
 //! The second half is the terms sink beside encryption.
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use recipher_aead::plaintext::{AnySink, EncryptRef, TakesPassthrough};
 use std::collections::BTreeMap;
 
 use recipher_aead::plaintext::kinds::jiff as conv;
-use recipher_aead::plaintext::render;
+use recipher_aead::plaintext::{render, AnySink, EncryptRef, TakesPassthrough};
 use recipher_aead::seal::Cipher;
 use recipher_aead::{
     Context, Encrypt, EncryptError, Float, Int, IntoAad, Logical, Physical, Refusal, SeqSink,

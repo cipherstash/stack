@@ -3,11 +3,10 @@
 //! refuses, for the same reason at the same path. One case per rule
 //! encryption keeps, and per refusal of `Terms`'s own.
 
-use recipher_aead::plaintext::{AnySink, TakesPassthrough, TakesSeq};
 use std::collections::BTreeMap;
 
 use recipher_aead::frame::MAX_DEPTH;
-use recipher_aead::plaintext::render;
+use recipher_aead::plaintext::{render, AnySink, TakesPassthrough, TakesSeq};
 use recipher_aead::seal::Cipher;
 use recipher_aead::{
     Context, Encrypt, EncryptError, EncryptRef, Logical, MapSink, Physical, Raw, SeqSink,

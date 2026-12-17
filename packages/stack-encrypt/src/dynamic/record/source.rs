@@ -37,14 +37,12 @@
 //! was writing. So the caller can report where the error happened. An
 //! error that happens outside the value of any field names no field.
 
-use recipher_aead::plaintext::{
-    Discard, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
-};
 use std::cell::{Cell, RefCell};
 
 use recipher_aead::frame::{FrameMap, FrameSeq, FrameWriteError, FrameWriter, OwnedFrame};
 use recipher_aead::plaintext::{
-    Encrypt, FixedType, Logical, MapSink, Physical, SeqSink, Sink, ValueKind,
+    Discard, Encrypt, FixedType, Logical, MapSink, Physical, SeqSink, Sink, TakesMap, TakesNull,
+    TakesPassthrough, TakesScalar, TakesSeq, ValueKind,
 };
 use vitaminc_protected::Buffer;
 
