@@ -285,11 +285,15 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     ///
     /// A labelled partition or bind of a record is a label of every field.
     /// Each ciphertext field stores a copy of it. A record compares the
-    /// copies with no `expect`. A record with a field that was moved from a
-    /// record of another tenant is refused, before any key is requested.
+    /// copies with no `expect`, before any key is requested. A field moved
+    /// from a record of another tenant is refused if the record has another
+    /// copy. That copy is in another field, or in another element of a
+    /// sequence field.
     ///
-    /// The copies of a whole record of another tenant agree with each
-    /// other. So for a `given` label, only `expect` refuses that record:
+    /// A record with one ciphertext field has only one copy. The copies of
+    /// a whole record of another tenant agree with each other. So for a
+    /// `given` label, only `expect` refuses a field moved into a record
+    /// with one ciphertext field, or a whole record of another tenant:
     ///
     /// ```
     /// use stack_encrypt::context::{given, label, TenantId};

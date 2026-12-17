@@ -13,10 +13,12 @@
 //! To decrypt, the record compares the copies before any key is
 //! requested. Two values for one label are refused with
 //! `Error::ContextMismatch`. So a field moved from the record of another
-//! tenant does not open, also when the caller calls no `expect(..)`.
+//! tenant does not open, if the record has another copy of the label. The
+//! caller does not need to call `expect(..)` for that.
 //!
-//! A whole record of another tenant has copies that agree. For a `given`
-//! label, only `expect(..)` refuses that record.
+//! A record with one ciphertext field has one copy, so a field moved into
+//! it is not found. A whole record of another tenant has copies that
+//! agree. For a `given` label, only `expect(..)` refuses those two.
 
 mod common;
 

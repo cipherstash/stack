@@ -131,14 +131,18 @@ pub struct Record;
 /// label is refused with
 /// [`Error::ContextMismatch`](crate::Error::ContextMismatch). So a field
 /// that was moved from the record of another tenant does not open, also
-/// when the caller says no tenant.
+/// when the caller says no tenant. The record must have another copy of
+/// the label for that: in another ciphertext field, or in another element
+/// of a sequence field.
 ///
 /// The check has limits:
 ///
 /// - A label of a field's own is not compared. Two fields can each have a
 ///   labelled bind of their own, with two values.
 /// - A record with one ciphertext field has one copy, so it has nothing to
-///   compare.
+///   compare. A field moved into it opens. For a `given` label, only
+///   [`expect`](crate::decrypt::DecryptCall::expect) refuses that field.
+///   A label with its value in the declaration refuses it already.
 /// - A batch, `sequence().each(record()..)`, checks each row alone. Two
 ///   rows of two tenants in one batch are not refused.
 /// - A whole stored record of another tenant has copies that agree. For a

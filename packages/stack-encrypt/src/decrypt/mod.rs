@@ -65,9 +65,10 @@
 //! compares the copies before any key is requested. Two copies with two
 //! values are refused with [`Error::ContextMismatch`](crate::Error::ContextMismatch).
 //!
-//! A label of a field's own is not compared. A whole record of another
-//! tenant has copies that agree. For a `given` label, only `expect`
-//! refuses that record.
+//! A label of a field's own is not compared. A record with one ciphertext
+//! field has one copy, so a field moved into it is not found. A whole
+//! record of another tenant has copies that agree. For a `given` label,
+//! only `expect` refuses those two.
 
 mod call;
 mod expect;
