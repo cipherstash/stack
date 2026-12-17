@@ -200,6 +200,217 @@ mod given_a_labelled_unique_id_from_the_caller {
     }
 }
 
+mod given_a_record_of_two_ciphertext_fields {
+    use super::*;
+
+    #[derive(Encrypt, Decrypt, Zeroize)]
+    struct Contact {
+        email: String,
+        phone: String,
+    }
+
+    fn contacts() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()> {
+        record()
+            .path(segment!("contacts"))
+            .field("email", ciphertext().path(segment!("email")))
+            .field("phone", ciphertext().path(segment!("phone")))
+    }
+
+    fn ada() -> Contact {
+        Contact {
+            email: String::from("ada@example.com"),
+            phone: String::from("+61 400 000 000"),
+        }
+    }
+
+    /// `encrypted` with the sealed values of `email` and `phone` swapped.
+    fn swapped(encrypted: StackCipherText) -> StackCipherText {
+        let CipherText::Map(mut fields) = encrypted else {
+            panic!("expected a map of fields");
+        };
+        let mut sealed = |name: &str| {
+            let place = fields
+                .iter()
+                .position(|(key, _)| key == name)
+                .unwrap_or_else(|| panic!("expected the field `{name}`"));
+            let CipherText::Map(outputs) = &mut fields[place].1 else {
+                panic!("expected the outputs of `{name}`");
+            };
+            std::mem::replace(&mut outputs[0].1, CipherText::Map(Vec::new()))
+        };
+        let email = sealed("email");
+        let phone = sealed("phone");
+        let mut put = |name: &str, node: StackCipherText| {
+            if let Some((_, CipherText::Map(outputs))) =
+                fields.iter_mut().find(|(key, _)| key == name)
+            {
+                outputs[0].1 = node;
+            }
+        };
+        put("email", phone);
+        put("phone", email);
+        CipherText::Map(fields)
+    }
+
+    #[tokio::test]
+    async fn does_not_decrypt_a_leaf_moved_to_the_place_of_another_field() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = contacts()
+            .encrypt(ada(), &cipher.default_keyset())
+            .await
+            .expect("the record should encrypt");
+
+        let opened: Result<Contact, _> = contacts().decrypt(swapped(encrypted), &cipher).await;
+
+        assert!(
+            matches!(opened, Err(Error::Aead)),
+            "a sealed value under the context of another field should not open"
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_the_leaves_in_their_own_places() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = contacts()
+            .encrypt(ada(), &cipher.default_keyset())
+            .await
+            .expect("the record should encrypt");
+
+        let opened: Contact = contacts()
+            .decrypt(swapped(swapped(encrypted)), &cipher)
+            .await
+            .expect("two swaps should put each leaf back in its place");
+
+        assert_eq!(
+            (opened.email.as_str(), opened.phone.as_str()),
+            ("ada@example.com", "+61 400 000 000"),
+            "each field should open to its own value"
+        );
+    }
+}
+
+mod given_a_record_that_cannot_run {
+    use super::*;
+
+    #[derive(Encrypt, Decrypt, Zeroize)]
+    struct Pii {
+        email: String,
+        ssn: String,
+    }
+
+    fn pii() -> Pii {
+        Pii {
+            email: String::from("ada@example.com"),
+            ssn: String::from("078-05-1120"),
+        }
+    }
+
+    /// Two fields of one context, `(users, pii)`.
+    fn one_context() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()> {
+        record()
+            .path(segment!("users"))
+            .field("email", ciphertext().path(segment!("pii")))
+            .field("ssn", ciphertext().path(segment!("pii")))
+    }
+
+    /// Two fields of one name.
+    fn one_name() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()> {
+        record()
+            .path(segment!("users"))
+            .field("email", ciphertext().path(segment!("email")))
+            .passthrough("email")
+    }
+
+    /// A record of `email` and `ssn`, each under its own path.
+    async fn encrypted(cipher: &StackCipher<RecordingSource>) -> StackCipherText {
+        record()
+            .path(segment!("users"))
+            .field("email", ciphertext().path(segment!("email")))
+            .field("ssn", ciphertext().path(segment!("ssn")))
+            .encrypt(pii(), &cipher.default_keyset())
+            .await
+            .expect("the record should encrypt")
+    }
+
+    #[tokio::test]
+    async fn refuses_two_fields_of_one_context_before_any_key_is_requested() {
+        let (cipher, sent) = recording_cipher().await;
+
+        let encrypted = one_context().encrypt(pii(), &cipher.default_keyset()).await;
+
+        assert!(
+            matches!(&encrypted, Err(Error::Input(refusal)) if refusal.field() == Some("ssn")),
+            "two fields of one context should be refused, got: {:?}",
+            encrypted.map(drop)
+        );
+        assert!(
+            sent.lock().expect("lock").generated().is_empty(),
+            "no key should be requested"
+        );
+    }
+
+    #[tokio::test]
+    async fn does_not_decrypt_two_fields_of_one_context_and_requests_no_key() {
+        let (cipher, sent) = recording_cipher().await;
+        let encrypted = encrypted(&cipher).await;
+
+        let opened: Result<Pii, _> = one_context().decrypt(encrypted, &cipher).await;
+
+        assert!(
+            matches!(&opened, Err(Error::Input(refusal)) if refusal.field() == Some("ssn")),
+            "two fields of one context should be refused, got: {:?}",
+            opened.as_ref().map(drop)
+        );
+        assert!(
+            sent.lock().expect("lock").retrieved().is_empty(),
+            "no key should be requested"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_two_fields_of_one_name_before_any_key_is_requested() {
+        let (cipher, sent) = recording_cipher().await;
+
+        let encrypted = one_name()
+            .encrypt(
+                std::collections::BTreeMap::from([("email", "ada@example.com")]),
+                &cipher.default_keyset(),
+            )
+            .await;
+
+        assert!(
+            matches!(&encrypted, Err(Error::Input(refusal)) if refusal.field() == Some("email")),
+            "two fields of one name should be refused, got: {:?}",
+            encrypted.map(drop)
+        );
+        assert!(
+            sent.lock().expect("lock").generated().is_empty(),
+            "no key should be requested"
+        );
+    }
+
+    #[tokio::test]
+    async fn does_not_decrypt_two_fields_of_one_name_and_requests_no_key() {
+        let (cipher, sent) = recording_cipher().await;
+        let encrypted = encrypted(&cipher).await;
+
+        let opened: Result<Pii, _> = one_name().decrypt(encrypted, &cipher).await;
+
+        assert!(
+            matches!(&opened, Err(Error::Input(refusal)) if refusal.field() == Some("email")),
+            "two fields of one name should be refused, got: {:?}",
+            opened.as_ref().map(drop)
+        );
+        assert!(
+            sent.lock().expect("lock").retrieved().is_empty(),
+            "no key should be requested"
+        );
+    }
+}
+
 mod given_a_value_that_is_not_a_record {
     use super::*;
 

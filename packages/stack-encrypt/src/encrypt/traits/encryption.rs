@@ -119,14 +119,28 @@ pub trait EncryptionDeclaration: EncryptFold {
     where
         K: 'static,
     {
-        let mut staged = Self::StagedPlaintext::default();
-        // The sink borrows the declaration and `staged`, and the walk's
-        // `Ok` value can borrow them too. So that value is dropped here,
-        // before the declaration and `staged` move.
-        let walked = value.visit(self.sink(&mut staged)).map(drop);
-        let staged = walked.map(|()| staged).map_err(walk_refusal);
-        EncryptCall::new(self, staged, cipher)
+        walk(self, value, cipher)
     }
+}
+
+/// The call of `encrypt`: `value` walked once into the sink of
+/// `declaration`.
+pub(crate) fn walk<'a, D, K>(
+    declaration: D,
+    value: impl Encrypt,
+    cipher: &'a KeysetCipher<'_, K>,
+) -> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds>
+where
+    D: EncryptFold,
+    K: 'static,
+{
+    let mut staged = D::StagedPlaintext::default();
+    // The sink borrows the declaration and `staged`, and the walk's `Ok`
+    // value can borrow them too. So that value is dropped here, before the
+    // declaration and `staged` move.
+    let walked = value.visit(declaration.sink(&mut staged)).map(drop);
+    let staged = walked.map(|()| staged).map_err(walk_refusal);
+    EncryptCall::new(declaration, staged, cipher)
 }
 
 /// The error of a walk, as the refusal that a record described as data

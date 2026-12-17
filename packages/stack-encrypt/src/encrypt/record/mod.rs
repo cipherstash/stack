@@ -188,8 +188,10 @@ pub trait RecordDeclaration: TakesAField {
     /// components of `field` follow. The partition and the bind of the
     /// record follow those.
     ///
-    /// A record with two fields of one name is refused when it runs,
-    /// before any key is requested.
+    /// A record with two fields of one name, or with two ciphertext fields
+    /// of one context, is refused when it runs. Each of two fields of one
+    /// context would open the sealed value of the other. The refusal comes
+    /// before the value is walked, and before any key is requested.
     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
     where
         D: FieldDeclaration<Self::PathLabel>

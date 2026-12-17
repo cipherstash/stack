@@ -3,23 +3,26 @@
 
 use recipher_aead::decrypt::{Either, Nothing};
 use recipher_aead::plaintext::Sink;
+use recipher_aead::plaintext::__private::discard_one;
 use recipher_aead::{Node, Plaintext, Unencryptable};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{
-    AtMostFour, Given, IntoBind, IntoPartition, Labelled, OuterContext, PathSegment, TenantId,
-    UniqueId,
+    AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
+    TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, ExpectsBind, ExpectsPartition};
 use crate::encrypt::record::sink::RecordSink;
 use crate::encrypt::record::{Has, HasNot, IsALabel, NotALabel, RecordBase, TakesAField};
+use crate::encrypt::traits::walk;
 use crate::encrypt::{
-    outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration,
-    Partition, PartitionDeclaration, Passthrough, Path, PathLabelling, WalkError,
+    outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptCall, EncryptFold,
+    EncryptionDeclaration, Partition, PartitionDeclaration, Passthrough, Path, PathLabelling,
+    WalkError,
 };
 use crate::error::refusal::{self, Reason};
-use crate::{CipherText, Error, KeysetCipher, Pending, StackCipherText};
+use crate::{CipherText, ContextPiece, Encrypt, Error, KeysetCipher, Pending, StackCipherText};
 
 /// A record with one more field.
 /// [`field`](crate::encrypt::RecordDeclaration::field) returns it.
@@ -81,6 +84,10 @@ where
 /// A field must also take the partition and the bind of its record: see
 /// [`TakesThePartition`] and [`TakesTheBind`].
 ///
+/// The value of a partition or a bind of a field can be cloned. The record
+/// clones it to compare the contexts of its fields before the value is
+/// walked.
+///
 /// A path is a label as a whole, or not at all. The path of a field is
 /// the path of its record, then its own. So a field with a labelled path
 /// does not go into a record with a path that is not labelled:
@@ -107,7 +114,7 @@ where
     note = "a ciphertext field needs a path of its own: `ciphertext().path(segment!(\"email\"))`",
     note = "a record is not a field of a record"
 )]
-pub trait FieldDeclaration<PathLabel>: Declaration {}
+pub trait FieldDeclaration<PathLabel>: Declaration + FieldContext {}
 
 /// A field in the clear has no context. So it needs no path.
 impl<PathLabel> FieldDeclaration<PathLabel> for Passthrough {}
@@ -116,7 +123,68 @@ impl<PathLabel> FieldDeclaration<PathLabel> for Passthrough {}
 /// [`ciphertext()`](crate::encrypt::ciphertext), or an earlier path of
 /// the same kind. Only this crate implements it.
 #[doc(hidden)]
-pub trait UnderAFieldPath<PathLabel>: Declaration {}
+pub trait UnderAFieldPath<PathLabel>: Declaration + FieldContext {}
+
+/// The context of a field, from the components that the field has: its
+/// paths, its partition and its bind. The components of the record are
+/// the same for each field, so they are not in it.
+///
+/// A record reads it before the value is walked. So it takes the field
+/// by reference, and clones each component.
+///
+/// Only this crate implements this trait, and only this crate calls its
+/// method.
+#[doc(hidden)]
+pub trait FieldContext {
+    /// The context of the ciphertext of this field, under `outer`. `None`
+    /// for a field in the clear: it has no context.
+    fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>>;
+}
+
+impl FieldContext for Passthrough {
+    fn field_context(&self, _: OuterContext) -> Option<ContextPiece<'static>> {
+        None
+    }
+}
+
+impl FieldContext for Ciphertext {
+    fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>> {
+        outer.ciphertext()
+    }
+}
+
+impl<A, P> FieldContext for Path<A, P>
+where
+    A: FieldContext,
+    P: IntoPath + Clone,
+{
+    fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>> {
+        let (_, outer) = Path((), self.1.clone()).inside(outer);
+        self.0.field_context(outer)
+    }
+}
+
+impl<A, P> FieldContext for Partition<A, P>
+where
+    A: FieldContext,
+    P: IntoPartition + Clone,
+{
+    fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>> {
+        let (_, outer) = Partition((), self.1.clone()).inside(outer);
+        self.0.field_context(outer)
+    }
+}
+
+impl<A, B> FieldContext for Bind<A, B>
+where
+    A: FieldContext,
+    B: IntoBind + Clone,
+{
+    fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>> {
+        let (_, outer) = Bind((), self.1.clone()).inside(outer);
+        self.0.field_context(outer)
+    }
+}
 
 impl<PathLabel> UnderAFieldPath<PathLabel> for Ciphertext {}
 
@@ -143,7 +211,7 @@ impl<A> FieldDeclaration<IsALabel> for Path<A, Labelled<PathSegment>> where
 impl<A, P, PathLabel> FieldDeclaration<PathLabel> for Partition<A, P>
 where
     A: FieldDeclaration<PathLabel>,
-    P: IntoPartition + InTheDeclaration,
+    P: IntoPartition + InTheDeclaration + Clone,
     Self: Declaration,
 {
 }
@@ -151,7 +219,7 @@ where
 impl<A, B, PathLabel> FieldDeclaration<PathLabel> for Bind<A, B>
 where
     A: FieldDeclaration<PathLabel>,
-    B: IntoBind + InTheDeclaration,
+    B: IntoBind + InTheDeclaration + Clone,
     Self: Declaration,
 {
 }
@@ -469,23 +537,71 @@ where
     }
 }
 
-/// `fields`, when each has a name of its own.
+/// The fields of a record, by reference: the name and the context of each.
+///
+/// Only this crate implements this trait, and only this crate calls its
+/// method.
+#[doc(hidden)]
+pub trait RecordFields {
+    /// Add the name and the context of each field to `fields`, in the order
+    /// of the declaration. A field in the clear has no context.
+    fn fields(&self, fields: &mut Vec<(&'static str, Option<ContextPiece<'static>>)>);
+}
+
+/// A record with no field yet has none to add.
+impl<R> RecordFields for R
+where
+    R: RecordBase,
+{
+    fn fields(&self, _: &mut Vec<(&'static str, Option<ContextPiece<'static>>)>) {}
+}
+
+impl<A, D> RecordFields for WithField<A, D>
+where
+    A: RecordFields,
+    D: FieldContext,
+{
+    fn fields(&self, fields: &mut Vec<(&'static str, Option<ContextPiece<'static>>)>) {
+        self.0.fields(fields);
+        fields.push((self.1, self.2.field_context(OuterContext::empty())));
+    }
+}
+
+/// Why `record` cannot run, if it cannot.
+///
+/// The components of a record are the same for each field. So two fields
+/// have one context when the components that each field has are the same.
+/// A sealed value of one field would then open as the value of the other.
 ///
 /// # Errors
 ///
-/// `duplicate_field` when two fields have one name.
-fn named_once<T>(fields: Vec<(&'static str, T)>) -> Result<Vec<(&'static str, T)>, Error> {
-    let repeated = fields
+/// - `duplicate_field` when two fields have one name. It names the second
+///   field;
+/// - `shared_identity` when two ciphertext fields have one context. It
+///   names the second field.
+fn refusal<R>(record: &R) -> Option<Error>
+where
+    R: RecordFields,
+{
+    let mut fields = Vec::new();
+    record.fields(&mut fields);
+    let earlier = |place: usize| fields[..place].iter();
+    let named_twice = fields
         .iter()
         .enumerate()
-        .find(|(place, (name, _))| fields[..*place].iter().any(|(earlier, _)| earlier == name))
-        .map(|(_, (name, _))| *name);
-    match repeated {
-        Some(name) => Err(refusal::Error::bad_plan(Reason::DuplicateField)
-            .in_field(name)
-            .into_crate()),
-        None => Ok(fields),
+        .find(|(place, (name, _))| earlier(*place).any(|(other, _)| other == name));
+    if let Some((_, (name, _))) = named_twice {
+        return Some(refused(Reason::DuplicateField, name));
     }
+    let one_context = fields.iter().enumerate().find(|(place, (_, context))| {
+        context.is_some() && earlier(*place).any(|(_, other)| other == context)
+    });
+    one_context.map(|(_, (name, _))| refused(Reason::SharedIdentity, name))
+}
+
+/// The refusal of a record for `reason`, about the field `name`.
+fn refused(reason: Reason, name: &str) -> Error {
+    refusal::Error::bad_plan(reason).in_field(name).into_crate()
 }
 
 /// The names of `fields`, and what is pending for each, in the same order.
@@ -504,7 +620,7 @@ fn map_of<L>(
 
 impl<A, D> EncryptFold for WithField<A, D>
 where
-    Self: RecordEncryptFold,
+    Self: RecordEncryptFold + RecordFields,
 {
     type StagedPlaintext = <Self as RecordEncryptFold>::Staged;
     type Sink<'s>
@@ -522,6 +638,7 @@ where
     /// The returned `Pending` fails, before any key is requested, with:
     ///
     /// - `duplicate_field` when two fields have one name;
+    /// - `shared_identity` when two ciphertext fields have one context;
     /// - what a field fails with.
     fn fold_encrypt<'a, K>(
         self,
@@ -532,23 +649,50 @@ where
     where
         K: 'static,
     {
+        if let Some(error) = refusal(&self) {
+            return Pending::failed(cipher, error);
+        }
         let mut fields = Vec::new();
         drop(self.fold_encrypt_fields(staged, cipher, outer, &mut fields));
-        match named_once(fields).map(names_and_pending) {
-            Ok((names, pending)) => {
-                Pending::collect(cipher, pending).map(move |outputs| map_of(names, outputs))
-            }
-            Err(error) => Pending::failed(cipher, error),
-        }
+        let (names, pending) = names_and_pending(fields);
+        Pending::collect(cipher, pending).map(move |outputs| map_of(names, outputs))
     }
 }
 
 /// A record has a path. So each ciphertext in it has a context.
-impl<A, D> EncryptionDeclaration for WithField<A, D> where Self: EncryptFold {}
+impl<A, D> EncryptionDeclaration for WithField<A, D>
+where
+    Self: EncryptFold + RecordFields,
+{
+    /// Encrypt `value` as this record says. See
+    /// [`EncryptionDeclaration::encrypt`].
+    ///
+    /// A record whose fields repeat a name, or that has two ciphertext
+    /// fields of one context, is refused first. The value is then not
+    /// walked into the sink of the record, so nothing is staged. It is
+    /// walked into a sink that keeps nothing instead, so that it is wiped
+    /// as a walk wipes it.
+    fn encrypt<'a, K>(
+        self,
+        value: impl Encrypt,
+        cipher: &'a KeysetCipher<'_, K>,
+    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
+    where
+        K: 'static,
+    {
+        match refusal(&self) {
+            Some(error) => {
+                discard_one(value);
+                EncryptCall::new(self, Err(error), cipher)
+            }
+            None => walk(self, value, cipher),
+        }
+    }
+}
 
 impl<A, D> DecryptFold for WithField<A, D>
 where
-    Self: RecordDecryptFold,
+    Self: RecordDecryptFold + RecordFields,
 {
     type DecryptPartitions = <Self as RecordDecryptFold>::DecryptPartitions;
     type DecryptBinds = <Self as RecordDecryptFold>::DecryptBinds;
@@ -559,9 +703,10 @@ where
     ///
     /// The returned `Pending` fails, before any key is requested, with:
     ///
+    /// - `duplicate_field` when two fields have one name;
+    /// - `shared_identity` when two ciphertext fields have one context;
     /// - `not_an_object` when the encrypted value is not a map;
     /// - `repeated_key` when the map has a field twice;
-    /// - `duplicate_field` when two fields have one name;
     /// - what a field fails with.
     fn fold_decrypt<'a, K>(
         self,
@@ -572,10 +717,13 @@ where
     where
         K: 'a,
     {
+        if let Some(error) = refusal(&self) {
+            return Pending::failed(cipher, error);
+        }
         let mut fields = Vec::new();
         let folded = self
             .fold_decrypt_fields(encrypted, cipher.clone(), outer, &mut fields)
-            .and_then(|_| named_once(fields));
+            .map(|_| fields);
         match folded.map(names_and_pending) {
             Ok((names, pending)) => {
                 Pending::collect(cipher, pending).map(move |opened| map_of(names, opened))
@@ -1143,44 +1291,194 @@ mod tests {
         }
     }
 
+    /// The reason why `record` cannot run, and the field that it names.
+    fn refusal_of<R>(record: &R) -> Option<(Option<Reason>, Option<String>)>
+    where
+        R: RecordFields,
+    {
+        match refusal(record) {
+            Some(Error::Input(refused)) => {
+                Some((refused.reason(), refused.field().map(str::to_owned)))
+            }
+            _ => None,
+        }
+    }
+
     mod given_two_fields_of_one_name {
         use super::*;
+
+        fn twice(
+        ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptFold + RecordFields
+        {
+            record()
+                .path(segment!("users"))
+                .field("email", ciphertext().path(segment!("email")))
+                .field("id", ciphertext().path(segment!("id")))
+                .passthrough("email")
+        }
+
+        #[test]
+        fn names_the_second_field() {
+            assert_eq!(
+                refusal_of(&twice()),
+                Some((Some(Reason::DuplicateField), Some("email".to_owned()))),
+                "two fields of one name should be refused by that name"
+            );
+        }
 
         #[tokio::test]
         async fn does_not_encrypt() {
             let cipher = cipher().await;
-            let twice = record()
-                .path(segment!("users"))
-                .field("email", ciphertext().path(segment!("email")))
-                .passthrough("email");
 
-            let encrypted = encrypt(&cipher, twice, OnlyEmail).await;
+            let encrypted = twice().encrypt(OnlyEmail, &cipher.default_keyset()).await;
 
-            assert!(
-                encrypted.is_err(),
+            assert_eq!(
+                reason_of(&encrypted),
+                Some(Reason::DuplicateField),
                 "a record with two fields of one name should be refused"
             );
         }
 
-        #[test]
-        fn names_the_field() {
-            let refused = named_once(vec![("email", 1), ("id", 2), ("email", 3)]);
+        #[tokio::test]
+        async fn refuses_it_before_the_value_is_walked() {
+            // A walk of a scalar into the record would be refused as not a
+            // map. The record is refused first.
+            let cipher = cipher().await;
+
+            let encrypted = twice().encrypt(7u64, &cipher.default_keyset()).await;
 
             assert_eq!(
-                reason_of(&refused),
+                reason_of(&encrypted),
                 Some(Reason::DuplicateField),
-                "two fields of one name should be refused"
+                "the record should be refused before its sink sees the value"
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_decrypt() {
+            let cipher = cipher().await;
+            let encrypted = encrypt(&cipher, users(), ada())
+                .await
+                .expect("the record should encrypt");
+
+            let opened = decrypt(&cipher, twice(), encrypted).await;
+
+            assert_eq!(
+                reason_of(&opened),
+                Some(Reason::DuplicateField),
+                "a record with two fields of one name should not decrypt"
+            );
+        }
+    }
+
+    mod given_two_ciphertext_fields_of_one_context {
+        use super::*;
+
+        /// Two fields under the path `pii`. With the path of the record,
+        /// both have the context `(users, pii)`.
+        fn one_context(
+        ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptFold + RecordFields
+        {
+            record()
+                .path(segment!("users"))
+                .field("email", ciphertext().path(segment!("pii")))
+                .field("ssn", ciphertext().path(segment!("pii")))
+        }
+
+        #[test]
+        fn names_the_second_field() {
+            assert_eq!(
+                refusal_of(&one_context()),
+                Some((Some(Reason::SharedIdentity), Some("ssn".to_owned()))),
+                "two fields of one context should be refused by the second name"
             );
         }
 
         #[test]
-        fn takes_fields_with_names_of_their_own() {
-            let fields = named_once(vec![("email", 1), ("id", 2)]);
+        fn refuses_one_context_from_a_bind_of_the_same_value() {
+            let one_context = record()
+                .path(segment!("users"))
+                .field(
+                    "email",
+                    ciphertext().path(segment!("pii")).bind(UniqueId(9u64)),
+                )
+                .field(
+                    "ssn",
+                    ciphertext().path(segment!("pii")).bind(UniqueId(9u64)),
+                );
 
             assert_eq!(
-                fields.ok(),
-                Some(vec![("email", 1), ("id", 2)]),
-                "fields with names of their own should be kept in order"
+                refusal_of(&one_context).map(|(reason, _)| reason),
+                Some(Some(Reason::SharedIdentity)),
+                "a bind of the same value should give one context"
+            );
+        }
+
+        #[test]
+        fn takes_fields_of_one_path_and_two_binds() {
+            let two_contexts = record()
+                .path(segment!("users"))
+                .field(
+                    "email",
+                    ciphertext().path(segment!("pii")).bind(UniqueId(9u64)),
+                )
+                .field(
+                    "ssn",
+                    ciphertext().path(segment!("pii")).bind(UniqueId(10u64)),
+                );
+
+            assert_eq!(
+                refusal_of(&two_contexts),
+                None,
+                "two binds of other values should give two contexts"
+            );
+        }
+
+        #[test]
+        fn takes_two_fields_in_the_clear() {
+            let in_the_clear = record()
+                .path(segment!("users"))
+                .field("email", ciphertext().path(segment!("email")))
+                .passthrough("id")
+                .passthrough("name");
+
+            assert_eq!(
+                refusal_of(&in_the_clear),
+                None,
+                "a field in the clear has no context to share"
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_encrypt() {
+            let cipher = cipher().await;
+            let value = std::collections::BTreeMap::from([
+                ("email", "ada@example.com"),
+                ("ssn", "078-05-1120"),
+            ]);
+
+            let encrypted = one_context().encrypt(value, &cipher.default_keyset()).await;
+
+            assert_eq!(
+                reason_of(&encrypted),
+                Some(Reason::SharedIdentity),
+                "a record with two fields of one context should be refused"
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_decrypt() {
+            let cipher = cipher().await;
+            let encrypted = encrypt(&cipher, users(), ada())
+                .await
+                .expect("the record should encrypt");
+
+            let opened = decrypt(&cipher, one_context(), encrypted).await;
+
+            assert_eq!(
+                reason_of(&opened),
+                Some(Reason::SharedIdentity),
+                "a record with two fields of one context should not decrypt"
             );
         }
     }
