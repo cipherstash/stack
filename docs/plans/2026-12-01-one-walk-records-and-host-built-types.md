@@ -2320,9 +2320,11 @@ before that step. It has four parts:
      on 18 December 2026 to add no marker for them. A marker would be a
      new public name in `recipher-aead`, with no user but these three
      sinks. The three sinks:
-     - `Slot`, the sink that reads the value of a label in
-       `stack-encrypt`, takes a scalar, a null, and a sequence. It refuses
-       a map and a passthrough.
+     - `Slot` reads the value of a label in `stack-encrypt`. `Slot` takes
+       a scalar and a sequence. The scalar is text, bytes, or an integer.
+       `Slot` refuses a null, a map, and a passthrough. So a label has no
+       null value. `Slot::null` hands the null to `scalar`, and `scalar`
+       refuses it.
      - `ValueSink` in `stack-guest-abi` and `JsonText` in the value bridge
        of `recipher-js` take every shape except a passthrough.
    - The checks of `DEPTH` on each `Scalar` type stay. The compiler does
