@@ -13,6 +13,13 @@ use crate::context::OuterContext;
 use crate::encrypt::{Bind, Declaration, Partition, Passthrough, Path};
 
 /// Why a declaration in Rust has no form as data.
+///
+/// No variant is for the value of a partition or a bind. The data takes
+/// an integer of each width, text, bytes, and a list of those. A value
+/// whose context has another part, such as the unit context `()` in a
+/// tuple, is refused when the data is written: see [`DynamicValue`].
+///
+/// [`DynamicValue`]: super::DynamicValue
 #[derive(Debug, thiserror::Error)]
 pub enum NotDynamic {
     /// The declaration has a `given` value. The data has no form yet for
@@ -28,11 +35,6 @@ pub enum NotDynamic {
     /// The data has no form for this kind of declaration yet.
     #[error("this kind of declaration has no form as data yet")]
     Kind,
-    /// The value of a partition or a bind has no form as data that reads
-    /// back as the same value. Such a value is not text, bytes, an integer
-    /// of 32 or 64 bits, or a list of those.
-    #[error("the value of a partition or a bind has no form as data: it is not text, bytes, an integer of 32 or 64 bits, or a list of those")]
-    Value,
 }
 
 impl DynamicDeclaration {
@@ -40,7 +42,9 @@ impl DynamicDeclaration {
     ///
     /// # Errors
     ///
-    /// A [`NotDynamic`] when the declaration has no form as data.
+    /// A [`NotDynamic`] when the declaration has no form as data. The
+    /// value of a partition or a bind is not checked here. Writing the
+    /// data checks it.
     pub fn from_declaration<D>(declaration: D) -> Result<Self, NotDynamic>
     where
         D: Declaration,
@@ -112,7 +116,7 @@ mod tests {
     use super::*;
     use crate::context::{given, label, SegmentError, TenantId, UniqueId};
     use crate::encrypt::{ciphertext, passthrough};
-    use crate::segment;
+    use crate::{segment, ContextPiece, NonEmpty};
 
     mod given_a_declaration_in_rust {
         use super::*;
@@ -171,6 +175,28 @@ mod tests {
                 } })),
                 "only the bind should be under `label`"
             );
+        }
+
+        #[test]
+        fn has_data_with_an_integer_of_each_width() {
+            let users = || ciphertext().path(segment!("users"));
+            let declarations = [
+                DynamicDeclaration::from_declaration(users().partition(TenantId(7u8))),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(7u16))),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(7u128))),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(-7i8))),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(-7i16))),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(-7i128))),
+                DynamicDeclaration::from_declaration(users().bind(UniqueId(7u8))),
+                DynamicDeclaration::from_declaration(users().bind(label(UniqueId(7u128)))),
+            ];
+
+            for declaration in declarations {
+                assert!(
+                    declaration.is_ok(),
+                    "an integer of each width should have a form as data, got: {declaration:?}"
+                );
+            }
         }
 
         #[test]
@@ -283,25 +309,33 @@ mod tests {
         }
 
         #[test]
-        fn says_that_an_integer_of_8_16_or_128_bits_has_none() {
-            let users = || ciphertext().path(segment!("users"));
-            let refusals = [
-                DynamicDeclaration::from_declaration(users().partition(TenantId(7u8))).err(),
-                DynamicDeclaration::from_declaration(users().partition(TenantId(7u16))).err(),
-                DynamicDeclaration::from_declaration(users().partition(TenantId(7u128))).err(),
-                DynamicDeclaration::from_declaration(users().partition(TenantId(-7i8))).err(),
-                DynamicDeclaration::from_declaration(users().partition(TenantId(-7i16))).err(),
-                DynamicDeclaration::from_declaration(users().partition(TenantId(-7i128))).err(),
-                DynamicDeclaration::from_declaration(users().bind(UniqueId(7u8))).err(),
-                DynamicDeclaration::from_declaration(users().bind(label(UniqueId(7u128)))).err(),
-            ];
+        fn is_not_written_with_a_value_that_has_a_part_with_no_form_as_data() {
+            // The unit context has no form in a frame or in JSON. A
+            // partition that is not a label takes it in a list.
+            let value = ContextPiece::List(vec![ContextPiece::U64(7), ContextPiece::Unit]);
+            let value = NonEmpty::new(value).expect("the list has an integer in it");
+            let in_rust = ciphertext()
+                .path(segment!("users"))
+                .partition(TenantId(value));
 
-            for refused in refusals {
-                assert!(
-                    matches!(refused, Some(NotDynamic::Value)),
-                    "expected `NotDynamic::Value`, got: {refused:?}"
-                );
-            }
+            let data = DynamicDeclaration::from_declaration(in_rust.clone());
+            let as_json = serde_json::to_string(&in_rust).err().map(|e| e.to_string());
+            // A frame does not print the message of the value.
+            let as_a_frame = recipher_frame::serde::to_vec(&in_rust).err();
+
+            assert!(
+                data.is_ok(),
+                "the declaration should have data, and only writing it should fail, got: {data:?}"
+            );
+            assert!(
+                as_json.as_deref().is_some_and(|refused| refused
+                    .contains("this value of a partition or a bind has no form as data")),
+                "the declaration should not be written as JSON, got: {as_json:?}"
+            );
+            assert!(
+                as_a_frame.is_some(),
+                "the declaration should not be written to a frame"
+            );
         }
 
         #[test]
