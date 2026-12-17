@@ -9,7 +9,14 @@ use stack_encrypt::decrypt::DecryptionDeclaration;
 use stack_encrypt::encrypt::{
     ciphertext, passthrough, record, Declaration as _, EncryptionDeclaration, RecordDeclaration as _,
 };
-use stack_encrypt::{segment, KeysetCipher, StackCipher, StackCipherText};
+use stack_encrypt::{segment, Decrypt, KeysetCipher, StackCipher, StackCipherText};
+use zeroize::Zeroize;
+
+/// What a record decrypts into: a type that is built from a map.
+#[derive(Decrypt, Zeroize)]
+struct User {
+    email: String,
+}
 
 /// A declaration that can encrypt and decrypt, with no value from the
 /// caller.
@@ -42,7 +49,7 @@ where
         .with_bind(UniqueId(9u128))
         .pending();
     let _ = user
-        .decrypt::<String, _>(encrypted_record(), cipher)
+        .decrypt::<User, _>(encrypted_record(), cipher)
         .with_partition(TenantId(42u64))
         .with_bind(UniqueId(9u128))
         .pending();
@@ -58,10 +65,10 @@ where
         .with_bind(UniqueId(9u128))
         .pending();
     let _ = labelled
-        .decrypt::<String, _>(encrypted_record(), cipher)
+        .decrypt::<User, _>(encrypted_record(), cipher)
         .pending();
     let _ = labelled
-        .decrypt::<String, _>(encrypted_record(), cipher)
+        .decrypt::<User, _>(encrypted_record(), cipher)
         .expect(UniqueId(9u128))
         .pending();
 }

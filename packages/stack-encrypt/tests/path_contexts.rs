@@ -14,8 +14,8 @@
 //! that the view shows are the same.
 #![cfg(feature = "testing")]
 
-use stack_encrypt::decrypt::DecryptionDeclaration;
-use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration};
+use stack_encrypt::decrypt::{DecryptionDeclaration, Decrypts};
+use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration, Encrypts};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::{assert_context, segment, CallContexts, StackCipher, StackCipherText};
 
@@ -41,7 +41,9 @@ struct Calls {
 async fn calls<D>(declaration: impl Fn() -> D) -> Calls
 where
     D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-        + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
+        + Encrypts<&'static str>
+        + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+        + Decrypts<String>,
 {
     let cipher = cipher().await;
     let keyset = cipher.default_keyset();

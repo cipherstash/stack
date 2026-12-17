@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex};
 
 use common::{recording_cipher, RecordingSource, SentDescriptors};
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
-use stack_encrypt::decrypt::{DecryptionDeclaration, ExpectsBind};
+use stack_encrypt::decrypt::{DecryptionDeclaration, Decrypts, ExpectsBind};
 use stack_encrypt::encrypt::{
-    ciphertext, record, Declaration as _, EncryptionDeclaration, RecordDeclaration as _,
+    ciphertext, record, Declaration as _, EncryptionDeclaration, Encrypts, RecordDeclaration as _,
 };
 use stack_encrypt::{segment, CipherText, Decrypt, Encrypt, Error, StackCipher, StackCipherText};
 use zeroize::Zeroize;
@@ -34,7 +34,9 @@ fn ada() -> User {
 
 /// The record `users`, for the tenant of each call.
 fn users() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-       + DecryptionDeclaration<DecryptPartitions = (TenantId<u64>, ()), DecryptBinds = ()> {
+       + Encrypts<User>
+       + DecryptionDeclaration<DecryptPartitions = (TenantId<u64>, ()), DecryptBinds = ()>
+       + Decrypts<User> {
     record()
         .path(segment!("users"))
         .partition(given::<TenantId<u64>>())
@@ -139,7 +141,9 @@ mod given_a_labelled_unique_id_from_the_caller {
     /// The record `users`. The caller gives the unique ID to encrypt. The
     /// encrypted record has it as a label.
     fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (UniqueId<u128>, ())>
+           + Encrypts<User>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+           + Decrypts<User>
            + ExpectsBind<UniqueId<u128>> {
         record()
             .path(segment!("users"))
@@ -232,7 +236,9 @@ mod given_a_record_of_two_ciphertext_fields {
     }
 
     fn contacts() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()> {
+           + Encrypts<Contact>
+           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+           + Decrypts<Contact> {
         record()
             .path(segment!("contacts"))
             .field("email", ciphertext().path(segment!("email")))
@@ -330,7 +336,9 @@ mod given_a_record_that_cannot_run {
 
     /// Two fields of one context, `(users, pii)`.
     fn one_context() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()> {
+           + Encrypts<Pii>
+           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+           + Decrypts<Pii> {
         record()
             .path(segment!("users"))
             .field("email", ciphertext().path(segment!("pii")))
@@ -339,7 +347,9 @@ mod given_a_record_that_cannot_run {
 
     /// Two fields of one name.
     fn one_name() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()> {
+           + Encrypts<std::collections::BTreeMap<&'static str, &'static str>>
+           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+           + Decrypts<Pii> {
         record()
             .path(segment!("users"))
             .field("email", ciphertext().path(segment!("email")))
@@ -466,21 +476,5 @@ mod given_an_encrypted_record_that_lacks_a_field {
     }
 }
 
-mod given_a_value_that_is_not_a_record {
-    use super::*;
-
-    #[tokio::test]
-    async fn does_not_encrypt_a_scalar() {
-        let (cipher, _) = recording_cipher().await;
-
-        let encrypted = users()
-            .encrypt("ada@example.com", &cipher.default_keyset())
-            .with_partition(TenantId(10))
-            .await;
-
-        assert!(
-            matches!(encrypted, Err(Error::Input(_))),
-            "a scalar should be refused as the input of a record"
-        );
-    }
-}
+// A record does not encrypt a value that is not a map: the compiler refuses
+// it. `tests/ui/wrong_shape_to_encrypt.rs` has that call.

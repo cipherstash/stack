@@ -25,7 +25,9 @@ fn read(data: serde_json::Value) -> Result<DynamicDeclaration, String> {
 async fn each_decrypts_what_the_other_encrypted<D>(in_rust: D, data: DynamicDeclaration)
 where
     D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        + Encrypts<u64>
         + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+        + Decrypts<u64>
         + Clone,
 {
     let cipher = cipher().await;
@@ -193,7 +195,9 @@ mod given_one_declaration_in_rust_and_as_data {
     async fn both_decrypt_what_the_other_encrypted<D>(in_rust: D)
     where
         D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<u64>
             + Serialize
             + Clone,
     {
@@ -348,7 +352,9 @@ mod given_an_integer_that_is_not_64_bits_wide {
 
     /// A declaration in Rust with a tenant ID of 32 bits.
     fn in_rust() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + Encrypts<u64>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+           + Decrypts<u64>
            + Serialize
            + Clone {
         ciphertext()
@@ -402,7 +408,9 @@ mod given_a_value_of_each_kind_and_width {
     async fn reads_back_from_a_frame<D>(in_rust: D)
     where
         D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<u64>
             + Serialize
             + Clone,
     {
@@ -423,7 +431,9 @@ mod given_a_value_of_each_kind_and_width {
     async fn reads_back_from_json<D>(in_rust: D)
     where
         D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<u64>
             + Serialize
             + Clone,
     {
@@ -554,7 +564,9 @@ mod given_any_paths_partition_and_bind {
     async fn are_one_declaration<D>(in_rust: D, data: DynamicDeclaration)
     where
         D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<u64>
             + Clone,
     {
         assert_eq!(
@@ -574,7 +586,9 @@ mod given_any_paths_partition_and_bind {
     where
         A: BindDeclaration
             + EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<u64>
             + Clone,
     {
         let unique = |value: Value| UniqueId(value.in_rust());
@@ -600,7 +614,9 @@ mod given_any_paths_partition_and_bind {
         A: PartitionDeclaration
             + BindDeclaration
             + EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<u64>
             + Clone,
     {
         let tenant = |value: Value| TenantId(value.in_rust());
@@ -721,7 +737,9 @@ mod given_a_call_that_both_sides_refuse {
     ) -> (
         DynamicDeclaration,
         impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
+            + Encrypts<u64>
+            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<u64>,
     ) {
         let data = read(json!({ "ciphertext": {
             "path": ["users"],
@@ -820,7 +838,9 @@ mod given_a_call_that_both_sides_refuse {
     ) -> (
         DynamicDeclaration,
         impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
+            + Encrypts<u64>
+            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<u64>,
     ) {
         let data = read(json!({ "ciphertext": {
             "path": ["users"],

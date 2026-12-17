@@ -1,9 +1,9 @@
 //! The [`EncryptionDeclaration`] trait.
 
-use recipher_aead::plaintext::{Sink, Step};
+use recipher_aead::plaintext::Step;
 use recipher_aead::{EncryptError, Unencryptable};
 
-use crate::encrypt::{EncryptCall, EncryptFold, WalkError};
+use crate::encrypt::{EncryptCall, EncryptFold, Encrypts, WalkError};
 use crate::error::refusal::{self, Reason};
 use crate::{Encrypt, Error, KeysetCipher, Unspecified};
 
@@ -56,6 +56,12 @@ use crate::{Encrypt, Error, KeysetCipher, Unspecified};
 pub trait EncryptionDeclaration: EncryptFold {
     /// Encrypt `value` as this declaration says.
     ///
+    /// The value has the shape that the declaration takes: the bound is
+    /// [`Encrypts<V>`](Encrypts). A value of another shape does not
+    /// compile. Every value with a shape is an [`Encrypt`], and a
+    /// declaration that refuses the call walks the value into a sink that
+    /// keeps nothing, so that it is wiped as a walk wipes it.
+    ///
     /// The result is a map of each output under its key.
     ///
     /// The method returns an [`EncryptCall`]. A declaration with a
@@ -65,7 +71,7 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///
     /// | When | What happens |
     /// |---|---|
-    /// | `encrypt` is called | The value is walked once into the declaration's sink |
+    /// | `encrypt` is called | The value is walked once into the declaration's sink, with [`stage`](Encrypts::stage) |
     /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_encrypt`](EncryptFold::fold_encrypt) starts with no component in the outer context: each adapter adds its component, and each operation makes its key requests |
     /// | The `Pending` is awaited | The keys are requested, as one batch. Each operation then seals what the walk staged |
     ///
@@ -112,12 +118,14 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///   the caller gave, is too long for a key descriptor. No key is
     ///   requested;
     /// - any error of [`fold_encrypt`](EncryptFold::fold_encrypt).
-    fn encrypt<'a, K>(
+    fn encrypt<'a, V, K>(
         self,
-        value: impl Encrypt,
+        value: V,
         cipher: &'a KeysetCipher<'_, K>,
     ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
     where
+        Self: Encrypts<V>,
+        V: Encrypt,
         K: 'static,
     {
         walk(self, value, cipher)
@@ -125,25 +133,18 @@ pub trait EncryptionDeclaration: EncryptFold {
 }
 
 /// The call of `encrypt`: `value` walked once into the sink of
-/// `declaration`.
-pub(crate) fn walk<'a, D, K>(
+/// `declaration`, with [`stage`](Encrypts::stage).
+pub(crate) fn walk<'a, D, V, K>(
     declaration: D,
-    value: impl Encrypt,
+    value: V,
     cipher: &'a KeysetCipher<'_, K>,
 ) -> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds>
 where
-    D: EncryptFold,
+    D: Encrypts<V>,
     K: 'static,
 {
     let mut staged = D::StagedPlaintext::default();
-    // The sink borrows the declaration and `staged`, and the walk's `Ok`
-    // value can borrow them too. So that value is dropped here, before the
-    // declaration and `staged` move.
-    // The value has any shape. The checked sink refuses, when the code
-    // runs, a shape that the declaration does not take.
-    let walked = value
-        .visit(declaration.sink(&mut staged).checked())
-        .map(drop);
+    let walked = declaration.stage(value, &mut staged);
     let staged = walked.map(|()| staged).map_err(walk_refusal);
     EncryptCall::new(declaration, staged, cipher)
 }
@@ -186,9 +187,10 @@ mod tests {
 
     use super::*;
     use crate::context::OuterContext;
+    use crate::encrypt::traits::stage_any_shape;
     use crate::encrypt::{ciphertext, outputs, passthrough, Declaration};
     use crate::tests::cipher;
-    use crate::{segment, CipherText};
+    use crate::{segment, CipherText, Encrypt};
     use crate::{Pending, StackCipherText};
 
     /// A value whose walk fails before it writes anything.
@@ -232,7 +234,8 @@ mod tests {
         }
     }
 
-    /// A declaration that can encrypt whatever is inside it.
+    /// A declaration that can encrypt whatever is inside it, and that takes
+    /// a value of any shape.
     struct Unchecked<A>(A);
 
     impl<A> crate::__private::PrivateTrait for Unchecked<A> {}
@@ -273,6 +276,18 @@ mod tests {
     }
 
     impl<A> EncryptionDeclaration for Unchecked<A> where A: EncryptFold {}
+
+    /// `Unchecked` takes a value of any shape, as a declaration that is data
+    /// does.
+    impl<A, V> Encrypts<V> for Unchecked<A>
+    where
+        A: EncryptFold,
+        V: Encrypt,
+    {
+        fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+            stage_any_shape(self, value, staged)
+        }
+    }
 
     /// The refusal of the caller's input in `result`.
     fn refusal_of<T>(result: &Result<T, Error>) -> Option<&refusal::Error> {
@@ -392,8 +407,9 @@ mod tests {
         async fn is_refused_as_a_repeated_key() {
             let cipher = cipher().await;
 
-            let refused = ciphertext()
-                .path(segment!("users"))
+            // A ciphertext does not encrypt a map, so the compiler refuses
+            // this value. `Unchecked` gives it to the sink all the same.
+            let refused = Unchecked(ciphertext().path(segment!("users")))
                 .encrypt(RepeatsAKey, &cipher.default_keyset())
                 .await;
 
@@ -427,8 +443,9 @@ mod tests {
         async fn is_refused_as_unframeable() {
             let cipher = cipher().await;
 
-            let refused = ciphertext()
-                .path(segment!("users"))
+            // A ciphertext does not encrypt a map, so the compiler refuses
+            // this value. `Unchecked` gives it to the sink all the same.
+            let refused = Unchecked(ciphertext().path(segment!("users")))
                 .encrypt(DropsAnEntry, &cipher.default_keyset())
                 .await;
 

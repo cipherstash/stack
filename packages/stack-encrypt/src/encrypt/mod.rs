@@ -82,14 +82,16 @@
 //! 2. the components of the field's own declaration;
 //! 3. the partition of the record, then its bind.
 //!
+//! A record encrypts a map only, and the compiler checks that: see
+//! [The shape of a value](#the-shape-of-a-value).
+//!
 //! A record refuses a value before any key is requested when:
 //!
-//! - the value is not a map;
 //! - the value lacks a field of the record;
 //! - the value has an entry that no field takes, or one entry twice;
 //! - two fields of the record have one name.
 //!
-//! The walk of the value gives the first three. So the call is refused
+//! The walk of the value gives the first two. So the call is refused
 //! before the fold starts.
 //!
 //! To decrypt, a record opens the fields that the encrypted record has. A
@@ -185,6 +187,63 @@
 //! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], and an adapter over a declaration that has it |
 //! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], and a record with a field |
 //! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], and a record with a field |
+//! | [`Encrypts<V>`](Encrypts) | Encrypts a value of the type `V` | Each declaration, for the values of the shape that it takes |
+//! | [`Decrypts<T>`](crate::decrypt::Decrypts) | Decrypts into the type `T` | Each declaration, for the types that are built from the shape that it holds |
+//!
+//! # The shape of a value
+//!
+//! A declaration takes a value of one shape. A value of another shape
+//! given to [`encrypt`](EncryptionDeclaration::encrypt) does not compile.
+//! A type that is built from another shape, given to
+//! [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt), does not
+//! compile.
+//!
+//! | Declaration | It encrypts | It decrypts into |
+//! |---|---|---|
+//! | [`ciphertext()`] | One scalar, or an `Option` of one | A type that is built from one scalar, or an `Option` of one |
+//! | A [`record()`] with a field | A struct with named fields, or a map | A type that is built from a map, such as a struct with named fields |
+//! | [`passthrough()`] | A value of any shape | Any type |
+//! | A declaration that is data | A value of any shape | Any type |
+//!
+//! ```compile_fail,E0277
+//! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::{segment, KeysetCipher};
+//!
+//! fn seal<K>(scores: Vec<u64>, keyset: &KeysetCipher<'_, K>)
+//! where
+//!     K: 'static,
+//! {
+//!     // A sequence is not one scalar.
+//!     let call = ciphertext().path(segment!("scores")).encrypt(scores, keyset);
+//! }
+//! ```
+//!
+//! The compiler checks the value that is given to the call. The compiler
+//! does not check three things:
+//!
+//! - The value of each field of a record. A record joins its fields to the
+//!   entries of the value by name, when the code runs. A ciphertext that
+//!   is a field takes a value of any shape. That ciphertext seals a struct
+//!   or a list as a tree of values.
+//! - A value given to a declaration that is data. A ciphertext or a
+//!   passthrough in the data takes a value of any shape.
+//! - The type that a [`passthrough()`], or a declaration that is data,
+//!   decrypts into. The decrypt checks the value against that type when
+//!   the code runs.
+//!
+//! A function that returns a declaration as `impl EncryptionDeclaration`
+//! also says what it encrypts:
+//!
+//! ```
+//! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration, Encrypts};
+//! use stack_encrypt::segment;
+//!
+//! fn email() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<String>
+//! {
+//!     ciphertext().path(segment!("users")).path(segment!("email"))
+//! }
+//! # let _ = email();
+//! ```
 //!
 //! # The outputs
 //!
@@ -272,4 +331,4 @@ pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
 };
-pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, WalkError};
+pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, WalkError};

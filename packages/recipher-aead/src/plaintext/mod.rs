@@ -285,10 +285,12 @@ pub trait Scalar: Encrypt {
 /// A scalar, or no value: a `T` or an `Option<T>`, for a `T` that is a
 /// [`Scalar`].
 ///
-/// It has two impls, both in this crate, and no type needs one of its own:
-/// every [`Scalar`] has it, and so does an `Option` of one. A `None` walks
-/// as the null that an `Option<T>` always walks as: a typed null when `T`
-/// has a [`NULL_TYPE`](Encrypt::NULL_TYPE), and a plain null otherwise.
+/// Every impl of `ScalarOrNull` is in this crate, and no other type needs
+/// one. Every [`Scalar`] has an impl. So does an `Option` of a scalar, by
+/// value or by reference, and a `Protected` or a `ProtectedRef` of such an
+/// `Option`. A `None` walks as the null that an `Option<T>` always walks
+/// as: a typed null when `T` has a [`NULL_TYPE`](Encrypt::NULL_TYPE), and a
+/// plain null otherwise.
 ///
 /// ```
 /// use recipher_aead::ScalarOrNull;
@@ -298,6 +300,7 @@ pub trait Scalar: Encrypt {
 /// seals_a_scalar_or_a_null(42i32);
 /// seals_a_scalar_or_a_null(Some("text"));
 /// seals_a_scalar_or_a_null(None::<u64>);
+/// seals_a_scalar_or_a_null(&Some(String::from("text")));
 /// ```
 ///
 /// A container is neither:
@@ -322,7 +325,8 @@ pub trait ScalarOrNull: Encrypt {
 /// `visit` into the sink of its entry, which takes any shape.
 ///
 /// `#[derive(Encrypt)]` writes this impl for a struct. `HashMap<K, V>` and
-/// `BTreeMap<K, V>` have it.
+/// `BTreeMap<K, V>` have the impl. A `Protected` or a `ProtectedRef` of a
+/// map has the impl too.
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, AnySink, TakesMap};

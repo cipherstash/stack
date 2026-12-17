@@ -479,6 +479,21 @@ impl<T: Scalar> ScalarOrNull for Option<T> {
     }
 }
 
+/// An `Option` of a scalar by reference is a scalar or a null too, as it
+/// is an [`Encrypt`]. Its `None` is the same null.
+impl<'a, T> ScalarOrNull for &'a Option<T>
+where
+    T: EncryptRef,
+    &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Some(value) => value.visit_scalar(sink),
+            None => null_of(T::REF_NULL_TYPE, sink),
+        }
+    }
+}
+
 /// A protected value walks as a borrow of what it wraps, so nothing leaves
 /// the wrapper during the walk, and everything in it, visited or not, is
 /// zeroized when the wrapper drops at the end of it.
@@ -579,6 +594,103 @@ where
 {
     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_scalar(sink)
+    }
+}
+
+// A wrapper that only protects a value has the shape of the value inside
+// it. The impls below give each protected form the shape traits of what it
+// wraps, by value and by reference. `Scalar` is above, with each `Encrypt`.
+//
+// A protected scalar is already a `ScalarOrNull`, through the impl for
+// every `Scalar`. So the protected forms need an impl of `ScalarOrNull` for
+// an `Option` only. A general impl for `Protected<T>` would conflict with
+// the impl for every `Scalar`.
+
+/// A protected `Option` of a scalar is a scalar or a null, as the `Option`
+/// is. The walk reads the `Option` by reference, and the wrapper wipes the
+/// value when it drops.
+impl<T> ScalarOrNull for Protected<Option<T>>
+where
+    T: Zeroize + EncryptRef,
+    for<'a> &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar_or_null(sink)
+        // `self` drops here and zeroizes the whole value.
+    }
+}
+
+impl<'a, T> ScalarOrNull for &'a Protected<Option<T>>
+where
+    T: Zeroize + EncryptRef,
+    &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar_or_null(sink)
+    }
+}
+
+impl<'a, T> ScalarOrNull for ProtectedRef<'a, Option<T>>
+where
+    T: EncryptRef,
+    &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar_or_null(sink)
+    }
+}
+
+impl<'a, T> ScalarOrNull for &ProtectedRef<'a, Option<T>>
+where
+    T: EncryptRef,
+    &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar_or_null(sink)
+    }
+}
+
+/// A protected map, such as a protected struct with named fields, is a
+/// map. The walk reads the map by reference, and the wrapper wipes the
+/// value when it drops.
+impl<T> EncryptMap for Protected<T>
+where
+    T: Zeroize + EncryptRef,
+    for<'a> &'a T: EncryptMap,
+{
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_map(sink)
+        // `self` drops here and zeroizes the whole value.
+    }
+}
+
+impl<'a, T> EncryptMap for &'a Protected<T>
+where
+    T: Zeroize + EncryptRef,
+    &'a T: EncryptMap,
+{
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_map(sink)
+    }
+}
+
+impl<'a, T> EncryptMap for ProtectedRef<'a, T>
+where
+    T: ?Sized + EncryptRef,
+    &'a T: EncryptMap,
+{
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_map(sink)
+    }
+}
+
+impl<'a, T> EncryptMap for &ProtectedRef<'a, T>
+where
+    T: ?Sized + EncryptRef,
+    &'a T: EncryptMap,
+{
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_map(sink)
     }
 }
 

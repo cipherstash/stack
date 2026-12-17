@@ -16,7 +16,8 @@ use recipher_aead::{
     plan, to_frame, CipherText, DecodeError, Decrypt, Encrypt, EncryptError, Frame, Node,
     Plaintext, Scalar, Unencryptable,
 };
-use vitaminc_protected::{Buffer, Controlled};
+use vitaminc_protected::{AsProtectedRef, Buffer, Controlled, Protected};
+use zeroize::Zeroize;
 
 type Planned = Result<Node<Plaintext>, EncryptError<Infallible>>;
 
@@ -28,7 +29,7 @@ fn frame_of(value: impl Encrypt) -> Vec<u8> {
         .to_vec()
 }
 
-#[derive(Encrypt, Decrypt, Debug, Clone, PartialEq)]
+#[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
 struct User {
     email: String,
     age: Option<u32>,
@@ -131,6 +132,137 @@ mod given_an_option_of_a_scalar {
             by_shape.risky_ref(),
             frame_of(None::<i64>).as_slice(),
             "a `None` should be the same null whichever walk writes it"
+        );
+    }
+}
+
+mod given_an_option_of_a_scalar_by_reference {
+    use super::*;
+
+    #[test]
+    fn a_value_walks_as_the_scalar() {
+        let text = Some(String::from("ada"));
+
+        assert_eq!(
+            (&text).visit_scalar_or_null(Option::<String>::sink()).ok(),
+            Some(text),
+            "a borrowed `Some` should walk as the scalar inside it"
+        );
+    }
+
+    #[test]
+    fn no_value_walks_as_a_null() {
+        assert_eq!(
+            (&None::<String>)
+                .visit_scalar_or_null(Option::<String>::sink())
+                .ok(),
+            Some(None),
+            "a borrowed `None` should walk as a null"
+        );
+    }
+
+    #[test]
+    fn no_value_walks_as_the_null_that_visit_gives() {
+        let none = None::<i64>;
+        let mut by_shape = Buffer::new();
+        (&none)
+            .visit_scalar_or_null(FrameWriter::new(&mut by_shape))
+            .expect("the frame writer takes a null");
+
+        assert_eq!(
+            by_shape.risky_ref(),
+            frame_of(none).as_slice(),
+            "a borrowed `None` should be the same null whichever walk writes it"
+        );
+    }
+}
+
+mod given_a_protected_option_of_a_scalar {
+    use super::*;
+
+    #[test]
+    fn a_value_walks_as_the_scalar() {
+        let walked = Protected::new(Some(7u32)).visit_scalar_or_null(Option::<u32>::sink());
+
+        assert_eq!(
+            walked.ok(),
+            Some(Some(7)),
+            "a protected `Some` should walk as the scalar inside it"
+        );
+    }
+
+    #[test]
+    fn no_value_walks_as_the_null_that_visit_gives() {
+        let mut by_shape = Buffer::new();
+        Protected::new(None::<i64>)
+            .visit_scalar_or_null(FrameWriter::new(&mut by_shape))
+            .expect("the frame writer takes a null");
+
+        assert_eq!(
+            by_shape.risky_ref(),
+            frame_of(None::<i64>).as_slice(),
+            "a protected `None` should be the typed null of the `Option` inside"
+        );
+    }
+
+    #[test]
+    fn it_walks_by_reference_as_the_option_walks() {
+        let protected = Protected::new(Some(String::from("ada")));
+
+        let borrowed = (&protected).visit_scalar_or_null(Option::<String>::sink());
+        let lent = protected
+            .as_protected_ref()
+            .visit_scalar_or_null(Option::<String>::sink());
+        let lent_by_reference =
+            (&protected.as_protected_ref()).visit_scalar_or_null(Option::<String>::sink());
+
+        let ada = Some(Some(String::from("ada")));
+        assert_eq!(
+            (borrowed.ok(), lent.ok(), lent_by_reference.ok()),
+            (ada.clone(), ada.clone(), ada),
+            "each borrowed form of the protected `Option` should walk as the `Option`"
+        );
+    }
+}
+
+mod given_a_protected_struct {
+    use super::*;
+
+    #[test]
+    fn it_walks_into_a_sink_that_takes_a_map_only() {
+        assert_eq!(
+            Protected::new(ada()).visit_map(User::sink()).ok(),
+            Some(ada()),
+            "a protected struct should walk as the map of the struct"
+        );
+    }
+
+    #[test]
+    fn it_walks_by_reference_as_the_struct_walks() {
+        let protected = Protected::new(ada());
+
+        let borrowed = (&protected).visit_map(User::sink());
+        let lent = protected.as_protected_ref().visit_map(User::sink());
+        let lent_by_reference = (&protected.as_protected_ref()).visit_map(User::sink());
+
+        assert_eq!(
+            (borrowed.ok(), lent.ok(), lent_by_reference.ok()),
+            (Some(ada()), Some(ada()), Some(ada())),
+            "each borrowed form of the protected struct should walk as the struct"
+        );
+    }
+
+    #[test]
+    fn it_writes_the_frame_that_the_walk_of_any_shape_writes() {
+        let mut by_shape = Buffer::new();
+        Protected::new(ada())
+            .visit_map(FrameWriter::new(&mut by_shape))
+            .expect("the frame writer takes a map");
+
+        assert_eq!(
+            by_shape.risky_ref(),
+            frame_of(Protected::new(ada())).as_slice(),
+            "the walk of a map should write the frame that the walk of any shape writes"
         );
     }
 }

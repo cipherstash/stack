@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `Checked<S, M>` is new. It is a sink of one shape, as a sink that accepts every shape. It refuses the other shapes when the code runs: with `Error::wrong_shape` from `Checked::new`, or with the sink's own error from `Checked::refusing`. The markers are `ScalarOnly`, `ScalarOrNullOnly`, `SeqOnly`, `MapOnly` and `PassthroughOnly`.
   - `Encrypt::visit` and `EncryptRef::visit_ref` take an `AnySink`. They took a `Sink`. A value whose shape is known only when the code runs is walked into `sink.checked()`.
   - `Scalar` has a method, `visit_scalar`, which takes a sink that takes a scalar and nothing else. It was an empty marker. An impl writes its walk there, and its `visit` calls it.
-  - `ScalarOrNull` is new: a `Scalar`, or an `Option` of one. Its method, `visit_scalar_or_null`, takes a sink that takes a scalar and a null. The crate has its only two impls.
+  - `ScalarOrNull` is new: a `Scalar`, or an `Option` of one. Its method, `visit_scalar_or_null`, takes a sink that takes a scalar and a null. This crate has every impl. The impls are for a `Scalar`, for an `Option` of one by value and by reference, and for a protected `Option` of one.
   - `EncryptMap` and `EncryptSeq` are new, with `visit_map` and `visit_seq`. `HashMap`, `BTreeMap`, `Vec<T>`, `&Vec<T>` and `&[T]` have them.
   - `Encrypt::FIXED`, `EncryptRef::REF_FIXED` and `FromScalar::FIXED` are renamed `NULL_TYPE`, `REF_NULL_TYPE` and `NULL_TYPE`.
   - `plaintext::Error` has `wrong_shape`, with a default. `plaintext::Shape` names a shape.
@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A protected value has the shape of the value inside it. `Protected<T>`, `&Protected<T>`, `ProtectedRef<'_, T>`, and `&ProtectedRef<'_, T>` are an `EncryptMap` when `T` is a map. The same four forms of an `Option` of a scalar are a `ScalarOrNull`. Each form was already a `Scalar` when `T` is one.
 - `plaintext::Discard<E>`: a sink that takes every shape and keeps nothing. `E` is the error type of the walk. A sink that ignores a passthrough subtree hands one out.
 - The encrypting sink writes a passthrough subtree to a frame in a buffer of its own, through the sink that its `passthrough` returns. `recipher-normalize` opens the same sink for its terms sink, through `shape::PassthroughSink` and `shape::Slot`. The `shape` module is hidden from the docs, and is not a stable interface.
 
