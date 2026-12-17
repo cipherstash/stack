@@ -90,6 +90,13 @@ pub trait Label: PrivateTrait {
 /// | Bytes in a `NonEmpty`: a `&[u8]`, a `Vec<u8>`, a `Cow<[u8]>`, a `[u8; N]`, or a `&[u8; N]` | Yes |
 /// | A value read from data: a `DynamicValue`, with the `dynamic` feature | Yes |
 /// | A type of the caller's own | No |
+/// | Any other type, such as a pair, an `Option`, or a `ContextPiece` in a `NonEmpty` | No |
+///
+/// The compiler goes by the type, not by the context that a value gives.
+/// So a type of the caller's own does not compile, even when its context
+/// is text, bytes, or an integer. Label the text, the bytes, or the
+/// integer inside the type instead. A value with the same context gives
+/// the same stored bytes.
 ///
 /// A partition or a bind that is not a label takes a type of the caller's
 /// own too. Only a label has this rule.
@@ -142,7 +149,8 @@ pub trait Label: PrivateTrait {
     message = "a label cannot have a value of the type `{Self}`",
     label = "a label takes an integer, or text or bytes that are not empty",
     note = "put text or bytes in a `NonEmpty`, such as `nonempty!(\"acme\")`",
-    note = "encryption writes the value of a label beside the ciphertext, and only those values have a form there",
+    note = "encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there",
+    note = "a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it",
     note = "a partition or a bind that is not a label takes a type of your own"
 )]
 pub trait LabelValue: PrivateTrait {}
