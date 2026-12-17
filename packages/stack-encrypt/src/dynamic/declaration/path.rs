@@ -7,10 +7,10 @@ use crate::__private::PrivateTrait;
 use crate::context::{
     labelled_segment_preceding, segment_preceding, IntoPath, Labelled, OuterContext, PATH,
 };
-use crate::{Label, LabelError};
+use crate::LabelError;
 
 /// The paths of a context, as a list of segments: one segment or more,
-/// each of them plain.
+/// each of them text that is not empty.
 ///
 /// A declaration in Rust has one segment for each call of `path`, and
 /// each call changes the type of the declaration. The data has a list
@@ -27,11 +27,10 @@ impl TryFrom<Vec<String>> for Paths {
         if segments.is_empty() {
             return Err(LabelError::Empty);
         }
-        segments
-            .iter()
-            .enumerate()
-            .try_for_each(|(index, segment)| Label::check_segment(index, segment))?;
-        Ok(Self(segments))
+        match segments.iter().position(String::is_empty) {
+            Some(index) => Err(LabelError::EmptySegment { index }),
+            None => Ok(Self(segments)),
+        }
     }
 }
 
@@ -47,8 +46,8 @@ impl PrivateTrait for Paths {}
 /// the context of one call of `path` for each segment.
 ///
 /// Each segment is added by the function that adds a
-/// [`segment!`](crate::segment). So a segment of the data is checked
-/// again each time the declaration runs, as a segment in Rust is.
+/// [`segment!`](crate::segment). So a segment of the data is in the
+/// context as a segment in Rust is.
 impl IntoPath for Paths {
     fn preceding(self, outer: OuterContext) -> OuterContext {
         // Each path goes before everything that `outer` has. So the last
@@ -91,7 +90,7 @@ mod tests {
     use crate::tests::{pair, text, with_paths};
 
     fn paths<const N: usize>(segments: [&str; N]) -> Paths {
-        Paths::try_from(segments.map(str::to_owned).to_vec()).expect("the segments are plain")
+        Paths::try_from(segments.map(str::to_owned).to_vec()).expect("no segment is empty")
     }
 
     mod given_a_list_of_segments {
@@ -169,37 +168,41 @@ mod tests {
         }
 
         #[test]
-        fn refuses_a_segment_that_is_not_plain() {
-            let refused = Paths::try_from(vec!["users".to_owned(), "a/b".to_owned()]).err();
+        fn refuses_an_empty_segment() {
+            let refused = Paths::try_from(vec!["users".to_owned(), String::new()]).err();
 
             assert!(
-                matches!(refused, Some(LabelError::Separator { index: 1 })),
-                "expected `LabelError::Separator` for the second segment, got: {refused:?}"
+                matches!(refused, Some(LabelError::EmptySegment { index: 1 })),
+                "expected `LabelError::EmptySegment` for the second segment, got: {refused:?}"
             );
         }
     }
 
-    mod given_a_segment_that_is_not_plain_when_the_declaration_runs {
+    mod given_a_segment_that_the_descriptor_escapes {
         use super::*;
-        use crate::context::PathSegment;
-        use crate::nonempty;
 
         #[test]
-        fn refuses_as_a_segment_in_rust_does() {
-            // Neither value can be made outside this crate: the data is
-            // checked when it is read, and `segment!` checks its text.
-            let as_data = Paths(vec!["a/b".to_owned()]);
-            let in_rust = PathSegment::__checked(nonempty!("a/b"));
+        fn is_read_and_written_back() {
+            let segments = ["users", "2fa_secret", "a/b", "users (old)", "b64:dXNlcnM"];
 
-            let by_the_data = as_data.preceding(OuterContext::empty()).check();
-            let by_rust = in_rust.preceding(OuterContext::empty()).check();
-
-            let by_the_data = by_the_data.expect_err("the data should be refused");
-            let by_rust = by_rust.expect_err("the segment in Rust should be refused");
             assert_eq!(
-                by_the_data.to_string(),
-                by_rust.to_string(),
-                "both sides should refuse a segment that is not plain with the same error"
+                Vec::from(paths(segments)),
+                segments,
+                "each segment should be written as it was read"
+            );
+        }
+
+        #[test]
+        fn is_the_context_of_the_segment_in_rust() {
+            let in_rust = segment!("2fa_secret").preceding(OuterContext::empty());
+            let in_rust = segment!("a/b").preceding(in_rust);
+
+            assert_eq!(
+                paths(["a/b", "2fa_secret"])
+                    .preceding(OuterContext::empty())
+                    .ciphertext(),
+                in_rust.ciphertext(),
+                "the data should give the context of the segments in Rust"
             );
         }
     }

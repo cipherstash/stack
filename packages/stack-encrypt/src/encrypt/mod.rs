@@ -216,8 +216,9 @@
 //! partition, then at most one bind. Each later component is nested after the
 //! earlier ones. A ciphertext needs a path.
 //!
-//! A path is in the context as text. A partition or a bind is in the
-//! context as a pair of its name and its value: `(tenant_id, acme)`. So
+//! A path is in the context as text. A segment is any text that is not
+//! empty. A partition or a bind is in the context as a pair of its name and
+//! its value: `(tenant_id, acme)`. So
 //! `.path(a).partition(TenantId(t)).bind(UniqueId(u))` gives the context
 //! `((a, (tenant_id, t)), (unique_id, u))`.
 //!
