@@ -13,6 +13,7 @@ use vitaminc_protected::{Controlled, OpaqueDebug, Protected, ProtectedRef};
 use zeroize::Zeroize;
 
 use crate::plaintext::kinds::{FixedType, Float, Logical, Physical, Width};
+use crate::plaintext::sealed::Sealed;
 use crate::plaintext::{
     depth, visit_seq, AnySink, Encrypt, EncryptMap, EncryptRef, EncryptSeq, MapSink, Scalar,
     ScalarOrNull, SeqSink, Sink, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
@@ -467,12 +468,19 @@ fn null_of<S: TakesNull>(fixed: Option<FixedType>, sink: S) -> Result<S::Ok, S::
     }
 }
 
+// Each impl of `Sealed` below has the type and the bounds of the impl of
+// `ScalarOrNull` after it. Another crate cannot name `Sealed`, so another
+// crate cannot implement `ScalarOrNull`. See `plaintext::sealed`.
+impl<T: Scalar> Sealed for T {}
+
 /// A scalar that is present is a scalar or a null.
 impl<T: Scalar> ScalarOrNull for T {
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
 }
+
+impl<T: Scalar> Sealed for Option<T> {}
 
 /// An `Option` of a scalar is a scalar or a null. Its `None` is the null
 /// that an `Option<T>` always walks as: typed if `T` is fixed width.
@@ -483,6 +491,13 @@ impl<T: Scalar> ScalarOrNull for Option<T> {
             None => null::<T, S>(sink),
         }
     }
+}
+
+impl<'a, T> Sealed for &'a Option<T>
+where
+    T: EncryptRef,
+    &'a T: Scalar,
+{
 }
 
 /// An `Option` of a scalar by reference is a scalar or a null too, as it
@@ -612,6 +627,13 @@ where
 // an `Option` only. A general impl for `Protected<T>` would conflict with
 // the impl for every `Scalar`.
 
+impl<T> Sealed for Protected<Option<T>>
+where
+    T: Zeroize + EncryptRef,
+    for<'a> &'a T: Scalar,
+{
+}
+
 /// A protected `Option` of a scalar is a scalar or a null, as the `Option`
 /// is. The walk reads the `Option` by reference, and the wrapper wipes the
 /// value when it drops.
@@ -626,6 +648,13 @@ where
     }
 }
 
+impl<'a, T> Sealed for &'a Protected<Option<T>>
+where
+    T: Zeroize + EncryptRef,
+    &'a T: Scalar,
+{
+}
+
 impl<'a, T> ScalarOrNull for &'a Protected<Option<T>>
 where
     T: Zeroize + EncryptRef,
@@ -636,6 +665,13 @@ where
     }
 }
 
+impl<'a, T> Sealed for ProtectedRef<'a, Option<T>>
+where
+    T: EncryptRef,
+    &'a T: Scalar,
+{
+}
+
 impl<'a, T> ScalarOrNull for ProtectedRef<'a, Option<T>>
 where
     T: EncryptRef,
@@ -644,6 +680,13 @@ where
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_scalar_or_null(sink)
     }
+}
+
+impl<'a, T> Sealed for &ProtectedRef<'a, Option<T>>
+where
+    T: EncryptRef,
+    &'a T: Scalar,
+{
 }
 
 impl<'a, T> ScalarOrNull for &ProtectedRef<'a, Option<T>>

@@ -47,6 +47,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - A newtype of the wrong shape gives an error that names the newtype: "the trait bound `Tags: Scalar` is not satisfied". The error no longer names the inner type.
   - No stored byte changes.
 
+- **Breaking:** `ScalarOrNull` is sealed. Only this crate implements it (#2128).
+  An impl of `ScalarOrNull` in another crate no longer compiles. No such impl is known.
+  A type that is one scalar implements `Scalar` in its place. This crate's impls then make the type a `ScalarOrNull`, and an `Option` of the type too.
+  A type with an `Option` of a scalar inside, such as `struct Reading(Option<u32>)`, cannot implement `Scalar` in its place. `visit_scalar` cannot write the typed null that an `Option<u32>` writes for a `None`. Do one of these instead:
+  - Pass the `Option<u32>` inside it.
+  - Derive `Encrypt` on `struct Reading(u32)`, and pass an `Option<Reading>`. That value is stored as the same value. The entry for `Transparent` above gives the same advice for `struct Nickname(Option<String>)`.
+  Every type that was a `ScalarOrNull` through this crate's impls still is one. `Scalar`, `EncryptSeq`, and `EncryptMap` stay open.
+  The first decision record of the crate has an amendment for the traits of each shape.
+
 ### Added
 
 - `Seq<I>` makes an iterator a sequence: `Seq(rows.map(..))`. `Seq` takes a value that has `into_iter`. Each item is one element, in the order of the iterator. `Seq` is an `Encrypt` and an `EncryptSeq`, and nothing else. The walk of a `Seq` gives the elements that a `Vec` of the same items gives, so the stored form is the same (#2123).
