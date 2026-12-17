@@ -9,8 +9,8 @@
 //! [`IntoAad`]: crate::IntoAad
 //! [`PassthroughFrame`]: crate::PassthroughFrame
 //! [`Scalar`]: trait@crate::Scalar
-//! [`Sink::passthrough`]: crate::Sink::passthrough
 //! [`Sink`]: crate::Sink
+//! [`TakesPassthrough::passthrough`]: crate::plaintext::TakesPassthrough::passthrough
 //! [`Tee`]: crate::Tee
 //! [`Unspecified`]: crate::Unspecified
 //! [`decrypt_into`]: crate::decrypt_into
@@ -46,9 +46,10 @@ mod unspecified;
 // The data model: sources, sinks and the scalar kinds.
 #[doc(inline)]
 pub use plaintext::{
-    Bytes, Encrypt, EncryptRef, FixedType, Float, Int, Kind, KnownLogical, Lent, Logical, MapSink,
-    ParseValueKindError, Physical, Raw, Scalar, SealedNull, SeqSink, Sink, SourceError, Tee,
-    TimeUnit, UnknownLogical, UnknownLogicalId, ValueKind, Width,
+    AnySink, Bytes, Encrypt, EncryptMap, EncryptRef, EncryptSeq, FixedType, Float, Int, Kind,
+    KnownLogical, Lent, Logical, MapSink, ParseValueKindError, Physical, Raw, Scalar, ScalarOrNull,
+    SealedNull, SeqSink, Sink, SourceError, Tee, TimeUnit, UnknownLogical, UnknownLogicalId,
+    ValueKind, Width,
 };
 /// Derive [`Encrypt`] for a struct or a fieldless enum. A struct walks as
 /// a map keyed by field name; a fieldless enum as an int leaf holding the

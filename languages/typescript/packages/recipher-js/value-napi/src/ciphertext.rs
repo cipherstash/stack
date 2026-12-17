@@ -520,7 +520,7 @@ mod tests {
     fn payload(levels: usize) -> Node<PassthroughFrame> {
         struct Arrays(usize);
         impl recipher_aead::Encrypt for Arrays {
-            fn visit<S: recipher_aead::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            fn visit<S: recipher_aead::AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
                 use recipher_aead::SeqSink;
                 if self.0 == 0 {
                     return sink.scalar(None, recipher_aead::Physical::Bool(true));

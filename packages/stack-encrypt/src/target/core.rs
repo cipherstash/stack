@@ -177,7 +177,8 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    use recipher_aead::{Encrypt, Sink};
+    use recipher_aead::plaintext::AnySink;
+    use recipher_aead::Encrypt;
     use stack_kms::FakeDataKeySource;
 
     use crate::{Descriptor, Error, StackCipher};
@@ -188,7 +189,7 @@ mod tests {
     struct Walked(Arc<AtomicBool>);
 
     impl Encrypt for Walked {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.0.store(true, Ordering::SeqCst);
             "secret".visit(sink)
         }

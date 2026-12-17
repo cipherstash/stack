@@ -15,8 +15,10 @@ use core::cmp::Ordering;
 use core::fmt;
 use std::sync::OnceLock;
 
-use vitaminc_aead::plaintext::{self, SourceError};
-use vitaminc_aead::{Encrypt, EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink};
+use vitaminc_aead::plaintext::{
+    self, Checked, ScalarOrNullOnly, SourceError, TakesNull, TakesScalar,
+};
+use vitaminc_aead::{Encrypt, FixedType, Logical, Physical, Sink};
 use vitaminc_context::{Context, IntoContext};
 use vitaminc_normalize::NormalizeError;
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
@@ -965,21 +967,27 @@ pub trait OrderKeyInit: OrderScheme + Sized {
 }
 
 /// The sink one scalar is walked into: it encodes the scalar as its
-/// space's target, under the space's null policy, and refuses a
-/// container.
+/// space's target, under the space's null policy. It takes a scalar and a
+/// null. [`OrderSink`] is this sink for a value of any shape: it refuses a
+/// container with [`ScalarError::NotScalar`].
 #[derive(Clone, Copy)]
 pub(crate) struct Scalar {
     target: OrderTarget,
     nulls: Option<NullOrder>,
 }
 
+/// The sink that this crate walks one value into. It takes every shape,
+/// and refuses every shape but a scalar and a null when the code runs.
+pub(crate) type OrderSink = Checked<Scalar, ScalarOrNullOnly>;
+
 impl Scalar {
     /// The sink for a space of `target`.
-    pub(crate) fn of<T: Target>(target: T) -> Self {
+    pub(crate) fn of<T: Target>(target: T) -> OrderSink {
         Self {
             target: target.runtime(),
             nulls: target.null_order(),
         }
+        .checked()
     }
 }
 
@@ -1013,15 +1021,26 @@ impl<E> From<ScalarError> for OrderError<E> {
 impl Sink for Scalar {
     type Ok = OrderPlaintext;
     type Error = ScalarError;
-    type Seq = Never;
-    type Map = Never;
+    type Checked = OrderSink;
 
+    fn checked(self) -> OrderSink {
+        Checked::refusing(self, |_| ScalarError::NotScalar)
+    }
+}
+
+impl TakesScalar for Scalar {
     fn scalar(
         self,
         ty: Option<Logical>,
         value: Physical<'_>,
     ) -> Result<OrderPlaintext, ScalarError> {
         encode(self.target, self.nulls, ty, value).map_err(ScalarError::Term)
+    }
+}
+
+impl TakesNull for Scalar {
+    fn null(self) -> Result<OrderPlaintext, ScalarError> {
+        self.scalar(None, Physical::Null)
     }
 
     /// The same as a plain null: the space's sentinel in a space that
@@ -1030,56 +1049,6 @@ impl Sink for Scalar {
     /// nothing.
     fn typed_null(self, _: FixedType) -> Result<OrderPlaintext, ScalarError> {
         self.scalar(None, Physical::Null)
-    }
-
-    fn seq(self, _: Option<usize>) -> Result<Never, ScalarError> {
-        Err(ScalarError::NotScalar)
-    }
-
-    fn map(self, _: Option<usize>) -> Result<Never, ScalarError> {
-        Err(ScalarError::NotScalar)
-    }
-
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<OrderPlaintext, ScalarError> {
-        Err(ScalarError::NotScalar)
-    }
-}
-
-/// The container sink [`Scalar`] never hands out. Uninhabited, so it
-/// cannot be built.
-pub(crate) enum Never {}
-
-impl SeqSink for Never {
-    type Ok = OrderPlaintext;
-    type Error = ScalarError;
-    type Element<'s>
-        = Scalar
-    where
-        Self: 's;
-
-    fn element(&mut self) -> Result<Scalar, ScalarError> {
-        match *self {}
-    }
-
-    fn end(self) -> Result<OrderPlaintext, ScalarError> {
-        match self {}
-    }
-}
-
-impl MapSink for Never {
-    type Ok = OrderPlaintext;
-    type Error = ScalarError;
-    type Entry<'s>
-        = Scalar
-    where
-        Self: 's;
-
-    fn entry(&mut self, _: &str) -> Result<Scalar, ScalarError> {
-        match *self {}
-    }
-
-    fn end(self) -> Result<OrderPlaintext, ScalarError> {
-        match self {}
     }
 }
 
@@ -1232,9 +1201,9 @@ mod tests {
             (NullOrder::First, 0x00, domain::UINT32_NULLS_FIRST),
             (NullOrder::Last, 0xFF, domain::UINT32_NULLS_LAST),
         ] {
-            let placed = Scalar::of(RuntimeNulls::new(OrderTarget::U32, nulls));
+            let placed = || Scalar::of(RuntimeNulls::new(OrderTarget::U32, nulls));
             let typed = None::<u32>
-                .visit(placed)
+                .visit(placed())
                 .expect("a typed null is the sentinel");
             assert_eq!(
                 typed.domain(),
@@ -1253,9 +1222,9 @@ mod tests {
             );
             // The null's own type adds nothing: an `i16` null in a `u32`
             // space is the same sentinel, and so is a plain null.
-            let other = None::<i16>.visit(placed).expect("sentinel");
+            let other = None::<i16>.visit(placed()).expect("sentinel");
             let raw = vitaminc_aead::Raw(None, Physical::Null)
-                .visit(placed)
+                .visit(placed())
                 .expect("sentinel");
             assert_eq!(other.bytes().risky_ref(), typed.bytes().risky_ref());
             assert_eq!(raw.bytes().risky_ref(), typed.bytes().risky_ref());

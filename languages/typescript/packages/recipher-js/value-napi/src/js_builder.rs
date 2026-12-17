@@ -15,8 +15,9 @@
 
 use napi::bindgen_prelude::{BigInt, Buffer, JsValue, Null, Object, ToNapiValue, Unknown};
 use napi::{Env, Error, Status};
+use recipher_aead::plaintext::{TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq};
 use recipher_aead::{
-    Encrypt, EncryptRef, FixedType, Float, Frame, Int, Logical, MapSink, Physical, SeqSink, Sink,
+    Encrypt, FixedType, Float, Frame, Int, Logical, MapSink, Physical, SeqSink, Sink,
 };
 
 use crate::error::JsFault;
@@ -122,19 +123,34 @@ impl<O> JsBuilder<'_, O> {
 impl<'e, O: Out<'e>> Sink for JsBuilder<'e, O> {
     type Ok = O::Ok;
     type Error = JsFault;
-    type Seq = JsSeq<'e, O>;
-    type Map = JsMap<'e, O>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<'e, O: Out<'e>> TakesScalar for JsBuilder<'e, O> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<O::Ok, JsFault> {
         self.check_depth()?;
         let built = scalar_to_js(self.env, ty, value)?;
         Ok(self.out.put(built))
+    }
+}
+
+impl<'e, O: Out<'e>> TakesNull for JsBuilder<'e, O> {
+    fn null(self) -> Result<O::Ok, JsFault> {
+        self.scalar(None, Physical::Null)
     }
 
     /// An absent value is JavaScript's `null`, whatever its type.
     fn typed_null(self, _: FixedType) -> Result<O::Ok, JsFault> {
         self.scalar(None, Physical::Null)
     }
+}
+
+impl<'e, O: Out<'e>> TakesSeq for JsBuilder<'e, O> {
+    type Seq = JsSeq<'e, O>;
 
     fn seq(self, len: Option<usize>) -> Result<JsSeq<'e, O>, JsFault> {
         self.check_depth()?;
@@ -145,6 +161,10 @@ impl<'e, O: Out<'e>> Sink for JsBuilder<'e, O> {
             items: Vec::with_capacity(capacity(len)),
         })
     }
+}
+
+impl<'e, O: Out<'e>> TakesMap for JsBuilder<'e, O> {
+    type Map = JsMap<'e, O>;
 
     fn map(self, len: Option<usize>) -> Result<JsMap<'e, O>, JsFault> {
         self.check_depth()?;
@@ -155,13 +175,20 @@ impl<'e, O: Out<'e>> Sink for JsBuilder<'e, O> {
             entries: Vec::with_capacity(capacity(len)),
         })
     }
+}
+
+impl<'e, O: Out<'e>> TakesPassthrough for JsBuilder<'e, O> {
+    type Passthrough = Self;
 
     /// A passthrough subtree is plaintext to the application, so it is
     /// built like anything else, one level down as the frame counts it.
-    fn passthrough<P: ?Sized + EncryptRef>(self, value: &P) -> Result<O::Ok, JsFault> {
+    fn passthrough(self) -> Result<Self, JsFault> {
         self.check_depth()?;
-        let built = value.visit_ref(JsBuilder::at_depth(self.env, self.depth + 1))?;
-        Ok(self.out.put(built))
+        Ok(JsBuilder {
+            env: self.env,
+            depth: self.depth + 1,
+            out: self.out,
+        })
     }
 }
 
@@ -316,6 +343,8 @@ fn bigint(int: Int) -> BigInt {
 
 #[cfg(test)]
 mod tests {
+    use recipher_aead::plaintext::AnySink;
+
     use super::*;
     use crate::js::MAX_DEPTH;
 
@@ -394,7 +423,7 @@ mod tests {
         /// A value that opens a sequence and reports whether the sink let it.
         struct Probe;
         impl Encrypt for &Probe {
-            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
                 match sink.seq(Some(0)) {
                     Ok(_) => panic!("a sequence one level past the limit was accepted"),
                     Err(error) => Err(error),
@@ -403,7 +432,8 @@ mod tests {
         }
         let env = Env::from_raw(std::ptr::null_mut());
         let error = JsBuilder::at_depth(&env, MAX_DEPTH)
-            .passthrough(&Probe)
+            .passthrough()
+            .and_then(|sink| (&Probe).visit(sink))
             .err()
             .expect("the passthrough's value sits one level deeper");
         assert!(error.reason().contains("nested too deeply"), "{error:?}");

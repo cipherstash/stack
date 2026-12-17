@@ -13,9 +13,10 @@
 //! through a [`Sink`]. The tests use `decode` to check what a host is given.
 
 use recipher_aead::plaintext::{
-    visit_map, visit_seq, Encrypt, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink,
-    SourceError,
+    visit_map, visit_seq, AnySink, Encrypt, FixedType, Float, Logical, MapSink, Physical, SeqSink,
+    Sink, SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
+use recipher_aead::typed::Never;
 use recipher_frame::{to_frame, Frame, FrameError, FrameWriteError};
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroizing;
@@ -153,7 +154,7 @@ impl recipher_aead::plaintext::Error for DecodeError {
 
 /// Walks the value, leaving it where it is.
 impl Encrypt for &HostValue {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             HostValue::Null => sink.scalar(None, Physical::Null),
             HostValue::Bool(b) => sink.scalar(None, Physical::Bool(*b)),
@@ -211,9 +212,14 @@ struct ValueSink<O>(O);
 impl<O: Put> Sink for ValueSink<O> {
     type Ok = O::Ok;
     type Error = DecodeError;
-    type Seq = ValueSeq<O>;
-    type Map = ValueMap<O>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<O: Put> TakesScalar for ValueSink<O> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<O::Ok, DecodeError> {
         let value = match (ty, value) {
             (None, Physical::Null) => HostValue::Null,
@@ -234,12 +240,22 @@ impl<O: Put> Sink for ValueSink<O> {
         };
         Ok(self.0.put(value))
     }
+}
+
+impl<O: Put> TakesNull for ValueSink<O> {
+    fn null(self) -> Result<O::Ok, DecodeError> {
+        self.scalar(None, Physical::Null)
+    }
 
     /// A typed null is a null to the host: its type only hides its length
     /// once sealed.
     fn typed_null(self, _: FixedType) -> Result<O::Ok, DecodeError> {
         Ok(self.0.put(HostValue::Null))
     }
+}
+
+impl<O: Put> TakesSeq for ValueSink<O> {
+    type Seq = ValueSeq<O>;
 
     fn seq(self, _: Option<usize>) -> Result<ValueSeq<O>, DecodeError> {
         Ok(ValueSeq {
@@ -247,6 +263,10 @@ impl<O: Put> Sink for ValueSink<O> {
             items: Vec::new(),
         })
     }
+}
+
+impl<O: Put> TakesMap for ValueSink<O> {
+    type Map = ValueMap<O>;
 
     fn map(self, _: Option<usize>) -> Result<ValueMap<O>, DecodeError> {
         Ok(ValueMap {
@@ -254,12 +274,13 @@ impl<O: Put> Sink for ValueSink<O> {
             entries: Vec::new(),
         })
     }
+}
+
+impl<O: Put> TakesPassthrough for ValueSink<O> {
+    type Passthrough = Never<O::Ok, DecodeError>;
 
     /// A guest never hands its host a passthrough.
-    fn passthrough<P: ?Sized + recipher_aead::EncryptRef>(
-        self,
-        _: &P,
-    ) -> Result<O::Ok, DecodeError> {
+    fn passthrough(self) -> Result<Self::Passthrough, DecodeError> {
         Err(DecodeError::Scalar)
     }
 }

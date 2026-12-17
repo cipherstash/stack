@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use common::frames::{frame as value_of, object, payload};
 use common::{deterministic_cipher, DeterministicSource};
 use recipher_aead::plaintext::{Int, Logical, Physical, Raw, TimeUnit};
-use recipher_aead::plaintext::{MapSink, Sink};
+use recipher_aead::plaintext::{MapSink, TakesMap};
 use recipher_aead::{Encrypt, FrameWriter};
 use serde_json::{json, Map, Value as Json};
 use stack_encrypt::context::CallerContext;

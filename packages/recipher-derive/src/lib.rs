@@ -21,6 +21,18 @@
 //! entry per field. `#[derive(Decrypt)]` generates the map sink that builds
 //! the struct back, routing each entry to the field's own sink.
 //!
+//! A derived type also gets the trait of its shape, where the derive can
+//! tell the shape:
+//!
+//! | The type | The trait it gets, beside `Encrypt` |
+//! |---|---|
+//! | A struct with named fields, a tuple struct of two fields or more, a struct with no fields | `EncryptMap` |
+//! | A fieldless enum | `Scalar` |
+//! | A newtype (one unnamed field) | None. It has the shape of its inner type, which the derive cannot see |
+//!
+//! Each trait is written for the type and for a borrow of it, as `Encrypt`
+//! is.
+//!
 //! # Installation and compatibility
 //!
 //! Install the parent crate with `cargo add recipher-aead`. This macro crate

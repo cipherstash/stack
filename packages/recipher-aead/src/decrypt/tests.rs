@@ -1,6 +1,9 @@
 use super::*;
 use crate::encrypt;
-use crate::plaintext::Encrypt;
+use crate::plaintext::{
+    AnySink, Checked, Encrypt, MapOnly, TakesMap, TakesNull, TakesPassthrough, TakesScalar,
+    TakesSeq,
+};
 use crate::plaintext::{EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink};
 use crate::plaintext::{Int, Raw, Width};
 use crate::seal::mock::Mock;
@@ -105,7 +108,7 @@ fn containers_round_trip() {
 struct Null(FixedType);
 
 impl Encrypt for Null {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.typed_null(self.0)
     }
 }
@@ -200,7 +203,7 @@ fn a_protected_option_reads_its_typed_null() {
 #[test]
 fn every_target_reads_its_own_sources_none() {
     fn own<T: Encrypt + Decrypt>() {
-        let ty = <T as Encrypt>::FIXED.expect("fixed width");
+        let ty = <T as Encrypt>::NULL_TYPE.expect("fixed width");
         assert!(<T as Decrypt>::reads_null(ty), "{ty:?}");
         assert!(<Option<T> as Decrypt>::reads_null(ty), "{ty:?}");
     }
@@ -313,9 +316,9 @@ fn a_scalar_target_refuses_a_map_and_a_passthrough() {
     #[derive(Clone)]
     struct Clear;
     impl Encrypt for Clear {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(Some(2))?;
-            seq.element()?.passthrough(&7u16)?;
+            7u16.visit_ref(seq.element()?.passthrough()?)?;
             8u16.visit(seq.element()?)?;
             seq.end()
         }
@@ -343,8 +346,8 @@ fn nested_maps_are_handed_up_to_their_container() {
 fn a_list_target_refuses_a_passthrough() {
     struct Clear;
     impl Encrypt for Clear {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&vec![1u16])
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            vec![1u16].visit_ref(sink.passthrough()?)
         }
     }
     assert_eq!(expected(round_trip::<Vec<u16>>(Clear)), "sequence");
@@ -361,20 +364,41 @@ fn f32_reads_only_an_f32() {
 #[test]
 fn clear_decodes_a_passthrough_and_nothing_else() {
     let mut held = None;
-    Clear::<Vec<u16>, _>::new(Slot(&mut held))
-        .passthrough(&vec![1u16, 2])
+    let sink = Passthrough::<Vec<u16>, _>::new(Slot(&mut held))
+        .passthrough()
         .expect("decodes");
+    vec![1u16, 2].visit(sink).expect("decodes");
     assert_eq!(held, Some(vec![1, 2]));
     let refused = |r: Result<(), DecodeError>| {
         assert!(matches!(r, Err(DecodeError::Expected("passthrough"))))
     };
     let mut held: Option<u16> = None;
-    refused(Clear::<u16, _>::new(Slot(&mut held)).scalar(None, Physical::Null));
-    refused(Clear::<u16, _>::new(Slot(&mut held)).typed_null(plain(Width::U16)));
-    refused(Clear::<u16, _>::new(Slot(&mut held)).seq(None).map(|_| ()));
-    refused(Clear::<u16, _>::new(Slot(&mut held)).map(None).map(|_| ()));
+    refused(
+        Passthrough::<u16, _>::new(Slot(&mut held))
+            .checked()
+            .scalar(None, Physical::Null),
+    );
+    refused(
+        Passthrough::<u16, _>::new(Slot(&mut held))
+            .checked()
+            .typed_null(plain(Width::U16)),
+    );
+    refused(
+        Passthrough::<u16, _>::new(Slot(&mut held))
+            .checked()
+            .seq(None)
+            .map(|_| ()),
+    );
+    refused(
+        Passthrough::<u16, _>::new(Slot(&mut held))
+            .checked()
+            .map(None)
+            .map(|_| ()),
+    );
     assert!(matches!(
-        Clear::<u16, _>::new(Slot(&mut held)).passthrough(&"x"),
+        Passthrough::<u16, _>::new(Slot(&mut held))
+            .passthrough()
+            .and_then(|sink| "x".visit(sink)),
         Err(DecodeError::Expected("u16"))
     ));
 }
@@ -402,17 +426,17 @@ fn a_wrap_can_refuse_what_it_is_handed() {
                 .ok_or(DecodeError::Expected("even"))
         }
     }
-    let short = vec![1u16, 2].visit(Wrapped::<_, AtMostTwo>::new(Vec::<u16>::sink()));
+    let short = vec![1u16, 2].visit(Wrapped::<_, AtMostTwo>::new(Vec::<u16>::sink()).checked());
     assert_eq!(short.expect("two"), [1, 2]);
-    let long = vec![1u16, 2, 3].visit(Wrapped::<_, AtMostTwo>::new(Vec::<u16>::sink()));
+    let long = vec![1u16, 2, 3].visit(Wrapped::<_, AtMostTwo>::new(Vec::<u16>::sink()).checked());
     assert!(matches!(long, Err(DecodeError::Expected("at most two"))));
     assert_eq!(
-        4u16.visit(Wrapped::<_, Even>::new(u16::sink()))
+        4u16.visit(Wrapped::<_, Even>::new(u16::sink()).checked())
             .expect("even"),
         4
     );
     assert!(matches!(
-        5u16.visit(Wrapped::<_, Even>::new(u16::sink())),
+        5u16.visit(Wrapped::<_, Even>::new(u16::sink()).checked()),
         Err(DecodeError::Expected("even"))
     ));
     assert!(matches!(
@@ -525,10 +549,10 @@ fn uuid_round_trips() {
 fn a_map_target_refuses_a_passthrough() {
     struct Clear;
     impl Encrypt for Clear {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = BTreeMap::new();
             map.insert("a", 1u16);
-            sink.passthrough(&map)
+            map.visit_ref(sink.passthrough()?)
         }
     }
     assert_eq!(expected(round_trip::<HashMap<String, u16>>(Clear)), "map");
@@ -703,8 +727,8 @@ fn protected_containers_refuse_what_their_bare_forms_refuse() {
     );
     struct Clear;
     impl Encrypt for Clear {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&vec![1u32])
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            vec![1u32].visit_ref(sink.passthrough()?)
         }
     }
     assert_eq!(
@@ -757,7 +781,7 @@ fn a_protected_list_that_fails_part_way_wipes_what_it_decoded() {
 struct Unsized(u32);
 
 impl Encrypt for Unsized {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut seq = sink.seq(None)?;
         for i in 0..self.0 {
             i.visit(seq.element()?)?;
@@ -770,7 +794,7 @@ impl Encrypt for Unsized {
 fn a_protected_list_grows_by_doubling_into_a_fresh_buffer() {
     let decode = |n| {
         Unsized(n)
-            .visit(<Protected<Vec<u32>> as Decrypt>::sink())
+            .visit(<Protected<Vec<u32>> as Decrypt>::sink().checked())
             .expect("decodes")
     };
     let five = decode(5);
@@ -800,38 +824,29 @@ struct PointFields(Option<u32>);
 impl Sink for PointSink {
     type Ok = Point;
     type Error = DecodeError;
-    type Seq = Never<Point>;
+    type Checked = Checked<Self, MapOnly>;
+
+    fn checked(self) -> Self::Checked {
+        Checked::refusing(self, |_| DecodeError::Expected("point"))
+    }
+}
+
+impl TakesMap for PointSink {
     type Map = PointFields;
-
-    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<Point, DecodeError> {
-        Err(DecodeError::Expected("point"))
-    }
-
-    fn typed_null(self, _: FixedType) -> Result<Point, DecodeError> {
-        Err(DecodeError::Expected("point"))
-    }
-
-    fn seq(self, _: Option<usize>) -> Result<Never<Point>, DecodeError> {
-        Err(DecodeError::Expected("point"))
-    }
 
     fn map(self, _: Option<usize>) -> Result<PointFields, DecodeError> {
         Ok(PointFields(None))
-    }
-
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<Point, DecodeError> {
-        Err(DecodeError::Expected("point"))
     }
 }
 
 impl MapSink for PointFields {
     type Ok = Point;
     type Error = DecodeError;
-    type Entry<'s> = Forward<u32, Slot<'s, u32>>;
+    type Entry<'s> = Forward<<<u32 as Decrypt>::Sink as Sink>::Checked, Slot<'s, u32>>;
 
     fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, DecodeError> {
         match key {
-            "x" => Ok(Forward(u32::sink(), Slot(&mut self.0))),
+            "x" => Ok(Forward(u32::sink().checked(), Slot(&mut self.0))),
             _ => Err(DecodeError::Expected("point")),
         }
     }
@@ -887,11 +902,14 @@ fn wrap_moves_any_sink_result_into_protected() {
         .expect("decodes");
     assert_eq!(n.risky_ref(), &5);
     assert!(matches!(
-        Wrap(u32::sink()).passthrough(&5u32),
+        Wrap(u32::sink())
+            .checked()
+            .passthrough()
+            .and_then(|sink| 5u32.visit(sink)),
         Err(DecodeError::Expected("u32"))
     ));
     let list = vec![1u32, 2]
-        .visit(Wrap(<Vec<u32>>::sink()))
+        .visit(Wrap(<Vec<u32>>::sink()).checked())
         .expect("decodes");
     assert_eq!(list.risky_ref(), &[1, 2]);
 }

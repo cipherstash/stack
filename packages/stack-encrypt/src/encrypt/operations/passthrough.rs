@@ -1,6 +1,6 @@
 //! The [`passthrough()`] operation.
 
-use recipher_aead::plaintext::EncryptRef as _;
+use recipher_aead::plaintext::EncryptRef;
 use recipher_aead::{FrameWriter, Node, OwnedFrame, Plaintext};
 
 use crate::__private::PrivateTrait;

@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use recipher_aead::plaintext::{MapSink, Sink};
+use recipher_aead::plaintext::{AnySink, MapSink, Sink, TakesPassthrough};
 use recipher_aead::Decrypt;
 use stack_encrypt::{CipherText, Encrypt, PassthroughFrame, SealedValue, StackCipher};
 use stack_kms::FakeDataKeySource;
@@ -286,11 +286,11 @@ impl Row {
 }
 
 impl Encrypt for Row {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(None)?;
-        map.entry("id")?.passthrough(&self.id)?;
+        self.id.visit(map.entry("id")?.passthrough()?)?;
         if self.repeat_id {
-            map.entry("id")?.passthrough(&self.id)?;
+            self.id.visit(map.entry("id")?.passthrough()?)?;
         }
         self.email.visit(map.entry("email")?)?;
         map.end()
@@ -324,7 +324,7 @@ async fn a_passthrough_map_entry_is_stored_in_the_clear_once() {
     let id = id
         .parse()
         .expect("one frame")
-        .visit(u32::sink())
+        .visit(u32::sink().checked())
         .expect("a u32");
     assert_eq!(id, 7, "the passthrough carries the value as given");
     assert!(

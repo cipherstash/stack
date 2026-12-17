@@ -2,8 +2,8 @@
 //! [`FieldDeclaration`].
 
 use recipher_aead::decrypt::{Either, Nothing};
-use recipher_aead::plaintext::Sink;
 use recipher_aead::plaintext::__private::discard_one;
+use recipher_aead::plaintext::{AnySink, Sink};
 use recipher_aead::{Node, Plaintext, Unencryptable};
 
 use crate::__private::PrivateTrait;
@@ -313,7 +313,7 @@ pub trait RecordEncryptFold: Declaration {
     type Staged: Default + 'static;
 
     /// The sink of one entry of the record: the sink of one of its fields.
-    type Entry<'s>: Sink<Error = WalkError>
+    type Entry<'s>: AnySink<Error = WalkError>
     where
         Self: 's;
 
@@ -407,7 +407,7 @@ where
 {
     type Staged = (A::Staged, FieldStaged<D::StagedPlaintext>);
     type Entry<'s>
-        = Either<A::Entry<'s>, D::Sink<'s>>
+        = Either<A::Entry<'s>, <D::Sink<'s> as Sink>::Checked>
     where
         Self: 's;
 
@@ -424,7 +424,9 @@ where
             return Err(Unencryptable::DuplicateKey);
         }
         field.walked = true;
-        Ok(Either::Right(self.2.sink(&mut field.staged)))
+        // The value of a field has any shape, so the field's sink checks
+        // the shape when the code runs.
+        Ok(Either::Right(self.2.sink(&mut field.staged).checked()))
     }
 
     fn missing(&self, staged: &Self::Staged) -> Option<&'static str> {
@@ -813,7 +815,7 @@ mod tests {
     impl Encrypt for User {
         fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
         where
-            S: Sink,
+            S: AnySink,
         {
             let mut map = sink.map(Some(2))?;
             self.email.visit(map.entry("email")?).map(drop)?;
@@ -835,7 +837,7 @@ mod tests {
     impl Encrypt for OnlyEmail {
         fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
         where
-            S: Sink,
+            S: AnySink,
         {
             let mut map = sink.map(Some(1))?;
             "ada@example.com".visit(map.entry("email")?).map(drop)?;
@@ -864,7 +866,7 @@ mod tests {
     {
         let mut staged = D::StagedPlaintext::default();
         value
-            .visit(declaration.sink(&mut staged))
+            .visit(declaration.sink(&mut staged).checked())
             .map(drop)
             .map_err(walk_refusal)?;
         declaration

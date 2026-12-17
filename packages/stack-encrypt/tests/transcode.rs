@@ -1,7 +1,7 @@
 //! A consumer outside the crate: typed EQL-shaped records, native readers, and
 //! cross-opening through the canonical cipher path. No plaintext Serde fallback.
 mod common;
-use recipher_aead::plaintext::Sink;
+use recipher_aead::plaintext::AnySink;
 use stack_encrypt::context::{AcceptsContext, AeadContext, NoCallerContext, RequiredContext};
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::sealed::{MapReader, Reader, SequenceReader, Transcode, Visitor};
@@ -233,12 +233,12 @@ impl Zeroize for WithoutSerde {
     }
 }
 impl Encrypt for WithoutSerde {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.0.visit(sink)
     }
 }
 impl Encrypt for &WithoutSerde {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.0).visit(sink)
     }
 }

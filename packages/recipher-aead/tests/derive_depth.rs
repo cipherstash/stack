@@ -14,8 +14,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use recipher_aead::frame::MAX_DEPTH;
-use recipher_aead::plaintext::depth;
-use recipher_aead::{plan, Encrypt, EncryptError, MapSink, Sink, Unencryptable};
+use recipher_aead::plaintext::{depth, AnySink, EncryptRef, TakesPassthrough};
+use recipher_aead::{plan, Encrypt, EncryptError, MapSink, Unencryptable};
 use vitaminc_protected::Protected;
 
 type V2<T> = Vec<Vec<T>>;
@@ -119,10 +119,10 @@ struct PassesThrough {
 struct PassesThroughDeeper(Vec<V126<u32>>);
 
 impl Encrypt for PassesThroughDeeper {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(2))?;
         7u32.visit(map.entry("sealed")?)?;
-        map.entry("clear")?.passthrough(&self.0)?;
+        self.0.visit_ref(map.entry("clear")?.passthrough()?)?;
         map.end()
     }
 }

@@ -3,6 +3,7 @@
 //! terms, refusing what they refuse and what does not fit the target.
 
 use std::collections::BTreeMap;
+use vitaminc_aead::plaintext::{AnySink, TakesScalar, TakesSeq};
 
 use vitaminc_aead::plaintext::render;
 use vitaminc_aead::{
@@ -23,8 +24,8 @@ fn paths<T>(terms: &[Term<T>]) -> Vec<String> {
 struct Record;
 
 impl Encrypt for Record {
-    fn visit<S: vitaminc_aead::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        use vitaminc_aead::{MapSink, SeqSink, Sink};
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        use vitaminc_aead::{MapSink, SeqSink};
         let mut map = sink.map(Some(5))?;
         map.entry("low")?.scalar(None, Physical::Int(Int::I8(-3)))?;
         map.entry("age")?.scalar(None, Physical::Int(Int::U8(36)))?;

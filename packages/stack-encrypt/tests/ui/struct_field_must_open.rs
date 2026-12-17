@@ -6,19 +6,19 @@
 use stack_encrypt::context::{AeadContext, RequiredContext};
 use stack_encrypt::target::{DecryptSource, Decryptable, EncryptTarget, Encryption};
 use stack_encrypt::{Encrypt, StackCipherText};
-use recipher_aead::plaintext::Sink;
+use recipher_aead::plaintext::AnySink;
 use zeroize::Zeroize;
 
 /// Text it borrows: it seals, and there is nothing to open it into.
 #[derive(Clone)]
 struct Name(&'static str);
 impl Encrypt for Name {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.0.visit(sink)
     }
 }
 impl Encrypt for &Name {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.0.visit(sink)
     }
 }

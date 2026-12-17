@@ -47,7 +47,9 @@ use std::io;
 
 use napi::bindgen_prelude::{JsValue, Null, ToNapiValue, Unknown};
 use napi::{Env, Status};
-use recipher_aead::{EncryptRef, FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink};
+use recipher_aead::decrypt::Never;
+use recipher_aead::plaintext::{TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq};
+use recipher_aead::{FixedType, Float, Logical, MapSink, Physical, SeqSink, Sink};
 use serde_json::Value;
 use vitaminc_protected::Buffer;
 
@@ -231,9 +233,14 @@ fn write_scalar<T: serde::Serialize + ?Sized>(out: &mut Buffer, value: &T) -> Re
 impl<'b> Sink for JsonText<'b> {
     type Ok = ();
     type Error = JsFault;
-    type Seq = JsonSeq<'b>;
-    type Map = JsonMap<'b>;
+    type Checked = Self;
 
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<'b> TakesScalar for JsonText<'b> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), JsFault> {
         match (ty, value) {
             (None, Physical::Null) => {
@@ -263,11 +270,21 @@ impl<'b> Sink for JsonText<'b> {
             (Some(_), _) => Err(not_json_error(NoJsonForm::Typed)),
         }
     }
+}
+
+impl<'b> TakesNull for JsonText<'b> {
+    fn null(self) -> Result<(), JsFault> {
+        self.scalar(None, Physical::Null)
+    }
 
     /// An absent value is JSON's `null`, whatever its type.
     fn typed_null(self, _: FixedType) -> Result<(), JsFault> {
         self.scalar(None, Physical::Null)
     }
+}
+
+impl<'b> TakesSeq for JsonText<'b> {
+    type Seq = JsonSeq<'b>;
 
     fn seq(self, _: Option<usize>) -> Result<JsonSeq<'b>, JsFault> {
         let levels = self.open()?;
@@ -279,6 +296,10 @@ impl<'b> Sink for JsonText<'b> {
             empty: true,
         }))
     }
+}
+
+impl<'b> TakesMap for JsonText<'b> {
+    type Map = JsonMap<'b>;
 
     fn map(self, _: Option<usize>) -> Result<JsonMap<'b>, JsFault> {
         let levels = self.open()?;
@@ -290,8 +311,12 @@ impl<'b> Sink for JsonText<'b> {
             empty: true,
         }))
     }
+}
 
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), JsFault> {
+impl<'b> TakesPassthrough for JsonText<'b> {
+    type Passthrough = Never<(), JsFault>;
+
+    fn passthrough(self) -> Result<Self::Passthrough, JsFault> {
         Err(JsFault::new(
             Status::InvalidArg,
             "a passthrough has no JSON form",
@@ -373,6 +398,7 @@ impl MapSink for JsonMap<'_> {
 mod tests {
     use std::collections::BTreeMap;
 
+    use recipher_aead::plaintext::AnySink;
     use recipher_aead::{Encrypt, Int};
     use vitaminc_protected::Controlled;
 
@@ -401,7 +427,7 @@ mod tests {
     struct Scalar<'a>(Option<Logical>, Physical<'a>);
 
     impl Encrypt for Scalar<'_> {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             sink.scalar(self.0, self.1)
         }
     }
@@ -410,7 +436,7 @@ mod tests {
     struct Nested(usize);
 
     impl Encrypt for Nested {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(None)?;
             if self.0 > 1 {
                 Nested(self.0 - 1).visit(seq.element()?)?;
@@ -577,8 +603,8 @@ mod tests {
     fn a_passthrough_has_not_json_error() {
         struct Clear;
         impl Encrypt for Clear {
-            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-                sink.passthrough("in the clear")
+            fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+                "in the clear".visit(sink.passthrough()?)
             }
         }
         let fault = text_within(Clear, 127).expect_err("a passthrough");

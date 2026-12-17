@@ -2,12 +2,13 @@
 //! does, generic code can bound on it, and a passthrough is lent rather
 //! than copied.
 
+use crate::plaintext::AnySink;
 use std::collections::{BTreeMap, HashMap};
 
 use vitaminc_protected::{AsProtectedRef, Protected};
 
 use super::record::{record, Event, Owned, Record};
-use super::{Encrypt, EncryptRef, Sink, Tee};
+use super::{Encrypt, EncryptRef, TakesPassthrough, Tee};
 
 /// Generic over a borrowed plaintext, bounded on `EncryptRef` alone.
 fn lent<T: ?Sized + EncryptRef>(value: &T) -> Vec<Event> {
@@ -51,18 +52,18 @@ fn the_borrowed_constants_are_the_borrows() {
         for<'a> &'a T: Encrypt,
     {
         assert_eq!(T::REF_DEPTH, <&T as Encrypt>::DEPTH);
-        assert_eq!(T::REF_FIXED, <&T as Encrypt>::FIXED);
+        assert_eq!(T::REF_NULL_TYPE, <&T as Encrypt>::NULL_TYPE);
         assert_eq!(<super::Lent<'_, T> as Encrypt>::DEPTH, T::REF_DEPTH);
-        assert_eq!(<super::Lent<'_, T> as Encrypt>::FIXED, T::REF_FIXED);
+        assert_eq!(<super::Lent<'_, T> as Encrypt>::NULL_TYPE, T::REF_NULL_TYPE);
     }
     agree::<i64>();
     agree::<str>();
     agree::<Option<i32>>();
     agree::<Vec<Option<String>>>();
     agree::<Protected<u32>>();
-    assert_eq!(i64::REF_FIXED, <&i64 as Encrypt>::FIXED);
+    assert_eq!(i64::REF_NULL_TYPE, <&i64 as Encrypt>::NULL_TYPE);
     assert!(
-        i64::REF_FIXED.is_some(),
+        i64::REF_NULL_TYPE.is_some(),
         "a fixed-width scalar keeps its type"
     );
 }
@@ -78,8 +79,8 @@ fn a_lent_value_can_be_lent_again() {
     );
     assert_eq!(lent(&Some(text.lend())), lent(&Some(text.clone())));
     assert_eq!(
-        <&super::Lent<'_, Option<i64>> as Encrypt>::FIXED,
-        <&Option<i64> as Encrypt>::FIXED
+        <&super::Lent<'_, Option<i64>> as Encrypt>::NULL_TYPE,
+        <&Option<i64> as Encrypt>::NULL_TYPE
     );
     assert_eq!(
         <&super::Lent<'_, Vec<u32>> as Encrypt>::DEPTH,
@@ -100,14 +101,15 @@ fn a_lent_none_is_typed() {
 fn a_tee_lends_a_passthrough_it_cannot_clone() {
     struct NotClone(u32);
     impl Encrypt for &NotClone {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.0.visit(sink)
         }
     }
 
     let (mut left, mut right) = (Vec::new(), Vec::new());
     Tee(Record(&mut left), Record(&mut right))
-        .passthrough(&NotClone(7))
+        .passthrough()
+        .and_then(|both| NotClone(7).visit_ref(both))
         .expect("ok");
     assert_eq!(left, right);
     assert_eq!(left.first(), Some(&Event::Passthrough));

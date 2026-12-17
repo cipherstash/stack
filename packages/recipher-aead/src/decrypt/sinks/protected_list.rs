@@ -4,9 +4,9 @@ use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroize;
 
 use crate::decrypt::{DecodeError, DecryptProtected};
-use crate::plaintext::{EncryptRef, FixedType, Logical, Physical, SeqSink, Sink};
+use crate::plaintext::{Checked, SeqOnly, SeqSink, Sink, TakesSeq};
 
-use super::{Forward, Never, Put};
+use super::{Forward, Put};
 
 // Names that the docs in this file link to.
 #[cfg(doc)]
@@ -25,34 +25,26 @@ impl<T: DecryptProtected> DecryptProtected for Vec<T> {
     }
 }
 
-/// The sink for `Protected<Vec<T>>`.
+/// The sink for `Protected<Vec<T>>`. It takes a sequence, and no other
+/// shape.
 pub struct ProtectedList<T>(PhantomData<T>);
 
 impl<T: DecryptProtected> Sink for ProtectedList<T> {
     type Ok = Protected<Vec<T>>;
     type Error = DecodeError;
+    type Checked = Checked<Self, SeqOnly>;
+
+    fn checked(self) -> Self::Checked {
+        Checked::refusing(self, |_| DecodeError::Expected("sequence"))
+    }
+}
+
+impl<T: DecryptProtected> TakesSeq for ProtectedList<T> {
     type Seq = ProtectedListSeq<T>;
-    type Map = Never<Protected<Vec<T>>>;
-
-    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<Self::Ok, DecodeError> {
-        Err(DecodeError::Expected("sequence"))
-    }
-
-    fn typed_null(self, _: FixedType) -> Result<Self::Ok, DecodeError> {
-        Err(DecodeError::Expected("sequence"))
-    }
 
     fn seq(self, len: Option<usize>) -> Result<ProtectedListSeq<T>, DecodeError> {
         let items = Vec::with_capacity(len.unwrap_or(0).min(1024));
         Ok(ProtectedListSeq(Protected::new(items)))
-    }
-
-    fn map(self, _: Option<usize>) -> Result<Self::Map, DecodeError> {
-        Err(DecodeError::Expected("sequence"))
-    }
-
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<Self::Ok, DecodeError> {
-        Err(DecodeError::Expected("sequence"))
     }
 }
 
@@ -64,13 +56,13 @@ impl<T: DecryptProtected> SeqSink for ProtectedListSeq<T> {
     type Ok = Protected<Vec<T>>;
     type Error = DecodeError;
     type Element<'s>
-        = Forward<Protected<T>, ProtectedPush<'s, T>>
+        = Forward<<T::ProtectedSink as Sink>::Checked, ProtectedPush<'s, T>>
     where
         Self: 's;
 
     fn element(&mut self) -> Result<Self::Element<'_>, DecodeError> {
         Ok(Forward(
-            T::protected_sink(),
+            T::protected_sink().checked(),
             ProtectedPush(self.0.risky_inner_mut()),
         ))
     }

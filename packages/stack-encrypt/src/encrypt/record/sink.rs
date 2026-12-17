@@ -1,9 +1,6 @@
 //! The sink of the walk of a record: [`RecordSink`].
 
-use recipher_aead::decrypt::Never;
-use recipher_aead::plaintext::{
-    EncryptRef, FixedType, Logical, MapSink, Path, Physical, Sink, Step,
-};
+use recipher_aead::plaintext::{Checked, MapOnly, MapSink, Path, Sink, Step, TakesMap};
 use recipher_aead::{EncryptError, Refusal, Unencryptable};
 
 use crate::encrypt::record::field::RecordEncryptFold;
@@ -42,39 +39,32 @@ where
     }
 }
 
+/// A record takes a map. Its checked sink refuses every other shape as
+/// not a map.
 impl<'s, R> Sink for RecordSink<'s, R>
 where
     R: RecordEncryptFold,
 {
     type Ok = ();
     type Error = WalkError;
-    type Seq = Never<(), WalkError>;
+    type Checked = Checked<Self, MapOnly>;
+
+    fn checked(self) -> Self::Checked {
+        Checked::refusing(self, |_| refused(Unencryptable::NotAMap, None))
+    }
+}
+
+impl<'s, R> TakesMap for RecordSink<'s, R>
+where
+    R: RecordEncryptFold,
+{
     type Map = RecordMap<'s, R>;
-
-    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), WalkError> {
-        Err(refused(Unencryptable::NotAMap, None))
-    }
-
-    fn typed_null(self, _: FixedType) -> Result<(), WalkError> {
-        Err(refused(Unencryptable::NotAMap, None))
-    }
-
-    fn seq(self, _: Option<usize>) -> Result<Never<(), WalkError>, WalkError> {
-        Err(refused(Unencryptable::NotAMap, None))
-    }
 
     fn map(self, _: Option<usize>) -> Result<RecordMap<'s, R>, WalkError> {
         Ok(RecordMap {
             record: self.record,
             staged: self.staged,
         })
-    }
-
-    fn passthrough<P>(self, _: &P) -> Result<(), WalkError>
-    where
-        P: ?Sized + EncryptRef,
-    {
-        Err(refused(Unencryptable::NotAMap, None))
     }
 }
 
@@ -129,7 +119,7 @@ mod tests {
             .path(segment!("users"))
             .field("email", ciphertext().path(segment!("email")));
         let mut staged = Default::default();
-        match value.visit(EncryptFold::sink(&user, &mut staged)) {
+        match value.visit(EncryptFold::sink(&user, &mut staged).checked()) {
             Err(EncryptError::Shape(refusal)) => {
                 Some((refusal.reason(), refusal.path().steps().to_vec()))
             }

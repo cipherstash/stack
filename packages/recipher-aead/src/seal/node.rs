@@ -61,7 +61,7 @@ pub enum CipherText<Leaf, P> {
     EmptyMap(Leaf),
     /// A subtree passed through the container **unencrypted and
     /// unauthenticated**. Non-sensitive data only — see
-    /// [`Sink::passthrough`](crate::Sink::passthrough).
+    /// [`TakesPassthrough::passthrough`](crate::plaintext::TakesPassthrough::passthrough).
     Passthrough(P),
     /// A search term: bytes an index derived from a value. It is not
     /// encrypted and not authenticated, and it is not a sealed leaf, so it

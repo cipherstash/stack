@@ -4,7 +4,9 @@ use vitaminc_protected::{OpaqueDebug, TimingSafeEq};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::decrypt::FromScalar;
-use crate::plaintext::{depth, Encrypt, FixedType, Logical, Physical, Scalar, Sink, Width};
+use crate::plaintext::{
+    depth, AnySink, Encrypt, FixedType, Logical, Physical, Scalar, TakesScalar, Width,
+};
 
 /// A uuid, held as its sixteen bytes and wiped when it is dropped.
 ///
@@ -60,22 +62,32 @@ impl From<Uuid> for uuid::Uuid {
 /// The same leaf as `uuid::Uuid`: sixteen bytes under the uuid type.
 impl Encrypt for Uuid {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = <&Uuid as Encrypt>::FIXED;
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (&self).visit(sink)
+    const NULL_TYPE: Option<FixedType> = <&Uuid as Encrypt>::NULL_TYPE;
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for Uuid {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        (&self).visit_scalar(sink)
     }
 }
 
 impl Encrypt for &Uuid {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const FIXED: Option<FixedType> = FixedType::new(Some(Logical::Uuid), Width::Bytes16);
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    const NULL_TYPE: Option<FixedType> = FixedType::new(Some(Logical::Uuid), Width::Bytes16);
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_scalar(sink)
+    }
+}
+
+impl Scalar for &Uuid {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(Some(Logical::Uuid), Physical::Bytes(&self.bytes))
     }
 }
 
-impl Scalar for Uuid {}
-impl Scalar for &Uuid {}
 const _: () = assert!(depth::is_scalar(<Uuid as Encrypt>::DEPTH));
 
 impl FromScalar for Uuid {
@@ -108,7 +120,10 @@ mod tests {
             assert_eq!(frame(Uuid::new(id)), frame(id));
             assert_eq!(uuid::Uuid::from(Uuid::from(id)), id);
         }
-        assert_eq!(<Uuid as Encrypt>::FIXED, <uuid::Uuid as Encrypt>::FIXED);
+        assert_eq!(
+            <Uuid as Encrypt>::NULL_TYPE,
+            <uuid::Uuid as Encrypt>::NULL_TYPE
+        );
         assert_eq!(Uuid::default().to_uuid(), uuid::Uuid::nil());
         let decoded =
             Uuid::from_scalar(Some(Logical::Uuid), Physical::Bytes(&[7; 16])).expect("a uuid");

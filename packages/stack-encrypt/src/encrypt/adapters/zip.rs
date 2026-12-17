@@ -123,6 +123,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use recipher_aead::plaintext::Sink as _;
+
     use super::*;
     use crate::cipher::walk_opened;
     use crate::encrypt::{ciphertext, passthrough, EncryptionDeclaration as _, Passthrough};
@@ -186,7 +188,7 @@ mod tests {
         B: EncryptFold<GivenPartitions = A::GivenPartitions, GivenBinds = A::GivenBinds>,
     {
         let mut staged = Default::default();
-        let walked = 7u64.visit(zip.sink(&mut staged)).is_ok();
+        let walked = 7u64.visit(zip.sink(&mut staged).checked()).is_ok();
         assert!(walked, "the walk should take the value");
         zip.fold_encrypt(staged, &cipher.default_keyset(), users())
             .await

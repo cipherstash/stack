@@ -178,10 +178,10 @@ exclude_re = [
   # message `read_frame` discards for its fixed `Reason::JsonInput`.
   'stack-encrypt/src/dynamic/json_query\.rs:\d+:\d+: replace <impl Deserialize<\x27de> for JsonText>::deserialize::<impl Visitor<\x27_> for V>::expecting -> std::fmt::Result with Ok\(Default::default\(\)\)$',
   # recipher-aead — unreachable. `Nothing` is an uninhabited enum, so no value
-  # exists to call `scalar`, `typed_null` or `passthrough` on, and replacing
-  # those bodies with `Ok(())` cannot be observed. Its `seq` and `map`
-  # mutants are unviable for the same reason.
-  'recipher-aead/src/decrypt/sinks/nothing\.rs:\d+:\d+: replace <impl Sink for Nothing<E>>::(scalar|typed_null|passthrough) -> Result<\(\), E> with Ok\(\(\)\)$',
+  # exists to call `scalar`, `null` or `typed_null` on, and replacing those
+  # bodies with `Ok(())` cannot be observed. Its `seq`, `map` and
+  # `passthrough` mutants are unviable for the same reason.
+  'recipher-aead/src/decrypt/sinks/nothing\.rs:\d+:\d+: replace <impl Takes(Scalar|Null) for Nothing<E>>::(scalar|null|typed_null) -> Result<\(\), E> with Ok\(\(\)\)$',
   # recipher-aead — equivalent. `max` picks the larger of two depths, and
   # when they are equal `a > b` and `a >= b` return the same number. Its
   # other mutants stay gated.

@@ -8,6 +8,14 @@
   By default the generated code names `::recipher_aead`, the new name of the encryption crate.
   `recipher-aead` re-exports the derives, so use them through that crate.
 
+- **Breaking:** the derives write code for the `Sink` traits of `recipher-aead`, which are split by shape.
+  - `#[derive(Encrypt)]` on a struct with fields also writes `EncryptMap`, for the type and for a borrow of it. The walk is in `visit_map`, which takes a sink that takes a map only, and `visit` calls it.
+  - `#[derive(Encrypt)]` on a fieldless enum also writes `Scalar`, in the same way. If you wrote `impl Scalar` for such an enum by hand, remove it.
+  - A newtype gets `Encrypt` alone. It has the shape of its inner type, which the derive cannot see.
+  - A passthrough field is lent to the sink that the entry sink's `passthrough` returns.
+  - `#[derive(Decrypt)]` writes a sink that takes a map only. Its `Checked` refuses every other shape by the name of the struct, as before.
+  - The ciphertext of a derived type does not change.
+
 ## [0.10.0] - 2026-11-19
 
 ### Breaking

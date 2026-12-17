@@ -120,9 +120,12 @@ fn map_target(
     let field_sink = |field: &FieldInfo| {
         let ty = &field.ty;
         if field.passthrough {
-            quote!(#krate::typed::Clear<#ty, #krate::typed::Slot<'__s, #ty>>)
+            quote!(<#krate::typed::Passthrough<#ty, #krate::typed::Slot<'__s, #ty>> as #krate::Sink>::Checked)
         } else {
-            quote!(#krate::typed::Forward<#ty, #krate::typed::Slot<'__s, #ty>>)
+            quote!(#krate::typed::Forward<
+                <<#ty as #krate::typed::Decrypt>::Sink as #krate::Sink>::Checked,
+                #krate::typed::Slot<'__s, #ty>,
+            >)
         }
     };
     let entry_ty = stored.iter().rev().fold(None, |tail, field| {
@@ -144,13 +147,15 @@ fn map_target(
             // Nothing here is verified — no tag covers a passthrough entry
             // and nothing binds its key — so what comes back is untrusted
             // input, exactly as the column it came from is.
-            quote!(#krate::typed::Clear::new(#krate::typed::Slot(&mut self.#local)))
+            quote!(#krate::Sink::checked(#krate::typed::Passthrough::<#ty, _>::new(
+                #krate::typed::Slot(&mut self.#local),
+            )))
         } else {
             // Spanned to the field's type, so "`Foo` does not implement
             // `Decrypt`" points at the field rather than at the derive.
             let sink = quote_spanned!(ty.span()=> <#ty as #krate::typed::Decrypt>::sink());
             quote!(#krate::typed::Forward(
-                #sink,
+                #krate::Sink::checked(#sink),
                 #krate::typed::Slot(&mut self.#local),
             ))
         };
@@ -203,30 +208,18 @@ fn map_target(
         impl #impl_generics #krate::Sink for #sink #ty_generics #where_clause {
             type Ok = #name #ty_generics;
             type Error = #krate::DecodeError;
-            type Seq = #krate::typed::Never<#name #ty_generics>;
+            type Checked = #krate::plaintext::Checked<Self, #krate::plaintext::MapOnly>;
+
+            fn checked(self) -> Self::Checked {
+                #krate::plaintext::Checked::refusing(self, |_| {
+                    #krate::DecodeError::Expected(#expected)
+                })
+            }
+        }
+
+        #[automatically_derived]
+        impl #impl_generics #krate::plaintext::TakesMap for #sink #ty_generics #where_clause {
             type Map = #map #ty_generics;
-
-            fn scalar(
-                self,
-                _: ::core::option::Option<#krate::Logical>,
-                _: #krate::Physical<'_>,
-            ) -> ::core::result::Result<Self::Ok, Self::Error> {
-                ::core::result::Result::Err(#krate::DecodeError::Expected(#expected))
-            }
-
-            fn typed_null(
-                self,
-                _: #krate::FixedType,
-            ) -> ::core::result::Result<Self::Ok, Self::Error> {
-                ::core::result::Result::Err(#krate::DecodeError::Expected(#expected))
-            }
-
-            fn seq(
-                self,
-                _: ::core::option::Option<usize>,
-            ) -> ::core::result::Result<Self::Seq, Self::Error> {
-                ::core::result::Result::Err(#krate::DecodeError::Expected(#expected))
-            }
 
             fn map(
                 self,
@@ -236,15 +229,6 @@ fn map_target(
                     #(#empty_slots)*
                     __marker: ::core::marker::PhantomData,
                 })
-            }
-
-            // A passthrough is unauthenticated, so it must never stand in
-            // for a sealed struct.
-            fn passthrough<__P>(self, _: &__P) -> ::core::result::Result<Self::Ok, Self::Error>
-            where
-                __P: ?::core::marker::Sized + #krate::EncryptRef,
-            {
-                ::core::result::Result::Err(#krate::DecodeError::Expected(#expected))
             }
         }
 
@@ -309,7 +293,7 @@ fn enum_target(krate: &syn::Path, input: &DeriveInput, variants: &[VariantInfo])
         impl #impl_generics #krate::FromScalar for #name #ty_generics #where_clause {
             const EXPECTED: &'static str = #expected;
             // Its own `None`, even with no variant at zero to read.
-            const FIXED: ::core::option::Option<#krate::FixedType> =
+            const NULL_TYPE: ::core::option::Option<#krate::FixedType> =
                 #krate::FixedType::plain(#krate::Width::U32);
 
             fn from_scalar(
@@ -341,6 +325,7 @@ mod tests {
 
     /// Entry order is not authenticated, so the decode matches the key and
     /// hands back that field's own sink — a positional decode would be wrong.
+    #[rustfmt::skip]
     #[test]
     fn each_key_routes_to_its_own_field_sink() {
         let out = expand(parse_quote! {
@@ -358,7 +343,7 @@ mod tests {
             &out,
             quote!(::recipher_aead::typed::Either::Left(
                 ::recipher_aead::typed::Forward(
-                    <String as ::recipher_aead::typed::Decrypt>::sink(),
+                    ::recipher_aead::Sink::checked(<String as ::recipher_aead::typed::Decrypt>::sink()),
                     ::recipher_aead::typed::Slot(&mut self.__field_0),
                 )
             )),
@@ -368,7 +353,7 @@ mod tests {
             &out,
             quote!(::recipher_aead::typed::Either::Right(
                 ::recipher_aead::typed::Forward(
-                    <u32 as ::recipher_aead::typed::Decrypt>::sink(),
+                    ::recipher_aead::Sink::checked(<u32 as ::recipher_aead::typed::Decrypt>::sink()),
                     ::recipher_aead::typed::Slot(&mut self.__field_1),
                 )
             )),
@@ -379,7 +364,10 @@ mod tests {
         );
         assert_contains(
             &out,
-            quote!(::recipher_aead::typed::Forward<String, ::recipher_aead::typed::Slot<'__s, String>>,),
+            quote!(::recipher_aead::typed::Forward<
+                <<String as ::recipher_aead::typed::Decrypt>::Sink as ::recipher_aead::Sink>::Checked,
+                ::recipher_aead::typed::Slot<'__s, String>,
+            >,),
         );
     }
 
@@ -434,8 +422,9 @@ mod tests {
         );
     }
 
-    /// A passthrough field is built through `Clear`, which only accepts a
+    /// A passthrough field is built through `Passthrough`, which only accepts a
     /// passthrough, and a sealed field through `Forward`, which refuses one.
+    #[rustfmt::skip]
     #[test]
     fn a_passthrough_field_is_read_through_clear() {
         let out = expand(parse_quote! {
@@ -448,14 +437,14 @@ mod tests {
 
         assert_contains(
             &out,
-            quote!(::recipher_aead::typed::Clear::new(
-                ::recipher_aead::typed::Slot(&mut self.__field_0)
-            )),
+            quote!(::recipher_aead::Sink::checked(::recipher_aead::typed::Passthrough::<String, _>::new(
+                ::recipher_aead::typed::Slot(&mut self.__field_0),
+            ))),
         );
         assert_contains(
             &out,
             quote!(::recipher_aead::typed::Forward(
-                <String as ::recipher_aead::typed::Decrypt>::sink(),
+                ::recipher_aead::Sink::checked(<String as ::recipher_aead::typed::Decrypt>::sink()),
                 ::recipher_aead::typed::Slot(&mut self.__field_1),
             )),
         );

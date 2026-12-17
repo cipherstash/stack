@@ -208,8 +208,7 @@
 //! [`json_open`]: super::json_open
 //! [`JsonSelector::open`]: crate::index::json::JsonSelector::open
 
-use recipher_aead::plaintext::visit_map;
-use recipher_aead::Sink;
+use recipher_aead::plaintext::{visit_map, AnySink};
 use serde::de::{self, Deserializer, Visitor};
 use serde::Deserialize;
 use serde_json::Value;
@@ -879,7 +878,7 @@ enum ChildField<'c> {
 }
 
 impl Encrypt for ChildField<'_> {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             ChildField::Key(key) => key.visit(sink),
             ChildField::Index(index) => index.visit(sink),
@@ -891,7 +890,7 @@ impl Encrypt for ChildField<'_> {
 /// `{"key": text, "json": bytes}` for a member, `{"index": u64, "json":
 /// bytes}` for an element.
 impl Encrypt for &OpenedChild<'_> {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let label = match self.child.label() {
             ChildLabel::Key(key) => ("key", ChildField::Key(key.risky_ref())),
             ChildLabel::Index(index) => ("index", ChildField::Index(*index.risky_ref())),

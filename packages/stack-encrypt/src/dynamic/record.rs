@@ -151,7 +151,7 @@ use self::source::{into_source_records, SourceRecord};
 use super::one_or_many::OneOrMany;
 use super::ValueKind;
 use recipher_aead::frame::{Frame, FrameWriter, OwnedFrame};
-use recipher_aead::plaintext::{Logical, MapSink, Physical, SeqSink, Sink};
+use recipher_aead::plaintext::{Logical, MapSink, Physical, SeqSink, TakesMap, TakesSeq};
 use recipher_aead::Encrypt;
 use vitaminc_protected::{Controlled, Protected};
 

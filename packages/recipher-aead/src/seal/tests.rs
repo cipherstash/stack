@@ -2,6 +2,7 @@ use super::mock::{Leaf, Mock, Refused};
 use super::*;
 use crate::frame::PassthroughFrame;
 use crate::plaintext::record::{record, Event, Owned};
+use crate::plaintext::{AnySink, EncryptRef};
 use crate::{decrypt_into, encrypt, plan, walk, EncryptError, Int, IntoAad};
 use std::collections::BTreeMap;
 use vitaminc_protected::Controlled;
@@ -321,8 +322,8 @@ fn a_document_with_no_leaves_makes_no_cipher_call() {
     // either way.
     struct Pass;
     impl crate::Encrypt for Pass {
-        fn visit<S: crate::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&"public")
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            "public".visit_ref(sink.passthrough()?)
         }
     }
     /// Counts seals and opens.

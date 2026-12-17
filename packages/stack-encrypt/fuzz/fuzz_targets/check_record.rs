@@ -31,7 +31,7 @@ use std::sync::OnceLock;
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
-use recipher_aead::plaintext::{visit_map, Physical, Raw, Sink};
+use recipher_aead::plaintext::{visit_map, AnySink, Physical, Raw};
 use stack_encrypt::dynamic::record::{check_record, Plan};
 use stack_encrypt::dynamic::{
     frame::{Frame, OwnedFrame},
@@ -59,7 +59,7 @@ fn object(entries: Vec<(&'static str, OwnedFrame)>) -> Option<OwnedFrame> {
 struct Object(Vec<(&'static str, OwnedFrame)>);
 
 impl Encrypt for Object {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let len = Some(self.0.len());
         visit_map(sink, len, self.0.iter().map(|(key, value)| (*key, value)))
     }

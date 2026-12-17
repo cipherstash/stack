@@ -15,7 +15,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The cfg for the RustCrypto backend on a native build is renamed `recipher_aead_rust_crypto`.
   Leaves, frames and ciphertexts are the same bytes as in 0.10.0. No domain label changes.
 
+- **Breaking:** `Sink` is split, one trait for each shape, and a value has a trait for its shape.
+  - `Sink` is the base. It has `Ok`, `Error`, and `Checked` with `checked()`. It has no method for a shape.
+  - `TakesScalar`, `TakesNull`, `TakesSeq`, `TakesMap` and `TakesPassthrough` each have the method of one shape. `AnySink` is all five. A sink has no method that only refuses.
+    `TakesScalar` was an empty marker in `decrypt`. A null is `TakesNull::null`: a source calls it where it called `scalar(None, Physical::Null)`.
+  - `TakesPassthrough::passthrough` takes no value. It returns the sink that the source walks the subtree into.
+  - `MapSink` and `SeqSink` keep their names and what they mean. The sink of an entry or of an element is an `AnySink`.
+  - `Checked<S, M>` is new. It is a sink of one shape, as a sink that accepts every shape. It refuses the other shapes when the code runs: with `Error::wrong_shape` from `Checked::new`, or with the sink's own error from `Checked::refusing`. The markers are `ScalarOnly`, `ScalarOrNullOnly`, `SeqOnly`, `MapOnly` and `PassthroughOnly`.
+  - `Encrypt::visit` and `EncryptRef::visit_ref` take an `AnySink`. They took a `Sink`. A value whose shape is known only when the code runs is walked into `sink.checked()`.
+  - `Scalar` has a method, `visit_scalar`, which takes a sink that takes a scalar and nothing else. It was an empty marker. An impl writes its walk there, and its `visit` calls it.
+  - `ScalarOrNull` is new: a `Scalar`, or an `Option` of one. Its method, `visit_scalar_or_null`, takes a sink that takes a scalar and a null. The crate has its only two impls.
+  - `EncryptMap` and `EncryptSeq` are new, with `visit_map` and `visit_seq`. `HashMap`, `BTreeMap`, `Vec<T>`, `&Vec<T>` and `&[T]` have them.
+  - `Encrypt::FIXED`, `EncryptRef::REF_FIXED` and `FromScalar::FIXED` are renamed `NULL_TYPE`, `REF_NULL_TYPE` and `NULL_TYPE`.
+  - `plaintext::Error` has `wrong_shape`, with a default. `plaintext::Shape` names a shape.
+  - The decrypt sink `Clear` is renamed `Passthrough`.
+  - The sinks that are built from another sink take the sink as a type parameter: `Forward<S, O>`, `ForwardEnd<Q, O>`, `Optional<T, S>` and `ProtectedOptional<T, S>`. Each takes a shape when the inner sink takes it.
+  - `walk` and `decrypt_into` take an `AnySink`. `decrypt` walks into `T::sink().checked()`.
+  - No stored byte changes, and no refusal of a decrypt target changes.
+
 ### Added
+
+- `plaintext::Discard<E>`: a sink that takes every shape and keeps nothing. `E` is the error type of the walk. A sink that ignores a passthrough subtree hands one out.
+- The encrypting sink writes a passthrough subtree to a frame in a buffer of its own, through the sink that its `passthrough` returns. `recipher-normalize` opens the same sink for its terms sink, through `shape::PassthroughSink` and `shape::Slot`. The `shape` module is hidden from the docs, and is not a stable interface.
 
 - `CipherText::Label`: a label node of the ciphertext tree. A label is a part of a context that is safe to show, and it is kept beside what it is bound to.
   The node contains the frame of the label's value. The map key above the node says which label it is.

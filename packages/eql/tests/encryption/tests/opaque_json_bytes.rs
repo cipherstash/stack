@@ -273,7 +273,7 @@ fn frame<T: Encrypt>(value: T) -> OwnedFrame {
 fn row(value: OwnedFrame) -> OwnedFrame {
     struct Row(OwnedFrame);
     impl Encrypt for Row {
-        fn visit<S: recipher_aead::plaintext::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: recipher_aead::plaintext::AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             recipher_aead::plaintext::visit_map(sink, Some(1), [("profile", &self.0)])
         }
     }

@@ -207,18 +207,39 @@ where
     P: Encrypt,
     E: Error,
 {
-    if let Err(refusal) = self::depth(depth, at) {
+    if let Err(refusal) = passthrough_starts(depth, at) {
         return Err(refused(refusal));
     }
-    // A passthrough crosses in the clear, as its `PassthroughFrame` holds
-    // it, so the frame leaves the buffer's rules here.
+
     to_frame_at(value, depth + 1)
         .map(|frame| Protected::new(frame.risky_unwrap()))
-        .map_err(|e| match e {
-            FrameWriteError::Source(e) => E::source(e),
-            FrameWriteError::TooDeep => refused(refuse(at, Unencryptable::TooDeep)),
-            _ => refused(refuse(at, Unencryptable::UnframablePassthrough)),
-        })
+        .map_err(|e| passthrough_error(e, at, refused))
+}
+
+/// The sink of a subtree in the clear, and the slot that its frame goes to:
+/// what [`frame_passthrough`] is for a sink that returns the sink of the
+/// subtree. A sink in another crate of this family that keeps these rules
+/// opens one with `PassthroughSink::open`. Not a stable interface.
+#[doc(hidden)]
+pub use super::sink::{PassthroughSink, Slot};
+
+/// Check that a subtree in the clear can start at `depth`.
+pub(crate) fn passthrough_starts(depth: usize, at: &dyn Locate) -> Result<(), Refusal> {
+    self::depth(depth, at)
+}
+
+/// The error of the walk for a frame writer's error inside a subtree in the
+/// clear that starts at `at`.
+pub(crate) fn passthrough_error<E: Error>(
+    error: FrameWriteError,
+    at: &dyn Locate,
+    refused: impl FnOnce(Refusal) -> E,
+) -> E {
+    match error {
+        FrameWriteError::Source(e) => E::source(e),
+        FrameWriteError::TooDeep => refused(refuse(at, Unencryptable::TooDeep)),
+        _ => refused(refuse(at, Unencryptable::UnframablePassthrough)),
+    }
 }
 
 /// How a container's children have gone: how many were handed a sink, how

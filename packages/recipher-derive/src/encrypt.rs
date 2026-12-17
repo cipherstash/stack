@@ -1,7 +1,12 @@
 //! Expansion of `#[derive(Encrypt)]`.
 //!
-//! Two impls are generated. The by-value `visit` moves each field out and
-//! walks it; when the sink or a field refuses part way, the fields not yet
+//! An impl of `Encrypt` is generated for the type and for a borrow of it.
+//! A struct with fields is a map and a fieldless enum is one scalar, so
+//! each also gets the trait of its shape (`EncryptMap`, `Scalar`), for the
+//! type and for a borrow of it. The walk is in the method of that trait,
+//! and `visit` calls it.
+//!
+//! The by-value walk moves each field out and walks it; when the sink or a field refuses part way, the fields not yet
 //! reached are walked into a discarding sink first, so every owned leaf
 //! among them wraps itself and is wiped rather than dropped bare, as a bare
 //! `Vec<T>` does its leftover elements. The impl for `&Name` walks the
@@ -81,42 +86,118 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
     };
 
+    // The trait of the type's shape, its method, and the trait of the sink
+    // that the method takes. A newtype is transparent: it has the shape of
+    // its inner type, which the derive cannot see, so it has none here.
+    let plaintext = quote!(#krate::plaintext);
+    let shape_trait = match &shape {
+        Shape::Newtype(_) => None,
+        Shape::Map(_) | Shape::Empty => Some((
+            quote!(#plaintext::EncryptMap),
+            quote!(visit_map),
+            quote!(#plaintext::TakesMap),
+        )),
+        Shape::Enum(_) => Some((
+            quote!(#krate::Scalar),
+            quote!(visit_scalar),
+            quote!(#plaintext::TakesScalar),
+        )),
+    };
+
     let Depth {
         owned: depth,
         by_ref: ref_depth,
         item_check,
         visit_check,
     } = depth(krate, &input, &shape, attrs.recursive);
-    let (fixed, ref_fixed) = fixed(krate, &input, &shape, attrs.recursive);
+    let (null_type, ref_null_type) = null_type(krate, &input, &shape, attrs.recursive);
+
+    // A type with a shape writes its walk in the method of that shape's
+    // trait, which takes a sink of that shape only. Its `visit` calls that
+    // method. A type with no shape here writes its walk in `visit`.
+    let impls = match shape_trait {
+        Some((shape_trait, method, takes)) => quote! {
+            #[automatically_derived]
+            impl #impl_generics #krate::Encrypt for #name #ty_generics #where_clause {
+                #depth
+                #null_type
+
+                fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                where
+                    __S: #plaintext::AnySink,
+                {
+                    #shape_trait::#method(self, __sink)
+                }
+            }
+
+            #[automatically_derived]
+            impl #impl_generics #shape_trait for #name #ty_generics #where_clause {
+                fn #method<__S>(#receiver, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                where
+                    __S: #takes,
+                {
+                    #visit_check
+                    #body
+                }
+            }
+
+            #[automatically_derived]
+            impl #ref_impl_generics #krate::Encrypt for &'__r #name #ty_generics #ref_where_clause {
+                #ref_depth
+                #ref_null_type
+
+                fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                where
+                    __S: #plaintext::AnySink,
+                {
+                    #shape_trait::#method(self, __sink)
+                }
+            }
+
+            #[automatically_derived]
+            impl #ref_impl_generics #shape_trait for &'__r #name #ty_generics #ref_where_clause {
+                fn #method<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                where
+                    __S: #takes,
+                {
+                    #visit_check
+                    #ref_body
+                }
+            }
+        },
+        None => quote! {
+            #[automatically_derived]
+            impl #impl_generics #krate::Encrypt for #name #ty_generics #where_clause {
+                #depth
+                #null_type
+
+                fn visit<__S>(#receiver, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                where
+                    __S: #plaintext::AnySink,
+                {
+                    #visit_check
+                    #body
+                }
+            }
+
+            #[automatically_derived]
+            impl #ref_impl_generics #krate::Encrypt for &'__r #name #ty_generics #ref_where_clause {
+                #ref_depth
+                #ref_null_type
+
+                fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                where
+                    __S: #plaintext::AnySink,
+                {
+                    #visit_check
+                    #ref_body
+                }
+            }
+        },
+    };
 
     Ok(quote! {
-        #[automatically_derived]
-        impl #impl_generics #krate::Encrypt for #name #ty_generics #where_clause {
-            #depth
-            #fixed
-
-            fn visit<__S>(#receiver, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
-            where
-                __S: #krate::Sink,
-            {
-                #visit_check
-                #body
-            }
-        }
-
-        #[automatically_derived]
-        impl #ref_impl_generics #krate::Encrypt for &'__r #name #ty_generics #ref_where_clause {
-            #ref_depth
-            #ref_fixed
-
-            fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
-            where
-                __S: #krate::Sink,
-            {
-                #visit_check
-                #ref_body
-            }
-        }
+        #impls
 
         #item_check
     })
@@ -230,18 +311,18 @@ fn depth(krate: &syn::Path, input: &DeriveInput, shape: &Shape, recursive: bool)
     }
 }
 
-/// The `FIXED` constants for both impls: what an absent value of the type
+/// The `NULL_TYPE` constants for both impls: what an absent value of the type
 /// is sealed as. A newtype is transparent, so it has its inner type's (by
 /// value and by reference, as `DEPTH` does). A fieldless enum is always a
 /// `u32` leaf. A struct is a map, which has none, and a recursive newtype
 /// keeps the default rather than name its own constant in a cycle.
-fn fixed(
+fn null_type(
     krate: &syn::Path,
     input: &DeriveInput,
     shape: &Shape,
     recursive: bool,
 ) -> (TokenStream, TokenStream) {
-    let decl = |value: TokenStream| quote!(const FIXED: ::core::option::Option<#krate::FixedType> = #value;);
+    let decl = |value: TokenStream| quote!(const NULL_TYPE: ::core::option::Option<#krate::FixedType> = #value;);
     match shape {
         Shape::Newtype(_) if recursive || names_itself(&input.ident, shape) => {
             (TokenStream::new(), TokenStream::new())
@@ -249,8 +330,8 @@ fn fixed(
         Shape::Newtype(field) => {
             let ty = &field.ty;
             (
-                decl(quote!(<#ty as #krate::Encrypt>::FIXED)),
-                decl(quote!(<#ty as #krate::EncryptRef>::REF_FIXED)),
+                decl(quote!(<#ty as #krate::Encrypt>::NULL_TYPE)),
+                decl(quote!(<#ty as #krate::EncryptRef>::REF_NULL_TYPE)),
             )
         }
         Shape::Enum(_) => {
@@ -401,7 +482,10 @@ fn map_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
             // the encrypted ones. It is lent in place, so it needs neither a
             // move nor `take`, even on a type that implements `Drop`.
             let member = &field.member;
-            quote!(#krate::Sink::passthrough(__entry, &self.#member))
+            quote!(::core::result::Result::and_then(
+                #krate::plaintext::TakesPassthrough::passthrough(__entry),
+                |__passthrough| #krate::EncryptRef::visit_ref(&self.#member, __passthrough),
+            ))
         } else {
             let value = value(field);
             quote!(#krate::Encrypt::visit(#value, __entry))
@@ -425,7 +509,7 @@ fn map_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
         // The encrypting sink binds each field's key into the AAD its value
         // is sealed against (`Context::for_map_entry`), so a stored field
         // cannot be renamed or moved to another key undetected.
-        let mut __map = match #krate::Sink::map(__sink, ::core::option::Option::Some(#len)) {
+        let mut __map = match #krate::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(#len)) {
             ::core::result::Result::Ok(__map) => __map,
             ::core::result::Result::Err(__err) => {
                 #open
@@ -446,7 +530,12 @@ fn map_ref_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
         let member = &field.member;
         if field.passthrough {
             quote! {
-                #krate::Sink::passthrough(#krate::MapSink::entry(&mut __map, #key)?, &self.#member)?;
+                #krate::EncryptRef::visit_ref(
+                    &self.#member,
+                    #krate::plaintext::TakesPassthrough::passthrough(
+                        #krate::MapSink::entry(&mut __map, #key)?,
+                    )?,
+                )?;
             }
         } else {
             quote! {
@@ -455,7 +544,7 @@ fn map_ref_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
         }
     });
     quote! {
-        let mut __map = #krate::Sink::map(__sink, ::core::option::Option::Some(#len))?;
+        let mut __map = #krate::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(#len))?;
         #(#entries)*
         #krate::MapSink::end(__map)
     }
@@ -466,7 +555,7 @@ fn map_ref_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
 /// AAD.
 fn empty_body(krate: &syn::Path) -> TokenStream {
     quote! {
-        #krate::MapSink::end(#krate::Sink::map(__sink, ::core::option::Option::Some(0))?)
+        #krate::MapSink::end(#krate::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(0))?)
     }
 }
 
@@ -479,7 +568,7 @@ fn enum_body(krate: &syn::Path, name: &syn::Ident, variants: &[VariantInfo]) -> 
         let ident = &variant.ident;
         let discriminant = variant.discriminant;
         quote! {
-            #name::#ident => #krate::Sink::scalar(
+            #name::#ident => #krate::plaintext::TakesScalar::scalar(
                 __sink,
                 ::core::option::Option::None,
                 #krate::Physical::Int(#krate::Int::U32(#discriminant)),
@@ -516,7 +605,7 @@ mod tests {
 
         assert_contains(
             &out,
-            quote!(::recipher_aead::Sink::map(
+            quote!(::recipher_aead::plaintext::TakesMap::map(
                 __sink,
                 ::core::option::Option::Some(2usize)
             )),
@@ -570,8 +659,60 @@ mod tests {
         );
     }
 
+    /// A struct is a map, so its walk is in `EncryptMap::visit_map`, which
+    /// takes a sink that takes a map and nothing else, and its `visit`
+    /// calls that method. The same holds by reference. A fieldless enum is
+    /// one scalar, so it has `Scalar` in the same way. A newtype has the
+    /// shape of its inner type, which the derive cannot see, so it has
+    /// `Encrypt` alone.
+    #[rustfmt::skip]
+    #[test]
+    fn a_type_with_a_shape_writes_the_trait_of_that_shape() {
+        let out = expand(parse_quote! {
+            struct User {
+                name: String,
+            }
+        });
+        let map = quote!(::recipher_aead::plaintext::EncryptMap);
+        assert_contains(&out, quote!(impl #map for User));
+        assert_contains(&out, quote!(impl<'__r> #map for &'__r User));
+        assert_contains(
+            &out,
+            quote!(fn visit_map<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                where __S: ::recipher_aead::plaintext::TakesMap,),
+        );
+        let delegates = quote!(#map::visit_map(self, __sink)).to_string();
+        assert_eq!(out.matches(&delegates).count(), 2, "{out}");
+        assert_lacks(&out, quote!(::recipher_aead::Scalar));
+
+        let out = expand(parse_quote! {
+            enum Status {
+                Active,
+            }
+        });
+        let scalar = quote!(::recipher_aead::Scalar);
+        assert_contains(&out, quote!(impl #scalar for Status));
+        assert_contains(&out, quote!(impl<'__r> #scalar for &'__r Status));
+        assert_contains(
+            &out,
+            quote!(fn visit_scalar<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                where __S: ::recipher_aead::plaintext::TakesScalar,),
+        );
+        let delegates = quote!(#scalar::visit_scalar(self, __sink)).to_string();
+        assert_eq!(out.matches(&delegates).count(), 2, "{out}");
+        assert_lacks(&out, quote!(EncryptMap));
+
+        let out = expand(parse_quote!(
+            struct Wrapper(String);
+        ));
+        assert_lacks(&out, quote!(EncryptMap));
+        assert_lacks(&out, quote!(::recipher_aead::Scalar));
+        assert_lacks(&out, quote!(EncryptSeq));
+    }
+
     /// The by-reference impl walks the same entries without moving anything;
     /// it is what a `Protected<Name>` walks through.
+    #[rustfmt::skip]
     #[test]
     fn a_struct_also_walks_by_reference() {
         let out = expand(parse_quote! {
@@ -595,9 +736,11 @@ mod tests {
         );
         assert_contains(
             &out,
-            quote!(::recipher_aead::Sink::passthrough(
-                ::recipher_aead::MapSink::entry(&mut __map, "tenant")?,
-                &self.tenant
+            quote!(::recipher_aead::EncryptRef::visit_ref(
+                &self.tenant,
+                ::recipher_aead::plaintext::TakesPassthrough::passthrough(
+                    ::recipher_aead::MapSink::entry(&mut __map, "tenant")?,
+                )?,
             )),
         );
         let out = expand(parse_quote!(
@@ -643,8 +786,10 @@ mod tests {
         );
     }
 
-    /// A passthrough field goes to the entry sink's `passthrough`, never to
-    /// `visit`, so it is walked in the clear.
+    /// A passthrough field is lent to the sink that the entry sink's
+    /// `passthrough` returns, never to the entry sink itself, so it is
+    /// walked in the clear.
+    #[rustfmt::skip]
     #[test]
     fn a_passthrough_field_is_stored_in_the_clear() {
         let out = expand(parse_quote! {
@@ -657,7 +802,10 @@ mod tests {
 
         assert_contains(
             &out,
-            quote!(::recipher_aead::Sink::passthrough(__entry, &self.tenant)),
+            quote!(::core::result::Result::and_then(
+                ::recipher_aead::plaintext::TakesPassthrough::passthrough(__entry),
+                |__passthrough| ::recipher_aead::EncryptRef::visit_ref(&self.tenant, __passthrough),
+            )),
         );
         assert_contains(
             &out,
@@ -667,6 +815,7 @@ mod tests {
 
     /// A passthrough field is lent in place in the by-value walk too, so a
     /// `Drop` type needs no `take` on it and the receiver stays immutable.
+    #[rustfmt::skip]
     #[test]
     fn a_passthrough_field_is_lent_without_taking_it() {
         let out = expand(parse_quote! {
@@ -679,7 +828,10 @@ mod tests {
 
         assert_contains(
             &out,
-            quote!(::recipher_aead::Sink::passthrough(__entry, &self.tenant)),
+            quote!(::core::result::Result::and_then(
+                ::recipher_aead::plaintext::TakesPassthrough::passthrough(__entry),
+                |__passthrough| ::recipher_aead::EncryptRef::visit_ref(&self.tenant, __passthrough),
+            )),
         );
         assert_lacks(&out, quote!(::core::mem::take));
         assert_lacks(&out, quote!(mut self));
@@ -702,7 +854,7 @@ mod tests {
         assert_lacks(&out, quote!(self.id));
         assert_contains(
             &out,
-            quote!(::recipher_aead::Sink::map(
+            quote!(::recipher_aead::plaintext::TakesMap::map(
                 __sink,
                 ::core::option::Option::Some(1usize)
             )),
@@ -759,7 +911,7 @@ mod tests {
             &out,
             quote!(::recipher_aead::Encrypt::visit(self.0, __sink)),
         );
-        assert_lacks(&out, quote!(::recipher_aead::Sink::map));
+        assert_lacks(&out, quote!(::recipher_aead::plaintext::TakesMap::map));
 
         let out = expand(parse_quote!(
             struct Token(#[aead(take)] String);
@@ -783,10 +935,9 @@ mod tests {
 
         assert_contains(
             &out,
-            quote!(::recipher_aead::MapSink::end(::recipher_aead::Sink::map(
-                __sink,
-                ::core::option::Option::Some(0)
-            )?)),
+            quote!(::recipher_aead::MapSink::end(
+                ::recipher_aead::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(0))?
+            )),
         );
         assert_lacks(&out, quote!(::recipher_aead::MapSink::entry));
     }
@@ -804,7 +955,7 @@ mod tests {
 
         assert_contains(
             &out,
-            quote!(Status::Active => ::recipher_aead::Sink::scalar(
+            quote!(Status::Active => ::recipher_aead::plaintext::TakesScalar::scalar(
                 __sink,
                 ::core::option::Option::None,
                 ::recipher_aead::Physical::Int(::recipher_aead::Int::U32(0u32)),
@@ -823,22 +974,22 @@ mod tests {
     /// type's, by value and by reference; a `u32` leaf for a fieldless
     /// enum; nothing for a struct, which is a map.
     #[test]
-    fn fixed_follows_the_shape() {
+    fn null_type_follows_the_shape() {
         let out = expand(parse_quote!(
             struct Age(u32);
         ));
         assert_contains(
             &out,
             quote!(
-                const FIXED: ::core::option::Option<::recipher_aead::FixedType> =
-                    <u32 as ::recipher_aead::Encrypt>::FIXED;
+                const NULL_TYPE: ::core::option::Option<::recipher_aead::FixedType> =
+                    <u32 as ::recipher_aead::Encrypt>::NULL_TYPE;
             ),
         );
         assert_contains(
             &out,
             quote!(
-                const FIXED: ::core::option::Option<::recipher_aead::FixedType> =
-                    <u32 as ::recipher_aead::EncryptRef>::REF_FIXED;
+                const NULL_TYPE: ::core::option::Option<::recipher_aead::FixedType> =
+                    <u32 as ::recipher_aead::EncryptRef>::REF_NULL_TYPE;
             ),
         );
 
@@ -850,7 +1001,7 @@ mod tests {
         assert_contains(
             &out,
             quote!(
-                const FIXED: ::core::option::Option<::recipher_aead::FixedType> =
+                const NULL_TYPE: ::core::option::Option<::recipher_aead::FixedType> =
                     ::recipher_aead::FixedType::plain(::recipher_aead::Width::U32);
             ),
         );
@@ -860,14 +1011,14 @@ mod tests {
                 id: u32,
             }
         });
-        assert_lacks(&out, quote!(const FIXED));
+        assert_lacks(&out, quote!(const NULL_TYPE));
     }
 
-    /// A recursive newtype keeps the default `FIXED` rather than name its
+    /// A recursive newtype keeps the default `NULL_TYPE` rather than name its
     /// own constant in a cycle, whether it names itself or says so with
     /// `#[aead(recursive)]`.
     #[test]
-    fn a_recursive_newtype_declares_no_fixed() {
+    fn a_recursive_newtype_declares_no_null_type() {
         for input in [
             parse_quote!(
                 struct Wrapped(Option<Box<Wrapped>>);
@@ -877,7 +1028,7 @@ mod tests {
                 struct Even(Option<Box<Odd>>);
             ),
         ] {
-            assert_lacks(&expand(input), quote!(const FIXED));
+            assert_lacks(&expand(input), quote!(const NULL_TYPE));
         }
     }
 

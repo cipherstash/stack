@@ -9,7 +9,7 @@
 //! Integer targets read the value, not the width: a `u32` accepts an `i8`
 //! leaf holding 34 and refuses one holding -1. The width is a host-fidelity
 //! hint. `Option<T>` reads null and `undefined` as `None` and defers
-//! anything else to `T`. A typed null (see [`Sink::typed_null`]) is `None`
+//! anything else to `T`. A typed null (see [`TakesNull::typed_null`](crate::plaintext::TakesNull::typed_null)) is `None`
 //! for an `Option<T>` whose `T` reads values of its type
 //! ([`Decrypt::reads_null`]); any other target refuses it as the wrong
 //! kind, and never reads it as a zero. `HashMap<String, T>` and `BTreeMap<String, T>`
@@ -34,7 +34,7 @@
 //! A struct's sink is what `#[derive(Decrypt)]` generates, out of the
 //! pieces here: a map sink with one slot per field, whose `entry` hands
 //! back [`Either`] of the fields' own sinks ([`Forward`] for a sealed
-//! field, [`Clear`] for a passthrough one). A newtype's sink is its inner
+//! field, [`Passthrough`] for a passthrough one). A newtype's sink is its inner
 //! type's, [`Wrapped`] so the result is rewrapped. A field decoded before
 //! a later entry is refused is dropped as an ordinary value, so a secret
 //! field should be a `Protected<T>`, which wipes itself, whatever the
@@ -46,21 +46,19 @@ mod sinks;
 mod target;
 pub(crate) mod walk;
 
-use crate::plaintext::{Error, SourceError};
+use crate::plaintext::{Error, Shape, Sink, SourceError};
 use crate::seal::{Cipher, Node};
 use crate::IntoAad;
 use walk::{decrypt_into, DecryptError};
 
-// Names that the docs in this file link to.
-#[cfg(doc)]
-use crate::plaintext::Sink;
-
+pub use crate::plaintext::TakesScalar;
 pub use sinks::{
-    Clear, Dict, DictEntries, Either, Forward, ForwardEnd, Insert, List, ListSeq, Never, Nothing,
-    Optional, ProtectedList, ProtectedListSeq, ProtectedOptional, ProtectedPush, Push, Put, Rewrap,
-    ScalarProtected, ScalarSink, Slot, SomeProtected, Some_, Wrap, WrapEnd, Wrapped, WrappedEnd,
+    Dict, DictEntries, Either, Forward, ForwardEnd, Insert, List, ListSeq, Never, Nothing,
+    Optional, Passthrough, ProtectedList, ProtectedListSeq, ProtectedOptional, ProtectedPush, Push,
+    Put, Rewrap, ScalarProtected, ScalarSink, Slot, SomeProtected, Some_, Wrap, WrapEnd, Wrapped,
+    WrappedEnd,
 };
-pub use target::{Decrypt, DecryptProtected, FromScalar, ScalarTarget, TakesScalar};
+pub use target::{Decrypt, DecryptProtected, FromScalar, ScalarTarget};
 
 /// Why a typed target refused what it was given.
 ///
@@ -101,6 +99,18 @@ impl Error for DecodeError {
     fn source(error: SourceError) -> Self {
         Self::Source(error)
     }
+
+    /// A sink of this crate names its own refusal. This is the refusal of a
+    /// sink that names none: it says the shape that the sink takes.
+    fn wrong_shape(expected: Shape, _: Shape) -> Self {
+        Self::Expected(match expected {
+            Shape::ScalarValue => "scalar",
+            Shape::Null => "null",
+            Shape::Seq => "sequence",
+            Shape::Map => "map",
+            Shape::Passthrough => "passthrough",
+        })
+    }
 }
 
 /// Decrypt into `T`.
@@ -124,7 +134,7 @@ where
     C: Cipher,
     A: IntoAad<'a>,
 {
-    decrypt_into(cipher, node, aad, T::sink())
+    decrypt_into(cipher, node, aad, T::sink().checked())
 }
 
 #[cfg(test)]

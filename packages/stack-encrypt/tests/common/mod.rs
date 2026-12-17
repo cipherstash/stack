@@ -321,16 +321,17 @@ pub fn passthrough<P: stack_encrypt::Encrypt>(value: P) -> stack_encrypt::Passth
 
 /// The `u32` a passthrough payload carries.
 pub fn passthrough_u32(payload: &stack_encrypt::PassthroughFrame) -> u32 {
+    use recipher_aead::plaintext::Sink;
     use recipher_aead::Decrypt;
     let frame = payload.parse().expect("one frame");
-    recipher_aead::Encrypt::visit(frame, u32::sink()).expect("a u32")
+    recipher_aead::Encrypt::visit(frame, u32::sink().checked()).expect("a u32")
 }
 
 /// Values as a binding sends them: Rust values written as frames, and an
 /// object of them in the order a test writes it.
 #[cfg(feature = "dynamic")]
 pub mod frames {
-    use recipher_aead::plaintext::{visit_map, Sink};
+    use recipher_aead::plaintext::{visit_map, AnySink};
     use stack_encrypt::dynamic::frame::OwnedFrame;
     use stack_encrypt::Encrypt;
     use vitaminc_protected::Controlled;
@@ -360,7 +361,7 @@ pub mod frames {
     struct Object<K>(Vec<(K, OwnedFrame)>);
 
     impl<K: AsRef<str>> Encrypt for Object<K> {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let len = Some(self.0.len());
             visit_map(
                 sink,

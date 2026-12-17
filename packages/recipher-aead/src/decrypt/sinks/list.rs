@@ -1,37 +1,29 @@
 use core::marker::PhantomData;
 
 use crate::decrypt::{DecodeError, Decrypt};
-use crate::plaintext::{EncryptRef, FixedType, Logical, Physical, SeqSink, Sink};
+use crate::plaintext::{Checked, SeqOnly, SeqSink, Sink, TakesSeq};
 
-use super::{Forward, Never, Push};
+use super::{Forward, Push};
 
-/// `Vec<T>`: a sequence, each element decoded by `T`'s sink.
+/// `Vec<T>`: a sequence, each element decoded by `T`'s sink. It takes a
+/// sequence, and no other shape.
 pub struct List<T>(PhantomData<T>);
 
 impl<T: Decrypt> Sink for List<T> {
     type Ok = Vec<T>;
     type Error = DecodeError;
+    type Checked = Checked<Self, SeqOnly>;
+
+    fn checked(self) -> Self::Checked {
+        Checked::refusing(self, |_| DecodeError::Expected("sequence"))
+    }
+}
+
+impl<T: Decrypt> TakesSeq for List<T> {
     type Seq = ListSeq<T>;
-    type Map = Never<Vec<T>>;
-
-    fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<Vec<T>, DecodeError> {
-        Err(DecodeError::Expected("sequence"))
-    }
-
-    fn typed_null(self, _: FixedType) -> Result<Vec<T>, DecodeError> {
-        Err(DecodeError::Expected("sequence"))
-    }
 
     fn seq(self, len: Option<usize>) -> Result<ListSeq<T>, DecodeError> {
         Ok(ListSeq(Vec::with_capacity(len.unwrap_or(0).min(1024))))
-    }
-
-    fn map(self, _: Option<usize>) -> Result<Never<Vec<T>>, DecodeError> {
-        Err(DecodeError::Expected("sequence"))
-    }
-
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<Vec<T>, DecodeError> {
-        Err(DecodeError::Expected("sequence"))
     }
 }
 
@@ -44,12 +36,12 @@ impl<T: Decrypt> SeqSink for ListSeq<T> {
     type Ok = Vec<T>;
     type Error = DecodeError;
     type Element<'s>
-        = Forward<T, Push<'s, T>>
+        = Forward<<T::Sink as Sink>::Checked, Push<'s, T>>
     where
         Self: 's;
 
     fn element(&mut self) -> Result<Self::Element<'_>, DecodeError> {
-        Ok(Forward(T::sink(), Push(&mut self.0)))
+        Ok(Forward(T::sink().checked(), Push(&mut self.0)))
     }
 
     fn end(self) -> Result<Vec<T>, DecodeError> {

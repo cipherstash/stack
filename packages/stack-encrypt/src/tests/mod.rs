@@ -1,5 +1,7 @@
 //! What the unit tests of this crate share.
 
+use recipher_aead::plaintext::Sink as _;
+
 use crate::cipher::walk_opened;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
@@ -52,7 +54,7 @@ where
     D: EncryptFold,
 {
     let mut staged = D::StagedPlaintext::default();
-    let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
+    let walked = 7u64.visit(declaration.sink(&mut staged).checked()).is_ok();
     assert!(walked, "the walk should take the value");
     declaration
         .fold_encrypt(staged, &cipher.default_keyset(), outer)

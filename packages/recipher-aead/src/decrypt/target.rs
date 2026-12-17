@@ -2,7 +2,7 @@ use vitaminc_protected::{Controlled, Protected};
 use zeroize::Zeroize;
 
 use super::DecodeError;
-use crate::plaintext::{FixedType, Float, Logical, Physical, Sink};
+use crate::plaintext::{FixedType, Float, Logical, Physical, Sink, TakesScalar};
 
 // Names that the docs in this file link to.
 #[cfg(doc)]
@@ -22,13 +22,16 @@ pub trait Decrypt: Sized {
     /// Fresh single-use sink that validates and constructs one value of this type.
     type Sink: Sink<Ok = Self, Error = DecodeError>;
 
-    /// Create an empty target. Implementations must refuse unsupported shapes
-    /// and validate all required fields before returning a completed value.
+    /// Create an empty target. The sink takes only the shapes that build
+    /// the type, and validates all required fields before it returns a
+    /// completed value. [`decrypt`](crate::decrypt()) walks the decrypted
+    /// tree into [`checked`](Sink::checked) of this sink, which refuses
+    /// every other shape.
     fn sink() -> Self::Sink;
 
     /// Whether an `Option<Self>` reads a typed null of `ty` as `None`: for
     /// a scalar target, whether it reads a value of `ty` (see
-    /// [`FromScalar::FIXED`]), so a `None` reads back wherever a `Some`
+    /// [`FromScalar::NULL_TYPE`]), so a `None` reads back wherever a `Some`
     /// does, a widened field included. `false`, the default, for a target
     /// that is not a scalar, whose `Option` then refuses every typed null.
     fn reads_null(_: FixedType) -> bool {
@@ -44,7 +47,7 @@ pub trait Decrypt: Sized {
 /// Implementing `FromScalar` supplies its [`Decrypt`] implementation.
 ///
 /// ```
-/// use recipher_aead::{Decrypt, Encrypt, FromScalar, Int, Logical, Physical};
+/// use recipher_aead::{Decrypt, FromScalar, Int, Logical, Physical, Scalar};
 /// #[derive(Debug, PartialEq)]
 /// struct Percent(u8);
 /// impl FromScalar for Percent {
@@ -59,8 +62,8 @@ pub trait Decrypt: Sized {
 ///         }
 ///     }
 /// }
-/// assert_eq!(42u32.visit(Percent::sink())?, Percent(42));
-/// assert!(101u32.visit(Percent::sink()).is_err());
+/// assert_eq!(42u32.visit_scalar(Percent::sink())?, Percent(42));
+/// assert!(101u32.visit_scalar(Percent::sink()).is_err());
 /// assert!(Percent::from_scalar(Some(Logical::Date), Physical::Int(Int::I32(42))).is_none());
 /// # Ok::<(), recipher_aead::DecodeError>(())
 /// ```
@@ -76,8 +79,8 @@ pub trait FromScalar: Sized {
     /// field reads a `u32` field's `None` as it reads its values. Only a
     /// target that refuses zero needs this, to read its own `None`: a
     /// fieldless enum with no variant at zero sets it to its
-    /// [`Encrypt::FIXED`](crate::Encrypt::FIXED).
-    const FIXED: Option<FixedType> = None;
+    /// [`Encrypt::NULL_TYPE`](crate::Encrypt::NULL_TYPE).
+    const NULL_TYPE: Option<FixedType> = None;
     /// Convert a physical value with its logical annotation, or return `None`
     /// for a wrong kind, unsupported annotation, or out-of-range value.
     /// The result must own any data copied from the borrowed scalar.
@@ -139,7 +142,7 @@ pub trait FromScalar: Sized {
 /// - A newtype or an `Option` of one of those.
 ///
 /// ```
-/// use recipher_aead::{Decrypt, Encrypt, OwnedFrame, ScalarTarget};
+/// use recipher_aead::{Decrypt, OwnedFrame, Scalar, ScalarTarget};
 /// use vitaminc_protected::Protected;
 ///
 /// /// Opens exactly one leaf.
@@ -157,7 +160,7 @@ pub trait FromScalar: Sized {
 /// #[derive(Decrypt, Debug, PartialEq)]
 /// struct Email(String);
 ///
-/// let email = "ada@example.com".visit(opens_one_leaf::<Email>())?;
+/// let email = "ada@example.com".visit_scalar(opens_one_leaf::<Email>())?;
 /// assert_eq!(email, Email(String::from("ada@example.com")));
 /// # Ok::<(), recipher_aead::DecodeError>(())
 /// ```
@@ -171,7 +174,7 @@ pub trait FromScalar: Sized {
 /// ```
 ///
 /// A target with a hand-written sink is a `ScalarTarget` when that sink
-/// implements [`TakesScalar`].
+/// implements [`TakesScalar`]: when it takes a scalar.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not built from one scalar",
     label = "this decrypt target is not a `ScalarTarget`",
@@ -225,100 +228,6 @@ mod sealed {
     #[diagnostic::do_not_recommend]
     impl<T: Decrypt> SinkTakesScalar for T where T::Sink: TakesScalar {}
 }
-
-/// A sink that builds its value from one scalar.
-///
-/// A target is a [`ScalarTarget`] when its sink implements this trait. These
-/// sinks of this crate implement it, because each reads a scalar:
-///
-/// - [`ScalarSink`] and [`ScalarProtected`].
-/// - [`Optional`] and [`ProtectedOptional`] over a sink that implements it.
-/// - [`Wrapped`] and [`Wrap`] over a sink that implements it.
-/// - [`OwnedFrameSink`](crate::frame::OwnedFrameSink).
-///
-/// These sinks do not implement it, because each needs a container:
-/// [`List`], [`Dict`], and the protected list. The sink that
-/// `#[derive(Decrypt)]` generates for a struct with named fields does not
-/// implement it either.
-///
-/// So a target whose sink is in the first list needs no extra code. The sink
-/// of a derived newtype is [`Wrapped`] over the sink of the inner type. That
-/// sink implements `TakesScalar` exactly when the inner sink does.
-///
-/// # A sink written by hand
-///
-/// Implement this trait only for a sink of your own whose
-/// [`scalar`](Sink::scalar) method can succeed. The compiler does not check
-/// that. A sink that implements this trait and returns an error for every
-/// scalar still compiles. Decrypting into the target of that sink then fails
-/// for every leaf.
-///
-/// ```
-/// use recipher_aead::decrypt::{Never, TakesScalar};
-/// use recipher_aead::{
-///     DecodeError, Decrypt, Encrypt, EncryptRef, FixedType, Logical, Physical, ScalarTarget,
-///     Sink,
-/// };
-///
-/// /// A flag stored as the text `yes` or `no`.
-/// #[derive(Debug, PartialEq)]
-/// struct Flag(bool);
-///
-/// struct FlagSink;
-///
-/// impl Sink for FlagSink {
-///     type Ok = Flag;
-///     type Error = DecodeError;
-///     type Seq = Never<Flag>;
-///     type Map = Never<Flag>;
-///
-///     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<Flag, DecodeError> {
-///         match (ty, value) {
-///             (None, Physical::Text("yes")) => Ok(Flag(true)),
-///             (None, Physical::Text("no")) => Ok(Flag(false)),
-///             _ => Err(DecodeError::Expected("flag")),
-///         }
-///     }
-///     fn typed_null(self, _: FixedType) -> Result<Flag, DecodeError> {
-///         Err(DecodeError::Expected("flag"))
-///     }
-///     fn seq(self, _: Option<usize>) -> Result<Never<Flag>, DecodeError> {
-///         Err(DecodeError::Expected("flag"))
-///     }
-///     fn map(self, _: Option<usize>) -> Result<Never<Flag>, DecodeError> {
-///         Err(DecodeError::Expected("flag"))
-///     }
-///     fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<Flag, DecodeError> {
-///         Err(DecodeError::Expected("flag"))
-///     }
-/// }
-///
-/// impl Decrypt for Flag {
-///     type Sink = FlagSink;
-///     fn sink() -> FlagSink {
-///         FlagSink
-///     }
-/// }
-///
-/// // The sink builds a `Flag` from one scalar, so `Flag` is a
-/// // `ScalarTarget`.
-/// impl TakesScalar for FlagSink {}
-///
-/// fn opens_one_leaf<T: ScalarTarget>() -> T::Sink {
-///     T::sink()
-/// }
-/// assert_eq!("yes".visit(opens_one_leaf::<Flag>())?, Flag(true));
-/// # Ok::<(), DecodeError>(())
-/// ```
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` does not build its value from one scalar",
-    label = "this sink does not implement `TakesScalar`",
-    note = "the sinks of this crate that read one scalar implement `TakesScalar`. The sinks that \
-            need a sequence or a map do not.",
-    note = "implement `TakesScalar` for a sink of your own only when its `scalar` method can \
-            succeed."
-)]
-pub trait TakesScalar: Sink {}
 
 macro_rules! int_target {
     ($($ty:ty),* $(,)?) => {

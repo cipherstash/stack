@@ -1999,8 +1999,14 @@ before that step. It has four parts:
      `sequence().each(declaration)` is added. The two go together. A
      ciphertext that refuses a list leaves a list with no declaration,
      until a sequence exists. This pull request is not open yet.
-4. **The clean-up.** What the split makes redundant is removed, and the
-   changelogs are written.
+4. **The clean-up.** What the split makes redundant is removed.
+
+Each part writes its own entries under `[Unreleased]` in the changelogs
+of the crates that it changes. Part 2 wrote entries for `recipher-aead`,
+`recipher-derive`, `recipher-frame`, `recipher-normalize`, and
+`stack-encrypt`. Part 2 wrote no entry for `vitaminc-ore`, because its
+changelog has no `[Unreleased]` section. `stack-guest-abi` has no
+changelog.
 
 Part 2 is large and changes no behaviour. Part 3 is small and changes
 behaviour.

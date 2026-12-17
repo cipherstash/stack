@@ -1,7 +1,10 @@
 use super::*;
 use crate::encrypt::*;
 use crate::frame::{FrameWriteError, MAX_DEPTH};
-use crate::plaintext::{render, visit_seq, Int, Raw};
+use crate::plaintext::{
+    render, visit_seq, AnySink, Discard, EncryptRef, Int, Raw, TakesMap, TakesNull,
+    TakesPassthrough, TakesScalar, TakesSeq,
+};
 use crate::seal::leaves_with_aad;
 use crate::seal::mock::{Mock, Refused};
 use crate::Tee;
@@ -13,19 +16,19 @@ fn a_source_error_inside_a_passthrough_stays_a_source_error() {
     struct Throws;
     /// Passthrough lends its value, so a test source walks by reference too.
     impl Encrypt for &Throws {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.clone().visit(sink)
         }
     }
     impl Encrypt for Throws {
-        fn visit<S: Sink>(self, _: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, _: S) -> Result<S::Ok, S::Error> {
             Err(S::Error::source(SourceError::new(core::fmt::Error)))
         }
     }
     struct Doc;
     impl Encrypt for Doc {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&Throws)
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            Throws.visit_ref(sink.passthrough()?)
         }
     }
     assert!(matches!(plan::<_, ()>(Doc), Err(EncryptError::Source(_))));
@@ -84,7 +87,7 @@ fn a_timestamp_and_its_null_are_sealed_in_nanoseconds() {
     use crate::plaintext::{FixedType, Int, Logical, TimeUnit, Width};
     struct Millis(Option<i64>);
     impl Encrypt for Millis {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let ty = Logical::Timestamp(TimeUnit::Millis);
             match self.0 {
                 Some(ms) => sink.scalar(Some(ty), Physical::Int(Int::I64(ms))),
@@ -140,8 +143,8 @@ fn duplicate_keys_are_refused() {
 fn an_all_passthrough_container_is_refused() {
     struct Pass;
     impl Encrypt for Pass {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&"public")
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            "public".visit_ref(sink.passthrough()?)
         }
     }
     assert_eq!(
@@ -157,7 +160,7 @@ fn an_all_passthrough_container_is_refused() {
     // One sealed sibling is enough.
     struct Mixed;
     impl Encrypt for Mixed {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(Some(2))?;
             Pass.visit(seq.element()?)?;
             1u32.visit(seq.element()?)?;
@@ -189,7 +192,7 @@ fn an_invalid_logical_value_is_refused() {
 fn a_source_error_stops_the_walk() {
     struct Failing;
     impl Encrypt for Failing {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(None)?;
             1u32.visit(seq.element()?)?;
             Err(S::Error::source(SourceError::msg("getter threw")))
@@ -208,24 +211,51 @@ struct Count<'c, E>(&'c mut usize, PhantomData<E>);
 impl<E: Error> Sink for Count<'_, E> {
     type Ok = ();
     type Error = E;
-    type Seq = Self;
-    type Map = Self;
+    type Checked = Self;
+
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<E: Error> TakesScalar for Count<'_, E> {
     fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<(), E> {
         *self.0 += 1;
         Ok(())
     }
+}
+
+impl<E: Error> TakesNull for Count<'_, E> {
+    fn null(self) -> Result<(), E> {
+        self.scalar(None, Physical::Null)
+    }
+
     fn typed_null(self, _: FixedType) -> Result<(), E> {
         *self.0 += 1;
         Ok(())
     }
+}
+
+impl<E: Error> TakesSeq for Count<'_, E> {
+    type Seq = Self;
+
     fn seq(self, _: Option<usize>) -> Result<Self, E> {
         Ok(self)
     }
+}
+
+impl<E: Error> TakesMap for Count<'_, E> {
+    type Map = Self;
+
     fn map(self, _: Option<usize>) -> Result<Self, E> {
         Ok(self)
     }
-    fn passthrough<P: ?Sized + EncryptRef>(self, _: &P) -> Result<(), E> {
-        Ok(())
+}
+
+impl<E: Error> TakesPassthrough for Count<'_, E> {
+    type Passthrough = Discard<E>;
+    fn passthrough(self) -> Result<Discard<E>, E> {
+        Ok(Discard::new())
     }
 }
 
@@ -276,7 +306,7 @@ fn the_sink_can_be_teed_before_any_cipher_exists() {
 fn a_length_hint_is_only_a_hint() {
     struct Unsized;
     impl Encrypt for Unsized {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             visit_seq(
                 sink,
                 None,
@@ -297,7 +327,7 @@ struct DropsAChild {
 }
 
 impl Encrypt for DropsAChild {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         if self.map {
             let mut map = sink.map(None)?;
             let _ = map.entry("a")?;
@@ -327,7 +357,7 @@ fn a_dropped_child_sink_is_refused_as_the_frame_writer_refuses_it() {
     // A dropped element is caught at the next element too.
     struct DropsThenWrites;
     impl Encrypt for DropsThenWrites {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(None)?;
             let _ = seq.element()?;
             1u16.visit(seq.element()?)?;
@@ -338,6 +368,65 @@ fn a_dropped_child_sink_is_refused_as_the_frame_writer_refuses_it() {
         refusal(planned(DropsThenWrites)),
         refused(Unencryptable::DroppedChild, "")
     );
+    // A passthrough whose sink is dropped is a dropped child too.
+    for map in [false, true] {
+        assert_eq!(
+            refusal(planned(DropsAPassthrough { map })),
+            refused(Unencryptable::DroppedChild, ""),
+            "the encrypting sink should refuse a dropped passthrough (map: {map})"
+        );
+        assert!(
+            matches!(
+                crate::frame::to_frame(DropsAPassthrough { map }),
+                Err(FrameWriteError::Unwritten)
+            ),
+            "the frame writer should refuse it as unwritten (map: {map})"
+        );
+    }
+    // Inside a passthrough, the frame writer writes each child. So when a
+    // child drops its sink, the encrypting sink refuses the passthrough as
+    // unframable.
+    struct InTheClear;
+    impl Encrypt for InTheClear {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            DropsAPassthrough { map: false }.visit_ref(sink.passthrough()?)
+        }
+    }
+    assert_eq!(
+        refusal(planned(InTheClear)),
+        refused(Unencryptable::UnframablePassthrough, ""),
+        "a dropped passthrough inside a passthrough should be unframable"
+    );
+}
+
+/// A source that opens a passthrough in a child, then drops the sink of
+/// the subtree without writing to it.
+#[derive(Clone)]
+struct DropsAPassthrough {
+    map: bool,
+}
+/// A passthrough walks its subtree by reference, so the test source
+/// implements `Encrypt` for a reference too.
+impl Encrypt for &DropsAPassthrough {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.clone().visit(sink)
+    }
+}
+
+impl Encrypt for DropsAPassthrough {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        if self.map {
+            let mut map = sink.map(None)?;
+            let _ = map.entry("a")?.passthrough()?;
+            1u16.visit(map.entry("b")?)?;
+            map.end()
+        } else {
+            let mut seq = sink.seq(None)?;
+            1u16.visit(seq.element()?)?;
+            let _ = seq.element()?.passthrough()?;
+            seq.end()
+        }
+    }
 }
 
 /// A passthrough that opens a container and never ends it.
@@ -345,13 +434,13 @@ fn a_dropped_child_sink_is_refused_as_the_frame_writer_refuses_it() {
 struct Unclosed;
 /// Passthrough lends its value, so a test source walks by reference too.
 impl Encrypt for &Unclosed {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.clone().visit(sink)
     }
 }
 
 impl Encrypt for Unclosed {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut outer = sink.seq(None)?;
         let mut inner = outer.element()?.seq(None)?;
         1u32.visit(inner.element()?)?;
@@ -365,10 +454,10 @@ impl Encrypt for Unclosed {
 fn a_passthrough_that_does_not_frame_is_refused_at_encryption() {
     struct Doc;
     impl Encrypt for Doc {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(Some(2))?;
             1u32.visit(seq.element()?)?;
-            seq.element()?.passthrough(&Unclosed)?;
+            Unclosed.visit_ref(seq.element()?.passthrough()?)?;
             seq.end()
         }
     }
@@ -398,13 +487,13 @@ enum Kind {
 struct Nest(Kind, usize);
 /// Passthrough lends its value, so a test source walks by reference too.
 impl Encrypt for &Nest {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (*self).visit(sink)
     }
 }
 
 impl Encrypt for Nest {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let Nest(kind, n) = self;
         if n == 0 {
             return match kind {
@@ -424,7 +513,7 @@ impl Encrypt for Nest {
                 inner.visit(map.entry("k")?)?;
                 map.end()
             }
-            Kind::Pass => sink.passthrough(&inner),
+            Kind::Pass => inner.visit_ref(sink.passthrough()?),
         }
     }
 }
@@ -450,10 +539,10 @@ fn depth_is_bounded_as_the_transport_decoder_bounds_it() {
     // too many.
     struct Wrapped(usize);
     impl Encrypt for Wrapped {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(Some(2))?;
             1u16.visit(seq.element()?)?;
-            seq.element()?.passthrough(&Nest(Kind::Seq, self.0))?;
+            Nest(Kind::Seq, self.0).visit_ref(seq.element()?.passthrough()?)?;
             seq.end()
         }
     }
@@ -469,7 +558,7 @@ fn depth_is_bounded_as_the_transport_decoder_bounds_it() {
 struct Users<P>(P);
 
 impl<P: Encrypt> Encrypt for Users<P> {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(2))?;
         1u32.visit(map.entry("id")?)?;
         let mut users = map.entry("users")?.seq(Some(2))?;
@@ -484,7 +573,7 @@ impl<P: Encrypt> Encrypt for Users<P> {
 struct Dup;
 
 impl Encrypt for Dup {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(None)?;
         1u32.visit(map.entry("k")?)?;
         2u32.visit(map.entry("k")?)?;
@@ -499,14 +588,14 @@ struct OnlyPass {
 }
 
 impl Encrypt for OnlyPass {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         if self.map {
             let mut map = sink.map(Some(1))?;
-            map.entry("note")?.passthrough(&"public")?;
+            "public".visit_ref(map.entry("note")?.passthrough()?)?;
             map.end()
         } else {
             let mut seq = sink.seq(Some(1))?;
-            seq.element()?.passthrough(&"public")?;
+            "public".visit_ref(seq.element()?.passthrough()?)?;
             seq.end()
         }
     }

@@ -1,6 +1,8 @@
 use super::*;
 use crate::plaintext::record::{record, Event, Owned};
-use crate::plaintext::{visit_seq, Int};
+use crate::plaintext::{
+    visit_seq, AnySink, EncryptRef, Int, TakesMap, TakesPassthrough, TakesScalar, TakesSeq,
+};
 use std::collections::BTreeMap;
 
 fn frame_of<P: Encrypt>(p: P) -> Vec<u8> {
@@ -43,13 +45,13 @@ struct DropsAChild {
 }
 /// Passthrough lends its value, so a test source walks by reference too.
 impl Encrypt for &DropsAChild {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.clone().visit(sink)
     }
 }
 
 impl Encrypt for DropsAChild {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         if self.map {
             let mut map = sink.map(None)?;
             let _ = map.entry("a")?;
@@ -64,6 +66,46 @@ impl Encrypt for DropsAChild {
     }
 }
 
+/// A source that opens a passthrough in a child, then drops the sink of
+/// the subtree without writing to it. With `nested`, the source opens a
+/// second passthrough inside the first. The frame gets the passthrough
+/// tags and no node after them.
+#[derive(Clone)]
+struct DropsAPassthrough {
+    map: bool,
+    nested: bool,
+}
+/// A passthrough walks its subtree by reference, so the test source
+/// implements `Encrypt` for a reference too.
+impl Encrypt for &DropsAPassthrough {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.clone().visit(sink)
+    }
+}
+
+impl Encrypt for DropsAPassthrough {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn drop_it<S: AnySink>(sink: S, nested: bool) -> Result<(), S::Error> {
+            let subtree = sink.passthrough()?;
+            if nested {
+                let _ = subtree.passthrough()?;
+            }
+            Ok(())
+        }
+        if self.map {
+            let mut map = sink.map(None)?;
+            drop_it(map.entry("a")?, self.nested)?;
+            1u16.visit(map.entry("b")?)?;
+            map.end()
+        } else {
+            let mut seq = sink.seq(None)?;
+            1u16.visit(seq.element()?)?;
+            drop_it(seq.element()?, self.nested)?;
+            seq.end()
+        }
+    }
+}
+
 #[test]
 fn a_dropped_child_sink_is_refused_not_framed() {
     for map in [false, true] {
@@ -72,14 +114,25 @@ fn a_dropped_child_sink_is_refused_not_framed() {
             Err(FrameWriteError::Unwritten)
         ));
     }
+    // A passthrough tag with no node after it is a dropped child too.
+    for (map, nested) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert!(
+            matches!(
+                to_frame(DropsAPassthrough { map, nested }),
+                Err(FrameWriteError::Unwritten)
+            ),
+            "a dropped passthrough sink should be refused as unwritten \
+             (map: {map}, nested: {nested})"
+        );
+    }
     // And so a passthrough that drops one cannot be sealed into a
     // document that would never decrypt.
     struct Doc;
     impl Encrypt for Doc {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut seq = sink.seq(Some(2))?;
             1u16.visit(seq.element()?)?;
-            seq.element()?.passthrough(&DropsAChild { map: false })?;
+            DropsAChild { map: false }.visit_ref(seq.element()?.passthrough()?)?;
             seq.end()
         }
     }
@@ -101,8 +154,8 @@ fn a_parsed_frame_is_its_bytes() {
 fn passthrough_is_framed_in_the_clear() {
     struct Pass;
     impl Encrypt for Pass {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-            sink.passthrough(&"public")
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            "public".visit_ref(sink.passthrough()?)
         }
     }
     let bytes = frame_of(Pass);
@@ -139,7 +192,7 @@ fn passthrough_is_framed_in_the_clear() {
 fn unknown_lengths_are_patched_in() {
     struct Unsized(Vec<u32>);
     impl Encrypt for Unsized {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             visit_seq(sink, None, self.0)
         }
     }
@@ -150,7 +203,7 @@ fn unknown_lengths_are_patched_in() {
 fn a_wrong_length_hint_is_refused() {
     struct Lies;
     impl Encrypt for Lies {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             visit_seq(sink, Some(5), vec![1u32])
         }
     }
@@ -164,7 +217,7 @@ fn a_wrong_length_hint_is_refused() {
 fn duplicate_keys_are_refused_both_ways() {
     struct Dup;
     impl Encrypt for Dup {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(None)?;
             1u32.visit(map.entry("k")?)?;
             2u32.visit(map.entry("k")?)?;
@@ -185,7 +238,7 @@ fn duplicate_keys_are_refused_both_ways() {
 fn a_repeated_key_is_found_apart_and_only_in_its_own_map() {
     struct Keys(&'static [&'static str]);
     impl Encrypt for Keys {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             let mut map = sink.map(None)?;
             for key in self.0 {
                 let mut inner = map.entry(key)?.map(None)?;
@@ -237,13 +290,13 @@ enum Kind {
 struct Nest(Kind, usize);
 /// Passthrough lends its value, so a test source walks by reference too.
 impl Encrypt for &Nest {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (*self).visit(sink)
     }
 }
 
 impl Encrypt for Nest {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let Nest(kind, n) = self;
         if n == 0 {
             return sink.seq(Some(0))?.end();
@@ -260,7 +313,7 @@ impl Encrypt for Nest {
                 inner.visit(map.entry("k")?)?;
                 map.end()
             }
-            Kind::Pass => sink.passthrough(&inner),
+            Kind::Pass => inner.visit_ref(sink.passthrough()?),
         }
     }
 }
@@ -288,7 +341,7 @@ fn depth_is_bounded_both_ways() {
 
     struct Deep(usize);
     impl Encrypt for Deep {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             if self.0 == 0 {
                 return sink.scalar(None, Physical::Int(Int::U8(0)));
             }
@@ -387,8 +440,8 @@ fn typed_null(ty: FixedType) -> Vec<u8> {
 /// A passthrough of a value: a frame with a passthrough at its top.
 struct Pass<T>(T);
 impl<T: EncryptRef> Encrypt for Pass<T> {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
-        sink.passthrough(&self.0)
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.0.visit_ref(sink.passthrough()?)
     }
 }
 
@@ -512,7 +565,7 @@ fn elements_debug_shows_nothing_of_them() {
 fn a_passthrough_is_found_at_any_depth() {
     struct Inside(bool);
     impl Encrypt for Inside {
-        fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             if self.0 {
                 let mut map = sink.map(Some(2))?;
                 "a".visit(map.entry("a")?)?;
@@ -543,18 +596,23 @@ fn a_passthrough_is_found_at_any_depth() {
 fn a_passthrough_past_the_bound_writes_nothing() {
     let mut out = Buffer::new();
     assert!(matches!(
-        FrameWriter::at_depth(&mut out, MAX_DEPTH + 1).passthrough(&1u16),
+        FrameWriter::at_depth(&mut out, MAX_DEPTH + 1)
+            .passthrough()
+            .and_then(|sink| 1u16.visit(sink)),
         Err(FrameWriteError::TooDeep)
     ));
     assert!(out.is_empty());
     assert!(matches!(
-        FrameWriter::at_depth(&mut out, MAX_DEPTH).passthrough(&1u16),
+        FrameWriter::at_depth(&mut out, MAX_DEPTH)
+            .passthrough()
+            .and_then(|sink| 1u16.visit(sink)),
         Err(FrameWriteError::TooDeep)
     ));
     assert_eq!(out.risky_ref().as_slice(), [PASSTHROUGH]);
     let mut out = Buffer::new();
     assert!(FrameWriter::at_depth(&mut out, MAX_DEPTH - 1)
-        .passthrough(&1u16)
+        .passthrough()
+        .and_then(|sink| 1u16.visit(sink))
         .is_ok());
 }
 

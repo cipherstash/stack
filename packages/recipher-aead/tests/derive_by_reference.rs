@@ -4,6 +4,7 @@
 //! `'static`. A passthrough field is lent in either walk, so its type need
 //! only be a source by reference.
 
+use recipher_aead::plaintext::AnySink;
 use std::collections::BTreeMap;
 
 use recipher_aead::{to_frame, Encrypt, EncryptRef};
@@ -81,7 +82,7 @@ struct Label(String);
 
 impl Encrypt for &Label {
     const DEPTH: Option<usize> = recipher_aead::plaintext::depth::SCALAR;
-    fn visit<S: recipher_aead::Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, recipher_aead::Physical::Text(&self.0))
     }
 }

@@ -26,6 +26,7 @@ This crate provides the data model and the traversals for encrypting structured 
 ## Key Features
 
 - **One data model**: a value is described once, as an [`Encrypt`] that walks itself into a [`Sink`]. Encryption, decryption, the transport frame, index terms and host bindings are all sinks or sources of the same model, so there is no intermediate value type to convert through.
+- **Shapes are in the types**: a sink says which shapes it takes (a scalar, a null, a sequence, a map, a passthrough). A value whose shape is fixed has a trait for it, with a method that takes a sink of that shape only: `Scalar`, `ScalarOrNull`, `EncryptMap`, `EncryptSeq`. Code that names one of them takes no value of another shape.
 - **A cipher is `seal` and `open`**: the [`Cipher`] trait seals and opens one leaf; every rule about the *shape* of a value (how map entries are bound to their keys, how sequence elements are bound to their sequence but not to their index or count, how empty containers are authenticated, the refusal of a container with nothing sealed) lives once in the encrypting sink and the opening walk.
 - **Typed decryption names a sink**: a [`Decrypt`] target is any type that names the sink that builds it, so a ciphertext is decoded straight into a struct, a `Vec`, an `Option`, a `Protected<T>`, or a host value. Decoding is strict.
 - **Self-describing leaves**: every scalar seals as a tagged leaf (`[tag] ++ payload`), with an optional logical type (a date, a timestamp, a decimal, a UUID) over its physical kind, so a value encrypted from Rust, Go or JavaScript opens from any of them.
@@ -150,7 +151,7 @@ assert!(matches!(encrypt(None::<u32>, &cipher, ())?, CipherText::Single(_)));
 
 [`decrypt`] opens a ciphertext into any [`Decrypt`] target, named at the call site. A target names the sink that builds it, so the walk hands each opened leaf straight to the type: there is no intermediate tree, and a leaf that was wiped stays wiped. `String`, `Vec<u8>`, `[u8; N]`, the same integer and float widths as above, `bool`, `Option<T>`, `Vec<T>`, `HashMap<String, T>`, `BTreeMap<String, T>` and `Protected<T>` are targets out of the box, and the derive below adds your own types. There is no `u8` source or target on its own, because `Vec<u8>` is a bytes leaf and a `Vec<T>` of `u8` scalars would overlap with it; seal a single byte as a `u16` or a `[u8; 1]`.
 
-For a value whose shape is not known at compile time, [`decrypt_into`] takes any [`Sink`]: a [`FrameWriter`] to get the transport frame a host binding reads, or a sink of your own.
+For a value whose shape is not known at compile time, [`decrypt_into`] takes any [`Sink`] that takes every shape: a [`FrameWriter`] to get the transport frame a host binding reads, or a sink of your own.
 
 ```rust
 # use recipher_aead::{Cipher, Context, Unspecified};
@@ -356,21 +357,30 @@ The attributes are documented on the derives: `rename`, `passthrough`, `skip`, `
 
 ### Custom types
 
-A hand-written source implements [`Encrypt`] by walking itself into the sink, and a hand-written target implements [`Decrypt`] by naming a sink that builds it. Most types need neither; derive both. A source that is a thin view of something else, such as a frame or a host value, is where the trait is written by hand:
+A hand-written source implements [`Encrypt`] by walking itself into the sink, and a hand-written target implements [`Decrypt`] by naming a sink that builds it. Most types need neither; derive both. A source that is a thin view of something else, such as a frame or a host value, is where the trait is written by hand.
+
+A source with a fixed shape writes its walk in the trait of that shape. The source below is a map, so it implements `EncryptMap`, whose method takes a sink that takes a map and nothing else. Its `Encrypt::visit`, which takes a sink of any shape, calls that method.
 
 ```rust
-use recipher_aead::{MapSink, Encrypt, SeqSink, Sink};
+use recipher_aead::plaintext::{AnySink, TakesMap};
+use recipher_aead::{Encrypt, EncryptMap, MapSink};
 
 /// A record whose fields are not all one type, so no `BTreeMap` fits.
 struct Reading { sensor: String, values: Vec<f64>, ok: bool }
 
-impl Encrypt for Reading {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+impl EncryptMap for Reading {
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(3))?;
         self.sensor.visit(map.entry("sensor")?)?;
         self.values.visit(map.entry("values")?)?;
         self.ok.visit(map.entry("ok")?)?;
         map.end()
+    }
+}
+
+impl Encrypt for Reading {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_map(sink)
     }
 }
 
@@ -381,7 +391,7 @@ assert!(recipher_aead::Frame::parse(vitaminc_protected::Controlled::risky_ref(&f
 
 ### Passing fields through in the clear
 
-Not every column of a table needs encrypting. A record usually has a few fields that other queries select, filter, or update without holding the key — a display name, a schema version, a plain `id` column — beside the ones that must be sealed. Mark such a field `#[aead(passthrough)]` (or call [`Sink::passthrough`] from a hand-written source) and it is stored as a cleartext entry of the same ciphertext container, so the record still round-trips as one unit while that field stays an ordinary column. The payload is a [`PassthroughFrame`]: the subtree as a transport frame, in every binding and in static Rust.
+Not every column of a table needs encrypting. A record usually has a few fields that other queries select, filter, or update without holding the key — a display name, a schema version, a plain `id` column — beside the ones that must be sealed. Mark such a field `#[aead(passthrough)]` (or call [`TakesPassthrough::passthrough`] from a hand-written source, and walk the value into the sink it returns) and it is stored as a cleartext entry of the same ciphertext container, so the record still round-trips as one unit while that field stays an ordinary column. The payload is a [`PassthroughFrame`]: the subtree as a transport frame, in every binding and in static Rust.
 
 **Passthrough provides no security guarantees whatsoever.** The value is not encrypted and not authenticated — it, and for map entries its key, can be read, edited, added, or removed in storage and every encrypted field beside it still decrypts. Treat what comes back as untrusted input: non-sensitive, non-security-deciding data only, never a field the program then trusts for authorization, tenancy, access control, or for choosing which encrypted record to trust. A container whose children are all passthrough has nothing to authenticate it and is refused.
 
@@ -438,8 +448,8 @@ License: MIT
 [`IntoAad`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.IntoAad.html
 [`PassthroughFrame`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.PassthroughFrame.html
 [`Scalar`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Scalar.html
-[`Sink::passthrough`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Sink.html#tymethod.passthrough
 [`Sink`]: https://docs.rs/recipher-aead/latest/recipher_aead/trait.Sink.html
+[`TakesPassthrough::passthrough`]: https://docs.rs/recipher-aead/latest/recipher_aead/plaintext/trait.TakesPassthrough.html#tymethod.passthrough
 [`Tee`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.Tee.html
 [`Unspecified`]: https://docs.rs/recipher-aead/latest/recipher_aead/struct.Unspecified.html
 [`decrypt_into`]: https://docs.rs/recipher-aead/latest/recipher_aead/fn.decrypt_into.html

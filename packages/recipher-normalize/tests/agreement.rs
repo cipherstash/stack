@@ -6,10 +6,10 @@
 use std::collections::BTreeMap;
 
 use recipher_aead::frame::MAX_DEPTH;
-use recipher_aead::plaintext::render;
+use recipher_aead::plaintext::{render, AnySink, TakesPassthrough, TakesSeq};
 use recipher_aead::seal::Cipher;
 use recipher_aead::{
-    Context, Encrypt, EncryptError, EncryptRef, Logical, MapSink, Physical, Raw, SeqSink, Sink,
+    Context, Encrypt, EncryptError, EncryptRef, Logical, MapSink, Physical, Raw, SeqSink,
     SourceError, Unencryptable,
 };
 use recipher_normalize::{encrypt_with_terms, terms, NormalizeError, Term, TermError};
@@ -94,7 +94,7 @@ fn shape(reason: Unencryptable, at: &str) -> Outcome {
 struct Users<P>(P);
 
 impl<P: Encrypt> Encrypt for Users<P> {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(2))?;
         1u32.visit(map.entry("id")?)?;
         let mut users = map.entry("users")?.seq(Some(2))?;
@@ -110,7 +110,7 @@ impl<P: Encrypt> Encrypt for Users<P> {
 struct Dup;
 
 impl Encrypt for Dup {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(None)?;
         "one".visit(map.entry("k")?)?;
         "two".visit(map.entry("k")?)?;
@@ -125,14 +125,14 @@ struct OnlyPass {
 }
 
 impl Encrypt for OnlyPass {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         if self.map {
             let mut map = sink.map(Some(1))?;
-            map.entry("note")?.passthrough(&"public")?;
+            "public".visit_ref(map.entry("note")?.passthrough()?)?;
             map.end()
         } else {
             let mut seq = sink.seq(Some(1))?;
-            seq.element()?.passthrough(&"public")?;
+            "public".visit_ref(seq.element()?.passthrough()?)?;
             seq.end()
         }
     }
@@ -145,7 +145,7 @@ struct DropsAChild {
 }
 
 impl Encrypt for DropsAChild {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         if self.map {
             let mut map = sink.map(None)?;
             let _ = map.entry("a")?;
@@ -165,7 +165,7 @@ impl Encrypt for DropsAChild {
 struct Unclosed;
 
 impl Encrypt for Unclosed {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut outer = sink.seq(None)?;
         let mut inner = outer.element()?.seq(None)?;
         1u32.visit(inner.element()?)?;
@@ -178,10 +178,10 @@ impl Encrypt for Unclosed {
 struct Passes<P>(P);
 
 impl<P: EncryptRef> Encrypt for Passes<P> {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut seq = sink.seq(Some(2))?;
         "sealed".visit(seq.element()?)?;
-        seq.element()?.passthrough(&self.0)?;
+        self.0.visit_ref(seq.element()?.passthrough()?)?;
         seq.end()
     }
 }
@@ -191,7 +191,7 @@ impl<P: EncryptRef> Encrypt for Passes<P> {
 struct Throws;
 
 impl Encrypt for Throws {
-    fn visit<S: Sink>(self, _: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, _: S) -> Result<S::Ok, S::Error> {
         Err(<S::Error as recipher_aead::plaintext::Error>::source(
             SourceError::msg("getter threw"),
         ))
@@ -212,7 +212,7 @@ enum Kind {
 struct Nest(Kind, usize);
 
 impl Encrypt for Nest {
-    fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         let Nest(kind, n) = self;
         if n == 0 {
             return match kind {
@@ -232,7 +232,7 @@ impl Encrypt for Nest {
                 inner.visit(map.entry("k")?)?;
                 map.end()
             }
-            Kind::Pass => sink.passthrough(&inner),
+            Kind::Pass => inner.visit_ref(sink.passthrough()?),
         }
     }
 }
@@ -242,7 +242,7 @@ impl Encrypt for Nest {
 macro_rules! lent_as_owned {
     ($($ty:ident => $value:expr),+ $(,)?) => {$(
         impl Encrypt for &$ty {
-            fn visit<S: Sink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
                 let owned: $ty = $value(self);
                 owned.visit(sink)
             }
