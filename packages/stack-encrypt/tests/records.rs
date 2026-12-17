@@ -8,7 +8,9 @@
 
 mod common;
 
-use common::{recording_cipher, RecordingSource};
+use std::sync::{Arc, Mutex};
+
+use common::{recording_cipher, RecordingSource, SentDescriptors};
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::{DecryptionDeclaration, ExpectsBind};
 use stack_encrypt::encrypt::{
@@ -154,9 +156,14 @@ mod given_a_labelled_unique_id_from_the_caller {
             .expect("the record should encrypt")
     }
 
+    /// How many key requests `sent` has for decryption.
+    fn retrieve_calls(sent: &Arc<Mutex<SentDescriptors>>) -> usize {
+        sent.lock().expect("lock").retrieve.len()
+    }
+
     #[tokio::test]
     async fn decrypts_with_no_value_from_the_caller() {
-        let (cipher, _) = recording_cipher().await;
+        let (cipher, sent) = recording_cipher().await;
         let encrypted = encrypted(&cipher).await;
 
         let opened: User = users()
@@ -168,11 +175,16 @@ mod given_a_labelled_unique_id_from_the_caller {
             opened.email, "ada@example.com",
             "the field should open under the unique ID that its label has"
         );
+        assert_eq!(
+            retrieve_calls(&sent),
+            1,
+            "the record should request its keys in one batch"
+        );
     }
 
     #[tokio::test]
     async fn decrypts_when_the_caller_expects_the_unique_id() {
-        let (cipher, _) = recording_cipher().await;
+        let (cipher, sent) = recording_cipher().await;
         let encrypted = encrypted(&cipher).await;
 
         let opened: Result<User, _> = users()
@@ -181,11 +193,16 @@ mod given_a_labelled_unique_id_from_the_caller {
             .await;
 
         assert!(opened.is_ok(), "the expected unique ID should be accepted");
+        assert_eq!(
+            retrieve_calls(&sent),
+            1,
+            "the record should request its keys in one batch"
+        );
     }
 
     #[tokio::test]
     async fn does_not_decrypt_when_the_caller_expects_another_unique_id() {
-        let (cipher, _) = recording_cipher().await;
+        let (cipher, sent) = recording_cipher().await;
         let encrypted = encrypted(&cipher).await;
 
         let opened: Result<User, _> = users()
@@ -196,6 +213,11 @@ mod given_a_labelled_unique_id_from_the_caller {
         assert!(
             matches!(opened, Err(Error::ContextMismatch { .. })),
             "a unique ID that the caller does not expect should be refused"
+        );
+        assert_eq!(
+            retrieve_calls(&sent),
+            0,
+            "the refusal should come before any key is requested"
         );
     }
 }
