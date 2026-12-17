@@ -168,8 +168,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     sequence field, was moved from a record of another tenant or another
     row. Before, each field opened under its own copy, and the record had
     the fields of two tenants.
-  - The error has the first copy that differs from the copy of the first
-    field.
+  - The copies are read in the order of the declaration. The first copy
+    that is read as a value is the one that the others must equal. The
+    error has the first copy that differs from that one. A field in the
+    clear, a field with no copy, and a copy that is not a value are
+    skipped.
   - A label of a field's own is not compared. A field in the clear stores
     no copy. A batch, `sequence().each(record()..)`, checks each row alone.
   - A whole stored record of another tenant has copies that agree. When
