@@ -198,8 +198,11 @@ date. [A declaration](#a-declaration) has the detail:
 - A path is plain text. The declaration always gives it. The caller never
   does.
   - Since 17 December 2026, "plain text" means text, and not bytes, a
-    number, or a pair. The rule of the key descriptor does not apply to a
-    segment. A segment is any text that is not empty.
+    number, or a pair. The check of a segment does not apply the rule of
+    the key descriptor. A segment is any text that is not empty.
+  - The key descriptor keeps its rule for how it prints a segment. So a
+    segment that the rule does not allow is escaped in the descriptor. See
+    the decision of 17 December 2026 below.
 - A partition is a `TenantId`. A bind is a `UniqueId`. In a context, each
   is the pair of its name and its value. More kinds will be added. An
   application cannot add its own yet. Decided on 11 December 2026.
@@ -353,9 +356,12 @@ question of step 1.4. [A declaration](#a-declaration) and
     descriptor. That refusal goes with issue #1566.
 - **A record refuses a stored record whose copies of one label differ.**
   - When a partition or a bind that is a label is on the record, each
-    field stores a copy of the label. To decrypt, the record compares the
+    ciphertext field stores a copy of the label. A passthrough field has
+    no context, so it stores no copy. To decrypt, the record compares the
     copies before any key is requested. Two values are refused with
     `Error::ContextMismatch`. A label of a field's own is not compared.
+  - A record with one ciphertext field has one copy, so it has nothing to
+    compare.
   - A changed label alone already fails with `Error::Aead`, because the
     AAD differs. The check finds a whole field moved from the record of
     another tenant, when the caller gives no value and calls no
@@ -380,12 +386,28 @@ question of step 1.4. [A declaration](#a-declaration) and
   - The decision of 8 December 2026 stands: a path is plain text, and the
     declaration gives it. "Plain text" means text, and not bytes, a
     number, or a pair.
-  - The code read "plain" as the narrower rule of the key descriptor
-    (`Label::check_segment`): no leading digit or `-`, no `/`, and no
-    parenthesis. That rule was never part of the decision, and it goes.
+  - The code read "plain" as the narrower rule of the key descriptor,
+    `Label::check_segment`. The rule refuses a segment that is empty, or
+    that begins with `b64:`, a digit, or `-`. The rule also refuses a
+    segment with a `/`, a `(`, a `)`, a control character, or an invisible
+    character. The docs of `segment!` list the same rule. That rule was
+    never part of the decision for a path. The check of a path segment
+    stops applying it.
   - A path segment is any text that is not empty. So the table `users`
     with the column `2fa_secret` has a path. That pair is an EQL
     identifier today.
+  - The key descriptor keeps the rule for how it prints text.
+    `Descriptor::is_plain` still calls `Label::check_segment`. Text that
+    passes the rule is printed as it is. Other text is escaped with
+    `b64:`. So the segment `2fa_secret` is printed as
+    `b64:MmZhX3NlY3JldA==`, as the text piece `2fa_secret` is today. The
+    segment `a/b` does not print as the two segments `a` and `b`.
+  - So no descriptor changes for a context that is accepted today. The
+    view of the contexts (`context/display.rs`) keeps the rule too, and
+    quotes text that does not pass it.
+  - The type `Label` keeps its rule. So does the shared fixture
+    `packages/stack-encrypt/tests/fixtures/label_segments.json`, with its
+    readers in the Rust tests, the derive, and Go.
   - An EQL identifier is a table and a column. The identifier then maps to
     a path of two segments that is a label.
 - `Scalar` is not sealed. `Shape` gets no `#[non_exhaustive]`. `Checked`
@@ -584,7 +606,9 @@ value becomes that label is not decided.
 Replaced on 17 December 2026: it is decided in principle. A table and a
 column map to a path of two segments, and that path is a label. A segment
 is any text that is not empty, so every EQL identifier has a path. The
-code for it comes with the targets.
+key descriptor escapes a segment that its own rule does not allow, such
+as `2fa_secret`, as it does today. The code for it comes with the
+targets.
 
 A changed name in the declaration is a different act. It changes the path,
 so old rows stop opening. The Go SDK's guide says not to do it
@@ -668,9 +692,15 @@ The rules:
   value, such as `(tenant_id, 42)`. A path is text. So text is always a
   path, and a value from the caller is never read as a path.
 - **A segment is any text that is not empty.** Decided on 17 December
-  2026. The rule of the key descriptor does not apply to a segment. The
-  code still applies that rule: no leading digit or `-`, no `/`, and no
-  parenthesis. A pull request of its own removes it.
+  2026. The check of a segment does not apply the rule of the key
+  descriptor. The code still applies that rule, `Label::check_segment`,
+  to a segment: see the docs of `segment!` for the whole rule. A pull
+  request of its own stops the check of a segment from calling it.
+- **The key descriptor keeps its rule for how it prints a segment.**
+  `Descriptor::is_plain` keeps calling `Label::check_segment`. A segment
+  that passes the rule is printed as it is. Other text is escaped with
+  `b64:`. So no descriptor changes for a context that is accepted today.
+  The type `Label` and the fixture `label_segments.json` keep the rule.
 - **Each kind is used once in a context.** The code has one kind of
   partition and one kind of bind today. So a declaration takes one
   partition and one bind for now. More kinds will be added. The order of
@@ -748,10 +778,12 @@ today such a value is refused after the walk, with `label_kind`.
   label.
 - A label is not a secret.
 - A record with a partition or a bind that is a label refuses a stored
-  record whose copies of the label differ. Each field stores a copy of a
-  label of the record. To decrypt, the record compares the copies before
-  any key is requested, and refuses two values with
-  `Error::ContextMismatch`. A label of a field's own is not compared.
+  record whose copies of the label differ. Each ciphertext field stores a
+  copy of a label of the record. A passthrough field stores none. To
+  decrypt, the record compares the copies before any key is requested,
+  and refuses two values with `Error::ContextMismatch`. A label of a
+  field's own is not compared. A record with one ciphertext field has
+  nothing to compare.
 - That check was decided on 17 December 2026. It is not built. A changed
   label alone already fails with `Error::Aead`, because the AAD differs.
   The check finds a whole field moved from the record of another tenant,
@@ -786,8 +818,9 @@ let user = record()
 ```
 
 A partition or a bind on a record is a short form. It is the partition or
-the bind of every field. So each field stores its own copy of a label of
-the record. See "A label" above for the check of those copies.
+the bind of every field. So each ciphertext field stores its own copy of
+a label of the record. A passthrough field has no context, so it stores
+no copy. See "A label" above for the check of those copies.
 
 This example gives the bind with `field(..)`, which is parked. See
 "Who gives a value" above.
@@ -2244,7 +2277,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 3 | A derived newtype has the shape of its inner type | No |
 | 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` | No |
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ | No |
-| 6 | A path segment is any text that is not empty | No |
+| 6 | A path segment is any text that is not empty. The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). `Descriptor::is_plain`, the view of the contexts, `Label`, and `label_segments.json` keep the rule. So no descriptor changes for a context that is accepted today | No |
 | 7 | A declaration as data takes an integer of every width | No |
 | 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above | No |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
