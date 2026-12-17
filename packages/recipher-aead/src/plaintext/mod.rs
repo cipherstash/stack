@@ -366,7 +366,8 @@ pub trait EncryptMap: Encrypt {
 /// into the sink of its own element, which takes any shape.
 ///
 /// `Vec<T>`, `&Vec<T>` and `&[T]` have it. `Vec<u8>` does not: it is a
-/// byte string, which is a [`Scalar`].
+/// byte string, so it is a [`Scalar`]. A `Protected` or a `ProtectedRef`
+/// of a sequence has the impl too.
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, visit_seq, AnySink, TakesSeq};

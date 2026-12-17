@@ -8,7 +8,10 @@ use stack_encrypt::encrypt::{
     ciphertext, passthrough, record, sequence, Declaration as _, EncryptionDeclaration as _,
     RecordDeclaration as _,
 };
-use stack_encrypt::{segment, Decrypt, Encrypt, KeysetCipher, StackCipher, StackCipherText};
+use stack_encrypt::{
+    segment, Decrypt, Encrypt, KeysetCipher, Protected, StackCipher, StackCipherText,
+};
+use vitaminc_protected::AsProtectedRef;
 use zeroize::Zeroize;
 
 #[derive(Encrypt, Decrypt, Zeroize)]
@@ -42,6 +45,18 @@ where
     let _ = sequence().each(tag()).encrypt(&tags, keyset);
     let _ = sequence().each(tag()).encrypt(&tags[..], keyset);
     let _ = sequence().each(tag()).encrypt(tags, keyset);
+
+    // A protected sequence: by value, by reference, and as a
+    // `ProtectedRef`.
+    let _ = sequence()
+        .each(tag())
+        .encrypt(Protected::new(vec![String::from("admin")]), keyset);
+    let protected = Protected::new(vec![String::from("admin")]);
+    let _ = sequence().each(tag()).encrypt(&protected, keyset);
+    let _ = sequence().each(tag()).encrypt(protected.as_protected_ref(), keyset);
+    let _ = sequence()
+        .each(tag())
+        .encrypt(&protected.as_protected_ref(), keyset);
 
     // A sequence of sequences.
     let _ = sequence()

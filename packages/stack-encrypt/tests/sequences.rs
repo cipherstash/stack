@@ -22,7 +22,9 @@ use stack_encrypt::encrypt::{
     RecordDeclaration as _,
 };
 use stack_encrypt::error::refusal::Reason;
-use stack_encrypt::{segment, CipherText, Decrypt, Encrypt, Error, SealedValue, StackCipherText};
+use stack_encrypt::{
+    segment, CipherText, Decrypt, Encrypt, Error, Protected, SealedValue, StackCipherText,
+};
 use zeroize::Zeroize;
 
 /// The tags that the tests seal.
@@ -118,6 +120,27 @@ mod given_a_sequence_of_scalars {
             .expect("the sequence should decrypt");
 
         assert_eq!(opened, kept);
+    }
+
+    #[tokio::test]
+    async fn encrypts_a_protected_sequence_as_it_encrypts_the_sequence() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = sequence()
+            .each(ciphertext().path(segment!("users")).path(segment!("tags")))
+            .encrypt(Protected::new(tags()), &cipher.default_keyset())
+            .await
+            .expect("a protected sequence should encrypt");
+
+        let opened: Vec<String> = tags_of_a_user()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the sequence should decrypt");
+
+        assert_eq!(
+            opened,
+            tags(),
+            "a protected sequence should decrypt as the sequence inside it"
+        );
     }
 
     #[tokio::test]

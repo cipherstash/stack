@@ -35,7 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- A protected value has the shape of the value inside it. `Protected<T>`, `&Protected<T>`, `ProtectedRef<'_, T>`, and `&ProtectedRef<'_, T>` are an `EncryptMap` when `T` is a map. The same four forms of an `Option` of a scalar are a `ScalarOrNull`. Each form was already a `Scalar` when `T` is one.
+- A protected value has the shape of the value inside it. `Protected<T>`, `&Protected<T>`, `ProtectedRef<'_, T>`, and `&ProtectedRef<'_, T>` are an `EncryptMap` when `T` is a map, and an `EncryptSeq` when `T` is a sequence. The same four forms of an `Option` of a scalar are a `ScalarOrNull`. Each form was already a `Scalar` when `T` is one.
 - `plaintext::Discard<E>`: a sink that takes every shape and keeps nothing. `E` is the error type of the walk. A sink that ignores a passthrough subtree hands one out.
 - The encrypting sink writes a passthrough subtree to a frame in a buffer of its own, through the sink that its `passthrough` returns. `recipher-normalize` opens the same sink for its terms sink, through `shape::PassthroughSink` and `shape::Slot`. The `shape` module is hidden from the docs, and is not a stable interface.
 
