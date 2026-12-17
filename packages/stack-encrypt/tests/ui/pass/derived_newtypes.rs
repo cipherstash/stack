@@ -2,6 +2,8 @@
 //! no other code. Each call here must compile:
 //!
 //! - a newtype over a scalar goes to `ciphertext()`, and to `keyset.encrypt`
+//! - a newtype over an integer goes to `keyset.encrypt` and to
+//!   `keyset.encrypt_with_context`
 //! - a newtype over a sequence goes to `sequence()`
 //! - a newtype over a struct goes to a record
 //! - a newtype over a newtype, a newtype with a type parameter, and a
@@ -24,6 +26,10 @@ use zeroize::Zeroize;
 /// An email address, sealed as the text inside it.
 #[derive(Encrypt, Decrypt, Zeroize)]
 struct Email(String);
+
+/// The age of a user, sealed as the integer inside it.
+#[derive(Encrypt, Decrypt, Zeroize)]
+struct Age(u64);
 
 /// The tags of a user, sealed as a sequence.
 #[derive(Encrypt, Decrypt, Zeroize)]
@@ -93,6 +99,8 @@ where
     // The older call, with one value.
     let _ = keyset.encrypt(email());
     let _ = keyset.encrypt(Work(email()));
+    let _ = keyset.encrypt(Age(34));
+    let _ = keyset.encrypt_with_context(Age(34), ("users", "age"));
 }
 
 fn decrypts<K>(encrypted: impl Fn() -> StackCipherText, cipher: &StackCipher<K>) {
