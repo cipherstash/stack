@@ -1,0 +1,29 @@
+error[E0277]: the trait bound `Vec<std::string::String>: recipher_aead::Scalar` is not satisfied
+  --> tests/ui/scalar/derived_newtype_of_a_sequence.rs:13:20
+   |
+13 |     seals_one_leaf(Tags(vec![String::from("admin")]));
+   |     -------------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `recipher_aead::Scalar` is not implemented for `Vec<std::string::String>`
+   |     |
+   |     required by a bound introduced by this call
+   |
+help: the following other types implement trait `recipher_aead::Scalar`
+  --> src/plaintext/sources/std.rs
+   |
+   | impl Scalar for Vec<u8> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `Vec<u8>`
+...
+   | impl Scalar for &Vec<u8> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^ `&Vec<u8>`
+note: required for `Tags` to implement `recipher_aead::Scalar`
+  --> tests/ui/scalar/derived_newtype_of_a_sequence.rs:7:10
+   |
+ 7 | #[derive(Encrypt)]
+   |          ^^^^^^^ unsatisfied trait bound introduced in this `derive` macro
+ 8 | struct Tags(Vec<String>);
+   |        ^^^^
+note: required by a bound in `seals_one_leaf`
+  --> tests/ui/scalar/derived_newtype_of_a_sequence.rs:10:22
+   |
+10 | fn seals_one_leaf<S: Scalar>(_: S) {}
+   |                      ^^^^^^ required by this bound in `seals_one_leaf`
+   = note: this error originates in the derive macro `Encrypt` (in Nightly builds, run with -Z macro-backtrace for more info)

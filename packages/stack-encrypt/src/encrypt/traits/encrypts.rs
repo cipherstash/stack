@@ -67,37 +67,75 @@ use crate::encrypt::{EncryptFold, WalkError};
 ///
 /// # A derived newtype
 ///
-/// `#[derive(Encrypt)]` on a newtype, such as `struct Email(String)`,
-/// writes an impl of `Encrypt` only. The derive writes no impl of
-/// [`Scalar`](recipher_aead::Scalar) for the newtype. So `ciphertext()`
-/// does not encrypt a derived newtype, though `ciphertext()` decrypts into
-/// one. To encrypt the value, give `ciphertext()` the field inside the
-/// newtype, or implement `Scalar` for the newtype by hand:
+/// A newtype that derives [`Encrypt`](crate::Encrypt), such as
+/// `struct Email(String)`, has the shape of the type inside it. So
+/// `ciphertext()` encrypts an `Email`, because a `String` is one scalar. A
+/// sequence encrypts `struct Tags(Vec<String>)`, and a record encrypts a
+/// newtype over a struct. The developer writes the derive and nothing else.
+/// The newtype adds nothing to what is stored: the value is stored as the
+/// type inside it is.
 ///
 /// ```
-/// use recipher_aead::plaintext::TakesScalar;
-/// use recipher_aead::Scalar;
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+/// use stack_encrypt::encrypt::{ciphertext, sequence, Declaration as _, EncryptionDeclaration as _};
+/// use stack_encrypt::{segment, Decrypt, Encrypt, StackCipher};
+/// use zeroize::Zeroize;
+///
+/// /// An email address, stored as the text inside it.
+/// #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
+/// struct Email(String);
+///
+/// /// The tags of a user, stored as a sequence.
+/// #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
+/// struct Tags(Vec<String>);
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// let keyset = cipher.default_keyset();
+/// let email = || ciphertext().path(segment!("users")).path(segment!("email"));
+/// let tag = || ciphertext().path(segment!("users")).path(segment!("tags"));
+///
+/// let stored = email().encrypt(Email("ada@example.com".into()), &keyset).await?;
+/// let opened: Email = email().decrypt(stored, &cipher).await?;
+/// assert_eq!(opened, Email("ada@example.com".into()));
+///
+/// let tags = Tags(vec!["admin".into(), "staff".into()]);
+/// let stored = sequence().each(tag()).encrypt(tags, &keyset).await?;
+/// let opened: Tags = sequence().each(tag()).decrypt(stored, &cipher).await?;
+/// assert_eq!(opened, Tags(vec!["admin".into(), "staff".into()]));
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
+///
+/// A declaration refuses a newtype whose inner type has another shape, as
+/// it refuses the inner type. `ciphertext()` refuses a `Tags`:
+///
+/// ```compile_fail,E0277
 /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
 /// use stack_encrypt::{segment, Encrypt, KeysetCipher};
 ///
 /// #[derive(Encrypt)]
-/// struct Email(String);
+/// struct Tags(Vec<String>);
 ///
-/// // The derived `visit` walks the `String` inside, so `visit_scalar` does too.
-/// impl Scalar for Email {
-///     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
-///         self.0.visit_scalar(sink)
-///     }
-/// }
-///
-/// fn seal<K>(email: Email, keyset: &KeysetCipher<'_, K>)
+/// fn seal<K>(tags: Tags, keyset: &KeysetCipher<'_, K>)
 /// where
 ///     K: 'static,
 /// {
-///     let call = ciphertext().path(segment!("users")).encrypt(email, keyset);
-/// #   let _ = call;
+///     let call = ciphertext().path(segment!("users")).encrypt(tags, keyset);
 /// }
 /// ```
+///
+/// The derive writes the impls of the traits of each shape for a newtype.
+/// So a newtype that derives `Encrypt` has no impl of
+/// [`Scalar`](recipher_aead::Scalar), [`EncryptSeq`](recipher_aead::EncryptSeq),
+/// or [`EncryptMap`](recipher_aead::EncryptMap) written by hand. A second
+/// impl does not compile.
 ///
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(

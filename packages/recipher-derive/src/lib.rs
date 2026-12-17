@@ -21,17 +21,47 @@
 //! entry per field. `#[derive(Decrypt)]` generates the map sink that builds
 //! the struct back, routing each entry to the field's own sink.
 //!
-//! A derived type also gets the trait of its shape, where the derive can
-//! tell the shape:
+//! A derived type also gets the trait of its shape:
 //!
 //! | The type | The trait it gets, beside `Encrypt` |
 //! |---|---|
 //! | A struct with named fields, a tuple struct of two fields or more, a struct with no fields | `EncryptMap` |
 //! | A fieldless enum | `Scalar` |
-//! | A newtype (one unnamed field) | None. It has the shape of its inner type, which the derive cannot see |
+//! | A newtype (one unnamed field) | The trait of the shape of its inner type |
 //!
 //! Each trait is written for the type and for a borrow of it, as `Encrypt`
 //! is.
+//!
+//! A newtype has the shape of its inner type. The derive cannot see that
+//! shape, so it writes an impl of `Scalar`, `EncryptSeq`, and `EncryptMap`
+//! for every newtype. Each impl has a bound on the inner type. Each impl
+//! applies only when the inner type has that shape:
+//!
+//! - `struct Email(String)` is a `Scalar`.
+//! - `struct Tags(Vec<String>)` is an `EncryptSeq`.
+//! - A newtype over a struct is an `EncryptMap`.
+//!
+//! ```rust
+//! use recipher_aead::{Encrypt, EncryptSeq, Scalar};
+//!
+//! #[derive(Encrypt)]
+//! struct Email(String);
+//!
+//! #[derive(Encrypt)]
+//! struct Tags(Vec<String>);
+//!
+//! fn one_scalar<S: Scalar>(_: S) {}
+//! fn a_sequence<S: EncryptSeq>(_: S) {}
+//!
+//! one_scalar(Email("ada@example.com".into()));
+//! a_sequence(Tags(vec!["admin".into()]));
+//! ```
+//!
+//! So a newtype that derives `Encrypt` has no impl of `Scalar`,
+//! `EncryptSeq`, or `EncryptMap` written by hand. A second impl does not
+//! compile. Sometimes a newtype needs a shape that its inner type does not
+//! have. That newtype does not derive `Encrypt`. Its author implements
+//! `Encrypt` and the trait of its shape by hand.
 //!
 //! # Installation and compatibility
 //!
@@ -124,6 +154,14 @@ mod typed_decrypt;
 /// for a struct or a fieldless enum. See the [crate documentation](crate) for
 /// the wire shape this produces; the attributes it accepts are reproduced
 /// below.
+///
+/// The derive also writes the trait of the type's shape. A newtype has the
+/// shape of its inner type. The derive writes an impl of `Scalar`,
+/// `EncryptSeq`, and `EncryptMap` for a newtype. Each impl applies only
+/// when the inner type has that shape.
+///
+/// So a newtype that derives `Encrypt` has no impl of those traits written
+/// by hand.
 #[doc = include_str!("../docs/attributes.md")]
 #[proc_macro_derive(Encrypt, attributes(aead))]
 pub fn derive_encrypt(input: TokenStream) -> TokenStream {

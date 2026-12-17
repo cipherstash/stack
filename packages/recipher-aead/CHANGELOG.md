@@ -33,6 +33,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `walk` and `decrypt_into` take an `AnySink`. `decrypt` walks into `T::sink().checked()`.
   - No stored byte changes, and no refusal of a decrypt target changes.
 
+- **Breaking:** a newtype that derives `Encrypt` has the shape of its inner type (#2012).
+  The derive in `recipher-derive` writes `Scalar`, `EncryptSeq`, and `EncryptMap` for every newtype. Each impl applies only when the inner type has that shape.
+  So `#[derive(Encrypt)] struct Email(String)` is a `Scalar`. The impl of this crate makes it a `ScalarOrNull` too.
+  A hand-written impl of one of those traits for a newtype that derives `Encrypt` no longer compiles. Delete it when the inner type has that shape. When the inner type does not have that shape, write `Encrypt` by hand too, in place of the derive.
+  The docs of `Scalar`, `EncryptSeq`, and `EncryptMap` say so. No stored byte changes.
+
 ### Added
 
 - `Seq<I>` makes an iterator a sequence: `Seq(rows.map(..))`. `Seq` takes a value that has `into_iter`. Each item is one element, in the order of the iterator. `Seq` is an `Encrypt` and an `EncryptSeq`, and nothing else. The walk of a `Seq` gives the elements that a `Vec` of the same items gives, so the stored form is the same (#2123).

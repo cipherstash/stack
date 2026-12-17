@@ -208,8 +208,31 @@ where
 /// value that is present. A caller that takes an absent value too bounds on
 /// [`ScalarOrNull`].
 ///
-/// The trait is open: a hand-written scalar, such as a newtype that encodes
-/// itself to one byte string, implements it:
+/// A newtype that derives `Encrypt` has the shape of the type inside it. So
+/// `#[derive(Encrypt)] struct Email(String)` is a `Scalar`, with no other
+/// code. The derive writes an impl of `Scalar`, [`EncryptSeq`], and
+/// [`EncryptMap`] for every newtype. Each impl applies only when the type
+/// inside has that shape:
+///
+/// ```
+/// use recipher_aead::{Encrypt, Scalar};
+///
+/// #[derive(Encrypt)]
+/// struct Email(String);
+///
+/// fn seals_one_scalar<S: Scalar>(value: S) -> S {
+///     value
+/// }
+///
+/// seals_one_scalar(Email(String::from("ada@example.com")));
+/// ```
+///
+/// So do not write an impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for
+/// a newtype that derives `Encrypt`. A second impl does not compile.
+///
+/// The trait is open. A type that does not derive `Encrypt`, such as a type
+/// that encodes itself to one byte string, implements it by hand, with
+/// `Encrypt`:
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, AnySink, TakesScalar};
@@ -324,9 +347,9 @@ pub trait ScalarOrNull: Encrypt {
 /// [`visit`](Encrypt::visit) calls it. Each value in the map is walked with
 /// `visit` into the sink of its entry, which takes any shape.
 ///
-/// `#[derive(Encrypt)]` writes this impl for a struct. `HashMap<K, V>` and
-/// `BTreeMap<K, V>` have the impl. A `Protected` or a `ProtectedRef` of a
-/// map has the impl too.
+/// `#[derive(Encrypt)]` writes this impl for a struct, and for a newtype
+/// over a map. `HashMap<K, V>` and `BTreeMap<K, V>` have the impl. A
+/// `Protected` or a `ProtectedRef` of a map has the impl too.
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, AnySink, TakesMap};
@@ -368,7 +391,9 @@ pub trait EncryptMap: Encrypt {
 /// `Vec<T>`, `&Vec<T>`, and `&[T]` are sequences. A `Vec<u8>` is not a
 /// sequence. A `Vec<u8>` is a byte string, so `Vec<u8>` is a [`Scalar`]. A
 /// sequence inside a `Protected` or a `ProtectedRef` is a sequence too. An
-/// iterator is a sequence when it is wrapped in a [`Seq`].
+/// iterator is a sequence when it is wrapped in a [`Seq`]. A newtype that
+/// derives `Encrypt` over a sequence is a sequence: the derive writes the
+/// impl.
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, visit_seq, AnySink, TakesSeq};
