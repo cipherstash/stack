@@ -1997,7 +1997,7 @@ behaviour.
 | Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field. The spike has it. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
 | Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration |
 | A batch | A sequence of records | A declaration for a sequence, with each row its own root |
-| A plan's scopes and bindings | In the context of each field | Partitions and binds of the declaration. The caller gives each `given` value with the call |
+| A plan's scopes and bindings | In the context of each field | Partitions and binds of the declaration. The caller gives each `given` value with the call. A scope or a binding was a bare value, and a partition or a bind is a pair with its name. So a record sealed under a scope or a binding does not open under the declaration. How that data moves is not decided: see "Older encrypted data" in [A declaration](#a-declaration) |
 | The kinds of error | A refusal names its field and its reason | The walk's errors have to keep both. The spike has one error |
 
 Two parts stay as they are and join the record's one key request:
@@ -2016,7 +2016,9 @@ Removed from the dynamic record path: `into_raw_fields`, `lift`,
 Every one of these pull requests:
 
 - keeps stored bytes unchanged. The fixture tests, and the Go tests that
-  open records sealed before the change, pass unchanged;
+  open records sealed before the change, pass unchanged. A record whose
+  plan has a scope or a binding is the exception. Its context changes when
+  its plan becomes a declaration, as the table above says;
 - runs the full check list, not only the tests. The list is `cargo fmt`,
   clippy, doc examples, and rustdoc. The list also has the Go guests with
   `go test`, the EQL crates, the fuzz builds, and mutation testing on the
@@ -2026,7 +2028,9 @@ Every one of these pull requests:
 Done when:
 
 - the record conformance suites pass with their expected files unchanged;
-- a record sealed before the change opens after it, and the reverse;
+- a record sealed before the change opens after it, and the reverse. A
+  record whose plan has a scope or a binding does not, until the move of
+  older data is decided;
 - the tests that count key requests still count one for a batch;
 - no field's value is copied into a frame of its own;
 - a value with an index is walked once. A child of a container with a type
