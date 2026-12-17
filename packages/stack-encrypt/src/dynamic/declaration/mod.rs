@@ -89,7 +89,8 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// | A label can be `given`. At decryption, the encrypted value then gives its value, and [`expect`](crate::decrypt::DecryptCall::expect) says what the caller expects | A label has its value in the data. At decryption, the label must be that value. `expect` does not compile on the data | The data has no `given` value yet. So the value in the data is what the caller expects |
 /// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |
 /// | The walk stages the value for the one operation | The staged value has a place for each operation, and the walk fills one | The data says its operation only when the program runs |
-/// | A value has a type, and the type gives its form in a context | serde reads the value. JSON has no width for an integer, so a JSON number is read as 64 bits wide. A frame keeps the width | The data has no Rust type |
+/// | A value has a type, and the type gives its form in a context | serde reads the value. JSON has no width for an integer, so a JSON number is read as 64 bits wide. A frame keeps the width. A value is written only in a form that reads back as the same value: see [`DynamicValue`] | The data has no Rust type |
+/// | A partition or a bind takes an integer of any width | An integer of 8, 16 or 128 bits has no form as data. [`from_declaration`](DynamicDeclaration::from_declaration) refuses it with [`NotDynamic::Value`] | Which widths the data takes is not decided |
 ///
 /// # The form of the data
 ///

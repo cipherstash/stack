@@ -6,6 +6,7 @@ use vitaminc_protected::OpaqueDebug;
 
 use super::maybe_labelled::MaybeLabelled;
 use super::path::Paths;
+use super::value::has_a_form;
 use super::{DynamicDeclaration, DynamicValue, NotDynamic};
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -85,10 +86,10 @@ impl DynamicCiphertext {
         for piece in outer.declared() {
             if let ContextPiece::Text(segment) = piece {
                 segments.push(segment.to_string());
-            } else if let Some(value) = tenant_id_value(piece).and_then(DynamicValue::new) {
-                partition = Some(TenantId(value));
-            } else if let Some(value) = unique_id_value(piece).and_then(DynamicValue::new) {
-                bind = Some(UniqueId(value));
+            } else if let Some(value) = tenant_id_value(piece) {
+                partition = Some(TenantId(value_of(value)?));
+            } else if let Some(value) = unique_id_value(piece) {
+                bind = Some(UniqueId(value_of(value)?));
             } else {
                 return Err(NotDynamic::Kind);
             }
@@ -132,6 +133,20 @@ impl DynamicCiphertext {
         };
         Path(ciphertext(), self.path).inside(outer)
     }
+}
+
+/// The value of a partition or a bind, as data.
+///
+/// # Errors
+///
+/// - [`NotDynamic::Value`] when `piece` has no form as data that reads
+///   back as `piece`, such as an integer of 8, 16 or 128 bits;
+/// - [`NotDynamic::Kind`] when `piece` is empty.
+fn value_of(piece: &ContextPiece<'static>) -> Result<DynamicValue, NotDynamic> {
+    if !has_a_form(piece) {
+        return Err(NotDynamic::Value);
+    }
+    DynamicValue::new(piece).ok_or(NotDynamic::Kind)
 }
 
 impl PrivateTrait for DynamicCiphertext {}

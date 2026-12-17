@@ -28,6 +28,11 @@ pub enum NotDynamic {
     /// The data has no form for this kind of declaration yet.
     #[error("this kind of declaration has no form as data yet")]
     Kind,
+    /// The value of a partition or a bind has no form as data that reads
+    /// back as the same value. Such a value is not text, bytes, an integer
+    /// of 32 or 64 bits, or a list of those.
+    #[error("the value of a partition or a bind has no form as data: it is not text, bytes, an integer of 32 or 64 bits, or a list of those")]
+    Value,
 }
 
 impl DynamicDeclaration {
@@ -228,6 +233,28 @@ mod tests {
                 matches!(refused, Some(NotDynamic::NoPath)),
                 "expected `NotDynamic::NoPath`, got: {refused:?}"
             );
+        }
+
+        #[test]
+        fn says_that_an_integer_of_8_16_or_128_bits_has_none() {
+            let users = || ciphertext().path(segment!("users"));
+            let refusals = [
+                DynamicDeclaration::from_declaration(users().partition(TenantId(7u8))).err(),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(7u16))).err(),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(7u128))).err(),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(-7i8))).err(),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(-7i16))).err(),
+                DynamicDeclaration::from_declaration(users().partition(TenantId(-7i128))).err(),
+                DynamicDeclaration::from_declaration(users().bind(UniqueId(7u8))).err(),
+                DynamicDeclaration::from_declaration(users().bind(label(UniqueId(7u128)))).err(),
+            ];
+
+            for refused in refusals {
+                assert!(
+                    matches!(refused, Some(NotDynamic::Value)),
+                    "expected `NotDynamic::Value`, got: {refused:?}"
+                );
+            }
         }
 
         #[test]

@@ -377,23 +377,117 @@ mod given_an_integer_that_is_not_64_bits_wide {
         );
     }
 
-    #[tokio::test]
-    async fn loses_its_width_in_json() {
-        let cipher = cipher().await;
-        let written = serde_json::to_string(&in_rust()).expect("the declaration has data");
-        let data: DynamicDeclaration =
-            serde_json::from_str(&written).expect("the data should be read back");
-        let encrypted = in_rust()
-            .encrypt(7u64, &cipher.default_keyset())
-            .await
-            .expect("the declaration in Rust should encrypt");
-
-        let refused: Result<u64, _> = data.decrypt(encrypted, &cipher).await;
+    #[test]
+    fn is_not_written_as_json() {
+        // JSON would read `42` as a `u64`, which is another context. So the
+        // declaration is not written as JSON.
+        let refused = serde_json::to_string(&in_rust()).err();
 
         assert!(
-            matches!(refused, Err(Error::Aead)),
-            "JSON reads `42` as a `u64`, so the context should differ, got: {refused:?}"
+            refused.is_some_and(|refused| refused.to_string().contains("no form in JSON")),
+            "a `u32` should not be written as JSON"
         );
+    }
+}
+
+mod given_a_value_of_each_kind_and_width {
+    use vitaminc_protected::Controlled as _;
+
+    use super::*;
+    use crate::dynamic::DynamicValue;
+    use crate::ContextPiece;
+
+    /// Checks that `in_rust`, written to a frame and read back, is the data
+    /// of `in_rust`, and that the two give one context.
+    async fn reads_back_from_a_frame<D>(in_rust: D)
+    where
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Serialize
+            + Clone,
+    {
+        let expected = DynamicDeclaration::from_declaration(in_rust.clone())
+            .expect("the declaration has a form as data");
+        let frame = recipher_frame::serde::to_vec(&in_rust).expect("the data has a frame");
+        let data: DynamicDeclaration =
+            recipher_frame::serde::from_slice(frame.risky_ref()).expect("the frame is read back");
+
+        assert_eq!(
+            data, expected,
+            "the frame should read back as the same data"
+        );
+        each_decrypts_what_the_other_encrypted(in_rust, data).await;
+    }
+
+    /// Checks the same for JSON.
+    async fn reads_back_from_json<D>(in_rust: D)
+    where
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Serialize
+            + Clone,
+    {
+        let expected = DynamicDeclaration::from_declaration(in_rust.clone())
+            .expect("the declaration has a form as data");
+        let json = serde_json::to_string(&in_rust).expect("the data has JSON");
+        let data: DynamicDeclaration = serde_json::from_str(&json).expect("the JSON is read back");
+
+        assert_eq!(data, expected, "the JSON should read back as the same data");
+        each_decrypts_what_the_other_encrypted(in_rust, data).await;
+    }
+
+    /// `piece` as the value of a partition or a bind.
+    fn value(piece: ContextPiece<'static>) -> DynamicValue {
+        DynamicValue::new(&piece).expect("the piece is not empty")
+    }
+
+    fn users() -> crate::encrypt::Path<crate::encrypt::Ciphertext, crate::context::PathSegment> {
+        ciphertext().path(segment!("users"))
+    }
+
+    #[tokio::test]
+    async fn reads_each_width_back_from_a_frame() {
+        reads_back_from_a_frame(users().partition(TenantId(7u32))).await;
+        reads_back_from_a_frame(users().partition(TenantId(7u64))).await;
+        reads_back_from_a_frame(users().partition(TenantId(-7i32))).await;
+        reads_back_from_a_frame(users().partition(TenantId(7i32))).await;
+        reads_back_from_a_frame(users().partition(TenantId(-7i64))).await;
+        reads_back_from_a_frame(users().partition(TenantId(7i64))).await;
+        reads_back_from_a_frame(users().bind(UniqueId(7u32))).await;
+        reads_back_from_a_frame(users().bind(label(UniqueId(7i64)))).await;
+    }
+
+    #[tokio::test]
+    async fn reads_text_and_bytes_back_from_a_frame() {
+        reads_back_from_a_frame(users().partition(TenantId(nonempty!("acme")))).await;
+        let bytes = ContextPiece::Bytes(vec![1, 2, 3].into());
+        reads_back_from_a_frame(users().partition(TenantId(value(bytes)))).await;
+    }
+
+    #[tokio::test]
+    async fn reads_text_a_u64_and_a_negative_i64_back_from_json() {
+        reads_back_from_json(users().partition(TenantId(nonempty!("acme")))).await;
+        reads_back_from_json(users().partition(TenantId(7u64))).await;
+        reads_back_from_json(users().partition(TenantId(-7i64))).await;
+        reads_back_from_json(users().bind(label(UniqueId(u64::MAX)))).await;
+    }
+
+    #[test]
+    fn writes_no_json_for_a_value_that_json_reads_as_another() {
+        let bytes = ContextPiece::Bytes(vec![1, 2, 3].into());
+        let refusals = [
+            serde_json::to_string(&users().partition(TenantId(7u32))).err(),
+            serde_json::to_string(&users().partition(TenantId(-7i32))).err(),
+            serde_json::to_string(&users().partition(TenantId(7i64))).err(),
+            serde_json::to_string(&users().partition(TenantId(value(bytes)))).err(),
+        ];
+
+        for refused in refusals {
+            assert!(
+                refused.is_some_and(|refused| refused.to_string().contains("no form in JSON")),
+                "a value that JSON reads as another value should not be written as JSON"
+            );
+        }
     }
 }
 
