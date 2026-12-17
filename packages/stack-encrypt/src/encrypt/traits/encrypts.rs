@@ -17,9 +17,10 @@ use crate::encrypt::{EncryptFold, WalkError};
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | One scalar, or an `Option` of one | [`ScalarOrNull`](recipher_aead::ScalarOrNull) |
 /// | [`passthrough()`](crate::encrypt::passthrough) | A value of any shape | [`Encrypt`](crate::Encrypt) |
 /// | A [`record()`](crate::encrypt::record()) with a field | A struct with named fields, or a map | [`EncryptMap`](recipher_aead::EncryptMap) |
+/// | [`sequence().each(a)`](crate::encrypt::sequence()) | A sequence, such as a `Vec` | [`EncryptSeq`](recipher_aead::EncryptSeq) |
 /// | `a` with a path, a partition or a bind | What `a` encrypts | |
 /// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What both `a` and `b` encrypt | |
-/// | A declaration that is data | A value of any shape. A ciphertext or a passthrough in the data takes every shape | [`Encrypt`](crate::Encrypt) |
+/// | A declaration that is data | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) |
 ///
 /// A struct is not one scalar, so a ciphertext does not encrypt it:
 ///
@@ -61,7 +62,8 @@ use crate::encrypt::{EncryptFold, WalkError};
 ///
 /// The compiler checks the value that is given to `encrypt`. It does not
 /// check the value of each field of a record: a record joins its fields to
-/// the entries of the value by name, when the code runs.
+/// the entries of the value by name, when the code runs. The compiler does
+/// not check the value of each element of a sequence either.
 ///
 /// # A derived newtype
 ///
@@ -103,6 +105,7 @@ use crate::encrypt::{EncryptFold, WalkError};
     label = "this value has a shape that the declaration does not take",
     note = "`ciphertext()` encrypts one scalar, or an `Option` of one",
     note = "a record encrypts a struct with named fields, or a map",
+    note = "a sequence encrypts a sequence, such as a `Vec`",
     note = "`passthrough()` takes a value of any shape"
 )]
 pub trait Encrypts<V>: EncryptFold {

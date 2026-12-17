@@ -145,7 +145,8 @@ where
     message = "`{Self}` does not take a bind",
     note = "a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`",
     note = "a declaration takes one bind, and a value in the clear takes none",
-    note = "a record takes its bind after its paths and its partition, and before its fields"
+    note = "a record takes its bind after its paths and its partition, and before its fields",
+    note = "a sequence takes no bind: the bind goes on the declaration inside `each(..)`"
 )]
 pub trait BindDeclaration: Declaration {}
 

@@ -1,18 +1,17 @@
 //! The [`passthrough()`] operation.
 
 use recipher_aead::plaintext::EncryptRef;
-use recipher_aead::{Decrypt, Encrypt, FrameWriter, Node, OwnedFrame, Plaintext};
+use recipher_aead::{Decrypt, Encrypt, EncryptSink, FrameWriter, Node, OwnedFrame, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::{
-    outputs, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling,
-    WalkError,
+    outputs, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling, WalkError,
 };
 use crate::error::refusal::{self, Reason};
-use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText};
+use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText, Unspecified};
 
 /// Keep the value in the clear. [`passthrough()`] returns it.
 #[derive(Clone, Copy)]
@@ -138,20 +137,24 @@ impl DecryptionDeclaration for Passthrough {}
 /// type, and the value is checked against the type when the code runs.
 impl<T> Decrypts<T> for Passthrough where T: Decrypt {}
 
-/// The value in `frame`, as the tree of plaintext that a [`Ciphertext`]
-/// stages for the same value.
+/// Read the value in `frame` into a tree of plaintext. A decrypted value
+/// has that form.
+///
+/// A passthrough value can have any shape. So this function reads the
+/// value with the encrypting sink of `recipher-aead`. That sink keeps a
+/// value of every shape.
 ///
 /// # Errors
 ///
-/// `not_passthrough` when the bytes are not the frame of one value that a
-/// ciphertext can stage. Nothing authenticates the bytes, so anyone who
-/// can write the encrypted value can cause this refusal.
+/// `not_passthrough` when the bytes are not the frame of one value that
+/// the encrypting sink can keep. Nothing authenticates the bytes. So
+/// anyone who can write the encrypted value can cause this refusal.
 fn plaintext_of(frame: &PassthroughFrame) -> Result<Node<Plaintext>, Error> {
     let not_a_value = || refusal::Error::bad_record(Reason::NotPassthrough).into_crate();
     let value = frame.parse().map_err(|_| not_a_value())?;
     let mut staged = None;
     value
-        .visit_ref(EncryptFold::sink(&Ciphertext, &mut staged))
+        .visit_ref(EncryptSink::<Unspecified, _>::into(&mut staged))
         .map_err(|_| not_a_value())?;
     staged.ok_or_else(not_a_value)
 }

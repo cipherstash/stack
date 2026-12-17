@@ -1998,7 +1998,7 @@ before that step. It has four parts:
      `ciphertext()` takes a scalar or a null only, and
      `sequence().each(declaration)` is added. The two go together. A
      ciphertext that refuses a list leaves a list with no declaration,
-     until a sequence exists. This pull request is not open yet.
+     until a sequence exists. This is PR #2116, on top of PR #2115.
 4. **The clean-up.** What the split makes redundant is removed.
 
 Each part writes its own entries under `[Unreleased]` in the changelogs

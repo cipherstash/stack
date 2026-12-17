@@ -676,6 +676,17 @@ impl Error {
         self
     }
 
+    /// Name the row of a batch that a source error is about, where the
+    /// error names none yet. Every other error comes back unchanged.
+    pub(crate) fn in_row(mut self, at: usize) -> Self {
+        if let Self::Source { row, .. } = &mut self {
+            if row.is_none() {
+                *row = Some(at);
+            }
+        }
+        self
+    }
+
     /// The field an input error is about, if it names one.
     pub fn field(&self) -> Option<&str> {
         match self {
@@ -739,9 +750,14 @@ impl Error {
     /// - A value in the row returned an error of its own
     ///   ([`SourceFailed`](Error::SourceFailed)).
     /// - The engine could not copy a value in the row of a record source.
+    /// - A [`sequence()`](crate::encrypt::sequence()) refused the row for
+    ///   its shape. The row is the element of the sequence. For example,
+    ///   the row is not a map, the row lacks a field, or the element is not
+    ///   a scalar.
     ///
     /// `None` when the input is one record and not a batch, and for every
-    /// other error.
+    /// other error. A `sequence()` names no row when a value in the row
+    /// returned an error of its own.
     pub fn row(&self) -> Option<usize> {
         match self {
             Self::Source { row, .. }
@@ -854,6 +870,14 @@ reasons! {
         /// [`Error::found`] returns the kind of that value. For a batch,
         /// [`Error::row`] returns the position of the row.
         NotAnObject => "not_an_object", "not an object where one is expected";
+        /// A [`sequence()`](crate::encrypt::sequence()) was given a value
+        /// that is not a sequence. The value is one to encrypt, or a
+        /// stored value to decrypt. These errors call a sequence an
+        /// array.
+        ///
+        /// When the value to encrypt is the value of a record's field,
+        /// [`Error::field`] returns the field's name.
+        NotAnArray => "not_an_array", "not an array where one is expected";
         /// A context value is of a kind a context cannot hold: a boolean,
         /// float, null, object or passthrough.
         ContextKind => "context_kind", "a boolean, float, null, object or passthrough cannot be a context";
@@ -991,6 +1015,14 @@ reasons! {
         /// passthrough, or `undefined`. The null can be plain or typed.
         /// [`Error::found`] returns the kind of the value
         /// ([`value::encrypt`](crate::dynamic::value::encrypt)).
+        ///
+        /// A [`ciphertext()`](crate::encrypt::ciphertext) gives this
+        /// reason for a sequence, a map, or a passthrough. A `ciphertext()`
+        /// takes a null, so a null does not have this reason there. For a
+        /// `ciphertext()`, [`Error::found`] returns no kind.
+        ///
+        /// When the value is the value of a record's field,
+        /// [`Error::field`] returns the field's name.
         NotAScalar => "not_a_scalar", "the value is not a scalar, and one ciphertext contains one scalar";
         /// A stored field is not a map of outputs.
         OutputsNotMap => "outputs_not_map", "a stored field is not a map of outputs";

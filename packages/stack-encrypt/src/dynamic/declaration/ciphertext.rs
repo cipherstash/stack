@@ -223,9 +223,9 @@ impl EncryptionDeclaration for DynamicCiphertext {}
 impl DecryptionDeclaration for DynamicCiphertext {}
 
 /// The data takes a value of any shape. A value in the data form has no
-/// type that says its shape, so the compiler checks nothing here. The
-/// value goes to the sink of a [`ciphertext()`]. That sink takes every
-/// shape, and seals a struct or a list as a tree of values.
+/// type that says its shape, so the compiler checks nothing here. A
+/// [`ciphertext()`] checks the value when the code runs. The ciphertext
+/// takes a scalar or a null, and refuses any other shape.
 impl<V> Encrypts<V> for DynamicCiphertext
 where
     V: Encrypt,
@@ -373,6 +373,8 @@ mod tests {
     }
 
     mod given_data_in_a_zip {
+        use recipher_aead::plaintext::Sink as _;
+
         use super::*;
         use crate::CipherText;
 
@@ -384,7 +386,7 @@ mod tests {
             // steps.
             let zip = data.zip(ciphertext());
             let mut staged = Default::default();
-            let walked = 7u64.visit(zip.sink(&mut staged)).is_ok();
+            let walked = 7u64.visit(zip.sink(&mut staged).checked()).is_ok();
             assert!(walked, "the walk should take the value");
 
             let encrypted = zip

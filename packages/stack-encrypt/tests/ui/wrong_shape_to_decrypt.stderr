@@ -7,6 +7,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `User
    = help: the trait `Decrypts<User>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    = note: `ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one
    = note: a record decrypts into a type that is built from a map, such as a struct with named fields
+   = note: a sequence decrypts into a type that is built from a sequence, such as a `Vec`
    = note: `passthrough()` decrypts into any type
    = help: the following other types implement trait `Decrypts<T>`:
              DynamicCiphertext
@@ -37,6 +38,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Opti
    = help: the trait `Decrypts<Option<User>>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    = note: `ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one
    = note: a record decrypts into a type that is built from a map, such as a struct with named fields
+   = note: a sequence decrypts into a type that is built from a sequence, such as a `Vec`
    = note: `passthrough()` decrypts into any type
    = help: the following other types implement trait `Decrypts<T>`:
              DynamicCiphertext
@@ -67,6 +69,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Vec<
    = help: the trait `Decrypts<Vec<u64>>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    = note: `ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one
    = note: a record decrypts into a type that is built from a map, such as a struct with named fields
+   = note: a sequence decrypts into a type that is built from a sequence, such as a `Vec`
    = note: `passthrough()` decrypts into any type
    = help: the following other types implement trait `Decrypts<T>`:
              DynamicCiphertext
@@ -97,6 +100,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = help: the trait `Decrypts<std::string::String>` is not implemented for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>`
    = note: `ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one
    = note: a record decrypts into a type that is built from a map, such as a struct with named fields
+   = note: a sequence decrypts into a type that is built from a sequence, such as a `Vec`
    = note: `passthrough()` decrypts into any type
    = help: the following other types implement trait `Decrypts<T>`:
              DynamicCiphertext

@@ -1,7 +1,12 @@
 //! The [`ciphertext()`] operation.
 
-use recipher_aead::plaintext::TakesScalar;
-use recipher_aead::{Decrypt, EncryptSink, Plaintext, ScalarOrNull};
+use recipher_aead::plaintext::{
+    Checked, FixedType, Logical, Path as PlacePath, Physical, ScalarOrNullOnly, Sink, TakesNull,
+    TakesScalar,
+};
+use recipher_aead::{
+    Decrypt, EncryptError, EncryptSink, Plaintext, Refusal, ScalarOrNull, Unencryptable,
+};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -14,8 +19,8 @@ use crate::encrypt::{
 };
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
-    Context, ContextPiece, Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher, Node,
-    PassthroughFrame, Pending, StackCipherText, Unspecified,
+    CipherText, Context, ContextPiece, Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher,
+    Node, PassthroughFrame, Pending, StackCipherText, Unspecified,
 };
 
 /// Seal the value. [`ciphertext()`] returns it.
@@ -24,7 +29,26 @@ pub struct Ciphertext;
 
 /// Seal the value, under the ciphertext context of the declaration.
 ///
-/// The output is the sealed value, under the key `c`.
+/// A ciphertext is one cell of a table. The value is one scalar, such as
+/// text or a number, or a null. The output is the sealed value, under the
+/// key `c`.
+///
+/// A ciphertext takes no sequence, no map, and no value in the clear. To
+/// encrypt a sequence, such as a `Vec`, use
+/// [`sequence()`](crate::encrypt::sequence()). To encrypt a value with
+/// named fields, use [`record()`](crate::encrypt::record()).
+///
+/// A value of another shape is refused in one of these places:
+///
+/// | Where the value is | When it is refused |
+/// |---|---|
+/// | The value given to [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) | When the program compiles |
+/// | The value of a record's field | When the code runs. The error names the field |
+/// | An element of a sequence | When the code runs |
+/// | A value given to a declaration that is data | When the code runs |
+///
+/// A refusal when the code runs has the reason `not_a_scalar`. No key is
+/// requested.
 ///
 /// A ciphertext needs a context. So this declaration cannot run until an
 /// adapter gives it one, such as
@@ -49,13 +73,82 @@ impl Declaration for Ciphertext {
     }
 }
 
+/// Where a ciphertext keeps the value that it will seal.
+///
+/// A ciphertext seals one scalar, or a null. So this sink has a place for
+/// one plaintext, and no place for a sequence or a map. The type cannot
+/// contain more than one value.
+///
+/// To encrypt a sequence, use [`sequence()`](crate::encrypt::sequence()).
+/// To encrypt a value with named fields, use
+/// [`record()`](crate::encrypt::record()).
+pub struct CiphertextSink<'s>(&'s mut Option<Plaintext>);
+
+impl CiphertextSink<'_> {
+    /// Keep the plaintext of `leaf`, the node that the encrypting sink of
+    /// `recipher-aead` wrote for one scalar or one null.
+    ///
+    /// That sink is the only code that writes the bytes of a leaf. The
+    /// sink returns a tree. So this function takes the one plaintext out
+    /// of the tree.
+    fn keep(self, leaf: Result<Node<Plaintext>, WalkError>) -> Result<(), WalkError> {
+        match leaf? {
+            CipherText::Single(plaintext) => {
+                *self.0 = Some(plaintext);
+                Ok(())
+            }
+            // The encrypting sink writes a scalar or a null as one leaf.
+            // Any other node is refused, so that no sequence or map is kept.
+            _ => Err(not_a_scalar()),
+        }
+    }
+}
+
+/// The error for a value that is not a scalar or a null.
+fn not_a_scalar() -> WalkError {
+    EncryptError::Shape(Refusal::new(
+        Unencryptable::NotAScalar,
+        PlacePath::new(Vec::new()),
+    ))
+}
+
+/// A ciphertext takes a scalar or a null. `checked()` returns a sink that
+/// accepts a value of every shape when the program compiles. When the code
+/// runs, that sink refuses every other shape as not a scalar.
+impl Sink for CiphertextSink<'_> {
+    type Ok = ();
+    type Error = WalkError;
+    type Checked = Checked<Self, ScalarOrNullOnly>;
+
+    fn checked(self) -> Self::Checked {
+        Checked::refusing(self, |_| not_a_scalar())
+    }
+}
+
+impl TakesScalar for CiphertextSink<'_> {
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), WalkError> {
+        self.keep(EncryptSink::<Unspecified>::new().scalar(ty, value))
+    }
+}
+
+impl TakesNull for CiphertextSink<'_> {
+    fn null(self) -> Result<(), WalkError> {
+        self.keep(EncryptSink::<Unspecified>::new().null())
+    }
+
+    fn typed_null(self, ty: FixedType) -> Result<(), WalkError> {
+        self.keep(EncryptSink::<Unspecified>::new().typed_null(ty))
+    }
+}
+
 impl EncryptFold for Ciphertext {
-    /// The value as a tree of plaintext leaves, or `None` before the walk.
-    type StagedPlaintext = Option<Node<Plaintext>>;
-    type Sink<'s> = EncryptSink<Unspecified, &'s mut Option<Node<Plaintext>>>;
+    /// The plaintext of the one scalar, or `None` before the value is
+    /// read.
+    type StagedPlaintext = Option<Plaintext>;
+    type Sink<'s> = CiphertextSink<'s>;
 
     fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        EncryptSink::into(staged)
+        CiphertextSink(staged)
     }
 
     fn fold_encrypt<'a, K>(
@@ -67,9 +160,11 @@ impl EncryptFold for Ciphertext {
     where
         K: 'static,
     {
-        let Some(tree) = staged else {
+        let Some(plaintext) = staged else {
             return Pending::failed(cipher, Error::Aead);
         };
+        // Sealing takes a tree. A ciphertext gives it a tree of one leaf.
+        let tree = CipherText::Single(plaintext);
         let under = match Under::new(&outer) {
             Ok(under) => under,
             Err(error) => return Pending::failed(cipher, error),
@@ -196,7 +291,7 @@ mod tests {
     use crate::error::refusal::Reason;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
-    use crate::{CipherText, Encrypt as _, StackCipher};
+    use crate::{Encrypt, StackCipher};
 
     // A declaration that can run has a component in its context, so no public
     // call reaches these cases. The tests call the steps themselves.
@@ -213,7 +308,7 @@ mod tests {
     ) -> Result<StackCipherText, Error> {
         let declaration = ciphertext();
         let mut staged = None;
-        let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
+        let walked = 7u64.visit(declaration.sink(&mut staged).checked()).is_ok();
         assert!(walked, "the walk should take the value");
         declaration
             .fold_encrypt(staged, &cipher.default_keyset(), outer)
@@ -362,6 +457,46 @@ mod tests {
                 Some(Reason::LabelKind),
                 "a label with no frame should be refused, got: {refused:?}"
             );
+        }
+    }
+
+    mod given_the_sink {
+        use super::*;
+
+        /// What the sink keeps when it is given `value`, and whether it
+        /// took the value.
+        fn kept(value: impl Encrypt) -> (bool, Option<Plaintext>) {
+            let declaration = ciphertext();
+            let mut staged = None;
+            let taken = value.visit(declaration.sink(&mut staged).checked()).is_ok();
+            (taken, staged)
+        }
+
+        #[test]
+        fn keeps_one_plaintext_for_a_scalar() {
+            let (taken, staged) = kept(7u64);
+
+            assert!(taken, "the sink should take a scalar");
+            assert!(staged.is_some(), "the sink should keep one plaintext");
+        }
+
+        #[test]
+        fn keeps_one_plaintext_for_a_null() {
+            let (taken, staged) = kept(Option::<u64>::None);
+
+            assert!(taken, "the sink should take a null");
+            assert!(
+                staged.is_some(),
+                "the sink should keep the plaintext of the null"
+            );
+        }
+
+        #[test]
+        fn keeps_nothing_for_a_sequence() {
+            let (taken, staged) = kept(vec![7u64, 8]);
+
+            assert!(!taken, "the sink should refuse a sequence");
+            assert!(staged.is_none(), "the sink should keep no plaintext");
         }
     }
 

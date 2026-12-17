@@ -144,8 +144,10 @@ where
     K: 'static,
 {
     let mut staged = D::StagedPlaintext::default();
-    let walked = declaration.stage(value, &mut staged);
-    let staged = walked.map(|()| staged).map_err(walk_refusal);
+    let staged = match declaration.stage(value, &mut staged) {
+        Ok(()) => Ok(staged),
+        Err(error) => Err(walk_refusal(error, D::row_in_progress(&staged))),
+    };
     EncryptCall::new(declaration, staged, cipher)
 }
 
@@ -154,7 +156,12 @@ where
 ///
 /// A refusal of a record names the field that it is about: an entry that
 /// no field takes, or a field that the value lacks.
-pub(crate) fn walk_refusal(error: WalkError) -> Error {
+///
+/// `row` is the row of a batch that the call was reading when the call
+/// stopped. When the call refused the value for its shape, the error
+/// names that row. A value's own error names no row, because the value
+/// can fail between two rows.
+pub(crate) fn walk_refusal(error: WalkError, row: Option<usize>) -> Error {
     let refused = match error {
         EncryptError::Source(cause) => refusal::Error::SourceFailed {
             field: None,
@@ -166,13 +173,22 @@ pub(crate) fn walk_refusal(error: WalkError) -> Error {
                 Unencryptable::DuplicateKey => (Reason::RepeatedKey, false),
                 Unencryptable::UnknownKey => (Reason::UnknownField, true),
                 Unencryptable::MissingKey => (Reason::FieldMissing, true),
-                Unencryptable::NotAMap => (Reason::NotAnObject, false),
+                // A record, a sequence, and a ciphertext do not know the
+                // name of a field. `InField` adds the name when the whole
+                // value of a field has the wrong shape.
+                Unencryptable::NotAMap => (Reason::NotAnObject, true),
+                Unencryptable::NotASequence => (Reason::NotAnArray, true),
+                Unencryptable::NotAScalar => (Reason::NotAScalar, true),
                 _ => (Reason::Unframeable, false),
             };
             let refused = refusal::Error::bad_source(reason);
-            match shape.path().steps().last() {
+            let refused = match shape.path().steps().last() {
                 Some(Step::Key(field)) if names_a_field => refused.in_field(field),
                 _ => refused,
+            };
+            match row {
+                Some(row) => refused.in_row(row),
+                None => refused,
             }
         }
         // A walk uses no cipher. So a walk does not give this error.
@@ -183,15 +199,25 @@ pub(crate) fn walk_refusal(error: WalkError) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use recipher_aead::plaintext::{AnySink, Error as _, MapSink as _, SourceError};
+    use recipher_aead::plaintext::{
+        AnySink, Error as _, Logical, MapSink as _, Physical, SourceError, TakesScalar,
+    };
+    use recipher_aead::Scalar;
 
     use super::*;
     use crate::context::OuterContext;
     use crate::encrypt::traits::stage_any_shape;
-    use crate::encrypt::{ciphertext, outputs, passthrough, Declaration};
+    use crate::encrypt::{
+        ciphertext, outputs, passthrough, record, Declaration, RecordDeclaration as _,
+    };
     use crate::tests::cipher;
     use crate::{segment, CipherText, Encrypt};
     use crate::{Pending, StackCipherText};
+
+    /// The error of a call that was not reading a row of a batch.
+    fn walk_refusal_of(error: WalkError) -> Error {
+        walk_refusal(error, None)
+    }
 
     /// A value whose walk fails before it writes anything.
     struct Fails;
@@ -217,6 +243,39 @@ mod tests {
             1u64.visit(map.entry("a")?)?;
             2u64.visit(map.entry("a")?)?;
             map.end()
+        }
+    }
+
+    /// Text that says it is a date. The text is not a valid date.
+    struct NotADate;
+
+    impl Encrypt for NotADate {
+        fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: AnySink,
+        {
+            self.visit_scalar(sink)
+        }
+    }
+
+    impl Scalar for NotADate {
+        fn visit_scalar<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: TakesScalar,
+        {
+            sink.scalar(Some(Logical::Date), Physical::Text("not a date"))
+        }
+    }
+
+    /// A value that is stored in the clear: a passthrough.
+    struct InTheClear;
+
+    impl Encrypt for InTheClear {
+        fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: AnySink,
+        {
+            7u64.visit(sink.passthrough()?)
         }
     }
 
@@ -404,12 +463,15 @@ mod tests {
         use super::*;
 
         #[tokio::test]
-        async fn is_refused_as_a_repeated_key() {
+        async fn is_refused_as_a_repeated_key_by_a_record() {
             let cipher = cipher().await;
+            let record = record()
+                .path(segment!("users"))
+                .field("a", ciphertext().path(segment!("a")));
 
-            // A ciphertext does not encrypt a map, so the compiler refuses
-            // this value. `Unchecked` gives it to the sink all the same.
-            let refused = Unchecked(ciphertext().path(segment!("users")))
+            // The value is not an `EncryptMap`, so the compiler refuses it
+            // for a record. `Unchecked` skips that check.
+            let refused = Unchecked(record)
                 .encrypt(RepeatsAKey, &cipher.default_keyset())
                 .await;
 
@@ -417,6 +479,24 @@ mod tests {
                 refusal_of(&refused).and_then(refusal::Error::reason),
                 Some(Reason::RepeatedKey),
                 "expected the reason `repeated_key`, got: {refused:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn is_refused_as_not_a_scalar_by_a_ciphertext() {
+            let cipher = cipher().await;
+
+            // A ciphertext does not encrypt a map, so the compiler refuses
+            // this value. `Unchecked` skips that check. The ciphertext then
+            // refuses the map before the ciphertext reads a key.
+            let refused = Unchecked(ciphertext().path(segment!("users")))
+                .encrypt(RepeatsAKey, &cipher.default_keyset())
+                .await;
+
+            assert_eq!(
+                refusal_of(&refused).and_then(refusal::Error::reason),
+                Some(Reason::NotAScalar),
+                "expected the reason `not_a_scalar`, got: {refused:?}"
             );
         }
 
@@ -443,10 +523,10 @@ mod tests {
         async fn is_refused_as_unframeable() {
             let cipher = cipher().await;
 
-            // A ciphertext does not encrypt a map, so the compiler refuses
-            // this value. `Unchecked` gives it to the sink all the same.
-            let refused = Unchecked(ciphertext().path(segment!("users")))
-                .encrypt(DropsAnEntry, &cipher.default_keyset())
+            // The value is text that says it is a date.
+            let refused = ciphertext()
+                .path(segment!("users"))
+                .encrypt(NotADate, &cipher.default_keyset())
                 .await;
 
             assert_eq!(
@@ -468,6 +548,62 @@ mod tests {
                 refusal_of(&refused).and_then(refusal::Error::reason),
                 Some(Reason::Unframeable),
                 "expected the reason `unframeable`, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_a_ciphertext_and_a_value_that_is_not_one_scalar {
+        use super::*;
+
+        /// Why a ciphertext refuses `value`, if it does.
+        ///
+        /// The compiler refuses each of these values for a ciphertext.
+        /// `Unchecked` skips that check, as a record does for the value of
+        /// a field.
+        async fn reason_for(value: impl Encrypt) -> Option<Reason> {
+            let cipher = cipher().await;
+            let refused = Unchecked(ciphertext().path(segment!("users")))
+                .encrypt(value, &cipher.default_keyset())
+                .await;
+            refusal_of(&refused).and_then(refusal::Error::reason)
+        }
+
+        #[tokio::test]
+        async fn refuses_a_sequence_as_not_a_scalar() {
+            assert_eq!(reason_for(vec![1u64, 2]).await, Some(Reason::NotAScalar));
+        }
+
+        #[tokio::test]
+        async fn refuses_a_sequence_with_no_element_as_not_a_scalar() {
+            assert_eq!(
+                reason_for(Vec::<u64>::new()).await,
+                Some(Reason::NotAScalar)
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_a_map_as_not_a_scalar() {
+            let map = std::collections::BTreeMap::from([("a", 1u64)]);
+
+            assert_eq!(reason_for(map).await, Some(Reason::NotAScalar));
+        }
+
+        #[tokio::test]
+        async fn refuses_a_value_in_the_clear_as_not_a_scalar() {
+            assert_eq!(reason_for(InTheClear).await, Some(Reason::NotAScalar));
+        }
+
+        #[tokio::test]
+        async fn takes_a_null() {
+            let cipher = cipher().await;
+
+            let encrypted = Unchecked(ciphertext().path(segment!("users")))
+                .encrypt(None::<u64>, &cipher.default_keyset())
+                .await;
+
+            assert!(
+                encrypted.is_ok(),
+                "a null should be sealed, got: {encrypted:?}"
             );
         }
     }
@@ -513,12 +649,163 @@ mod tests {
         }
     }
 
+    mod given_a_value_that_is_not_a_sequence {
+        use recipher_aead::plaintext::Path;
+        use recipher_aead::Refusal;
+
+        use super::*;
+
+        #[test]
+        fn is_refused_as_not_an_array() {
+            let error = walk_refusal_of(EncryptError::Shape(Refusal::new(
+                Unencryptable::NotASequence,
+                Path::new(Vec::new()),
+            )));
+            let refused: Result<(), Error> = Err(error);
+
+            assert_eq!(
+                refusal_of(&refused).and_then(refusal::Error::reason),
+                Some(Reason::NotAnArray),
+                "expected the reason `not_an_array`, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_a_refusal_of_the_shape_of_a_value {
+        use recipher_aead::plaintext::Path;
+        use recipher_aead::Refusal;
+
+        use super::*;
+
+        /// The reason and the field of the error for `reason` at `steps`.
+        fn refused(reason: Unencryptable, steps: Vec<Step>) -> (Option<Reason>, Option<String>) {
+            let error =
+                walk_refusal_of(EncryptError::Shape(Refusal::new(reason, Path::new(steps))));
+            let refused: Result<(), Error> = Err(error);
+            let refusal = refusal_of(&refused);
+            (
+                refusal.and_then(refusal::Error::reason),
+                refusal.and_then(refusal::Error::field).map(str::to_owned),
+            )
+        }
+
+        fn in_email() -> Vec<Step> {
+            vec![Step::Key(String::from("email"))]
+        }
+
+        #[test]
+        fn names_the_field_whose_value_is_not_a_scalar() {
+            assert_eq!(
+                refused(Unencryptable::NotAScalar, in_email()),
+                (Some(Reason::NotAScalar), Some(String::from("email")))
+            );
+        }
+
+        #[test]
+        fn names_the_field_whose_value_is_not_a_sequence() {
+            assert_eq!(
+                refused(Unencryptable::NotASequence, in_email()),
+                (Some(Reason::NotAnArray), Some(String::from("email")))
+            );
+        }
+
+        #[test]
+        fn names_the_field_whose_value_is_not_a_map() {
+            assert_eq!(
+                refused(Unencryptable::NotAMap, in_email()),
+                (Some(Reason::NotAnObject), Some(String::from("email")))
+            );
+        }
+
+        #[test]
+        fn names_no_field_for_a_value_that_is_not_in_a_field() {
+            assert_eq!(
+                refused(Unencryptable::NotAScalar, Vec::new()),
+                (Some(Reason::NotAScalar), None)
+            );
+        }
+
+        #[test]
+        fn names_no_field_for_another_reason_at_a_key() {
+            assert_eq!(
+                refused(Unencryptable::InvalidValue, in_email()),
+                (Some(Reason::Unframeable), None),
+                "a key of another refusal can be a key of the value, and not a field"
+            );
+        }
+    }
+
+    mod given_a_walk_that_stopped_in_a_row {
+        use recipher_aead::plaintext::Path;
+        use recipher_aead::Refusal;
+
+        use super::*;
+
+        /// The row and the field of the error for `error`, when the call
+        /// stopped in row 2.
+        fn in_row_2(error: WalkError) -> (Option<usize>, Option<String>) {
+            let refused: Result<(), Error> = Err(walk_refusal(error, Some(2)));
+            let refusal = refusal_of(&refused);
+            (
+                refusal.and_then(refusal::Error::row),
+                refusal.and_then(refusal::Error::field).map(str::to_owned),
+            )
+        }
+
+        fn shape(reason: Unencryptable, steps: Vec<Step>) -> WalkError {
+            EncryptError::Shape(Refusal::new(reason, Path::new(steps)))
+        }
+
+        #[test]
+        fn names_the_row_of_a_value_with_the_wrong_shape() {
+            assert_eq!(
+                in_row_2(shape(Unencryptable::NotAMap, Vec::new())),
+                (Some(2), None),
+                "a row that is not a map should be named"
+            );
+        }
+
+        #[test]
+        fn names_the_row_and_the_field() {
+            let in_email = vec![Step::Key(String::from("email"))];
+
+            assert_eq!(
+                in_row_2(shape(Unencryptable::MissingKey, in_email)),
+                (Some(2), Some(String::from("email"))),
+                "a field that a row lacks should be named with its row"
+            );
+        }
+
+        #[test]
+        fn names_no_row_for_an_error_of_the_value() {
+            let error = WalkError::source(SourceError::msg("the source failed"));
+
+            assert_eq!(
+                in_row_2(error),
+                (None, None),
+                "a value can fail between two rows, so its error names no row"
+            );
+        }
+
+        #[test]
+        fn names_no_row_when_the_walk_read_no_row() {
+            let error = walk_refusal(shape(Unencryptable::NotAMap, Vec::new()), None);
+            let refused: Result<(), Error> = Err(error);
+
+            assert_eq!(
+                refusal_of(&refused).and_then(refusal::Error::row),
+                None,
+                "a walk of one record has no row to name"
+            );
+        }
+    }
+
     mod given_the_cipher_error_of_a_walk {
         use super::*;
 
         #[test]
         fn is_an_aead_error() {
-            let error = walk_refusal(EncryptError::Cipher(Unspecified));
+            let error = walk_refusal_of(EncryptError::Cipher(Unspecified));
 
             assert!(
                 matches!(error, Error::Aead),

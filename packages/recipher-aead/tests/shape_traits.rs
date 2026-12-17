@@ -370,6 +370,39 @@ mod given_a_sequence {
     }
 }
 
+mod given_a_protected_sequence {
+    use super::*;
+
+    #[test]
+    fn it_walks_into_a_sink_that_takes_a_sequence_only() {
+        let walked = Protected::new(vec![1u32, 2]).visit_seq(Vec::<u32>::sink());
+
+        assert_eq!(
+            walked.ok(),
+            Some(vec![1, 2]),
+            "a protected `Vec` should walk as the sequence inside it"
+        );
+    }
+
+    #[test]
+    fn it_walks_by_reference_as_the_sequence_walks() {
+        let protected = Protected::new(vec![String::from("a"), String::from("b")]);
+
+        let borrowed = (&protected).visit_seq(Vec::<String>::sink());
+        let lent = protected
+            .as_protected_ref()
+            .visit_seq(Vec::<String>::sink());
+        let lent_by_reference = (&protected.as_protected_ref()).visit_seq(Vec::<String>::sink());
+
+        let values = Some(vec![String::from("a"), String::from("b")]);
+        assert_eq!(
+            (borrowed.ok(), lent.ok(), lent_by_reference.ok()),
+            (values.clone(), values.clone(), values),
+            "each borrowed form of the protected `Vec` should walk as the `Vec`"
+        );
+    }
+}
+
 mod given_a_derived_fieldless_enum {
     use super::*;
 

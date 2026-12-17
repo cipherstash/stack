@@ -3,8 +3,11 @@
 
 use recipher_aead::decrypt::{Either, Nothing};
 use recipher_aead::plaintext::__private::discard_one;
-use recipher_aead::plaintext::{AnySink, Sink, TakesMap};
-use recipher_aead::{Decrypt, EncryptMap, Node, Plaintext, Unencryptable};
+use recipher_aead::plaintext::{
+    AnySink, FixedType, Logical, Path as PlacePath, Physical, Sink, Step, TakesMap, TakesNull,
+    TakesPassthrough, TakesScalar, TakesSeq,
+};
+use recipher_aead::{Decrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal, Unencryptable};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -80,6 +83,7 @@ where
 /// | With a partition or a bind | When the value is in the declaration |
 /// | With a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
 /// | A record | No |
+/// | [`sequence().each(a)`](crate::encrypt::sequence()) | Yes, when `a` can be a field. The path of `a` is then the path of the field |
 ///
 /// A field must also take the partition and the bind of its record: see
 /// [`TakesThePartition`] and [`TakesTheBind`].
@@ -400,6 +404,121 @@ where
     }
 }
 
+/// Adds the name of a field to an error about that field's value.
+///
+/// A record gives the value of each field to the declaration of that
+/// field. The declaration does not know the field's name. So when the
+/// declaration refuses the value for its shape, the error names no field.
+/// `InField` receives the value first and passes it on. When that error
+/// comes back, `InField` adds the field's name to it.
+///
+/// Two examples are a sequence in a field with a
+/// [`ciphertext()`](crate::encrypt::ciphertext), and a scalar in a field
+/// with a [`sequence()`](crate::encrypt::sequence()).
+///
+/// Only an error about the whole value of the field gets the name. An
+/// error from further inside the value, such as for one element of a
+/// sequence, comes back unchanged.
+pub struct InField<S> {
+    name: &'static str,
+    sink: S,
+}
+
+impl<S> InField<S> {
+    /// Return `result`. If `result` is an error about the shape of the
+    /// field's whole value, add the field's name to the error first.
+    fn named<T>(name: &'static str, result: Result<T, WalkError>) -> Result<T, WalkError> {
+        result.map_err(|error| match error {
+            EncryptError::Shape(refusal) if is_a_wrong_shape(&refusal) => {
+                let place = PlacePath::new(vec![Step::Key(name.to_owned())]);
+                EncryptError::Shape(Refusal::new(refusal.reason(), place))
+            }
+            other => other,
+        })
+    }
+}
+
+/// Whether `refusal` is about the shape of a whole value: the value is
+/// not a scalar, not a sequence, or not a map. Such a refusal has an empty
+/// path, because nothing has added a place to it yet.
+fn is_a_wrong_shape(refusal: &Refusal) -> bool {
+    let wrong_shape = matches!(
+        refusal.reason(),
+        Unencryptable::NotAScalar | Unencryptable::NotASequence | Unencryptable::NotAMap
+    );
+    wrong_shape && refusal.path().steps().is_empty()
+}
+
+/// `InField` accepts a value of every shape, as the sink that it wraps
+/// does. So `checked()` returns `InField` itself.
+impl<S> Sink for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    type Ok = S::Ok;
+    type Error = WalkError;
+    type Checked = Self;
+
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<S> TakesScalar for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, WalkError> {
+        Self::named(self.name, self.sink.scalar(ty, value))
+    }
+}
+
+impl<S> TakesNull for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    fn null(self) -> Result<S::Ok, WalkError> {
+        Self::named(self.name, self.sink.null())
+    }
+
+    fn typed_null(self, ty: FixedType) -> Result<S::Ok, WalkError> {
+        Self::named(self.name, self.sink.typed_null(ty))
+    }
+}
+
+impl<S> TakesSeq for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    type Seq = S::Seq;
+
+    fn seq(self, len: Option<usize>) -> Result<S::Seq, WalkError> {
+        Self::named(self.name, self.sink.seq(len))
+    }
+}
+
+impl<S> TakesMap for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    type Map = S::Map;
+
+    fn map(self, len: Option<usize>) -> Result<S::Map, WalkError> {
+        Self::named(self.name, self.sink.map(len))
+    }
+}
+
+impl<S> TakesPassthrough for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    type Passthrough = S::Passthrough;
+
+    fn passthrough(self) -> Result<S::Passthrough, WalkError> {
+        Self::named(self.name, self.sink.passthrough())
+    }
+}
+
 impl<A, D> RecordEncryptFold for WithField<A, D>
 where
     A: RecordEncryptFold,
@@ -407,7 +526,7 @@ where
 {
     type Staged = (A::Staged, FieldStaged<D::StagedPlaintext>);
     type Entry<'s>
-        = Either<A::Entry<'s>, <D::Sink<'s> as Sink>::Checked>
+        = Either<A::Entry<'s>, InField<<D::Sink<'s> as Sink>::Checked>>
     where
         Self: 's;
 
@@ -425,9 +544,14 @@ where
         }
         field.walked = true;
         // The compiler does not check the shape of a field's value. So the
-        // value goes to the checked sink of the field's declaration. A
-        // ciphertext or a passthrough field takes every shape.
-        Ok(Either::Right(self.2.sink(&mut field.staged).checked()))
+        // field's declaration checks the value when the code runs. A
+        // ciphertext field refuses a value that is not a scalar or a null.
+        // A passthrough field takes every shape. `InField` adds the
+        // field's name to an error about the shape.
+        Ok(Either::Right(InField {
+            name: self.1,
+            sink: self.2.sink(&mut field.staged).checked(),
+        }))
     }
 
     fn missing(&self, staged: &Self::Staged) -> Option<&'static str> {
@@ -701,9 +825,10 @@ where
 /// to values. The compiler checks the walk of the value against a sink
 /// that takes a map, and nothing else.
 ///
-/// The compiler does not check the value of each field. The value of a
-/// field goes to the checked sink of the field's declaration. A ciphertext
-/// or a passthrough field takes every shape.
+/// The compiler does not check the value of each field. The declaration
+/// of a field checks the field's value when the code runs. A ciphertext
+/// field refuses a value that is not a scalar or a null. A passthrough
+/// field takes every shape.
 // The compiler reports this impl's own bound, with the text of the trait,
 // and does not go on to the bound inside it.
 #[diagnostic::do_not_recommend]
@@ -914,7 +1039,7 @@ mod tests {
         value
             .visit(declaration.sink(&mut staged).checked())
             .map(drop)
-            .map_err(walk_refusal)?;
+            .map_err(|error| walk_refusal(error, None))?;
         declaration
             .fold_encrypt(staged, &cipher.default_keyset(), OuterContext::empty())
             .await

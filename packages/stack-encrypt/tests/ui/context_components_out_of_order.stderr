@@ -7,6 +7,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a partition
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
+   = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
 help: the following other types implement trait `PartitionDeclaration`
   --> src/encrypt/record/mod.rs
    |
@@ -41,6 +42,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a bind
    = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
    = note: a declaration takes one bind, and a value in the clear takes none
    = note: a record takes its bind after its paths and its partition, and before its fields
+   = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
 help: the following other types implement trait `BindDeclaration`
   --> src/encrypt/adapters/partition.rs
    |
@@ -85,6 +87,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
+   = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
 help: the following other types implement trait `PartitionDeclaration`
   --> src/encrypt/record/mod.rs
    |
@@ -126,6 +129,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
    = note: a declaration takes one bind, and a value in the clear takes none
    = note: a record takes its bind after its paths and its partition, and before its fields
+   = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
 help: the following other types implement trait `BindDeclaration`
   --> src/encrypt/adapters/partition.rs
    |
@@ -176,6 +180,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
    = note: the paths go first: before the partition and before the bind
    = note: a value in the clear takes no path
    = note: a record takes its paths first: before its partition, its bind and its fields
+   = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
 help: the following other types implement trait `PathDeclaration`
   --> src/encrypt/operations/ciphertext.rs
    |
@@ -219,6 +224,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = note: the paths go first: before the partition and before the bind
    = note: a value in the clear takes no path
    = note: a record takes its paths first: before its partition, its bind and its fields
+   = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
 help: the following other types implement trait `PathDeclaration`
   --> src/encrypt/operations/ciphertext.rs
    |
@@ -262,6 +268,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
+   = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
 help: the following other types implement trait `PartitionDeclaration`
   --> src/encrypt/record/mod.rs
    |
@@ -302,6 +309,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a path
    = note: the paths go first: before the partition and before the bind
    = note: a value in the clear takes no path
    = note: a record takes its paths first: before its partition, its bind and its fields
+   = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
 help: the following other types implement trait `PathDeclaration`
   --> src/encrypt/operations/ciphertext.rs
    |
@@ -338,6 +346,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a partition
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
+   = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
 help: the following other types implement trait `PartitionDeclaration`
   --> src/encrypt/record/mod.rs
    |
@@ -372,6 +381,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a bind
    = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
    = note: a declaration takes one bind, and a value in the clear takes none
    = note: a record takes its bind after its paths and its partition, and before its fields
+   = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
 help: the following other types implement trait `BindDeclaration`
   --> src/encrypt/adapters/partition.rs
    |

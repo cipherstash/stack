@@ -7,6 +7,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `User`
    = help: the trait `Encrypts<User>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    = note: `ciphertext()` encrypts one scalar, or an `Option` of one
    = note: a record encrypts a struct with named fields, or a map
+   = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
@@ -37,6 +38,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Vec<u64>`
    = help: the trait `Encrypts<Vec<u64>>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    = note: `ciphertext()` encrypts one scalar, or an `Option` of one
    = note: a record encrypts a struct with named fields, or a map
+   = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
@@ -67,6 +69,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `OfAnyShap
    = help: the trait `Encrypts<OfAnyShape>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    = note: `ciphertext()` encrypts one scalar, or an `Option` of one
    = note: a record encrypts a struct with named fields, or a map
+   = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
@@ -97,6 +100,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = help: the trait `Encrypts<&str>` is not implemented for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>`
    = note: `ciphertext()` encrypts one scalar, or an `Option` of one
    = note: a record encrypts a struct with named fields, or a map
+   = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
@@ -124,6 +128,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = help: the trait `Encrypts<Option<User>>` is not implemented for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>`
    = note: `ciphertext()` encrypts one scalar, or an `Option` of one
    = note: a record encrypts a struct with named fields, or a map
+   = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext

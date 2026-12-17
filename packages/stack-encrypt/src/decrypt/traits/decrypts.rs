@@ -15,6 +15,7 @@ use crate::decrypt::DecryptFold;
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | A type that is built from one scalar, or an `Option` of one | [`TakesScalar`](recipher_aead::plaintext::TakesScalar) |
 /// | [`passthrough()`](crate::encrypt::passthrough) | Any type. The value is checked against the type when the code runs | None |
 /// | A [`record()`](crate::encrypt::record()) with a field | A type that is built from a map, such as a struct with named fields | [`TakesMap`](recipher_aead::plaintext::TakesMap) |
+/// | [`sequence().each(a)`](crate::encrypt::sequence()) | A type that is built from a sequence, such as a `Vec` | [`TakesSeq`](recipher_aead::plaintext::TakesSeq) |
 /// | `a` with a path, a partition or a bind | What `a` decrypts into | |
 /// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` decrypts into. The second side is not opened | |
 /// | A declaration that is data | Any type. The data says the operation only when the code runs | None |
@@ -79,7 +80,8 @@ use crate::decrypt::DecryptFold;
 ///
 /// The compiler checks the type that is given to `decrypt`. It does not
 /// check the type of each field of a record: a record joins its fields to
-/// the fields of the type by name, when the code runs.
+/// the fields of the type by name, when the code runs. The compiler does
+/// not check the type of each element of a sequence either.
 ///
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
@@ -87,6 +89,7 @@ use crate::decrypt::DecryptFold;
     label = "this type is built from a shape that the declaration does not hold",
     note = "`ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one",
     note = "a record decrypts into a type that is built from a map, such as a struct with named fields",
+    note = "a sequence decrypts into a type that is built from a sequence, such as a `Vec`",
     note = "`passthrough()` decrypts into any type"
 )]
 pub trait Decrypts<T>: DecryptFold {}

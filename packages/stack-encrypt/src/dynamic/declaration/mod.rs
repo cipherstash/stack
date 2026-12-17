@@ -290,9 +290,9 @@ impl EncryptionDeclaration for DynamicDeclaration {}
 impl DecryptionDeclaration for DynamicDeclaration {}
 
 /// The data names its operation only when the code runs, so the data
-/// takes a value of any shape. The value goes to the sink of that
-/// operation. A ciphertext and a passthrough in the data each take a value
-/// of every shape.
+/// takes a value of any shape. The operation checks the value when the
+/// code runs. A ciphertext in the data takes a scalar or a null, and
+/// refuses any other shape. A passthrough in the data takes every shape.
 impl<V> Encrypts<V> for DynamicDeclaration
 where
     V: Encrypt,

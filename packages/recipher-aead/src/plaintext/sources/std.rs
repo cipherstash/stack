@@ -694,6 +694,50 @@ where
     }
 }
 
+/// A sequence inside a `Protected` is still a sequence. Encryption reads
+/// the sequence by reference. The `Protected` wipes the value when the
+/// `Protected` is dropped.
+impl<T> EncryptSeq for Protected<T>
+where
+    T: Zeroize + EncryptRef,
+    for<'a> &'a T: EncryptSeq,
+{
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_seq(sink)
+        // Dropping `self` here wipes the whole value.
+    }
+}
+
+impl<'a, T> EncryptSeq for &'a Protected<T>
+where
+    T: Zeroize + EncryptRef,
+    &'a T: EncryptSeq,
+{
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_seq(sink)
+    }
+}
+
+impl<'a, T> EncryptSeq for ProtectedRef<'a, T>
+where
+    T: ?Sized + EncryptRef,
+    &'a T: EncryptSeq,
+{
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_seq(sink)
+    }
+}
+
+impl<'a, T> EncryptSeq for &ProtectedRef<'a, T>
+where
+    T: ?Sized + EncryptRef,
+    &'a T: EncryptSeq,
+{
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_seq(sink)
+    }
+}
+
 /// An owned sequence takes its elements out one at a time, so a walk that
 /// stops part way never drops an unvisited element bare: the elements the
 /// walk did not reach are walked into a sink that discards them before they

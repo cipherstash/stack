@@ -13,6 +13,7 @@
 mod field;
 mod sink;
 
+pub(crate) use field::FieldContext;
 pub use field::{FieldDeclaration, TakesTheBind, TakesThePartition, WithField, WithPassthrough};
 
 use crate::__private::PrivateTrait;
@@ -192,6 +193,11 @@ pub trait RecordDeclaration: TakesAField {
     /// of one context, is refused when it runs. Each of two fields of one
     /// context would open the sealed value of the other. The refusal comes
     /// before the value is walked, and before any key is requested.
+    ///
+    /// When the field's value has a shape that `field` does not take, the
+    /// record refuses the value when the code runs. No key is requested.
+    /// The error names the field. An error from further inside the value,
+    /// such as for one element of a sequence, names no field.
     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
     where
         D: FieldDeclaration<Self::PathLabel>

@@ -35,7 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- A protected value has the shape of the value inside it. `Protected<T>`, `&Protected<T>`, `ProtectedRef<'_, T>`, and `&ProtectedRef<'_, T>` are an `EncryptMap` when `T` is a map. The same four forms of an `Option` of a scalar are a `ScalarOrNull`. Each form was already a `Scalar` when `T` is one.
+- A protected value has the shape of the value inside it. `Protected<T>`, `&Protected<T>`, `ProtectedRef<'_, T>`, and `&ProtectedRef<'_, T>` are an `EncryptMap` when `T` is a map, and an `EncryptSeq` when `T` is a sequence. The same four forms of an `Option` of a scalar are a `ScalarOrNull`. Each form was already a `Scalar` when `T` is one.
 - `plaintext::Discard<E>`: a sink that takes every shape and keeps nothing. `E` is the error type of the walk. A sink that ignores a passthrough subtree hands one out.
 - The encrypting sink writes a passthrough subtree to a frame in a buffer of its own, through the sink that its `passthrough` returns. `recipher-normalize` opens the same sink for its terms sink, through `shape::PassthroughSink` and `shape::Slot`. The `shape` module is hidden from the docs, and is not a stable interface.
 
@@ -48,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Refusal::new(reason, path)` makes a refusal, so that a sink in another crate can give one.
 - `decrypt::Nothing` and `decrypt::Never` have a type parameter for the error of the walk. Its default is `DecodeError`, so code that names `Nothing` or `Never<T>` does not change. A sink of another walk, such as a sink that encrypts, can now use them: `Nothing<EncryptError<E>>`.
   No sink in this crate gives the new reasons.
+- `Unencryptable` has two more reasons. A sink that takes only a sequence gives `NotASequence` for a value of another shape. A sink that takes only one scalar or a null gives `NotAScalar` for a value of another shape. No sink in this crate gives either reason.
 
 ### Wire format
 

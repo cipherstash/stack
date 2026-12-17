@@ -50,6 +50,7 @@ pub trait EncryptFold: Declaration {
     /// |---|---|
     /// | An adapter | Adds its own component to `outer`, and calls `fold_encrypt` of the declaration inside it |
     /// | An operation | Reads its context from `outer`, and makes one key request for each leaf of the staged value |
+    /// | A sequence | For each element, calls `fold_encrypt` of the declaration given to `each(..)`, with `outer` unchanged |
     ///
     /// A refusal that `fold_encrypt` finds is in the `Pending`. Awaiting
     /// that `Pending` gives the refusal, and sends nothing.
@@ -76,4 +77,17 @@ pub trait EncryptFold: Declaration {
     ) -> Pending<'a, StackCipherText, K>
     where
         K: 'static;
+
+    /// The row that the call was reading when it refused the value, for a
+    /// declaration that encrypts many rows in one call.
+    ///
+    /// `staged` is what the call had kept when it stopped. The rows are
+    /// counted from 0.
+    ///
+    /// Only a [`sequence()`](crate::encrypt::sequence()) has rows. Every
+    /// other declaration returns `None`.
+    #[doc(hidden)]
+    fn row_in_progress(_staged: &Self::StagedPlaintext) -> Option<usize> {
+        None
+    }
 }

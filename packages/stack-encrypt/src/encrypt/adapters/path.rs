@@ -133,7 +133,8 @@ where
     message = "`{Self}` does not take a path",
     note = "the paths go first: before the partition and before the bind",
     note = "a value in the clear takes no path",
-    note = "a record takes its paths first: before its partition, its bind and its fields"
+    note = "a record takes its paths first: before its partition, its bind and its fields",
+    note = "a sequence takes no path: the path goes on the declaration inside `each(..)`"
 )]
 pub trait PathDeclaration: Declaration {}
 

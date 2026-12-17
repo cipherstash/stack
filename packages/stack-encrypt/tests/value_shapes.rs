@@ -8,17 +8,24 @@
 //!
 //! The compiler refuses every other shape. `tests/ui/wrong_shape_to_encrypt.rs`
 //! and `tests/ui/wrong_shape_to_decrypt.rs` have those calls.
+//!
+//! The compiler does not check the value of a record's field. A
+//! ciphertext that is a field refuses a value that is not one scalar, when
+//! the code runs.
 
 mod common;
 
 use std::collections::BTreeMap;
 
-use common::recording_cipher;
+use common::{recording_cipher, RecordingSource};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{
     ciphertext, record, Declaration as _, EncryptionDeclaration as _, RecordDeclaration as _,
 };
-use stack_encrypt::{segment, Decrypt, Encrypt, Protected};
+use stack_encrypt::error::refusal::Reason;
+use stack_encrypt::{
+    segment, CipherText, Decrypt, Encrypt, Error, Protected, StackCipher, StackCipherText,
+};
 use zeroize::Zeroize;
 
 /// The value that the tests seal.
@@ -216,5 +223,160 @@ mod given_a_record {
             .expect("the record should decrypt into the struct");
 
         assert_eq!(opened.email, EMAIL);
+    }
+}
+
+mod given_a_ciphertext_that_is_a_field_of_a_record {
+    use super::*;
+
+    /// Why the record `users` refuses `value`, and how many key requests
+    /// the call made.
+    async fn refusal_of(value: impl recipher_aead::EncryptMap) -> (Option<Reason>, usize) {
+        let (cipher, sent) = recording_cipher().await;
+        let refused = record()
+            .path(segment!("users"))
+            .field("email", ciphertext().path(segment!("email")))
+            .encrypt(value, &cipher.default_keyset())
+            .await;
+        let reason = match &refused {
+            Err(Error::Input(refusal)) => refusal.reason(),
+            _ => None,
+        };
+        let requests = sent.lock().expect("the recorded requests").generate.len();
+        (reason, requests)
+    }
+
+    #[tokio::test]
+    async fn refuses_a_sequence_in_the_field_as_not_a_scalar() {
+        let refused = refusal_of(BTreeMap::from([("email", vec![EMAIL])])).await;
+
+        assert_eq!(
+            refused,
+            (Some(Reason::NotAScalar), 0),
+            "a sequence is not one scalar, and a refused call asks for no key"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_struct_in_the_field_as_not_a_scalar() {
+        let refused = refusal_of(BTreeMap::from([("email", ada())])).await;
+
+        assert_eq!(
+            refused,
+            (Some(Reason::NotAScalar), 0),
+            "a struct is not one scalar, and a refused call asks for no key"
+        );
+    }
+
+    /// The field that the record `users` names when it refuses `value`.
+    async fn field_named_for(value: impl recipher_aead::EncryptMap) -> Option<String> {
+        let (cipher, _) = recording_cipher().await;
+        let refused = record()
+            .path(segment!("users"))
+            .field("email", ciphertext().path(segment!("email")))
+            .encrypt(value, &cipher.default_keyset())
+            .await;
+        match &refused {
+            Err(Error::Input(refusal)) => refusal.field().map(str::to_owned),
+            _ => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn names_the_field_that_has_a_sequence() {
+        let field = field_named_for(BTreeMap::from([("email", vec![EMAIL])])).await;
+
+        assert_eq!(field.as_deref(), Some("email"));
+    }
+
+    #[tokio::test]
+    async fn names_the_field_that_has_a_map() {
+        let nested = BTreeMap::from([("home", EMAIL)]);
+
+        let field = field_named_for(BTreeMap::from([("email", nested)])).await;
+
+        assert_eq!(field.as_deref(), Some("email"));
+    }
+
+    #[tokio::test]
+    async fn seals_a_none_in_the_field_as_a_null() {
+        #[derive(Decrypt, Zeroize)]
+        struct MaybeEmail {
+            email: Option<String>,
+        }
+        let (cipher, _) = recording_cipher().await;
+        let users = || {
+            record()
+                .path(segment!("users"))
+                .field("email", ciphertext().path(segment!("email")))
+        };
+        let encrypted = users()
+            .encrypt(
+                BTreeMap::from([("email", None::<String>)]),
+                &cipher.default_keyset(),
+            )
+            .await
+            .expect("a `None` in a field with a ciphertext should encrypt");
+
+        let opened: MaybeEmail = users()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the record should decrypt");
+
+        assert_eq!(opened.email, None);
+    }
+}
+
+// A ciphertext once sealed a sequence as a tree of leaves, under `c`. No
+// declaration writes that form now. The tests below say what decryption
+// does with a stored value of that form.
+mod given_a_stored_ciphertext_that_is_a_sequence {
+    use super::*;
+
+    /// The tags, sealed as one tree under `c`, with the context
+    /// `(users, tags)`.
+    async fn stored(cipher: &StackCipher<RecordingSource>) -> StackCipherText {
+        let tree = cipher
+            .default_keyset()
+            .encrypt_tree(vec!["admin", "staff"], ("users", "tags"))
+            .await
+            .expect("the sequence should be sealed as a tree");
+        CipherText::Map(vec![(String::from("c"), tree)])
+    }
+
+    #[tokio::test]
+    async fn does_not_open_into_a_scalar() {
+        let (cipher, _) = recording_cipher().await;
+        let stored = stored(&cipher).await;
+
+        let opened: Result<String, _> = ciphertext()
+            .path(segment!("users"))
+            .path(segment!("tags"))
+            .decrypt(stored, &cipher)
+            .await;
+
+        assert!(
+            matches!(opened, Err(Error::OpenedType { .. })),
+            "a sequence should not open as text, got: {opened:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn opens_into_a_sequence_as_a_field_of_a_record() {
+        #[derive(Decrypt, Zeroize)]
+        struct Tagged {
+            tags: Vec<String>,
+        }
+        let (cipher, _) = recording_cipher().await;
+        let record_of = CipherText::Map(vec![(String::from("tags"), stored(&cipher).await)]);
+
+        let opened: Tagged = record()
+            .path(segment!("users"))
+            .field("tags", ciphertext().path(segment!("tags")))
+            .decrypt(record_of, &cipher)
+            .await
+            .expect("the stored sequence should still open");
+
+        assert_eq!(opened.tags, ["admin", "staff"]);
     }
 }

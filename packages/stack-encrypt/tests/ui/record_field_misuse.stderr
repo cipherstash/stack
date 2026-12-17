@@ -302,6 +302,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` cannot be a field of this rec
    = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
    = note: a record is not a field of a record
    = help: the following other types implement trait `FieldDeclaration<PathLabel>`:
+             `Each<D>` implements `FieldDeclaration<PathLabel>`
              `Partition<A, P>` implements `FieldDeclaration<PathLabel>`
              `stack_encrypt::encrypt::Bind<A, B>` implements `FieldDeclaration<PathLabel>`
              `stack_encrypt::encrypt::Passthrough` implements `FieldDeclaration<PathLabel>`
@@ -330,6 +331,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
    = note: a record is not a field of a record
    = help: the following other types implement trait `FieldDeclaration<PathLabel>`:
+             `Each<D>` implements `FieldDeclaration<PathLabel>`
              `Partition<A, P>` implements `FieldDeclaration<PathLabel>`
              `stack_encrypt::encrypt::Bind<A, B>` implements `FieldDeclaration<PathLabel>`
              `stack_encrypt::encrypt::Passthrough` implements `FieldDeclaration<PathLabel>`
