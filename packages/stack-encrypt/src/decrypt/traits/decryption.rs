@@ -92,12 +92,13 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// ```
     /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, CipherText, Error, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
     /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();

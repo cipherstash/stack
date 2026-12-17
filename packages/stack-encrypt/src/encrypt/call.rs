@@ -26,12 +26,13 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// ```
 /// use stack_encrypt::context::{given, TenantId};
 /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-/// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::{segment, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+/// // the environment, or from the profile that `npx stash auth login` writes.
 /// let cipher = StackCipher::builder()
-///     .kms(FakeDataKeySource::new())
+/// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
 ///     .init()
 ///     .await?;
 /// let keyset = cipher.default_keyset();
@@ -55,12 +56,13 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// ```compile_fail
 /// use stack_encrypt::context::{given, TenantId};
 /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-/// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::{segment, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+/// // the environment, or from the profile that `npx stash auth login` writes.
 /// let cipher = StackCipher::builder()
-///     .kms(FakeDataKeySource::new())
+/// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
 ///     .init()
 ///     .await?;
 /// let keyset = cipher.default_keyset();
@@ -126,12 +128,13 @@ where
     /// ```
     /// use stack_encrypt::context::{given, TenantId};
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
     /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
@@ -157,12 +160,13 @@ where
     /// ```compile_fail
     /// use stack_encrypt::context::TenantId;
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
     /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
@@ -180,12 +184,13 @@ where
     /// ```compile_fail
     /// use stack_encrypt::context::{given, TenantId};
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
     /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
@@ -231,12 +236,13 @@ where
     /// use stack_encrypt::context::{given, UniqueId};
     /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, Error, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
     /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
@@ -269,12 +275,13 @@ where
     /// ```
     /// use stack_encrypt::context::{given, TenantId, UniqueId};
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
     /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();
@@ -335,12 +342,13 @@ where
     /// ```
     /// use stack_encrypt::context::{given, TenantId};
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+    /// // the environment, or from the profile that `npx stash auth login` writes.
     /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
+    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
     ///     .init()
     ///     .await?;
     /// let keyset = cipher.default_keyset();

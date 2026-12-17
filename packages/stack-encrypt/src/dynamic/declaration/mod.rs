@@ -154,12 +154,13 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
 /// use stack_encrypt::dynamic::DynamicDeclaration;
 /// use stack_encrypt::encrypt::EncryptionDeclaration as _;
-/// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::StackCipher;
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
+/// // the environment, or from the profile that `npx stash auth login` writes.
 /// let cipher = StackCipher::builder()
-///     .kms(FakeDataKeySource::new())
+/// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
 ///     .init()
 ///     .await?;
 /// let email: DynamicDeclaration =
