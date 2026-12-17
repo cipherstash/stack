@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A declaration encrypts and decrypts a value or a record, under a
+  context.** A declaration says how a value is sealed, and under which
+  context. The value is walked once.
+  - `encrypt::ciphertext()` seals a value, and `encrypt::passthrough()`
+    keeps it in the clear. The `encrypt::Declaration` trait adds a context
+    component to one: `path`, then `partition`, then `bind`. The compiler
+    refuses another order, and a ciphertext with no path.
+  - A path segment is a `context::PathSegment`, which the `segment!` macro
+    checks when the program compiles. A partition is a
+    `context::TenantId`, and a bind is a `context::UniqueId`. Each is a
+    pair of its name and its value in the context.
+  - A value in a declaration is never empty: an integer, or a value that
+    implements `IntoNonEmpty`. `context::given::<T>()` takes the value
+    from the caller at each call, with `with_partition` or `with_bind`.
+    `context::label(..)` keeps a component beside the sealed value, so
+    that decryption reads it back.
+  - `EncryptionDeclaration::encrypt` returns an `encrypt::EncryptCall`,
+    and `decrypt::DecryptionDeclaration::decrypt` returns a
+    `decrypt::DecryptCall`. `DecryptCall::expect` says what the caller
+    expects a label to be.
+  - `encrypt::record()` is a record: a value with named fields, each with
+    a declaration of its own, added with `field` or `passthrough`. A
+    record whose fields repeat a name, or that has two ciphertext fields
+    of one context, is refused before the value is walked. A record that
+    lacks a field does not decrypt.
+  - With the `dynamic` feature, `dynamic::DynamicDeclaration` reads a
+    declaration from data, and a declaration in Rust is written as the
+    same data. A declaration with no lossless form as data is refused with
+    `dynamic::NotDynamic`.
+
 - **The ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept
   beside what it is bound to.
