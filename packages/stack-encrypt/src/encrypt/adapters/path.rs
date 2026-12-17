@@ -397,61 +397,38 @@ mod tests {
         }
     }
 
-    mod given_a_segment_that_is_not_plain {
+    mod given_a_segment_that_the_descriptor_escapes {
         use super::*;
-        use crate::context::PathSegment;
-        use crate::plan::PlanError;
-        use crate::{nonempty, LabelError};
-
-        /// A segment that `segment!` refuses, made without the macro.
-        fn joined() -> PathSegment {
-            PathSegment::__checked(nonempty!("users/email"))
-        }
 
         #[tokio::test]
-        async fn does_not_encrypt() {
+        async fn seals_under_its_text() {
             let cipher = cipher().await;
+            let declaration = ciphertext().path(segment!("users/email"));
 
-            let refused = ciphertext()
-                .path(joined())
-                .encrypt(7u64, &cipher.default_keyset())
-                .await
-                .err();
+            let encrypted = seal(&cipher, declaration, OuterContext::empty()).await;
 
-            assert!(
-                matches!(
-                    refused,
-                    Some(Error::Plan(PlanError::ContextLabel(
-                        LabelError::Separator { index: 0 }
-                    )))
-                ),
-                "expected `PlanError::ContextLabel`, got: {refused:?}"
+            let opened: Result<u64, _> =
+                cipher.decrypt(sealed_node(encrypted), "users/email").await;
+            assert_eq!(
+                opened.expect("the text `users/email` should open the ciphertext"),
+                7,
+                "the value should be sealed under the one segment `users/email`"
             );
         }
 
         #[tokio::test]
-        async fn does_not_decrypt() {
+        async fn does_not_seal_under_the_two_segments_that_it_looks_like() {
             let cipher = cipher().await;
-            let encrypted = ciphertext()
-                .path(segment!("users"))
-                .encrypt(7u64, &cipher.default_keyset())
-                .await
-                .expect("a plain segment should encrypt");
+            let declaration = ciphertext().path(segment!("users/email"));
 
-            let refused = ciphertext()
-                .path(joined())
-                .decrypt::<u64, _>(encrypted, &cipher)
-                .await
-                .err();
+            let encrypted = seal(&cipher, declaration, OuterContext::empty()).await;
 
+            let opened: Result<u64, _> = cipher
+                .decrypt(sealed_node(encrypted), ("users", "email"))
+                .await;
             assert!(
-                matches!(
-                    refused,
-                    Some(Error::Plan(PlanError::ContextLabel(
-                        LabelError::Separator { index: 0 }
-                    )))
-                ),
-                "expected `PlanError::ContextLabel`, got: {refused:?}"
+                matches!(opened, Err(Error::Aead)),
+                "expected `Error::Aead` under `(users, email)`, got: {opened:?}"
             );
         }
     }

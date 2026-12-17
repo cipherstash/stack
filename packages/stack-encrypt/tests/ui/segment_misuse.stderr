@@ -1,0 +1,17 @@
+error: a path segment cannot be empty: name the data, such as `segment!("users")`
+ --> tests/ui/segment_misuse.rs:8:22
+  |
+8 |     let _ = segment!("");
+  |                      ^^
+
+error: `segment!` takes one string literal, such as `segment!("users")`
+  --> tests/ui/segment_misuse.rs:13:22
+   |
+13 |     let _ = segment!(name);
+   |                      ^^^^
+
+error: `segment!` takes one string literal, such as `segment!("users")`
+  --> tests/ui/segment_misuse.rs:16:22
+   |
+16 |     let _ = segment!(42);
+   |                      ^^

@@ -4,7 +4,7 @@ use crate::context::path::PATH;
 use crate::context::{named, value_in, GivenComponents};
 use crate::encrypt::outputs;
 use crate::error::refusal::{self, Reason};
-use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
+use crate::{ContextPiece, Descriptor, Error, StackCipherText};
 
 /// The accumulator of the fold of a declaration: the context that the
 /// declaration says.
@@ -75,8 +75,6 @@ struct Component {
 /// Why no ciphertext may be sealed or opened under an outer context.
 #[derive(Clone, Debug, PartialEq)]
 enum Refusal {
-    /// A path segment is not plain text.
-    PathNotPlain(LabelError),
     /// A component has no value: the caller gave none for a `given` one,
     /// or a label was not read. The types of a call refuse this, so it is
     /// an internal error.
@@ -138,11 +136,6 @@ impl OuterContext {
         }
     }
 
-    /// Refuse a path segment that is not plain text.
-    pub(crate) fn refuse_path(&mut self, why: LabelError) {
-        self.refuse(Refusal::PathNotPlain(why));
-    }
-
     /// The value that the caller gave, or the unit context and a refusal
     /// when the caller gave none.
     fn taken(&mut self, value: Option<ContextPiece<'static>>) -> ContextPiece<'static> {
@@ -157,8 +150,6 @@ impl OuterContext {
     ///
     /// # Errors
     ///
-    /// - [`PlanError::ContextLabel`](crate::plan::PlanError::ContextLabel)
-    ///   when a path segment is not plain text;
     /// - a refusal of the encrypted value when a label could not be read
     ///   from it;
     /// - [`Error::ContextMismatch`] when a label differs from the
@@ -168,9 +159,6 @@ impl OuterContext {
         match &self.refusal {
             None if self.lacks_a_value() => Err(refusal::Error::Internal.into_crate()),
             None => Ok(()),
-            Some(Refusal::PathNotPlain(why)) => {
-                Err(crate::plan::PlanError::ContextLabel(*why).into())
-            }
             Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into_crate()),
             Some(Refusal::NoLabel(reason)) => Err(refusal::Error::bad_record(*reason).into_crate()),
             Some(Refusal::LabelDiffers(label)) => Err(differs(label)),
@@ -644,47 +632,6 @@ mod tests {
         }
     }
 
-    mod given_a_path_segment_that_is_not_plain {
-        use super::*;
-
-        #[test]
-        fn refuses_with_the_reason() {
-            let mut outer = OuterContext::empty();
-
-            outer.refuse_path(LabelError::Separator { index: 0 });
-
-            let refused = outer.check().err();
-            assert!(
-                matches!(
-                    refused,
-                    Some(Error::Plan(crate::plan::PlanError::ContextLabel(
-                        LabelError::Separator { index: 0 }
-                    )))
-                ),
-                "expected `PlanError::ContextLabel`, got: {refused:?}"
-            );
-        }
-
-        #[test]
-        fn keeps_the_first_refusal() {
-            let mut outer = OuterContext::empty();
-
-            outer.refuse_path(LabelError::Separator { index: 0 });
-            outer.refuse_path(LabelError::Separator { index: 1 });
-
-            let refused = outer.check().err();
-            assert!(
-                matches!(
-                    refused,
-                    Some(Error::Plan(crate::plan::PlanError::ContextLabel(
-                        LabelError::Separator { index: 0 }
-                    )))
-                ),
-                "expected the first refusal, the separator at 0, got: {refused:?}"
-            );
-        }
-    }
-
     mod given_the_paths_of_a_record {
         use super::*;
 
@@ -769,15 +716,16 @@ mod tests {
         }
 
         #[test]
-        fn keeps_the_refusal_of_a_path_of_the_record() {
-            let mut users = with_paths(["users"]);
-            users.refuse_path(LabelError::Separator { index: 0 });
+        fn keeps_the_refusal_of_the_record() {
+            // A partition with no value is refused. A record hands its
+            // field only its paths, but its refusal still goes with them.
+            let users = with_paths(["users"]).preceded_by_partition(None, None);
 
             let field = with_paths(["email"]).in_record(users);
 
             assert!(
-                field.check().is_err(),
-                "a record with a path that is refused should refuse its fields"
+                is_internal(&field),
+                "a record that is refused should refuse its fields"
             );
         }
     }
