@@ -885,7 +885,7 @@ the plaintext struct must implement `Encrypt`. The derive attribute is
   `path = ".."` overrides it.
 
 A newtype that derives `Encrypt` has the shape of its inner type. Decided
-on 17 December 2026, and built in the pull request of item 3 of the order
+on 17 December 2026, and built in PR #2127, item 3 of the order
 below. The derive writes one impl for each shape: `Scalar`, `EncryptSeq`,
 and `EncryptMap`, for the newtype and for a borrow of it. Each impl has a
 bound on the inner type, written as `for<'__a> String: Scalar`. An impl
@@ -2235,7 +2235,7 @@ step" below lists them.
 7. **The derive** writes a struct's record: `record()`, with a named
    field for each field of the struct. The plaintext struct has
    `#[derive(Encrypt)]`. A derived newtype has the shape of its inner type:
-   built in a pull request of its own, before this one.
+   built in PR #2127, before this one.
 8. **The plan** is the serialized form of a declaration. The dynamic
    record path encrypts, decrypts, and queries through it. This step may
    take two or three pull requests.
@@ -2303,7 +2303,7 @@ issue for each. Each issue is a sub-issue of #2085:
 |---:|---|---|
 | 1 | `Seq`, a wrapper type that makes an iterator a sequence (#2123) | Built, in PR #2124. Not merged yet |
 | 2 | Docs: this document gets the decisions of 17 December 2026 (#2125) | Built, in the pull request of #2125. Not merged yet |
-| 3 | A derived newtype has the shape of its inner type | Built. Not merged yet |
+| 3 | A derived newtype has the shape of its inner type (#2012) | Built, in PR #2127. Not merged yet |
 | 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` | No |
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ | No |
 | 6 | A path segment is any text that is not empty. The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). `Descriptor::is_plain`, the view of the contexts, `Label`, and `label_segments.json` keep the rule. So no descriptor changes for a context that is accepted today | No |
