@@ -737,6 +737,25 @@ fn uuid_is_sixteen_bytes() {
     );
 }
 
+/// An iterator that gives `1` and `2`, then `None`, then `3` and `4`, then
+/// `None` for good. The contract of `Iterator::next` allows items after a
+/// `None`. Each item that the iterator gives adds one to `drawn`.
+fn resumes_after_a_none(drawn: &std::cell::Cell<usize>) -> impl Iterator<Item = u32> + '_ {
+    let mut calls = 0;
+    std::iter::from_fn(move || {
+        calls += 1;
+        let item = match calls {
+            1 => Some(1),
+            2 => Some(2),
+            4 => Some(3),
+            5 => Some(4),
+            _ => None,
+        };
+        drawn.set(drawn.get() + usize::from(item.is_some()));
+        item
+    })
+}
+
 mod given_an_iterator_in_a_seq {
     use super::*;
     use crate::{to_frame, Decrypt, EncryptSeq, Seq};
@@ -773,6 +792,25 @@ mod given_an_iterator_in_a_seq {
             after_the_start(record(Seq(rows().into_iter())).expect("ok")),
             after_the_start(record(rows()).expect("ok")),
             "the elements should be those of a `Vec`"
+        );
+    }
+
+    #[test]
+    fn ends_at_the_first_none_as_collect_does() {
+        let collected: Vec<u32> = resumes_after_a_none(&std::cell::Cell::new(0)).collect();
+        let drawn = std::cell::Cell::new(0);
+
+        let events = record(Seq(resumes_after_a_none(&drawn))).expect("ok");
+
+        assert_eq!(
+            after_the_start(events),
+            after_the_start(record(collected).expect("ok")),
+            "the elements should be those of the `Vec` that `collect` gives"
+        );
+        assert_eq!(
+            drawn.get(),
+            2,
+            "the walk should draw no item after the first `None`"
         );
     }
 
@@ -900,6 +938,45 @@ mod given_a_seq_whose_walk_stops {
             drawn.get(),
             4,
             "the walk should draw the items it did not reach"
+        );
+    }
+
+    #[test]
+    fn draws_the_items_left_up_to_the_first_none_and_no_more() {
+        // The sink refuses the first element. The walk discards the item
+        // drawn for it, then draws the second item and discards it. Then
+        // the iterator gives `None`.
+        let drawn = std::cell::Cell::new(0);
+
+        Seq(resumes_after_a_none(&drawn))
+            .visit(StopAfter::new(0))
+            .expect_err("should stop");
+
+        assert_eq!(
+            drawn.get(),
+            2,
+            "the walk should draw the items left up to the first `None`, and no more"
+        );
+    }
+
+    #[test]
+    fn draws_no_item_after_the_first_none_of_an_inner_seq_that_ended() {
+        // Each item is an inner `Seq`. The walk of the first inner `Seq`
+        // reaches its `None` and ends. Then the sink refuses the second
+        // element of the outer `Seq`. The walk gives the second inner
+        // `Seq` to the discarding sink. That walk reaches its own `None`
+        // too.
+        let drawn = std::cell::Cell::new(0);
+        let items = [resumes_after_a_none(&drawn), resumes_after_a_none(&drawn)].map(Seq);
+
+        Seq(items)
+            .visit(StopAfter::new(3))
+            .expect_err("should stop");
+
+        assert_eq!(
+            drawn.get(),
+            4,
+            "each inner walk should draw no item after its first `None`"
         );
     }
 }

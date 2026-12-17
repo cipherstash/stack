@@ -37,7 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `Seq<I>` makes an iterator a sequence: `Seq(rows.map(..))`. `Seq` takes a value that has `into_iter`. Each item is one element, in the order of the iterator. `Seq` is an `Encrypt` and an `EncryptSeq`, and nothing else. The walk of a `Seq` gives the elements that a `Vec` of the same items gives, so the stored form is the same (#2123).
   The walk opens the sequence with no length. The `size_hint` of an iterator can be wrong, and the frame writer refuses a wrong length.
-  When a sink refuses an element, the walk still draws every item that is left, and gives each to a sink that discards it. So the owned scalars among them are wiped, as for a `Vec`.
+  When a sink refuses an element, the walk still draws the items that are left, up to the first `None`. The walk gives each to a sink that discards it. So the owned scalars among them are wiped, as for a `Vec`.
+  The walk ends at the first `None` of the iterator, as `collect` does. The walk draws no item that the iterator gives after that `None`.
   An iterator is still not a sequence on its own, so a `Vec<u8>`, an `Option`, and a map keep their shapes.
 - A protected value has the shape of the value inside it. `Protected<T>`, `&Protected<T>`, `ProtectedRef<'_, T>`, and `&ProtectedRef<'_, T>` are an `EncryptMap` when `T` is a map, and an `EncryptSeq` when `T` is a sequence. The same four forms of an `Option` of a scalar are a `ScalarOrNull`. Each form was already a `Scalar` when `T` is one.
 - `plaintext::Discard<E>`: a sink that takes every shape and keeps nothing. `E` is the error type of the walk. A sink that ignores a passthrough subtree hands one out.

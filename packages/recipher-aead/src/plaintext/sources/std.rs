@@ -939,7 +939,8 @@ impl<T: EncryptRef> EncryptSeq for &[T] {
 ///
 /// `Seq` takes a value that has `into_iter`: an iterator, or a collection.
 /// Each item is one element of the sequence, in the order of the iterator.
-/// An item is any [`Encrypt`] source. The walk of a `Seq` gives each sink
+/// The sequence ends at the first `None` of the iterator, as `collect`
+/// does. An item is any [`Encrypt`] source. The walk of a `Seq` gives each sink
 /// the same elements as the walk of a `Vec` of the same items. So the
 /// stored form is the same, and the sink of a `Vec` reads it back.
 ///
@@ -981,11 +982,16 @@ impl<T: EncryptRef> EncryptSeq for &[T] {
 /// # A walk that stops part way
 ///
 /// When a sink refuses an element, the walk still draws every item that is
-/// left. The walk gives each of those items to a sink that discards it. So
-/// every owned scalar among them is wiped, as the walk of an owned `Vec`
-/// wipes them. The walk therefore draws every item before it returns,
-/// whether the walk ends or stops. An iterator that reads rows from a store
-/// reads all of them.
+/// left, up to the first `None` of the iterator. The walk gives each of
+/// those items to a sink that discards it. So every owned scalar among them
+/// is wiped, as the walk of an owned `Vec` wipes them. The walk therefore
+/// draws every item up to the first `None` before it returns, whether the
+/// walk ends or stops. An iterator that reads rows from a store reads all
+/// of them.
+///
+/// The walk never draws an item after the first `None`. The contract of
+/// [`Iterator::next`] lets an iterator give items again after a `None`.
+/// Those items stay in the iterator. The walk does not wipe them.
 ///
 /// `Debug` prints no item.
 #[derive(OpaqueDebug)]
@@ -1010,7 +1016,9 @@ where
     I::Item: Encrypt,
 {
     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
-        let mut items = self.0.into_iter();
+        // One fused iterator for the walk and the drain. So the drain
+        // draws nothing after the first `None`, even when the walk saw it.
+        let mut items = self.0.into_iter().fuse();
         let result = visit_drawing(sink, &mut items);
         items.for_each(discard_one);
         result
@@ -1019,12 +1027,14 @@ where
 
 /// Walk the items in order, each into the sink of its own element. An
 /// item is drawn before its element sink exists. So when the sink refuses
-/// the element, this function discards the item. The items not drawn yet
-/// are still in `items`.
+/// the element, this function discards the item. The walk ends at the
+/// first `None` of `items`. The items not drawn yet are still in `items`.
+/// `items` is fused. So after a walk that saw the first `None`, `items`
+/// gives nothing more.
 fn visit_drawing<S, I>(sink: S, items: &mut I) -> Result<S::Ok, S::Error>
 where
     S: TakesSeq,
-    I: Iterator,
+    I: core::iter::FusedIterator,
     I::Item: Encrypt,
 {
     let mut seq = sink.seq(None)?;
