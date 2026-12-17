@@ -79,18 +79,37 @@ pub struct Sequence;
 /// declaration inside is given once, with the call. It is the partition
 /// or the bind of every element.
 ///
-/// # What a sequence does not authenticate
+/// # A sequence is a batch, and each element is stored alone
 ///
-/// Each element is sealed alone, under the same context. So nothing
-/// authenticates the order of the elements, how many there are, or which
-/// sequence an element is in. Anyone who can write the encrypted value
-/// can reorder the elements, remove one, repeat one, or move one to
-/// another sequence that has the same context.
+/// A sequence is many values in one call, such as many rows of a table.
+/// The call seals each element alone, as a single value. The declaration
+/// inside `each(..)` then opens one element without the others.
 ///
-/// A bind ties every element to one value, such as the ID of a row. Then
-/// an element does not open in the sequence of another row. A bind does
-/// not tie an element to its place in the sequence. When the place or the
-/// count matters, put it in the value of each element.
+/// So nothing in the encrypted value is about the sequence itself. An
+/// element is not tied to its position, to the other elements, or to this
+/// sequence. An empty sequence is an empty list, with no marker in it.
+///
+/// Anyone who can write the stored values can do these things, and
+/// decryption reports no error:
+///
+/// - reorder the elements;
+/// - remove one element, or every element;
+/// - repeat an element;
+/// - move an element to another sequence that has the same context, or to
+///   a single value that has the same context.
+///
+/// Every stored list and map follows this rule, because stored values are
+/// the rows and the columns of a database. A query returns rows in any
+/// order, and often returns only some of them.
+///
+/// To tie every element to one row, give the declaration inside a bind,
+/// such as the ID of the row. An element then does not open under the ID
+/// of another row. A bind does not tie an element to its position.
+///
+/// A sequence never binds positions. A caller who needs a list
+/// authenticated as a whole, with its order and its length, will ask for
+/// that with a wrapper type. That type does not exist yet. Until it does,
+/// put the position or the count in the value of each element.
 ///
 /// # Where a sequence goes
 ///
@@ -105,6 +124,13 @@ pub struct Sequence;
 ///
 /// A sequence is not a side of a [`zip`](Declaration::zip), and it has no
 /// form as data: a `DynamicDeclaration` is never a sequence.
+//
+// For maintainers: two decision records give the reasons for the rule in
+// "Each element is stored alone". A doc comment must not name a record, so
+// the paths are here:
+//
+// - `packages/stack-encrypt/docs/adr/0010-what-a-stored-value-authenticates.md`
+// - `packages/recipher-aead/docs/adr/0002-leaves-are-authenticated-container-membership-and-order-are-not.md`
 pub fn sequence() -> Sequence {
     Sequence
 }

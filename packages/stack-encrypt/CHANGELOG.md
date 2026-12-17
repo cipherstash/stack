@@ -70,7 +70,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `row()` returns its position, counted from 0. A record in a batch
     names the row and the field. An error that a value in the row returns
     itself names no row.
-  - A sequence is not a side of a `zip`, and it has no form as data.
+  - A sequence is not a side of a `zip`.
+  - Three kinds of value have no declaration yet:
+    - a list that can be null, such as `Option<Vec<T>>`, because a
+      sequence takes no null;
+    - a field whose value is a struct, a map, or a list of structs,
+      because a record is not a field of a record;
+    - a list in a declaration that is data, because the data has no form
+      for a sequence.
   - `Reason::NotAnArray` (`not_an_array`) is new. A value that is not a
     sequence has it, where a sequence encrypts or decrypts.
 
