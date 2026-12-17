@@ -129,6 +129,20 @@
 //! requests no key. The type gets an empty map. An entry that no field
 //! takes is not read.
 //!
+//! A partition or a bind of the record can be a
+//! [label](crate::context::label()). Each ciphertext field then stores a
+//! copy of the label. A field that is a [`sequence()`] stores a copy in
+//! each element.
+//!
+//! To decrypt, the record compares the copies before any key is
+//! requested. Two values for one label are refused with
+//! [`Error::ContextMismatch`](crate::Error::ContextMismatch). So a field
+//! that was moved from the record of another tenant does not open.
+//!
+//! The check does not find a whole record of another tenant: its copies
+//! agree. Say the tenant that the caller expects with
+//! [`expect`](crate::decrypt::DecryptCall::expect) to refuse that record.
+//!
 //! # A sequence
 //!
 //! [`sequence()`] encrypts many values in one call, such as many rows of a

@@ -396,6 +396,12 @@ fn read(encrypted: &mut StackCipherText, key: &str) -> Result<ContextPiece<'stat
     value_in(&frame).ok_or(Reason::NotLabel)
 }
 
+/// The error for a stored record with two values for the label under
+/// `key`. It has `value`, the label of one copy, under its name.
+pub(crate) fn label_differs(key: &'static str, value: ContextPiece<'static>) -> Error {
+    differs(&named::pair(key, value))
+}
+
 /// The error for a label that differs. It has the label that was read.
 fn differs(label: &ContextPiece<'static>) -> Error {
     Error::ContextMismatch {

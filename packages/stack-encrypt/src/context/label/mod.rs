@@ -48,6 +48,11 @@ use crate::ContextPiece;
 /// is refused before any key is requested. A declaration that names a
 /// label refuses an encrypted value that does not have it.
 ///
+/// A labelled partition or bind of a [record](crate::encrypt::record())
+/// is a label of every ciphertext field. Each one stores a copy. The record
+/// refuses a stored record whose copies have two values, before any key is
+/// requested. The docs of `record()` say what that check does not find.
+///
 /// [`label`] makes a label from these values:
 ///
 /// | Type | Allowed |
@@ -300,6 +305,10 @@ where
 ///         .pending()
 /// }
 /// ```
+///
+/// In a [record](crate::encrypt::record()), each ciphertext field stores a
+/// copy of a label of the record. The record compares the copies before
+/// any key is requested.
 ///
 /// The value of a labelled `TenantId` or `UniqueId` is written beside the
 /// ciphertext. So its type needs a form there: see [`LabelValue`].
