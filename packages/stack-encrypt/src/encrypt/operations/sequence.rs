@@ -4,12 +4,13 @@
 //! The value is a sequence: a value with elements, such as a `Vec`. One
 //! declaration, given to [`each`](Sequence::each), encrypts every element.
 //!
-//! A `sequence()` differs from the other declarations in two ways:
+//! A `sequence()` is an operation: it starts a declaration, as
+//! [`ciphertext()`](crate::encrypt::ciphertext) does. A `sequence()`
+//! differs from a `ciphertext()` in two ways:
 //!
-//! - A `sequence()` writes no output of its own. So a `sequence()` is not
-//!   an operation, as [`ciphertext()`](crate::encrypt::ciphertext) is. This
-//!   file is beside the operations because a `sequence()` also starts a
-//!   chain.
+//! - A `sequence()` writes no output of its own. Each element of the
+//!   encrypted value is what the declaration given to `each(..)` writes
+//!   for that element.
 //! - A `sequence()` adds nothing to the context. So a `sequence()` is not
 //!   an adapter, as [`path`](crate::encrypt::Declaration::path) is.
 

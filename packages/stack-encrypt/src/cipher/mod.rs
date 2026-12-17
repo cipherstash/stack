@@ -259,6 +259,10 @@ impl StackCipher<StackKms<stack_auth::AutoStrategy>> {
     /// Build a cipher with credentials read from the environment, or from
     /// the CLI's login if the variables are not set.
     ///
+    /// The function needs the `http` feature. The feature is on by default.
+    /// With the feature off, the cipher takes a key source with
+    /// [`StackCipher::builder().kms(source)`](StackCipherBuilder::kms).
+    ///
     /// This is the only way to build a cipher that reads credentials you did
     /// not name. It reads both of the credentials that ZeroKMS needs:
     ///

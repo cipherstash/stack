@@ -1,12 +1,13 @@
-//! The declarations that a chain starts with: [`ciphertext()`],
-//! [`passthrough()`], and [`sequence()`].
+//! Three of the four operations: [`ciphertext()`], [`passthrough()`], and
+//! [`sequence()`].
 //!
-//! A `ciphertext()` and a `passthrough()` are operations: each is a
-//! declaration of one output. A `sequence()` writes no output of its own.
-//! A `sequence()` gives each element to the declaration that it is given.
+//! An operation starts a declaration. A `ciphertext()` and a
+//! `passthrough()` each write one output. A `sequence()` writes no output
+//! of its own. A `sequence()` gives each element to the declaration that it
+//! is given.
 //!
-//! [`record()`](crate::encrypt::record()) also starts a chain. A record has
-//! a module of its own, [`record`](mod@crate::encrypt::record).
+//! [`record()`](crate::encrypt::record()) is the fourth operation. A record
+//! has a module of its own, [`record`](mod@crate::encrypt::record).
 
 mod ciphertext;
 mod passthrough;

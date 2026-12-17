@@ -15,12 +15,15 @@
 //!    the `Pending` is awaited, the keys are requested. The staged value
 //!    is then sealed into the outputs.
 //!
-//! An operation is a declaration of one output:
+//! An operation starts a declaration. An adapter takes a declaration and
+//! returns another one.
 //!
-//! | Operation | Output key | The node |
-//! |---|---|---|
-//! | [`ciphertext()`] | `c` | The sealed value: one scalar, or a null |
-//! | [`passthrough()`] | `passthrough` | The value in the clear, not authenticated |
+//! | Operation | What it writes |
+//! |---|---|
+//! | [`ciphertext()`] | One output under `c`: the sealed value, one scalar or a null |
+//! | [`passthrough()`] | One output under `passthrough`: the value in the clear, not authenticated |
+//! | [`sequence()`] | A sequence: what the declaration inside writes, for each element |
+//! | [`record()`] | A map: what each field's declaration writes, under the field's name |
 //!
 //! A [`ciphertext()`] also writes one node for each
 //! [label](crate::context::label()) of its context, after its own output:
@@ -31,8 +34,8 @@
 //! | A labelled [`TenantId`](crate::context::TenantId) | `tenant_id` | The value, in the clear |
 //! | A labelled [`UniqueId`](crate::context::UniqueId) | `unique_id` | The value, in the clear |
 //!
-//! An adapter takes a declaration and returns a small struct. That struct
-//! is a declaration too, as an adapter of [`Iterator`] is an iterator.
+//! Each adapter returns a small struct. That struct is a declaration too,
+//! as an adapter of [`Iterator`] is an iterator.
 //!
 //! | Adapter | Struct | What it changes |
 //! |---|---|---|
@@ -101,10 +104,11 @@
 //! The record finds the first three while it reads the value. So the
 //! record refuses the call before it seals anything.
 //!
-//! To decrypt, a record opens the fields that the encrypted record has. A
-//! field that the encrypted record lacks is left out, and the type that
-//! the caller decrypts into says what that means. An entry that no field
-//! takes is not read.
+//! To decrypt, a record opens each of its fields, as the declaration of
+//! that field says. An encrypted record that lacks a field of the record
+//! is refused with the reason `field_missing`, before any key is
+//! requested. The error names the field. An entry that no field takes is
+//! not read.
 //!
 //! # A sequence
 //!
@@ -242,8 +246,8 @@
 //! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
 //! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | A record with a path, with a partition, with a bind, or with a field |
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
-//! | [`ZipDeclaration`] | Can be a side of a `zip` | Every operation and adapter here but [`passthrough()`]. A record and a sequence are not |
-//! | [`EncryptFold`] | Has the steps of encryption | Every operation and adapter here, and a sequence of a declaration that has them |
+//! | [`ZipDeclaration`] | Can be a side of a `zip` | [`ciphertext()`], and every adapter here. [`passthrough()`], a record and a sequence are not |
+//! | [`EncryptFold`] | Has the steps of encryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has them, and every adapter here |
 //! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], and an adapter or a sequence of a declaration that has it |
 //! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
 //! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |

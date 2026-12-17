@@ -7,8 +7,12 @@
 //! | `field` | [`WithField`], and the three traits that say what can be a field |
 //! | `sink` | The sink of the walk of a record |
 //!
-//! A record is not an operation: it has no output of its own. It is not an
-//! adapter: it has several declarations inside it, one for each field.
+//! A record is an operation: [`record()`] starts a declaration. A record
+//! writes no output of its own. The encrypted record is a map of what the
+//! declaration of each field writes, under the name of the field.
+//!
+//! A record is not an adapter: a record has several declarations inside
+//! it, one for each field.
 
 mod field;
 mod sink;
