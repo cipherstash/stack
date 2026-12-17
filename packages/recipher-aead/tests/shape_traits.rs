@@ -323,6 +323,54 @@ mod given_a_value_of_any_shape {
     }
 }
 
+mod given_a_checked_sink_that_takes_a_scalar_only {
+    use super::*;
+    use recipher_aead::plaintext::{Checked, ScalarOnly, TakesNull, TakesScalar};
+    use recipher_aead::{FixedType, Logical, Physical, Width};
+
+    /// A sink that takes one scalar, and returns whether that scalar was
+    /// `Physical::Null`.
+    struct ReadsANull;
+
+    impl Sink for ReadsANull {
+        type Ok = bool;
+        type Error = DecodeError;
+        type Checked = Checked<Self, ScalarOnly>;
+
+        fn checked(self) -> Self::Checked {
+            Checked::<_, ScalarOnly>::new(self)
+        }
+    }
+
+    impl TakesScalar for ReadsANull {
+        fn scalar(self, _: Option<Logical>, value: Physical<'_>) -> Result<bool, DecodeError> {
+            Ok(matches!(value, Physical::Null))
+        }
+    }
+
+    #[test]
+    fn an_untyped_null_reaches_the_sink_as_the_scalar_null() {
+        assert_eq!(
+            ReadsANull.checked().null().ok(),
+            Some(true),
+            "the checked sink should give the sink `Physical::Null` as a scalar"
+        );
+    }
+
+    #[test]
+    fn a_typed_null_is_refused() {
+        let ty = FixedType::plain(Width::I64).expect("an i64 has a fixed width");
+
+        let refused = ReadsANull.checked().typed_null(ty);
+
+        assert_eq!(
+            refused.err().map(|refused| refused.to_string()).as_deref(),
+            Some("expected scalar"),
+            "the checked sink should refuse a typed null, and not give it to the sink"
+        );
+    }
+}
+
 mod given_a_passthrough {
     use super::*;
 
