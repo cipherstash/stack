@@ -130,7 +130,7 @@ mod given_a_record_with_a_labelled_partition {
             .await
             .expect("the record should open");
 
-        assert_eq!(opened, ada());
+        assert_eq!(opened, ada(), "the record should open to the sealed value");
     }
 
     #[tokio::test]
@@ -176,7 +176,7 @@ mod given_a_record_with_a_labelled_partition {
 
         assert!(
             matches!(opened, Err(Error::ContextMismatch { .. })),
-            "got: {opened:?}"
+            "the fields of two tenants should be refused, also when the caller expects tenant 42, got: {opened:?}"
         );
         assert_eq!(retrieve_calls(&sent), 0, "no key should be requested");
     }
@@ -194,7 +194,11 @@ mod given_a_record_with_a_labelled_partition {
             .await
             .expect("a whole record of one tenant should open");
 
-        assert_eq!(opened, bob());
+        assert_eq!(
+            opened,
+            bob(),
+            "the record of tenant 7 should open to the sealed value"
+        );
     }
 
     #[tokio::test]
@@ -310,7 +314,7 @@ mod given_a_record_with_a_labelled_bind {
             .await
             .expect("the record should open");
 
-        assert_eq!(opened, ada());
+        assert_eq!(opened, ada(), "the row should open to the sealed value");
     }
 }
 
@@ -348,7 +352,7 @@ mod given_fields_with_labels_of_their_own {
             .await
             .expect("the record should open");
 
-        assert_eq!(opened, bob());
+        assert_eq!(opened, bob(), "the record should open to the sealed value");
     }
 
     /// The path of a field is a label too. Each field has a path of its
@@ -374,7 +378,7 @@ mod given_fields_with_labels_of_their_own {
             .await
             .expect("the record should open");
 
-        assert_eq!(opened, ada());
+        assert_eq!(opened, ada(), "the record should open to the sealed value");
     }
 }
 
@@ -422,7 +426,11 @@ mod given_one_ciphertext_field {
             .await
             .expect("the record should open");
 
-        assert_eq!(opened, account());
+        assert_eq!(
+            opened,
+            account(),
+            "the record should open to the sealed value"
+        );
     }
 
     /// A field in the clear has no context, so it reads no label. A node
@@ -448,7 +456,11 @@ mod given_one_ciphertext_field {
             .await
             .expect("a node in a field in the clear should not be compared");
 
-        assert_eq!(opened, account());
+        assert_eq!(
+            opened,
+            account(),
+            "the record should open to the sealed value"
+        );
     }
 }
 
@@ -509,7 +521,11 @@ mod given_a_field_that_is_a_sequence {
             .await
             .expect("the record should open");
 
-        assert_eq!(opened, tagged("ada@example.com", ["admin", "staff"]));
+        assert_eq!(
+            opened,
+            tagged("ada@example.com", ["admin", "staff"]),
+            "the record should open to the sealed value"
+        );
     }
 
     #[tokio::test]
@@ -572,7 +588,11 @@ mod given_a_batch_of_records {
             .await
             .expect("each row should open under its own tenant");
 
-        assert_eq!(opened, [ada(), bob()]);
+        assert_eq!(
+            opened,
+            [ada(), bob()],
+            "each row should open to its sealed value"
+        );
     }
 
     #[tokio::test]
