@@ -102,8 +102,11 @@ type Strategy struct {
 	// across one: callers share the strategy without waiting for each
 	// other, and a caller whose token is being exchanged waits inside the
 	// guest instead (see step.go).
-	mu     sync.Mutex
-	closed bool
+	// accessKey is set on an access-key strategy, whose HTTP 401 is a
+	// rejected key (see authExchange.wrap).
+	accessKey bool
+	mu        sync.Mutex
+	closed    bool
 	// closeDone is closed once the first Close has finished, with its
 	// result in closeErr: a later Close waits for it and returns the same.
 	closeDone chan struct{}
@@ -161,6 +164,7 @@ func (s *ProfileStore) AccessKey(ctx context.Context, crn, key string, opts ...S
 	if err != nil {
 		return nil, err
 	}
+	strategy.accessKey = true
 	strategy.startRefreshLoop()
 	return strategy, nil
 }
@@ -380,9 +384,9 @@ func (s *Strategy) Token(ctx context.Context) (string, error) {
 		// A panic of the RoundTripper, recovered where it ran and recorded
 		// here, is raised again on this goroutine, then the caller's.
 		ctx, panicked := withHostPanic(ctx)
-		ctx, status := withAuthHTTPStatus(ctx)
+		ctx, exchange := withAuthExchange(ctx)
 		r.token, r.err = s.token(ctx)
-		r.err = status.wrap(r.err)
+		r.err = exchange.wrap(r.err, s.accessKey)
 		if s.used != nil && r.err == nil {
 			// The token was used: its refresh ahead of expiry is due again.
 			// Only after a success, when no exchange holds the strategy, so
