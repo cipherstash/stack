@@ -184,6 +184,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `EncryptFold::Sink` of `Ciphertext` and of `DynamicCiphertext` is a
     sink that takes a scalar and a null. It was the sink that takes every
     shape.
+  - `EncryptFold::StagedPlaintext` of `Ciphertext` and of
+    `DynamicCiphertext` is `Option<Plaintext>`, which is one plaintext.
+    Before, the type was `Option<Node<Plaintext>>`, which is a tree.
 
 - **`SealedValue` is the one type for one sealed value.** The type
   `Ciphertext` is removed. `keyset.encrypt` returns a `SealedValue`, and
