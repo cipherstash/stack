@@ -59,6 +59,11 @@ struct Wrapper<T>(T);
 #[derive(Encrypt, Debug, Clone, Copy)]
 struct Name<'a>(&'a str);
 
+/// A newtype over a borrowed scalar, with a lifetime whose name starts
+/// with two underscores, as the names that the derive writes do.
+#[derive(Encrypt, Debug, Clone, Copy)]
+struct Label<'__a>(&'__a str);
+
 /// A newtype that implements `Drop`, so its field is taken.
 #[derive(Encrypt, Decrypt, Debug, PartialEq, Zeroize, ZeroizeOnDrop)]
 struct Token(#[aead(take)] String);
@@ -433,6 +438,8 @@ mod given_a_bound_of_each_shape {
         is_a_scalar::<&Wrapper<i64>>();
         is_a_scalar::<Protected<Email>>();
         is_a_scalar::<Name<'static>>();
+        is_a_scalar::<Label<'static>>();
+        is_a_scalar::<&Label<'static>>();
         is_a_scalar::<Token>();
         is_a_scalar_or_a_null::<Email>();
         is_a_scalar_or_a_null::<Option<Email>>();

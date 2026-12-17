@@ -255,6 +255,10 @@ struct NewtypeImpl<'a> {
 /// where the impl is written. That bound does not compile when the inner
 /// type does not have that shape.
 ///
+/// The lifetime of `for<..>` has a name that no lifetime of the newtype
+/// has. A newtype can declare a lifetime named `'__a`. The bound then uses
+/// another name, so that it does not shadow the newtype's lifetime.
+///
 /// Each method calls the method of the same shape on the inner value. So
 /// the compiler checks each body against a sink of one shape. The by-value
 /// method moves the value out as the derived `visit` does: `take` swaps it
@@ -275,6 +279,7 @@ fn newtype_shapes(krate: &syn::Path, input: &DeriveInput, parts: NewtypeImpl<'_>
     let inner = replace_self(&field.ty, &quote!(#name #ty_generics));
     let value = value(field);
     let member = &field.member;
+    let bound = unused_lifetime(ref_generics);
 
     let shapes = [
         (
@@ -300,14 +305,14 @@ fn newtype_shapes(krate: &syn::Path, input: &DeriveInput, parts: NewtypeImpl<'_>
             owned
                 .make_where_clause()
                 .predicates
-                .push(parse_quote!(for<'__a> #inner: #shape_trait));
+                .push(parse_quote!(for<#bound> #inner: #shape_trait));
             let (impl_generics, _, where_clause) = owned.split_for_impl();
 
             let mut borrowed = ref_generics.clone();
             borrowed
                 .make_where_clause()
                 .predicates
-                .push(parse_quote!(for<'__a> &'__r #inner: #shape_trait));
+                .push(parse_quote!(for<#bound> &'__r #inner: #shape_trait));
             let (ref_impl_generics, _, ref_where_clause) = borrowed.split_for_impl();
 
             quote! {
@@ -335,6 +340,21 @@ fn newtype_shapes(krate: &syn::Path, input: &DeriveInput, parts: NewtypeImpl<'_>
             }
         })
         .collect()
+}
+
+/// A lifetime named `'__a`, or `'__a` with a number after it, that no
+/// lifetime of `generics` has.
+fn unused_lifetime(generics: &syn::Generics) -> syn::Lifetime {
+    let mut name = String::from("__a");
+    let mut number = 0_usize;
+    while generics
+        .lifetimes()
+        .any(|param| param.lifetime.ident == name)
+    {
+        number += 1;
+        name = format!("__a{number}");
+    }
+    syn::Lifetime::new(&format!("'{name}"), proc_macro2::Span::call_site())
 }
 
 /// `ty` with each `Self` in it replaced by `with`.
@@ -969,6 +989,37 @@ mod tests {
         ));
         assert_contains(&out, quote!(for<'__a> &'__r Vec<(u32, Paired)>));
         assert_lacks(&out, quote!((u32, Self)));
+    }
+
+    /// The lifetime of each bound has a name that the newtype does not
+    /// declare. A newtype that declares `'__a` gets `'__a1` in its bounds,
+    /// so the bound does not shadow the newtype's lifetime.
+    #[rustfmt::skip]
+    #[test]
+    fn a_newtype_that_declares_the_lifetime_of_the_bound_gets_another_name() {
+        let out = expand(parse_quote!(
+            struct Label<'__a>(&'__a str);
+        ));
+
+        for (shape, _) in shapes() {
+            assert_contains(
+                &out,
+                quote!(impl<'__a> #shape for Label<'__a> where for<'__a1> &'__a str: #shape),
+            );
+            assert_contains(
+                &out,
+                quote!(impl<'__r, '__a> #shape for &'__r Label<'__a>
+                    where for<'__a1> &'__r &'__a str: #shape),
+            );
+        }
+        assert_lacks(&out, quote!(for<'__a>));
+
+        let out = expand(parse_quote!(
+            struct Pair<'__a, '__a1>(&'__a &'__a1 str);
+        ));
+        assert_contains(&out, quote!(for<'__a2>));
+        assert_lacks(&out, quote!(for<'__a>));
+        assert_lacks(&out, quote!(for<'__a1>));
     }
 
     /// The by-reference impl walks the same entries without moving anything;
