@@ -218,13 +218,18 @@
 //! }
 //! ```
 //!
-//! The compiler checks the value that is given to the call. Two checks are
-//! made when the code runs:
+//! The compiler checks the value that is given to the call. The compiler
+//! does not check three things:
 //!
-//! - the value of each field of a record. A record joins its fields to the
-//!   entries of the value by name;
-//! - a value given to a declaration that is data, and a value decrypted
-//!   from a [`passthrough()`] or from such a declaration.
+//! - The value of each field of a record. A record joins its fields to the
+//!   entries of the value by name, when the code runs. A ciphertext that
+//!   is a field takes a value of any shape. That ciphertext seals a struct
+//!   or a list as a tree of values.
+//! - A value given to a declaration that is data. A ciphertext or a
+//!   passthrough in the data takes a value of any shape.
+//! - The type that a [`passthrough()`], or a declaration that is data,
+//!   decrypts into. The decrypt checks the value against that type when
+//!   the code runs.
 //!
 //! A function that returns a declaration as `impl EncryptionDeclaration`
 //! also says what it encrypts:

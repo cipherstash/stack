@@ -424,8 +424,9 @@ where
             return Err(Unencryptable::DuplicateKey);
         }
         field.walked = true;
-        // The value of a field has any shape, so the field's sink checks
-        // the shape when the code runs.
+        // The compiler does not check the shape of a field's value. So the
+        // value goes to the checked sink of the field's declaration. A
+        // ciphertext or a passthrough field takes every shape.
         Ok(Either::Right(self.2.sink(&mut field.staged).checked()))
     }
 
@@ -700,8 +701,9 @@ where
 /// to values. The compiler checks the walk of the value against a sink
 /// that takes a map, and nothing else.
 ///
-/// The value of each field has any shape for the compiler. The sink of the
-/// field checks it when the code runs.
+/// The compiler does not check the value of each field. The value of a
+/// field goes to the checked sink of the field's declaration. A ciphertext
+/// or a passthrough field takes every shape.
 // The compiler reports this impl's own bound, with the text of the trait,
 // and does not go on to the bound inside it.
 #[diagnostic::do_not_recommend]

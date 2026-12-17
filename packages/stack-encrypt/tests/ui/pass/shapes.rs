@@ -99,9 +99,8 @@ where
     let _ = passthrough().encrypt(None::<User>, keyset);
     let _ = passthrough().encrypt(OfAnyShape, keyset);
 
-    // A declaration that is data: a value of any shape. The data says the
-    // operation only when the code runs, and a value of another shape is
-    // refused then.
+    // A declaration that is data: a value of any shape. A ciphertext or a
+    // passthrough in the data takes every shape.
     let _ = data.clone().encrypt(7u64, keyset);
     let _ = data.clone().encrypt(user(), keyset);
     let _ = data.encrypt(OfAnyShape, keyset);

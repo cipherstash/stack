@@ -19,7 +19,7 @@ use crate::encrypt::{EncryptFold, WalkError};
 /// | A [`record()`](crate::encrypt::record()) with a field | A struct with named fields, or a map | [`EncryptMap`](recipher_aead::EncryptMap) |
 /// | `a` with a path, a partition or a bind | What `a` encrypts | |
 /// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What both `a` and `b` encrypt | |
-/// | A declaration that is data | A value of any shape. The data says the operation only when the code runs, so a value of another shape is refused then | [`Encrypt`](crate::Encrypt) |
+/// | A declaration that is data | A value of any shape. A ciphertext or a passthrough in the data takes every shape | [`Encrypt`](crate::Encrypt) |
 ///
 /// A struct is not one scalar, so a ciphertext does not encrypt it:
 ///
