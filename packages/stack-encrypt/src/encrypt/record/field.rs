@@ -12,8 +12,8 @@ use recipher_aead::{Decrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal,
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{
-    AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
-    TenantId, UniqueId,
+    label_differs, value_in, AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled,
+    OuterContext, PathSegment, TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
 use crate::encrypt::record::sink::RecordSink;
@@ -668,14 +668,19 @@ where
 }
 
 /// The fields of a record, by reference: the name and the context of each.
+/// Also the labels of the record.
 ///
 /// Only this crate implements this trait, and only this crate calls its
-/// method.
+/// methods.
 #[doc(hidden)]
 pub trait RecordFields {
     /// Add the name and the context of each field to `fields`, in the order
     /// of the declaration. A field in the clear has no context.
     fn fields(&self, fields: &mut Vec<(&'static str, Option<ContextPiece<'static>>)>);
+
+    /// Add the key of each partition and each bind of the record that is a
+    /// label to `keys`. A label of a field's own is not added.
+    fn labels(&self, keys: &mut Vec<&'static str>);
 }
 
 /// A record with no field yet has none to add.
@@ -684,6 +689,10 @@ where
     R: RecordBase,
 {
     fn fields(&self, _: &mut Vec<(&'static str, Option<ContextPiece<'static>>)>) {}
+
+    fn labels(&self, keys: &mut Vec<&'static str>) {
+        RecordBase::labels(self, keys);
+    }
 }
 
 impl<A, D> RecordFields for WithField<A, D>
@@ -694,6 +703,10 @@ where
     fn fields(&self, fields: &mut Vec<(&'static str, Option<ContextPiece<'static>>)>) {
         self.0.fields(fields);
         fields.push((self.1, self.2.field_context(OuterContext::empty())));
+    }
+
+    fn labels(&self, keys: &mut Vec<&'static str>) {
+        self.0.labels(keys);
     }
 }
 
@@ -727,6 +740,55 @@ where
         context.is_some() && earlier(*place).any(|(_, other)| other == context)
     });
     one_context.map(|(_, (name, _))| refused(Reason::SharedIdentity, name))
+}
+
+/// Why the stored record `encrypted` cannot be opened as `record`: two
+/// copies of one label of the record differ.
+///
+/// A partition or a bind of a record is the partition or the bind of
+/// every field. So each ciphertext field stores a copy of each label of
+/// the record. A field that is a `sequence()` stores a copy in each
+/// element. A field in the clear stores none. A label of a field's own is
+/// not compared.
+///
+/// The copies are compared as values, not as bytes. A copy whose bytes
+/// are not the value of a label is left out. The field that reads that
+/// copy refuses it with `not_label`.
+///
+/// # Errors
+///
+/// [`Error::ContextMismatch`] when two copies of one label have two
+/// values. It has the first copy that differs from the copy of the first
+/// field, in the order of the declaration.
+fn copies_differ<R>(record: &R, encrypted: &StackCipherText) -> Option<Error>
+where
+    R: RecordFields,
+{
+    let mut keys = Vec::new();
+    record.labels(&mut keys);
+    if keys.is_empty() {
+        return None;
+    }
+    let mut fields = Vec::new();
+    record.fields(&mut fields);
+    let with_a_context = fields
+        .iter()
+        .filter(|(_, context)| context.is_some())
+        .map(|(name, _)| *name);
+    let mut copies = Vec::new();
+    for name in with_a_context {
+        outputs::label_copies(encrypted, name, &keys, &mut copies);
+    }
+    keys.into_iter().find_map(|key| {
+        let mut values = copies
+            .iter()
+            .filter(|(copy, _)| *copy == key)
+            .filter_map(|(_, frame)| value_in(frame));
+        let first = values.next()?;
+        values
+            .find(|value| *value != first)
+            .map(|value| label_differs(key, value))
+    })
 }
 
 /// The refusal of a record for `reason`, about the field `name`.
@@ -872,6 +934,8 @@ where
     ///
     /// - `duplicate_field` when two fields have one name;
     /// - `shared_identity` when two ciphertext fields have one context;
+    /// - [`Error::ContextMismatch`] when two copies of one label of the
+    ///   record differ;
     /// - `not_an_object` when the encrypted value is not a map;
     /// - `repeated_key` when the map has a field twice;
     /// - what a field fails with.
@@ -888,7 +952,7 @@ where
     where
         K: 'a,
     {
-        if let Some(error) = refusal(&self) {
+        if let Some(error) = refusal(&self).or_else(|| copies_differ(&self, encrypted)) {
             return Pending::failed(cipher, error);
         }
         let mut fields = Vec::new();

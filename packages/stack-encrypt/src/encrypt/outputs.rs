@@ -123,6 +123,55 @@ pub(crate) fn take_label(
     }
 }
 
+/// Add each copy of a label under one of `keys` in the field `name` of an
+/// encrypted record to `copies`, with its key. Nothing is taken out of
+/// the record.
+///
+/// A copy is a label node in the outputs of a ciphertext. The outputs are
+/// the map of the field, or the map of each element of a sequence field.
+/// A sequence of sequences is read to its last level. A record with no
+/// entry `name`, or that is not a map, adds nothing. The fold of the record
+/// refuses it.
+pub(crate) fn label_copies<'e>(
+    encrypted: &'e StackCipherText,
+    name: &str,
+    keys: &[&'static str],
+    copies: &mut Vec<(&'static str, &'e PassthroughFrame)>,
+) {
+    let CipherText::Map(fields) = encrypted else {
+        return;
+    };
+    let of_the_field = fields.iter().filter(|(field, _)| field == name);
+    for (_, outputs) in of_the_field {
+        copies_in(outputs, keys, copies);
+    }
+}
+
+/// Add each label node under one of `keys` in `outputs` to `copies`.
+/// `outputs` is the map of one ciphertext, or a sequence of them.
+fn copies_in<'e>(
+    outputs: &'e StackCipherText,
+    keys: &[&'static str],
+    copies: &mut Vec<(&'static str, &'e PassthroughFrame)>,
+) {
+    match outputs {
+        CipherText::Map(nodes) => {
+            for (name, node) in nodes {
+                let key = keys.iter().find(|key| **key == name.as_str());
+                if let (Some(key), CipherText::Label(frame)) = (key, node) {
+                    copies.push((key, frame));
+                }
+            }
+        }
+        CipherText::Sequence(elements) => {
+            for element in elements {
+                copies_in(element, keys, copies);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Take the outputs of the field `name` out of an encrypted record.
 ///
 /// A record with no entry of that name gives `None`. The record then does
@@ -662,6 +711,105 @@ mod tests {
                 take_label(&mut encrypted, "unique_id").err(),
                 Some(Reason::OutputsNotMap),
                 "a value that is not a map should be refused"
+            );
+        }
+    }
+
+    mod given_the_copies_of_a_label_in_a_record {
+        use super::*;
+
+        /// A label node that a test can tell from another.
+        fn label_node(byte: u8) -> StackCipherText {
+            CipherText::Label(PassthroughFrame(vec![byte]))
+        }
+
+        /// The key and the byte of each copy in the field `name`.
+        fn copies(record: &StackCipherText, name: &str) -> Vec<(&'static str, Option<u8>)> {
+            let mut copies = Vec::new();
+            label_copies(record, name, &["tenant_id"], &mut copies);
+            copies
+                .into_iter()
+                .map(|(key, frame)| (key, frame.0.first().copied()))
+                .collect()
+        }
+
+        #[test]
+        fn reads_the_copy_in_the_outputs_of_a_ciphertext() {
+            let record = map([("email", map([("c", node(1)), ("tenant_id", label_node(2))]))]);
+
+            assert_eq!(
+                copies(&record, "email"),
+                [("tenant_id", Some(2))],
+                "the label node of the field should be its copy"
+            );
+        }
+
+        #[test]
+        fn reads_the_copy_in_each_element_of_a_sequence() {
+            let element = |byte| map([("c", node(1)), ("tenant_id", label_node(byte))]);
+            let record = map([(
+                "tags",
+                CipherText::Sequence(vec![element(2), CipherText::Sequence(vec![element(3)])]),
+            )]);
+
+            assert_eq!(
+                copies(&record, "tags"),
+                [("tenant_id", Some(2)), ("tenant_id", Some(3))],
+                "each element, at each level, should have its copy read"
+            );
+        }
+
+        #[test]
+        fn reads_no_other_key_and_no_node_that_is_not_a_label() {
+            let record = map([(
+                "email",
+                map([
+                    ("unique_id", label_node(2)),
+                    ("tenant_id", node(3)),
+                    ("c", map([("tenant_id", label_node(4))])),
+                ]),
+            )]);
+
+            assert_eq!(
+                copies(&record, "email"),
+                [],
+                "only a label node under a key of the record, in the outputs, is a copy"
+            );
+        }
+
+        #[test]
+        fn reads_only_the_field_that_it_is_given() {
+            let record = map([
+                ("email", map([("tenant_id", label_node(2))])),
+                ("name", map([("tenant_id", label_node(3))])),
+            ]);
+
+            assert_eq!(
+                copies(&record, "name"),
+                [("tenant_id", Some(3))],
+                "the copy of another field should not be read"
+            );
+        }
+
+        #[test]
+        fn reads_nothing_from_a_value_that_is_not_a_map() {
+            assert_eq!(
+                copies(&label_node(1), "email"),
+                [],
+                "a value that is not a record has no field"
+            );
+        }
+
+        #[test]
+        fn takes_nothing_out_of_the_record() {
+            let record = map([("email", map([("tenant_id", label_node(2))]))]);
+
+            let _ = copies(&record, "email");
+
+            assert_eq!(
+                entries(&record),
+                [("email", None)],
+                "the record should keep its field"
             );
         }
     }

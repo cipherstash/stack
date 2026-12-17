@@ -42,7 +42,7 @@
 //! | [`a.partition(value)`](crate::encrypt::Declaration::partition) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.bind(value)`](crate::encrypt::Declaration::bind) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
-//! | A [record](crate::encrypt::record()) | Each field that the encrypted record has, as its declaration opens it. A field that the encrypted record lacks is not opened, and is not refused. The result is a map of each opened field under its name |
+//! | A [record](crate::encrypt::record()) | Each field that the encrypted record has, as its declaration opens it. A field that the encrypted record lacks is not opened, and is not refused. A record whose copies of one label differ is refused with `Error::ContextMismatch`. The result is a map of each opened field under its name |
 //! | [`sequence().each(a)`](crate::encrypt::sequence()) | What `a` opens, for each element. The result is a sequence |
 //!
 //! The value of a [label](crate::context::label()) is in the encrypted
@@ -59,6 +59,15 @@
 //!
 //! In a record, each field with a ciphertext has the labels in its own
 //! outputs, and reads them from there.
+//!
+//! A partition or a bind that is a label of a record is one value for
+//! every field. Each ciphertext field stores a copy of it. So the record
+//! compares the copies before any key is requested. Two copies with two
+//! values are refused with [`Error::ContextMismatch`](crate::Error::ContextMismatch).
+//!
+//! A label of a field's own is not compared. A whole record of another
+//! tenant has copies that agree. For a `given` label, only `expect`
+//! refuses that record.
 
 mod call;
 mod expect;

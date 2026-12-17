@@ -280,6 +280,69 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     ///
     /// `expect` is optional. A call with no expectation decrypts under
     /// the labels that the encrypted value has.
+    ///
+    /// # A record
+    ///
+    /// A labelled partition or bind of a record is a label of every field.
+    /// Each ciphertext field stores a copy of it. A record compares the
+    /// copies with no `expect`. A record with a field that was moved from a
+    /// record of another tenant is refused, before any key is requested.
+    ///
+    /// The copies of a whole record of another tenant agree with each
+    /// other. So for a `given` label, only `expect` refuses that record:
+    ///
+    /// ```
+    /// use stack_encrypt::context::{given, label, TenantId};
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, record, Declaration as _, EncryptionDeclaration as _,
+    ///     RecordDeclaration as _,
+    /// };
+    /// use stack_encrypt::{segment, Decrypt, Encrypt, Error, StackCipher};
+    /// use zeroize::Zeroize;
+    ///
+    /// #[derive(Encrypt, Decrypt, Zeroize)]
+    /// struct User {
+    ///     email: String,
+    ///     name: String,
+    /// }
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let users = || {
+    ///     record()
+    ///         .path(segment!("users"))
+    ///         .partition(label(given::<TenantId<u64>>()))
+    ///         .field("email", ciphertext().path(segment!("email")))
+    ///         .field("name", ciphertext().path(segment!("name")))
+    /// };
+    ///
+    /// // A record of the tenant 7.
+    /// let bob = User {
+    ///     email: "bob@example.com".into(),
+    ///     name: "Bob".into(),
+    /// };
+    /// let of_tenant_7 = users()
+    ///     .encrypt(bob, &cipher.default_keyset())
+    ///     .with_partition(TenantId(7))
+    ///     .await?;
+    ///
+    /// // The caller reads the records of the tenant 42.
+    /// let refused = users()
+    ///     .decrypt::<User, _>(of_tenant_7, &cipher)
+    ///     .expect(TenantId(42u64))
+    ///     .await;
+    ///
+    /// assert!(matches!(refused, Err(Error::ContextMismatch { .. })));
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
     pub fn expect<E>(self, expected: E) -> Self
     where
         E: Expectation<D>,

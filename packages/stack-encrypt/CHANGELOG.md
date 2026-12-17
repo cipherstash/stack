@@ -157,6 +157,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A partition or a bind that is not a label still takes a type of the
     caller's own.
   - No stored byte changes. A label that compiles is written as before.
+- **A record refuses a stored record whose copies of one label differ
+  (#2130).** A labelled partition or bind of a record is a label of every
+  field. Each ciphertext field stores a copy of it, and a field that is a
+  `sequence()` stores a copy in each element. To decrypt, the record now
+  compares the copies before any key is requested.
+  - A stored record that opened before is now refused with
+    `Error::ContextMismatch` when two copies of one label of the record
+    have two values. That happens when a field, or an element of a
+    sequence field, was moved from a record of another tenant or another
+    row. Before, each field opened under its own copy, and the record had
+    the fields of two tenants.
+  - The error has the first copy that differs from the copy of the first
+    field.
+  - A label of a field's own is not compared. A field in the clear stores
+    no copy. A batch, `sequence().each(record()..)`, checks each row alone.
+  - A whole stored record of another tenant has copies that agree. When
+    the label is `given`, that record still opens. `expect(..)` refuses
+    it, as before.
+  - Encryption does not change, and no stored byte changes.
 - **Breaking: a sink has one trait for each shape that it takes.**
   `recipher-aead` split its `Sink` trait, and this crate follows. No
   stored or wire byte changes, and no value is accepted or refused that
