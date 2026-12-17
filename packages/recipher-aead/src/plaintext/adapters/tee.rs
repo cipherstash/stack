@@ -82,6 +82,12 @@ impl<A: TakesMap, B: TakesMap<Error = A::Error>> TakesMap for Tee<A, B> {
 }
 
 /// The subtree is walked once, into both sides.
+///
+/// `Tee` opens the passthrough of both sides before the source walks the
+/// subtree: first `A`, then `B`. If `B` refuses a passthrough, the call
+/// returns the refusal from `B`. The source then never walks the subtree.
+/// So an error that the source would report inside the subtree never
+/// happens.
 impl<A: TakesPassthrough, B: TakesPassthrough<Error = A::Error>> TakesPassthrough for Tee<A, B> {
     type Passthrough = Tee<A::Passthrough, B::Passthrough>;
 
