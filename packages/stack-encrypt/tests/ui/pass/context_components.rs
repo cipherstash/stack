@@ -8,7 +8,7 @@
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::{DecryptFold, DecryptionDeclaration};
 use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _, EncryptionDeclaration};
-use stack_encrypt::{nonempty, segment, KeysetCipher, StackCipher, StackCipherText};
+use stack_encrypt::{nonempty, segment, KeysetCipher, NonEmpty, StackCipher, StackCipherText};
 
 /// A declaration that can encrypt and decrypt.
 fn runs(
@@ -71,12 +71,13 @@ where
         .with_bind(UniqueId(9u128))
         .pending();
 
-    // The value of a given component can be text.
+    // The value of a given component can be text that is not empty.
+    let acme = NonEmpty::new(String::from("acme")).expect("the text is not empty");
     let _ = ciphertext()
         .path(segment!("users"))
-        .partition(given::<TenantId<String>>())
+        .partition(given::<TenantId<NonEmpty<String>>>())
         .encrypt("ada@example.com", keyset)
-        .with_partition(TenantId(String::from("acme")))
+        .with_partition(TenantId(acme))
         .pending();
 
     // A partition of the declaration takes no value, and the bind is given.

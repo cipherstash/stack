@@ -19,8 +19,8 @@ help: the following other types implement trait `IntoPartition`
 ...
    | / impl<T> IntoPartition for Given<TenantId<T>>
    | | where
-   | |     T: IntoContext<'static> + MaybeEmpty,
-   | |_________________________________________^ `Given<TenantId<T>>`
+   | |     T: IntoNonEmpty + IntoContext<'static>,
+   | |___________________________________________^ `Given<TenantId<T>>`
    |
   ::: src/context/label/mod.rs
    |
@@ -59,8 +59,8 @@ help: the following other types implement trait `IntoBind`
 ...
    | / impl<T> IntoBind for Given<UniqueId<T>>
    | | where
-   | |     T: IntoContext<'static> + MaybeEmpty,
-   | |_________________________________________^ `Given<UniqueId<T>>`
+   | |     T: IntoNonEmpty + IntoContext<'static>,
+   | |___________________________________________^ `Given<UniqueId<T>>`
    |
   ::: src/context/label/mod.rs
    |
@@ -99,8 +99,8 @@ help: the following other types implement trait `IntoPartition`
 ...
    | / impl<T> IntoPartition for Given<TenantId<T>>
    | | where
-   | |     T: IntoContext<'static> + MaybeEmpty,
-   | |_________________________________________^ `Given<TenantId<T>>`
+   | |     T: IntoNonEmpty + IntoContext<'static>,
+   | |___________________________________________^ `Given<TenantId<T>>`
    |
   ::: src/context/label/mod.rs
    |
@@ -133,8 +133,8 @@ help: the trait `IntoPartition` is implemented for `Given<TenantId<T>>`
    |
    | / impl<T> IntoPartition for Given<TenantId<T>>
    | | where
-   | |     T: IntoContext<'static> + MaybeEmpty,
-   | |_________________________________________^
+   | |     T: IntoNonEmpty + IntoContext<'static>,
+   | |___________________________________________^
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |
@@ -165,8 +165,8 @@ help: the following other types implement trait `IntoBind`
 ...
    | / impl<T> IntoBind for Given<UniqueId<T>>
    | | where
-   | |     T: IntoContext<'static> + MaybeEmpty,
-   | |_________________________________________^ `Given<UniqueId<T>>`
+   | |     T: IntoNonEmpty + IntoContext<'static>,
+   | |___________________________________________^ `Given<UniqueId<T>>`
    |
   ::: src/context/label/mod.rs
    |
@@ -199,8 +199,8 @@ help: the trait `IntoBind` is implemented for `Given<UniqueId<T>>`
    |
    | / impl<T> IntoBind for Given<UniqueId<T>>
    | | where
-   | |     T: IntoContext<'static> + MaybeEmpty,
-   | |_________________________________________^
+   | |     T: IntoNonEmpty + IntoContext<'static>,
+   | |___________________________________________^
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -265,8 +265,8 @@ help: the trait `IntoPartition` is implemented for `Given<TenantId<T>>`
    |
    | / impl<T> IntoPartition for Given<TenantId<T>>
    | | where
-   | |     T: IntoContext<'static> + MaybeEmpty,
-   | |_________________________________________^
+   | |     T: IntoNonEmpty + IntoContext<'static>,
+   | |___________________________________________^
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |

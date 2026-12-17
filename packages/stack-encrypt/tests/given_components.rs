@@ -12,13 +12,22 @@
 mod common;
 
 use common::{recording_cipher, RecordingSource};
-use stack_encrypt::context::{given, TenantId, UniqueId};
+use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-use stack_encrypt::{segment, CipherText, Error, PlanError, StackCipher, StackCipherText};
+use stack_encrypt::error::refusal::Reason;
+use stack_encrypt::{
+    segment, CipherText, ContextPiece, Descriptor, Error, IntoContext, MaybeEmpty, NonEmpty,
+    StackCipher, StackCipherText,
+};
 
 /// The value that every test seals.
 const EMAIL: &str = "ada@example.com";
+
+/// `text` as owned text that is not empty.
+fn nonempty_text(text: &str) -> NonEmpty<String> {
+    NonEmpty::new(text.to_owned()).expect("the text is not empty")
+}
 
 /// The ciphertext of `encrypted`. It is the one output, under `c`.
 fn only_ciphertext(encrypted: StackCipherText) -> StackCipherText {
@@ -180,9 +189,9 @@ mod given_a_value_that_is_encrypted_as_a_column {
         // the name of the column.
         let opened: Result<String, _> = ciphertext()
             .path(segment!("users"))
-            .partition(given::<TenantId<String>>())
+            .partition(given::<TenantId<NonEmpty<String>>>())
             .decrypt(encrypted, &cipher)
-            .with_partition(TenantId(String::from("email")))
+            .with_partition(TenantId(nonempty_text("email")))
             .await;
 
         assert!(
@@ -197,9 +206,9 @@ mod given_a_value_that_is_encrypted_as_a_column {
 
         let opened: Result<String, _> = ciphertext()
             .path(segment!("users"))
-            .bind(given::<UniqueId<String>>())
+            .bind(given::<UniqueId<NonEmpty<String>>>())
             .decrypt(encrypted, &cipher)
-            .with_bind(UniqueId(String::from("email")))
+            .with_bind(UniqueId(nonempty_text("email")))
             .await;
 
         assert!(
@@ -237,24 +246,38 @@ mod given_a_tenant_and_a_unique_id_with_one_value {
     }
 }
 
-mod given_an_empty_value_from_the_caller {
+mod given_a_value_that_makes_the_context_too_long {
+    //! A value from the caller cannot be empty, by its type. Its length is
+    //! checked when the call runs: the descriptor of a context has at most
+    //! `Descriptor::MAX_LEN` bytes. The check comes after the value is
+    //! walked, and before any key is requested.
     use super::*;
 
+    /// A tenant ID of `len` characters.
+    fn tenant(len: usize) -> TenantId<NonEmpty<String>> {
+        TenantId(NonEmpty::new("t".repeat(len)).expect("the tenant is not empty"))
+    }
+
+    /// A unique ID of `len` characters.
+    fn unique(len: usize) -> UniqueId<NonEmpty<String>> {
+        UniqueId(NonEmpty::new("u".repeat(len)).expect("the unique ID is not empty"))
+    }
+
     #[tokio::test]
-    async fn refuses_an_empty_tenant_before_any_key_is_requested() {
+    async fn refuses_a_long_tenant_before_any_key_is_requested() {
         let (cipher, sent) = recording_cipher().await;
 
         let refused = ciphertext()
             .path(segment!("users"))
-            .partition(given::<TenantId<String>>())
+            .partition(given::<TenantId<NonEmpty<String>>>())
             .encrypt(EMAIL, &cipher.default_keyset())
-            .with_partition(TenantId(String::new()))
+            .with_partition(tenant(Descriptor::MAX_LEN))
             .await
             .err();
 
         assert!(
-            matches!(refused, Some(Error::Plan(PlanError::EmptyComponent))),
-            "expected `PlanError::EmptyComponent`, got: {refused:?}"
+            matches!(refused, Some(Error::DescriptorTooLong { .. })),
+            "expected `Error::DescriptorTooLong`, got: {refused:?}"
         );
         assert!(
             sent.lock().expect("lock").generated().is_empty(),
@@ -263,20 +286,118 @@ mod given_an_empty_value_from_the_caller {
     }
 
     #[tokio::test]
-    async fn refuses_an_empty_unique_id_before_any_key_is_requested() {
+    async fn refuses_a_long_unique_id_before_any_key_is_requested() {
         let (cipher, sent) = recording_cipher().await;
 
         let refused = ciphertext()
             .path(segment!("users"))
-            .bind(given::<UniqueId<String>>())
+            .bind(given::<UniqueId<NonEmpty<String>>>())
             .encrypt(EMAIL, &cipher.default_keyset())
-            .with_bind(UniqueId(String::new()))
+            .with_bind(unique(Descriptor::MAX_LEN))
             .await
             .err();
 
         assert!(
-            matches!(refused, Some(Error::Plan(PlanError::EmptyComponent))),
-            "expected `PlanError::EmptyComponent`, got: {refused:?}"
+            matches!(refused, Some(Error::DescriptorTooLong { .. })),
+            "expected `Error::DescriptorTooLong`, got: {refused:?}"
+        );
+        assert!(
+            sent.lock().expect("lock").generated().is_empty(),
+            "no key should be requested for a call that is refused"
+        );
+    }
+
+    #[tokio::test]
+    async fn encrypts_a_tenant_that_fits() {
+        let (cipher, _) = recording_cipher().await;
+
+        let encrypted = ciphertext()
+            .path(segment!("users"))
+            .partition(given::<TenantId<NonEmpty<String>>>())
+            .encrypt(EMAIL, &cipher.default_keyset())
+            .with_partition(tenant(64))
+            .await;
+
+        assert!(
+            encrypted.is_ok(),
+            "a tenant whose context fits should encrypt"
+        );
+    }
+
+    #[tokio::test]
+    async fn does_not_decrypt_for_a_long_tenant_and_requests_no_key() {
+        let (cipher, sent) = recording_cipher().await;
+        let declaration = || {
+            ciphertext()
+                .path(segment!("users"))
+                .partition(given::<TenantId<NonEmpty<String>>>())
+        };
+        let encrypted = declaration()
+            .encrypt(EMAIL, &cipher.default_keyset())
+            .with_partition(tenant(64))
+            .await
+            .expect("the call seals the value");
+
+        let opened: Result<String, _> = declaration()
+            .decrypt(encrypted, &cipher)
+            .with_partition(tenant(Descriptor::MAX_LEN))
+            .await;
+
+        assert!(
+            matches!(opened, Err(Error::DescriptorTooLong { .. })),
+            "expected `Error::DescriptorTooLong`, got: {opened:?}"
+        );
+        assert!(
+            sent.lock().expect("lock").retrieved().is_empty(),
+            "no key should be requested for a call that is refused"
+        );
+    }
+}
+
+mod given_a_labelled_value_with_no_form_in_a_frame {
+    //! The value of a label is written to a frame beside the ciphertext.
+    //! Text, bytes and an integer have a form in a frame. A value of a type
+    //! of the caller's own may not. It is refused when the call runs, after
+    //! the value is walked, and before any key is requested.
+    use super::*;
+
+    /// A value whose context is the unit context, which has no form in a
+    /// frame.
+    struct Unit;
+
+    impl IntoContext<'static> for Unit {
+        fn into_context(self) -> ContextPiece<'static> {
+            ContextPiece::Unit
+        }
+    }
+
+    impl MaybeEmpty for Unit {
+        fn is_empty(&self) -> bool {
+            false
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_it_before_any_key_is_requested() {
+        let (cipher, sent) = recording_cipher().await;
+        let tenant = TenantId(NonEmpty::new(Unit).expect("the value is not empty"));
+
+        let refused = ciphertext()
+            .path(segment!("users"))
+            .partition(label(given::<TenantId<NonEmpty<Unit>>>()))
+            .encrypt(EMAIL, &cipher.default_keyset())
+            .with_partition(tenant)
+            .await;
+
+        let reason = match &refused {
+            Err(Error::Input(refusal)) => refusal.reason(),
+            _ => None,
+        };
+        assert_eq!(
+            reason,
+            Some(Reason::LabelKind),
+            "expected the reason `label_kind`, got: {:?}",
+            refused.map(drop)
         );
         assert!(
             sent.lock().expect("lock").generated().is_empty(),

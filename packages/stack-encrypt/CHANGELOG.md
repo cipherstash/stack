@@ -54,6 +54,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: a value that the caller gives cannot be empty, by its
+  type.** A `given` partition or bind takes the bound that a value in the
+  declaration has, `IntoNonEmpty`: an integer, or a `NonEmpty` value. An
+  empty value was refused when the call ran. It is now a compile error, on
+  `with_partition` and `with_bind` of both calls, and in `expect`.
+  - `given::<TenantId<String>>()` no longer compiles. Write
+    `given::<TenantId<NonEmpty<String>>>()`, and give
+    `TenantId(NonEmpty::new(tenant)?)`. An integer is never empty, so
+    `given::<TenantId<u64>>()` is unchanged. The context, and so the
+    stored bytes, do not change.
+  - A declaration no longer gives `PlanError::EmptyComponent`. The older
+    context code still does, for an empty `Scope` or `Bind`.
+  - `TenantId` and `UniqueId` no longer implement `MaybeEmpty`.
+  - Two refusals of a value from the caller still come when the call runs,
+    after the value is walked and before any key is requested. A context
+    that is too long for a key descriptor is refused with
+    `Error::DescriptorTooLong`. A long value from the caller can cause it,
+    because a partition and a bind are still in the descriptor (#1566). A
+    labelled value that has no form in a frame is refused with
+    `label_kind`.
+
 - **`SealedValue` is the one type for one sealed value.** The type
   `Ciphertext` is removed. `keyset.encrypt` returns a `SealedValue`, and
   `keyset.decrypt` takes one. A `SealedValue` is a target of `EncryptInto`

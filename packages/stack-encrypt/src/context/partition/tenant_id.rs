@@ -5,7 +5,7 @@ use vitaminc_protected::OpaqueDebug;
 use crate::__private::PrivateTrait;
 use crate::context::named;
 use crate::context::{Given, IntoPartition, Label, Labelled};
-use crate::{ContextPiece, IntoContext, IntoNonEmpty, MaybeEmpty};
+use crate::{ContextPiece, IntoContext, IntoNonEmpty};
 
 /// The name of a [`TenantId`] in a context.
 const TENANT_ID: &str = "tenant_id";
@@ -123,16 +123,6 @@ where
     }
 }
 
-/// A tenant ID is empty when its value is empty. The name does not count.
-impl<T> MaybeEmpty for TenantId<T>
-where
-    T: MaybeEmpty,
-{
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
 /// A tenant ID in the declaration. Its value is never empty.
 impl<'c, V> IntoPartition for TenantId<V>
 where
@@ -148,9 +138,11 @@ where
 }
 
 /// A tenant ID that the caller gives at each call.
+/// Its value is never empty, as the value of one in the declaration is
+/// not: an integer, or a [`NonEmpty`](crate::NonEmpty) value.
 impl<T> IntoPartition for Given<TenantId<T>>
 where
-    T: IntoContext<'static> + MaybeEmpty,
+    T: IntoNonEmpty + IntoContext<'static>,
 {
     type Given<Inner> = (TenantId<T>, Inner);
     type GivenAtDecryption<Inner> = (TenantId<T>, Inner);
@@ -215,18 +207,6 @@ mod tests {
                 TenantId(42u64).into_declared(),
                 TenantId(42u32).into_declared(),
                 "the width of an integer should be in the context"
-            );
-        }
-
-        #[test]
-        fn is_empty_when_its_value_is_empty() {
-            assert!(
-                TenantId(String::new()).is_empty(),
-                "a tenant ID with empty text should be empty"
-            );
-            assert!(
-                !TenantId(String::from("acme")).is_empty(),
-                "a tenant ID with text should not be empty"
             );
         }
 

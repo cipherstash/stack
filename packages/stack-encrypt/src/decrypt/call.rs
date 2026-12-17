@@ -341,7 +341,6 @@ mod tests {
     use crate::decrypt::DecryptionDeclaration as _;
     use crate::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
     use crate::kms::FakeDataKeySource;
-    use crate::plan::PlanError;
     use crate::tests::cipher;
     use crate::{segment, Error, Pending, StackCipher, StackCipherText};
 
@@ -498,30 +497,6 @@ mod tests {
             assert!(
                 WIPED.load(Ordering::SeqCst),
                 "the decrypted value should be wiped when a later call fails"
-            );
-        }
-    }
-
-    mod given_an_empty_value_from_the_caller {
-        use super::*;
-
-        #[tokio::test]
-        async fn refuses_the_call() {
-            let cipher = cipher().await;
-            let encrypted = sealed(&cipher).await;
-
-            let opened: Result<u64, _> = ciphertext()
-                .path(segment!("users"))
-                .partition(given::<TenantId<String>>())
-                .bind(given::<UniqueId<u64>>())
-                .decrypt(encrypted, &cipher)
-                .with_partition(TenantId(String::new()))
-                .with_bind(UniqueId(9))
-                .await;
-
-            assert!(
-                matches!(opened, Err(Error::Plan(PlanError::EmptyComponent))),
-                "expected `PlanError::EmptyComponent`, got: {opened:?}"
             );
         }
     }

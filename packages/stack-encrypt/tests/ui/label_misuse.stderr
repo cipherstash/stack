@@ -14,12 +14,12 @@ help: the following other types implement trait `GivenValues<Slots>`
    |
    | /         impl<$($value),+> GivenValues<$slots> for $values
    | |         where
-   | |             $($value: IntoContext<'static> + MaybeEmpty),+
-   | |                                                       ^
-   | |                                                       |
-   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -280,8 +280,8 @@ help: the following other types implement trait `IntoBind`
 ...
    | / impl<T> IntoBind for Given<UniqueId<T>>
    | | where
-   | |     T: IntoContext<'static> + MaybeEmpty,
-   | |_________________________________________^ `Given<UniqueId<T>>`
+   | |     T: IntoNonEmpty + IntoContext<'static>,
+   | |___________________________________________^ `Given<UniqueId<T>>`
    = note: required for `Labelled<TenantId<u64>>` to implement `IntoBind`
 
 error[E0277]: `UniqueId<u64>` cannot be a partition
@@ -311,8 +311,8 @@ help: the following other types implement trait `IntoPartition`
 ...
    | / impl<T> IntoPartition for Given<TenantId<T>>
    | | where
-   | |     T: IntoContext<'static> + MaybeEmpty,
-   | |_________________________________________^ `Given<TenantId<T>>`
+   | |     T: IntoNonEmpty + IntoContext<'static>,
+   | |___________________________________________^ `Given<TenantId<T>>`
    = note: required for `Labelled<UniqueId<u64>>` to implement `IntoPartition`
 
 error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a partition

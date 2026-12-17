@@ -128,8 +128,9 @@ pub trait DecryptionDeclaration: DecryptFold {
     ///   authenticate. A different context gives this error;
     /// - [`Error::OpenedType`](crate::Error::OpenedType) when the value
     ///   opens and is not a `T`;
-    /// - [`Error::Plan`](crate::Error::Plan) when a value that the caller
-    ///   gave is empty. No key is requested.
+    /// - [`Error::DescriptorTooLong`](crate::Error::DescriptorTooLong) when
+    ///   the context, with the values that the caller gave, is too long for
+    ///   a key descriptor. No key is requested.
     fn decrypt<'a, T, K>(
         self,
         encrypted: StackCipherText,

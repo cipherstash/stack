@@ -71,8 +71,6 @@ struct Component {
 /// Why no operation may run under an outer context.
 #[derive(Clone, Debug, PartialEq)]
 enum Refusal {
-    /// A value from the caller is empty.
-    EmptyComponent,
     /// A path segment is not plain text.
     PathNotPlain(LabelError),
     /// A component has no value: the caller gave none for a `given` one,
@@ -118,7 +116,6 @@ impl OuterContext {
     /// This outer context with the values that the caller gave for the
     /// given partitions.
     pub(crate) fn with_given_partitions(mut self, given: GivenComponents) -> Self {
-        self.refuse_if_empty(&given);
         self.given_partitions = given.pieces;
         self
     }
@@ -126,15 +123,8 @@ impl OuterContext {
     /// This outer context with the values that the caller gave for the
     /// given binds.
     pub(crate) fn with_given_binds(mut self, given: GivenComponents) -> Self {
-        self.refuse_if_empty(&given);
         self.given_binds = given.pieces;
         self
-    }
-
-    fn refuse_if_empty(&mut self, given: &GivenComponents) {
-        if given.empty {
-            self.refuse(Refusal::EmptyComponent);
-        }
     }
 
     /// Keep `why` as the refusal, unless an earlier refusal is kept.
@@ -162,8 +152,6 @@ impl OuterContext {
     ///
     /// # Errors
     ///
-    /// - [`PlanError::EmptyComponent`](crate::plan::PlanError::EmptyComponent) when a
-    ///   value from the caller is empty;
     /// - [`PlanError::ContextLabel`](crate::plan::PlanError::ContextLabel)
     ///   when a path segment is not plain text;
     /// - a refusal of the encrypted value when a label could not be read
@@ -175,7 +163,6 @@ impl OuterContext {
         match &self.refusal {
             None if self.lacks_a_value() => Err(refusal::Error::Internal.into_crate()),
             None => Ok(()),
-            Some(Refusal::EmptyComponent) => Err(crate::plan::PlanError::EmptyComponent.into()),
             Some(Refusal::PathNotPlain(why)) => {
                 Err(crate::plan::PlanError::ContextLabel(*why).into())
             }
@@ -432,7 +419,6 @@ mod tests {
     fn given<const N: usize>(values: [&'static str; N]) -> GivenComponents {
         GivenComponents {
             pieces: values.into_iter().map(text).collect(),
-            empty: values.iter().any(|value| value.is_empty()),
         }
     }
 
@@ -637,34 +623,6 @@ mod tests {
         }
 
         #[test]
-        fn refuses_an_empty_partition() {
-            let outer = OuterContext::empty().with_given_partitions(given([""]));
-
-            let refused = outer.check().err();
-            assert!(
-                matches!(
-                    refused,
-                    Some(Error::Plan(crate::plan::PlanError::EmptyComponent))
-                ),
-                "expected `PlanError::EmptyComponent`, got: {refused:?}"
-            );
-        }
-
-        #[test]
-        fn refuses_an_empty_bind() {
-            let outer = OuterContext::empty().with_given_binds(given([""]));
-
-            let refused = outer.check().err();
-            assert!(
-                matches!(
-                    refused,
-                    Some(Error::Plan(crate::plan::PlanError::EmptyComponent))
-                ),
-                "expected `PlanError::EmptyComponent`, got: {refused:?}"
-            );
-        }
-
-        #[test]
         fn is_an_internal_error_when_a_value_is_missing() {
             let outer = OuterContext::empty().preceded_by_partition(None, None);
 
@@ -698,17 +656,20 @@ mod tests {
 
         #[test]
         fn keeps_the_first_refusal() {
-            let mut outer = OuterContext::empty().with_given_partitions(given([""]));
+            let mut outer = OuterContext::empty();
 
             outer.refuse_path(LabelError::Separator { index: 0 });
+            outer.refuse_path(LabelError::Separator { index: 1 });
 
             let refused = outer.check().err();
             assert!(
                 matches!(
                     refused,
-                    Some(Error::Plan(crate::plan::PlanError::EmptyComponent))
+                    Some(Error::Plan(crate::plan::PlanError::ContextLabel(
+                        LabelError::Separator { index: 0 }
+                    )))
                 ),
-                "expected the first refusal, `PlanError::EmptyComponent`, got: {refused:?}"
+                "expected the first refusal, the separator at 0, got: {refused:?}"
             );
         }
     }

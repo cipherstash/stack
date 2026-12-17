@@ -108,8 +108,9 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///   | A map with a key twice | The reason `repeated_key` |
     ///   | Any other value that cannot be encrypted | The reason `unframeable` |
     ///
-    /// - [`Error::Plan`] when a value that the caller gave is empty. No key
-    ///   is requested;
+    /// - [`Error::DescriptorTooLong`] when the context, with the values that
+    ///   the caller gave, is too long for a key descriptor. No key is
+    ///   requested;
     /// - any error of [`fold_encrypt`](EncryptFold::fold_encrypt).
     fn encrypt<'a, K>(
         self,

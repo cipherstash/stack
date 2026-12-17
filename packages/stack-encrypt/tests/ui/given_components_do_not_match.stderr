@@ -14,12 +14,12 @@ help: the following other types implement trait `GivenValues<Slots>`
    |
    | /         impl<$($value),+> GivenValues<$slots> for $values
    | |         where
-   | |             $($value: IntoContext<'static> + MaybeEmpty),+
-   | |                                                       ^
-   | |                                                       |
-   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -59,12 +59,12 @@ help: the following other types implement trait `GivenValues<Slots>`
    |
    | /         impl<$($value),+> GivenValues<$slots> for $values
    | |         where
-   | |             $($value: IntoContext<'static> + MaybeEmpty),+
-   | |                                                       ^
-   | |                                                       |
-   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -104,12 +104,12 @@ help: the following other types implement trait `GivenValues<Slots>`
    |
    | /         impl<$($value),+> GivenValues<$slots> for $values
    | |         where
-   | |             $($value: IntoContext<'static> + MaybeEmpty),+
-   | |                                                       ^
-   | |                                                       |
-   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -149,12 +149,12 @@ help: the following other types implement trait `GivenValues<Slots>`
    |
    | /         impl<$($value),+> GivenValues<$slots> for $values
    | |         where
-   | |             $($value: IntoContext<'static> + MaybeEmpty),+
-   | |                                                       ^
-   | |                                                       |
-   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -194,12 +194,12 @@ help: the following other types implement trait `GivenValues<Slots>`
    |
    | /         impl<$($value),+> GivenValues<$slots> for $values
    | |         where
-   | |             $($value: IntoContext<'static> + MaybeEmpty),+
-   | |                                                       ^
-   | |                                                       |
-   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation
@@ -239,12 +239,12 @@ help: the following other types implement trait `GivenValues<Slots>`
    |
    | /         impl<$($value),+> GivenValues<$slots> for $values
    | |         where
-   | |             $($value: IntoContext<'static> + MaybeEmpty),+
-   | |                                                       ^
-   | |                                                       |
-   | |                                                       `(A, B)` implements `GivenValues<(B, (A, ()))>`
-   | |_______________________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
-   |                                                         `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
 ...
    |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
    |   ------------------------------------------------- in this macro invocation

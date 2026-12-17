@@ -5,7 +5,7 @@ use vitaminc_protected::OpaqueDebug;
 use crate::__private::PrivateTrait;
 use crate::context::named;
 use crate::context::{Given, IntoBind, Label, Labelled};
-use crate::{ContextPiece, IntoContext, IntoNonEmpty, MaybeEmpty};
+use crate::{ContextPiece, IntoContext, IntoNonEmpty};
 
 /// The name of a [`UniqueId`] in a context.
 const UNIQUE_ID: &str = "unique_id";
@@ -119,16 +119,6 @@ where
     }
 }
 
-/// A unique ID is empty when its value is empty. The name does not count.
-impl<T> MaybeEmpty for UniqueId<T>
-where
-    T: MaybeEmpty,
-{
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
 /// A unique ID in the declaration. Its value is never empty.
 impl<'c, V> IntoBind for UniqueId<V>
 where
@@ -144,9 +134,11 @@ where
 }
 
 /// A unique ID that the caller gives at each call.
+/// Its value is never empty, as the value of one in the declaration is
+/// not: an integer, or a [`NonEmpty`](crate::NonEmpty) value.
 impl<T> IntoBind for Given<UniqueId<T>>
 where
-    T: IntoContext<'static> + MaybeEmpty,
+    T: IntoNonEmpty + IntoContext<'static>,
 {
     type Given<Inner> = (UniqueId<T>, Inner);
     type GivenAtDecryption<Inner> = (UniqueId<T>, Inner);
@@ -202,14 +194,6 @@ mod tests {
                 UniqueId(nonempty!("record-7")).into_declared(),
                 Some(pair("unique_id", ContextPiece::Text("record-7".into()))),
                 "a unique ID should be `(unique_id, record-7)`"
-            );
-        }
-
-        #[test]
-        fn is_empty_when_its_value_is_empty() {
-            assert!(
-                UniqueId(String::new()).is_empty(),
-                "a unique ID with empty text should be empty"
             );
         }
 

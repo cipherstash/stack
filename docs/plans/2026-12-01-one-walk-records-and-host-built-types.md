@@ -270,6 +270,13 @@ date. [A declaration](#a-declaration) has the detail:
 - The bound at the top of a call is `Encrypts<V>` to encrypt, and
   `Decrypts<T>` to decrypt. Those two names are decided.
 - A declaration is `'static`. Decided on 14 December 2026.
+- A value from the caller cannot be empty, by its type. Decided on 17
+  December 2026. A `given` partition or bind takes the bound that a value
+  in the declaration has, `IntoNonEmpty`: an integer, or a `NonEmpty`
+  value. So an empty value is a compile error, on encrypt, on decrypt and
+  in `expect`. Two refusals of a value from the caller still come after
+  the walk. They are open. See
+  [The order of the checks](#the-order-of-the-checks).
 - The depth of a type, and the type that its null stands for, stay on
   `Encrypt`. Decided on 16 December 2026. This replaces the decision of 14
   December 2026 that they are in a trait with no sink.
@@ -1145,6 +1152,19 @@ A context read from a record's field can only be checked after the walk,
 because the walk is what reads it. Every other check can come first. So
 step 1.4 checks the caller's context before the walk, and checks a context
 field after it.
+
+Since 17 December 2026, a value from the caller cannot be empty, by its
+type. So the first check is made by the compiler. Two checks of a value
+from the caller still run in the fold, after the walk and before any key
+is requested. They are open, not decided:
+
+- **The key descriptor fits in a ZeroKMS request.** A partition and a bind
+  are still in the descriptor, so a long value from the caller can make it
+  too long (`Error::DescriptorTooLong`). This refusal goes when a partition
+  and a bind move to key request items (#1566).
+- **The value of a label has a form in a frame** (`label_kind`). Text,
+  bytes and an integer each have one. A value of a type of the caller's
+  own may not.
 
 ### A row that comes back in part
 
@@ -2043,7 +2063,11 @@ Done when:
   context, the same outputs, and the same errors;
 - a plaintext given by value is wiped, also when the call is refused;
 - a context that is refused is refused before the plaintext is walked,
-  unless the context is read from a field of the record;
+  unless the context is read from a field of the record. An empty value
+  from the caller does not compile. Two refusals of a value from the
+  caller still come after the walk, and are open: a context that is too
+  long for a key descriptor, and a label with no form in a frame. See
+  [The order of the checks](#the-order-of-the-checks);
 - every target has one declaration, and nothing uses `Encryption` or
   `Decryption`;
 - in a record of several fields, a leaf moved to another field's position

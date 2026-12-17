@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use crate::__private::PrivateTrait;
-use crate::{ContextPiece, IntoContext, MaybeEmpty};
+use crate::{ContextPiece, IntoContext};
 
 /// A component of a context that the caller gives. [`given`] returns it.
 pub struct Given<T>(PhantomData<fn() -> T>);
@@ -51,9 +51,49 @@ impl<T> Copy for Given<T> {}
 /// }
 /// ```
 ///
-/// A value that the caller gives can be empty, such as an empty `String`.
-/// An empty value is refused when the call runs, before any key is
-/// requested.
+/// A value that the caller gives is never empty, as a value in the
+/// declaration is not. Its type says so: an integer, or a
+/// [`NonEmpty`](crate::NonEmpty) value that the caller proves before the
+/// call:
+///
+/// ```
+/// use stack_encrypt::context::{given, TenantId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+/// use stack_encrypt::{segment, EmptyError, KeysetCipher, NonEmpty, Pending, StackCipherText};
+///
+/// fn seal<'a, K>(
+///     tenant: String,
+///     keyset: &'a KeysetCipher<'_, K>,
+/// ) -> Result<Pending<'a, StackCipherText, K>, EmptyError>
+/// where
+///     K: 'static,
+/// {
+///     // An empty tenant is refused here, by the caller, before the call.
+///     let tenant = TenantId(NonEmpty::new(tenant)?);
+///     Ok(ciphertext()
+///         .path(segment!("users"))
+///         .partition(given::<TenantId<NonEmpty<String>>>())
+///         .encrypt("ada@example.com", keyset)
+///         .with_partition(tenant)
+///         .pending())
+/// }
+/// ```
+///
+/// A type that can be empty does not compile:
+///
+/// ```compile_fail
+/// use stack_encrypt::context::{given, TenantId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// let email = ciphertext()
+///     .path(segment!("users"))
+///     .partition(given::<TenantId<String>>());
+/// ```
+///
+/// A value that is not empty can still be refused when the call runs. A
+/// long value can make the context too long for a key descriptor. See
+/// [`with_partition`](crate::encrypt::EncryptCall::with_partition).
 ///
 /// A value with no name is not a partition and not a bind:
 ///
@@ -66,7 +106,7 @@ impl<T> Copy for Given<T> {}
 /// ```
 pub fn given<T>() -> Given<T>
 where
-    T: IntoContext<'static> + MaybeEmpty,
+    T: IntoContext<'static>,
 {
     Given(PhantomData)
 }
@@ -136,17 +176,14 @@ at_most_four!(
 pub struct GivenComponents {
     /// The components, in the order of the declaration.
     pub(crate) pieces: Vec<ContextPiece<'static>>,
-    /// Whether one of the values is empty.
-    pub(crate) empty: bool,
 }
 
 impl GivenComponents {
     /// These components, then `value`.
     fn then<T>(mut self, value: T) -> Self
     where
-        T: IntoContext<'static> + MaybeEmpty,
+        T: IntoContext<'static>,
     {
-        self.empty |= value.is_empty();
         self.pieces.push(value.into_context());
         self
     }
@@ -163,6 +200,13 @@ impl GivenComponents {
 /// | Two, of the types `A` then `B` | `(A, B)` |
 /// | Three or four | A tuple of three or four, in the same order |
 /// | None | Nothing: the call does not compile |
+///
+/// The type of each slot cannot be empty: [`partition`] and [`bind`] take a
+/// `given` component only of such a type. So no value that fills a slot is
+/// empty.
+///
+/// [`partition`]: crate::encrypt::Declaration::partition
+/// [`bind`]: crate::encrypt::Declaration::bind
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not match the components that the declaration takes from the caller",
     note = "give one value for one `given` component, or a tuple of the values in the order of the declaration",
@@ -182,13 +226,13 @@ macro_rules! given_values {
     ($values:ty, $slots:ty, [$($value:ident),+], $($index:tt),+) => {
         impl<$($value),+> PrivateTrait<$slots> for $values
         where
-            $($value: IntoContext<'static> + MaybeEmpty),+
+            $($value: IntoContext<'static>),+
         {
         }
 
         impl<$($value),+> GivenValues<$slots> for $values
         where
-            $($value: IntoContext<'static> + MaybeEmpty),+
+            $($value: IntoContext<'static>),+
         {
             fn into_components(self) -> GivenComponents {
                 GivenComponents::default()$(.then(self.$index))+
@@ -197,11 +241,11 @@ macro_rules! given_values {
     };
 }
 
-impl<A> PrivateTrait<(A, ())> for A where A: IntoContext<'static> + MaybeEmpty {}
+impl<A> PrivateTrait<(A, ())> for A where A: IntoContext<'static> {}
 
 impl<A> GivenValues<(A, ())> for A
 where
-    A: IntoContext<'static> + MaybeEmpty,
+    A: IntoContext<'static>,
 {
     fn into_components(self) -> GivenComponents {
         GivenComponents::default().then(self)
@@ -224,6 +268,7 @@ given_values!(
 mod tests {
     use super::*;
     use crate::context::{IntoPartition as _, OuterContext, TenantId, UniqueId};
+    use crate::NonEmpty;
 
     /// The components of `values`, for a declaration that takes `Slots`.
     fn components<Slots>(values: impl GivenValues<Slots>) -> GivenComponents {
@@ -247,20 +292,6 @@ mod tests {
                 [named("tenant_id", ContextPiece::U64(42))],
                 "one value should be one component: `(tenant_id, 42)`"
             );
-        }
-
-        #[test]
-        fn is_not_empty_for_an_integer() {
-            let given = components::<(TenantId<u64>, ())>(TenantId(0u64));
-
-            assert!(!given.empty, "an integer should never be empty");
-        }
-
-        #[test]
-        fn is_empty_for_empty_text() {
-            let given = components::<(TenantId<String>, ())>(TenantId(String::new()));
-
-            assert!(given.empty, "empty text should be an empty component");
         }
     }
 
@@ -298,17 +329,6 @@ mod tests {
                 "the components should be in the order of the tuple"
             );
         }
-
-        #[test]
-        fn is_empty_when_one_value_is_empty() {
-            let given =
-                components::<(TenantId<&str>, (UniqueId<u8>, ()))>((UniqueId(7u8), TenantId("")));
-
-            assert!(
-                given.empty,
-                "one empty value should make the components empty"
-            );
-        }
     }
 
     mod given_a_component_that_the_caller_gives {
@@ -316,11 +336,11 @@ mod tests {
 
         #[test]
         fn is_copied_for_a_type_that_is_not_copy() {
-            let values = GivenValues::<(TenantId<String>, ())>::into_components(TenantId(
-                String::from("eu"),
-            ));
+            let eu = NonEmpty::new(String::from("eu")).expect("the text is not empty");
+            let values =
+                GivenValues::<(TenantId<NonEmpty<String>>, ())>::into_components(TenantId(eu));
             let outer = OuterContext::empty().with_given_partitions(values);
-            let component = given::<TenantId<String>>();
+            let component = given::<TenantId<NonEmpty<String>>>();
 
             // This line moves `component` when a `Given` is not `Copy`. Then the
             // next line does not compile.

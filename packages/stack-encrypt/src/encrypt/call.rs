@@ -198,12 +198,21 @@ where
     /// # }).unwrap();
     /// ```
     ///
-    /// # An empty value
+    /// A value from the caller is never empty. The type of a `given`
+    /// component cannot be empty, so an empty value does not compile. See
+    /// [`given`](crate::context::given()).
     ///
-    /// A value from the caller can be empty, such as an empty `String`. The
-    /// call is then refused when it runs, with
-    /// [`PlanError::EmptyComponent`](crate::PlanError::EmptyComponent). No key is
-    /// requested.
+    /// # What is refused when the call runs
+    ///
+    /// Two checks of the context still run when the call runs. They run
+    /// after the value is walked, and before any key is requested:
+    ///
+    /// - a context that is too long for a key descriptor
+    ///   ([`Descriptor::MAX_LEN`](crate::Descriptor::MAX_LEN) bytes) is
+    ///   refused with [`Error::DescriptorTooLong`]. A long value from the
+    ///   caller can make it too long;
+    /// - a labelled value that has no form in a frame is refused with the
+    ///   reason `label_kind`. Text, bytes and an integer each have one.
     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
     where
         V: GivenValues<P>,
@@ -383,7 +392,6 @@ where
 mod tests {
     use crate::context::{given, TenantId, UniqueId};
     use crate::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    use crate::plan::PlanError;
     use crate::tests::{cipher, sealed_node};
     use crate::{segment, Error};
 
@@ -521,28 +529,6 @@ mod tests {
             assert!(
                 matches!(swapped, Err(Error::Aead)),
                 "the two values should not change places, got: {swapped:?}"
-            );
-        }
-    }
-
-    mod given_an_empty_value_from_the_caller {
-        use super::*;
-
-        #[tokio::test]
-        async fn refuses_the_call() {
-            let cipher = cipher().await;
-
-            let refused = ciphertext()
-                .path(segment!("users"))
-                .partition(given::<TenantId<String>>())
-                .encrypt(7u64, &cipher.default_keyset())
-                .with_partition(TenantId(String::new()))
-                .await
-                .err();
-
-            assert!(
-                matches!(refused, Some(Error::Plan(PlanError::EmptyComponent))),
-                "expected `PlanError::EmptyComponent`, got: {refused:?}"
             );
         }
     }
