@@ -1035,7 +1035,7 @@ mod tests {
         value
             .visit(declaration.sink(&mut staged).checked())
             .map(drop)
-            .map_err(walk_refusal)?;
+            .map_err(|error| walk_refusal(error, None))?;
         declaration
             .fold_encrypt(staged, &cipher.default_keyset(), OuterContext::empty())
             .await

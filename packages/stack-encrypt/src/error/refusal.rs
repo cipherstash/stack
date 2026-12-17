@@ -676,6 +676,17 @@ impl Error {
         self
     }
 
+    /// Name the row of a batch that a source error is about, where the
+    /// error names none yet. Every other error comes back unchanged.
+    pub(crate) fn in_row(mut self, at: usize) -> Self {
+        if let Self::Source { row, .. } = &mut self {
+            if row.is_none() {
+                *row = Some(at);
+            }
+        }
+        self
+    }
+
     /// The field an input error is about, if it names one.
     pub fn field(&self) -> Option<&str> {
         match self {
@@ -739,9 +750,14 @@ impl Error {
     /// - A value in the row returned an error of its own
     ///   ([`SourceFailed`](Error::SourceFailed)).
     /// - The engine could not copy a value in the row of a record source.
+    /// - A [`sequence()`](crate::encrypt::sequence()) refused the row for
+    ///   its shape. The row is the element of the sequence. Examples are a
+    ///   row that is not a map, a row that lacks a field, and an element
+    ///   that is not a scalar.
     ///
     /// `None` when the input is one record and not a batch, and for every
-    /// other error.
+    /// other error. A `sequence()` names no row when a value in the row
+    /// returned an error of its own.
     pub fn row(&self) -> Option<usize> {
         match self {
             Self::Source { row, .. }

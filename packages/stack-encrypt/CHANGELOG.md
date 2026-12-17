@@ -66,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Nothing authenticates the order of the elements, how many there are,
     or which sequence an element is in. Each element is sealed alone,
     under one context.
+  - When a sequence refuses a row for its shape, the error names the row:
+    `row()` returns its position, counted from 0. A record in a batch
+    names the row and the field. An error that a value in the row returns
+    itself names no row.
   - A sequence is not a side of a `zip`, and it has no form as data.
   - `Reason::NotAnArray` (`not_an_array`) is new. A value that is not a
     sequence has it, where a sequence encrypts or decrypts.

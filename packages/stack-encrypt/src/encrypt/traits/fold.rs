@@ -77,4 +77,17 @@ pub trait EncryptFold: Declaration {
     ) -> Pending<'a, StackCipherText, K>
     where
         K: 'static;
+
+    /// The row that the call was reading when it refused the value, for a
+    /// declaration that encrypts many rows in one call.
+    ///
+    /// `staged` is what the call had kept when it stopped. The rows are
+    /// counted from 0.
+    ///
+    /// Only a [`sequence()`](crate::encrypt::sequence()) has rows. Every
+    /// other declaration returns `None`.
+    #[doc(hidden)]
+    fn row_in_progress(_staged: &Self::StagedPlaintext) -> Option<usize> {
+        None
+    }
 }

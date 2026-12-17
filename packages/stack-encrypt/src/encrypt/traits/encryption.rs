@@ -144,8 +144,10 @@ where
     K: 'static,
 {
     let mut staged = D::StagedPlaintext::default();
-    let walked = declaration.stage(value, &mut staged);
-    let staged = walked.map(|()| staged).map_err(walk_refusal);
+    let staged = match declaration.stage(value, &mut staged) {
+        Ok(()) => Ok(staged),
+        Err(error) => Err(walk_refusal(error, D::row_in_progress(&staged))),
+    };
     EncryptCall::new(declaration, staged, cipher)
 }
 
@@ -154,7 +156,12 @@ where
 ///
 /// A refusal of a record names the field that it is about: an entry that
 /// no field takes, or a field that the value lacks.
-pub(crate) fn walk_refusal(error: WalkError) -> Error {
+///
+/// `row` is the row of a batch that the walk was reading when it stopped.
+/// When the walk refused the value for its shape, the error names that
+/// row. A value's own error names no row, because the value can fail
+/// between two rows.
+pub(crate) fn walk_refusal(error: WalkError, row: Option<usize>) -> Error {
     let refused = match error {
         EncryptError::Source(cause) => refusal::Error::SourceFailed {
             field: None,
@@ -175,9 +182,13 @@ pub(crate) fn walk_refusal(error: WalkError) -> Error {
                 _ => (Reason::Unframeable, false),
             };
             let refused = refusal::Error::bad_source(reason);
-            match shape.path().steps().last() {
+            let refused = match shape.path().steps().last() {
                 Some(Step::Key(field)) if names_a_field => refused.in_field(field),
                 _ => refused,
+            };
+            match row {
+                Some(row) => refused.in_row(row),
+                None => refused,
             }
         }
         // A walk uses no cipher. So a walk does not give this error.
@@ -202,6 +213,11 @@ mod tests {
     use crate::tests::cipher;
     use crate::{segment, CipherText, Encrypt};
     use crate::{Pending, StackCipherText};
+
+    /// The error of a walk that was not reading a row of a batch.
+    fn walk_refusal_of(error: WalkError) -> Error {
+        walk_refusal(error, None)
+    }
 
     /// A value whose walk fails before it writes anything.
     struct Fails;
@@ -640,7 +656,7 @@ mod tests {
 
         #[test]
         fn is_refused_as_not_an_array() {
-            let error = walk_refusal(EncryptError::Shape(Refusal::new(
+            let error = walk_refusal_of(EncryptError::Shape(Refusal::new(
                 Unencryptable::NotASequence,
                 Path::new(Vec::new()),
             )));
@@ -662,7 +678,8 @@ mod tests {
 
         /// The reason and the field of the error for `reason` at `steps`.
         fn refused(reason: Unencryptable, steps: Vec<Step>) -> (Option<Reason>, Option<String>) {
-            let error = walk_refusal(EncryptError::Shape(Refusal::new(reason, Path::new(steps))));
+            let error =
+                walk_refusal_of(EncryptError::Shape(Refusal::new(reason, Path::new(steps))));
             let refused: Result<(), Error> = Err(error);
             let refusal = refusal_of(&refused);
             (
@@ -717,12 +734,77 @@ mod tests {
         }
     }
 
+    mod given_a_walk_that_stopped_in_a_row {
+        use recipher_aead::plaintext::Path;
+        use recipher_aead::Refusal;
+
+        use super::*;
+
+        /// The row and the field of the error for `error`, when the walk
+        /// stopped in row 2.
+        fn in_row_2(error: WalkError) -> (Option<usize>, Option<String>) {
+            let refused: Result<(), Error> = Err(walk_refusal(error, Some(2)));
+            let refusal = refusal_of(&refused);
+            (
+                refusal.and_then(refusal::Error::row),
+                refusal.and_then(refusal::Error::field).map(str::to_owned),
+            )
+        }
+
+        fn shape(reason: Unencryptable, steps: Vec<Step>) -> WalkError {
+            EncryptError::Shape(Refusal::new(reason, Path::new(steps)))
+        }
+
+        #[test]
+        fn names_the_row_of_a_value_with_the_wrong_shape() {
+            assert_eq!(
+                in_row_2(shape(Unencryptable::NotAMap, Vec::new())),
+                (Some(2), None),
+                "a row that is not a map should be named"
+            );
+        }
+
+        #[test]
+        fn names_the_row_and_the_field() {
+            let in_email = vec![Step::Key(String::from("email"))];
+
+            assert_eq!(
+                in_row_2(shape(Unencryptable::MissingKey, in_email)),
+                (Some(2), Some(String::from("email"))),
+                "a field that a row lacks should be named with its row"
+            );
+        }
+
+        #[test]
+        fn names_no_row_for_an_error_of_the_value() {
+            let error = WalkError::source(SourceError::msg("the source failed"));
+
+            assert_eq!(
+                in_row_2(error),
+                (None, None),
+                "a value can fail between two rows, so its error names no row"
+            );
+        }
+
+        #[test]
+        fn names_no_row_when_the_walk_read_no_row() {
+            let error = walk_refusal(shape(Unencryptable::NotAMap, Vec::new()), None);
+            let refused: Result<(), Error> = Err(error);
+
+            assert_eq!(
+                refusal_of(&refused).and_then(refusal::Error::row),
+                None,
+                "a walk of one record has no row to name"
+            );
+        }
+    }
+
     mod given_the_cipher_error_of_a_walk {
         use super::*;
 
         #[test]
         fn is_an_aead_error() {
-            let error = walk_refusal(EncryptError::Cipher(Unspecified));
+            let error = walk_refusal_of(EncryptError::Cipher(Unspecified));
 
             assert!(
                 matches!(error, Error::Aead),

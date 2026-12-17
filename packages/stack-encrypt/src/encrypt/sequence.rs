@@ -277,6 +277,13 @@ where
             .map(|staged| each.clone().fold_encrypt(staged, cipher, outer.clone()));
         Pending::collect(cipher, elements).map(CipherText::Sequence)
     }
+
+    /// The call reads one element at a time, and stops at the first
+    /// element that it refuses. So the row in progress is the last element
+    /// that the call started to read.
+    fn row_in_progress(staged: &Self::StagedPlaintext) -> Option<usize> {
+        staged.len().checked_sub(1)
+    }
 }
 
 /// A sequence encrypts when the declaration inside does: each ciphertext
@@ -479,6 +486,39 @@ mod tests {
                 staged_by(Vec::<u64>::new()),
                 Some(0),
                 "a sequence with no element should stage nothing"
+            );
+        }
+    }
+
+    mod given_a_walk_that_stopped {
+        use super::*;
+
+        type Tags = Each<crate::encrypt::Passthrough>;
+
+        /// The row in progress after the walk of `value` into a sequence
+        /// that takes every element.
+        fn row_after(value: impl Encrypt) -> Option<usize> {
+            let values = sequence().each(passthrough());
+            let mut staged = Vec::new();
+            let _ = value.visit(EncryptFold::sink(&values, &mut staged).checked());
+            <Tags as EncryptFold>::row_in_progress(&staged)
+        }
+
+        #[test]
+        fn is_in_the_last_row_that_it_started() {
+            assert_eq!(
+                row_after(vec![1u64, 2, 3]),
+                Some(2),
+                "the third element is the last that the walk started"
+            );
+        }
+
+        #[test]
+        fn is_in_no_row_when_it_read_no_element() {
+            assert_eq!(
+                row_after(Vec::<u64>::new()),
+                None,
+                "a sequence with no element has no row in progress"
             );
         }
     }

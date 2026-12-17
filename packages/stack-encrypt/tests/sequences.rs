@@ -85,6 +85,14 @@ fn reason_of<T>(result: &Result<T, Error>) -> Option<Reason> {
     }
 }
 
+/// The row and the field that a refusal of the caller's input names.
+fn row_and_field_of<T>(result: &Result<T, Error>) -> (Option<usize>, Option<String>) {
+    match result {
+        Err(Error::Input(refusal)) => (refusal.row(), refusal.field().map(str::to_owned)),
+        _ => (None, None),
+    }
+}
+
 mod given_a_sequence_of_scalars {
     use super::*;
 
@@ -253,6 +261,30 @@ mod given_a_sequence_of_scalars {
             "a sequence is not one scalar, got: {refused:?}"
         );
         assert_eq!(requests(&sent), (0, 0), "a refused call asks for no key");
+    }
+
+    #[tokio::test]
+    async fn names_the_row_of_an_element_that_is_not_a_scalar() {
+        let (cipher, _) = recording_cipher().await;
+        // A null is a value that a ciphertext takes. The list in row 1 is
+        // not.
+        let values = vec![None, Some(vec!["admin"])];
+
+        let refused = sequence()
+            .each(ciphertext().path(segment!("users")).path(segment!("tags")))
+            .encrypt(values, &cipher.default_keyset())
+            .await;
+
+        assert_eq!(
+            reason_of(&refused),
+            Some(Reason::NotAScalar),
+            "a list is not one scalar, got: {refused:?}"
+        );
+        assert_eq!(
+            row_and_field_of(&refused),
+            (Some(1), None),
+            "the error should name the second row, and no field"
+        );
     }
 
     #[tokio::test]
@@ -533,6 +565,86 @@ mod given_a_batch_of_records {
             "a number is not a record, got: {refused:?}"
         );
         assert_eq!(requests(&sent), (0, 0), "a refused call asks for no key");
+    }
+}
+
+mod given_a_batch_with_a_row_that_is_refused {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    /// One row: the record `users`, with the fields `email` and `id`.
+    fn row() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + Encrypts<BTreeMap<&'static str, &'static str>>
+           + Clone {
+        record()
+            .path(segment!("users"))
+            .field("email", ciphertext().path(segment!("email")))
+            .passthrough("id")
+    }
+
+    fn ada() -> BTreeMap<&'static str, &'static str> {
+        BTreeMap::from([("email", "ada@example.com"), ("id", "7")])
+    }
+
+    #[tokio::test]
+    async fn names_the_row_and_the_field_that_the_row_lacks() {
+        let (cipher, sent) = recording_cipher().await;
+        let rows = vec![ada(), BTreeMap::from([("id", "8")])];
+
+        let refused = sequence()
+            .each(row())
+            .encrypt(rows, &cipher.default_keyset())
+            .await;
+
+        assert_eq!(
+            reason_of(&refused),
+            Some(Reason::FieldMissing),
+            "the second row has no email, got: {refused:?}"
+        );
+        assert_eq!(
+            row_and_field_of(&refused),
+            (Some(1), Some(String::from("email"))),
+            "the error should name the second row and its missing field"
+        );
+        assert_eq!(requests(&sent), (0, 0), "a refused call asks for no key");
+    }
+
+    #[tokio::test]
+    async fn names_the_row_that_is_not_a_map() {
+        let (cipher, _) = recording_cipher().await;
+        let rows = vec![Some(ada()), Some(ada()), None];
+
+        let refused = sequence()
+            .each(row())
+            .encrypt(rows, &cipher.default_keyset())
+            .await;
+
+        assert_eq!(
+            reason_of(&refused),
+            Some(Reason::NotAnObject),
+            "a null is not a record, got: {refused:?}"
+        );
+        assert_eq!(
+            row_and_field_of(&refused),
+            (Some(2), None),
+            "the error should name the third row, and no field"
+        );
+    }
+
+    #[tokio::test]
+    async fn names_no_row_for_one_record() {
+        let (cipher, _) = recording_cipher().await;
+
+        let refused = row()
+            .encrypt(BTreeMap::from([("id", "8")]), &cipher.default_keyset())
+            .await;
+
+        assert_eq!(
+            row_and_field_of(&refused),
+            (None, Some(String::from("email"))),
+            "one record is not a batch, so its error names no row"
+        );
     }
 }
 
