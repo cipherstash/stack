@@ -608,8 +608,8 @@ pub trait TakesScalar: Sink {
 /// `Option<T>` target takes a null whatever `T` is, and does not claim to
 /// take a scalar.
 pub trait TakesNull: Sink {
-    /// An absent value with no type. A source calls this where it used to
-    /// call `scalar(None, Physical::Null)`, and it means the same.
+    /// An absent value with no type. A call to `null()` means the same as
+    /// `scalar(None, Physical::Null)`.
     fn null(self) -> Result<Self::Ok, Self::Error>;
 
     /// An absent value of a fixed-width type: a null that says what it
@@ -831,8 +831,8 @@ pub(crate) mod record {
     }
 
     impl TakesNull for Record<'_> {
-        /// Recorded as the scalar that a null was before it had a method
-        /// of its own.
+        /// Records the null as the scalar `(None, Physical::Null)`. The two
+        /// mean the same.
         fn null(self) -> Result<(), RecordError> {
             self.0.push(Event::Scalar(None, Owned::Null));
             Ok(())

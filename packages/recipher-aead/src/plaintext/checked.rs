@@ -27,9 +27,10 @@ use crate::plaintext::{
 /// | [`MapOnly`] | A map | Every other shape |
 /// | [`PassthroughOnly`] | A subtree in the clear | Every other shape |
 ///
-/// A sink that takes a scalar and not a null is still given an untyped
-/// null as the scalar `(None, Physical::Null)`, as it was before a null
-/// had a method of its own.
+/// A sink that takes a scalar but not a null still receives an untyped
+/// null. `Checked` passes the null to the sink as the scalar
+/// `(None, Physical::Null)`. The two mean the same. [`ScalarOnly`]
+/// refuses a typed null.
 ///
 /// # The refusal
 ///
@@ -184,9 +185,9 @@ macro_rules! refuses {
     };
 }
 
-// A scalar. An untyped null reaches the sink as the scalar it was before a
-// null had a method of its own, so a sink that reads `Physical::Null` still
-// does. A typed null is refused.
+// A scalar. An untyped null goes to the sink as the scalar
+// `(None, Physical::Null)`, so a sink that reads `Physical::Null` reads
+// the null. `ScalarOnly` refuses a typed null.
 impl<S: TakesScalar> TakesScalar for Checked<S, ScalarOnly> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, S::Error> {
         self.sink.scalar(ty, value)
