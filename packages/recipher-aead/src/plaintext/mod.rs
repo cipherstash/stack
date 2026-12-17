@@ -363,6 +363,33 @@ pub trait EncryptMap: Encrypt {
 ///
 /// `Vec<T>`, `&Vec<T>` and `&[T]` have it. `Vec<u8>` does not: it is a
 /// byte string, which is a [`Scalar`].
+///
+/// ```
+/// use recipher_aead::plaintext::{depth, visit_seq, AnySink, TakesSeq};
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt, EncryptSeq};
+///
+/// /// The readings of a sensor, in order.
+/// struct Readings(Vec<f64>);
+///
+/// impl EncryptSeq for Readings {
+///     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         let len = Some(self.0.len());
+///         visit_seq(sink, len, self.0)
+///     }
+/// }
+///
+/// impl Encrypt for Readings {
+///     const DEPTH: Option<usize> = depth::container(<f64 as Encrypt>::DEPTH);
+///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         self.visit_seq(sink)
+///     }
+/// }
+///
+/// // The sink of a `Vec<f64>` takes a sequence.
+/// let read = Readings(vec![1.5, 2.5]).visit_seq(Vec::<f64>::sink())?;
+/// assert_eq!(read, [1.5, 2.5]);
+/// # Ok::<(), DecodeError>(())
+/// ```
 pub trait EncryptSeq: Encrypt {
     /// Describe `self` to a sink that takes a sequence, consuming it.
     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error>;
@@ -503,6 +530,22 @@ impl SourceError {
 /// sink does not mean successful completion. Implementations that write into
 /// borrowed buffers or external state must document partial-write behavior;
 /// this trait provides no rollback on source or sink failure.
+///
+/// # Examples
+///
+/// The sink of an `i64` takes a scalar only. The sink that `checked`
+/// returns takes every shape. That sink refuses a sequence when the code
+/// runs:
+///
+/// ```
+/// use recipher_aead::plaintext::Sink;
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt, Scalar};
+///
+/// assert_eq!(7i64.visit_scalar(i64::sink())?, 7);
+/// assert_eq!(7i64.visit(i64::sink().checked())?, 7);
+/// assert!(vec![1i64, 2].visit(i64::sink().checked()).is_err());
+/// # Ok::<(), DecodeError>(())
+/// ```
 pub trait Sink: Sized {
     /// What the sink produces when the walk ends successfully.
     type Ok;
@@ -596,9 +639,53 @@ pub trait TakesScalar: Sink {
     /// One scalar: a physical value, and the logical type it represents,
     /// if any. See [`kinds`].
     ///
+    /// # Examples
+    ///
     /// A plain value has no logical type. A value that means something
     /// more names the type it is stored as, and the sink checks that the
     /// physical value fits it ([`Logical::admits`]).
+    ///
+    /// ```
+    /// use recipher_aead::plaintext::{depth, AnySink, Int, Logical, Physical, TakesScalar};
+    /// use recipher_aead::{to_frame, DecodeError, Decrypt, Encrypt, Scalar};
+    ///
+    /// struct Celsius(i32);
+    ///
+    /// impl Scalar for Celsius {
+    ///     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+    ///         sink.scalar(None, Physical::Int(Int::I32(self.0)))
+    ///     }
+    /// }
+    ///
+    /// impl Encrypt for Celsius {
+    ///     const DEPTH: Option<usize> = depth::SCALAR;
+    ///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    ///         self.visit_scalar(sink)
+    ///     }
+    /// }
+    ///
+    /// /// Days since 1970-01-01.
+    /// struct Day(i32);
+    ///
+    /// impl Scalar for Day {
+    ///     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+    ///         sink.scalar(Some(Logical::Date), Physical::Int(Int::I32(self.0)))
+    ///     }
+    /// }
+    ///
+    /// impl Encrypt for Day {
+    ///     const DEPTH: Option<usize> = depth::SCALAR;
+    ///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    ///         self.visit_scalar(sink)
+    ///     }
+    /// }
+    ///
+    /// // A plain `i32` reads back as one.
+    /// assert_eq!(Celsius(21).visit_scalar(i32::sink())?, 21);
+    /// // A date is a valid `i32` of days, so the frame writer takes it.
+    /// assert!(to_frame(Day(20_000)).is_ok());
+    /// # Ok::<(), DecodeError>(())
+    /// ```
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<Self::Ok, Self::Error>;
 }
 
@@ -607,6 +694,19 @@ pub trait TakesScalar: Sink {
 /// A null is a shape of its own, apart from a scalar. So the sink of an
 /// `Option<T>` target takes a null whatever `T` is, and does not claim to
 /// take a scalar.
+///
+/// ```
+/// use recipher_aead::plaintext::TakesNull;
+/// use recipher_aead::{DecodeError, Decrypt, ScalarOrNull};
+///
+/// // The sink of an `Option` takes a null.
+/// assert_eq!(Option::<String>::sink().null()?, None);
+///
+/// // A `None` of an `i64` walks as a typed null. The sink of an
+/// // `Option<i64>` reads the typed null back as `None`.
+/// assert_eq!(None::<i64>.visit_scalar_or_null(Option::<i64>::sink())?, None);
+/// # Ok::<(), DecodeError>(())
+/// ```
 pub trait TakesNull: Sink {
     /// An absent value with no type. A call to `null()` means the same as
     /// `scalar(None, Physical::Null)`.
@@ -629,6 +729,26 @@ pub trait TakesNull: Sink {
 }
 
 /// A sink that takes a sequence.
+///
+/// A source opens the sequence, walks each element into its own sink, and
+/// then ends the sequence:
+///
+/// ```
+/// use recipher_aead::plaintext::TakesSeq;
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt, SeqSink};
+///
+/// /// Walk two values as a sequence of two.
+/// fn pair<S: TakesSeq>(sink: S, first: u32, second: u32) -> Result<S::Ok, S::Error> {
+///     let mut seq = sink.seq(Some(2))?;
+///     first.visit(seq.element()?)?;
+///     second.visit(seq.element()?)?;
+///     seq.end()
+/// }
+///
+/// // The sink of a `Vec<u32>` takes a sequence.
+/// assert_eq!(pair(Vec::<u32>::sink(), 1, 2)?, [1, 2]);
+/// # Ok::<(), DecodeError>(())
+/// ```
 pub trait TakesSeq: Sink {
     /// The sink for the sequence's elements.
     type Seq: SeqSink<Ok = Self::Ok, Error = Self::Error>;
@@ -639,6 +759,28 @@ pub trait TakesSeq: Sink {
 }
 
 /// A sink that takes a map with string keys.
+///
+/// A source opens the map, walks each value into the sink for its key,
+/// and then ends the map:
+///
+/// ```
+/// use std::collections::BTreeMap;
+///
+/// use recipher_aead::plaintext::TakesMap;
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt, MapSink};
+///
+/// /// Walk one score as a map with one entry.
+/// fn score<S: TakesMap>(sink: S, name: &str, score: u32) -> Result<S::Ok, S::Error> {
+///     let mut map = sink.map(Some(1))?;
+///     score.visit(map.entry(name)?)?;
+///     map.end()
+/// }
+///
+/// // The sink of a `BTreeMap<String, u32>` takes a map.
+/// let read = score(BTreeMap::<String, u32>::sink(), "ada", 7)?;
+/// assert_eq!(read, BTreeMap::from([(String::from("ada"), 7)]));
+/// # Ok::<(), DecodeError>(())
+/// ```
 pub trait TakesMap: Sink {
     /// The sink for the map's entries.
     type Map: MapSink<Ok = Self::Ok, Error = Self::Error>;
@@ -648,6 +790,30 @@ pub trait TakesMap: Sink {
 }
 
 /// A sink that takes a subtree that travels in the clear.
+///
+/// A source opens the passthrough, then walks the subtree into the sink
+/// that `passthrough` returns. The frame writer writes the passthrough
+/// tag, then the subtree:
+///
+/// ```
+/// use recipher_aead::frame::{FrameWriteError, PASSTHROUGH};
+/// use recipher_aead::plaintext::TakesPassthrough;
+/// use recipher_aead::{to_frame, Encrypt, FrameWriter};
+/// use vitaminc_protected::{Buffer, Controlled};
+///
+/// /// Walk a tenant's name in the clear.
+/// fn in_the_clear<S: TakesPassthrough>(sink: S, tenant: &str) -> Result<S::Ok, S::Error> {
+///     tenant.visit(sink.passthrough()?)
+/// }
+///
+/// let mut frame = Buffer::new();
+/// in_the_clear(FrameWriter::new(&mut frame), "acme")?;
+///
+/// let mut expected = vec![PASSTHROUGH];
+/// expected.extend_from_slice(to_frame("acme")?.risky_ref());
+/// assert_eq!(frame.risky_ref(), expected.as_slice());
+/// # Ok::<(), FrameWriteError>(())
+/// ```
 pub trait TakesPassthrough: Sink {
     /// The sink that the subtree is walked into. The subtree has any
     /// shape, so this is a sink of any shape.
@@ -661,6 +827,26 @@ pub trait TakesPassthrough: Sink {
 
 /// A sink that takes every shape, at every depth. A source whose shape is
 /// known only when the code runs asks for this.
+///
+/// A sink of one shape becomes an `AnySink` with
+/// [`checked`](Sink::checked). The checked sink refuses each other shape
+/// when the code runs:
+///
+/// ```
+/// use recipher_aead::plaintext::{AnySink, Sink};
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt};
+///
+/// /// Walk a value whose shape is known only when the code runs.
+/// fn walk<V: Encrypt, S: AnySink>(value: V, sink: S) -> Result<S::Ok, S::Error> {
+///     value.visit(sink)
+/// }
+///
+/// // The sink of an `Option<u32>` takes a scalar or a null.
+/// assert_eq!(walk(Some(5u32), Option::<u32>::sink().checked())?, Some(5));
+/// assert_eq!(walk(None::<u32>, Option::<u32>::sink().checked())?, None);
+/// assert!(walk(vec![5u32], Option::<u32>::sink().checked()).is_err());
+/// # Ok::<(), DecodeError>(())
+/// ```
 pub trait AnySink: TakesScalar + TakesNull + TakesSeq + TakesMap + TakesPassthrough {}
 
 impl<S: TakesScalar + TakesNull + TakesSeq + TakesMap + TakesPassthrough> AnySink for S {}
