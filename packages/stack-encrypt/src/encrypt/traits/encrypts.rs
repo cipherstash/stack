@@ -61,6 +61,40 @@ use crate::encrypt::{EncryptFold, WalkError};
 /// check the value of each field of a record: a record joins its fields to
 /// the entries of the value by name, when the code runs.
 ///
+/// # A derived newtype
+///
+/// `#[derive(Encrypt)]` on a newtype, such as `struct Email(String)`,
+/// writes an impl of `Encrypt` only. The derive writes no impl of
+/// [`Scalar`](recipher_aead::Scalar) for the newtype. So `ciphertext()`
+/// does not encrypt a derived newtype, though `ciphertext()` decrypts into
+/// one. To encrypt the value, give `ciphertext()` the field inside the
+/// newtype, or implement `Scalar` for the newtype by hand:
+///
+/// ```
+/// use recipher_aead::plaintext::TakesScalar;
+/// use recipher_aead::Scalar;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+/// use stack_encrypt::{segment, Encrypt, KeysetCipher};
+///
+/// #[derive(Encrypt)]
+/// struct Email(String);
+///
+/// // The derived `visit` walks the `String` inside, so `visit_scalar` does too.
+/// impl Scalar for Email {
+///     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         self.0.visit_scalar(sink)
+///     }
+/// }
+///
+/// fn seal<K>(email: Email, keyset: &KeysetCipher<'_, K>)
+/// where
+///     K: 'static,
+/// {
+///     let call = ciphertext().path(segment!("users")).encrypt(email, keyset);
+/// #   let _ = call;
+/// }
+/// ```
+///
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not encrypt a `{V}`",

@@ -119,6 +119,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The value of each field of a record is not checked by the compiler. A
     ciphertext that is a field, and a ciphertext in a declaration that is
     data, still seal a value of any shape.
+  - `#[derive(Encrypt)]` on a newtype, such as `struct Email(String)`,
+    writes an impl of `Encrypt` only. So `ciphertext()` does not encrypt a
+    derived newtype, though `ciphertext()` decrypts into one. Give
+    `ciphertext()` the field inside the newtype, or implement
+    `recipher_aead::Scalar` for the newtype by hand.
   - No stored byte changes.
 
 - **`SealedValue` is the one type for one sealed value.** The type
