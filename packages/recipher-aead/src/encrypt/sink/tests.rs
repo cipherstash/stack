@@ -369,6 +369,65 @@ fn a_dropped_child_sink_is_refused_as_the_frame_writer_refuses_it() {
         refusal(planned(DropsThenWrites)),
         refused(Unencryptable::DroppedChild, "")
     );
+    // A passthrough whose sink is dropped is a dropped child too.
+    for map in [false, true] {
+        assert_eq!(
+            refusal(planned(DropsAPassthrough { map })),
+            refused(Unencryptable::DroppedChild, ""),
+            "the encrypting sink should refuse a dropped passthrough (map: {map})"
+        );
+        assert!(
+            matches!(
+                crate::frame::to_frame(DropsAPassthrough { map }),
+                Err(FrameWriteError::Unwritten)
+            ),
+            "the frame writer should refuse it as unwritten (map: {map})"
+        );
+    }
+    // Inside a passthrough, the frame writer writes each child. So when a
+    // child drops its sink, the encrypting sink refuses the passthrough as
+    // unframable.
+    struct InTheClear;
+    impl Encrypt for InTheClear {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            DropsAPassthrough { map: false }.visit_ref(sink.passthrough()?)
+        }
+    }
+    assert_eq!(
+        refusal(planned(InTheClear)),
+        refused(Unencryptable::UnframablePassthrough, ""),
+        "a dropped passthrough inside a passthrough should be unframable"
+    );
+}
+
+/// A source that opens a passthrough in a child, then drops the sink of
+/// the subtree without writing to it.
+#[derive(Clone)]
+struct DropsAPassthrough {
+    map: bool,
+}
+/// A passthrough walks its subtree by reference, so the test source
+/// implements `Encrypt` for a reference too.
+impl Encrypt for &DropsAPassthrough {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.clone().visit(sink)
+    }
+}
+
+impl Encrypt for DropsAPassthrough {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        if self.map {
+            let mut map = sink.map(None)?;
+            let _ = map.entry("a")?.passthrough()?;
+            1u16.visit(map.entry("b")?)?;
+            map.end()
+        } else {
+            let mut seq = sink.seq(None)?;
+            1u16.visit(seq.element()?)?;
+            let _ = seq.element()?.passthrough()?;
+            seq.end()
+        }
+    }
 }
 
 /// A passthrough that opens a container and never ends it.

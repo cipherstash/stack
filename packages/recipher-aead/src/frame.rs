@@ -649,7 +649,10 @@ pub(crate) struct Container<B, E> {
     expected: Option<usize>,
     /// Where the last child sink handed out would start writing. Every
     /// node writes at least its tag, so if the buffer has not grown past
-    /// it by the next child or the end, that sink was dropped unused.
+    /// it by the next child or the end, that sink was dropped unused. A
+    /// [`PASSTHROUGH`] tag alone is not a node. When only passthrough tags
+    /// follow this position, the source dropped the sink of a subtree
+    /// without writing to it.
     open: Option<usize>,
     /// Where each key of a map lies in the buffer. A repeat is found among
     /// them at the end, so no key is copied out of the frame, where it
@@ -689,11 +692,20 @@ impl<B: BorrowMut<Buffer>, E: Error + From<FrameWriteError>> Container<B, E> {
 
     fn settle(&mut self) -> Result<(), E> {
         match self.open.take() {
-            Some(start) if self.out.borrow().len() == start => {
+            Some(start) if Self::unwritten(&self.out.borrow().risky_ref()[start..]) => {
                 Err(FrameWriteError::Unwritten.into())
             }
             _ => Ok(()),
         }
+    }
+
+    /// Whether a child wrote no node. Such a child wrote nothing, or wrote
+    /// only passthrough tags and then dropped the sink of the subtree.
+    ///
+    /// A whole node is any number of [`PASSTHROUGH`] tags, then a tag of
+    /// another kind. So `unwritten` stops at the first tag of another kind.
+    fn unwritten(child: &[u8]) -> bool {
+        child.iter().all(|&tag| tag == PASSTHROUGH)
     }
 
     fn child(&mut self) -> FrameWriter<'_, E> {

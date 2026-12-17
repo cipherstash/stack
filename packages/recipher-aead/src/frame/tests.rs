@@ -66,6 +66,46 @@ impl Encrypt for DropsAChild {
     }
 }
 
+/// A source that opens a passthrough in a child, then drops the sink of
+/// the subtree without writing to it. With `nested`, the source opens a
+/// second passthrough inside the first. The frame gets the passthrough
+/// tags and no node after them.
+#[derive(Clone)]
+struct DropsAPassthrough {
+    map: bool,
+    nested: bool,
+}
+/// A passthrough walks its subtree by reference, so the test source
+/// implements `Encrypt` for a reference too.
+impl Encrypt for &DropsAPassthrough {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.clone().visit(sink)
+    }
+}
+
+impl Encrypt for DropsAPassthrough {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        fn drop_it<S: AnySink>(sink: S, nested: bool) -> Result<(), S::Error> {
+            let subtree = sink.passthrough()?;
+            if nested {
+                let _ = subtree.passthrough()?;
+            }
+            Ok(())
+        }
+        if self.map {
+            let mut map = sink.map(None)?;
+            drop_it(map.entry("a")?, self.nested)?;
+            1u16.visit(map.entry("b")?)?;
+            map.end()
+        } else {
+            let mut seq = sink.seq(None)?;
+            1u16.visit(seq.element()?)?;
+            drop_it(seq.element()?, self.nested)?;
+            seq.end()
+        }
+    }
+}
+
 #[test]
 fn a_dropped_child_sink_is_refused_not_framed() {
     for map in [false, true] {
@@ -73,6 +113,17 @@ fn a_dropped_child_sink_is_refused_not_framed() {
             to_frame(DropsAChild { map }),
             Err(FrameWriteError::Unwritten)
         ));
+    }
+    // A passthrough tag with no node after it is a dropped child too.
+    for (map, nested) in [(false, false), (true, false), (false, true), (true, true)] {
+        assert!(
+            matches!(
+                to_frame(DropsAPassthrough { map, nested }),
+                Err(FrameWriteError::Unwritten)
+            ),
+            "a dropped passthrough sink should be refused as unwritten \
+             (map: {map}, nested: {nested})"
+        );
     }
     // And so a passthrough that drops one cannot be sealed into a
     // document that would never decrypt.
