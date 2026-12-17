@@ -6,7 +6,8 @@ error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
    |
    = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
    = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
-   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
    = note: a partition or a bind that is not a label takes a type of your own
    = help: the following other types implement trait `LabelValue`:
              DynamicValue
@@ -38,7 +39,8 @@ error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
    |
    = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
    = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
-   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
    = note: a partition or a bind that is not a label takes a type of your own
    = help: the following other types implement trait `LabelValue`:
              DynamicValue
@@ -63,7 +65,8 @@ error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
    |
    = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
    = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
-   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
    = note: a partition or a bind that is not a label takes a type of your own
    = help: the following other types implement trait `LabelValue`:
              DynamicValue
@@ -95,7 +98,8 @@ error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
    |
    = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
    = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
-   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
    = note: a partition or a bind that is not a label takes a type of your own
    = help: the following other types implement trait `LabelValue`:
              DynamicValue
@@ -120,7 +124,8 @@ error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
    |
    = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
    = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
-   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
    = note: a partition or a bind that is not a label takes a type of your own
    = help: the following other types implement trait `LabelValue`:
              DynamicValue
@@ -152,7 +157,8 @@ error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
    |
    = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
    = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
-   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
    = note: a partition or a bind that is not a label takes a type of your own
    = help: the following other types implement trait `LabelValue`:
              DynamicValue
@@ -177,7 +183,8 @@ error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
    |
    = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
    = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
-   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
    = note: a partition or a bind that is not a label takes a type of your own
    = help: the following other types implement trait `LabelValue`:
              DynamicValue
@@ -209,7 +216,8 @@ error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
    |
    = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
    = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
-   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
    = note: a partition or a bind that is not a label takes a type of your own
    = help: the following other types implement trait `LabelValue`:
              DynamicValue

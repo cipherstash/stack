@@ -135,11 +135,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     because a partition and a bind are still in the descriptor (#1566). A
     labelled value with no form beside the ciphertext no longer compiles:
     the next entry says how.
-- **Breaking: a label takes only a value with a form beside the
-  ciphertext (#2130).** Encryption writes the value of a labelled
-  `TenantId` or `UniqueId` beside the ciphertext. Before, a value of a
-  type of the caller's own was refused when the call ran, with the reason
-  `label_kind`, after the value was walked. Now it does not compile.
+- **Breaking: a label takes only a value whose type has a form beside
+  the ciphertext (#2130).** Encryption writes the value of a labelled
+  `TenantId` or `UniqueId` beside the ciphertext. The compiler now checks
+  the type of that value. Before, the call checked the context of the
+  value when the call ran, after the value was walked. So a label whose
+  type is not in the list below changes in one of two ways:
+  - **A label that worked before no longer compiles** when the context of
+    its value was text, bytes, an integer, or a list of those. The label
+    was written, and the value opened. A type of the caller's own whose
+    context is text is one example, such as a `Region` that gives `"eu"`.
+    A pair, an `Option`, and a `ContextPiece` in a `NonEmpty` are others,
+    such as `TenantId(NonEmpty::new(("eu", 7u64))?)`.
+  - **A label that was refused before no longer compiles** when the
+    context of its value was of any other kind, such as the unit context.
+    The call was refused with the reason `label_kind`.
   - The new trait `context::LabelValue` says what a label takes. Only
     this crate implements it. A label takes:
     - an integer, or an integer in a `NonEmpty`;
@@ -148,14 +158,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `[u8; N]`, or a `&[u8; N]`;
     - a `dynamic::DynamicValue`.
   - The rule is the same for a label in the declaration and for a `given`
-    one.
-    The compiler says "a label cannot have a value of the type `..`".
-  - A label of a type of the caller's own must change. Label the text,
-    the bytes, or the integer inside the type instead:
-    `label(TenantId(nonempty!("eu")))`, or
-    `label(given::<TenantId<NonEmpty<String>>>())`.
-  - A partition or a bind that is not a label still takes a type of the
-    caller's own.
+    one. The compiler says "a label cannot have a value of the type `..`".
+  - For a label that worked before, label the text, the bytes, or the
+    integer inside the type instead: `label(TenantId(nonempty!("eu")))`,
+    or `label(given::<TenantId<NonEmpty<String>>>())`. Give the label the
+    context that the old type gave. Then the stored values open as before.
+  - For a label whose value was a pair, an `Option`, or a list, label a
+    `DynamicValue` with the same parts:
+    `label(given::<TenantId<DynamicValue>>())`. No other type in the list
+    gives a pair or a list. Read the value from data. A list of two values
+    gives the context of a pair, and a list of one value gives the context
+    of a `Some`. So the JSON `["eu", 7]` gives the context of
+    `("eu", 7u64)`, and `["eu"]` gives the context of `Some("eu")`. JSON
+    reads a number as a `u64`, or as an `i64` when it is negative. JSON has
+    no bytes. Read any other value from a frame, such as
+    `recipher_frame::serde::to_vec(&("eu", 7i32))`. Then the stored values
+    open as before.
+  - For a label that was refused before, label a value from the list, or
+    do not label the component. A partition or a bind that is not a label
+    still takes a type of the caller's own.
   - No stored byte changes. A label that compiles is written as before.
 - **A record refuses a stored record whose copies of one label differ
   (#2130).** A labelled partition or bind of a record is a label of every

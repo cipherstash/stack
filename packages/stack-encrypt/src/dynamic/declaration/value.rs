@@ -578,4 +578,44 @@ mod tests {
             );
         }
     }
+
+    /// A label of a pair or an `Option` worked before the trait
+    /// `LabelValue`. A value read from data gives the same context. So it
+    /// takes the place of the old label, and the stored values open.
+    mod given_the_parts_of_a_pair_or_an_option {
+        use vitaminc_protected::Controlled as _;
+
+        use super::*;
+
+        #[test]
+        fn has_the_context_of_the_pair_when_json_has_two_values() {
+            assert_eq!(
+                read(json!(["eu", 7])).map(IntoContext::into_context).ok(),
+                Some(("eu", 7u64).into_context()),
+                "a list of two values should have the context of the pair"
+            );
+        }
+
+        #[test]
+        fn has_the_context_of_some_when_json_has_one_value() {
+            assert_eq!(
+                read(json!(["eu"])).map(IntoContext::into_context).ok(),
+                Some(Some("eu").into_context()),
+                "a list of one value should have the context of `Some`"
+            );
+        }
+
+        #[test]
+        fn has_the_context_of_the_pair_from_a_frame_for_a_width_that_json_does_not_keep() {
+            let frame = recipher_frame::serde::to_vec(&("eu", 7i32)).expect("a pair has a frame");
+            let read: Result<DynamicValue, _> =
+                recipher_frame::serde::from_slice(frame.risky_ref());
+
+            assert_eq!(
+                read.map(IntoContext::into_context).ok(),
+                Some(("eu", 7i32).into_context()),
+                "a pair read from a frame should keep the width of its integer"
+            );
+        }
+    }
 }
