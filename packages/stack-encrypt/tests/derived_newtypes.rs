@@ -78,7 +78,11 @@ mod given_a_newtype_over_a_scalar {
             .await
             .expect("the ciphertext should decrypt into the newtype");
 
-        assert_eq!(opened, email());
+        assert_eq!(
+            opened,
+            email(),
+            "the ciphertext should decrypt back into the `Email` that it encrypts"
+        );
     }
 
     #[tokio::test]
@@ -104,7 +108,11 @@ mod given_a_newtype_over_a_scalar {
             .await
             .expect("the ciphertext of a `None` should decrypt");
 
-        assert_eq!((opened_some, opened_none), (Some(email()), None));
+        assert_eq!(
+            (opened_some, opened_none),
+            (Some(email()), None),
+            "a `Some` and a `None` should each decrypt back into itself"
+        );
     }
 
     #[tokio::test]
@@ -131,7 +139,11 @@ mod given_a_newtype_over_a_scalar {
             .await
             .expect("the ciphertext of a protected newtype should decrypt");
 
-        assert_eq!((opened_by_reference, opened_protected), (borrowed, email()));
+        assert_eq!(
+            (opened_by_reference, opened_protected),
+            (borrowed, email()),
+            "a borrowed newtype and a protected newtype should each decrypt into the `Email`"
+        );
     }
 
     #[tokio::test]
@@ -157,7 +169,11 @@ mod given_a_newtype_over_a_scalar {
             .await
             .expect("the ciphertext should decrypt into the generic newtype");
 
-        assert_eq!((opened_work, opened_wrapped), (Work(email()), Wrapper(42)));
+        assert_eq!(
+            (opened_work, opened_wrapped),
+            (Work(email()), Wrapper(42)),
+            "a newtype over a newtype and a generic newtype should each decrypt into itself"
+        );
     }
 
     #[tokio::test]
@@ -185,7 +201,8 @@ mod given_a_newtype_over_a_scalar {
 
         assert_eq!(
             (as_the_inner_type, as_the_newtype),
-            (String::from(EMAIL), email())
+            (String::from(EMAIL), email()),
+            "the newtype and its inner type should each decrypt what the other encrypts"
         );
     }
 
@@ -203,7 +220,11 @@ mod given_a_newtype_over_a_scalar {
             .await
             .expect("the ciphertext should decrypt into the newtype");
 
-        assert_eq!(opened, email());
+        assert_eq!(
+            opened,
+            email(),
+            "`keyset.decrypt` should give back the `Email` that `keyset.encrypt` encrypts"
+        );
     }
 }
 
@@ -226,7 +247,11 @@ mod given_a_newtype_over_a_sequence {
             .await
             .expect("the sequence should decrypt into the newtype");
 
-        assert_eq!(opened, tags());
+        assert_eq!(
+            opened,
+            tags(),
+            "the sequence should decrypt back into the `Tags` that it encrypts"
+        );
     }
 
     #[tokio::test]
@@ -246,7 +271,10 @@ mod given_a_newtype_over_a_sequence {
             .await
             .expect("the sequence should decrypt into its inner type");
 
-        assert_eq!(opened, borrowed.0);
+        assert_eq!(
+            opened, borrowed.0,
+            "the sequence of a `Tags` should decrypt into the `Vec<String>` inside it"
+        );
     }
 }
 
@@ -277,6 +305,10 @@ mod given_a_newtype_over_a_struct {
             .await
             .expect("the record should decrypt into the newtype");
 
-        assert_eq!(opened, account());
+        assert_eq!(
+            opened,
+            account(),
+            "the record should decrypt back into the `Account` that it encrypts"
+        );
     }
 }
