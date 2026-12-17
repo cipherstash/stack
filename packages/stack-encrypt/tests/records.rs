@@ -411,6 +411,39 @@ mod given_a_record_that_cannot_run {
     }
 }
 
+mod given_an_encrypted_record_that_lacks_a_field {
+    use super::*;
+
+    #[tokio::test]
+    async fn does_not_decrypt_and_requests_no_key() {
+        let (cipher, sent) = recording_cipher().await;
+        let encrypted = users()
+            .encrypt(ada(), &cipher.default_keyset())
+            .with_partition(TenantId(10))
+            .await
+            .expect("the record should encrypt");
+        let CipherText::Map(mut fields) = encrypted else {
+            panic!("expected a map of fields");
+        };
+        fields.retain(|(name, _)| name != "id");
+
+        let opened: Result<User, _> = users()
+            .decrypt(CipherText::Map(fields), &cipher)
+            .with_partition(TenantId(10))
+            .await;
+
+        assert!(
+            matches!(&opened, Err(Error::Input(refusal)) if refusal.field() == Some("id")),
+            "a record that lacks `id` should be refused by that name, got: {:?}",
+            opened.as_ref().map(drop)
+        );
+        assert!(
+            sent.lock().expect("lock").retrieved().is_empty(),
+            "no key should be requested"
+        );
+    }
+}
+
 mod given_a_value_that_is_not_a_record {
     use super::*;
 

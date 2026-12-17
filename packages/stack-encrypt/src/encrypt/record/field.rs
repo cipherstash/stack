@@ -463,11 +463,8 @@ pub trait RecordDecryptFold: Declaration {
     /// The binds that the caller gives to decrypt.
     type DecryptBinds: AtMostFour;
 
-    /// Fold each field that `encrypted` has, in the order of the
-    /// declaration. Each field is added to `fields`.
-    ///
-    /// A field that `encrypted` lacks is left out. The type that the
-    /// caller decrypts into says what a missing field means.
+    /// Fold each field of the declaration, in its order. Each field is
+    /// added to `fields`.
     ///
     /// Returns `outer` as each field gets it.
     ///
@@ -475,6 +472,8 @@ pub trait RecordDecryptFold: Declaration {
     ///
     /// - `not_an_object` when `encrypted` is not a map.
     /// - `repeated_key` when `encrypted` has a field twice.
+    /// - `field_missing` when `encrypted` lacks a field. It names the
+    ///   field.
     fn fold_decrypt_fields<'a, K>(
         self,
         encrypted: &mut StackCipherText,
@@ -527,12 +526,15 @@ where
     {
         let WithField(record, name, field) = self;
         let outer = record.fold_decrypt_fields(encrypted, cipher.clone(), outer, fields)?;
-        if let Some(mut outputs) = outputs::take_field(encrypted, name)? {
-            fields.push((
-                name,
-                field.fold_decrypt(&mut outputs, cipher, outer.clone()),
-            ));
-        }
+        let Some(mut outputs) = outputs::take_field(encrypted, name)? else {
+            return Err(refusal::Error::bad_record(Reason::FieldMissing)
+                .in_field(name)
+                .into_crate());
+        };
+        fields.push((
+            name,
+            field.fold_decrypt(&mut outputs, cipher, outer.clone()),
+        ));
         Ok(outer)
     }
 }
@@ -697,9 +699,9 @@ where
     type DecryptPartitions = <Self as RecordDecryptFold>::DecryptPartitions;
     type DecryptBinds = <Self as RecordDecryptFold>::DecryptBinds;
 
-    /// Fold each field that the encrypted record has, under the context
-    /// of the record. The plaintext of each field goes under the name of
-    /// the field.
+    /// Fold each field of the declaration, under the context of the
+    /// record. The plaintext of each field goes under the name of the
+    /// field.
     ///
     /// The returned `Pending` fails, before any key is requested, with:
     ///
@@ -707,6 +709,7 @@ where
     /// - `shared_identity` when two ciphertext fields have one context;
     /// - `not_an_object` when the encrypted value is not a map;
     /// - `repeated_key` when the map has a field twice;
+    /// - `field_missing` when the map lacks a field;
     /// - what a field fails with.
     fn fold_decrypt<'a, K>(
         self,
@@ -1486,23 +1489,27 @@ mod tests {
     mod given_an_encrypted_record_that_lacks_a_field {
         use super::*;
 
+        // Opening the fields that a record has, and leaving out the ones it
+        // lacks, is a later change. Until then a missing field is refused.
+
         #[tokio::test]
-        async fn decrypts_the_fields_that_it_has() {
+        async fn does_not_decrypt_and_names_the_field() {
             let cipher = cipher().await;
             let mut encrypted = encrypt(&cipher, users(), ada())
                 .await
                 .expect("the record should encrypt");
             drop(outputs::take_field(&mut encrypted, "id"));
 
-            let opened = decrypt(&cipher, users(), encrypted)
-                .await
-                .expect("the record should decrypt");
+            let opened = decrypt(&cipher, users(), encrypted).await;
 
-            let names: Vec<_> = opened.into_iter().map(|(name, _)| name).collect();
+            let field = match &opened {
+                Err(Error::Input(refused)) => refused.field(),
+                _ => None,
+            };
             assert_eq!(
-                names,
-                ["email"],
-                "the field that the record lacks should be left out"
+                (reason_of(&opened), field),
+                (Some(Reason::FieldMissing), Some("id")),
+                "a record that lacks a field should be refused by the name of the field"
             );
         }
     }
