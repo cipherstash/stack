@@ -194,9 +194,9 @@ pub trait RecordDeclaration: TakesAField {
     /// context would open the sealed value of the other. The refusal comes
     /// before the value is walked, and before any key is requested.
     ///
-    /// A value of the field with a shape that `field` does not take is
-    /// refused when the record runs, before any key is requested. The
-    /// refusal names the field. A refusal from further inside the value,
+    /// When the field's value has a shape that `field` does not take, the
+    /// record refuses the value when the code runs. No key is requested.
+    /// The error names the field. An error from further inside the value,
     /// such as for one element of a sequence, names no field.
     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
     where

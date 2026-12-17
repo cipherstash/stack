@@ -29,18 +29,26 @@ pub struct Ciphertext;
 
 /// Seal the value, under the ciphertext context of the declaration.
 ///
-/// The value is one scalar, or a null. The output is the sealed value,
-/// under the key `c`.
+/// A ciphertext is one cell of a table. The value is one scalar, such as
+/// text or a number, or a null. The output is the sealed value, under the
+/// key `c`.
 ///
-/// One ciphertext contains one scalar. A sequence, a map and a value in
-/// the clear are refused: by the compiler when the value is given to
-/// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt), and when
-/// the code runs for the value of a field of a record, for an element of a
-/// sequence, and for a declaration that is data. The refusal has the
-/// reason `not_a_scalar`, and no key is requested. A record names the
-/// field whose value it refuses. A sequence has
-/// [`sequence()`](crate::encrypt::sequence()), and a value with named
-/// fields has [`record()`](crate::encrypt::record()).
+/// A ciphertext takes no sequence, no map, and no value in the clear. To
+/// encrypt a sequence, such as a `Vec`, use
+/// [`sequence()`](crate::encrypt::sequence()). To encrypt a value with
+/// named fields, use [`record()`](crate::encrypt::record()).
+///
+/// A value of another shape is refused in one of these places:
+///
+/// | Where the value is | When it is refused |
+/// |---|---|
+/// | The value given to [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) | When the program compiles |
+/// | The value of a record's field | When the code runs. The error names the field |
+/// | An element of a sequence | When the code runs |
+/// | A value given to a declaration that is data | When the code runs |
+///
+/// A refusal when the code runs has the reason `not_a_scalar`. No key is
+/// requested.
 ///
 /// A ciphertext needs a context. So this declaration cannot run until an
 /// adapter gives it one, such as
@@ -68,11 +76,11 @@ impl Declaration for Ciphertext {
 /// Where a ciphertext keeps the value that it will seal.
 ///
 /// A ciphertext seals one scalar, or a null. So this sink has a place for
-/// one plaintext, and no place for a list or a map. The type cannot
+/// one plaintext, and no place for a sequence or a map. The type cannot
 /// contain more than one value.
 ///
-/// To encrypt a list, use [`sequence()`](crate::encrypt::sequence()). To
-/// encrypt a value with named fields, use
+/// To encrypt a sequence, use [`sequence()`](crate::encrypt::sequence()).
+/// To encrypt a value with named fields, use
 /// [`record()`](crate::encrypt::record()).
 pub struct CiphertextSink<'s>(&'s mut Option<Plaintext>);
 
@@ -80,9 +88,9 @@ impl CiphertextSink<'_> {
     /// Keep the plaintext of `leaf`, the node that the encrypting sink of
     /// `recipher-aead` wrote for one scalar or one null.
     ///
-    /// That sink is the only code that writes the bytes of a leaf. Its
-    /// return type is a tree, so this function takes the one plaintext out
-    /// of it.
+    /// That sink is the only code that writes the bytes of a leaf. The
+    /// sink returns a tree. So this function takes the one plaintext out
+    /// of the tree.
     fn keep(self, leaf: Result<Node<Plaintext>, WalkError>) -> Result<(), WalkError> {
         match leaf? {
             CipherText::Single(plaintext) => {
@@ -90,7 +98,7 @@ impl CiphertextSink<'_> {
                 Ok(())
             }
             // The encrypting sink writes a scalar or a null as one leaf.
-            // Any other node is refused, so that no list or map is kept.
+            // Any other node is refused, so that no sequence or map is kept.
             _ => Err(not_a_scalar()),
         }
     }
@@ -104,8 +112,9 @@ fn not_a_scalar() -> WalkError {
     ))
 }
 
-/// A ciphertext takes a scalar or a null. Its checked sink refuses every
-/// other shape as not a scalar.
+/// A ciphertext takes a scalar or a null. `checked()` returns a sink that
+/// accepts a value of every shape when the program compiles. When the code
+/// runs, that sink refuses every other shape as not a scalar.
 impl Sink for CiphertextSink<'_> {
     type Ok = ();
     type Error = WalkError;

@@ -1,5 +1,5 @@
-//! A sequence: a value with elements, where one declaration encrypts
-//! each element.
+//! Tests of `sequence()`: one call that encrypts many values, such as
+//! many rows of a table. One declaration encrypts every element.
 //!
 //! | Declaration | The value | The encrypted value |
 //! |---|---|---|
@@ -58,7 +58,7 @@ fn output_of(outputs: StackCipherText, key: &str) -> StackCipherText {
     }
 }
 
-/// The outputs of the field `name` of an encrypted record.
+/// What the declaration of the field `name` wrote, in an encrypted record.
 fn field_of(encrypted: StackCipherText, name: &str) -> StackCipherText {
     match encrypted {
         CipherText::Map(fields) => fields
@@ -77,7 +77,7 @@ fn requests(sent: &Arc<Mutex<SentDescriptors>>) -> (usize, usize) {
     (sent.generate.len(), sent.retrieve.len())
 }
 
-/// The reason of a refusal of the caller's input.
+/// Why the call refused the caller's input, if it did.
 fn reason_of<T>(result: &Result<T, Error>) -> Option<Reason> {
     match result {
         Err(Error::Input(refusal)) => refusal.reason(),
@@ -85,7 +85,8 @@ fn reason_of<T>(result: &Result<T, Error>) -> Option<Reason> {
     }
 }
 
-/// The row and the field that a refusal of the caller's input names.
+/// The row and the field that the error names, when the call refused the
+/// caller's input.
 fn row_and_field_of<T>(result: &Result<T, Error>) -> (Option<usize>, Option<String>) {
     match result {
         Err(Error::Input(refusal)) => (refusal.row(), refusal.field().map(str::to_owned)),
@@ -266,8 +267,8 @@ mod given_a_sequence_of_scalars {
     #[tokio::test]
     async fn names_the_row_of_an_element_that_is_not_a_scalar() {
         let (cipher, _) = recording_cipher().await;
-        // A null is a value that a ciphertext takes. The list in row 1 is
-        // not.
+        // A ciphertext takes the null in row 0. A ciphertext does not take
+        // the sequence in row 1.
         let values = vec![None, Some(vec!["admin"])];
 
         let refused = sequence()
@@ -779,8 +780,9 @@ mod given_a_record_with_a_sequence_as_a_field {
             roles: tags(),
         };
 
-        // Both sequences seal each element under `(users, lists)`. So an
-        // element of one would open in the place of an element of the other.
+        // Both fields seal each element under `(users, lists)`. So an
+        // element of one field would open in the place of an element of the
+        // other field.
         let refused = record()
             .path(segment!("users"))
             .field(
@@ -838,8 +840,8 @@ mod given_a_record_with_a_sequence_as_a_field {
 mod given_a_refusal_in_a_record_with_a_sequence_as_a_field {
     use super::*;
 
-    /// The reason and the field of the refusal of `value` by a record
-    /// whose field `tags` is a sequence of ciphertexts.
+    /// Why a record refuses `value`, and the field that the error names.
+    /// The field `tags` of the record is a sequence of ciphertexts.
     async fn refusal_of(value: impl recipher_aead::EncryptMap) -> (Option<Reason>, Option<String>) {
         let (cipher, _) = recording_cipher().await;
         let refused = record()
@@ -901,8 +903,8 @@ mod given_a_sequence_of_sequences {
 mod given_a_labelled_tenant {
     use super::*;
 
-    /// A sequence of tags. The caller gives the tenant to encrypt. Each
-    /// element has it as a label.
+    /// A sequence of tags. The caller gives the tenant when the call
+    /// encrypts. Each element has the tenant as a label.
     fn tags_of_a_tenant(
     ) -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
            + Encrypts<Vec<String>>

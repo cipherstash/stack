@@ -751,9 +751,9 @@ impl Error {
     ///   ([`SourceFailed`](Error::SourceFailed)).
     /// - The engine could not copy a value in the row of a record source.
     /// - A [`sequence()`](crate::encrypt::sequence()) refused the row for
-    ///   its shape. The row is the element of the sequence. Examples are a
-    ///   row that is not a map, a row that lacks a field, and an element
-    ///   that is not a scalar.
+    ///   its shape. The row is the element of the sequence. For example,
+    ///   the row is not a map, the row lacks a field, or the element is not
+    ///   a scalar.
     ///
     /// `None` when the input is one record and not a batch, and for every
     /// other error. A `sequence()` names no row when a value in the row
@@ -870,10 +870,13 @@ reasons! {
         /// [`Error::found`] returns the kind of that value. For a batch,
         /// [`Error::row`] returns the position of the row.
         NotAnObject => "not_an_object", "not an object where one is expected";
-        /// A value to encrypt, or a stored value, is not an array (a
-        /// sequence) where a declaration for a sequence expects one. When
-        /// the value to encrypt is the value of a field of a record,
-        /// [`Error::field`] returns the name of the field.
+        /// A [`sequence()`](crate::encrypt::sequence()) was given a value
+        /// that is not a sequence. The value is one to encrypt, or a
+        /// stored value to decrypt. These errors call a sequence an
+        /// array.
+        ///
+        /// When the value to encrypt is the value of a record's field,
+        /// [`Error::field`] returns the field's name.
         NotAnArray => "not_an_array", "not an array where one is expected";
         /// A context value is of a kind a context cannot hold: a boolean,
         /// float, null, object or passthrough.
@@ -1013,11 +1016,13 @@ reasons! {
         /// [`Error::found`] returns the kind of the value
         /// ([`value::encrypt`](crate::dynamic::value::encrypt)).
         ///
-        /// A [`ciphertext()`](crate::encrypt::ciphertext) of a declaration
-        /// gives this reason for an array, an object or a passthrough. It
-        /// takes a null, and it names no kind. When the value is the value
-        /// of a field of a record, [`Error::field`] returns the name of
-        /// the field.
+        /// A [`ciphertext()`](crate::encrypt::ciphertext) gives this
+        /// reason for a sequence, a map, or a passthrough. A `ciphertext()`
+        /// takes a null, so a null does not have this reason there. For a
+        /// `ciphertext()`, [`Error::found`] returns no kind.
+        ///
+        /// When the value is the value of a record's field,
+        /// [`Error::field`] returns the field's name.
         NotAScalar => "not_a_scalar", "the value is not a scalar, and one ciphertext contains one scalar";
         /// A stored field is not a map of outputs.
         OutputsNotMap => "outputs_not_map", "a stored field is not a map of outputs";

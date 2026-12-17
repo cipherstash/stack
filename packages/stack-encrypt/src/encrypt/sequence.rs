@@ -1,9 +1,15 @@
-//! A sequence: a value with elements, where one declaration encrypts each
-//! element.
+//! [`sequence()`]: encrypt many values in one call, such as many rows of a
+//! table.
 //!
-//! A sequence is not an operation: it has no output of its own. It is not
-//! an adapter of the context: it adds no component. It has one declaration
-//! inside it, and that declaration encrypts every element.
+//! The value is a sequence: a value with elements, such as a `Vec`. One
+//! declaration, given to [`each`](Sequence::each), encrypts every element.
+//!
+//! A `sequence()` differs from the other declarations in two ways:
+//!
+//! - A `sequence()` writes no output of its own. So a `sequence()` is not
+//!   an operation, as [`ciphertext()`](crate::encrypt::ciphertext) is.
+//! - A `sequence()` adds nothing to the context. So a `sequence()` is not
+//!   an adapter, as [`path`](crate::encrypt::Declaration::path) is.
 
 use recipher_aead::plaintext::{Checked, Path as PlacePath, SeqOnly, SeqSink, Sink, TakesSeq};
 use recipher_aead::{Decrypt, EncryptError, EncryptSeq, Node, Plaintext, Refusal, Unencryptable};
@@ -19,15 +25,18 @@ use crate::encrypt::{
 };
 use crate::{CipherText, ContextPiece, KeysetCipher, Pending, Protected, StackCipherText};
 
-/// The start of a sequence. [`sequence()`] returns it.
+/// What [`sequence()`] returns: a sequence declaration that is not
+/// complete yet.
 ///
-/// A `Sequence` has no declaration for its elements yet, so it encrypts
-/// nothing. [`each`](Self::each) gives it one.
+/// A `Sequence` has no declaration for its elements, so a `Sequence`
+/// encrypts nothing. Call [`each`](Self::each) to give it one.
 #[derive(Clone, Copy)]
 pub struct Sequence;
 
-/// A sequence: a value with elements, such as a `Vec`. One declaration
-/// encrypts each element.
+/// Encrypt many values in one call, such as many rows of a table.
+///
+/// The value is a sequence: a value with elements, such as a `Vec`. The
+/// declaration given to [`each`](Sequence::each) encrypts every element.
 ///
 /// ```
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
@@ -49,8 +58,8 @@ pub struct Sequence;
 ///     .encrypt(vec!["admin", "staff"], &cipher.default_keyset())
 ///     .await?;
 ///
-/// // The encrypted value is a sequence. Each element is the outputs of
-/// // the declaration inside: here, a map with the sealed tag under `c`.
+/// // The encrypted value is a sequence. Each element is what the
+/// // ciphertext returns for one tag: a map with the sealed tag under `c`.
 /// assert!(matches!(&encrypted, CipherText::Sequence(elements) if elements.len() == 2));
 ///
 /// let opened: Vec<String> = tags().decrypt(encrypted, &cipher).await?;
@@ -61,33 +70,34 @@ pub struct Sequence;
 ///
 /// # The context of an element
 ///
-/// A sequence has no context of its own. Every element is encrypted under
-/// the context of the declaration inside. So a sequence takes no path, no
-/// partition and no bind:
+/// A `sequence()` has no context of its own. Each element is encrypted
+/// under the context of the declaration given to `each(..)`. So
+/// `.path(..)`, `.partition(..)`, and `.bind(..)` do not compile on a
+/// `sequence()`:
 ///
 /// ```compile_fail,E0277
 /// use stack_encrypt::encrypt::{ciphertext, sequence, Declaration as _};
 /// use stack_encrypt::segment;
 ///
-/// // The path goes on the declaration inside.
+/// // The path goes on the declaration given to `each(..)`.
 /// let tags = sequence()
 ///     .each(ciphertext().path(segment!("tags")))
 ///     .path(segment!("users"));
 /// ```
 ///
-/// A [`given`](crate::context::given()) partition or bind of the
-/// declaration inside is given once, with the call. It is the partition
-/// or the bind of every element.
+/// When the declaration given to `each(..)` takes a
+/// [`given`](crate::context::given()) partition or bind, the caller gives
+/// the value once, with the call. Every element then has that value.
 ///
-/// # A sequence is a batch, and each element is stored alone
+/// # Each element is stored alone
 ///
 /// A sequence is many values in one call, such as many rows of a table.
 /// The call seals each element alone, as a single value. The declaration
-/// inside `each(..)` then opens one element without the others.
+/// given to `each(..)` then opens one element without the others.
 ///
 /// So nothing in the encrypted value is about the sequence itself. An
 /// element is not tied to its position, to the other elements, or to this
-/// sequence. An empty sequence is an empty list, with no marker in it.
+/// sequence. An empty sequence has no element, and no marker in it.
 ///
 /// Anyone who can write the stored values can do these things, and
 /// decryption reports no error:
@@ -98,32 +108,48 @@ pub struct Sequence;
 /// - move an element to another sequence that has the same context, or to
 ///   a single value that has the same context.
 ///
-/// Every stored list and map follows this rule, because stored values are
-/// the rows and the columns of a database. A query returns rows in any
-/// order, and often returns only some of them.
+/// No stored sequence or map has its order, its length, or its members
+/// authenticated. Stored values are the rows and the columns of a
+/// database. A query returns rows in any order, and often returns only
+/// some of them.
 ///
-/// To tie every element to one row, give the declaration inside a bind,
-/// such as the ID of the row. An element then does not open under the ID
-/// of another row. A bind does not tie an element to its position.
+/// A `sequence()` stores each element as a value of its own, with no
+/// container. So two things differ from a tree that is sealed as one
+/// value. An element is a single value, and not a sequence element. An
+/// empty sequence has no sealed marker.
 ///
-/// A sequence never binds positions. A caller who needs a list
+/// To tie every element to one row, add a bind to the declaration given
+/// to `each(..)`, such as the ID of the row. An element then does not open
+/// under the ID of another row. A bind does not tie an element to its
+/// position.
+///
+/// A sequence never binds positions. A caller who needs a sequence
 /// authenticated as a whole, with its order and its length, will ask for
 /// that with a wrapper type. That type does not exist yet. Until it does,
 /// put the position or the count in the value of each element.
 ///
-/// # Where a sequence goes
+/// # The error for one element
+///
+/// When a `sequence()` is the whole declaration, and refuses an element
+/// for its shape, the error names the row.
+/// [`row`](crate::error::refusal::Error::row) returns the position of the
+/// element, counted from 0. A batch of records names the row and the
+/// field.
+///
+/// # Where a `sequence()` can be used
 ///
 /// | Place | Example |
 /// |---|---|
-/// | The whole value | `sequence().each(ciphertext().path(segment!("tags")))` |
-/// | A field of a record | `record().path(..).field("tags", sequence().each(ciphertext().path(segment!("tags"))))` |
-/// | A batch of records | `sequence().each(record().path(..).field(..))` |
+/// | The whole value: many values of one kind | `sequence().each(ciphertext().path(segment!("tags")))` |
+/// | A batch of records: many rows | `sequence().each(record().path(..).field(..))` |
+/// | A field of a record: a sequence in one column | `record().path(..).field("tags", sequence().each(ciphertext().path(segment!("tags"))))` |
 ///
-/// As a field of a record, the declaration inside follows the rules of a
-/// field: see [`FieldDeclaration`].
+/// When a `sequence()` is a field of a record, the declaration given to
+/// `each(..)` follows the rules of a field. See [`FieldDeclaration`].
 ///
-/// A sequence is not a side of a [`zip`](Declaration::zip), and it has no
-/// form as data: a `DynamicDeclaration` is never a sequence.
+/// A `sequence()` cannot be a side of a [`zip`](Declaration::zip). A
+/// declaration that is data has no form for a `sequence()`: a
+/// `DynamicDeclaration` is never one.
 //
 // For maintainers: two decision records give the reasons for the rule in
 // "Each element is stored alone". A doc comment must not name a record, so
@@ -136,11 +162,11 @@ pub fn sequence() -> Sequence {
 }
 
 impl Sequence {
-    /// This sequence, with `each` as the declaration of every element.
+    /// Set `each` as the declaration that encrypts every element.
     ///
-    /// The value to encrypt is a sequence, such as a `Vec`. Each element
-    /// is walked into the sink of `each`. The encrypted value is a
-    /// sequence too: each element is the outputs of `each` for that
+    /// The value to encrypt is a sequence, such as a `Vec`. `each` reads
+    /// and encrypts one element at a time. The encrypted value is a
+    /// sequence too: each element of it is what `each` returns for that
     /// element.
     pub fn each<D>(self, each: D) -> Each<D>
     where
@@ -152,27 +178,30 @@ impl Sequence {
 
 impl PrivateTrait for Sequence {}
 
-/// A sequence with no declaration for its elements is a declaration that
-/// takes no adapter. So `.path(..)` on it is a trait that is not
-/// implemented, and the compiler says the text of that trait.
+/// A `Sequence` takes no path, no partition, and no bind. The traits for
+/// those calls are not implemented for a `Sequence`. So `.path(..)` on a
+/// `Sequence` does not compile, and the compiler prints the message of
+/// that trait.
 impl Declaration for Sequence {
     type GivenPartitions = ();
     type GivenBinds = ();
 }
 
-/// A sequence takes no path. So only
-/// [`PathDeclaration`](crate::encrypt::PathDeclaration) refuses one.
+/// A `Sequence` takes no path. With this impl, only one trait refuses the
+/// path: [`PathDeclaration`](crate::encrypt::PathDeclaration). So the
+/// compiler prints one message.
 impl<Segment> PathLabelling<Segment> for Sequence {}
 
-/// A sequence whose elements are each encrypted by one declaration.
-/// [`each`](Sequence::each) returns it.
+/// A complete sequence declaration: one declaration encrypts every
+/// element. [`each`](Sequence::each) returns it.
 #[derive(Clone, Copy)]
 pub struct Each<D>(pub(crate) D);
 
 impl<D> PrivateTrait for Each<D> {}
 
-/// A sequence has no value from the caller of its own. So it takes what
-/// the declaration inside takes, once for every element.
+/// A `sequence()` takes no value from the caller for itself. The caller
+/// gives what the declaration given to `each(..)` takes, once, for every
+/// element.
 impl<D> Declaration for Each<D>
 where
     D: Declaration,
@@ -181,17 +210,21 @@ where
     type GivenBinds = D::GivenBinds;
 }
 
-/// A sequence takes no path. So only
-/// [`PathDeclaration`](crate::encrypt::PathDeclaration) refuses one.
+/// An `Each` takes no path. With this impl, only one trait refuses the
+/// path: [`PathDeclaration`](crate::encrypt::PathDeclaration). So the
+/// compiler prints one message.
 impl<D, Segment> PathLabelling<Segment> for Each<D> where D: Declaration {}
 
-/// The error of a walk that a sequence refuses for `reason`.
+/// The error for a value that a `sequence()` refuses for `reason`.
 fn refused(reason: Unencryptable) -> WalkError {
     EncryptError::Shape(Refusal::new(reason, PlacePath::new(Vec::new())))
 }
 
-/// The sink of a sequence. The value must be a sequence. Each element is
-/// walked into the sink of the declaration inside.
+/// Receives the value that a `sequence()` encrypts.
+///
+/// A sink is the object that a value is read into. `SequenceSink` takes a
+/// sequence, and no other shape. Each element goes to the sink of the
+/// declaration given to `each(..)`.
 pub struct SequenceSink<'s, D>
 where
     D: EncryptFold,
@@ -200,8 +233,9 @@ where
     staged: &'s mut Vec<D::StagedPlaintext>,
 }
 
-/// A sequence takes a sequence. Its checked sink refuses every other
-/// shape as not a sequence.
+/// A `sequence()` takes a sequence. `checked()` returns a sink that
+/// accepts a value of every shape when the program compiles. When the code
+/// runs, that sink refuses every other shape as not a sequence.
 impl<D> Sink for SequenceSink<'_, D>
 where
     D: EncryptFold,
@@ -229,7 +263,8 @@ where
     }
 }
 
-/// The elements of a sequence. See [`SequenceSink`].
+/// Receives the elements of the sequence, one at a time. See
+/// [`SequenceSink`].
 pub struct SequenceElements<'s, D>
 where
     D: EncryptFold,
@@ -250,8 +285,9 @@ where
         Self: 'e;
 
     fn element(&mut self) -> Result<Self::Element<'_>, WalkError> {
-        // The value of an element has any shape, so the sink of the
-        // declaration inside checks the shape when the code runs.
+        // The compiler does not know the shape of an element. So the
+        // declaration given to `each(..)` checks the shape when the code
+        // runs.
         self.staged.push(D::StagedPlaintext::default());
         let place = self.staged.len() - 1;
         Ok(self.each.sink(&mut self.staged[place]).checked())
@@ -266,8 +302,8 @@ impl<D> EncryptFold for Each<D>
 where
     D: EncryptFold + Clone,
 {
-    /// What the walk staged for each element, in the order of the
-    /// elements.
+    /// What the call keeps for each element until the call seals it, in
+    /// the order of the elements.
     type StagedPlaintext = Vec<D::StagedPlaintext>;
     type Sink<'s>
         = SequenceSink<'s, D>
@@ -281,13 +317,17 @@ where
         }
     }
 
-    /// Fold the declaration inside once for each element, under the same
-    /// outer context. The outputs of the elements go into a sequence, in
-    /// the order of the elements.
+    /// Seal every element.
     ///
-    /// The returned `Pending` has the key requests of every element, so
-    /// the call makes one request for them all. It fails, before any key
-    /// is requested, with what the first element that fails gives.
+    /// The method calls `fold_encrypt` of the declaration given to
+    /// `each(..)` once for each element, with the same outer context. The
+    /// result is a sequence of what each call returns, in the order of the
+    /// elements.
+    ///
+    /// The returned `Pending` has the key requests of every element. So
+    /// the call makes one request for them all. When an element fails,
+    /// the `Pending` fails with the error of the first such element. No
+    /// key is requested.
     fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
@@ -312,16 +352,16 @@ where
     }
 }
 
-/// A sequence encrypts when the declaration inside does: each ciphertext
-/// in it has a context.
+/// A `sequence()` can encrypt when the declaration given to `each(..)`
+/// can: every ciphertext in that declaration has a context.
 impl<D> EncryptionDeclaration for Each<D> where D: EncryptionDeclaration + Clone {}
 
-/// A sequence encrypts a sequence, such as a `Vec`. The compiler checks
-/// the walk of the value against a sink that takes a sequence, and
-/// nothing else.
+/// A `sequence()` encrypts a sequence, such as a `Vec`. The compiler
+/// refuses a value of any other shape: `visit_seq` reads the value into a
+/// sink that takes a sequence and nothing else.
 ///
-/// The value of each element has any shape for the compiler. The sink of
-/// the declaration inside checks it when the code runs.
+/// The compiler does not check the shape of each element. The declaration
+/// given to `each(..)` checks each element when the code runs.
 // The compiler reports this impl's own bound, with the text of the trait,
 // and does not go on to the bound inside it.
 #[diagnostic::do_not_recommend]
@@ -335,11 +375,11 @@ where
     }
 }
 
-/// The plaintext of a sequence: `elements`, in order.
+/// Build the decrypted sequence from `elements`, in order.
 ///
-/// A sequence with no element is the marker of an empty sequence, with
-/// nothing in it. The walk into the type of the caller reads that marker
-/// as a sequence of no elements.
+/// When there is no element, the result is the marker of an empty
+/// sequence, with nothing in the marker. The code that builds the caller's
+/// type reads that marker as a sequence with no element.
 fn sequence_of(elements: Vec<Node<Plaintext>>) -> Node<Plaintext> {
     match elements.is_empty() {
         true => CipherText::EmptySequence(Protected::new(Vec::new())),
@@ -354,14 +394,17 @@ where
     type DecryptPartitions = D::DecryptPartitions;
     type DecryptBinds = D::DecryptBinds;
 
-    /// Fold the declaration inside once for each element of the encrypted
-    /// sequence, under the same outer context. The plaintext of the
-    /// elements goes into a sequence, in the order of the elements.
+    /// Open every element.
+    ///
+    /// The method calls `fold_decrypt` of the declaration given to
+    /// `each(..)` once for each element of the encrypted sequence, with the
+    /// same outer context. The result is a sequence of the plaintext of
+    /// each element, in the order of the elements.
     ///
     /// The returned `Pending` fails, before any key is requested, with:
     ///
     /// - `not_an_array` when the encrypted value is not a sequence;
-    /// - what the first element that fails gives.
+    /// - the error of the first element that fails.
     fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
@@ -384,14 +427,15 @@ where
     }
 }
 
-/// A sequence decrypts when the declaration inside does.
+/// A `sequence()` can decrypt when the declaration given to `each(..)`
+/// can.
 impl<D> DecryptionDeclaration for Each<D> where D: DecryptionDeclaration + Clone {}
 
-/// A sequence decrypts into a type that is built from a sequence, such as
-/// a `Vec`.
+/// A `sequence()` decrypts into a type that is built from a sequence,
+/// such as a `Vec`.
 ///
-/// The type of each element is not checked by the compiler. The sink of
-/// that type checks each element when the code runs.
+/// The compiler does not check the type of each element. The code that
+/// builds the caller's type checks each element when the code runs.
 // The compiler reports this impl's own bound, with the text of the trait,
 // and does not go on to the bound inside it.
 #[diagnostic::do_not_recommend]
@@ -403,13 +447,14 @@ where
 {
 }
 
-/// A sequence is a field of a record when the declaration inside is one.
+/// A `sequence()` can be a field of a record when the declaration given
+/// to `each(..)` can.
 impl<D, PathLabel> FieldDeclaration<PathLabel> for Each<D> where D: FieldDeclaration<PathLabel> {}
 
-/// The context of a field with a sequence is the context of the
-/// declaration inside: every element is sealed under it. So a record
-/// refuses two fields with sequences of one context, as it refuses two
-/// ciphertext fields of one context.
+/// When a field is a `sequence()`, the field's context is the context of
+/// the declaration given to `each(..)`. Every element is sealed under that
+/// context. So a record refuses two such fields that have one context, as
+/// a record refuses two ciphertext fields that have one context.
 impl<D> FieldContext for Each<D>
 where
     D: FieldContext,
@@ -419,16 +464,19 @@ where
     }
 }
 
-/// A sequence takes the partition of its record when the declaration
-/// inside does. The partition is then the partition of every element.
+/// A `sequence()` in a record takes the record's partition when the
+/// declaration given to `each(..)` does. Every element then has that
+/// partition.
 impl<D> TakesThePartition<Has> for Each<D> where D: TakesThePartition<Has> {}
 
-/// A sequence takes the bind of its record when the declaration inside
-/// does. The bind is then the bind of every element.
+/// A `sequence()` in a record takes the record's bind when the
+/// declaration given to `each(..)` does. Every element then has that
+/// bind.
 impl<D> TakesTheBind<Has> for Each<D> where D: TakesTheBind<Has> {}
 
-/// The caller says what it expects the labelled partition of the
-/// declaration inside to be. The same is expected of every element.
+/// With `expect(..)`, the caller says what the labelled partition must
+/// be. The label belongs to the declaration given to `each(..)`. Every
+/// element must have the expected value.
 impl<D, V> ExpectsPartition<V> for Each<D>
 where
     D: ExpectsPartition<V>,
@@ -436,8 +484,9 @@ where
 {
 }
 
-/// The caller says what it expects the labelled bind of the declaration
-/// inside to be. The same is expected of every element.
+/// With `expect(..)`, the caller says what the labelled bind must be.
+/// The label belongs to the declaration given to `each(..)`. Every
+/// element must have the expected value.
 impl<D, V> ExpectsBind<V> for Each<D>
 where
     D: ExpectsBind<V>,
@@ -455,7 +504,7 @@ mod tests {
     use crate::encrypt::{ciphertext, passthrough};
     use crate::{segment, Controlled as _, Encrypt};
 
-    /// A value that is a subtree in the clear.
+    /// A value that is stored in the clear: a passthrough.
     struct InTheClear;
 
     impl Encrypt for InTheClear {
@@ -464,8 +513,9 @@ mod tests {
         }
     }
 
-    /// Why the walk of `value` is refused, if it is: the reason, and where.
-    /// The sequence has one ciphertext for each element.
+    /// Why the `sequence()` refuses `value`, if it does: the reason, and
+    /// the place in the value. Each element of the sequence is one
+    /// ciphertext.
     fn refusal_of(value: impl Encrypt) -> Option<(Unencryptable, Vec<Step>)> {
         let tags = sequence().each(ciphertext().path(segment!("tags")));
         let mut staged = Vec::new();
@@ -477,7 +527,7 @@ mod tests {
         }
     }
 
-    /// How many elements the walk of `value` stages.
+    /// How many elements the `sequence()` keeps after it reads `value`.
     fn staged_by(value: impl Encrypt) -> Option<usize> {
         let values = sequence().each(passthrough());
         let mut staged = Vec::new();
@@ -521,8 +571,8 @@ mod tests {
 
         type Tags = Each<crate::encrypt::Passthrough>;
 
-        /// The row in progress after the walk of `value` into a sequence
-        /// that takes every element.
+        /// The row in progress after a `sequence()` reads `value`. The
+        /// `sequence()` takes an element of any shape.
         fn row_after(value: impl Encrypt) -> Option<usize> {
             let values = sequence().each(passthrough());
             let mut staged = Vec::new();

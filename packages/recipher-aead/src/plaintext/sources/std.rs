@@ -694,8 +694,9 @@ where
     }
 }
 
-/// A protected sequence is a sequence. The walk reads the sequence by
-/// reference, and the wrapper wipes the value when it drops.
+/// A sequence inside a `Protected` is still a sequence. Encryption reads
+/// the sequence by reference. The `Protected` wipes the value when the
+/// `Protected` is dropped.
 impl<T> EncryptSeq for Protected<T>
 where
     T: Zeroize + EncryptRef,
@@ -703,7 +704,7 @@ where
 {
     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_seq(sink)
-        // `self` drops here and zeroizes the whole value.
+        // Dropping `self` here wipes the whole value.
     }
 }
 

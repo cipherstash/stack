@@ -365,9 +365,9 @@ pub trait EncryptMap: Encrypt {
 /// [`visit`](Encrypt::visit) calls it. Each element is walked with `visit`
 /// into the sink of its own element, which takes any shape.
 ///
-/// `Vec<T>`, `&Vec<T>` and `&[T]` have it. `Vec<u8>` does not: it is a
-/// byte string, so it is a [`Scalar`]. A `Protected` or a `ProtectedRef`
-/// of a sequence has the impl too.
+/// `Vec<T>`, `&Vec<T>`, and `&[T]` are sequences. A `Vec<u8>` is not a
+/// sequence. A `Vec<u8>` is a byte string, so `Vec<u8>` is a [`Scalar`]. A
+/// sequence inside a `Protected` or a `ProtectedRef` is a sequence too.
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, visit_seq, AnySink, TakesSeq};

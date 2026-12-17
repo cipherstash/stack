@@ -41,9 +41,9 @@
 //! | [`a.bind(id)`](Declaration::bind) | [`Bind`] | `id` is the next component of the context of the ciphertext of `a`. A term is never derived under it |
 //! | [`a.zip(b)`](Declaration::zip) | [`Zip`] | Both declarations read one walk, under the same outer context. Their outputs are joined |
 //!
-//! A [`record()`] and a [`sequence()`] have declarations inside them: a
-//! record has one for each field, and a sequence has one for every
-//! element.
+//! A [`record()`] and a [`sequence()`] contain other declarations. A
+//! record has one declaration for each field. A `sequence()` has one
+//! declaration for every element.
 //!
 //! # A record
 //!
@@ -93,13 +93,13 @@
 //!
 //! - the value lacks a field of the record;
 //! - the value has an entry that no field takes, or one entry twice;
-//! - the value of a field has a shape that the declaration of the field
-//!   does not take, such as a sequence in a field with a [`ciphertext()`].
-//!   The refusal names the field;
+//! - the value of a field has a shape that the field's declaration does
+//!   not take, such as a sequence in a field with a [`ciphertext()`]. The
+//!   error names the field;
 //! - two fields of the record have one name.
 //!
-//! The walk of the value gives the first three. So the call is refused
-//! before the fold starts.
+//! The record finds the first three while it reads the value. So the
+//! record refuses the call before it seals anything.
 //!
 //! To decrypt, a record opens the fields that the encrypted record has. A
 //! field that the encrypted record lacks is left out, and the type that
@@ -108,9 +108,10 @@
 //!
 //! # A sequence
 //!
-//! [`sequence()`] starts a sequence: a value with elements, such as a
-//! `Vec`. [`each`](Sequence::each) gives it the declaration that encrypts
-//! every element:
+//! [`sequence()`] encrypts many values in one call, such as many rows of a
+//! table. The value is a sequence: a value with elements, such as a `Vec`.
+//! [`each`](Sequence::each) takes the declaration that encrypts every
+//! element:
 //!
 //! ```
 //! use stack_encrypt::encrypt::{ciphertext, record, sequence};
@@ -120,8 +121,8 @@
 //! // A sequence of scalars. The context of each tag is `(users, tags)`.
 //! let tags = sequence().each(ciphertext().path(segment!("users")).path(segment!("tags")));
 //!
-//! // A sequence as a field of a record. The context of each tag is the
-//! // same: the path of the record, then the path of the field.
+//! // A sequence as a field of a record. Each tag has the same context
+//! // as above: the path of the record, then the path of the field.
 //! let user = record()
 //!     .path(segment!("users"))
 //!     .field("email", ciphertext().path(segment!("email")))
@@ -132,23 +133,26 @@
 //! # let _ = (tags, users);
 //! ```
 //!
-//! A sequence has no context of its own, so it takes no path, no partition
-//! and no bind. Every element is encrypted under the context of the
-//! declaration inside. A [`given`](crate::context::given()) partition or
-//! bind of that declaration is given once with the call, for every
-//! element.
+//! A `sequence()` has no context of its own. So `.path(..)`,
+//! `.partition(..)`, and `.bind(..)` do not compile on one. Each element is
+//! encrypted under the context of the declaration given to `each(..)`.
+//! When that declaration takes a [`given`](crate::context::given())
+//! partition or bind, the caller gives the value once, with the call.
+//! Every element then has that value.
 //!
-//! The encrypted value is a sequence. Each element is the outputs of the
-//! declaration inside for that element, and the declaration inside opens
-//! one element alone. One call makes one key request for every element.
+//! The encrypted value is a sequence. Each element of it is what the
+//! declaration given to `each(..)` returns for that element. That
+//! declaration opens one element without the others. One call makes one
+//! key request for every element.
 //!
-//! Each element is sealed alone, under one context. So nothing
-//! authenticates the order of the elements, how many there are, or which
-//! sequence an element is in.
+//! The call seals each element alone, as a single value. So nothing ties
+//! an element to its position, to the number of elements, or to this
+//! sequence. The docs of [`sequence()`] say what follows from that.
 //!
-//! A sequence encrypts a sequence only, and the compiler checks that. The
-//! value of each element is checked when the code runs, by the sink of the
-//! declaration inside.
+//! The compiler checks that the value is a sequence. The declaration given
+//! to `each(..)` checks each element when the code runs. When the
+//! `sequence()` is the whole declaration, the error for a refused element
+//! names its row.
 //!
 //! # The components of a context
 //!
@@ -219,7 +223,7 @@
 //! | A declaration with a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
 //! | [`passthrough()`] | Yes. It has no context |
 //! | [`ciphertext()`] with no path of its own | No. Two such fields of one record would have one context |
-//! | A sequence | When the declaration inside can be a field |
+//! | A sequence | Yes, when the declaration given to `each(..)` can be a field |
 //!
 //! | Value | `.partition` | `.bind` |
 //! |---|---|---|
@@ -236,10 +240,10 @@
 //! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | A record with a path, with a partition, with a bind, or with a field |
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
 //! | [`ZipDeclaration`] | Can be a side of a `zip` | Every operation and adapter here but [`passthrough()`]. A record and a sequence are not |
-//! | [`EncryptFold`] | Has the steps of encryption | Every operation and adapter here, and a sequence over a declaration that has them |
-//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], and an adapter or a sequence over a declaration that has it |
-//! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence over a declaration that can |
-//! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence over a declaration that can |
+//! | [`EncryptFold`] | Has the steps of encryption | Every operation and adapter here, and a sequence of a declaration that has them |
+//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], and an adapter or a sequence of a declaration that has it |
+//! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
+//! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
 //! | [`Encrypts<V>`](Encrypts) | Encrypts a value of the type `V` | Each declaration, for the values of the shape that it takes |
 //! | [`Decrypts<T>`](crate::decrypt::Decrypts) | Decrypts into the type `T` | Each declaration, for the types that are built from the shape that it holds |
 //!
@@ -279,8 +283,8 @@
 //!   entries of the value by name, when the code runs. A ciphertext that
 //!   is a field refuses a value that is not a scalar or a null, when the
 //!   code runs.
-//! - The value of each element of a sequence. A sequence gives each
-//!   element to the checked sink of the declaration inside it.
+//! - The value of each element of a sequence. The declaration given to
+//!   `each(..)` checks each element when the code runs.
 //! - A value given to a declaration that is data. A ciphertext in the data
 //!   refuses a value that is not a scalar or a null, when the code runs. A
 //!   passthrough in the data takes every shape.
@@ -312,8 +316,8 @@
 //! A [`record()`] returns a map of its fields. Each field is under its
 //! name, as the map of the outputs of its declaration.
 //!
-//! A [`sequence()`] returns a sequence. Each element is what the
-//! declaration inside returns for that element.
+//! A [`sequence()`] returns a sequence. Each element of it is what the
+//! declaration given to `each(..)` returns for that element.
 //!
 //! [`EncryptionDeclaration::encrypt`] is the last call of the chain. The call
 //! takes the value, and returns an [`EncryptCall`]. Nothing is sent until

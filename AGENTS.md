@@ -1279,13 +1279,13 @@ change seems to need one reversed, say so and link the ADR.
 - **An element of `sequence().each(..)` is sealed as a single value, and
   nothing binds its position.** A sequence in a declaration is a batch:
   many rows, or many values, in one call. The declaration inside
-  `each(..)` seals each element alone and opens it alone. So an element
-  does not have the role of a sequence element, an empty sequence has no
-  sealed marker, and an element can be exchanged with a single value
-  under the same context. The role of each element is a single value, by
-  design, so the leaf's role is still bound. A sequence never binds
-  positions. A wrapper type will bind them for a caller who asks, and it
-  does not exist yet. Same ADRs.
+  `each(..)` seals each element alone and opens it alone. Three things
+  follow. An element does not have the role of a sequence element. An
+  empty sequence has no sealed marker. An element can be exchanged with a
+  single value under the same context. The role of each element is a
+  single value, by design, so the leaf's role is still bound. A sequence
+  never binds positions. A wrapper type will bind them for a caller who
+  asks. That type does not exist yet. Same ADRs.
 
 A finding that a *leaf* is not bound to its context, key, role, type or
 version is a real defect: report it.

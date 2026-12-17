@@ -223,9 +223,9 @@ impl EncryptionDeclaration for DynamicCiphertext {}
 impl DecryptionDeclaration for DynamicCiphertext {}
 
 /// The data takes a value of any shape. A value in the data form has no
-/// type that says its shape, so the compiler checks nothing here. The
-/// value goes to the checked sink of a [`ciphertext()`]. That sink takes a
-/// scalar or a null. The sink refuses any other shape when the code runs.
+/// type that says its shape, so the compiler checks nothing here. A
+/// [`ciphertext()`] checks the value when the code runs. The ciphertext
+/// takes a scalar or a null, and refuses any other shape.
 impl<V> Encrypts<V> for DynamicCiphertext
 where
     V: Encrypt,

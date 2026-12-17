@@ -62,8 +62,8 @@ use crate::encrypt::{EncryptFold, WalkError};
 ///
 /// The compiler checks the value that is given to `encrypt`. It does not
 /// check the value of each field of a record: a record joins its fields to
-/// the entries of the value by name, when the code runs. It does not check
-/// the value of each element of a sequence either.
+/// the entries of the value by name, when the code runs. The compiler does
+/// not check the value of each element of a sequence either.
 ///
 /// # A derived newtype
 ///

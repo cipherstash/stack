@@ -38,48 +38,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     declaration from data, and a declaration in Rust is written as the
     same data. A declaration with no lossless form as data is refused with
     `dynamic::NotDynamic`.
-- **A declaration for a sequence: `sequence().each(declaration)`.** It
-  encrypts a value with elements, such as a `Vec`, and decrypts into a
-  type that is built from a sequence. `declaration` encrypts every
-  element.
+- **`sequence().each(declaration)` encrypts many values in one call.** Use
+  it for many rows of a table, or for many values of one kind. The value
+  is a sequence, such as a `Vec`. `declaration` encrypts every element.
+  Decryption returns a type that is built from a sequence.
   - `encrypt::sequence()` is a starting point, like `record()`.
-    `Sequence::each` returns an `Each`, which is the declaration.
-  - A sequence has no context of its own. It takes no path, no partition
-    and no bind: those calls do not compile. Every element is encrypted
-    under the context of the declaration inside. A `given` partition or
-    bind of that declaration is given once with the call, for every
-    element.
-  - The encrypted value is a sequence. Each element is the outputs of the
-    declaration inside for that element, and that declaration opens one
-    element alone. So a batch of records, `sequence().each(record()..)`,
-    is a sequence of encrypted records.
+    `Sequence::each` returns an `Each`. The `Each` is the complete
+    declaration.
+  - A `sequence()` has no context of its own. `.path(..)`,
+    `.partition(..)`, and `.bind(..)` do not compile on one. Each element
+    is encrypted under the context of `declaration`. When `declaration`
+    takes a `given` partition or bind, the caller gives the value once,
+    for every element.
+  - The encrypted value is a sequence. Each element of it is what
+    `declaration` returns for that element. `declaration` opens one
+    element without the others. So a batch of records,
+    `sequence().each(record()..)`, is a sequence of encrypted records.
   - One call makes one key request for every element. A sequence with no
     element makes none.
-  - A sequence is a field of a record when the declaration inside can be
+  - A `sequence()` can be a field of a record when `declaration` can be
     one: `.field("tags", sequence().each(ciphertext().path(segment!("tags"))))`.
-    Its context as a field is the context of the declaration inside. So a
-    record refuses a sequence that has the context of another field, as it
-    refuses two ciphertext fields of one context.
-  - `encrypt` takes a value that is a sequence, and `decrypt` takes a type
-    that is built from one. Another shape does not compile. The value of
-    each element is checked when the code runs.
-  - Nothing authenticates the order of the elements, how many there are,
-    or which sequence an element is in. Each element is sealed alone,
-    under one context.
-  - When a sequence refuses a row for its shape, the error names the row:
-    `row()` returns its position, counted from 0. A record in a batch
-    names the row and the field. An error that a value in the row returns
-    itself names no row.
-  - A sequence is not a side of a `zip`.
+    The field's context is the context of `declaration`. So a record
+    refuses a `sequence()` field that has the context of another field,
+    as a record refuses two ciphertext fields of one context.
+  - `encrypt` takes a value that is a sequence. `decrypt` takes a type
+    that is built from one. A value or a type of another shape does not
+    compile. `declaration` checks each element when the code runs.
+  - A `sequence()` never binds the position of an element. The call seals
+    each element alone, as a single value. So nothing authenticates the
+    order of the elements, how many there are, or which sequence an
+    element is in. The docs of `sequence()` say what follows from that.
+  - When a `sequence()` refuses a row for its shape, the error names the
+    row. `row()` returns the position of the row, counted from 0. A record
+    in a batch names the row and the field. An error that a value in the
+    row returns itself names no row.
+  - A `sequence()` cannot be a side of a `zip`.
   - Three kinds of value have no declaration yet:
-    - a list that can be null, such as `Option<Vec<T>>`, because a
-      sequence takes no null;
-    - a field whose value is a struct, a map, or a list of structs,
-      because a record is not a field of a record;
-    - a list in a declaration that is data, because the data has no form
-      for a sequence.
-  - `Reason::NotAnArray` (`not_an_array`) is new. A value that is not a
-    sequence has it, where a sequence encrypts or decrypts.
+    - a sequence that can be null, such as `Option<Vec<T>>`, because a
+      `sequence()` takes no null;
+    - a field whose value is a struct, a map, or a sequence of structs,
+      because a record cannot be a field of a record;
+    - a sequence in a declaration that is data, because the data has no
+      form for a `sequence()`.
+  - `Reason::NotAnArray` (`not_an_array`) is new. A `sequence()` gives it
+    for a value that is not a sequence, to encrypt or to decrypt.
 
 - **The ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept
@@ -172,32 +174,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     this repository walks the same way through both methods. A `Scalar`
     impl written by hand must do the same, as the docs of `Scalar` say.
 
-- **Breaking: a ciphertext of a declaration seals one scalar, wherever it
-  is.** The sink of `ciphertext()` takes one scalar or a null, and no
-  other shape. Before, it sealed a sequence or a map as a tree of leaves
-  under `c`, when the ciphertext was a field of a record, or was in a
+- **Breaking: `ciphertext()` seals one scalar, wherever it is.** A
+  ciphertext takes one scalar or a null, and no other shape. Before, a
+  ciphertext sealed a sequence or a map as a tree of leaves under `c`.
+  That happened when the ciphertext was a field of a record, or was in a
   declaration that is data.
-  - A sequence, a map and a value in the clear are refused before any key
-    is requested. The refusal has the reason `not_a_scalar`.
-  - A record names the field whose value has the wrong shape: the error
-    has the name in `field`, as it has for a missing field. That is so
-    for a field with a ciphertext, and for a field with a sequence that
-    is given a value that is not one (`not_an_array`). A refusal from
-    further inside the value, such as for one element of a sequence, names
-    no field.
+  - A ciphertext refuses a sequence, a map, and a value in the clear
+    before any key is requested. The error has the reason `not_a_scalar`.
+  - A record names the field whose value has the wrong shape. The error
+    has the field's name in `field`, as the error for a missing field
+    has. A field with a ciphertext is named in this way. So is a field
+    with a `sequence()`, when its value is not a sequence
+    (`not_an_array`). An error from further inside the value, such as for
+    one element of a sequence, names no field.
   - A `None` is sealed as a null, as before.
-  - To encrypt a sequence, use `sequence().each(ciphertext()..)`. Its
-    encrypted value is a sequence of the outputs of each element. That is
-    not the tree under `c` that a ciphertext wrote.
+  - To encrypt a sequence, use `sequence().each(ciphertext()..)`. The
+    encrypted value is then a sequence of what the ciphertext returns for
+    each element. That form is not the tree under `c` that a ciphertext
+    wrote before.
   - To encrypt a value with named fields, use a record.
-  - Decryption is not changed. A stored tree under `c` still opens: as a
+  - Decryption is not changed. A stored tree under `c` still opens as a
     field of a record, into a type that is built from that shape.
-  - `EncryptFold::Sink` of `Ciphertext` and of `DynamicCiphertext` is a
-    sink that takes a scalar and a null. It was the sink that takes every
-    shape.
+  - `EncryptFold::Sink` of `Ciphertext` and of `DynamicCiphertext` takes a
+    scalar and a null. Before, that sink took every shape.
   - `EncryptFold::StagedPlaintext` of `Ciphertext` and of
-    `DynamicCiphertext` is `Option<Plaintext>`, which is one plaintext.
-    Before, the type was `Option<Node<Plaintext>>`, which is a tree.
+    `DynamicCiphertext` is `Option<Plaintext>`: one plaintext. Before, the
+    type was `Option<Node<Plaintext>>`: a tree.
 
 - **`SealedValue` is the one type for one sealed value.** The type
   `Ciphertext` is removed. `keyset.encrypt` returns a `SealedValue`, and

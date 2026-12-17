@@ -73,10 +73,10 @@ pub enum Unencryptable {
     /// The sink takes a map, and the value is not one.
     #[error("value is not a map")]
     NotAMap,
-    /// The sink takes a sequence, and the value is not one.
+    /// The value is not a sequence. The sink takes only a sequence.
     #[error("value is not a sequence")]
     NotASequence,
-    /// The sink takes one scalar or a null, and the value is neither.
+    /// The value is not a scalar or a null. The sink takes only those two.
     #[error("value is not a scalar")]
     NotAScalar,
 }

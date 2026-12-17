@@ -52,7 +52,7 @@ pub trait DecryptFold: Declaration {
     /// |---|---|
     /// | An adapter | Adds its own component to `outer`, and calls `fold_decrypt` of the declaration inside it |
     /// | An operation | Takes its own output out of `encrypted`, reads its context from `outer`, and makes one key request for each leaf of that output |
-    /// | A sequence | Takes the elements out of `encrypted`, and calls `fold_decrypt` of the declaration inside it for each one, with `outer` as it is |
+    /// | A sequence | Takes the elements out of `encrypted`. For each element, calls `fold_decrypt` of the declaration given to `each(..)`, with `outer` unchanged |
     ///
     /// A refusal that `fold_decrypt` finds is in the `Pending`. An
     /// `encrypted` that does not have the output is one. Awaiting that

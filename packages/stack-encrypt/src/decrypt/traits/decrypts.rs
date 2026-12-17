@@ -80,8 +80,8 @@ use crate::decrypt::DecryptFold;
 ///
 /// The compiler checks the type that is given to `decrypt`. It does not
 /// check the type of each field of a record: a record joins its fields to
-/// the fields of the type by name, when the code runs. It does not check
-/// the type of each element of a sequence either.
+/// the fields of the type by name, when the code runs. The compiler does
+/// not check the type of each element of a sequence either.
 ///
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(

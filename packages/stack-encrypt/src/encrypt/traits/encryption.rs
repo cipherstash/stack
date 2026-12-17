@@ -157,10 +157,10 @@ where
 /// A refusal of a record names the field that it is about: an entry that
 /// no field takes, or a field that the value lacks.
 ///
-/// `row` is the row of a batch that the walk was reading when it stopped.
-/// When the walk refused the value for its shape, the error names that
-/// row. A value's own error names no row, because the value can fail
-/// between two rows.
+/// `row` is the row of a batch that the call was reading when the call
+/// stopped. When the call refused the value for its shape, the error
+/// names that row. A value's own error names no row, because the value
+/// can fail between two rows.
 pub(crate) fn walk_refusal(error: WalkError, row: Option<usize>) -> Error {
     let refused = match error {
         EncryptError::Source(cause) => refusal::Error::SourceFailed {
@@ -173,9 +173,9 @@ pub(crate) fn walk_refusal(error: WalkError, row: Option<usize>) -> Error {
                 Unencryptable::DuplicateKey => (Reason::RepeatedKey, false),
                 Unencryptable::UnknownKey => (Reason::UnknownField, true),
                 Unencryptable::MissingKey => (Reason::FieldMissing, true),
-                // A record, a sequence and a ciphertext name no field.
-                // The sink of a field of a record puts the name of the
-                // field in a refusal of the shape of the field's value.
+                // A record, a sequence, and a ciphertext do not know the
+                // name of a field. `InField` adds the name when the whole
+                // value of a field has the wrong shape.
                 Unencryptable::NotAMap => (Reason::NotAnObject, true),
                 Unencryptable::NotASequence => (Reason::NotAnArray, true),
                 Unencryptable::NotAScalar => (Reason::NotAScalar, true),
@@ -214,7 +214,7 @@ mod tests {
     use crate::{segment, CipherText, Encrypt};
     use crate::{Pending, StackCipherText};
 
-    /// The error of a walk that was not reading a row of a batch.
+    /// The error of a call that was not reading a row of a batch.
     fn walk_refusal_of(error: WalkError) -> Error {
         walk_refusal(error, None)
     }
@@ -246,7 +246,7 @@ mod tests {
         }
     }
 
-    /// A scalar that is not valid for the logical type that it gives.
+    /// Text that says it is a date. The text is not a valid date.
     struct NotADate;
 
     impl Encrypt for NotADate {
@@ -267,7 +267,7 @@ mod tests {
         }
     }
 
-    /// A value that is a subtree in the clear.
+    /// A value that is stored in the clear: a passthrough.
     struct InTheClear;
 
     impl Encrypt for InTheClear {
@@ -469,8 +469,8 @@ mod tests {
                 .path(segment!("users"))
                 .field("a", ciphertext().path(segment!("a")));
 
-            // The value has no trait of a map, so the compiler refuses it
-            // for a record. `Unchecked` gives it to the sink all the same.
+            // The value is not an `EncryptMap`, so the compiler refuses it
+            // for a record. `Unchecked` skips that check.
             let refused = Unchecked(record)
                 .encrypt(RepeatsAKey, &cipher.default_keyset())
                 .await;
@@ -487,8 +487,8 @@ mod tests {
             let cipher = cipher().await;
 
             // A ciphertext does not encrypt a map, so the compiler refuses
-            // this value. `Unchecked` gives it to the sink all the same.
-            // The sink refuses the map before it reads a key.
+            // this value. `Unchecked` skips that check. The ciphertext then
+            // refuses the map before the ciphertext reads a key.
             let refused = Unchecked(ciphertext().path(segment!("users")))
                 .encrypt(RepeatsAKey, &cipher.default_keyset())
                 .await;
@@ -523,7 +523,7 @@ mod tests {
         async fn is_refused_as_unframeable() {
             let cipher = cipher().await;
 
-            // The scalar is text, and it says that it is a date.
+            // The value is text that says it is a date.
             let refused = ciphertext()
                 .path(segment!("users"))
                 .encrypt(NotADate, &cipher.default_keyset())
@@ -555,10 +555,11 @@ mod tests {
     mod given_a_ciphertext_and_a_value_that_is_not_one_scalar {
         use super::*;
 
-        /// The reason that a ciphertext refuses `value` for, if it does.
+        /// Why a ciphertext refuses `value`, if it does.
+        ///
         /// The compiler refuses each of these values for a ciphertext.
-        /// `Unchecked` gives it to the sink all the same, as a field of a
-        /// record does.
+        /// `Unchecked` skips that check, as a record does for the value of
+        /// a field.
         async fn reason_for(value: impl Encrypt) -> Option<Reason> {
             let cipher = cipher().await;
             let refused = Unchecked(ciphertext().path(segment!("users")))
@@ -740,7 +741,7 @@ mod tests {
 
         use super::*;
 
-        /// The row and the field of the error for `error`, when the walk
+        /// The row and the field of the error for `error`, when the call
         /// stopped in row 2.
         fn in_row_2(error: WalkError) -> (Option<usize>, Option<String>) {
             let refused: Result<(), Error> = Err(walk_refusal(error, Some(2)));

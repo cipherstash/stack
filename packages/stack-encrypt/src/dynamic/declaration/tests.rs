@@ -114,7 +114,7 @@ mod given_data_for_a_ciphertext {
         );
     }
 
-    /// The reason of a refusal of the caller's input.
+    /// Why the call refused the caller's input, if it did.
     fn reason_of<T>(result: &Result<T, Error>) -> Option<Reason> {
         match result {
             Err(Error::Input(refusal)) => refusal.reason(),

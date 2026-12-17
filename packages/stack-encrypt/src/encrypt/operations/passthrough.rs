@@ -137,15 +137,18 @@ impl DecryptionDeclaration for Passthrough {}
 /// type, and the value is checked against the type when the code runs.
 impl<T> Decrypts<T> for Passthrough where T: Decrypt {}
 
-/// The value in `frame`, as the tree of plaintext leaves that an opened
-/// value is. The value has any shape, so the sink is the one that stages
-/// every shape.
+/// Read the value in `frame` into a tree of plaintext. A decrypted value
+/// has that form.
+///
+/// A passthrough value can have any shape. So this function reads the
+/// value with the encrypting sink of `recipher-aead`. That sink keeps a
+/// value of every shape.
 ///
 /// # Errors
 ///
 /// `not_passthrough` when the bytes are not the frame of one value that
-/// the sink can stage. Nothing authenticates the bytes, so anyone who can
-/// write the encrypted value can cause this refusal.
+/// the encrypting sink can keep. Nothing authenticates the bytes. So
+/// anyone who can write the encrypted value can cause this refusal.
 fn plaintext_of(frame: &PassthroughFrame) -> Result<Node<Plaintext>, Error> {
     let not_a_value = || refusal::Error::bad_record(Reason::NotPassthrough).into_crate();
     let value = frame.parse().map_err(|_| not_a_value())?;

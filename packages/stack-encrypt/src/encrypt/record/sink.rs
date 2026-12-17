@@ -114,7 +114,7 @@ mod tests {
     };
     use crate::{segment, Encrypt};
 
-    /// A value that is a subtree in the clear.
+    /// A value that is stored in the clear: a passthrough.
     struct InTheClear;
 
     impl Encrypt for InTheClear {
@@ -123,7 +123,7 @@ mod tests {
         }
     }
 
-    /// A scalar that is not valid for the logical type that it gives.
+    /// Text that says it is a date. The text is not a valid date.
     struct NotADate;
 
     impl Encrypt for NotADate {
@@ -132,8 +132,8 @@ mod tests {
         }
     }
 
-    /// Why the walk of `value` is refused, if it is. The record has the one
-    /// field `tags`, which is a sequence of ciphertexts.
+    /// Why the record refuses `value`, if it does. The record has one
+    /// field, `tags`. The field is a sequence of ciphertexts.
     fn refusal_of_tags(value: impl Encrypt) -> Option<(Unencryptable, Vec<Step>)> {
         let user = record()
             .path(segment!("users"))

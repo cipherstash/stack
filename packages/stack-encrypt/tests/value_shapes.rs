@@ -9,8 +9,8 @@
 //! The compiler refuses every other shape. `tests/ui/wrong_shape_to_encrypt.rs`
 //! and `tests/ui/wrong_shape_to_decrypt.rs` have those calls.
 //!
-//! The compiler does not see the value of a field of a record. A
-//! ciphertext that is a field refuses a value that is not one scalar when
+//! The compiler does not check the value of a record's field. A
+//! ciphertext that is a field refuses a value that is not one scalar, when
 //! the code runs.
 
 mod common;
@@ -229,8 +229,8 @@ mod given_a_record {
 mod given_a_ciphertext_that_is_a_field_of_a_record {
     use super::*;
 
-    /// The reason that the record `users` refuses `value` for, and how
-    /// many key requests the call made.
+    /// Why the record `users` refuses `value`, and how many key requests
+    /// the call made.
     async fn refusal_of(value: impl recipher_aead::EncryptMap) -> (Option<Reason>, usize) {
         let (cipher, sent) = recording_cipher().await;
         let refused = record()
@@ -327,9 +327,9 @@ mod given_a_ciphertext_that_is_a_field_of_a_record {
     }
 }
 
-// A ciphertext once sealed a sequence as a tree of leaves, under `c`. The
-// declaration writes no such value now. These tests say what decryption
-// does with one that is stored.
+// A ciphertext once sealed a sequence as a tree of leaves, under `c`. No
+// declaration writes that form now. The tests below say what decryption
+// does with a stored value of that form.
 mod given_a_stored_ciphertext_that_is_a_sequence {
     use super::*;
 
