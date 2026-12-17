@@ -431,10 +431,10 @@ impl<'f> TakesMap for SourceSink<'f> {
 }
 
 impl<'f> TakesPassthrough for SourceSink<'f> {
-    type Passthrough = NotARecordAfter<TopRecord>;
+    type Passthrough = PassthroughNotARecord<TopRecord>;
 
     fn passthrough(self) -> Result<Self::Passthrough, FrameWriteError> {
-        Ok(NotARecordAfter(TopRecord))
+        Ok(PassthroughNotARecord(TopRecord))
     }
 }
 
@@ -546,10 +546,10 @@ impl<'f, 's> TakesMap for ElementSink<'f, 's> {
 }
 
 impl<'f, 's> TakesPassthrough for ElementSink<'f, 's> {
-    type Passthrough = NotARecordAfter<BatchRecord<'s>>;
+    type Passthrough = PassthroughNotARecord<BatchRecord<'s>>;
 
     fn passthrough(self) -> Result<Self::Passthrough, FrameWriteError> {
-        Ok(NotARecordAfter(self.record))
+        Ok(PassthroughNotARecord(self.record))
     }
 }
 
@@ -583,15 +583,15 @@ impl SeqSink for RecordSeq<'_> {
 /// A sink for a passthrough that stands where a record should be. It
 /// takes the subtree and keeps nothing of it. When the subtree ends, it
 /// puts "not a record: a passthrough" in the place of the record.
-struct NotARecordAfter<O>(O);
+struct PassthroughNotARecord<O>(O);
 
-impl<O: PutRecord> NotARecordAfter<O> {
+impl<O: PutRecord> PassthroughNotARecord<O> {
     fn done(self) -> O::Ok {
         self.0.put(Err(NotARecord(Found::Passthrough)))
     }
 }
 
-impl<O: PutRecord> Sink for NotARecordAfter<O> {
+impl<O: PutRecord> Sink for PassthroughNotARecord<O> {
     type Ok = O::Ok;
     type Error = FrameWriteError;
     type Checked = Self;
@@ -601,13 +601,13 @@ impl<O: PutRecord> Sink for NotARecordAfter<O> {
     }
 }
 
-impl<O: PutRecord> TakesScalar for NotARecordAfter<O> {
+impl<O: PutRecord> TakesScalar for PassthroughNotARecord<O> {
     fn scalar(self, _: Option<Logical>, _: Physical<'_>) -> Result<O::Ok, FrameWriteError> {
         Ok(self.done())
     }
 }
 
-impl<O: PutRecord> TakesNull for NotARecordAfter<O> {
+impl<O: PutRecord> TakesNull for PassthroughNotARecord<O> {
     fn null(self) -> Result<O::Ok, FrameWriteError> {
         Ok(self.done())
     }
@@ -617,7 +617,7 @@ impl<O: PutRecord> TakesNull for NotARecordAfter<O> {
     }
 }
 
-impl<O: PutRecord> TakesSeq for NotARecordAfter<O> {
+impl<O: PutRecord> TakesSeq for PassthroughNotARecord<O> {
     type Seq = Self;
 
     fn seq(self, _: Option<usize>) -> Result<Self, FrameWriteError> {
@@ -625,7 +625,7 @@ impl<O: PutRecord> TakesSeq for NotARecordAfter<O> {
     }
 }
 
-impl<O: PutRecord> TakesMap for NotARecordAfter<O> {
+impl<O: PutRecord> TakesMap for PassthroughNotARecord<O> {
     type Map = Self;
 
     fn map(self, _: Option<usize>) -> Result<Self, FrameWriteError> {
@@ -633,7 +633,7 @@ impl<O: PutRecord> TakesMap for NotARecordAfter<O> {
     }
 }
 
-impl<O: PutRecord> TakesPassthrough for NotARecordAfter<O> {
+impl<O: PutRecord> TakesPassthrough for PassthroughNotARecord<O> {
     type Passthrough = Self;
 
     fn passthrough(self) -> Result<Self, FrameWriteError> {
@@ -641,7 +641,7 @@ impl<O: PutRecord> TakesPassthrough for NotARecordAfter<O> {
     }
 }
 
-impl<O: PutRecord> SeqSink for NotARecordAfter<O> {
+impl<O: PutRecord> SeqSink for PassthroughNotARecord<O> {
     type Ok = O::Ok;
     type Error = FrameWriteError;
     type Element<'e>
@@ -658,7 +658,7 @@ impl<O: PutRecord> SeqSink for NotARecordAfter<O> {
     }
 }
 
-impl<O: PutRecord> MapSink for NotARecordAfter<O> {
+impl<O: PutRecord> MapSink for PassthroughNotARecord<O> {
     type Ok = O::Ok;
     type Error = FrameWriteError;
     type Entry<'e>
