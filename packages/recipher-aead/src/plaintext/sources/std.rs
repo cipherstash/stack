@@ -597,6 +597,103 @@ where
     }
 }
 
+// A wrapper that only protects a value has the shape of the value inside
+// it. The impls below give each protected form the shape traits of what it
+// wraps, by value and by reference. `Scalar` is above, with each `Encrypt`.
+//
+// A protected scalar is already a `ScalarOrNull`, through the impl for
+// every `Scalar`. So the protected forms need an impl of `ScalarOrNull` for
+// an `Option` only. A general impl for `Protected<T>` would conflict with
+// the impl for every `Scalar`.
+
+/// A protected `Option` of a scalar is a scalar or a null, as the `Option`
+/// is. The walk reads the `Option` by reference, and the wrapper wipes the
+/// value when it drops.
+impl<T> ScalarOrNull for Protected<Option<T>>
+where
+    T: Zeroize + EncryptRef,
+    for<'a> &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar_or_null(sink)
+        // `self` drops here and zeroizes the whole value.
+    }
+}
+
+impl<'a, T> ScalarOrNull for &'a Protected<Option<T>>
+where
+    T: Zeroize + EncryptRef,
+    &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar_or_null(sink)
+    }
+}
+
+impl<'a, T> ScalarOrNull for ProtectedRef<'a, Option<T>>
+where
+    T: EncryptRef,
+    &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar_or_null(sink)
+    }
+}
+
+impl<'a, T> ScalarOrNull for &ProtectedRef<'a, Option<T>>
+where
+    T: EncryptRef,
+    &'a T: Scalar,
+{
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_scalar_or_null(sink)
+    }
+}
+
+/// A protected map, such as a protected struct with named fields, is a
+/// map. The walk reads the map by reference, and the wrapper wipes the
+/// value when it drops.
+impl<T> EncryptMap for Protected<T>
+where
+    T: Zeroize + EncryptRef,
+    for<'a> &'a T: EncryptMap,
+{
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_map(sink)
+        // `self` drops here and zeroizes the whole value.
+    }
+}
+
+impl<'a, T> EncryptMap for &'a Protected<T>
+where
+    T: Zeroize + EncryptRef,
+    &'a T: EncryptMap,
+{
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_map(sink)
+    }
+}
+
+impl<'a, T> EncryptMap for ProtectedRef<'a, T>
+where
+    T: ?Sized + EncryptRef,
+    &'a T: EncryptMap,
+{
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_map(sink)
+    }
+}
+
+impl<'a, T> EncryptMap for &ProtectedRef<'a, T>
+where
+    T: ?Sized + EncryptRef,
+    &'a T: EncryptMap,
+{
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.risky_ref().visit_map(sink)
+    }
+}
+
 /// An owned sequence takes its elements out one at a time, so a walk that
 /// stops part way never drops an unvisited element bare: the elements the
 /// walk did not reach are walked into a sink that discards them before they

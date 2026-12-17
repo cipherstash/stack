@@ -18,7 +18,7 @@ use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{
     ciphertext, record, Declaration as _, EncryptionDeclaration as _, RecordDeclaration as _,
 };
-use stack_encrypt::{segment, Decrypt, Encrypt};
+use stack_encrypt::{segment, Decrypt, Encrypt, Protected};
 use zeroize::Zeroize;
 
 /// The value that the tests seal.
@@ -101,6 +101,36 @@ mod given_a_ciphertext {
     }
 
     #[tokio::test]
+    async fn encrypts_a_protected_option_as_it_encrypts_the_option() {
+        let (cipher, _) = recording_cipher().await;
+        let email = || ciphertext().path(segment!("users")).path(segment!("email"));
+        let keyset = cipher.default_keyset();
+        let from_a_value = email()
+            .encrypt(Protected::new(Some(String::from(EMAIL))), &keyset)
+            .await
+            .expect("a protected `Option` should encrypt");
+        let from_none = email()
+            .encrypt(Protected::new(None::<String>), &keyset)
+            .await
+            .expect("a protected `Option` with no value should encrypt");
+
+        let opened_value: Option<String> = email()
+            .decrypt(from_a_value, &cipher)
+            .await
+            .expect("the ciphertext should decrypt");
+        let opened_none: Option<String> = email()
+            .decrypt(from_none, &cipher)
+            .await
+            .expect("the ciphertext should decrypt");
+
+        assert_eq!(
+            (opened_value.as_deref(), opened_none),
+            (Some(EMAIL), None),
+            "a protected `Option` should decrypt as the `Option` inside it"
+        );
+    }
+
+    #[tokio::test]
     async fn decrypts_a_scalar_into_an_option_with_the_value() {
         let (cipher, _) = recording_cipher().await;
         let email = || ciphertext().path(segment!("users")).path(segment!("email"));
@@ -141,6 +171,30 @@ mod given_a_record {
             .expect("the record should decrypt into the struct");
 
         assert_eq!(opened.email, user.email);
+    }
+
+    #[tokio::test]
+    async fn encrypts_a_protected_struct_as_it_encrypts_the_struct() {
+        let (cipher, _) = recording_cipher().await;
+        let users = || {
+            record()
+                .path(segment!("users"))
+                .field("email", ciphertext().path(segment!("email")))
+        };
+        let encrypted = users()
+            .encrypt(Protected::new(ada()), &cipher.default_keyset())
+            .await
+            .expect("a protected struct should encrypt");
+
+        let opened: User = users()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the record should decrypt into the struct");
+
+        assert_eq!(
+            opened.email, EMAIL,
+            "a protected struct should decrypt as the struct inside it"
+        );
     }
 
     #[tokio::test]

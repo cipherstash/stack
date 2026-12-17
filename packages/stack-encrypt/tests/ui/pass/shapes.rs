@@ -13,7 +13,10 @@ use stack_encrypt::encrypt::{
     ciphertext, passthrough, record, Declaration as _, EncryptionDeclaration as _,
     RecordDeclaration as _,
 };
-use stack_encrypt::{segment, Decrypt, Encrypt, KeysetCipher, StackCipher, StackCipherText};
+use stack_encrypt::{
+    segment, Decrypt, Encrypt, KeysetCipher, Protected, StackCipher, StackCipherText,
+};
+use vitaminc_protected::AsProtectedRef;
 use zeroize::Zeroize;
 
 #[derive(Encrypt, Decrypt, Zeroize)]
@@ -64,12 +67,30 @@ where
     let maybe = Some(String::from("ada@example.com"));
     let _ = email().encrypt(&maybe, keyset);
 
+    // A protected value has the shape of the value inside it. A ciphertext
+    // takes a protected scalar or `Option` of one: by value, by reference,
+    // and as a `ProtectedRef`.
+    let _ = email().encrypt(Protected::new(7u64), keyset);
+    let _ = email().encrypt(Protected::new(Some(7u64)), keyset);
+    let protected = Protected::new(Some(String::from("ada@example.com")));
+    let _ = email().encrypt(&protected, keyset);
+    let _ = email().encrypt(protected.as_protected_ref(), keyset);
+    let _ = email().encrypt(&protected.as_protected_ref(), keyset);
+
     // A record: a struct with named fields, by value or by reference, or
     // a map.
     let ada = user();
     let _ = users().encrypt(&ada, keyset);
     let _ = users().encrypt(ada, keyset);
     let _ = users().encrypt(BTreeMap::<&str, &str>::new(), keyset);
+
+    // A record takes a protected struct: by value, by reference, and as a
+    // `ProtectedRef`.
+    let _ = users().encrypt(Protected::new(user()), keyset);
+    let protected = Protected::new(user());
+    let _ = users().encrypt(&protected, keyset);
+    let _ = users().encrypt(protected.as_protected_ref(), keyset);
+    let _ = users().encrypt(&protected.as_protected_ref(), keyset);
 
     // A passthrough: a value of any shape.
     let _ = passthrough().encrypt(7u64, keyset);
