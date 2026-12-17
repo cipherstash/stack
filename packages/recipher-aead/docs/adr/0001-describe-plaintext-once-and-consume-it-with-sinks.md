@@ -1517,7 +1517,13 @@ conformance corpus did not change.
 
 A sink that takes a set of shapes that no marker of `Checked` names still
 has a method that only refuses for each other shape. Such a sink is its own
-`Checked`. The sink that reads the value of a label in `stack-encrypt`
-takes a scalar, a null, and a sequence. The sink of a host value in
-`stack-guest-abi`, and the sink of JSON text in the TypeScript value
-bridge, take every shape except a passthrough.
+`Checked`. Three sinks are of this kind:
+
+- The sink that reads the value of a label in `stack-encrypt` takes a
+  scalar and a sequence. The scalar is text, bytes, or an integer. The
+  sink refuses a null, a map, and a passthrough. So a label has no null
+  value. The sink's `null` hands the null to `scalar`, and `scalar`
+  refuses it.
+- The sink of a host value in `stack-guest-abi`, and the sink of JSON
+  text in the TypeScript value bridge, take every shape except a
+  passthrough.
