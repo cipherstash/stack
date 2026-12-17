@@ -4,6 +4,8 @@
 mod frame;
 
 pub(crate) use frame::{frame_of, value_in};
+#[cfg(feature = "fuzz")]
+pub use frame::{fuzz_frame_of, fuzz_value_in};
 
 use vitaminc_protected::OpaqueDebug;
 

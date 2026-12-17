@@ -91,6 +91,25 @@ pub(crate) fn value_in(frame: &PassthroughFrame) -> Option<ContextPiece<'static>
     read.pop()
 }
 
+/// The value of a label, read from the frame `bytes` as decryption reads
+/// it. For the fuzz harnesses only.
+///
+/// `#[doc(hidden)]`: the docs build with `--all-features`, which turns on
+/// `fuzz`. This keeps the shim out of the public docs.
+#[cfg(feature = "fuzz")]
+#[doc(hidden)]
+pub fn fuzz_value_in(bytes: &[u8]) -> Option<ContextPiece<'static>> {
+    value_in(&PassthroughFrame(bytes.to_vec()))
+}
+
+/// The frame of the label `value`, as encryption writes it, or `None` when
+/// a label cannot have that value. For the fuzz harnesses only.
+#[cfg(feature = "fuzz")]
+#[doc(hidden)]
+pub fn fuzz_frame_of(value: &ContextPiece<'static>) -> Option<Vec<u8>> {
+    frame_of(value).ok().map(|frame| frame.0)
+}
+
 /// What a [`Slot`] takes: the kinds of value that [`frame_of`] writes.
 const EXPECTED: &str = "text, bytes, an integer or a list of those";
 
@@ -389,6 +408,36 @@ mod tests {
                 value_in(&node_of(vec![true, false])),
                 None,
                 "a list of booleans should not be a value"
+            );
+        }
+    }
+
+    #[cfg(feature = "fuzz")]
+    mod given_the_entry_points_of_the_fuzz_harnesses {
+        use super::*;
+
+        #[test]
+        fn read_back_the_value_that_they_wrote() {
+            let value = ContextPiece::List(vec![
+                ContextPiece::Text("users".into()),
+                ContextPiece::U32(7),
+            ]);
+
+            let frame = fuzz_frame_of(&value).expect("a list of text and an integer has a frame");
+
+            assert_eq!(
+                fuzz_value_in(&frame),
+                Some(value),
+                "the value should be read back as itself"
+            );
+        }
+
+        #[test]
+        fn read_no_value_from_a_frame_that_is_not_one() {
+            assert_eq!(
+                fuzz_value_in(&frame_in_rust(true)),
+                None,
+                "a boolean should not be a value"
             );
         }
     }

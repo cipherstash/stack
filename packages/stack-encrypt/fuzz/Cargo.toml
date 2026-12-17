@@ -28,6 +28,9 @@ arbitrary = { version = "1", features = ["derive"] }
 uuid = "1.8"
 # The JSON index's wire form is JSON: the `json_wire_decode` harness reads it.
 serde_json = "1"
+# The transport codec of a ciphertext tree: the `ciphertext_decode` harness
+# decodes with it, and writes back what it decoded.
+recipher-frame = { path = "../../recipher-frame", version = "0.10.0" }
 
 [dependencies.stack-encrypt]
 path = ".."
@@ -35,7 +38,9 @@ path = ".."
 # reqwest and its TLS stack stay out of the fuzz build.
 default-features = false
 # `dynamic`: the record plan and preflight the `check_record` target drives.
-features = ["dynamic"]
+# `fuzz`: the reader of a label's value, which is crate-private, for the
+# `label_value` and `ciphertext_decode` targets.
+features = ["dynamic", "fuzz"]
 
 [[bin]]
 name = "sealed_value_decode"
@@ -76,6 +81,20 @@ bench = false
 [[bin]]
 name = "label_parse"
 path = "fuzz_targets/label_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ciphertext_decode"
+path = "fuzz_targets/ciphertext_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "label_value"
+path = "fuzz_targets/label_value.rs"
 test = false
 doc = false
 bench = false

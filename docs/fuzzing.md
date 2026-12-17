@@ -30,6 +30,8 @@ Current targets:
 | `fuzz:json-text`     | `stack-encrypt` | `json_text`         | `json::parse_text`, the boundary parser for a language SDK's JSON document, against serde_json: it reads what serde_json reads to the same value, refuses beyond it only repeated members and out-of-range integers, and what it reads writes back to itself |
 | `fuzz:json-wire`     | `stack-encrypt` | `json_wire_decode`  | the JSON index's wire decoders (`JsonDocument`, `JsonNode`, `JsonSelectorSet`, `JsonLeafQuery` from JSON text; `JsonHeader::from_bytes`), over base64 tags and base85 ciphertexts; an accepted document or node must round-trip through its wire form |
 | `fuzz:label-parse`   | `stack-encrypt` | `label_parse`       | `Label::parse` and `Label::new`, which read a binding's names and a context field's value: a label renders back to the text it was read from, and a refusal names a segment that shows its reason |
+| `fuzz:ciphertext-decode` | `stack-encrypt` | `ciphertext_decode` | `recipher_frame::decode_ciphertext`, the transport decoder of a ciphertext tree, with its label nodes: an accepted tree is written back as the same bytes, and the value of each label is read as decryption reads it |
+| `fuzz:label-value` | `stack-encrypt` | `label_value` | the reader of a label's value (`context::fuzz_value_in`, behind the `fuzz` feature): a value it reads is written to a frame and read back as itself |
 
 Each target is a few lines — `libfuzzer-sys` hands a `&str` (or `&[u8]`
 for the byte decoders) to the parser via the `arbitrary` crate:
