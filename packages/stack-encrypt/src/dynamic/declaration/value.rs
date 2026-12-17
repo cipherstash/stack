@@ -1,5 +1,6 @@
 //! The value of a partition or a bind, as data: [`DynamicValue`].
 
+use recipher_aead::frame::MAX_DEPTH;
 use serde::de::Error as _;
 use serde::ser::{Error as _, SerializeSeq as _};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -7,7 +8,7 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::dynamic::context::Context;
-use crate::{ContextPiece, IntoNonEmpty, NonEmpty};
+use crate::{ContextPiece, IntoContext, IntoNonEmpty, NonEmpty};
 
 /// The value of a partition or a bind, as data: text, bytes, an integer
 /// of 32 or 64 bits, or a list of those. It is never empty.
@@ -28,13 +29,36 @@ use crate::{ContextPiece, IntoNonEmpty, NonEmpty};
 /// | An `i64` that is not negative, an `i32`, a `u32`, or bytes | Yes | No. JSON would read it back as another value |
 /// | An integer of 8, 16 or 128 bits | No | No. The reader does not take these widths |
 /// | A list | When each value in it is written | When each value in it is written |
+///
+/// A value has at most [`MAX_DEPTH`] lists, one inside another. A label
+/// writes the frame of its value beside the ciphertext. A frame has room
+/// for no more lists. So a deeper value is refused when it is read.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug)]
 pub struct DynamicValue(#[non_sensitive] NonEmpty<ContextPiece<'static>>);
 
 impl DynamicValue {
-    /// `piece` as a value, or `None` when it is empty.
+    /// `piece` as a value, or `None` when it is empty or has more lists
+    /// than a frame has room for.
     pub(super) fn new(piece: &ContextPiece<'static>) -> Option<Self> {
-        NonEmpty::new(piece.clone()).ok().map(Self)
+        NonEmpty::new(piece.clone())
+            .ok()
+            .filter(|piece| in_a_frame(piece.get()))
+            .map(Self)
+    }
+}
+
+/// Whether the frame of a label has room for `piece`: at most [`MAX_DEPTH`]
+/// lists, one inside another.
+fn in_a_frame(piece: &ContextPiece<'_>) -> bool {
+    lists(piece) <= MAX_DEPTH
+}
+
+/// How many lists `piece` has, one inside another: none for a value that
+/// is not a list.
+fn lists(piece: &ContextPiece<'_>) -> usize {
+    match piece {
+        ContextPiece::List(pieces) => 1 + pieces.iter().map(lists).max().unwrap_or(0),
+        _ => 0,
     }
 }
 
@@ -56,6 +80,11 @@ pub(super) fn has_a_form(piece: &ContextPiece<'_>) -> bool {
 
 impl PrivateTrait for DynamicValue {}
 
+/// A value read from data has a form beside the ciphertext. The reader
+/// takes text, bytes, an integer, or a list of those, and each of them has
+/// a form there. So a labelled partition or bind in Rust takes it.
+impl crate::context::LabelValue for DynamicValue {}
+
 /// The value was checked when it was read. So a partition or a bind in
 /// Rust takes it, as it takes a [`NonEmpty`] value.
 impl IntoNonEmpty for DynamicValue {
@@ -66,6 +95,15 @@ impl IntoNonEmpty for DynamicValue {
     }
 }
 
+/// A value has the context of its piece, as a [`NonEmpty`] value has the
+/// context of the value in it. So the caller can give a value read from
+/// data at each call, as it gives a `NonEmpty` value.
+impl IntoContext<'static> for DynamicValue {
+    fn into_context(self) -> ContextPiece<'static> {
+        self.0.into_context()
+    }
+}
+
 impl<'de> Deserialize<'de> for DynamicValue {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -73,8 +111,17 @@ impl<'de> Deserialize<'de> for DynamicValue {
     {
         let Context(piece) = Context::deserialize(deserializer)?;
         NonEmpty::new(piece)
-            .map(Self)
             .map_err(|_| D::Error::custom("the value of a partition or a bind is empty"))
+            .and_then(|piece| {
+                in_a_frame(piece.get())
+                    .then_some(Self(piece))
+                    .ok_or_else(|| {
+                        D::Error::custom(format_args!(
+                            "the value of a partition or a bind nests too deep: \
+                         a frame has room for at most {MAX_DEPTH} lists, one inside another"
+                        ))
+                    })
+            })
     }
 }
 
@@ -471,6 +518,63 @@ mod tests {
                 refusal(list).as_deref(),
                 Some("this value of a partition or a bind has no form as data"),
                 "a list with a `u128` in it should not be written as data"
+            );
+        }
+    }
+
+    mod given_a_value_that_nests_lists {
+        use super::*;
+        use crate::context::frame_of;
+
+        /// `7u64` in `lists` lists, each the one value of the list around
+        /// it: as JSON, and as a piece.
+        fn nested(lists: usize) -> (serde_json::Value, ContextPiece<'static>) {
+            (0..lists).fold((json!(7), ContextPiece::U64(7)), |(data, piece), _| {
+                (json!([data]), ContextPiece::List(vec![piece]))
+            })
+        }
+
+        #[test]
+        fn is_read_when_the_frame_of_a_label_holds_it() {
+            let (data, piece) = nested(MAX_DEPTH);
+
+            assert!(
+                frame_of(&piece).is_ok(),
+                "a label should have a frame for {MAX_DEPTH} lists"
+            );
+            assert_eq!(
+                read(data).ok(),
+                DynamicValue::new(&piece),
+                "a value of {MAX_DEPTH} lists should be read"
+            );
+        }
+
+        #[test]
+        fn is_refused_when_it_is_read_and_the_frame_of_a_label_cannot_hold_it() {
+            let (data, piece) = nested(MAX_DEPTH + 1);
+            let refused = read(data).err();
+
+            assert!(
+                frame_of(&piece).is_err(),
+                "a label should have no frame for {} lists",
+                MAX_DEPTH + 1
+            );
+            assert!(
+                refused
+                    .as_deref()
+                    .is_some_and(|refused| refused.contains("nests too deep")),
+                "a value that a label cannot write should be refused when it is read, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn is_not_made_when_the_frame_of_a_label_cannot_hold_it() {
+            let (_, piece) = nested(MAX_DEPTH + 1);
+
+            assert_eq!(
+                DynamicValue::new(&piece),
+                None,
+                "a value that a label cannot write should not be made"
             );
         }
     }

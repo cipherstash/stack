@@ -889,6 +889,8 @@ reasons! {
         EmptyContext => "empty_context", "the context renders empty";
         /// The value of a label is not text, bytes, an integer or a list
         /// of those. So it has no frame to write in the encrypted value.
+        /// A declaration does not give it to a caller: the compiler
+        /// refuses a label whose value has no frame.
         LabelKind => "label_kind", "the value of a label is not text, bytes, an integer or a list of those";
         /// A part of the plan's `"bind"` list is empty. A binding ties a row
         /// to a context of its own, and an empty one would bind every row

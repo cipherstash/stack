@@ -24,6 +24,13 @@ use crate::{ContextPiece, Error, PassthroughFrame};
 /// # Errors
 ///
 /// `label_kind` when the value, or a value in a list, is none of those.
+///
+/// No public call reaches this refusal. A labelled partition or bind takes
+/// only a value whose type has the trait
+/// [`LabelValue`](crate::context::LabelValue). Each such value has a
+/// frame. The compiler refuses any other type. The check stays because
+/// this crate builds an outer context from a value of any kind itself, as
+/// its tests do.
 pub(crate) fn frame_of(value: &ContextPiece<'static>) -> Result<PassthroughFrame, Error> {
     let not_a_label = || refusal::Error::bad_context(Reason::LabelKind).into_crate();
     if !has_a_frame(value) {

@@ -4,7 +4,7 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::context::named;
-use crate::context::{Given, IntoBind, Label, Labelled};
+use crate::context::{Given, IntoBind, Label, LabelValue, Labelled};
 use crate::{ContextPiece, IntoContext, IntoNonEmpty};
 
 /// The name of a [`UniqueId`] in a context.
@@ -69,13 +69,20 @@ pub struct UniqueId<T>(#[non_sensitive] pub T);
 
 impl<T> PrivateTrait for UniqueId<T> {}
 
-/// A labelled unique ID is a label. Its node is under `unique_id`.
-impl<T> Label for Labelled<UniqueId<T>> {
+/// A labelled unique ID is a label. Its node is under `unique_id`. The type of
+/// its value has a form there: see [`LabelValue`].
+impl<T> Label for Labelled<UniqueId<T>>
+where
+    T: LabelValue,
+{
     const KEY: &'static str = UNIQUE_ID;
 }
 
 /// So is a labelled unique ID that the caller gives.
-impl<T> Label for Labelled<Given<UniqueId<T>>> {
+impl<T> Label for Labelled<Given<UniqueId<T>>>
+where
+    T: LabelValue,
+{
     const KEY: &'static str = UNIQUE_ID;
 }
 
