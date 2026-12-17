@@ -110,7 +110,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         item_check,
         visit_check,
     } = depth(krate, &input, &shape, attrs.recursive);
-    let (fixed, ref_fixed) = fixed(krate, &input, &shape, attrs.recursive);
+    let (null_type, ref_null_type) = null_type(krate, &input, &shape, attrs.recursive);
 
     // A type with a shape writes its walk in the method of that shape's
     // trait, which takes a sink of that shape only. Its `visit` calls that
@@ -120,7 +120,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #impl_generics #krate::Encrypt for #name #ty_generics #where_clause {
                 #depth
-                #fixed
+                #null_type
 
                 fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
                 where
@@ -144,7 +144,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #ref_impl_generics #krate::Encrypt for &'__r #name #ty_generics #ref_where_clause {
                 #ref_depth
-                #ref_fixed
+                #ref_null_type
 
                 fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
                 where
@@ -169,7 +169,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #impl_generics #krate::Encrypt for #name #ty_generics #where_clause {
                 #depth
-                #fixed
+                #null_type
 
                 fn visit<__S>(#receiver, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
                 where
@@ -183,7 +183,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #ref_impl_generics #krate::Encrypt for &'__r #name #ty_generics #ref_where_clause {
                 #ref_depth
-                #ref_fixed
+                #ref_null_type
 
                 fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
                 where
@@ -316,7 +316,7 @@ fn depth(krate: &syn::Path, input: &DeriveInput, shape: &Shape, recursive: bool)
 /// value and by reference, as `DEPTH` does). A fieldless enum is always a
 /// `u32` leaf. A struct is a map, which has none, and a recursive newtype
 /// keeps the default rather than name its own constant in a cycle.
-fn fixed(
+fn null_type(
     krate: &syn::Path,
     input: &DeriveInput,
     shape: &Shape,
@@ -974,7 +974,7 @@ mod tests {
     /// type's, by value and by reference; a `u32` leaf for a fieldless
     /// enum; nothing for a struct, which is a map.
     #[test]
-    fn fixed_follows_the_shape() {
+    fn null_type_follows_the_shape() {
         let out = expand(parse_quote!(
             struct Age(u32);
         ));
@@ -1018,7 +1018,7 @@ mod tests {
     /// own constant in a cycle, whether it names itself or says so with
     /// `#[aead(recursive)]`.
     #[test]
-    fn a_recursive_newtype_declares_no_fixed() {
+    fn a_recursive_newtype_declares_no_null_type() {
         for input in [
             parse_quote!(
                 struct Wrapped(Option<Box<Wrapped>>);
