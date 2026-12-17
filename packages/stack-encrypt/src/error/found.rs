@@ -58,8 +58,9 @@ impl Found {
             return Self::Null;
         }
         // The frame is a passthrough, `undefined`, or a scalar of a logical
-        // type that this build does not define. Each is one node. `Probe`
-        // records the kind of the node and reads nothing inside it.
+        // type that this build does not define. `Probe` records the kind of
+        // the first node. For a passthrough, the frame also walks the
+        // subtree, into a probe that records nothing.
         let found = Cell::new(None);
         let _ = frame.visit(Probe::noting(&found, None));
         found.get().unwrap_or(Self::Unknown)
@@ -104,8 +105,10 @@ pub(crate) fn object_keys(frame: Frame<'_>) -> Option<Vec<String>> {
 /// - With `keys` set, the probe adds the keys of the value there, when the
 ///   value is an object.
 ///
-/// The probe reads the children of a list or an object with neither set.
-/// So the probe records nothing about a value inside a container.
+/// The probe reads the children of a list or an object, and the subtree
+/// of a passthrough, with neither set. So the probe records nothing about
+/// a value inside a container or a passthrough. The probe still walks
+/// every node there.
 struct Probe<'c> {
     found: Option<&'c Cell<Option<Found>>>,
     keys: Option<&'c RefCell<Vec<String>>>,
