@@ -124,7 +124,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     derived newtype, though `ciphertext()` decrypts into one. Give
     `ciphertext()` the field inside the newtype, or implement
     `recipher_aead::Scalar` for the newtype by hand.
-  - No stored byte changes.
+  - No stored byte changes for a value whose `Scalar::visit_scalar` walks
+    as its `Encrypt::visit` does. `ciphertext()` now walks a value
+    through `ScalarOrNull::visit_scalar_or_null`. That method calls
+    `visit_scalar`. Before, `ciphertext()` called `visit`. Every type in
+    this repository walks the same way through both methods. A `Scalar`
+    impl written by hand must do the same, as the docs of `Scalar` say.
 
 - **`SealedValue` is the one type for one sealed value.** The type
   `Ciphertext` is removed. `keyset.encrypt` returns a `SealedValue`, and
