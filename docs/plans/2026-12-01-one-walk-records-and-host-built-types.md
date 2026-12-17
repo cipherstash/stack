@@ -361,6 +361,11 @@ question of step 1.4. [A declaration](#a-declaration) and
     a label. A partition or a bind that is not a label still takes one.
   - The name of the trait for this is not chosen. The pull request calls
     it `LabelValue`, and Dan confirms the name there.
+  - The compiler goes by the type, not by the context of the value. So a
+    type of the caller's own does not compile, even when its context is
+    text, bytes, or an integer. Before, such a label was written, and the
+    value opened. So did a pair, an `Option`, and a `ContextPiece` in a
+    `NonEmpty`. The changelog says what to do.
   - So no public call is refused with `label_kind` after the walk. The
     other refusal after the walk is a context that is too long for a key
     descriptor. That refusal goes with issue #1566.
@@ -372,12 +377,16 @@ question of step 1.4. [A declaration](#a-declaration) and
     copies before any key is requested. Two values are refused with
     `Error::ContextMismatch`. A label of a field's own is not compared.
   - A record with one ciphertext field has one copy, so it has nothing to
-    compare. A field that the stored record lacks has no copy. Since 18
-    December 2026, a record opens the fields that are there.
+    compare. A field moved into it opens, unless the caller calls
+    `expect(..)` or the label has its value in the declaration. A field
+    that the stored record lacks has no copy. Since 18 December 2026, a
+    record opens the fields that are there.
   - A changed label alone already fails with `Error::Aead`, because the
     AAD differs. The check finds a whole field moved from the record of
     another tenant, when the caller gives no value and calls no
-    `expect(..)`.
+    `expect(..)`. The record must have another copy of the label for
+    that: in another ciphertext field, or in another element of a
+    sequence field.
   - Built, in the pull request of item 5 of the stack. Not merged yet.
 - **`path`, `partition`, `bind`, and `zip` stay methods of `Declaration`.
   `field` and `passthrough(name)` stay methods of `RecordDeclaration`.**
@@ -776,6 +785,12 @@ integer, text in a `NonEmpty`, bytes in a `NonEmpty`, an integer in a
 `label_kind` after the walk. `frame_of` keeps the refusal, for an outer
 context that the crate builds itself.
 
+The compiler goes by the type, not by the context of the value. So a type
+of the caller's own does not compile, even when its context is text,
+bytes, or an integer. Before, such a label was written, and the value
+opened. So did a pair, an `Option`, and a `ContextPiece` in a `NonEmpty`.
+Only a label whose context had no form was refused, with `label_kind`.
+
 | | A component that is a label | A component that is not a label |
 |---|---|---|
 | At encryption | Written to the stack ciphertext, as a node of its own beside the outputs | Written nowhere |
@@ -801,12 +816,15 @@ context that the crate builds itself.
   decrypt, the record compares the copies before any key is requested,
   and refuses two values with `Error::ContextMismatch`. A label of a
   field's own is not compared. A record with one ciphertext field has
-  nothing to compare.
+  nothing to compare. A field moved into it opens, unless the caller
+  calls `expect(..)` or the label has its value in the declaration.
 - That check was decided on 17 December 2026. The check is built, in the
   pull request of item 5 of the stack, and not merged yet. A changed label
   alone already fails with `Error::Aead`, because the AAD differs. The
   check finds a whole field moved from the record of another tenant, when
-  the caller gives no value and calls no `expect(..)`.
+  the caller gives no value and calls no `expect(..)`. The record must
+  have another copy of the label for that: in another ciphertext field,
+  or in another element of a sequence field.
 - The check reads each copy that a ciphertext of the record reads: one
   in each ciphertext field, and one in each element of a field that is a
   `sequence()`. The copies are compared as values, not as bytes. A copy
