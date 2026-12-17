@@ -736,3 +736,170 @@ fn uuid_is_sixteen_bytes() {
         )]
     );
 }
+
+mod given_an_iterator_in_a_seq {
+    use super::*;
+    use crate::{to_frame, Decrypt, EncryptSeq, Seq};
+
+    /// The events after the start of the sequence: its elements and its
+    /// end.
+    fn after_the_start(events: Vec<Event>) -> Vec<Event> {
+        events.into_iter().skip(1).collect()
+    }
+
+    #[test]
+    fn walks_each_item_as_one_element_in_the_order_of_the_iterator() {
+        let names = ["ada", "grace"];
+
+        assert_eq!(
+            record(Seq(names.into_iter())).expect("ok"),
+            [
+                Event::Seq(None),
+                Event::Element,
+                scalar(Owned::Text("ada".into())),
+                Event::Element,
+                scalar(Owned::Text("grace".into())),
+                Event::EndSeq,
+            ],
+            "each item should be one element, in order"
+        );
+    }
+
+    #[test]
+    fn gives_the_elements_that_a_vec_of_the_same_items_gives() {
+        let rows = || vec![vec![1u32, 2], Vec::new(), vec![3]];
+
+        assert_eq!(
+            after_the_start(record(Seq(rows().into_iter())).expect("ok")),
+            after_the_start(record(rows()).expect("ok")),
+            "the elements should be those of a `Vec`"
+        );
+    }
+
+    #[test]
+    fn opens_the_sequence_with_no_length() {
+        // `size_hint` is exact here, and the walk still gives no length.
+        let events = record(Seq(vec![1u32, 2].into_iter())).expect("ok");
+
+        assert_eq!(
+            events.first(),
+            Some(&Event::Seq(None)),
+            "the walk should not trust the hint of the iterator"
+        );
+    }
+
+    /// The bytes of the frame of `value`.
+    fn frame_of(value: impl Encrypt) -> Vec<u8> {
+        to_frame(value)
+            .expect("the value has a frame")
+            .risky_ref()
+            .to_vec()
+    }
+
+    #[test]
+    fn writes_the_frame_of_a_vec_of_the_same_items() {
+        let names = || vec![String::from("ada"), String::from("grace")];
+
+        assert_eq!(
+            frame_of(Seq(names())),
+            frame_of(names()),
+            "the frame writer should write the bytes that it writes for a `Vec`"
+        );
+    }
+
+    #[test]
+    fn reads_back_into_a_vec() {
+        let rows = [" ada ", " grace "];
+
+        let read = Seq(rows.iter().map(|row| row.trim())).visit_seq(Vec::<String>::sink());
+
+        assert_eq!(
+            read.ok(),
+            Some(vec![String::from("ada"), String::from("grace")])
+        );
+    }
+
+    #[test]
+    fn has_the_depth_and_the_null_type_of_a_vec() {
+        type Rows = Seq<std::vec::IntoIter<Vec<u32>>>;
+
+        assert_eq!(<Rows as Encrypt>::DEPTH, <Vec<Vec<u32>> as Encrypt>::DEPTH);
+        assert_eq!(<Rows as Encrypt>::NULL_TYPE, None);
+    }
+
+    #[test]
+    fn prints_no_item_in_debug() {
+        let names = Seq(["marker-value"]);
+
+        assert!(
+            !format!("{names:?}").contains("marker-value"),
+            "`Debug` should not print an item"
+        );
+    }
+}
+
+mod given_a_seq_whose_walk_stops {
+    use super::*;
+    use crate::Seq;
+
+    #[test]
+    fn wipes_the_items_that_the_walk_did_not_reach() {
+        // One element is visited, then the sink refuses the next. The
+        // item drawn for it, and the item not drawn yet, go to the
+        // discarding sink.
+        let wipes = Counted::default();
+        let items = vec![wipes.clone(), wipes.clone(), wipes.clone()];
+
+        Seq(items)
+            .visit(StopAfter::new(1))
+            .expect_err("should stop");
+
+        assert_eq!(wipes.0.get(), 3, "every owned item should be wiped");
+    }
+
+    #[test]
+    fn wipes_every_item_when_the_sink_refuses_the_first_element() {
+        let wipes = Counted::default();
+        let items = vec![wipes.clone(), wipes.clone()];
+
+        Seq(items)
+            .visit(StopAfter::new(0))
+            .expect_err("should stop");
+
+        assert_eq!(wipes.0.get(), 2, "every owned item should be wiped");
+    }
+
+    #[test]
+    fn wipes_the_rest_of_an_item_that_stopped_inside_its_own_walk() {
+        // The first item is a sequence of three. The walk of that item
+        // stops after its first element. The walk does not reach the
+        // second item.
+        let wipes = Counted::default();
+        let items = vec![
+            vec![wipes.clone(), wipes.clone(), wipes.clone()],
+            vec![wipes.clone()],
+        ];
+
+        Seq(items)
+            .visit(StopAfter::new(2))
+            .expect_err("should stop");
+
+        assert_eq!(wipes.0.get(), 4, "every owned item should be wiped");
+    }
+
+    #[test]
+    fn draws_every_item_of_the_iterator() {
+        let drawn = std::cell::Cell::new(0);
+        let items = (0..4u32).inspect(|_| drawn.set(drawn.get() + 1));
+
+        Seq(items)
+            .visit(StopAfter::new(1))
+            .expect_err("should stop");
+
+        assert_eq!(
+            drawn.get(),
+            4,
+            "the walk should draw the items it did not reach"
+        );
+    }
+}

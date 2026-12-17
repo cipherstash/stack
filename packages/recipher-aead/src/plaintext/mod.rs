@@ -46,7 +46,7 @@ pub use kinds::{
 #[doc(hidden)]
 pub use path::render;
 pub use path::{Path, Step};
-pub use sources::{Bytes, Discard, Raw};
+pub use sources::{Bytes, Discard, Raw, Seq};
 
 /// What `#[derive(Encrypt)]`'s expansion needs by path. Not an API.
 #[doc(hidden)]
@@ -367,7 +367,8 @@ pub trait EncryptMap: Encrypt {
 ///
 /// `Vec<T>`, `&Vec<T>`, and `&[T]` are sequences. A `Vec<u8>` is not a
 /// sequence. A `Vec<u8>` is a byte string, so `Vec<u8>` is a [`Scalar`]. A
-/// sequence inside a `Protected` or a `ProtectedRef` is a sequence too.
+/// sequence inside a `Protected` or a `ProtectedRef` is a sequence too. An
+/// iterator is a sequence when it is wrapped in a [`Seq`].
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, visit_seq, AnySink, TakesSeq};

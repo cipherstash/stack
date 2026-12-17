@@ -934,6 +934,112 @@ impl<T: EncryptRef> EncryptSeq for &[T] {
     }
 }
 
+/// An iterator as a sequence, so that a caller can encrypt the items of an
+/// iterator with no `Vec` in between.
+///
+/// `Seq` takes a value that has `into_iter`: an iterator, or a collection.
+/// Each item is one element of the sequence, in the order of the iterator.
+/// An item is any [`Encrypt`] source. The walk of a `Seq` gives each sink
+/// the same elements as the walk of a `Vec` of the same items. So the
+/// stored form is the same, and the sink of a `Vec` reads it back.
+///
+/// ```
+/// use recipher_aead::{DecodeError, Decrypt, EncryptSeq, Seq};
+///
+/// let rows = [" ada ", " grace "];
+///
+/// // The trimmed rows, as a sequence, with no `collect` first.
+/// let names = Seq(rows.iter().map(|row| row.trim()));
+///
+/// assert_eq!(names.visit_seq(Vec::<String>::sink())?, ["ada", "grace"]);
+/// # Ok::<(), DecodeError>(())
+/// ```
+///
+/// A value is not a sequence because it has `into_iter`. A `Vec<u8>` is a
+/// byte string. An `Option` and a map have `into_iter` too. So the caller
+/// names `Seq`, and a bare iterator is not a sequence:
+///
+/// ```compile_fail,E0277
+/// use recipher_aead::EncryptSeq;
+///
+/// fn seals_a_sequence<V: EncryptSeq>(_: V) {}
+/// seals_a_sequence(["ada", "grace"].into_iter());
+/// ```
+///
+/// A `Seq` is a sequence and nothing else: not a [`Scalar`], a
+/// [`ScalarOrNull`], or an [`EncryptMap`].
+///
+/// # The length
+///
+/// The walk opens the sequence with no length: `None`. The `size_hint` of
+/// an iterator is only a hint. A hint can be wrong. A sink that is given a
+/// wrong length can refuse the sequence, as the frame writer does.
+///
+/// With no length, a sink reserves no room ahead. The sink then refuses
+/// nothing for the length.
+///
+/// # A walk that stops part way
+///
+/// When a sink refuses an element, the walk still draws every item that is
+/// left. The walk gives each of those items to a sink that discards it. So
+/// every owned scalar among them is wiped, as the walk of an owned `Vec`
+/// wipes them. The walk therefore draws every item before it returns,
+/// whether the walk ends or stops. An iterator that reads rows from a store
+/// reads all of them.
+///
+/// `Debug` prints no item.
+#[derive(OpaqueDebug)]
+pub struct Seq<I>(pub I);
+
+/// A `Seq` is a sequence, as a `Vec` is. The depth of a `Seq` is one more
+/// than the depth of an item. A `Seq` has no null type.
+impl<I> Encrypt for Seq<I>
+where
+    I: IntoIterator,
+    I::Item: Encrypt,
+{
+    const DEPTH: Option<usize> = depth::container(<I::Item as Encrypt>::DEPTH);
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_seq(sink)
+    }
+}
+
+impl<I> EncryptSeq for Seq<I>
+where
+    I: IntoIterator,
+    I::Item: Encrypt,
+{
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+        let mut items = self.0.into_iter();
+        let result = visit_drawing(sink, &mut items);
+        items.for_each(discard_one);
+        result
+    }
+}
+
+/// Walk the items in order, each into the sink of its own element. An
+/// item is drawn before its element sink exists. So when the sink refuses
+/// the element, this function discards the item. The items not drawn yet
+/// are still in `items`.
+fn visit_drawing<S, I>(sink: S, items: &mut I) -> Result<S::Ok, S::Error>
+where
+    S: TakesSeq,
+    I: Iterator,
+    I::Item: Encrypt,
+{
+    let mut seq = sink.seq(None)?;
+    for item in items {
+        match seq.element() {
+            Ok(element) => item.visit(element)?,
+            Err(error) => {
+                discard_one(item);
+                return Err(error);
+            }
+        };
+    }
+    seq.end()
+}
+
 /// One impl covers compile-time keys (`&'static str`) and runtime keys
 /// (`String`), as 0.5's `Encrypt` impl did.
 impl<K: AsRef<str>, V: Encrypt> Encrypt for HashMap<K, V> {
