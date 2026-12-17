@@ -198,6 +198,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `keyset.encrypt(Email(..))` compiles when `Email` also implements
     `Zeroize`. `keyset.encrypt(Tags(..))` is still refused when the
     program compiles.
+  - `keyset.encrypt` and `keyset.encrypt_with_context` refuse a type in
+    the terms of Stack Encrypt. The error says that the type "cannot be
+    encrypted into one `SealedValue`", and that one `SealedValue`
+    encrypts one owned value that can be wiped. The notes of the error
+    give the conditions, and what to use for a sequence, a struct, an
+    `Option`, or a whole `Serialize` value. Before, the error named the
+    bound of Vitamin C that failed, such as "`&Vec<String>: Scalar` is
+    not satisfied".
   - A declaration refuses a newtype whose inner type has another shape.
     The error names the newtype: "`Ciphertext` does not encrypt a
     `Tags`".

@@ -1,41 +1,43 @@
-error[E0277]: the trait bound `for<'a> &'a u8: Scalar` is not satisfied
+error[E0277]: `u8` cannot be encrypted into one `SealedValue`
   --> tests/ui/owned_collection_elements.rs:11:26
    |
 11 |     let _ = vec![1u8, 2].encrypt_into::<Vec<SealedValue>, _>(keyset);
-   |                          ^^^^^^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a u8`
+   |                          ^^^^^^^^^^^^ one `SealedValue` encrypts one owned value that can be wiped
    |
-   = help: the following other types implement trait `Scalar`:
-             &f32
-             &f64
-             &i128
-             &i16
-             &i32
-             &i64
-             &i8
-             &u128
-           and $N others
-   = note: required for `u8` to implement `OpaqueEncode`
+   = help: the trait `OpaqueEncode` is not implemented for `u8`
+   = note: one value is a scalar, such as a `String`, a `bool`, a float, a `Vec<u8>`, or a fixed-width integer other than `u8`. A newtype that derives `Encrypt` over a scalar is one value too. The docs of `OpaqueEncode` list every type that is accepted.
+   = note: the type must also implement `Zeroize`, so that the value can be wiped after it is encrypted. A borrow, such as a `&str`, does not implement `Zeroize`. Pass the owned value, such as a `String`.
+   = note: the type must also be `Send` and `'static`. A `'static` type borrows no data.
+   = note: to encrypt each element of a `Vec` into its own `SealedValue`, use `EncryptInto`.
+   = note: to encrypt a value that is not one scalar, use a declaration from `stack_encrypt::encrypt`. `sequence().each(..)` encrypts a sequence, such as a `Vec`. `record()` encrypts a struct with named fields. `ciphertext()` encrypts an `Option` of one scalar.
+   = note: to encrypt a whole `Serialize` value into one `SealedValue`, wrap it in `OpaqueBlob<T>`. `T` must also implement `Zeroize`.
+help: the trait `OpaqueEncode` is implemented for `OpaqueBlob<T>`
+  --> src/value/blob.rs
+   |
+   | impl<T: Serialize + Zeroize + Send + 'static> OpaqueEncode for OpaqueBlob<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: required for `SealedValue` to implement `EncryptTarget<u8>`
    = note: 1 redundant requirement hidden
    = note: required for `Vec<SealedValue>` to implement `EncryptTarget<Vec<u8>>`
 
-error[E0277]: the trait bound `for<'a> &'a Option<i32>: Scalar` is not satisfied
+error[E0277]: `Option<i32>` cannot be encrypted into one `SealedValue`
   --> tests/ui/owned_collection_elements.rs:12:36
    |
 12 |     let _ = vec![Some(1i32), None].encrypt_into::<Vec<SealedValue>, _>(keyset);
-   |                                    ^^^^^^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a Option<i32>`
+   |                                    ^^^^^^^^^^^^ one `SealedValue` encrypts one owned value that can be wiped
    |
-   = help: the following other types implement trait `Scalar`:
-             &&'b T
-             &'a Protected<T>
-             &JsonPlaintext
-             &ProtectedRef<'a, T>
-             &Raw<'_>
-             &Vec<u8>
-             &[u8; N]
-             &[u8]
-           and $N others
-   = note: required for `Option<i32>` to implement `OpaqueEncode`
+   = help: the trait `OpaqueEncode` is not implemented for `Option<i32>`
+   = note: one value is a scalar, such as a `String`, a `bool`, a float, a `Vec<u8>`, or a fixed-width integer other than `u8`. A newtype that derives `Encrypt` over a scalar is one value too. The docs of `OpaqueEncode` list every type that is accepted.
+   = note: the type must also implement `Zeroize`, so that the value can be wiped after it is encrypted. A borrow, such as a `&str`, does not implement `Zeroize`. Pass the owned value, such as a `String`.
+   = note: the type must also be `Send` and `'static`. A `'static` type borrows no data.
+   = note: to encrypt each element of a `Vec` into its own `SealedValue`, use `EncryptInto`.
+   = note: to encrypt a value that is not one scalar, use a declaration from `stack_encrypt::encrypt`. `sequence().each(..)` encrypts a sequence, such as a `Vec`. `record()` encrypts a struct with named fields. `ciphertext()` encrypts an `Option` of one scalar.
+   = note: to encrypt a whole `Serialize` value into one `SealedValue`, wrap it in `OpaqueBlob<T>`. `T` must also implement `Zeroize`.
+help: the trait `OpaqueEncode` is implemented for `OpaqueBlob<T>`
+  --> src/value/blob.rs
+   |
+   | impl<T: Serialize + Zeroize + Send + 'static> OpaqueEncode for OpaqueBlob<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: required for `SealedValue` to implement `EncryptTarget<Option<i32>>`
    = note: 1 redundant requirement hidden
    = note: required for `Vec<SealedValue>` to implement `EncryptTarget<Vec<Option<i32>>>`
@@ -59,21 +61,24 @@ error[E0277]: the trait bound `&str: Zeroize` is not satisfied
    = note: required for `&str` to implement `Zeroize`
    = note: required for `Vec<SealedValue>` to implement `EncryptTarget<Vec<&str>>`
 
-error[E0277]: the trait bound `for<'a> &'a Vec<i32>: Scalar` is not satisfied
+error[E0277]: `Vec<i32>` cannot be encrypted into one `SealedValue`
   --> tests/ui/owned_collection_elements.rs:14:27
    |
 14 |     let _ = vec![1i32, 2].encrypt_into::<SealedValue, _>(keyset);
-   |                           ^^^^^^^^^^^^ the trait `for<'a> Scalar` is not implemented for `&'a Vec<i32>`
+   |                           ^^^^^^^^^^^^ one `SealedValue` encrypts one owned value that can be wiped
    |
-help: the following other types implement trait `Scalar`
-  --> $WORKSPACE/packages/recipher-aead/src/plaintext/sources/std.rs
+   = help: the trait `OpaqueEncode` is not implemented for `Vec<i32>`
+   = note: one value is a scalar, such as a `String`, a `bool`, a float, a `Vec<u8>`, or a fixed-width integer other than `u8`. A newtype that derives `Encrypt` over a scalar is one value too. The docs of `OpaqueEncode` list every type that is accepted.
+   = note: the type must also implement `Zeroize`, so that the value can be wiped after it is encrypted. A borrow, such as a `&str`, does not implement `Zeroize`. Pass the owned value, such as a `String`.
+   = note: the type must also be `Send` and `'static`. A `'static` type borrows no data.
+   = note: to encrypt each element of a `Vec` into its own `SealedValue`, use `EncryptInto`.
+   = note: to encrypt a value that is not one scalar, use a declaration from `stack_encrypt::encrypt`. `sequence().each(..)` encrypts a sequence, such as a `Vec`. `record()` encrypts a struct with named fields. `ciphertext()` encrypts an `Option` of one scalar.
+   = note: to encrypt a whole `Serialize` value into one `SealedValue`, wrap it in `OpaqueBlob<T>`. `T` must also implement `Zeroize`.
+help: the trait `OpaqueEncode` is implemented for `OpaqueBlob<T>`
+  --> src/value/blob.rs
    |
-   | impl Scalar for Vec<u8> {
-   | ^^^^^^^^^^^^^^^^^^^^^^^ `Vec<u8>`
-...
-   | impl Scalar for &Vec<u8> {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^ `&Vec<u8>`
-   = note: required for `Vec<i32>` to implement `OpaqueEncode`
+   | impl<T: Serialize + Zeroize + Send + 'static> OpaqueEncode for OpaqueBlob<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: required for `SealedValue` to implement `EncryptTarget<Vec<i32>>`
 
 error[E0277]: `u8` cannot be decrypted from one `SealedValue`

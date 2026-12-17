@@ -85,31 +85,30 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |         Self: Encrypts<V>,
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
-error[E0277]: the trait bound `&Vec<std::string::String>: recipher_aead::Scalar` is not satisfied
+error[E0277]: `Tags` cannot be encrypted into one `SealedValue`
   --> tests/ui/derived_newtype_of_another_shape.rs:50:28
    |
 50 |     let _ = keyset.encrypt(tags());
-   |                    ------- ^^^^^^ the trait `recipher_aead::Scalar` is not implemented for `&Vec<std::string::String>`
-   |                    |
-   |                    required by a bound introduced by this call
+   |                            ^^^^^^ one `SealedValue` encrypts one owned value that can be wiped
    |
-help: the following other types implement trait `recipher_aead::Scalar`
-  --> $WORKSPACE/packages/recipher-aead/src/plaintext/sources/std.rs
+help: the trait `OpaqueEncode` is not implemented for `Tags`
+  --> tests/ui/derived_newtype_of_another_shape.rs:18:1
    |
-   | impl Scalar for Vec<u8> {
-   | ^^^^^^^^^^^^^^^^^^^^^^^ `Vec<u8>`
-...
-   | impl Scalar for &Vec<u8> {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^ `&Vec<u8>`
-note: required for `&'a Tags` to implement `for<'a> recipher_aead::Scalar`
-  --> tests/ui/derived_newtype_of_another_shape.rs:17:10
+18 | struct Tags(Vec<String>);
+   | ^^^^^^^^^^^
+   = note: one value is a scalar, such as a `String`, a `bool`, a float, a `Vec<u8>`, or a fixed-width integer other than `u8`. A newtype that derives `Encrypt` over a scalar is one value too. The docs of `OpaqueEncode` list every type that is accepted.
+   = note: the type must also implement `Zeroize`, so that the value can be wiped after it is encrypted. A borrow, such as a `&str`, does not implement `Zeroize`. Pass the owned value, such as a `String`.
+   = note: the type must also be `Send` and `'static`. A `'static` type borrows no data.
+   = note: to encrypt each element of a `Vec` into its own `SealedValue`, use `EncryptInto`.
+   = note: to encrypt a value that is not one scalar, use a declaration from `stack_encrypt::encrypt`. `sequence().each(..)` encrypts a sequence, such as a `Vec`. `record()` encrypts a struct with named fields. `ciphertext()` encrypts an `Option` of one scalar.
+   = note: to encrypt a whole `Serialize` value into one `SealedValue`, wrap it in `OpaqueBlob<T>`. `T` must also implement `Zeroize`.
+help: the trait `OpaqueEncode` is implemented for `OpaqueBlob<T>`
+  --> src/value/blob.rs
    |
-17 | #[derive(Encrypt, Zeroize)]
-   |          ^^^^^^^ unsatisfied trait bound introduced in this `derive` macro
-   = note: required for `Tags` to implement `OpaqueEncode`
+   | impl<T: Serialize + Zeroize + Send + 'static> OpaqueEncode for OpaqueBlob<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `target::conversion::<impl KeysetCipher<'_, K>>::encrypt`
   --> src/target/conversion.rs
    |
    |     pub fn encrypt<S: OpaqueEncode>(&self, value: S) -> Pending<'_, SealedValue, K> {
    |                       ^^^^^^^^^^^^ required by this bound in `target::conversion::<impl KeysetCipher<'_, K>>::encrypt`
-   = note: this error originates in the derive macro `Encrypt` (in Nightly builds, run with -Z macro-backtrace for more info)
