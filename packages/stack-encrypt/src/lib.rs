@@ -389,12 +389,13 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! ```
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
 //! use stack_encrypt::{DecryptFrom, EncryptInto, SealedValue, StackCipher};
-//! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-//! // the environment, or from the profile that `npx stash auth login` writes.
-//! let cipher = StackCipher::builder()
-//! #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-//!     .init()
-//!     .await?;
+//! // `with_detected_credentials` reads the credentials from the environment,
+//! // or from the profile that `npx stash auth login` writes.
+//! # #[cfg(feature = "http")]
+//! # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+//! let cipher = StackCipher::with_detected_credentials().await?;
+//! # drop(cipher); Ok(()) }
+//! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 //! let keyset = cipher.default_keyset();
 //! let encrypted: SealedValue = 42i32.encrypt_into(&keyset).await?;
 //! let plain = i32::decrypt_from(encrypted, &keyset).await?;
@@ -440,12 +441,13 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! ```
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
 //! use stack_encrypt::{DecryptFrom, EncryptInto, SealedValue, StackCipher};
-//! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-//! // the environment, or from the profile that `npx stash auth login` writes.
-//! let cipher = StackCipher::builder()
-//! #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-//!     .init()
-//!     .await?;
+//! // `with_detected_credentials` reads the credentials from the environment,
+//! // or from the profile that `npx stash auth login` writes.
+//! # #[cfg(feature = "http")]
+//! # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+//! let cipher = StackCipher::with_detected_credentials().await?;
+//! # drop(cipher); Ok(()) }
+//! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 //! let keyset = cipher.default_keyset();
 //!
 //! // Without a caller context, each element is encrypted under the empty context.
@@ -495,12 +497,13 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //! # struct Card { number: String, expiry: (u8, u16) }
 //! # async fn example() -> Result<(), stack_encrypt::Error> {
 //! use stack_encrypt::{OpaqueBlob, StackCipher};
-//! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-//! // the environment, or from the profile that `npx stash auth login` writes.
-//! let cipher = StackCipher::builder()
-//! #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-//!     .init()
-//!     .await?;
+//! // `with_detected_credentials` reads the credentials from the environment,
+//! // or from the profile that `npx stash auth login` writes.
+//! # #[cfg(feature = "http")]
+//! # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+//! let cipher = StackCipher::with_detected_credentials().await?;
+//! # drop(cipher); Ok(()) }
+//! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 //! let keyset = cipher.default_keyset();
 //! let card = Card { number: "4111 1111 1111 1111".into(), expiry: (12, 2031) };
 //! let ct = keyset.encrypt_with_context(OpaqueBlob::new(card), "users/42/card").await?;
@@ -611,12 +614,13 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!     email: SealedValue,  // sealed under ("users", "email")
 //! }
 //!
-//! // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-//! // the environment, or from the profile that `npx stash auth login` writes.
-//! let cipher = StackCipher::builder()
-//! #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-//!     .init()
-//!     .await?;
+//! // `with_detected_credentials` reads the credentials from the environment,
+//! // or from the profile that `npx stash auth login` writes.
+//! # #[cfg(feature = "http")]
+//! # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+//! let cipher = StackCipher::with_detected_credentials().await?;
+//! # drop(cipher); Ok(()) }
+//! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 //! let keyset = cipher.default_keyset();
 //! let id = 42u64;
 //! let user = User { id, name: "Alice".into(), email: "alice@example.com".into() };

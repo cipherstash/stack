@@ -154,14 +154,16 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
 /// use stack_encrypt::dynamic::DynamicDeclaration;
 /// use stack_encrypt::encrypt::EncryptionDeclaration as _;
-/// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::StackCipher;
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-/// let cipher = StackCipher::builder()
-///     .kms(FakeDataKeySource::new())
-///     .init()
-///     .await?;
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 /// let email: DynamicDeclaration =
 ///     serde_json::from_str(r#"{ "ciphertext": { "path": ["users", "email"] } }"#)
 ///         .expect("the data is a declaration");

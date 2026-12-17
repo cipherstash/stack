@@ -677,12 +677,13 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's> Encryption<'s, S, T, K, Ctx> {
     /// }
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-    /// // the environment, or from the profile that `npx stash auth login` writes.
-    /// let cipher = StackCipher::builder()
-    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     /// let placed = Placed { column: "users/email".into(), value: "ada@example.com".into() };
     /// // No context argument: the context comes from `placed.column`.
@@ -1616,12 +1617,13 @@ impl<K: 'static> KeysetCipher<'_, K> {
     /// use stack_encrypt::{nonempty, StackCipher, StackCipherText};
     /// use vitaminc_protected::Protected;
     ///
-    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-    /// // the environment, or from the profile that `npx stash auth login` writes.
-    /// let cipher = StackCipher::builder()
-    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     /// // `Protected<String>` is deliberately not `Clone`: it is moved in, and
     /// // the one copy is wiped once it is sealed.
@@ -1672,12 +1674,13 @@ impl<K: 'static> KeysetCipher<'_, K> {
     /// use stack_encrypt::context::AeadContext;
     /// use stack_encrypt::{nonempty, EncryptInto, StackCipher, StackCipherText};
     ///
-    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-    /// // the environment, or from the profile that `npx stash auth login` writes.
-    /// let cipher = StackCipher::builder()
-    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     /// let context = || AeadContext::from(nonempty!("users/email"));
     /// let sealed: StackCipherText = "bob@example.com"

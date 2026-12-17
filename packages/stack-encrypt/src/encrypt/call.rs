@@ -26,14 +26,16 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// ```
 /// use stack_encrypt::context::{given, TenantId};
 /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-/// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::{segment, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-/// let cipher = StackCipher::builder()
-///     .kms(FakeDataKeySource::new())
-///     .init()
-///     .await?;
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 /// let keyset = cipher.default_keyset();
 ///
 /// // The value is walked. Nothing is sent.
@@ -55,14 +57,16 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// ```compile_fail
 /// use stack_encrypt::context::{given, TenantId};
 /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-/// use stack_encrypt::kms::FakeDataKeySource;
 /// use stack_encrypt::{segment, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-/// let cipher = StackCipher::builder()
-///     .kms(FakeDataKeySource::new())
-///     .init()
-///     .await?;
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 /// let keyset = cipher.default_keyset();
 /// let encrypted = ciphertext()
 ///     .path(segment!("users"))
@@ -126,14 +130,16 @@ where
     /// ```
     /// use stack_encrypt::context::{given, TenantId};
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     ///
     /// // The context is `((users, email), (tenant_id, 42))`.
@@ -157,14 +163,16 @@ where
     /// ```compile_fail
     /// use stack_encrypt::context::TenantId;
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     /// let call = ciphertext()
     ///     .path(segment!("users"))
@@ -180,14 +188,16 @@ where
     /// ```compile_fail
     /// use stack_encrypt::context::{given, TenantId};
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     /// let call = ciphertext()
     ///     .path(segment!("users"))
@@ -231,14 +241,16 @@ where
     /// use stack_encrypt::context::{given, UniqueId};
     /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, Error, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     /// let email = ciphertext()
     ///     .path(segment!("users"))
@@ -269,14 +281,16 @@ where
     /// ```
     /// use stack_encrypt::context::{given, TenantId, UniqueId};
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     ///
     /// let encrypted = ciphertext()
@@ -335,14 +349,16 @@ where
     /// ```
     /// use stack_encrypt::context::{given, TenantId};
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-    /// use stack_encrypt::kms::FakeDataKeySource;
     /// use stack_encrypt::{segment, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// let cipher = StackCipher::builder()
-    ///     .kms(FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     /// let email = ciphertext()
     ///     .path(segment!("users"))
