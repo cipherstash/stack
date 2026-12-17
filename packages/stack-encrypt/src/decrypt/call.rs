@@ -339,7 +339,10 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     ///     .expect(TenantId(42u64))
     ///     .await;
     ///
-    /// assert!(matches!(refused, Err(Error::ContextMismatch { .. })));
+    /// assert!(
+    ///     matches!(refused, Err(Error::ContextMismatch { .. })),
+    ///     "the record of tenant 7 should be refused when the caller expects tenant 42"
+    /// );
     /// # Ok::<(), stack_encrypt::Error>(())
     /// # }).unwrap();
     /// ```
