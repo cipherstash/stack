@@ -187,8 +187,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `Error::ContextMismatch` when two copies of one label of the record
     have two values. That happens when a field, or an element of a
     sequence field, was moved from a record of another tenant or another
-    row. Before, each field opened under its own copy, and the record had
-    the fields of two tenants.
+    row. The record must also have another copy of the label. Before, each
+    field opened under its own copy, and the record had the fields of two
+    tenants.
   - The copies are read in the order of the declaration. The first copy
     that is read as a value is the one that the others must equal. The
     error has the first copy that differs from that one. A field in the
@@ -196,9 +197,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     skipped.
   - A label of a field's own is not compared. A field in the clear stores
     no copy. A batch, `sequence().each(record()..)`, checks each row alone.
-  - A whole stored record of another tenant has copies that agree. When
-    the label is `given`, that record still opens. `expect(..)` refuses
-    it, as before.
+  - A record with one ciphertext field has one copy. A field moved into
+    it has nothing to differ from. A whole stored record of another tenant
+    has copies that agree. When the label is `given`, both still open.
+    `expect(..)` refuses them, as before.
   - Encryption does not change, and no stored byte changes.
 - **Breaking: a sink has one trait for each shape that it takes.**
   `recipher-aead` split its `Sink` trait, and this crate follows. No
