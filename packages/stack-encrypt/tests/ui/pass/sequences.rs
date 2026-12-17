@@ -9,7 +9,7 @@ use stack_encrypt::encrypt::{
     RecordDeclaration as _,
 };
 use stack_encrypt::{
-    segment, Decrypt, Encrypt, KeysetCipher, Protected, StackCipher, StackCipherText,
+    segment, Decrypt, Encrypt, KeysetCipher, Protected, Seq, StackCipher, StackCipherText,
 };
 use vitaminc_protected::AsProtectedRef;
 use zeroize::Zeroize;
@@ -45,6 +45,14 @@ where
     let _ = sequence().each(tag()).encrypt(&tags, keyset);
     let _ = sequence().each(tag()).encrypt(&tags[..], keyset);
     let _ = sequence().each(tag()).encrypt(tags, keyset);
+
+    // An iterator in a `Seq`: each item is one element.
+    let _ = sequence()
+        .each(tag())
+        .encrypt(Seq(["admin", "staff"].into_iter()), keyset);
+    let _ = sequence()
+        .each(tag())
+        .encrypt(Seq(["Admin"].iter().map(|tag| tag.to_lowercase())), keyset);
 
     // A protected sequence: by value, by reference, and as a
     // `ProtectedRef`.
