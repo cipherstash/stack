@@ -17,7 +17,7 @@ use crate::decrypt::DecryptFold;
 /// | A [`record()`](crate::encrypt::record()) with a field | A type that is built from a map, such as a struct with named fields | [`TakesMap`](recipher_aead::plaintext::TakesMap) |
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | A type that is built from a sequence, such as a `Vec` | [`TakesSeq`](recipher_aead::plaintext::TakesSeq) |
 /// | `a` with a path, a partition or a bind | What `a` decrypts into | |
-/// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` decrypts into. The second side is not opened | |
+/// | [`a.index(i)`](crate::encrypt::Declaration::index) | What `a` decrypts into. The term is not read | |
 /// | A declaration that is data | Any type. The data says the operation only when the code runs | None |
 ///
 /// A struct is not built from one scalar, so a ciphertext does not decrypt

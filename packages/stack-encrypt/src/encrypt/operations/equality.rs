@@ -1,0 +1,231 @@
+//! The [`equality()`] operation: the equality index, as a declaration.
+
+use recipher_aead::plaintext::{
+    Checked, FixedType, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
+};
+use recipher_aead::{EncryptError, ScalarOrNull};
+use recipher_normalize::Terms;
+
+use crate::__private::PrivateTrait;
+use crate::context::{IntoPath, OuterContext};
+use crate::encrypt::adapters::IndexDeclaration;
+use crate::encrypt::operations::not_a_scalar;
+use crate::encrypt::{
+    outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
+    PathLabelling, WalkError,
+};
+use crate::index::{EqualityTerm, TermError};
+use crate::target::{Equality, IndexSpec};
+use crate::{EmptyError, Error, KeysetCipher, Pending, StackCipherText};
+
+/// Derive the equality term of the value: the equality index, as a
+/// declaration.
+///
+/// The term is the one that [`EqualityTerm`] describes: one block of a
+/// keyed hash over the normalized value. Two equal values under one
+/// context give one term. A query for a value sends the term of that
+/// value, and the database finds the rows with the same term.
+///
+/// The term is written under the key `eq`, the key of
+/// [`IndexSpec::Equality`]. The term is derived under the context of a
+/// term: the paths and the partitions of the declaration. A bind is never
+/// in it.
+///
+/// Give it to a ciphertext with
+/// [`index`](crate::encrypt::Declaration::index), to store the term beside
+/// the ciphertext:
+///
+/// ```
+/// use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// let email = ciphertext().index(equality()).path(segment!("email"));
+/// # let _ = email;
+/// ```
+///
+/// Alone, with a path, it is a declaration that writes the term only. The
+/// term equals the term that the same context stores beside a ciphertext.
+///
+/// The value is one scalar, or a null, as a
+/// [`ciphertext()`](crate::encrypt::ciphertext) takes. A value with no
+/// equality term, such as a boolean, is refused with
+/// [`TermError::NoEqualityTerm`]. Text with a code point that Unicode 16
+/// does not assign is refused with [`TermError::Normalize`]. No key is
+/// requested for a refused value.
+pub fn equality() -> Equality {
+    Equality
+}
+
+impl PrivateTrait for Equality {}
+
+/// An index has no context of its own, and takes no value from the
+/// caller.
+impl Declaration for Equality {
+    type GivenPartitions = ();
+    type GivenBinds = ();
+}
+
+/// A term alone takes a path, as a ciphertext does.
+impl PathDeclaration for Equality {}
+
+/// The first segment of a path can be a label, or not.
+impl<Segment> PathLabelling<Segment> for Equality {}
+
+/// A term alone takes a partition after its path. A term alone takes no
+/// bind: a term is never derived under a bind.
+impl<P> PartitionDeclaration for Path<Equality, P> where P: IntoPath {}
+
+/// What the walk stages for an equality term.
+#[derive(Default)]
+pub struct EqualityStaged {
+    /// The normalized scalar of each term that the walk gave. One, for a
+    /// value that has an equality term. The bytes of each are wiped when
+    /// they are dropped.
+    terms: Vec<recipher_normalize::Term>,
+    /// Why the index refused the value: text that it cannot normalize.
+    refused: Option<TermError>,
+}
+
+/// The sink of an equality term: one scalar, or a null.
+///
+/// The sink keeps the normalized scalar. A value that the index cannot
+/// normalize does not stop the walk. The sink keeps the reason, and the
+/// fold refuses the value with it before any key is requested. So the
+/// other sink of the walk, such as the sink of a ciphertext, still gets
+/// the value.
+pub struct EqualitySink<'s> {
+    terms: Terms<'s, WalkError>,
+    refused: &'s mut Option<TermError>,
+}
+
+/// Keep in `refused` why the index refused a scalar, when `result` is the
+/// index's own refusal, and go on with the walk. Any other error stops
+/// the walk.
+fn keep(refused: &mut Option<TermError>, result: Result<(), WalkError>) -> Result<(), WalkError> {
+    let normalize = match &result {
+        Err(EncryptError::Source(source)) => source
+            .inner()
+            .downcast_ref::<recipher_normalize::TermError>()
+            .map(|term| TermError::Normalize(term.error())),
+        _ => None,
+    };
+    match normalize {
+        Some(normalize) => {
+            *refused = Some(normalize);
+            Ok(())
+        }
+        None => result,
+    }
+}
+
+/// An equality term takes a scalar or a null. `checked()` returns a sink
+/// that refuses every other shape when the code runs, as the sink of a
+/// ciphertext does.
+impl Sink for EqualitySink<'_> {
+    type Ok = ();
+    type Error = WalkError;
+    type Checked = Checked<Self, ScalarOrNullOnly>;
+
+    fn checked(self) -> Self::Checked {
+        Checked::refusing(self, |_| not_a_scalar())
+    }
+}
+
+impl TakesScalar for EqualitySink<'_> {
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), WalkError> {
+        keep(self.refused, self.terms.scalar(ty, value))
+    }
+}
+
+impl TakesNull for EqualitySink<'_> {
+    fn null(self) -> Result<(), WalkError> {
+        keep(self.refused, self.terms.null())
+    }
+
+    fn typed_null(self, ty: FixedType) -> Result<(), WalkError> {
+        keep(self.refused, self.terms.typed_null(ty))
+    }
+}
+
+impl EncryptFold for Equality {
+    type StagedPlaintext = EqualityStaged;
+    type Sink<'s> = EqualitySink<'s>;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
+        EqualitySink {
+            terms: Terms::new(&mut staged.terms),
+            refused: &mut staged.refused,
+        }
+    }
+
+    fn fold_encrypt<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
+        let output_key = self.spec().key();
+        self.derive_term(staged, cipher, &outer)
+            .map(move |term| outputs::term(output_key, term.into()))
+    }
+}
+
+/// An equality term takes one scalar, or an `Option` of one, as a
+/// ciphertext does.
+// The compiler reports this impl's own bound, with the text of the trait,
+// and does not go on to the bound inside it.
+#[diagnostic::do_not_recommend]
+impl<V> Encrypts<V> for Equality
+where
+    V: ScalarOrNull,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        value.visit_scalar_or_null(self.sink(staged)).map(drop)
+    }
+}
+
+impl IndexDeclaration for Equality {
+    type Term = EqualityTerm;
+
+    fn spec(&self) -> IndexSpec {
+        IndexSpec::Equality
+    }
+
+    fn derive_term<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, EqualityTerm, K>
+    where
+        K: 'static,
+    {
+        let EqualityStaged { mut terms, refused } = staged;
+        if let Some(refused) = refused {
+            return Pending::failed(cipher, refused.into());
+        }
+        // One term, at the root: the value is one scalar with an equality
+        // domain. A boolean gives no term. The rule is the one that every
+        // other equality term follows (`index::normalized`).
+        let normalized = match (terms.pop(), terms.is_empty()) {
+            (Some(term), true) if term.path.steps().is_empty() => term.normalized,
+            _ => return Pending::failed(cipher, TermError::NoEqualityTerm.into()),
+        };
+        if let Err(error) = outer.check() {
+            return Pending::failed(cipher, error);
+        }
+        // The paths and the partitions. A bind is never in it.
+        let Some(context) = outer.term() else {
+            return Pending::failed(cipher, Error::Other(Box::new(EmptyError)));
+        };
+        // The view of the call shows the term's context beside the context
+        // of the ciphertext that it is stored with.
+        let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
+        cipher
+            .equality_term_under(normalized, context.clone())
+            .under_context(context, stored)
+    }
+}

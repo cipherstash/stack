@@ -91,7 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     row. `row()` returns the position of the row, counted from 0. A record
     in a batch names the row and the field. An error that a value in the
     row returns itself names no row.
-  - A `sequence()` cannot be a side of a `zip`.
+  - A `sequence()` takes no index. The index goes on the ciphertext inside
+    `each(..)`, and each element then has its own term.
   - Three kinds of value have no declaration yet:
     - a sequence that can be null, such as `Option<Vec<T>>`, because a
       `sequence()` takes no null;
@@ -101,6 +102,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       form for a `sequence()`.
   - `Reason::NotAnArray` (`not_an_array`) is new. A `sequence()` gives it
     for a value that is not a sequence, to encrypt or to decrypt.
+
+- **A declaration can have an index: `ciphertext().index(equality())`
+  (#2136).** A value that a declaration encrypted could not be found by a
+  query. Now a declaration can store an equality term beside the
+  ciphertext, and give the term that a query sends.
+  - `Declaration::index` puts the term of an index beside a ciphertext.
+    The method returns an `encrypt::Indexed`. The value is walked once,
+    into the ciphertext and into the index. The term is written after the
+    outputs of the ciphertext, under the key of the index. For equality
+    that key is `eq`, the key that a plan as data writes. No stored byte
+    of a ciphertext changes.
+  - `encrypt::equality()` is the equality index. The term is the term that
+    `EqualityTerm` describes, byte for byte. So a declaration with the
+    paths `users` and `email` derives the term that the older code derives
+    under the label `users/email`. A term alone, `equality().path(..)`, is
+    a declaration that writes the term only.
+  - The term is derived under the paths and the partitions of the
+    declaration, and never under its bind. A label does not change the
+    term. The index goes on `ciphertext()`, before the path: an index
+    after a path does not compile. A term alone takes no bind.
+  - A declaration has at most one index for each operator, as each field
+    has (decision record 0009). A second index that answers an operator
+    does not compile, and the error names the operator.
+  - Each index says once which operators it answers, with
+    `op::OperatorAnswer`. That trait now has an impl for each index type:
+    `Equality`, `Match<O>`, `Ore`, `Ope`, and `OreBlock`. One row of the
+    crate's table gives the answers of an index and of its term.
+  - `Declaration::query::<Op>()` is the declaration of the term that a
+    query of `Op` sends, under the declaration's own paths and
+    partitions. The query runs on the one index that answers `Op`, and
+    has no bind. A declaration with no such index has no `query::<Op>()`.
+  - The query is an `encrypt::IndexQuery` inside the same adapters. The
+    output of the query is the term under the key of the index. A `given`
+    partition is given to the query call, as to an encrypt call. The query
+    takes the values that a field reference's query takes (`QueryInput`).
+  - The index's `op::Supports` impl for the operator says what a query
+    refuses and what term it sends. The query calls `prepare` when the
+    value is given, and `check_label` and `query` before the term is
+    derived. A refused query requests no key. A query term records its
+    paths as a `Label`. So the query of a path segment that is not plain
+    is refused with `PlanError::ContextLabel`.
+  - Decryption does not read the term. A stored value with no term
+    decrypts.
+  - A field of a record can have an index. The term of a field of a
+    record is derived under the paths and the partitions of the record
+    too. The query of a field of a record is not built yet.
+  - The view of a call (`Pending::context`) shows the context of a term
+    beside the context of the ciphertext that it is stored with.
+  - The order and match indexes, and the JSON tree, are not declarations
+    yet. A declaration with an index has no form as data yet:
+    `DynamicDeclaration::from_declaration` refuses it with
+    `NotDynamic::Kind`.
+  - `Declaration::zip`, with `encrypt::Zip` and `encrypt::ZipDeclaration`,
+    is removed. The method was added after the last release, so no
+    released code used it. A term joins a ciphertext with `index(..)`, and
+    a record joins its fields with `field(..)`.
 
 - **The ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept

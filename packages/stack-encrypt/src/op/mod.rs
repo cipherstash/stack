@@ -1031,6 +1031,15 @@ impl<T: LabelledTarget> LabelledTarget for Option<T> {}
 /// it for each of those to sit in a tuple, and implements
 /// [`LabelledTarget`] too: a tuple is queried only when each of its terms
 /// was derived under the field's label.
+///
+/// Each index of this crate has the answers of the term it derives:
+/// [`Equality`] answers `Eq`, as [`EqualityTerm`] does. One statement
+/// gives the answers of an index and of its term. A declaration reads the
+/// answers of its indexes in the same way as a tuple reads the answers of
+/// its terms: [`index(..)`](crate::encrypt::Declaration::index) takes at
+/// most one index for each operator, and
+/// [`query`](crate::encrypt::Declaration::query) runs on the one index
+/// whose answer is `Yes`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not say whether it answers `{Op}`",
     label = "a term in a tuple of terms states its answer to each operator",
@@ -1074,24 +1083,30 @@ pub trait AnsweredBy<Answers> {
     type Term;
 }
 
-/// Each term's answer to each operator a field's indexes take.
+/// Each index's answer to each operator a field's indexes take, and the
+/// same answer for the term the index derives. One row states both, so an
+/// index and its term cannot disagree. The test
+/// `an_indexs_answers_are_its_declaration` holds each row to the index's
+/// `OPERATORS`.
 macro_rules! operator_answers {
-    ($($generics:tt $term:ty => yes: [$($yes:ident),*], no: [$($no:ident),*];)+) => {$(
+    ($($generics:tt $term:ty, $index_generics:tt $index:ty => yes: [$($yes:ident),*], no: [$($no:ident),*];)+) => {$(
         $(operator_answers!(@one $generics $term, $yes, Yes);)*
         $(operator_answers!(@one $generics $term, $no, No);)*
+        $(operator_answers!(@one $index_generics $index, $yes, Yes);)*
+        $(operator_answers!(@one $index_generics $index, $no, No);)*
     )+};
-    (@one [$($generics:tt)*] $term:ty, $op:ident, $answer:ident) => {
-        impl<$($generics)*> OperatorAnswer<$op> for $term {
+    (@one [$($generics:tt)*] $answering:ty, $op:ident, $answer:ident) => {
+        impl<$($generics)*> OperatorAnswer<$op> for $answering {
             type Answer = $answer;
         }
     };
 }
 operator_answers! {
-    [] EqualityTerm => yes: [Eq], no: [Lt, Lte, Gt, Gte, Between, Matches];
-    [O] MatchTerms<O> => yes: [Matches], no: [Eq, Lt, Lte, Gt, Gte, Between];
-    [S: Orderable] OreTerm<S> => yes: [Lt, Lte, Gt, Gte, Between], no: [Eq, Matches];
-    [S: Orderable] OpeTerm<S> => yes: [Lt, Lte, Gt, Gte, Between], no: [Eq, Matches];
-    [S: Orderable] OreBlockTerm<S> => yes: [Lt, Lte, Gt, Gte, Between], no: [Eq, Matches];
+    [] EqualityTerm, [] Equality => yes: [Eq], no: [Lt, Lte, Gt, Gte, Between, Matches];
+    [O] MatchTerms<O>, [O] Match<O> => yes: [Matches], no: [Eq, Lt, Lte, Gt, Gte, Between];
+    [S: Orderable] OreTerm<S>, [] Ore => yes: [Lt, Lte, Gt, Gte, Between], no: [Eq, Matches];
+    [S: Orderable] OpeTerm<S>, [] Ope => yes: [Lt, Lte, Gt, Gte, Between], no: [Eq, Matches];
+    [S: Orderable] OreBlockTerm<S>, [] OreBlock => yes: [Lt, Lte, Gt, Gte, Between], no: [Eq, Matches];
 }
 
 /// The term at each position of a tuple, for the answers with `Yes` there
@@ -1302,6 +1317,105 @@ mod tests {
                 Op::ElementMatch,
                 Op::Match,
             ]
+        );
+    }
+
+    /// Each index answers `Yes` to an operator exactly when its
+    /// `OPERATORS` lists the operator. The test above holds `OPERATORS` to
+    /// the `Supports` impls. So the three statements of an index agree:
+    /// what it answers, what it declares, and what it sends. A term has
+    /// the answers of its index: one row of `operator_answers!` gives
+    /// both.
+    #[test]
+    fn an_indexs_answers_are_its_declaration() {
+        trait IsYes {
+            const YES: bool;
+        }
+        impl IsYes for Yes {
+            const YES: bool = true;
+        }
+        impl IsYes for No {
+            const YES: bool = false;
+        }
+        fn answers<I, O>(declared: &[Op]) -> bool
+        where
+            I: OperatorAnswer<O>,
+            I::Answer: IsYes,
+            O: Operator,
+        {
+            let op = O::OP.expect("a typed operator with a wire name");
+            <I::Answer as IsYes>::YES == declared.contains(&op)
+        }
+        // `term` names the term of the index: its bounds hold the term's
+        // answers to the index's.
+        fn each<I, T>(declared: &[Op], term: PhantomData<T>) -> Vec<&'static str>
+        where
+            I: OperatorAnswer<Eq>
+                + OperatorAnswer<Lt>
+                + OperatorAnswer<Lte>
+                + OperatorAnswer<Gt>
+                + OperatorAnswer<Gte>
+                + OperatorAnswer<Between>
+                + OperatorAnswer<Matches>,
+            T: OperatorAnswer<Eq, Answer = <I as OperatorAnswer<Eq>>::Answer>
+                + OperatorAnswer<Lt, Answer = <I as OperatorAnswer<Lt>>::Answer>
+                + OperatorAnswer<Lte, Answer = <I as OperatorAnswer<Lte>>::Answer>
+                + OperatorAnswer<Gt, Answer = <I as OperatorAnswer<Gt>>::Answer>
+                + OperatorAnswer<Gte, Answer = <I as OperatorAnswer<Gte>>::Answer>
+                + OperatorAnswer<Between, Answer = <I as OperatorAnswer<Between>>::Answer>
+                + OperatorAnswer<Matches, Answer = <I as OperatorAnswer<Matches>>::Answer>,
+            <I as OperatorAnswer<Eq>>::Answer: IsYes,
+            <I as OperatorAnswer<Lt>>::Answer: IsYes,
+            <I as OperatorAnswer<Lte>>::Answer: IsYes,
+            <I as OperatorAnswer<Gt>>::Answer: IsYes,
+            <I as OperatorAnswer<Gte>>::Answer: IsYes,
+            <I as OperatorAnswer<Between>>::Answer: IsYes,
+            <I as OperatorAnswer<Matches>>::Answer: IsYes,
+        {
+            let checks = [
+                ("eq", answers::<I, Eq>(declared)),
+                ("lt", answers::<I, Lt>(declared)),
+                ("lte", answers::<I, Lte>(declared)),
+                ("gt", answers::<I, Gt>(declared)),
+                ("gte", answers::<I, Gte>(declared)),
+                ("between", answers::<I, Between>(declared)),
+                ("matches", answers::<I, Matches>(declared)),
+            ];
+            let _ = term;
+            checks
+                .into_iter()
+                .filter(|(_, agrees)| !agrees)
+                .map(|(name, _)| name)
+                .collect()
+        }
+        let none: Vec<&str> = Vec::new();
+        assert_eq!(
+            each::<Equality, EqualityTerm>(Equality::OPERATORS, PhantomData),
+            none,
+            "the equality index should answer the operators it declares, and no other"
+        );
+        assert_eq!(
+            each::<Match<DefaultMatch>, MatchTerms<DefaultMatch>>(
+                Match::<DefaultMatch>::OPERATORS,
+                PhantomData
+            ),
+            none,
+            "the match index should answer the operators it declares, and no other"
+        );
+        assert_eq!(
+            each::<Ore, OreTerm<u32>>(Ore::OPERATORS, PhantomData),
+            none,
+            "the ORE index should answer the operators it declares, and no other"
+        );
+        assert_eq!(
+            each::<Ope, OpeTerm<u32>>(Ope::OPERATORS, PhantomData),
+            none,
+            "the OPE index should answer the operators it declares, and no other"
+        );
+        assert_eq!(
+            each::<OreBlock, OreBlockTerm<u32>>(OreBlock::OPERATORS, PhantomData),
+            none,
+            "the block ORE index should answer the operators it declares, and no other"
         );
     }
 

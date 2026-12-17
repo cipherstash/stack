@@ -1,31 +1,20 @@
 error[E0277]: `stack_encrypt::encrypt::Sequence` does not take a path
-  --> tests/ui/sequence_misuse.rs:26:24
+  --> tests/ui/sequence_misuse.rs:28:24
    |
-26 |     let _ = sequence().path(segment!("users"));
+28 |     let _ = sequence().path(segment!("users"));
    |                        ^^^^ the trait `PathDeclaration` is not implemented for `stack_encrypt::encrypt::Sequence`
    |
    = note: the paths go first: before the partition and before the bind
    = note: a value in the clear takes no path
    = note: a record takes its paths first: before its partition, its bind and its fields
    = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
-help: the following other types implement trait `PathDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl PathDeclaration for Record {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   | / impl<A, P> PathDeclaration for Path<A, P>
-   | | where
-   | |     A: PathDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<A, P>`
-   |
-  ::: src/encrypt/operations/ciphertext.rs
-   |
-   |   impl PathDeclaration for Ciphertext {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   = help: the following other types implement trait `PathDeclaration`:
+             IndexQuery<I, Op>
+             Indexed<A, I>
+             stack_encrypt::Equality
+             stack_encrypt::encrypt::Ciphertext
+             stack_encrypt::encrypt::Path<A, P>
+             stack_encrypt::encrypt::Record
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -36,9 +25,9 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
 
 error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not take a path
-  --> tests/ui/sequence_misuse.rs:27:36
+  --> tests/ui/sequence_misuse.rs:29:36
    |
-27 |     let _ = sequence().each(tag()).path(segment!("users"));
+29 |     let _ = sequence().each(tag()).path(segment!("users"));
    |                                    ^^^^ unsatisfied trait bound
    |
    = help: the trait `PathDeclaration` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -46,24 +35,13 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = note: a value in the clear takes no path
    = note: a record takes its paths first: before its partition, its bind and its fields
    = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
-help: the following other types implement trait `PathDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl PathDeclaration for Record {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   | / impl<A, P> PathDeclaration for Path<A, P>
-   | | where
-   | |     A: PathDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<A, P>`
-   |
-  ::: src/encrypt/operations/ciphertext.rs
-   |
-   |   impl PathDeclaration for Ciphertext {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   = help: the following other types implement trait `PathDeclaration`:
+             IndexQuery<I, Op>
+             Indexed<A, I>
+             stack_encrypt::Equality
+             stack_encrypt::encrypt::Ciphertext
+             stack_encrypt::encrypt::Path<A, P>
+             stack_encrypt::encrypt::Record
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -74,9 +52,9 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
 
 error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not take a partition
-  --> tests/ui/sequence_misuse.rs:30:36
+  --> tests/ui/sequence_misuse.rs:32:36
    |
-30 |     let _ = sequence().each(tag()).partition(TenantId(42u64));
+32 |     let _ = sequence().each(tag()).partition(TenantId(42u64));
    |                                    ^^^^^^^^^ unsatisfied trait bound
    |
    = help: the trait `PartitionDeclaration` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -84,22 +62,13 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
    = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
-help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: PartitionDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |
@@ -110,9 +79,9 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
    |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
 
 error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not take a bind
-  --> tests/ui/sequence_misuse.rs:33:36
+  --> tests/ui/sequence_misuse.rs:35:36
    |
-33 |     let _ = sequence().each(tag()).bind(UniqueId(9u64));
+35 |     let _ = sequence().each(tag()).bind(UniqueId(9u64));
    |                                    ^^^^ unsatisfied trait bound
    |
    = help: the trait `BindDeclaration` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -120,31 +89,12 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = note: a declaration takes one bind, and a value in the clear takes none
    = note: a record takes its bind after its paths and its partition, and before its fields
    = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
-help: the following other types implement trait `BindDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: BindDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
-   |
-  ::: src/encrypt/adapters/partition.rs
-   |
-   | / impl<A, P> BindDeclaration for Partition<A, P>
-   | | where
-   | |     A: BindDeclaration,
-   | |     P: IntoPartition,
-   | |     P::Given<A::GivenPartitions>: AtMostFour,
-   | |_____________________________________________^ `Partition<A, P>`
+   = help: the following other types implement trait `BindDeclaration`:
+             Partition<A, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -154,36 +104,31 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
    |         Self: BindDeclaration,
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
 
-error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` cannot be a side of a `zip`
-  --> tests/ui/sequence_misuse.rs:36:36
+error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` takes no index
+  --> tests/ui/sequence_misuse.rs:38:36
    |
-36 |     let _ = sequence().each(tag()).zip(tag());
-   |                                    ^^^ unsatisfied trait bound
+38 |     let _ = sequence().each(tag()).index(equality());
+   |                                    ^^^^^ an index goes on `ciphertext()`, before `.path(..)`
    |
-   = help: the trait `ZipDeclaration` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
-   = note: a `zip` gives one value to both sides. A value in the clear would be beside its own ciphertext
-   = note: a value in the clear has one output: use `passthrough()` alone
-   = note: a record and a sequence are not a side of a `zip`
-   = help: the following other types implement trait `ZipDeclaration`:
-             DynamicCiphertext
-             Partition<A, P>
-             stack_encrypt::encrypt::Bind<A, B>
-             stack_encrypt::encrypt::Ciphertext
-             stack_encrypt::encrypt::Path<A, P>
-             stack_encrypt::encrypt::Zip<A, B>
-note: required by a bound in `stack_encrypt::encrypt::Declaration::zip`
-  --> src/encrypt/traits/declaration.rs
+   = help: the trait `TakesAnIndex` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
+   = note: the index comes first, so that each path, partition and bind after it is the component of the ciphertext and of the term: `ciphertext().index(equality()).path(..)`
+   = note: a value in the clear, a record, a sequence and a term alone take no index
+help: the following other types implement trait `TakesAnIndex`
+  --> src/encrypt/adapters/index.rs
    |
-   |     fn zip<B>(self, other: B) -> Zip<Self, B>
-   |        --- required by a bound in this associated function
-   |     where
-   |         Self: ZipDeclaration,
-   |               ^^^^^^^^^^^^^^ required by this bound in `Declaration::zip`
+   |   impl TakesAnIndex for Ciphertext {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+...
+   | / impl<A, I> TakesAnIndex for Indexed<A, I>
+   | | where
+   | |     A: TakesAnIndex,
+   | |     I: IndexDeclaration,
+   | |________________________^ `Indexed<A, I>`
 
 error[E0277]: `stack_encrypt::encrypt::Ciphertext` cannot be a field of this record
-  --> tests/ui/sequence_misuse.rs:41:24
+  --> tests/ui/sequence_misuse.rs:43:24
    |
-41 |         .field("tags", sequence().each(ciphertext()));
+43 |         .field("tags", sequence().each(ciphertext()));
    |          -----         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `FieldDeclaration<NotALabel>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    |          |
    |          required by a bound introduced by this call
@@ -210,9 +155,9 @@ note: required by a bound in `field`
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
 
 error[E0277]: a field of a record has no `given` value of its own
-  --> tests/ui/sequence_misuse.rs:47:24
+  --> tests/ui/sequence_misuse.rs:49:24
    |
-47 |         .field("tags", sequence().each(tag().partition(given::<TenantId<u64>>())));
+49 |         .field("tags", sequence().each(tag().partition(given::<TenantId<u64>>())));
    |          -----         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `given`
    |          |
    |          required by a bound introduced by this call
@@ -243,9 +188,9 @@ note: required by a bound in `field`
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
 
 error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not encrypt a `&str`
-  --> tests/ui/sequence_misuse.rs:60:28
+  --> tests/ui/sequence_misuse.rs:62:28
    |
-60 |     let _ = tags().encrypt("admin", keyset);
+62 |     let _ = tags().encrypt("admin", keyset);
    |                            ^^^^^^^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<&str>` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -256,11 +201,12 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
+             IndexQuery<I, Op>
+             Indexed<A, I>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
              stack_encrypt::encrypt::Path<A, P>
-             stack_encrypt::encrypt::Zip<A, B>
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
    |
@@ -271,11 +217,11 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
 error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not encrypt a `User`
-  --> tests/ui/sequence_misuse.rs:64:9
+  --> tests/ui/sequence_misuse.rs:66:9
    |
-64 | /         User {
-65 | |             email: String::from("ada@example.com"),
-66 | |         },
+66 | /         User {
+67 | |             email: String::from("ada@example.com"),
+68 | |         },
    | |_________^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<User>` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -286,11 +232,12 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
+             IndexQuery<I, Op>
+             Indexed<A, I>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
              stack_encrypt::encrypt::Path<A, P>
-             stack_encrypt::encrypt::Zip<A, B>
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
    |
@@ -301,9 +248,9 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
 error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not encrypt a `Option<Vec<&str>>`
-  --> tests/ui/sequence_misuse.rs:72:28
+  --> tests/ui/sequence_misuse.rs:74:28
    |
-72 |     let _ = tags().encrypt(Some(vec!["admin"]), keyset);
+74 |     let _ = tags().encrypt(Some(vec!["admin"]), keyset);
    |                            ^^^^^^^^^^^^^^^^^^^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<Option<Vec<&str>>>` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -314,11 +261,12 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
+             IndexQuery<I, Op>
+             Indexed<A, I>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
              stack_encrypt::encrypt::Path<A, P>
-             stack_encrypt::encrypt::Zip<A, B>
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
    |
@@ -329,9 +277,9 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
 error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not decrypt into a `std::string::String`
-  --> tests/ui/sequence_misuse.rs:75:13
+  --> tests/ui/sequence_misuse.rs:77:13
    |
-75 |     let _ = tags().decrypt::<String, _>(encrypted(), cipher);
+77 |     let _ = tags().decrypt::<String, _>(encrypted(), cipher);
    |             ^^^^^^ this type is built from a shape that the declaration does not hold
    |
    = help: the trait `Decrypts<std::string::String>` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -342,11 +290,11 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `Decrypts<T>`:
              DynamicCiphertext
              DynamicDeclaration
+             Indexed<A, I>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
              stack_encrypt::encrypt::Path<A, P>
-             stack_encrypt::encrypt::Zip<A, B>
 note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
   --> src/decrypt/traits/decryption.rs
    |
@@ -357,9 +305,9 @@ note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::dec
    |               ^^^^^^^^^^^ required by this bound in `DecryptionDeclaration::decrypt`
 
 error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not decrypt into a `User`
-  --> tests/ui/sequence_misuse.rs:78:13
+  --> tests/ui/sequence_misuse.rs:80:13
    |
-78 |     let _ = tags().decrypt::<User, _>(encrypted(), cipher);
+80 |     let _ = tags().decrypt::<User, _>(encrypted(), cipher);
    |             ^^^^^^ this type is built from a shape that the declaration does not hold
    |
    = help: the trait `Decrypts<User>` is not implemented for `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -370,11 +318,11 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `Decrypts<T>`:
              DynamicCiphertext
              DynamicDeclaration
+             Indexed<A, I>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
              stack_encrypt::encrypt::Path<A, P>
-             stack_encrypt::encrypt::Zip<A, B>
 note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
   --> src/decrypt/traits/decryption.rs
    |
@@ -385,9 +333,9 @@ note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::dec
    |               ^^^^^^^^^^^ required by this bound in `DecryptionDeclaration::decrypt`
 
 error[E0277]: `stack_encrypt::encrypt::Ciphertext` cannot encrypt: a ciphertext in it has no context
-  --> tests/ui/sequence_misuse.rs:81:44
+  --> tests/ui/sequence_misuse.rs:83:44
    |
-81 |     let _ = EncryptionDeclaration::encrypt(sequence().each(ciphertext()), vec![1u64], keyset);
+83 |     let _ = EncryptionDeclaration::encrypt(sequence().each(ciphertext()), vec![1u64], keyset);
    |             ------------------------------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `EncryptionDeclaration` is not implemented for `stack_encrypt::encrypt::Ciphertext`
    |             |
    |             required by a bound introduced by this call

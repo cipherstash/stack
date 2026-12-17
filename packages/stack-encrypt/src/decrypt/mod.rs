@@ -41,7 +41,7 @@
 //! | [`a.path(path)`](crate::encrypt::Declaration::path) | What `a` opens, with `path` as the next component of its context |
 //! | [`a.partition(value)`](crate::encrypt::Declaration::partition) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.bind(value)`](crate::encrypt::Declaration::bind) | What `a` opens, with `value` as the next component of its context |
-//! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
+//! | [`a.index(i)`](crate::encrypt::Declaration::index) | What `a` opens. The term of `i` is not read, so a value with no term decrypts |
 //! | A [record](crate::encrypt::record()) | Each field that the encrypted record has, as its declaration opens it. A field that the encrypted record lacks is not opened, and is not refused. A record whose copies of one label differ is refused with `Error::ContextMismatch`. The result is a map of each opened field under its name |
 //! | [`sequence().each(a)`](crate::encrypt::sequence()) | What `a` opens, for each element. The result is a sequence |
 //!

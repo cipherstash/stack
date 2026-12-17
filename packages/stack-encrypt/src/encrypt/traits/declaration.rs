@@ -4,10 +4,13 @@ use crate::__private::PrivateTrait;
 #[cfg(feature = "dynamic")]
 use crate::context::OuterContext;
 use crate::context::{AtMostFour, IntoBind, IntoPartition, IntoPath};
-use crate::encrypt::adapters::{Bind, Partition, Path, Zip};
-use crate::encrypt::{
-    BindDeclaration, PartitionDeclaration, PathDeclaration, PathLabelling, ZipDeclaration,
+use crate::encrypt::adapters::{
+    Bind, IndexDeclaration, Indexed, OneIndexForEachOperator, Partition, Path, TakesAnIndex,
 };
+use crate::encrypt::{
+    BindDeclaration, PartitionDeclaration, PathDeclaration, PathLabelling, Queries,
+};
+use crate::op::Operator;
 
 /// How one value is encrypted, and how it is decrypted.
 ///
@@ -21,6 +24,11 @@ use crate::encrypt::{
 /// |---|---|---|
 /// | Encryption | [`EncryptFold`](super::EncryptFold): each operation and adapter | [`EncryptionDeclaration`](super::EncryptionDeclaration): a declaration that can encrypt |
 /// | Decryption | [`DecryptFold`](crate::decrypt::DecryptFold): each operation and adapter with an output to open | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration): a declaration that can decrypt |
+///
+/// A declaration with an index serves a third call: the query. The
+/// [`query`](Self::query) of a declaration is a declaration too, of the
+/// term that a query sends ([`Queries`]). So one declaration says how a value is encrypted,
+/// how it is decrypted, and how it is found.
 ///
 /// A declaration is `Copy` when every value in it is `Copy`. So one
 /// declaration can make many calls:
@@ -350,51 +358,141 @@ pub trait Declaration: Sized + PrivateTrait {
         Err(crate::dynamic::NotDynamic::Kind)
     }
 
-    /// This declaration and `other`, from one walk of the value, under the
-    /// same outer context.
+    /// This declaration with the term of `index` beside its ciphertext.
     ///
-    /// | Direction | What the two sides give |
+    /// The term is derived from the walk of the value that the ciphertext
+    /// reads: the value is walked once. Today the one index is
+    /// [`equality()`](crate::encrypt::equality()). The equality term is
+    /// written under `eq`, beside `c`.
+    ///
+    /// The index goes on [`ciphertext()`](crate::encrypt::ciphertext),
+    /// before the path. Each path, partition, and bind after the index is
+    /// the component of the ciphertext and of the term at once. The term is
+    /// derived under the paths and the partitions. The term is never
+    /// derived under the bind, so a search finds the value whatever its bind
+    /// is.
+    /// A label does not change the term.
+    ///
+    /// | Call | What the declaration gives |
     /// |---|---|
-    /// | Encryption | The outputs of this declaration, then the outputs of `other` |
-    /// | Decryption | What this declaration opens. `other` is not opened |
+    /// | [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) | The outputs of the ciphertext, then the term |
+    /// | [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt) | The value. The term is not read, so a value with no term decrypts |
+    /// | [`query`](Self::query) | The declaration of the term that a query sends |
     ///
-    /// So the declaration that decrypts goes first:
-    ///
-    /// ```
-    /// use stack_encrypt::decrypt::DecryptFold;
-    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
-    ///
-    /// fn has_the_decrypt_step(_: &impl DecryptFold) {}
-    ///
-    /// has_the_decrypt_step(&ciphertext().zip(ciphertext()));
-    /// ```
-    ///
-    /// One value goes to both sides. So a
-    /// [`passthrough()`](crate::encrypt::passthrough) is not a side of a
-    /// `zip`: the value would be in the clear beside its own ciphertext.
-    /// It does not compile on either side:
+    /// An index after a path does not compile: it would get a context that
+    /// the ciphertext does not have.
     ///
     /// ```compile_fail
-    /// use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
+    /// use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _};
+    /// use stack_encrypt::segment;
     ///
-    /// let both = ciphertext().zip(passthrough());
+    /// let email = ciphertext().path(segment!("email")).index(equality());
     /// ```
+    ///
+    /// A declaration has at most one index for each operator, as each
+    /// field has ([`op`](crate::op)). A second index that answers an operator does not
+    /// compile, and the error names the operator:
     ///
     /// ```compile_fail
-    /// use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _};
+    /// use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _};
     ///
-    /// let both = passthrough().zip(ciphertext());
+    /// let email = ciphertext().index(equality()).index(equality());
     /// ```
-    ///
-    /// Both sides are under the same outer context. So both take the same
-    /// values from the caller, and `other` must declare the same given
-    /// components as this declaration.
-    fn zip<B>(self, other: B) -> Zip<Self, B>
+    fn index<I>(self, index: I) -> Indexed<Self, I>
     where
-        Self: ZipDeclaration,
-        B: ZipDeclaration
-            + Declaration<GivenPartitions = Self::GivenPartitions, GivenBinds = Self::GivenBinds>,
+        Self: TakesAnIndex<With<I> = Indexed<Self, I>>,
+        I: IndexDeclaration,
+        Self::With<I>: OneIndexForEachOperator,
     {
-        Zip(self, other)
+        Indexed(self, index)
+    }
+
+    /// The declaration of the term that a query of `Op` sends, under this
+    /// declaration's own context.
+    ///
+    /// The query runs on the index of this declaration that answers `Op`.
+    /// A declaration with no such index has no `query::<Op>()`: the call
+    /// does not compile. The query has the paths and the partitions of
+    /// this declaration, and no bind. The output of the query is a map with
+    /// one entry: the key of the index, such as `eq`, and the term.
+    ///
+    /// The query is refused before any key is requested when the index
+    /// refuses the value, such as text that the equality index cannot
+    /// normalize. Each index says what it refuses
+    /// ([`Supports::prepare`](crate::op::Supports::prepare)). A query term
+    /// records its paths as a [`Label`](crate::Label). So each segment of
+    /// a path of a query is plain, as a segment of a `Label` is. A query of
+    /// other paths is refused with
+    /// [`PlanError::ContextLabel`](crate::PlanError::ContextLabel).
+    ///
+    /// The term of a field of a record is derived under the paths and the
+    /// partitions of the record too. So the same field in two records has
+    /// two terms. The query of a field's declaration alone is a query of
+    /// another context. The query of a field of a record is not built yet.
+    ///
+    /// ```
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, equality, Declaration as _, EncryptionDeclaration as _,
+    /// };
+    /// use stack_encrypt::{op, segment, CipherText, StackCipher, StackCipherText};
+    ///
+    /// /// The bytes of the term under `eq`.
+    /// fn equality_term(outputs: &StackCipherText) -> Option<Vec<u8>> {
+    ///     let CipherText::Map(outputs) = outputs else {
+    ///         return None;
+    ///     };
+    ///     outputs.iter().find_map(|(key, node)| match (key.as_str(), node) {
+    ///         ("eq", CipherText::Term(term)) => Some(term.as_bytes().to_vec()),
+    ///         _ => None,
+    ///     })
+    /// }
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let keyset = cipher.default_keyset();
+    /// let email = ciphertext()
+    ///     .index(equality())
+    ///     .path(segment!("users"))
+    ///     .path(segment!("email"));
+    ///
+    /// // The ciphertext under `c`, and its equality term under `eq`.
+    /// let stored = email.encrypt("ada@example.com", &keyset).await?;
+    ///
+    /// // A query for the same value sends the term that is stored.
+    /// let query = email
+    ///     .query::<op::Eq>()
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .await?;
+    /// assert_eq!(equality_term(&query), equality_term(&stored));
+    ///
+    /// // The declaration decrypts the value. It does not read the term.
+    /// let opened: String = email.decrypt(stored, &cipher).await?;
+    /// assert_eq!(opened, "ada@example.com");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// A declaration with no index that answers the operator has no query:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+    /// use stack_encrypt::{op, segment};
+    ///
+    /// let email = ciphertext().path(segment!("email"));
+    /// let query = email.query::<op::Eq>();
+    /// ```
+    fn query<Op>(&self) -> <Self as Queries<Op>>::Query
+    where
+        Op: Operator,
+        Self: Queries<Op> + Clone,
+    {
+        self.clone().into_query()
     }
 }

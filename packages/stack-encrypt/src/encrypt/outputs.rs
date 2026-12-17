@@ -1,12 +1,14 @@
 //! The outputs of one value, in a stack ciphertext.
 //!
-//! A `ciphertext()` and a `passthrough()` each encrypt one value into a
-//! map: each node under its output key. Each of them writes one output. On
-//! decryption, each of them splits the output that it opens from the map.
-//! An output that neither opens is dropped.
+//! A `ciphertext()`, a `passthrough()`, and an index each encrypt one
+//! value into a map: each node under its output key. Each of them writes
+//! one output. On decryption, a `ciphertext()` and a `passthrough()` each
+//! split the output that they open from the map. An output that neither
+//! opens is dropped, such as a term.
 //!
 //! The keys are the ones that a record described as data uses: `c` for the
-//! ciphertext, and `passthrough` for a value in the clear. The refusals are
+//! ciphertext, `passthrough` for a value in the clear, and the key of an
+//! index for its term, such as `eq`. The refusals are
 //! the ones that such a record reports too.
 //!
 //! A record takes the outputs of each field out of a stored record. It
@@ -40,6 +42,12 @@ pub(crate) fn passthrough(frame: PassthroughFrame) -> StackCipherText {
     one(PASSTHROUGH, CipherText::Passthrough(frame))
 }
 
+/// One output: a term, under `key`, the key of its index
+/// ([`IndexSpec::key`](crate::target::IndexSpec::key)).
+pub(crate) fn term(key: &str, bytes: Vec<u8>) -> StackCipherText {
+    one(key, CipherText::Term(crate::Term::new(bytes)))
+}
+
 /// `outputs` with one more node for each label: the frame of its value,
 /// under its key.
 ///
@@ -71,8 +79,8 @@ fn one(key: &str, node: StackCipherText) -> StackCipherText {
 ///
 /// # Errors
 ///
-/// An internal error when either side is not a map. Each side of a `zip`
-/// returns a map, so that is a bug in this crate.
+/// An internal error when either side is not a map. A ciphertext and an
+/// index each return a map, so that is a bug in this crate.
 pub(crate) fn join(
     first: StackCipherText,
     second: StackCipherText,
