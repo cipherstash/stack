@@ -94,7 +94,8 @@
 //! - the value lacks a field of the record;
 //! - the value has an entry that no field takes, or one entry twice;
 //! - the value of a field has a shape that the declaration of the field
-//!   does not take, such as a sequence in a field with a [`ciphertext()`];
+//!   does not take, such as a sequence in a field with a [`ciphertext()`].
+//!   The refusal names the field;
 //! - two fields of the record have one name.
 //!
 //! The walk of the value gives the first three. So the call is refused

@@ -106,11 +106,46 @@ where
 mod tests {
     use std::collections::BTreeMap;
 
+    use recipher_aead::plaintext::{AnySink, Logical, Physical};
+
     use super::*;
     use crate::encrypt::{
-        ciphertext, record, Declaration as _, EncryptFold, RecordDeclaration as _,
+        ciphertext, record, sequence, Declaration as _, EncryptFold, RecordDeclaration as _,
     };
     use crate::{segment, Encrypt};
+
+    /// A value that is a subtree in the clear.
+    struct InTheClear;
+
+    impl Encrypt for InTheClear {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            7u64.visit(sink.passthrough()?)
+        }
+    }
+
+    /// A scalar that is not valid for the logical type that it gives.
+    struct NotADate;
+
+    impl Encrypt for NotADate {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            sink.scalar(Some(Logical::Date), Physical::Text("not a date"))
+        }
+    }
+
+    /// Why the walk of `value` is refused, if it is. The record has the one
+    /// field `tags`, which is a sequence of ciphertexts.
+    fn refusal_of_tags(value: impl Encrypt) -> Option<(Unencryptable, Vec<Step>)> {
+        let user = record()
+            .path(segment!("users"))
+            .field("tags", sequence().each(ciphertext().path(segment!("tags"))));
+        let mut staged = Default::default();
+        match value.visit(EncryptFold::sink(&user, &mut staged).checked()) {
+            Err(EncryptError::Shape(refusal)) => {
+                Some((refusal.reason(), refusal.path().steps().to_vec()))
+            }
+            _ => None,
+        }
+    }
 
     /// Why the walk of `value` is refused, if it is: the reason, and the key
     /// that it is about. The record has the one field `email`.
@@ -170,6 +205,99 @@ mod tests {
                 refusal_of(None::<u64>),
                 Some((Unencryptable::NotAMap, Vec::new())),
                 "a null should be refused as not a map"
+            );
+        }
+    }
+
+    mod given_a_field_whose_value_has_the_wrong_shape {
+        use super::*;
+
+        #[test]
+        fn names_the_field_with_a_ciphertext_that_has_a_sequence() {
+            assert_eq!(
+                refusal_of(BTreeMap::from([("email", vec!["ada@example.com"])])),
+                Some((Unencryptable::NotAScalar, at("email"))),
+                "a sequence in a field with a ciphertext should be refused by the name of the field"
+            );
+        }
+
+        #[test]
+        fn names_the_field_with_a_ciphertext_that_has_a_map() {
+            let nested = BTreeMap::from([("home", "ada@example.com")]);
+
+            assert_eq!(
+                refusal_of(BTreeMap::from([("email", nested)])),
+                Some((Unencryptable::NotAScalar, at("email"))),
+                "a map in a field with a ciphertext should be refused by the name of the field"
+            );
+        }
+
+        #[test]
+        fn names_the_field_with_a_ciphertext_that_has_a_value_in_the_clear() {
+            assert_eq!(
+                refusal_of(BTreeMap::from([("email", InTheClear)])),
+                Some((Unencryptable::NotAScalar, at("email"))),
+                "a value in the clear in a field with a ciphertext should be refused by the name of the field"
+            );
+        }
+
+        #[test]
+        fn names_the_field_with_a_sequence_that_has_a_scalar() {
+            assert_eq!(
+                refusal_of_tags(BTreeMap::from([("tags", "admin")])),
+                Some((Unencryptable::NotASequence, at("tags"))),
+                "a scalar in a field with a sequence should be refused by the name of the field"
+            );
+        }
+
+        #[test]
+        fn names_the_field_with_a_sequence_that_has_a_null() {
+            assert_eq!(
+                refusal_of_tags(BTreeMap::from([("tags", None::<u64>)])),
+                Some((Unencryptable::NotASequence, at("tags"))),
+                "a null in a field with a sequence should be refused by the name of the field"
+            );
+        }
+
+        #[test]
+        fn names_the_field_with_a_sequence_that_has_a_map() {
+            let nested = BTreeMap::from([("first", "admin")]);
+
+            assert_eq!(
+                refusal_of_tags(BTreeMap::from([("tags", nested)])),
+                Some((Unencryptable::NotASequence, at("tags"))),
+                "a map in a field with a sequence should be refused by the name of the field"
+            );
+        }
+
+        #[test]
+        fn takes_a_null_in_a_field_with_a_ciphertext() {
+            assert_eq!(
+                refusal_of(BTreeMap::from([("email", None::<&str>)])),
+                None,
+                "a ciphertext seals a null"
+            );
+        }
+    }
+
+    mod given_a_refusal_that_is_not_about_the_shape_of_a_field {
+        use super::*;
+
+        #[test]
+        fn does_not_name_the_field_for_an_element_of_a_sequence() {
+            assert_eq!(
+                refusal_of_tags(BTreeMap::from([("tags", vec![vec!["admin"]])])),
+                Some((Unencryptable::NotAScalar, Vec::new())),
+                "the refusal of an element comes back as the sink of the element gave it"
+            );
+        }
+
+        #[test]
+        fn does_not_name_the_field_for_a_scalar_that_is_not_valid() {
+            assert_eq!(
+                refusal_of(BTreeMap::from([("email", NotADate)])),
+                Some((Unencryptable::InvalidValue, Vec::new())),
+                "only a refusal of the shape has the name of the field put in it"
             );
         }
     }

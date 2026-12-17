@@ -268,6 +268,36 @@ mod given_a_ciphertext_that_is_a_field_of_a_record {
         );
     }
 
+    /// The field that the record `users` names when it refuses `value`.
+    async fn field_named_for(value: impl recipher_aead::EncryptMap) -> Option<String> {
+        let (cipher, _) = recording_cipher().await;
+        let refused = record()
+            .path(segment!("users"))
+            .field("email", ciphertext().path(segment!("email")))
+            .encrypt(value, &cipher.default_keyset())
+            .await;
+        match &refused {
+            Err(Error::Input(refusal)) => refusal.field().map(str::to_owned),
+            _ => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn names_the_field_that_has_a_sequence() {
+        let field = field_named_for(BTreeMap::from([("email", vec![EMAIL])])).await;
+
+        assert_eq!(field.as_deref(), Some("email"));
+    }
+
+    #[tokio::test]
+    async fn names_the_field_that_has_a_map() {
+        let nested = BTreeMap::from([("home", EMAIL)]);
+
+        let field = field_named_for(BTreeMap::from([("email", nested)])).await;
+
+        assert_eq!(field.as_deref(), Some("email"));
+    }
+
     #[tokio::test]
     async fn seals_a_none_in_the_field_as_a_null() {
         #[derive(Decrypt, Zeroize)]

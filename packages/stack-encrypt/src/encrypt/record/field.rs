@@ -3,8 +3,11 @@
 
 use recipher_aead::decrypt::{Either, Nothing};
 use recipher_aead::plaintext::__private::discard_one;
-use recipher_aead::plaintext::{AnySink, Sink, TakesMap};
-use recipher_aead::{Decrypt, EncryptMap, Node, Plaintext, Unencryptable};
+use recipher_aead::plaintext::{
+    AnySink, FixedType, Logical, Path as PlacePath, Physical, Sink, Step, TakesMap, TakesNull,
+    TakesPassthrough, TakesScalar, TakesSeq,
+};
+use recipher_aead::{Decrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal, Unencryptable};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -401,6 +404,117 @@ where
     }
 }
 
+/// The sink of the value of one field: the checked sink of the field's
+/// declaration, with the name of the field.
+///
+/// The declaration of a field does not know the name of the field. So a
+/// refusal of its sink has no place in it. When that sink refuses the
+/// value of the field for its shape, this sink puts the name of the field
+/// in the refusal: a sequence in a field with a ciphertext, or a scalar in
+/// a field with a sequence.
+///
+/// It names the field for the value of the field itself. A refusal from
+/// further inside the value, such as for one element of a sequence, comes
+/// back as the sink inside gave it.
+pub struct InField<S> {
+    name: &'static str,
+    sink: S,
+}
+
+impl<S> InField<S> {
+    /// `result`, with the name of the field in a refusal of the shape of
+    /// the field's value.
+    fn named<T>(name: &'static str, result: Result<T, WalkError>) -> Result<T, WalkError> {
+        result.map_err(|error| match error {
+            EncryptError::Shape(refusal) if is_a_wrong_shape(&refusal) => {
+                let place = PlacePath::new(vec![Step::Key(name.to_owned())]);
+                EncryptError::Shape(Refusal::new(refusal.reason(), place))
+            }
+            other => other,
+        })
+    }
+}
+
+/// Whether `refusal` says that a whole value has a shape that its sink
+/// does not take. Such a refusal has no place in it yet.
+fn is_a_wrong_shape(refusal: &Refusal) -> bool {
+    let wrong_shape = matches!(
+        refusal.reason(),
+        Unencryptable::NotAScalar | Unencryptable::NotASequence | Unencryptable::NotAMap
+    );
+    wrong_shape && refusal.path().steps().is_empty()
+}
+
+/// The checked sink of a declaration takes every shape, and so does this
+/// sink.
+impl<S> Sink for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    type Ok = S::Ok;
+    type Error = WalkError;
+    type Checked = Self;
+
+    fn checked(self) -> Self {
+        self
+    }
+}
+
+impl<S> TakesScalar for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, WalkError> {
+        Self::named(self.name, self.sink.scalar(ty, value))
+    }
+}
+
+impl<S> TakesNull for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    fn null(self) -> Result<S::Ok, WalkError> {
+        Self::named(self.name, self.sink.null())
+    }
+
+    fn typed_null(self, ty: FixedType) -> Result<S::Ok, WalkError> {
+        Self::named(self.name, self.sink.typed_null(ty))
+    }
+}
+
+impl<S> TakesSeq for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    type Seq = S::Seq;
+
+    fn seq(self, len: Option<usize>) -> Result<S::Seq, WalkError> {
+        Self::named(self.name, self.sink.seq(len))
+    }
+}
+
+impl<S> TakesMap for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    type Map = S::Map;
+
+    fn map(self, len: Option<usize>) -> Result<S::Map, WalkError> {
+        Self::named(self.name, self.sink.map(len))
+    }
+}
+
+impl<S> TakesPassthrough for InField<S>
+where
+    S: AnySink<Error = WalkError>,
+{
+    type Passthrough = S::Passthrough;
+
+    fn passthrough(self) -> Result<S::Passthrough, WalkError> {
+        Self::named(self.name, self.sink.passthrough())
+    }
+}
+
 impl<A, D> RecordEncryptFold for WithField<A, D>
 where
     A: RecordEncryptFold,
@@ -408,7 +522,7 @@ where
 {
     type Staged = (A::Staged, FieldStaged<D::StagedPlaintext>);
     type Entry<'s>
-        = Either<A::Entry<'s>, <D::Sink<'s> as Sink>::Checked>
+        = Either<A::Entry<'s>, InField<<D::Sink<'s> as Sink>::Checked>>
     where
         Self: 's;
 
@@ -428,8 +542,12 @@ where
         // The compiler does not check the shape of a field's value. So the
         // value goes to the checked sink of the field's declaration. A
         // ciphertext field refuses a value that is not a scalar or a null.
-        // A passthrough field takes every shape.
-        Ok(Either::Right(self.2.sink(&mut field.staged).checked()))
+        // A passthrough field takes every shape. A refusal of the shape
+        // names the field.
+        Ok(Either::Right(InField {
+            name: self.1,
+            sink: self.2.sink(&mut field.staged).checked(),
+        }))
     }
 
     fn missing(&self, staged: &Self::Staged) -> Option<&'static str> {

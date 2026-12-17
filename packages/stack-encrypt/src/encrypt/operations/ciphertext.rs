@@ -37,7 +37,8 @@ pub struct Ciphertext;
 /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt), and when
 /// the code runs for the value of a field of a record, for an element of a
 /// sequence, and for a declaration that is data. The refusal has the
-/// reason `not_a_scalar`, and no key is requested. A sequence has
+/// reason `not_a_scalar`, and no key is requested. A record names the
+/// field whose value it refuses. A sequence has
 /// [`sequence()`](crate::encrypt::sequence()), and a value with named
 /// fields has [`record()`](crate::encrypt::record()).
 ///

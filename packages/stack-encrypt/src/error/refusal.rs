@@ -855,7 +855,9 @@ reasons! {
         /// [`Error::row`] returns the position of the row.
         NotAnObject => "not_an_object", "not an object where one is expected";
         /// A value to encrypt, or a stored value, is not an array (a
-        /// sequence) where a declaration for a sequence expects one.
+        /// sequence) where a declaration for a sequence expects one. When
+        /// the value to encrypt is the value of a field of a record,
+        /// [`Error::field`] returns the name of the field.
         NotAnArray => "not_an_array", "not an array where one is expected";
         /// A context value is of a kind a context cannot hold: a boolean,
         /// float, null, object or passthrough.
@@ -997,7 +999,9 @@ reasons! {
         ///
         /// A [`ciphertext()`](crate::encrypt::ciphertext) of a declaration
         /// gives this reason for an array, an object or a passthrough. It
-        /// takes a null, and it names no kind.
+        /// takes a null, and it names no kind. When the value is the value
+        /// of a field of a record, [`Error::field`] returns the name of
+        /// the field.
         NotAScalar => "not_a_scalar", "the value is not a scalar, and one ciphertext contains one scalar";
         /// A stored field is not a map of outputs.
         OutputsNotMap => "outputs_not_map", "a stored field is not a map of outputs";

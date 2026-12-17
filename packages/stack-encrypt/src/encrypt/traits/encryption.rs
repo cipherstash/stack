@@ -166,9 +166,12 @@ pub(crate) fn walk_refusal(error: WalkError) -> Error {
                 Unencryptable::DuplicateKey => (Reason::RepeatedKey, false),
                 Unencryptable::UnknownKey => (Reason::UnknownField, true),
                 Unencryptable::MissingKey => (Reason::FieldMissing, true),
-                Unencryptable::NotAMap => (Reason::NotAnObject, false),
-                Unencryptable::NotASequence => (Reason::NotAnArray, false),
-                Unencryptable::NotAScalar => (Reason::NotAScalar, false),
+                // A record, a sequence and a ciphertext name no field.
+                // The sink of a field of a record puts the name of the
+                // field in a refusal of the shape of the field's value.
+                Unencryptable::NotAMap => (Reason::NotAnObject, true),
+                Unencryptable::NotASequence => (Reason::NotAnArray, true),
+                Unencryptable::NotAScalar => (Reason::NotAScalar, true),
                 _ => (Reason::Unframeable, false),
             };
             let refused = refusal::Error::bad_source(reason);
@@ -647,6 +650,69 @@ mod tests {
                 refusal_of(&refused).and_then(refusal::Error::reason),
                 Some(Reason::NotAnArray),
                 "expected the reason `not_an_array`, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_a_refusal_of_the_shape_of_a_value {
+        use recipher_aead::plaintext::Path;
+        use recipher_aead::Refusal;
+
+        use super::*;
+
+        /// The reason and the field of the error for `reason` at `steps`.
+        fn refused(reason: Unencryptable, steps: Vec<Step>) -> (Option<Reason>, Option<String>) {
+            let error = walk_refusal(EncryptError::Shape(Refusal::new(reason, Path::new(steps))));
+            let refused: Result<(), Error> = Err(error);
+            let refusal = refusal_of(&refused);
+            (
+                refusal.and_then(refusal::Error::reason),
+                refusal.and_then(refusal::Error::field).map(str::to_owned),
+            )
+        }
+
+        fn in_email() -> Vec<Step> {
+            vec![Step::Key(String::from("email"))]
+        }
+
+        #[test]
+        fn names_the_field_whose_value_is_not_a_scalar() {
+            assert_eq!(
+                refused(Unencryptable::NotAScalar, in_email()),
+                (Some(Reason::NotAScalar), Some(String::from("email")))
+            );
+        }
+
+        #[test]
+        fn names_the_field_whose_value_is_not_a_sequence() {
+            assert_eq!(
+                refused(Unencryptable::NotASequence, in_email()),
+                (Some(Reason::NotAnArray), Some(String::from("email")))
+            );
+        }
+
+        #[test]
+        fn names_the_field_whose_value_is_not_a_map() {
+            assert_eq!(
+                refused(Unencryptable::NotAMap, in_email()),
+                (Some(Reason::NotAnObject), Some(String::from("email")))
+            );
+        }
+
+        #[test]
+        fn names_no_field_for_a_value_that_is_not_in_a_field() {
+            assert_eq!(
+                refused(Unencryptable::NotAScalar, Vec::new()),
+                (Some(Reason::NotAScalar), None)
+            );
+        }
+
+        #[test]
+        fn names_no_field_for_another_reason_at_a_key() {
+            assert_eq!(
+                refused(Unencryptable::InvalidValue, in_email()),
+                (Some(Reason::Unframeable), None),
+                "a key of another refusal can be a key of the value, and not a field"
             );
         }
     }

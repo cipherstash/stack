@@ -700,6 +700,47 @@ mod given_a_record_with_a_sequence_as_a_field {
     }
 }
 
+mod given_a_refusal_in_a_record_with_a_sequence_as_a_field {
+    use super::*;
+
+    /// The reason and the field of the refusal of `value` by a record
+    /// whose field `tags` is a sequence of ciphertexts.
+    async fn refusal_of(value: impl recipher_aead::EncryptMap) -> (Option<Reason>, Option<String>) {
+        let (cipher, _) = recording_cipher().await;
+        let refused = record()
+            .path(segment!("users"))
+            .field("tags", sequence().each(ciphertext().path(segment!("tags"))))
+            .encrypt(value, &cipher.default_keyset())
+            .await;
+        match &refused {
+            Err(Error::Input(refusal)) => (refusal.reason(), refusal.field().map(str::to_owned)),
+            _ => (None, None),
+        }
+    }
+
+    #[tokio::test]
+    async fn names_the_field_whose_value_is_a_scalar() {
+        let tags = std::collections::BTreeMap::from([("tags", "admin")]);
+
+        assert_eq!(
+            refusal_of(tags).await,
+            (Some(Reason::NotAnArray), Some(String::from("tags"))),
+            "text is not a sequence, and the refusal should name the field"
+        );
+    }
+
+    #[tokio::test]
+    async fn names_no_field_for_an_element_that_is_not_a_scalar() {
+        let tags = std::collections::BTreeMap::from([("tags", vec![vec!["admin"]])]);
+
+        assert_eq!(
+            refusal_of(tags).await,
+            (Some(Reason::NotAScalar), None),
+            "the refusal of an element does not have the name of the field"
+        );
+    }
+}
+
 mod given_a_sequence_of_sequences {
     use super::*;
 

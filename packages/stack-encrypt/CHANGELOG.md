@@ -168,6 +168,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declaration that is data.
   - A sequence, a map and a value in the clear are refused before any key
     is requested. The refusal has the reason `not_a_scalar`.
+  - A record names the field whose value has the wrong shape: the error
+    has the name in `field`, as it has for a missing field. That is so
+    for a field with a ciphertext, and for a field with a sequence that
+    is given a value that is not one (`not_an_array`). A refusal from
+    further inside the value, such as for one element of a sequence, names
+    no field.
   - A `None` is sealed as a null, as before.
   - To encrypt a sequence, use `sequence().each(ciphertext()..)`. Its
     encrypted value is a sequence of the outputs of each element. That is
