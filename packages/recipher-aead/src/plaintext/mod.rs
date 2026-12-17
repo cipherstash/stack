@@ -806,9 +806,11 @@ impl SourceError {
 ///
 /// A value's method for one shape, such as [`Scalar::visit_scalar`], takes
 /// a sink of that shape. So it cannot be called with a sink that does not
-/// take the shape: the call does not compile. A sink implements the trait
-/// of each shape that it takes, and no other. [`Checked`] refuses the other
-/// shapes for it.
+/// take the shape: the call does not compile. A sink of one shape
+/// implements the trait of that shape only. [`Checked`] refuses the other
+/// shapes for it, with one exception. [`ScalarOnly`] passes an untyped null
+/// to the sink as the scalar `(None, Physical::Null)`. A sink that reads
+/// that value takes the null. `ScalarOnly` refuses a typed null.
 ///
 /// Where a shape is known only when the code runs, a sink of one shape
 /// becomes a sink of any shape with [`checked`](Sink::checked). The sink of

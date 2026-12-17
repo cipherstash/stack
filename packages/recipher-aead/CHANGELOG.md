@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Breaking:** `Sink` is split, one trait for each shape, and a value has a trait for its shape.
   - `Sink` is the base. It has `Ok`, `Error`, and `Checked` with `checked()`. It has no method for a shape.
-  - `TakesScalar`, `TakesNull`, `TakesSeq`, `TakesMap` and `TakesPassthrough` each have the method of one shape. `AnySink` is all five. A sink has no method that only refuses.
+  - `TakesScalar`, `TakesNull`, `TakesSeq`, `TakesMap` and `TakesPassthrough` each have the method of one shape. `AnySink` is all five. A sink of one shape implements the trait of that shape only, and has no method that only refuses.
     `TakesScalar` was an empty marker in `decrypt`. A null is `TakesNull::null`: a source calls it where it called `scalar(None, Physical::Null)`.
   - `TakesPassthrough::passthrough` takes no value. It returns the sink that the source walks the subtree into.
   - `MapSink` and `SeqSink` keep their names and what they mean. The sink of an entry or of an element is an `AnySink`.
