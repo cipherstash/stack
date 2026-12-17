@@ -173,12 +173,12 @@ pub enum PlanError {
     )]
     BindInQuery,
     /// A scope or binding the caller passed is empty: an empty text or byte
-    /// string. A part names a tenant or a row, and an empty one would put
-    /// every row under one context. Refused before any key is requested.
+    /// string. A component names a tenant or a row, and an empty one would
+    /// put every row under one context. Refused before any key is requested.
     #[error("a scope or binding is empty")]
     #[diagnostic(
         code(stack_encrypt::plan_empty_component),
-        help("Give the scope or binding a value. An empty part would put every row under one context.")
+        help("Give the scope or binding a value. An empty component would put every row under one context.")
     )]
     EmptyComponent,
     /// A field's type stores the field's own context in the row, and

@@ -19,10 +19,10 @@ pub(crate) fn nonempty<T: MaybeEmpty>(value: T) -> Result<NonEmpty<T>, Error> {
     NonEmpty::new(value).map_err(|e| Error::Other(Box::new(e)))
 }
 
-/// A part the caller passed that is empty: an empty text or byte string.
-/// Refused before any key is requested, as an empty context is, with an
-/// error a caller can match on.
-fn refuse_empty_part() -> Error {
+/// A context component the caller passed that is empty: an empty text or
+/// byte string. Refused before any key is requested, as an empty context
+/// is, with an error a caller can match on.
+fn refuse_empty_component() -> Error {
     crate::plan::PlanError::EmptyComponent.into()
 }
 
@@ -46,11 +46,12 @@ pub struct CallerContext {
     scopes: Option<ContextPiece<'static>>,
     /// The bindings, in order.
     bindings: Vec<ContextPiece<'static>>,
-    /// Whether a part the caller passed through [`Scope`] or [`Bind`] is
-    /// empty. The leaf that runs under this context refuses it. A part a
-    /// binding spelled as data ([`from_piece`](Self::from_piece)) is not
-    /// checked here: the dynamic grammar allows an empty extension part.
-    empty_part: bool,
+    /// Whether a component the caller passed through [`Scope`] or [`Bind`]
+    /// is empty. The leaf that runs under this context refuses it. A
+    /// component a binding spelled as data ([`from_piece`](Self::from_piece))
+    /// is not checked here: the dynamic grammar allows an empty extension
+    /// part.
+    empty_component: bool,
     /// The field's own context, when a record built this context for one
     /// of its fields: the record's scope and the field's name, as
     /// [`DeclaredContext::under`] and [`extend`](Self::extend) were given
@@ -85,7 +86,7 @@ impl<S: ScopePart, B: BindPart> From<Parts<S, B>> for CallerContext {
         Self {
             scopes,
             bindings: binding.into_iter().collect(),
-            empty_part: empty_scope || empty_bind,
+            empty_component: empty_scope || empty_bind,
             own: None,
         }
     }
@@ -121,20 +122,20 @@ impl CallerContext {
         Self {
             scopes: Some(piece),
             bindings: Vec::new(),
-            empty_part: false,
+            empty_component: false,
             own: None,
         }
     }
-    /// Refuse an empty part. A context with no scope passes: a record
+    /// Refuse an empty component. A context with no scope passes: a record
     /// whose fields have contexts of their own takes a binding alone.
     pub(crate) fn checked(self) -> Result<Self, Error> {
-        if self.empty_part {
-            return Err(refuse_empty_part());
+        if self.empty_component {
+            return Err(refuse_empty_component());
         }
         Ok(self)
     }
-    /// Prove the query context nonempty, and refuse an empty part, before
-    /// a term is derived.
+    /// Prove the query context nonempty, and refuse an empty component,
+    /// before a term is derived.
     pub(crate) fn validated(self) -> Result<NonEmpty<Self>, Error> {
         let this = self.checked()?;
         nonempty(this)
@@ -202,7 +203,7 @@ impl CallerContext {
         Self {
             scopes: None,
             bindings: vec![piece],
-            empty_part: false,
+            empty_component: false,
             own: None,
         }
     }
@@ -214,7 +215,7 @@ impl CallerContext {
         Self {
             scopes: stored.scope,
             bindings: stored.bind.into_iter().collect(),
-            empty_part: stored.empty_part,
+            empty_component: stored.empty_component,
             own: None,
         }
     }
@@ -233,7 +234,7 @@ impl CallerContext {
                 None => own,
             }),
             bindings: self.bindings,
-            empty_part: self.empty_part,
+            empty_component: self.empty_component,
         }
     }
     /// This context, extended by the scopes and bindings of `part`: the
@@ -247,7 +248,7 @@ impl CallerContext {
             });
         }
         self.bindings.extend(part.bindings);
-        self.empty_part |= part.empty_part;
+        self.empty_component |= part.empty_component;
         self
     }
     /// The context a field type that stores its context stores for this
@@ -353,8 +354,8 @@ impl AeadContext {
         self.inner.query()
     }
     pub(crate) fn validated(self) -> Result<NonEmpty<Self>, Error> {
-        if self.inner.empty_part {
-            return Err(refuse_empty_part());
+        if self.inner.empty_component {
+            return Err(refuse_empty_component());
         }
         nonempty(self)
     }
@@ -689,7 +690,7 @@ impl<S: ScopePart, B: BindPart> From<self::input::RequiredContext<Parts<S, B>>>
 pub struct StoredParts {
     scope: Option<ContextPiece<'static>>,
     bind: Option<ContextPiece<'static>>,
-    empty_part: bool,
+    empty_component: bool,
 }
 impl StoredParts {
     /// No stored part.
@@ -700,14 +701,14 @@ impl StoredParts {
     pub fn scope<'c>(mut self, value: impl IntoContext<'c> + MaybeEmpty) -> Self {
         let (piece, empty) = part_of(value);
         self.scope = piece;
-        self.empty_part |= empty;
+        self.empty_component |= empty;
         self
     }
     /// The stored binding.
     pub fn bind<'c>(mut self, value: impl IntoContext<'c> + MaybeEmpty) -> Self {
         let (piece, empty) = part_of(value);
         self.bind = piece;
-        self.empty_part |= empty;
+        self.empty_component |= empty;
         self
     }
     fn mismatch(stored: &ContextPiece<'static>) -> Error {
@@ -745,7 +746,7 @@ impl StoredParts {
         let mut caller = CallerContext {
             scopes: None,
             bindings: Vec::new(),
-            empty_part: empty_scope || empty_bind,
+            empty_component: empty_scope || empty_bind,
             own: None,
         };
         match (&self.scope, scope) {
@@ -763,7 +764,7 @@ impl StoredParts {
             (None, Some(passed)) => caller.bindings.push(passed),
             (None, None) => {}
         }
-        if caller.scopes.is_some() || !caller.bindings.is_empty() || caller.empty_part {
+        if caller.scopes.is_some() || !caller.bindings.is_empty() || caller.empty_component {
             context = context.with(caller);
         }
         Ok(context)
@@ -907,8 +908,8 @@ impl DeclaredContext {
         own: NonEmpty<O>,
     ) -> Result<CallerContext, Error> {
         let context = self.under(own);
-        if context.empty_part {
-            return Err(refuse_empty_part());
+        if context.empty_component {
+            return Err(refuse_empty_component());
         }
         Ok(context)
     }
@@ -1576,7 +1577,7 @@ mod tests {
     #[test]
     fn an_empty_part_is_refused_by_name() {
         assert_eq!(
-            refuse_empty_part().to_string(),
+            refuse_empty_component().to_string(),
             "a scope or binding is empty"
         );
         let refused = CallerContext::from(Scope::new(String::new()))

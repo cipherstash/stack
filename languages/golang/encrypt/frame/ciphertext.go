@@ -263,7 +263,11 @@ func appendValueNode(out []byte, tag byte, v any, depth int) ([]byte, error) {
 		return nil, st.err
 	}
 	if done != 1 {
-		return nil, fmt.Errorf("frame: EncryptValue must write exactly one complete passthrough value, and wrote %d", done)
+		kind := "passthrough"
+		if tag == ctLabel {
+			kind = "label"
+		}
+		return nil, fmt.Errorf("frame: EncryptValue must write exactly one complete %s value, and wrote %d", kind, done)
 	}
 	size := len(st.buf) - at - 4
 	if uint64(size) > maxUint32 {
