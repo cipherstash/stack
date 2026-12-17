@@ -71,10 +71,14 @@ var (
 
 // ErrStorageVersion means that an opaque struct was sealed as a storage blob
 // of a version that this release does not read. A later release wrote the
-// blob. The error that the SDK returns wraps [ErrEncoding] too.
-// ErrStorageVersion is an error value of the SDK's codec. The value is
-// exported here so that a program can check for it with errors.Is.
+// blob. Open it with that release or a later one. The error that the SDK
+// returns wraps [ErrEncoding] too. The value is exported here so that a
+// program can check for it with errors.Is.
 var ErrStorageVersion = frame.ErrUnsupportedVersion
+
+// For contributors: a guest built before the detail existed returns the
+// bare sentinel, with no Diagnostic. Package encrypt always runs the guest
+// it embeds, so only an old build in a checkout does that.
 
 // Diagnostic is the full error behind a failure the guest reports, beside
 // the kind: every such failure is a *Diagnostic wrapping one of the
@@ -115,14 +119,13 @@ var ErrStorageVersion = frame.ErrUnsupportedVersion
 //
 // Errors the client raises itself carry none: a closed client ([ErrState]),
 // a guest that did not return, [ErrMemoryLock], and an argument refused
-// before it reached the guest. A guest built before the detail existed
-// returns the bare sentinel too.
+// before it reached the guest.
 //
 // It is the same type as auth.Diagnostic, by identity.
 type Diagnostic = guest.Diagnostic
 
 // Cause is one error in a [Diagnostic]'s cause chain: a Code and a Message.
-// A cause from a library outside the stack crates has no Code, and its
-// Message is a description the guest vouches for, never that library's own
+// A cause from a library the SDK uses, outside its own code, has no Code.
+// Its Message is a description the guest writes, never that library's own
 // text.
 type Cause = guest.Cause
