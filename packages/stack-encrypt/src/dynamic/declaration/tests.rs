@@ -511,16 +511,36 @@ mod given_a_value_of_each_kind_and_width {
         ciphertext().path(segment!("users"))
     }
 
-    #[tokio::test]
-    async fn reads_each_width_back_from_a_frame() {
-        reads_back_from_a_frame(users().partition(TenantId(7u32))).await;
-        reads_back_from_a_frame(users().partition(TenantId(7u64))).await;
-        reads_back_from_a_frame(users().partition(TenantId(-7i32))).await;
-        reads_back_from_a_frame(users().partition(TenantId(7i32))).await;
-        reads_back_from_a_frame(users().partition(TenantId(-7i64))).await;
-        reads_back_from_a_frame(users().partition(TenantId(7i64))).await;
-        reads_back_from_a_frame(users().bind(UniqueId(7u32))).await;
-        reads_back_from_a_frame(users().bind(label(UniqueId(7i64)))).await;
+    /// A test for each integer type. Each value of the type is a partition
+    /// and a bind, with and without a label. Each declaration is written to
+    /// a frame and read back.
+    macro_rules! reads_each_value_back_from_a_frame {
+        ($($name:ident: $($value:expr),+;)*) => {$(
+            #[tokio::test]
+            async fn $name() {
+                $(
+                    reads_back_from_a_frame(users().partition(TenantId($value))).await;
+                    reads_back_from_a_frame(users().partition(label(TenantId($value)))).await;
+                    reads_back_from_a_frame(users().bind(UniqueId($value))).await;
+                    reads_back_from_a_frame(users().bind(label(UniqueId($value)))).await;
+                )+
+            }
+        )*};
+    }
+
+    reads_each_value_back_from_a_frame! {
+        reads_a_u8_back_from_a_frame: u8::MIN, 7u8, u8::MAX;
+        reads_a_u16_back_from_a_frame: u16::MIN, 7u16, u16::MAX;
+        reads_a_u32_back_from_a_frame: u32::MIN, 7u32, u32::MAX;
+        reads_a_u64_back_from_a_frame: u64::MIN, 7u64, u64::MAX;
+        reads_a_u128_back_from_a_frame:
+            u128::MIN, 7u128, u128::from(u64::MAX) + 1, u128::MAX;
+        reads_an_i8_back_from_a_frame: i8::MIN, 0i8, i8::MAX;
+        reads_an_i16_back_from_a_frame: i16::MIN, 0i16, i16::MAX;
+        reads_an_i32_back_from_a_frame: i32::MIN, 0i32, i32::MAX;
+        reads_an_i64_back_from_a_frame: i64::MIN, 0i64, i64::MAX;
+        reads_an_i128_back_from_a_frame:
+            i128::MIN, i128::from(i64::MIN) - 1, 0i128, i128::from(u64::MAX) + 1, i128::MAX;
     }
 
     #[tokio::test]
@@ -546,6 +566,10 @@ mod given_a_value_of_each_kind_and_width {
             serde_json::to_string(&users().partition(TenantId(-7i32))).err(),
             serde_json::to_string(&users().partition(TenantId(7i64))).err(),
             serde_json::to_string(&users().partition(TenantId(value(bytes)))).err(),
+            serde_json::to_string(&users().partition(TenantId(7u8))).err(),
+            serde_json::to_string(&users().partition(TenantId(-7i16))).err(),
+            serde_json::to_string(&users().bind(UniqueId(7u128))).err(),
+            serde_json::to_string(&users().bind(label(UniqueId(-7i128)))).err(),
         ];
 
         for refused in refusals {
@@ -557,14 +581,150 @@ mod given_a_value_of_each_kind_and_width {
     }
 }
 
+mod given_a_label_of_8_or_128_bits_from_a_frame {
+    use vitaminc_protected::Controlled as _;
+
+    use super::*;
+    use crate::dynamic::test_frame::{frame_of, Tree};
+
+    /// The data for `users`, with the labelled unique ID `id`, read from a
+    /// frame that a binding writes.
+    fn data(id: Tree) -> DynamicDeclaration {
+        let tree = Tree::Object(vec![(
+            "ciphertext".into(),
+            Tree::Object(vec![
+                (
+                    "path".into(),
+                    Tree::Array(vec![Tree::String("users".into())]),
+                ),
+                (
+                    "bind".into(),
+                    Tree::Object(vec![(
+                        "label".into(),
+                        Tree::Object(vec![("unique_id".into(), id)]),
+                    )]),
+                ),
+            ]),
+        )]);
+        recipher_frame::serde::from_slice(frame_of(&tree).risky_ref())
+            .expect("the frame should be read")
+    }
+
+    /// The frame of the label node `unique_id` of `encrypted`, read back.
+    fn stored_label(encrypted: &StackCipherText) -> Tree {
+        match encrypted {
+            CipherText::Map(outputs) => outputs
+                .iter()
+                .find_map(|(key, node)| match node {
+                    CipherText::Label(frame) if key == "unique_id" => {
+                        Some(Tree::from_frame(&frame.0).expect("the label has a frame"))
+                    }
+                    _ => None,
+                })
+                .expect("the value should have a label node `unique_id`"),
+            other => panic!("expected a map of outputs, got: {other:?}"),
+        }
+    }
+
+    /// Checks that the data with the label `id` stores a copy of `id` at
+    /// its width. The data and `in_rust` each decrypt what the other
+    /// encrypted.
+    async fn stores_a_copy_at_its_width<D>(id: Tree, in_rust: D)
+    where
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + Encrypts<u64>
+            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+            + Decrypts<u64>
+            + Clone,
+    {
+        let cipher = cipher().await;
+        let data = data(id.clone());
+
+        let encrypted = data
+            .clone()
+            .encrypt(7u64, &cipher.default_keyset())
+            .await
+            .expect("the data should encrypt");
+
+        assert_eq!(
+            stored_label(&encrypted),
+            id,
+            "the stored copy of the label should be the value at its width"
+        );
+        let opened: Result<u64, _> = data.clone().decrypt(encrypted, &cipher).await;
+        assert_eq!(
+            opened.ok(),
+            Some(7),
+            "the data should decrypt what it encrypted"
+        );
+        each_decrypts_what_the_other_encrypted(in_rust, data).await;
+    }
+
+    /// Checks that a value that the data with the label `id` encrypted
+    /// does not decrypt with the label `other`.
+    async fn refuses_another_label(id: Tree, other: Tree) {
+        let cipher = cipher().await;
+        let encrypted = data(id)
+            .encrypt(7u64, &cipher.default_keyset())
+            .await
+            .expect("the data should encrypt");
+
+        let refused: Result<u64, _> = data(other.clone()).decrypt(encrypted, &cipher).await;
+
+        assert!(
+            matches!(refused, Err(Error::ContextMismatch { .. })),
+            "expected `Error::ContextMismatch` for the label {other:?}, got: {refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn stores_a_u8_as_a_u8() {
+        stores_a_copy_at_its_width(
+            Tree::UInt8(7),
+            ciphertext()
+                .path(segment!("users"))
+                .bind(label(UniqueId(7u8))),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn stores_a_u128_as_a_u128() {
+        let above_a_u64 = u128::from(u64::MAX) + 1;
+
+        stores_a_copy_at_its_width(
+            Tree::UInt128(above_a_u64),
+            ciphertext()
+                .path(segment!("users"))
+                .bind(label(UniqueId(above_a_u64))),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn refuses_the_same_number_at_another_width_for_a_u8() {
+        refuses_another_label(Tree::UInt8(7), Tree::UInt16(7)).await;
+        refuses_another_label(Tree::UInt8(7), Tree::UInt64(7)).await;
+        refuses_another_label(Tree::UInt8(7), Tree::Int8(7)).await;
+    }
+
+    #[tokio::test]
+    async fn refuses_the_same_number_at_another_width_for_a_u128() {
+        refuses_another_label(Tree::UInt128(7), Tree::UInt64(7)).await;
+        refuses_another_label(Tree::UInt128(7), Tree::Int128(7)).await;
+    }
+}
+
 mod given_any_paths_partition_and_bind {
     use proptest::prelude::*;
+    use vitaminc_protected::Controlled as _;
 
     use super::*;
     use crate::context::PathSegment;
+    use crate::dynamic::test_frame::{frame_of, Tree};
     use crate::dynamic::DynamicValue;
     use crate::encrypt::{BindDeclaration, PartitionDeclaration};
-    use crate::IntoContext as _;
+    use crate::{ContextPiece, IntoContext as _};
 
     /// Segments that `segment!` checked, each with its text. The last
     /// four are segments that the key descriptor escapes.
@@ -582,46 +742,69 @@ mod given_any_paths_partition_and_bind {
         ]
     }
 
-    /// The value of a partition or a bind.
+    /// The value of a partition or a bind: text, bytes, or an integer of
+    /// any width. Each value is the context that its Rust type gives.
     #[derive(Clone, Debug)]
-    enum Value {
-        Text(String),
-        Unsigned(u64),
-        Negative(i64),
-    }
+    struct Value(ContextPiece<'static>);
 
     impl Value {
-        /// The value, as the JSON of the data has it.
-        fn as_json(&self) -> serde_json::Value {
-            match self {
-                Self::Text(text) => json!(text),
-                Self::Unsigned(number) => json!(number),
-                Self::Negative(number) => json!(number),
+        /// The value, as the frame of the data has it.
+        fn as_tree(&self) -> Tree {
+            match &self.0 {
+                ContextPiece::Text(text) => Tree::String(text.to_string()),
+                ContextPiece::Bytes(bytes) => Tree::Bytes(bytes.to_vec()),
+                ContextPiece::U8(number) => Tree::UInt8(*number),
+                ContextPiece::U16(number) => Tree::UInt16(*number),
+                ContextPiece::U32(number) => Tree::UInt32(*number),
+                ContextPiece::U64(number) => Tree::UInt64(*number),
+                ContextPiece::U128(number) => Tree::UInt128(*number),
+                ContextPiece::I8(number) => Tree::Int8(*number),
+                ContextPiece::I16(number) => Tree::Int16(*number),
+                ContextPiece::I32(number) => Tree::Int32(*number),
+                ContextPiece::I64(number) => Tree::Int64(*number),
+                ContextPiece::I128(number) => Tree::Int128(*number),
+                other => panic!("no value of this kind is generated: {other:?}"),
             }
         }
 
-        /// The value, as a partition or a bind in Rust takes it. The Rust
-        /// type of the value gives its form in a context. A labelled
-        /// partition or bind takes a `DynamicValue`, as it takes a typed
-        /// value, so one type serves each kind of value.
+        /// The value, as the JSON of the data has it, or `None` when JSON
+        /// would read it back as another value.
+        fn as_json(&self) -> Option<serde_json::Value> {
+            match &self.0 {
+                ContextPiece::Text(text) => Some(json!(text)),
+                ContextPiece::U64(number) => Some(json!(number)),
+                ContextPiece::I64(number) if *number < 0 => Some(json!(number)),
+                _ => None,
+            }
+        }
+
+        /// The value, as a partition or a bind in Rust takes it. A
+        /// labelled partition or bind takes a `DynamicValue`, as it takes
+        /// a typed value, so one type serves each kind of value.
         fn in_rust(&self) -> DynamicValue {
-            let piece = match self {
-                Self::Text(text) => text.as_str().into_context().into_owned(),
-                Self::Unsigned(number) => number.into_context(),
-                Self::Negative(number) => number.into_context(),
-            };
-            DynamicValue::new(&piece).expect("no generated value is empty")
+            DynamicValue::new(&self.0).expect("no generated value is empty")
         }
     }
 
-    /// Text that is not empty, a `u64`, or a negative `i64`. JSON reads a
-    /// number as one of those two types.
+    /// Text that is not empty, bytes that are not empty, or an integer of
+    /// each width, signed and unsigned. Each one is the context of its
+    /// Rust type.
     fn value() -> impl Strategy<Value = Value> {
         prop_oneof![
-            "\\PC{1,12}".prop_map(Value::Text),
-            any::<u64>().prop_map(Value::Unsigned),
-            (i64::MIN..0).prop_map(Value::Negative),
+            "\\PC{1,12}".prop_map(|text| text.into_context()),
+            proptest::collection::vec(any::<u8>(), 1..8).prop_map(|bytes| bytes.into_context()),
+            any::<u8>().prop_map(|number| number.into_context()),
+            any::<u16>().prop_map(|number| number.into_context()),
+            any::<u32>().prop_map(|number| number.into_context()),
+            any::<u64>().prop_map(|number| number.into_context()),
+            any::<u128>().prop_map(|number| number.into_context()),
+            any::<i8>().prop_map(|number| number.into_context()),
+            any::<i16>().prop_map(|number| number.into_context()),
+            any::<i32>().prop_map(|number| number.into_context()),
+            any::<i64>().prop_map(|number| number.into_context()),
+            any::<i128>().prop_map(|number| number.into_context()),
         ]
+        .prop_map(Value)
     }
 
     /// Checks that `in_rust` and `data` are one declaration.
@@ -712,26 +895,85 @@ mod given_any_paths_partition_and_bind {
             }
         }
 
+        /// The same, for the frame of the data.
+        fn maybe_label_tree(data: Tree, is_a_label: bool) -> Tree {
+            if is_a_label {
+                Tree::Object(vec![("label".into(), data)])
+            } else {
+                data
+            }
+        }
+
         let segments = segments();
         let texts: Vec<&str> = chosen.iter().map(|&index| segments[index].1).collect();
-        let mut ciphertext_data = serde_json::Map::new();
-        ciphertext_data.insert(
+
+        // The data as a frame, as a binding writes it.
+        let mut in_a_frame = vec![(
             "path".to_owned(),
-            maybe_label(json!(texts), path_is_a_label),
-        );
+            maybe_label_tree(
+                Tree::Array(
+                    texts
+                        .iter()
+                        .map(|text| Tree::String((*text).into()))
+                        .collect(),
+                ),
+                path_is_a_label,
+            ),
+        )];
         if let Some((partition, is_a_label)) = &partition {
-            ciphertext_data.insert(
+            in_a_frame.push((
                 "partition".to_owned(),
-                maybe_label(json!({ "tenant_id": partition.as_json() }), *is_a_label),
-            );
+                maybe_label_tree(
+                    Tree::Object(vec![("tenant_id".into(), partition.as_tree())]),
+                    *is_a_label,
+                ),
+            ));
         }
         if let Some((bind, is_a_label)) = &bind {
-            ciphertext_data.insert(
+            in_a_frame.push((
                 "bind".to_owned(),
-                maybe_label(json!({ "unique_id": bind.as_json() }), *is_a_label),
+                maybe_label_tree(
+                    Tree::Object(vec![("unique_id".into(), bind.as_tree())]),
+                    *is_a_label,
+                ),
+            ));
+        }
+        let frame = frame_of(&Tree::Object(vec![(
+            "ciphertext".into(),
+            Tree::Object(in_a_frame),
+        )]));
+        let data: DynamicDeclaration = recipher_frame::serde::from_slice(frame.risky_ref())
+            .expect("the frame of the data should be read");
+
+        // The same data as JSON, when JSON has each of its values.
+        let as_json = |value: &MaybeLabel| match value {
+            None => Some(None),
+            Some((value, is_a_label)) => value.as_json().map(|json| Some((json, *is_a_label))),
+        };
+        if let (Some(partition), Some(bind)) = (as_json(&partition), as_json(&bind)) {
+            let mut ciphertext_data = serde_json::Map::new();
+            ciphertext_data.insert(
+                "path".to_owned(),
+                maybe_label(json!(texts), path_is_a_label),
+            );
+            if let Some((partition, is_a_label)) = partition {
+                ciphertext_data.insert(
+                    "partition".to_owned(),
+                    maybe_label(json!({ "tenant_id": partition }), is_a_label),
+                );
+            }
+            if let Some((bind, is_a_label)) = bind {
+                ciphertext_data.insert(
+                    "bind".to_owned(),
+                    maybe_label(json!({ "unique_id": bind }), is_a_label),
+                );
+            }
+            assert_eq!(
+                read(json!({ "ciphertext": ciphertext_data })).ok(),
+                Some(data.clone()),
+                "the JSON should be read as the data in the frame"
             );
         }
-        let data = read(json!({ "ciphertext": ciphertext_data })).expect("the data should be read");
 
         let segment = |index: usize| segments[index].0;
         match (chosen.as_slice(), path_is_a_label) {
@@ -773,8 +1015,11 @@ mod given_any_paths_partition_and_bind {
         #![proptest_config(ProptestConfig::with_cases(32))]
 
         /// For any paths, partition and bind, each with or without a
-        /// label, the data is the declaration that Rust writes with the
-        /// same values. Each side decrypts what the other encrypted.
+        /// label, the data in a frame is the declaration that Rust writes
+        /// with the same values. The value of a partition or a bind is
+        /// text, bytes, or an integer of any width. Each side decrypts
+        /// what the other encrypted. When JSON has each value, the JSON is
+        /// the same data.
         #[test]
         fn the_data_is_the_declaration_in_rust(
             chosen in proptest::collection::vec(0..9usize, 1..=3),
