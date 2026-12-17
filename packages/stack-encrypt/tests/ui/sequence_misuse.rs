@@ -1,7 +1,8 @@
 //! What a sequence refuses.
 //!
 //! A sequence has no context of its own, so it takes no path, no partition
-//! and no bind. It is not a side of a `zip`. As a field of a record, the
+//! and no bind. It takes no index: the index goes on the ciphertext inside
+//! `each(..)`. As a field of a record, the
 //! declaration inside follows the rules of a field. A sequence encrypts a
 //! sequence, and decrypts into a type that is built from one.
 //! `tests/ui/pass/sequences.rs` has the sequences that compile.
@@ -9,7 +10,8 @@
 use stack_encrypt::context::{given, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{
-    ciphertext, record, sequence, Declaration as _, EncryptionDeclaration, RecordDeclaration as _,
+    ciphertext, equality, record, sequence, Declaration as _, EncryptionDeclaration,
+    RecordDeclaration as _,
 };
 use stack_encrypt::{segment, Decrypt, Encrypt, KeysetCipher, StackCipher, StackCipherText};
 use zeroize::Zeroize;
@@ -32,8 +34,8 @@ fn declarations() {
     // A sequence takes no bind.
     let _ = sequence().each(tag()).bind(UniqueId(9u64));
 
-    // A sequence is not a side of a `zip`.
-    let _ = sequence().each(tag()).zip(tag());
+    // A sequence takes no index.
+    let _ = sequence().each(tag()).index(equality());
 
     // A sequence of ciphertexts with no path of their own is not a field.
     let _ = record()

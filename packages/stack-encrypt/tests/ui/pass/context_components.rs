@@ -7,7 +7,9 @@
 //! compiler refuses.
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::{DecryptFold, DecryptionDeclaration};
-use stack_encrypt::encrypt::{ciphertext, passthrough, Declaration as _, EncryptionDeclaration};
+use stack_encrypt::encrypt::{
+    ciphertext, equality, passthrough, Declaration as _, EncryptionDeclaration,
+};
 use stack_encrypt::{nonempty, segment, KeysetCipher, NonEmpty, StackCipher, StackCipherText};
 
 /// A declaration that can encrypt and decrypt.
@@ -170,6 +172,6 @@ fn main() {
     // A value in the clear has no context to need.
     encrypts(passthrough());
 
-    // The first side of a `zip` decrypts.
-    has_the_decrypt_step(ciphertext().zip(ciphertext()));
+    // A ciphertext with an index decrypts. The term is not opened.
+    has_the_decrypt_step(ciphertext().index(equality()));
 }

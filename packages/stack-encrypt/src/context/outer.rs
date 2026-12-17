@@ -4,7 +4,7 @@ use crate::context::path::PATH;
 use crate::context::{named, value_in, GivenComponents};
 use crate::encrypt::outputs;
 use crate::error::refusal::{self, Reason};
-use crate::{ContextPiece, Descriptor, Error, StackCipherText};
+use crate::{ContextPiece, Descriptor, Error, Label, LabelError, StackCipherText};
 
 /// The accumulator of the fold of a declaration: the context that the
 /// declaration says.
@@ -353,9 +353,27 @@ impl OuterContext {
     }
 
     /// The context of a term, or `None` when it has no component.
-    #[cfg(test)]
     pub(crate) fn term(&self) -> Option<ContextPiece<'static>> {
         tree(self.in_a_term())
+    }
+
+    /// The paths of the context as a [`Label`], and whether a partition
+    /// follows them. A query term records this label (`op::QueryToken`).
+    ///
+    /// # Errors
+    ///
+    /// The [`LabelError`] of the first segment that is not plain text, or
+    /// `LabelError::Empty` when the context has no path.
+    pub(crate) fn term_label(&self) -> Result<(Label, bool), LabelError> {
+        let paths = self.record_paths.iter().chain(self.paths.iter().rev());
+        let segments = paths
+            .map(|path| match &path.value {
+                Some(ContextPiece::Text(text)) => Ok(text.as_ref()),
+                _ => Err(LabelError::NotText),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let label = Label::new(segments)?;
+        Ok((label, !self.partitions.is_empty()))
     }
 
     /// The context of a ciphertext, or `None` when it has no component.

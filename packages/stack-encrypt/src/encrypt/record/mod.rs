@@ -17,7 +17,7 @@
 mod field;
 mod sink;
 
-pub(crate) use field::FieldContext;
+pub(crate) use field::{FieldContext, UnderAFieldPath};
 pub use field::{FieldDeclaration, TakesTheBind, TakesThePartition, WithField, WithPassthrough};
 
 use crate::__private::PrivateTrait;

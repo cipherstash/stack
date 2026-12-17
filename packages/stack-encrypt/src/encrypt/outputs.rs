@@ -1,12 +1,14 @@
 //! The outputs of one value, in a stack ciphertext.
 //!
-//! A `ciphertext()` and a `passthrough()` each encrypt one value into a
-//! map: each node under its output key. Each of them writes one output. On
-//! decryption, each of them takes the output that it opens out of the map.
-//! An output that neither takes is ignored.
+//! A `ciphertext()`, a `passthrough()`, and an index each encrypt one
+//! value into a map: each node under its output key. Each of them writes
+//! one output. On decryption, a `ciphertext()` and a `passthrough()` each
+//! take the output that they open out of the map. An output that neither
+//! takes is ignored, such as a term.
 //!
 //! The keys are the ones that a record described as data uses: `c` for the
-//! ciphertext, and `passthrough` for a value in the clear. The refusals are
+//! ciphertext, `passthrough` for a value in the clear, and the key of an
+//! index for its term, such as `eq`. The refusals are
 //! the ones that such a record reports too.
 
 use crate::error::refusal::{self, Reason};
@@ -25,6 +27,12 @@ pub(crate) fn ciphertext(sealed: StackCipherText) -> StackCipherText {
 /// One output: a value in the clear, under `passthrough`.
 pub(crate) fn passthrough(frame: PassthroughFrame) -> StackCipherText {
     one(PASSTHROUGH, CipherText::Passthrough(frame))
+}
+
+/// One output: a term, under `key`, the key of its index
+/// ([`IndexSpec::key`](crate::target::IndexSpec::key)).
+pub(crate) fn term(key: &str, bytes: Vec<u8>) -> StackCipherText {
+    one(key, CipherText::Term(crate::Term::new(bytes)))
 }
 
 /// `outputs` with one more node for each label: the frame of its value,
@@ -58,8 +66,8 @@ fn one(key: &str, node: StackCipherText) -> StackCipherText {
 ///
 /// # Errors
 ///
-/// An internal error when either side is not a map. Each side of a `zip`
-/// returns a map, so that is a bug in this crate.
+/// An internal error when either side is not a map. A ciphertext and an
+/// index each return a map, so that is a bug in this crate.
 pub(crate) fn join(
     first: StackCipherText,
     second: StackCipherText,

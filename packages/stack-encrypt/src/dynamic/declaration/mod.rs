@@ -63,19 +63,6 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// }
 /// ```
 ///
-/// The data can be a passthrough. A passthrough is not a side of a
-/// [`zip`](Declaration::zip), so this type is not one either. A
-/// [`DynamicCiphertext`] is:
-///
-/// ```compile_fail
-/// use stack_encrypt::dynamic::DynamicDeclaration;
-/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
-///
-/// fn with_another(data: DynamicDeclaration) {
-///     let both = data.zip(ciphertext());
-/// }
-/// ```
-///
 /// # Where the data differs from a declaration in Rust
 ///
 /// The data runs the code of a declaration in Rust: the same adapters,
@@ -86,7 +73,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// |---|---|---|
 /// | A rule is checked when the program compiles: the order of the context, the kind of a partition or a bind, a segment that is not empty, a value that is not empty | The same rules are checked when the data is read. serde refuses data that breaks one | The data does not exist before the program runs |
 /// | `path`, `partition` and `bind` add to the context | Those methods do not compile on the data | The data has its whole context. A method would add its value after the bind |
-/// | A declaration with a ciphertext is a side of a `zip` | `zip` does not compile on this type. It compiles on a [`DynamicCiphertext`] | The data says its operation only when the program runs, and it can be a passthrough |
+/// | A ciphertext takes an index, with `index(..)` | `index(..)` does not compile on the data. The data has no form for an index yet | The form of an index as data is not built |
 /// | A [`given`](crate::context::given()) value comes with each call. Its type cannot be empty | Each value is in the data | The data has no form yet for a value that comes with a call. That form is not built |
 /// | A label can be `given`. At decryption, the encrypted value then gives its value, and [`expect`](crate::decrypt::DecryptCall::expect) says what the caller expects | A label has its value in the data. At decryption, the label must be that value. `expect` does not compile on the data | The data has no `given` value yet. So the value in the data is what the caller expects |
 /// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |

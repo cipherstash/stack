@@ -193,8 +193,8 @@ pub struct Sequence;
 /// When a `sequence()` is a field of a record, the declaration given to
 /// `each(..)` follows the rules of a field. See [`FieldDeclaration`].
 ///
-/// A `sequence()` cannot be a side of a [`zip`](Declaration::zip). A
-/// declaration that is data has no form for a `sequence()`: a
+/// A `sequence()` takes no [`index`](Declaration::index): the index goes on
+/// the ciphertext inside `each(..)`. A declaration that is data has no form for a `sequence()`: a
 /// `DynamicDeclaration` is never one.
 //
 // For maintainers: two decision records give the reasons for the rule in
