@@ -1,12 +1,13 @@
 //! The [`Zip`] adapter.
 
-use recipher_aead::plaintext::{Sink as _, Tee};
+use recipher_aead::plaintext::Tee;
 use recipher_aead::{Encrypt, Node, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, Decrypts};
+use crate::encrypt::traits::stage_any_shape;
 use crate::encrypt::{outputs, Declaration, EncryptFold, Encrypts, PathLabelling, WalkError};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -98,13 +99,10 @@ where
     }
 }
 
-/// A `zip` gives one value to both sides. So it encrypts a value that both
-/// sides encrypt.
-///
-/// The bounds on the two sides are what the compiler checks. The walk is
-/// one walk, into both sinks at once. So the value is walked as a value of
-/// any shape, and each side's sink checks the shape again when the code
-/// runs.
+/// A `zip` gives one value to both sides, so a `zip` encrypts a value that
+/// both sides encrypt. The compiler checks the bounds on the two sides.
+/// The value is then walked once, into the sinks of both sides at the same
+/// time.
 impl<A, B, V> Encrypts<V> for Zip<A, B>
 where
     A: Encrypts<V>,
@@ -112,7 +110,7 @@ where
     V: Encrypt,
 {
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        value.visit(self.sink(staged).checked()).map(drop)
+        stage_any_shape(self, value, staged)
     }
 }
 

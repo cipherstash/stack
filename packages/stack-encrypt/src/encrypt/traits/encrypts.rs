@@ -1,5 +1,7 @@
 //! The [`Encrypts`] trait.
 
+use recipher_aead::plaintext::Sink as _;
+
 use crate::encrypt::{EncryptFold, WalkError};
 
 /// A declaration that encrypts a value of the type `V`: the value has the
@@ -115,4 +117,27 @@ pub trait Encrypts<V>: EncryptFold {
     /// The refusal of the walk: the value's own error, or the reason that
     /// the sink refuses the value for.
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError>;
+}
+
+/// Walks `value` into the checked sink of `declaration`. The sink keeps
+/// what it stages in `staged`.
+///
+/// Call this function from an impl of [`Encrypts`] that takes a value of
+/// any shape, such as the impl for a declaration that is data. The checked
+/// sink accepts every shape. When the sink of
+/// `declaration` takes one shape only, the checked sink refuses each other
+/// shape when the code runs. When the sink takes every shape, the checked
+/// sink refuses nothing.
+pub(crate) fn stage_any_shape<D, V>(
+    declaration: &D,
+    value: V,
+    staged: &mut D::StagedPlaintext,
+) -> Result<(), WalkError>
+where
+    D: EncryptFold,
+    V: crate::Encrypt,
+{
+    // The walk's `Ok` value can borrow `declaration` and `staged`, so the
+    // function drops that value here.
+    value.visit(declaration.sink(staged).checked()).map(drop)
 }

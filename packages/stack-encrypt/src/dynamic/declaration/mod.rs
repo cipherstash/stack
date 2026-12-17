@@ -15,7 +15,6 @@ mod serialize;
 mod value;
 
 use recipher_aead::decrypt::Either;
-use recipher_aead::plaintext::Sink as _;
 use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
 use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
@@ -28,6 +27,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
+use crate::encrypt::traits::stage_any_shape;
 use crate::encrypt::{
     passthrough, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Passthrough,
     PathLabelling, WalkError,
@@ -289,16 +289,16 @@ impl EncryptionDeclaration for DynamicDeclaration {}
 /// For the same reasons, the data can decrypt.
 impl DecryptionDeclaration for DynamicDeclaration {}
 
-/// The data says the operation only when the code runs. So it takes a
-/// value of any shape for the compiler, and the walk goes into the checked
-/// sink of the operation. That sink refuses, when the code runs, a shape
-/// that the operation does not take.
+/// The data names its operation only when the code runs, so the data
+/// takes a value of any shape. The value goes to the sink of that
+/// operation. A ciphertext and a passthrough in the data each take a value
+/// of every shape.
 impl<V> Encrypts<V> for DynamicDeclaration
 where
     V: Encrypt,
 {
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        value.visit(self.sink(staged).checked()).map(drop)
+        stage_any_shape(self, value, staged)
     }
 }
 

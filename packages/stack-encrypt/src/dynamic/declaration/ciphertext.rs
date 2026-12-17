@@ -1,6 +1,5 @@
 //! A ciphertext and its context, as data: [`DynamicCiphertext`].
 
-use recipher_aead::plaintext::Sink as _;
 use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
 use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
@@ -15,6 +14,7 @@ use crate::context::bind::unique_id_value;
 use crate::context::partition::tenant_id_value;
 use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
+use crate::encrypt::traits::stage_any_shape;
 use crate::encrypt::{
     ciphertext, Bind, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
     Partition, Path, PathLabelling, WalkError, ZipDeclaration,
@@ -222,16 +222,16 @@ impl EncryptionDeclaration for DynamicCiphertext {}
 /// The data can decrypt too.
 impl DecryptionDeclaration for DynamicCiphertext {}
 
-/// The data takes a value of any shape for the compiler. A value in the
-/// data form has no type that says its shape. So the walk goes into the
-/// checked sink of a [`ciphertext()`], which refuses, when the code runs,
-/// a shape that a ciphertext does not take.
+/// The data takes a value of any shape. A value in the data form has no
+/// type that says its shape, so the compiler checks nothing here. The
+/// value goes to the sink of a [`ciphertext()`]. That sink takes every
+/// shape, and seals a struct or a list as a tree of values.
 impl<V> Encrypts<V> for DynamicCiphertext
 where
     V: Encrypt,
 {
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        value.visit(self.sink(staged).checked()).map(drop)
+        stage_any_shape(self, value, staged)
     }
 }
 

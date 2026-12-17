@@ -10,5 +10,6 @@ pub(crate) use encryption::walk;
 #[cfg(test)]
 pub(crate) use encryption::walk_refusal;
 pub use encryption::EncryptionDeclaration;
+pub(crate) use encrypts::stage_any_shape;
 pub use encrypts::Encrypts;
 pub use fold::{EncryptFold, WalkError};

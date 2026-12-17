@@ -183,10 +183,11 @@ pub(crate) fn walk_refusal(error: WalkError) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use recipher_aead::plaintext::{AnySink, Error as _, MapSink as _, Sink as _, SourceError};
+    use recipher_aead::plaintext::{AnySink, Error as _, MapSink as _, SourceError};
 
     use super::*;
     use crate::context::OuterContext;
+    use crate::encrypt::traits::stage_any_shape;
     use crate::encrypt::{ciphertext, outputs, passthrough, Declaration};
     use crate::tests::cipher;
     use crate::{segment, CipherText, Encrypt};
@@ -276,14 +277,15 @@ mod tests {
 
     impl<A> EncryptionDeclaration for Unchecked<A> where A: EncryptFold {}
 
-    /// It takes a value of any shape, as a declaration that is data does.
+    /// `Unchecked` takes a value of any shape, as a declaration that is data
+    /// does.
     impl<A, V> Encrypts<V> for Unchecked<A>
     where
         A: EncryptFold,
         V: Encrypt,
     {
         fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-            value.visit(self.sink(staged).checked()).map(drop)
+            stage_any_shape(self, value, staged)
         }
     }
 
