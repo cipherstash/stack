@@ -932,9 +932,10 @@ The rules for the change:
 - One word names one thing, in the name of a trait, a method, or a type:
   "scalar", not "leaf", and "passthrough", not "clear".
 
-Today `Sink` is one trait with every shape in it. So a declaration cannot
-say that it takes only a scalar, or only a map. A value of the wrong shape
-is refused when the code runs. Each sink has methods that only refuse.
+Before the change, `Sink` was one trait with every shape in it. So a
+declaration could not say that it takes only a scalar, or only a map. A
+value of the wrong shape was refused when the code ran. Each sink had
+methods that only refused.
 
 `Sink` is split, one trait for each shape. A value gets a trait for its
 shape:
@@ -1031,11 +1032,25 @@ differ. Each of the two methods is still checked against the sink that it
 takes. A sink of one shape still refuses the other shapes when the code
 runs.
 
-`ScalarOrNull` has two impls, both in `recipher-aead`: one for each
-`Scalar`, and one for an `Option` of a `Scalar`. No type has an impl of its
-own. The trait must be in the crate that has `Scalar`. `stack-encrypt`
-cannot write those two impls for a trait of its own: the compiler refuses
-them, because `recipher-aead` could make an `Option` a `Scalar` later.
+`ScalarOrNull` has seven impls, all in `recipher-aead`. One is for each
+`Scalar`. One is for an `Option` of a `Scalar`, and one for a borrowed
+`Option` of one. Four are for a `Protected` or a `ProtectedRef` of such an
+`Option`, by value and by reference. The trait is sealed, so no other crate
+has an impl.
+
+The impl for an owned `Option<T>` needs `T: Scalar` only. The other five
+walk `T` by reference. So each needs `T: EncryptRef` and `&T: Scalar`, and
+a `Protected` needs `T: Zeroize` too.
+
+An enum that derives `Encrypt` meets the first two. A derived newtype meets them only when a borrow of its
+inner type is a `Scalar`. A borrow of each scalar of `recipher-aead` is
+one. So an owned `Option` of such a newtype can be a `ScalarOrNull` when
+a borrowed one is not.
+
+The trait must be in the crate that has `Scalar`.
+`stack-encrypt` cannot write the impls for a trait of its own: the
+compiler refuses them, because `recipher-aead` could make an `Option` a
+`Scalar` later.
 
 `ScalarOrNull` is sealed: no crate outside `recipher-aead` implements it.
 Decided on 17 December 2026. The seal is built, with the clean-up of the
@@ -2313,8 +2328,8 @@ before that step. It has four parts:
    - The checks of `DEPTH` on each `Scalar` type stay. The compiler does
      not check that the `DEPTH` of a hand-written impl agrees with its
      shape.
-   - The docs of `Sink` say that a sink implements the trait of each shape
-     that it takes, and no other.
+   - The docs of `Sink` say that a sink of one shape implements the trait
+     of that shape only. The changelog entry of the split says the same.
 
 Each part writes its own entries under `[Unreleased]` in the changelogs
 of the crates that it changes. Part 2 wrote entries for `recipher-aead`,
