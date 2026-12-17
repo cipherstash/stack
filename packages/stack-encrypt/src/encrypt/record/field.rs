@@ -758,8 +758,13 @@ where
 /// # Errors
 ///
 /// [`Error::ContextMismatch`] when two copies of one label have two
-/// values. It has the first copy that differs from the copy of the first
-/// field, in the order of the declaration.
+/// values. The error has the first copy that differs from the first copy
+/// that is read as a value.
+///
+/// The copies are read in the order of the declaration. A field in the
+/// clear, a field with no copy, and a copy that is not a value are
+/// skipped. So the copy that the others must equal is not always the copy
+/// of the first field.
 fn copies_differ<R>(record: &R, encrypted: &StackCipherText) -> Option<Error>
 where
     R: RecordFields,
