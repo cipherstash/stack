@@ -195,11 +195,6 @@ fn bytes_to_js<'e>(env: &'e Env, bytes: &[u8]) -> Result<Unknown<'e>> {
     Buffer::from(bytes.to_vec()).into_unknown(env)
 }
 
-/// Read a term node's bytes.
-///
-/// Out of line, so the frame of the recursive [`node_from_js`] does not
-/// grow (see [`node_to_js`]).
-#[inline(never)]
 /// Reads the value of a passthrough node or of a label node.
 fn payload_from_js<P: NapiPassthrough>(obj: &Object<'_>, depth: usize) -> Result<P> {
     // `undefined` is a *faithful* projection here (`P = ()` and
@@ -217,6 +212,11 @@ fn payload_from_js<P: NapiPassthrough>(obj: &Object<'_>, depth: usize) -> Result
     P::from_js(value, depth + 1)
 }
 
+/// Read a term node's bytes.
+///
+/// Out of line, so the frame of the recursive [`node_from_js`] does not
+/// grow (see [`node_to_js`]).
+#[inline(never)]
 fn term_from_js(obj: &Object<'_>) -> Result<Term> {
     let buf = BufferSlice::from_unknown(own_field(obj, V_KEY)?)?;
     Ok(Term::new(buf.to_vec()))
