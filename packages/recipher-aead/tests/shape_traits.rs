@@ -62,21 +62,30 @@ mod given_a_scalar {
 
     #[test]
     fn it_walks_into_a_sink_that_takes_a_scalar_only() {
-        assert_eq!(42i64.visit_scalar(i64::sink()).ok(), Some(42));
+        assert_eq!(
+            42i64.visit_scalar(i64::sink()).ok(),
+            Some(42),
+            "the sink of an i64 should read the scalar back"
+        );
     }
 
     #[test]
     fn it_walks_by_reference_into_the_same_sink() {
         let text = String::from("ada");
 
-        assert_eq!((&text).visit_scalar(String::sink()).ok(), Some(text));
+        assert_eq!(
+            (&text).visit_scalar(String::sink()).ok(),
+            Some(text),
+            "a borrowed string should walk as the same scalar"
+        );
     }
 
     #[test]
     fn it_walks_as_a_scalar_or_a_null() {
         assert_eq!(
             7u32.visit_scalar_or_null(Option::<u32>::sink()).ok(),
-            Some(Some(7))
+            Some(Some(7)),
+            "a scalar should walk into a sink that takes a scalar or a null"
         );
     }
 
@@ -84,7 +93,8 @@ mod given_a_scalar {
     fn it_walks_into_a_sink_of_any_shape_as_the_same_scalar() {
         assert_eq!(
             42i64.visit(i64::sink().checked()).ok(),
-            42i64.visit_scalar(i64::sink()).ok()
+            42i64.visit_scalar(i64::sink()).ok(),
+            "the walk of any shape should give what the walk of a scalar gives"
         );
     }
 }
@@ -96,7 +106,8 @@ mod given_an_option_of_a_scalar {
     fn a_value_walks_as_the_scalar() {
         assert_eq!(
             Some(7u32).visit_scalar_or_null(Option::<u32>::sink()).ok(),
-            Some(Some(7))
+            Some(Some(7)),
+            "a `Some` should walk as the scalar inside it"
         );
     }
 
@@ -104,7 +115,8 @@ mod given_an_option_of_a_scalar {
     fn no_value_walks_as_a_null() {
         assert_eq!(
             None::<u32>.visit_scalar_or_null(Option::<u32>::sink()).ok(),
-            Some(None)
+            Some(None),
+            "a `None` should walk as a null"
         );
     }
 
@@ -115,7 +127,11 @@ mod given_an_option_of_a_scalar {
             .visit_scalar_or_null(FrameWriter::new(&mut by_shape))
             .expect("the frame writer takes a null");
 
-        assert_eq!(by_shape.risky_ref(), frame_of(None::<i64>).as_slice());
+        assert_eq!(
+            by_shape.risky_ref(),
+            frame_of(None::<i64>).as_slice(),
+            "a `None` should be the same null whichever walk writes it"
+        );
     }
 }
 
@@ -124,14 +140,22 @@ mod given_a_map {
 
     #[test]
     fn a_derived_struct_walks_into_a_sink_that_takes_a_map_only() {
-        assert_eq!(ada().visit_map(User::sink()).ok(), Some(ada()));
+        assert_eq!(
+            ada().visit_map(User::sink()).ok(),
+            Some(ada()),
+            "the sink of the struct should read the struct back"
+        );
     }
 
     #[test]
     fn a_derived_struct_walks_by_reference_into_the_same_sink() {
         let user = ada();
 
-        assert_eq!((&user).visit_map(User::sink()).ok(), Some(ada()));
+        assert_eq!(
+            (&user).visit_map(User::sink()).ok(),
+            Some(ada()),
+            "a borrowed struct should walk as the same map"
+        );
     }
 
     #[test]
@@ -143,7 +167,8 @@ mod given_a_map {
                 .clone()
                 .visit_map(BTreeMap::<String, u32>::sink())
                 .ok(),
-            Some(scores)
+            Some(scores),
+            "the sink of the map should read the map back"
         );
     }
 
@@ -154,7 +179,11 @@ mod given_a_map {
             .visit_map(FrameWriter::new(&mut by_shape))
             .expect("the frame writer takes a map");
 
-        assert_eq!(by_shape.risky_ref(), frame_of(ada()).as_slice());
+        assert_eq!(
+            by_shape.risky_ref(),
+            frame_of(ada()).as_slice(),
+            "the walk of a map should write the frame that the walk of any shape writes"
+        );
     }
 
     #[test]
@@ -171,8 +200,15 @@ mod given_a_map {
             .visit_map(FrameWriter::new(&mut by_shape))
             .expect("the frame writer takes a map");
 
-        assert_eq!(by_shape.risky_ref(), frame_of(tree()).as_slice());
-        assert!(Frame::parse(by_shape.risky_ref()).is_ok());
+        assert_eq!(
+            by_shape.risky_ref(),
+            frame_of(tree()).as_slice(),
+            "the walk of a map should write the frame that the walk of any shape writes"
+        );
+        assert!(
+            Frame::parse(by_shape.risky_ref()).is_ok(),
+            "the frame of a type that names itself should parse"
+        );
     }
 }
 
@@ -185,7 +221,8 @@ mod given_a_sequence {
 
         assert_eq!(
             values.clone().visit_seq(Vec::<Option<u32>>::sink()).ok(),
-            Some(values)
+            Some(values),
+            "the sink of the sequence should read the sequence back"
         );
     }
 
@@ -195,7 +232,8 @@ mod given_a_sequence {
 
         assert_eq!(
             (&values).visit_seq(Vec::<String>::sink()).ok(),
-            Some(values)
+            Some(values),
+            "a borrowed sequence should walk as the same sequence"
         );
     }
 }
@@ -207,7 +245,8 @@ mod given_a_derived_fieldless_enum {
     fn it_walks_into_a_sink_that_takes_a_scalar_only() {
         assert_eq!(
             Role::Member.visit_scalar(Role::sink()).ok(),
-            Some(Role::Member)
+            Some(Role::Member),
+            "the sink of the enum should read the variant back"
         );
     }
 
@@ -215,7 +254,8 @@ mod given_a_derived_fieldless_enum {
     fn it_walks_by_reference_into_the_same_sink() {
         assert_eq!(
             (&Role::Admin).visit_scalar(Role::sink()).ok(),
-            Some(Role::Admin)
+            Some(Role::Admin),
+            "a borrowed variant should walk as the same scalar"
         );
     }
 
@@ -225,7 +265,8 @@ mod given_a_derived_fieldless_enum {
             None::<Role>
                 .visit_scalar_or_null(Option::<Role>::sink())
                 .ok(),
-            Some(None)
+            Some(None),
+            "a `None` of the enum should walk as a null"
         );
     }
 }
@@ -241,28 +282,44 @@ mod given_a_value_of_any_shape {
     fn a_checked_scalar_sink_refuses_a_sequence_with_its_own_reason() {
         let refused = vec![1i32, 2].visit(i64::sink().checked());
 
-        assert_eq!(refusal(refused).as_deref(), Some("expected i64"));
+        assert_eq!(
+            refusal(refused).as_deref(),
+            Some("expected i64"),
+            "the sink of a scalar should refuse a sequence with its own reason"
+        );
     }
 
     #[test]
     fn a_checked_sequence_sink_refuses_a_scalar_with_its_own_reason() {
         let refused = 7i32.visit(Vec::<i64>::sink().checked());
 
-        assert_eq!(refusal(refused).as_deref(), Some("expected sequence"));
+        assert_eq!(
+            refusal(refused).as_deref(),
+            Some("expected sequence"),
+            "the sink of a sequence should refuse a scalar with its own reason"
+        );
     }
 
     #[test]
     fn a_checked_struct_sink_refuses_a_scalar_by_the_name_of_the_struct() {
         let refused = 7i32.visit(User::sink().checked());
 
-        assert_eq!(refusal(refused).as_deref(), Some("expected User"));
+        assert_eq!(
+            refusal(refused).as_deref(),
+            Some("expected User"),
+            "the sink of a struct should refuse a scalar by the name of the struct"
+        );
     }
 
     #[test]
     fn the_sink_of_an_element_refuses_a_wrong_shape_when_the_code_runs() {
         let refused = vec![vec![1i32]].visit_seq(Vec::<i64>::sink());
 
-        assert_eq!(refusal(refused).as_deref(), Some("expected i64"));
+        assert_eq!(
+            refusal(refused).as_deref(),
+            Some("expected i64"),
+            "the sink of an element should refuse a sequence where it takes a scalar"
+        );
     }
 }
 
@@ -299,7 +356,11 @@ mod given_a_passthrough {
         let bytes = passthrough_frame();
         let frame = Frame::parse(&bytes).expect("the frame is valid");
 
-        assert_eq!(frame_of(frame), bytes);
+        assert_eq!(
+            frame_of(frame),
+            bytes,
+            "the frame writer should write the passthrough tag, then the subtree"
+        );
     }
 
     #[test]
@@ -319,7 +380,11 @@ mod given_a_passthrough {
             Err(EncryptError::Shape(refusal)) => Some(refusal.reason()),
             _ => None,
         };
-        assert_eq!(reason, Some(Unencryptable::UnframablePassthrough));
+        assert_eq!(
+            reason,
+            Some(Unencryptable::UnframablePassthrough),
+            "a subtree that has no frame should be refused as unframable"
+        );
     }
 
     #[test]
@@ -328,7 +393,7 @@ mod given_a_passthrough {
             .passthrough()
             .and_then(|sink| vec![1u16, 2].visit(sink));
 
-        assert!(walked.is_ok());
+        assert!(walked.is_ok(), "a discarding sink should take a subtree");
     }
 }
 
@@ -346,7 +411,15 @@ mod given_two_sinks_that_share_a_walk {
             ))
             .expect("both sides take the struct");
 
-        assert_eq!(left.risky_ref(), right.risky_ref());
-        assert_eq!(left.risky_ref(), frame_of(ada()).as_slice());
+        assert_eq!(
+            left.risky_ref(),
+            right.risky_ref(),
+            "both sides of a tee should write the same frame"
+        );
+        assert_eq!(
+            left.risky_ref(),
+            frame_of(ada()).as_slice(),
+            "a tee should write the frame that one frame writer writes"
+        );
     }
 }
