@@ -248,7 +248,7 @@
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
 //! | [`ZipDeclaration`] | Can be a side of a `zip` | [`ciphertext()`], and every adapter here. [`passthrough()`], a record and a sequence are not |
 //! | [`EncryptFold`] | Has the steps of encryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has them, and every adapter here |
-//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], and an adapter or a sequence of a declaration that has it |
+//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has it, and every adapter here |
 //! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
 //! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
 //! | [`Encrypts<V>`](Encrypts) | Encrypts a value of the type `V` | Each declaration, for the values of the shape that it takes |

@@ -12,7 +12,7 @@ use crate::{ContextPiece, Label, NonEmpty};
 /// it.
 pub trait IntoPath: PrivateTrait {
     /// `outer` with this path before everything that it has. A path that
-    /// is not plain text makes `outer` refuse every operation.
+    /// is not plain text makes `outer` refuse every ciphertext under it.
     #[doc(hidden)]
     fn preceding(self, outer: OuterContext) -> OuterContext;
 }
@@ -62,14 +62,14 @@ impl IntoPath for PathSegment {
 ///
 /// This is the one place that puts a segment in a context. The text is
 /// checked here, each time a declaration runs. Text that is not plain
-/// makes `outer` refuse every operation.
+/// makes `outer` refuse every ciphertext under it.
 pub(crate) fn segment_preceding(text: Cow<'static, str>, mut outer: OuterContext) -> OuterContext {
     let segment = checked_segment(text, &mut outer);
     outer.preceded_by_path(segment)
 }
 
 /// The segment `text` as it is in a context. Text that is not plain makes
-/// `outer` refuse every operation.
+/// `outer` refuse every ciphertext under it.
 fn checked_segment(text: Cow<'static, str>, outer: &mut OuterContext) -> ContextPiece<'static> {
     if let Err(why) = Label::check_segment(0, &text) {
         outer.refuse_path(why);

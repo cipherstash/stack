@@ -53,7 +53,8 @@ pub trait EncryptFold: Declaration {
     /// | Declaration | What its `fold_encrypt` does |
     /// |---|---|
     /// | An adapter | Adds its own component to `outer`, and calls `fold_encrypt` of the declaration inside it |
-    /// | A `ciphertext()` or a `passthrough()` | Reads its context from `outer`, and makes one key request for each leaf of the staged value |
+    /// | A `ciphertext()` | Reads its context from `outer`, and makes the key request for the one scalar that the walk staged |
+    /// | A `passthrough()` | Does not read `outer`, and makes no key request. The output is the staged value in the clear |
     /// | A record | For each field, calls `fold_encrypt` of the declaration of the field, under the context of the record |
     /// | A sequence | For each element, calls `fold_encrypt` of the declaration given to `each(..)`, with `outer` unchanged |
     ///

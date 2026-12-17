@@ -72,8 +72,8 @@ pub trait EncryptionDeclaration: EncryptFold {
     /// | When | What happens |
     /// |---|---|
     /// | `encrypt` is called | The value is walked once into the declaration's sink, with [`stage`](Encrypts::stage) |
-    /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_encrypt`](EncryptFold::fold_encrypt) starts with no component in the outer context: each adapter adds its component, and each operation makes its key requests |
-    /// | The `Pending` is awaited | The keys are requested, as one batch. Each operation then seals what the walk staged |
+    /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_encrypt`](EncryptFold::fold_encrypt) starts with no component in the outer context. Each adapter adds its component. A record or a sequence folds each declaration inside it. Each [`ciphertext()`](crate::encrypt::ciphertext) makes its key request, and a [`passthrough()`](crate::encrypt::passthrough) makes none |
+    /// | The `Pending` is awaited | The keys are requested, as one batch. Each `ciphertext()` then seals what the walk staged |
     ///
     /// ```
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};

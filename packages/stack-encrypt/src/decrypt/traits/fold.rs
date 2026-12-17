@@ -54,7 +54,8 @@ pub trait DecryptFold: Declaration {
     /// | Declaration | What its `fold_decrypt` does |
     /// |---|---|
     /// | An adapter | Adds its own component to `outer`, and calls `fold_decrypt` of the declaration inside it |
-    /// | A `ciphertext()` or a `passthrough()` | Takes its own output out of `encrypted`. Reads its context from `outer`, and makes one key request for each leaf of that output |
+    /// | A `ciphertext()` | Takes its own output out of `encrypted`. Reads its context from `outer` and its labels from that output, and makes the key request for the one sealed scalar |
+    /// | A `passthrough()` | Takes its own output out of `encrypted`, and reads the value in the clear. Does not read `outer`, and makes no key request |
     /// | A record | Takes the outputs of each field out of `encrypted`, by the name of the field. For each field, calls `fold_decrypt` of the declaration of the field, under the context of the record |
     /// | A sequence | Takes the elements out of `encrypted`. For each element, calls `fold_decrypt` of the declaration given to `each(..)`, with `outer` unchanged |
     ///

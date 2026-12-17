@@ -313,8 +313,9 @@ where
     /// This call as a [`Pending`], to merge with other calls.
     ///
     /// The call has every value that it needs, so the declaration is
-    /// folded now: each operation takes its output and makes its key
-    /// requests. Nothing is sent until the `Pending` is awaited.
+    /// folded now: each [`ciphertext()`](crate::encrypt::ciphertext) in it
+    /// takes its output and makes its key request. Nothing is sent until
+    /// the `Pending` is awaited.
     ///
     /// The `Pending` is marked as plaintext. When it is merged with other
     /// calls and a later one fails, the value that this call decrypted is

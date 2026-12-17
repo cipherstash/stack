@@ -1,8 +1,9 @@
 //! A declaration in Rust, written as data.
 //!
 //! Each adapter adds its own to an `OuterContext` and asks the declaration
-//! inside it, as the adapters do for encryption. The operation then reads
-//! the context back: text is a path, and a pair is a partition or a bind.
+//! inside it, as the adapters do for encryption. A `ciphertext()` then
+//! reads the context back. Text is a path. A pair is a partition or a
+//! bind.
 
 use serde::ser::Error as _;
 use serde::{Serialize, Serializer};

@@ -24,10 +24,10 @@
 //! | | Encryption | Decryption |
 //! |---|---|---|
 //! | 1 | The value is walked into the declaration's sink | Each adapter adds its component to the outer context |
-//! | 2 | Each adapter adds its component to the outer context | Each operation takes its output, reads each label from its outputs, and makes its key requests |
-//! | 3 | Each operation makes its key requests | |
+//! | 2 | Each adapter adds its component to the outer context | Each `ciphertext()` takes its output, reads each label from its outputs, and makes its key request. Each `passthrough()` takes its value in the clear |
+//! | 3 | Each `ciphertext()` makes its key request | |
 //! | 4 | The keys are requested, as one batch | The keys are requested, as one batch |
-//! | 5 | Each operation seals what the walk staged | Each operation opens its output |
+//! | 5 | Each `ciphertext()` seals what the walk staged | Each `ciphertext()` opens its output |
 //! | 6 | | The opened value is walked into the sink of the type that the caller names |
 //!
 //! Steps 1 to 3 run when `encrypt` or `decrypt` is called. Nothing is
