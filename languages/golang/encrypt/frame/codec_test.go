@@ -299,6 +299,8 @@ func TestCipherTextTermAndPassthroughBytes(t *testing.T) {
 		{"passthrough", value.Plain{V: nil}, []byte{0x05, 1, 0, 0, 0, 0x00}},
 		{"term in a sequence", []any{Term{1}}, []byte{0x03, 1, 0, 0, 0, 0x08, 1, 0, 0, 0, 1}},
 		{"term in a map", map[string]any{"eq": Term{1}}, []byte{0x04, 1, 0, 0, 0, 2, 0, 0, 0, 'e', 'q', 0x08, 1, 0, 0, 0, 1}},
+		{"label", Label{V: nil}, []byte{0x09, 1, 0, 0, 0, 0x00}},
+		{"label in a map", map[string]any{"id": Label{V: nil}}, []byte{0x04, 1, 0, 0, 0, 2, 0, 0, 0, 'i', 'd', 0x09, 1, 0, 0, 0, 0x00}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			buf, err := EncodeCipherText(testLeaves(), tc.tree)
@@ -314,6 +316,31 @@ func TestCipherTextTermAndPassthroughBytes(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tc.tree) {
 				t.Fatalf("got %#v, want %#v", got, tc.tree)
+			}
+		})
+	}
+}
+
+// writesNothing is an Encryptable that writes no value.
+type writesNothing struct{}
+
+func (writesNothing) EncryptValue(Encoder) error { return nil }
+
+// The encoder refuses a passthrough or a label whose value writes no value,
+// and the error names the kind of node.
+func TestCipherTextRefusesAValueNodeWithNoValue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tree any
+		want string
+	}{
+		{"passthrough", value.Plain{V: writesNothing{}}, "exactly one complete passthrough value, and wrote 0"},
+		{"label", Label{V: writesNothing{}}, "exactly one complete label value, and wrote 0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := EncodeCipherText(testLeaves(), tc.tree)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want an error with %q", err, tc.want)
 			}
 		})
 	}

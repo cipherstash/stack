@@ -591,6 +591,7 @@ impl RecordTree for StackCipherText {
             CipherText::Map(entries) => Children::Map(entries),
             CipherText::Passthrough(_)
             | CipherText::Term(_)
+            | CipherText::Label(_)
             | CipherText::Single(_)
             | CipherText::EmptySequence(_)
             | CipherText::EmptyMap(_) => Children::None,
@@ -953,6 +954,7 @@ fn stored_kind(tree: &StackCipherText) -> Found {
         CipherText::Sequence(_) => Found::Kind(ValueKind::Array),
         CipherText::Passthrough(_) => Found::Passthrough,
         CipherText::Term(_) => Found::Term,
+        CipherText::Label(_) => Found::Label,
         CipherText::Map(_) => Found::Kind(ValueKind::Object),
         CipherText::Single(_) | CipherText::EmptySequence(_) | CipherText::EmptyMap(_) => {
             Found::Sealed

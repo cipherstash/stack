@@ -2060,7 +2060,7 @@ mod json_plaintext {
             let refused: Result<JsonDocument, _> =
                 rt.block_on(async { source.encrypt_into_with_context(&keyset, empty).await });
             assert!(
-                matches!(refused, Err(Error::Plan(PlanError::EmptyPart))),
+                matches!(refused, Err(Error::Plan(PlanError::EmptyComponent))),
                 "an empty scope is refused: {refused:?}"
             );
         });
@@ -2108,7 +2108,7 @@ mod json_plaintext {
             let refused: Result<JsonDocument, _> =
                 rt.block_on(async { keyset.run(description, source, context).await });
             assert!(
-                matches!(refused, Err(Error::Plan(PlanError::EmptyPart))),
+                matches!(refused, Err(Error::Plan(PlanError::EmptyComponent))),
                 "an empty scope is refused: {refused:?}"
             );
         });

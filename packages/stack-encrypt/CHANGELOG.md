@@ -7,7 +7,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A declaration encrypts and decrypts a value or a record, under a
+  context.** A declaration says how a value is sealed, and under which
+  context. The value is walked once.
+  - `encrypt::ciphertext()` seals a value, and `encrypt::passthrough()`
+    keeps it in the clear. The `encrypt::Declaration` trait adds a context
+    component to one: `path`, then `partition`, then `bind`. The compiler
+    refuses another order, and a ciphertext with no path.
+  - A path segment is a `context::PathSegment`, which the `segment!` macro
+    checks when the program compiles. A partition is a
+    `context::TenantId`, and a bind is a `context::UniqueId`. Each is a
+    pair of its name and its value in the context.
+  - A value in a declaration is never empty: an integer, or a value that
+    implements `IntoNonEmpty`. `context::given::<T>()` takes the value
+    from the caller at each call, with `with_partition` or `with_bind`.
+    `context::label(..)` keeps a component beside the sealed value, so
+    that decryption reads it back.
+  - `EncryptionDeclaration::encrypt` returns an `encrypt::EncryptCall`,
+    and `decrypt::DecryptionDeclaration::decrypt` returns a
+    `decrypt::DecryptCall`. `DecryptCall::expect` says what the caller
+    expects a label to be.
+  - `encrypt::record()` is a record: a value with named fields, each with
+    a declaration of its own, added with `field` or `passthrough`. A
+    record whose fields repeat a name, or that has two ciphertext fields
+    of one context, is refused before the value is walked. A record that
+    lacks a field does not decrypt.
+  - With the `dynamic` feature, `dynamic::DynamicDeclaration` reads a
+    declaration from data, and a declaration in Rust is written as the
+    same data. A declaration with no lossless form as data is refused with
+    `dynamic::NotDynamic`.
+
+- **The ciphertext tree has a label node.** A label is a part of a context
+  that is safe to show, such as a field path or a row ID. It is kept
+  beside what it is bound to.
+  - `CipherText::Label` contains the frame of the label's value. The map
+    key above the node says which label it is.
+  - `sealed::transcode::Visitor` has a method `label` for that frame. The
+    tree's reader calls it. The default refuses the label.
+  - A label needs no data key. It counts as nothing sealed.
+  - A record or a row that is a label is refused, naming `Found::Label`.
+  - A declaration writes a label for a value that `context::label(..)`
+    takes, and reads it back as context at decryption. The record path
+    writes no label.
+
 ### Changed
+
+- **Breaking: a value that the caller gives cannot be empty, by its
+  type.** A `given` partition or bind takes the bound that a value in the
+  declaration has, `IntoNonEmpty`: an integer, or a `NonEmpty` value. An
+  empty value was refused when the call ran. It is now a compile error, on
+  `with_partition` and `with_bind` of both calls, and in `expect`.
+  - `given::<TenantId<String>>()` no longer compiles. Write
+    `given::<TenantId<NonEmpty<String>>>()`, and give
+    `TenantId(NonEmpty::new(tenant)?)`. An integer is never empty, so
+    `given::<TenantId<u64>>()` is unchanged. The context, and so the
+    stored bytes, do not change.
+  - A declaration no longer gives `PlanError::EmptyComponent`. The older
+    context code still does, for an empty `Scope` or `Bind`.
+  - `TenantId` and `UniqueId` no longer implement `MaybeEmpty`.
+  - Two refusals of a value from the caller still come when the call runs,
+    after the value is walked and before any key is requested. A context
+    that is too long for a key descriptor is refused with
+    `Error::DescriptorTooLong`. A long value from the caller can cause it,
+    because a partition and a bind are still in the descriptor (#1566). A
+    labelled value that has no form in a frame is refused with
+    `label_kind`.
 
 - **`SealedValue` is the one type for one sealed value.** The type
   `Ciphertext` is removed. `keyset.encrypt` returns a `SealedValue`, and
@@ -1517,7 +1583,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `CallerContext` holds the scopes and the bindings apart, with `query()`
     and `stored()`. `AeadContext` is the stored context. An empty `Scope`
     or `Bind` is refused before any key is requested
-    (`PlanError::EmptyPart`).
+    (`PlanError::EmptyComponent`).
   - The dynamic record grammar has a plan-level `"bind"` key, a list of
     parts. A query on a plan with a binding is refused, `bind_in_query`,
     before any key is requested. `dynamic::record::Plan::with_bindings` and

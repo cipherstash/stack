@@ -63,12 +63,12 @@ error[E0277]: the trait bound `NonEmpty<&'static str>: From<&str>` is not satisf
    |          required by a bound introduced by this call
    |
    = help: the following other types implement trait `From<T>`:
-             `NonEmpty<Label>` implements `From<Label>`
              `NonEmpty<i128>` implements `From<i128>`
              `NonEmpty<i16>` implements `From<i16>`
              `NonEmpty<i32>` implements `From<i32>`
              `NonEmpty<i64>` implements `From<i64>`
              `NonEmpty<i8>` implements `From<i8>`
+             `NonEmpty<stack_encrypt::Label>` implements `From<stack_encrypt::Label>`
              `NonEmpty<u128>` implements `From<u128>`
              `NonEmpty<u16>` implements `From<u16>`
            and $N others

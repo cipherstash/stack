@@ -196,6 +196,10 @@ test-support = ["stack-kms/test-support"]
 # declaration or a call in a test. No dependency; a dev-dependency on this
 # crate with the feature on is enough.
 testing = []
+# Fuzz-only entry points for the cargo-fuzz harnesses in `fuzz/`, such as
+# `context::fuzz_value_in`. A Cargo feature, not `#[cfg(fuzzing)]`, so it is
+# a known cfg and never trips the `unexpected_cfgs` lint under `-D warnings`.
+fuzz = []
 # `stack_encrypt::eql_simulator`: Rust copies of what the database (EQL)
 # does to read a stored JSON document, so tests and examples run without
 # PostgreSQL. Production code does not use it. No dependency; turn it on in

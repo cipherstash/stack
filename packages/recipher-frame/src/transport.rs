@@ -15,15 +15,17 @@
 //! A ciphertext node is one byte of kind, then its payload: a sealed leaf
 //! as `u32` length and bytes, a container as `u32` count and children, a
 //! map entry as `u32` key length, key bytes and child, a passthrough as
-//! `u32` length and the frame of its subtree, and a term as `u32` length
-//! and bytes. The length before a passthrough's frame lets a reader skip
-//! the node without reading the frame. The kinds use `0x01`–`0x08`;
+//! `u32` length and the frame of its subtree, a term as `u32` length and
+//! bytes, and a label as `u32` length and the frame of its value. The
+//! length before a frame lets a reader skip the node without reading the
+//! frame. The kinds use `0x01`–`0x09`;
 //! `0x02` was the retired `CT_NONE` absence marker. It is never written and
 //! is rejected when read; `None` is encoded as a null leaf.
 //!
 //! The codec reads and writes a term node wherever the tree has one. Where
 //! a term may be is a rule of the tree, not of this encoding:
 //! [`walk`](recipher_aead::walk()) takes a term only as an entry of a map.
+//! The same holds for a label node.
 //!
 //! All lengths and counts are `u32` little-endian. Map keys are UTF-8.
 //!
@@ -66,6 +68,8 @@ pub const CT_EMPTY_SEQ: u8 = 0x06;
 pub const CT_EMPTY_MAP: u8 = 0x07;
 /// A search term: its length and its bytes.
 pub const CT_TERM: u8 = 0x08;
+/// A label: the length and frame of a part of a context.
+pub const CT_LABEL: u8 = 0x09;
 
 /// The retired absence marker. Kept out of the public table so nothing can
 /// write it; the decoder refuses it like any unknown kind. Named here only
@@ -490,7 +494,9 @@ where
                 add(total, encoded_len_inner(value, depth + 1)?)
             })
         }
-        CipherText::Passthrough(payload) => add(1, prefixed(payload.0.len())?),
+        CipherText::Passthrough(payload) | CipherText::Label(payload) => {
+            add(1, prefixed(payload.0.len())?)
+        }
         CipherText::Term(term) => add(1, prefixed(term.as_bytes().len())?),
     }
 }
@@ -566,6 +572,11 @@ where
         CipherText::Term(term) => {
             out.push(CT_TERM);
             write_bytes(out, term.as_bytes())?;
+        }
+        CipherText::Label(payload) => {
+            out.push(CT_LABEL);
+            // A label's value is one frame, checked as a passthrough's is.
+            encode_passthrough(payload, out, depth + 1)?;
         }
     }
     Ok(())
@@ -731,6 +742,11 @@ fn decode_ciphertext_inner<Leaf, E>(
                 reader.take(len)?.to_vec(),
             ))))
         }
+        // A label's value is one frame, read as a passthrough's is.
+        CT_LABEL => Ok(Some(CipherText::Label(decode_passthrough(
+            reader,
+            depth + 1,
+        )?))),
         tag => decode_ciphertext_leaf(tag, reader, leaves),
     }
 }
@@ -954,9 +970,15 @@ mod tests {
                 CT_PASSTHROUGH,
                 CT_EMPTY_SEQ,
                 CT_EMPTY_MAP,
-                CT_TERM
+                CT_TERM,
+                CT_LABEL
             ],
-            [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]
+            [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09]
+        );
+        // A label is the kind byte, the frame's length, then the frame.
+        assert_eq!(
+            encode(&CipherText::Label(frame(0))),
+            [CT_LABEL, 1, 0, 0, 0, tags::NULL]
         );
     }
 
@@ -1224,8 +1246,40 @@ mod tests {
     }
 
     #[test]
+    fn a_label_round_trips_as_an_entry_of_a_map() {
+        let ct: Ct = CipherText::Map(vec![
+            ("path".into(), CipherText::Label(frame(2))),
+            ("c".into(), CipherText::Single(leaf(1, 2))),
+        ]);
+        let CipherText::Map(entries) = round_trip(ct) else {
+            panic!("a map")
+        };
+        assert!(
+            matches!(&entries[0].1, CipherText::Label(value) if value.0 == frame(2).0),
+            "the label keeps its frame"
+        );
+        assert!(matches!(&entries[1].1, CipherText::Single(_)), "the leaf");
+    }
+
+    #[test]
+    fn a_malformed_label_is_refused() {
+        // A label with nothing behind it, a length cut short, a length past
+        // the end, and a frame with bytes left over.
+        assert!(decode(&[CT_LABEL]).is_err());
+        assert!(decode(&[CT_LABEL, 1, 0]).is_err());
+        assert!(decode(&[CT_LABEL, 5, 0, 0, 0, tags::NULL]).is_err());
+        assert!(decode(&[CT_LABEL, 2, 0, 0, 0, tags::NULL, tags::NULL]).is_err());
+        // A label with no length before its frame.
+        assert!(decode(&[CT_LABEL, tags::NULL]).is_err());
+        // The encoder refuses a value that is not one frame.
+        let mut out = Vec::new();
+        let not_a_frame: Ct = CipherText::Label(PassthroughFrame(vec![0xEF]));
+        assert!(encode_ciphertext(&not_a_frame, &mut out).is_err());
+    }
+
+    #[test]
     fn an_unknown_kind_is_refused() {
-        for kind in [0x00u8, 0x09, 0x7F, 0xF0, 0xFF] {
+        for kind in [0x00u8, 0x0A, 0x7F, 0xF0, 0xFF] {
             assert!(decode(&[kind, 1, 0, 0, 0, 0xAB]).is_err(), "{kind:#04x}");
         }
     }
@@ -1294,6 +1348,7 @@ mod tests {
             ),
             CipherText::Passthrough(payload) => CipherText::Passthrough(payload.clone()),
             CipherText::Term(term) => CipherText::Term(term.clone()),
+            CipherText::Label(payload) => CipherText::Label(payload.clone()),
         }
     }
 
@@ -1301,14 +1356,15 @@ mod tests {
     /// come from a small alphabet, so some maps repeat a key and the encoder
     /// refuses them.
     fn arbitrary_tree(g: &mut Gen, depth: usize) -> Node<Parts> {
-        let choices = if depth == 0 { 5 } else { 7 };
+        let choices = if depth == 0 { 6 } else { 8 };
         match u8::arbitrary(g) % choices {
             0 => CipherText::Single(arbitrary_parts(g)),
             1 => CipherText::EmptySequence(arbitrary_parts(g)),
             2 => CipherText::EmptyMap(arbitrary_parts(g)),
             3 => CipherText::Passthrough(frame(usize::arbitrary(g) % 3)),
             4 => CipherText::Term(Term::new(arbitrary_parts(g).0.concat())),
-            5 => CipherText::Sequence(
+            5 => CipherText::Label(frame(usize::arbitrary(g) % 3)),
+            6 => CipherText::Sequence(
                 (0..small(g))
                     .map(|_| arbitrary_tree(g, depth - 1))
                     .collect(),

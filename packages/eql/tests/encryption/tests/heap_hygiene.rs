@@ -683,7 +683,7 @@ mod owned_seals {
             let refused =
                 rt.block_on(async { keyset.run(description, source, empty_scope()).await });
             assert!(
-                matches!(refused, Err(Error::Plan(PlanError::EmptyPart))),
+                matches!(refused, Err(Error::Plan(PlanError::EmptyComponent))),
                 "an empty scope is refused: {refused:?}"
             );
         });
@@ -789,7 +789,7 @@ mod owned_seals {
             let refused =
                 rt.block_on(async { keyset.run(description, source, empty_scope()).await });
             assert!(
-                matches!(refused, Err(Error::Plan(PlanError::EmptyPart))),
+                matches!(refused, Err(Error::Plan(PlanError::EmptyComponent))),
                 "an empty scope is refused: {:?}",
                 refused.err()
             );

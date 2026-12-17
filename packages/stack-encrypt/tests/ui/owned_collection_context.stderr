@@ -7,7 +7,7 @@ error[E0277]: the trait bound `RequiredContext<u64>: AllowsNoContext` is not sat
    |             the trait `AllowsNoContext` is not implemented for `RequiredContext<u64>`
    |
 help: the following other types implement trait `AllowsNoContext`
-  --> src/context/input.rs
+  --> src/context/legacy/input.rs
    |
    | impl AllowsNoContext for NoCallerContext {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NoCallerContext`
@@ -35,7 +35,7 @@ error[E0277]: the trait bound `RequiredContext<u64>: AllowsNoContext` is not sat
    |             required by a bound introduced by this call
    |
 help: the following other types implement trait `AllowsNoContext`
-  --> src/context/input.rs
+  --> src/context/legacy/input.rs
    |
    | impl AllowsNoContext for NoCallerContext {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NoCallerContext`
@@ -61,7 +61,7 @@ error[E0277]: the trait bound `NoCallerContext: AcceptsContext` is not satisfied
    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `AcceptsContext` is not implemented for `NoCallerContext`
    |
 help: the following other types implement trait `AcceptsContext`
-  --> src/context/input.rs
+  --> src/context/legacy/input.rs
    |
    | impl<C> AcceptsContext for RequiredContext<C> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `RequiredContext<C>`
@@ -78,7 +78,7 @@ error[E0277]: the trait bound `NoCallerContext: AcceptsContext` is not satisfied
    |             required by a bound introduced by this call
    |
 help: the following other types implement trait `AcceptsContext`
-  --> src/context/input.rs
+  --> src/context/legacy/input.rs
    |
    | impl<C> AcceptsContext for RequiredContext<C> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `RequiredContext<C>`

@@ -2272,6 +2272,7 @@ dependencies = [
  "arbitrary",
  "libfuzzer-sys",
  "recipher-aead",
+ "recipher-frame",
  "serde_json",
  "stack-encrypt",
  "uuid",

@@ -62,6 +62,17 @@ pub enum Unencryptable {
     /// The value nests deeper than [`MAX_DEPTH`].
     #[error("value nests deeper than {MAX_DEPTH} levels")]
     TooDeep,
+    /// A map gave a key that the sink takes no entry for. A sink that
+    /// takes a fixed set of keys, such as the fields of a record, gives
+    /// this reason.
+    #[error("unknown key")]
+    UnknownKey,
+    /// A map ended without a key that the sink needs.
+    #[error("missing key")]
+    MissingKey,
+    /// The sink takes a map, and the value is not one.
+    #[error("value is not a map")]
+    NotAMap,
 }
 
 /// A value refused for its shape: the rule it broke, and where.
@@ -80,6 +91,15 @@ pub struct Refusal {
 }
 
 impl Refusal {
+    /// A refusal for `reason`, at `path` in the value.
+    ///
+    /// The sinks of this crate make their own refusals. This is for a sink
+    /// in another crate that refuses a value for its shape. A sink that
+    /// takes a fixed set of keys is one.
+    pub fn new(reason: Unencryptable, path: Path) -> Self {
+        Self { reason, path }
+    }
+
     /// The rule the value broke.
     pub fn reason(&self) -> Unencryptable {
         self.reason
@@ -366,6 +386,69 @@ impl Settle<'_> {
         match self.step {
             Under::Element(index) => steps.push(Step::Index(index)),
             Under::Entry(key) => steps.extend(key.map(|key| Step::Key(key.to_owned()))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod given_a_refusal_that_another_crate_makes {
+        use super::*;
+
+        fn unknown_key() -> Refusal {
+            Refusal::new(
+                Unencryptable::UnknownKey,
+                Path::new(vec![Step::Key(String::from("name"))]),
+            )
+        }
+
+        #[test]
+        fn keeps_the_reason() {
+            assert_eq!(
+                unknown_key().reason(),
+                Unencryptable::UnknownKey,
+                "the refusal should have the reason that it was made with"
+            );
+        }
+
+        #[test]
+        fn keeps_the_path() {
+            assert_eq!(
+                unknown_key().path().steps(),
+                [Step::Key(String::from("name"))],
+                "the refusal should have the path that it was made with"
+            );
+        }
+
+        #[test]
+        fn shows_the_reason_and_not_the_key() {
+            assert_eq!(
+                unknown_key().to_string(),
+                "unknown key",
+                "a key can be user data, so the text should not have it"
+            );
+        }
+    }
+
+    mod given_the_reasons_of_a_sink_with_fixed_keys {
+        use super::*;
+
+        #[test]
+        fn says_each_reason_in_plain_words() {
+            let texts = [
+                Unencryptable::UnknownKey,
+                Unencryptable::MissingKey,
+                Unencryptable::NotAMap,
+            ]
+            .map(|reason| reason.to_string());
+
+            assert_eq!(
+                texts,
+                ["unknown key", "missing key", "value is not a map"],
+                "each reason should have its own text"
+            );
         }
     }
 }

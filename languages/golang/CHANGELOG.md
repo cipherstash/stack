@@ -41,6 +41,16 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Added
 
+- **A ciphertext tree has a label node.** A label is a part of a context
+  that is safe to show, such as a field path or a row ID. It is kept
+  beside the value that it is bound to.
+  - The new type `frame.Label` has the label's value in `V`.
+    `frame.EncodeCipherText` writes it as kind `0x09`, then a `u32` length
+    and the value.
+  - `frame.Visitor` has a new method, `Label`. `frame.DefaultVisitor`
+    refuses a label, so a type that embeds it needs no change.
+  - Stack Encrypt writes no label yet.
+
 - **`frame.DecodeCipherText` reads a ciphertext tree with a visitor.**
   A type that is built from a ciphertext tree implements `frame.Visitor`:
   one method for each kind of node it stores. The type embeds

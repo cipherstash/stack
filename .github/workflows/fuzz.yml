@@ -130,6 +130,8 @@ jobs:
           - { task: "fuzz:json-wire", slug: json-wire }
           - { task: "fuzz:json-text", slug: json-text }
           - { task: "fuzz:label-parse", slug: label-parse }
+          - { task: "fuzz:ciphertext-decode", slug: ciphertext-decode }
+          - { task: "fuzz:label-value", slug: label-value }
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
@@ -180,6 +182,8 @@ jobs:
           - { task: "fuzz:json-wire",    slug: json-wire,    dir: packages/stack-encrypt, target: json_wire_decode }
           - { task: "fuzz:json-text",    slug: json-text,    dir: packages/stack-encrypt, target: json_text }
           - { task: "fuzz:label-parse", slug: label-parse, dir: packages/stack-encrypt, target: label_parse }
+          - { task: "fuzz:ciphertext-decode", slug: ciphertext-decode, dir: packages/stack-encrypt, target: ciphertext_decode }
+          - { task: "fuzz:label-value", slug: label-value, dir: packages/stack-encrypt, target: label_value }
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:

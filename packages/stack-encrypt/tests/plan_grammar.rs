@@ -361,7 +361,7 @@ async fn an_empty_scope_is_refused_before_any_key_request() {
     let written = Planned::new(&plan, user())
         .encrypt_into_with_context::<StackCipherText, _>(&keyset, Scope::new(""))
         .await;
-    assert_eq!(plan_error(written), PlanError::EmptyPart);
+    assert_eq!(plan_error(written), PlanError::EmptyComponent);
     let queried = plan
         .field("email")
         .unwrap()
@@ -374,7 +374,7 @@ async fn an_empty_scope_is_refused_before_any_key_request() {
     let opened =
         OwnedFrame::decrypt_from_with_context(Planned::new(&plan, stored), &keyset, Scope::new(""))
             .await;
-    assert_eq!(plan_error(opened), PlanError::EmptyPart);
+    assert_eq!(plan_error(opened), PlanError::EmptyComponent);
     assert_eq!(generates.load(Ordering::SeqCst), 0);
     assert_eq!(retrieves.load(Ordering::SeqCst), 0);
 }
@@ -754,14 +754,14 @@ async fn an_empty_batch_has_its_context_checked_before_any_key_request() {
     let refused = Planned::new(&users, none())
         .encrypt_into_with_context::<StackCipherText, _>(&keyset, Scope::new(""))
         .await;
-    assert_eq!(plan_error(refused), PlanError::EmptyPart);
+    assert_eq!(plan_error(refused), PlanError::EmptyComponent);
     let refused = OwnedFrame::decrypt_from_with_context(
         Planned::new(&users, stored_none()),
         &keyset,
         Scope::new(""),
     )
     .await;
-    assert_eq!(plan_error(refused), PlanError::EmptyPart);
+    assert_eq!(plan_error(refused), PlanError::EmptyComponent);
 
     let opened = record::decrypt(
         &cipher,

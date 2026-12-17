@@ -6604,6 +6604,7 @@ mod every_refusal_names_its_field_and_reason {
             (Found::Undefined, "undefined"),
             (Found::Passthrough, "a passthrough value"),
             (Found::Term, "a search term"),
+            (Found::Label, "a label"),
             (Found::Sealed, "an encrypted value"),
             (Found::Kind(ValueKind::Array), "an array"),
             (Found::Kind(ValueKind::UInt32), "a uint32"),

@@ -1423,7 +1423,7 @@ mod a_field_reference_of_a_record_with_its_own_scope {
             .encrypt(&keyset)
             .await;
         assert!(
-            matches!(refused, Err(Error::Plan(PlanError::EmptyPart))),
+            matches!(refused, Err(Error::Plan(PlanError::EmptyComponent))),
             "an empty outer scope is refused: {refused:?}"
         );
         // The inner record's scope, where it is the one that can be empty.
@@ -1457,7 +1457,7 @@ mod a_field_reference_of_a_record_with_its_own_scope {
             .encrypt(&keyset)
             .await;
         assert!(
-            matches!(refused, Err(Error::Plan(PlanError::EmptyPart))),
+            matches!(refused, Err(Error::Plan(PlanError::EmptyComponent))),
             "an empty inner scope is refused: {refused:?}"
         );
         assert_eq!(generates.load(Ordering::SeqCst), 0);

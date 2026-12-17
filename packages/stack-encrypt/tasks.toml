@@ -81,6 +81,25 @@ description = "Fuzz stack-encrypt's label parser and constructor, Label::parse a
 dir = "{{config_root}}/packages/stack-encrypt"
 run = "mise x --env test -- cargo +nightly fuzz run label_parse --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
 
+# Fuzz the transport decoder of a ciphertext tree
+# (`recipher_frame::decode_ciphertext`). A binding hands a stored tree in
+# these bytes, and a label node in it is not authenticated. The decoder must
+# never panic, an accepted tree must be written back as the same bytes, and
+# the value of each label in it is read as decryption reads it.
+["fuzz:ciphertext-decode"]
+description = "Fuzz the ciphertext tree's transport decoder, with its label nodes (libFuzzer, nightly, 60s default)"
+dir = "{{config_root}}/packages/stack-encrypt"
+run = "mise x --env test -- cargo +nightly fuzz run ciphertext_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+
+# Fuzz the reader of a label's value (`context::label`'s `value_in`, through
+# the `fuzz` feature's `context::fuzz_value_in`). Decryption reads the label
+# from the encrypted value, unauthenticated. The reader must never panic, and
+# a value it reads must be written to a frame and read back as itself.
+["fuzz:label-value"]
+description = "Fuzz the reader of a label's value, the frame in a label node (libFuzzer, nightly, 60s default)"
+dir = "{{config_root}}/packages/stack-encrypt"
+run = "mise x --env test -- cargo +nightly fuzz run label_value --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+
 # Rustdoc with warnings as errors: a broken intra-doc link or a rustdoc
 # warning fails the build. It builds twice. The first build documents
 # public items only, and only it warns when a public doc links to a

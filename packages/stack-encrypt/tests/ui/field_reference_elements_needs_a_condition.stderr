@@ -9,12 +9,13 @@ error[E0599]: no method named `encrypt` found for struct `EncryptedCustomerProfi
    |
    = help: items from traits can only be used if the trait is implemented and in scope
    = note: the following traits define an item `encrypt`, perhaps you need to implement one of them:
-           candidate #1: `TargetResolver`
-           candidate #2: `cipher::stream::AsyncStreamCipher`
-           candidate #3: `rustls::crypto::cipher::MessageEncrypter`
-           candidate #4: `rustls::server::server_conn::ProducesTickets`
-           candidate #5: `vitaminc_aead::encrypt::Encrypt`
-           candidate #6: `vitaminc_ore::scheme::OrderEncrypt`
+           candidate #1: `EncryptionDeclaration`
+           candidate #2: `TargetResolver`
+           candidate #3: `cipher::stream::AsyncStreamCipher`
+           candidate #4: `rustls::crypto::cipher::MessageEncrypter`
+           candidate #5: `rustls::server::server_conn::ProducesTickets`
+           candidate #6: `vitaminc_aead::encrypt::Encrypt`
+           candidate #7: `vitaminc_ore::scheme::OrderEncrypt`
 
 error[E0599]: no method named `encrypt` found for struct `stack_encrypt::field_reference::json::Elements<W, T, C, P>` in the current scope
   --> tests/ui/field_reference_elements_needs_a_condition.rs:27:10

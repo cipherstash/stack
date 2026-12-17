@@ -26,6 +26,7 @@ func (skimVisitor) EmptySequence([]byte) (struct{}, error)     { return struct{}
 func (skimVisitor) EmptyMap([]byte) (struct{}, error)          { return struct{}{}, nil }
 func (skimVisitor) Passthrough(value.Plain) (struct{}, error)  { return struct{}{}, nil }
 func (skimVisitor) Term(Term) (struct{}, error)                { return struct{}{}, nil }
+func (skimVisitor) Label(Label) (struct{}, error)              { return struct{}{}, nil }
 
 // The tree reader reads the shared corpus with two visitors. One reads
 // every node and one reads none. Both take each vector, refuse each
@@ -512,5 +513,26 @@ func TestTheDepthLimitIsTheSameForEveryVisitor(t *testing.T) {
 func TestDecodeCipherTextNeedsAVisitor(t *testing.T) {
 	if _, err := DecodeCipherText[int]([]byte{ctTerm, 0, 0, 0, 0}, nil); err == nil || errors.Is(err, ErrMalformed) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+type labelVisitor struct{ DefaultVisitor[any] }
+
+func (labelVisitor) Label(label Label) (any, error) { return label.V, nil }
+
+func TestAVisitorReadsALabelAndTheDefaultRefusesOne(t *testing.T) {
+	buf, err := EncodeCipherText(testLeaves(), Label{V: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeCipherText(buf, labelVisitor{})
+	if err != nil {
+		t.Fatalf("a visitor with a Label method reads a label: %v", err)
+	}
+	if got != "acme" {
+		t.Fatalf("the label's value: got %#v, want %q", got, "acme")
+	}
+	if _, err := DecodeCipherText(buf, leafVisitor{}); !errors.Is(err, ErrUnsupportedShape) {
+		t.Fatalf("the default refuses a label with ErrUnsupportedShape, got %v", err)
 	}
 }
