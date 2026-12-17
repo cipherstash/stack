@@ -7,7 +7,9 @@
 //! A `sequence()` differs from the other declarations in two ways:
 //!
 //! - A `sequence()` writes no output of its own. So a `sequence()` is not
-//!   an operation, as [`ciphertext()`](crate::encrypt::ciphertext) is.
+//!   an operation, as [`ciphertext()`](crate::encrypt::ciphertext) is. This
+//!   file is beside the operations because a `sequence()` also starts a
+//!   chain.
 //! - A `sequence()` adds nothing to the context. So a `sequence()` is not
 //!   an adapter, as [`path`](crate::encrypt::Declaration::path) is.
 

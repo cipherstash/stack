@@ -384,7 +384,6 @@ mod call;
 pub mod operations;
 pub(crate) mod outputs;
 pub mod record;
-mod sequence;
 pub mod traits;
 
 pub use adapters::{
@@ -392,9 +391,8 @@ pub use adapters::{
     Zip, ZipDeclaration,
 };
 pub use call::EncryptCall;
-pub use operations::{ciphertext, passthrough, Ciphertext, Passthrough};
+pub use operations::{ciphertext, passthrough, sequence, Ciphertext, Each, Passthrough, Sequence};
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
 };
-pub use sequence::{sequence, Each, Sequence};
 pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, WalkError};
