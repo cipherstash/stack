@@ -128,13 +128,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A declaration no longer gives `PlanError::EmptyComponent`. The older
     context code still does, for an empty `Scope` or `Bind`.
   - `TenantId` and `UniqueId` no longer implement `MaybeEmpty`.
-  - Two refusals of a value from the caller still come when the call runs,
-    after the value is walked and before any key is requested. A context
-    that is too long for a key descriptor is refused with
+  - One refusal of a value from the caller still comes when the call
+    runs. The refusal comes after the value is walked, before any key is
+    requested. A context that is too long for a key descriptor is refused with
     `Error::DescriptorTooLong`. A long value from the caller can cause it,
     because a partition and a bind are still in the descriptor (#1566). A
-    labelled value that has no form in a frame is refused with
-    `label_kind`.
+    labelled value with no form beside the ciphertext no longer compiles:
+    the next entry says how.
+- **Breaking: a label takes only a value with a form beside the
+  ciphertext (#2130).** Encryption writes the value of a labelled
+  `TenantId` or `UniqueId` beside the ciphertext. Before, a value of a
+  type of the caller's own was refused when the call ran, with the reason
+  `label_kind`, after the value was walked. Now it does not compile.
+  - The new trait `context::LabelValue` says what a label takes. Only
+    this crate implements it. A label takes:
+    - an integer, or an integer in a `NonEmpty`;
+    - text in a `NonEmpty`: a `&str` or a `String`;
+    - bytes in a `NonEmpty`: a `&[u8]`, a `Vec<u8>`, a `Cow<[u8]>`, a
+      `[u8; N]`, or a `&[u8; N]`;
+    - a `dynamic::DynamicValue`.
+  - The rule is the same for a label in the declaration and for a `given`
+    one.
+    The compiler says "a label cannot have a value of the type `..`".
+  - A label of a type of the caller's own must change. Label the text,
+    the bytes, or the integer inside the type instead:
+    `label(TenantId(nonempty!("eu")))`, or
+    `label(given::<TenantId<NonEmpty<String>>>())`.
+  - A partition or a bind that is not a label still takes a type of the
+    caller's own.
+  - No stored byte changes. A label that compiles is written as before.
 - **Breaking: a sink has one trait for each shape that it takes.**
   `recipher-aead` split its `Sink` trait, and this crate follows. No
   stored or wire byte changes, and no value is accepted or refused that

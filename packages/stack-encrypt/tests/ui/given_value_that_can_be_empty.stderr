@@ -159,6 +159,38 @@ error[E0277]: `Vec<u8>` can be empty
            and $N others
    = note: required for `Given<UniqueId<Vec<u8>>>` to implement `IntoBind`
 
+error[E0277]: a label cannot have a value of the type `&str`
+  --> tests/ui/given_value_that_can_be_empty.rs:63:26
+   |
+63 |         .partition(label(given::<TenantId<&'static str>>()));
+   |                    ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |                    |
+   |                    required by a bound introduced by this call
+   |
+   = help: the trait `LabelValue` is not implemented for `&str`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `Labelled<Given<TenantId<&str>>>` to implement `stack_encrypt::context::Label`
+note: required by a bound in `stack_encrypt::context::label`
+  --> src/context/label/mod.rs
+   |
+   | pub fn label<P>(value: P) -> Labelled<P>
+   |        ----- required by a bound in this function
+   | where
+   |     Labelled<P>: Label,
+   |                  ^^^^^ required by this bound in `label`
+
 error[E0277]: `&str` can be empty
   --> tests/ui/given_value_that_can_be_empty.rs:63:10
    |
@@ -179,6 +211,61 @@ error[E0277]: `&str` can be empty
            and $N others
    = note: required for `Given<TenantId<&str>>` to implement `IntoPartition`
 
+error[E0277]: a label cannot have a value of the type `&str`
+  --> tests/ui/given_value_that_can_be_empty.rs:63:10
+   |
+63 |         .partition(label(given::<TenantId<&'static str>>()));
+   |          ^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `&str`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `Labelled<Given<TenantId<&str>>>` to implement `stack_encrypt::context::Label`
+   = note: required for `Labelled<Given<TenantId<&str>>>` to implement `IntoPartition`
+
+error[E0277]: a label cannot have a value of the type `std::string::String`
+  --> tests/ui/given_value_that_can_be_empty.rs:66:21
+   |
+66 |         .bind(label(given::<UniqueId<String>>()));
+   |               ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |               |
+   |               required by a bound introduced by this call
+   |
+   = help: the trait `LabelValue` is not implemented for `std::string::String`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `Labelled<Given<UniqueId<std::string::String>>>` to implement `stack_encrypt::context::Label`
+note: required by a bound in `stack_encrypt::context::label`
+  --> src/context/label/mod.rs
+   |
+   | pub fn label<P>(value: P) -> Labelled<P>
+   |        ----- required by a bound in this function
+   | where
+   |     Labelled<P>: Label,
+   |                  ^^^^^ required by this bound in `label`
+
 error[E0277]: `std::string::String` can be empty
   --> tests/ui/given_value_that_can_be_empty.rs:66:10
    |
@@ -198,3 +285,26 @@ error[E0277]: `std::string::String` can be empty
              u128
            and $N others
    = note: required for `Given<UniqueId<std::string::String>>` to implement `IntoBind`
+
+error[E0277]: a label cannot have a value of the type `std::string::String`
+  --> tests/ui/given_value_that_can_be_empty.rs:66:10
+   |
+66 |         .bind(label(given::<UniqueId<String>>()));
+   |          ^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `std::string::String`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only those values have a form there
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `Labelled<Given<UniqueId<std::string::String>>>` to implement `stack_encrypt::context::Label`
+   = note: required for `Labelled<Given<UniqueId<std::string::String>>>` to implement `IntoBind`

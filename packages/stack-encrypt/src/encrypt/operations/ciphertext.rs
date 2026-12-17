@@ -251,7 +251,9 @@ impl Under {
     ///   an `OuterContext` that this crate made with no component.
     /// - [`Error::DescriptorTooLong`] when the descriptor of the context is
     ///   too long.
-    /// - `label_kind` when the value of a label has no frame.
+    /// - `label_kind` when the value of a label has no frame. No public
+    ///   call reaches this refusal: the compiler refuses a label whose
+    ///   value has no frame. See [`frame_of`].
     fn new(outer: &OuterContext) -> Result<Self, Error> {
         outer.check()?;
         let context = outer

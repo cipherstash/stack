@@ -12,10 +12,9 @@
 mod common;
 
 use common::{recording_cipher, RecordingSource};
-use stack_encrypt::context::{given, label, TenantId, UniqueId};
+use stack_encrypt::context::{given, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
-use stack_encrypt::error::refusal::Reason;
 use stack_encrypt::{
     segment, CipherText, ContextPiece, Descriptor, Error, IntoContext, MaybeEmpty, NonEmpty,
     StackCipher, StackCipherText,
@@ -354,54 +353,80 @@ mod given_a_value_that_makes_the_context_too_long {
     }
 }
 
-mod given_a_labelled_value_with_no_form_in_a_frame {
-    //! The value of a label is written to a frame beside the ciphertext.
-    //! Text, bytes and an integer have a form in a frame. A value of a type
-    //! of the caller's own may not. It is refused when the call runs, after
-    //! the value is walked, and before any key is requested.
+mod given_a_value_of_a_type_of_the_callers_own {
+    //! A partition or a bind that is not a label takes a value of a type of
+    //! the caller's own. Only a label needs a type that has a form beside
+    //! the ciphertext. `tests/ui/label_value_with_no_form.rs` has the label
+    //! that does not compile.
     use super::*;
 
-    /// A value whose context is the unit context, which has no form in a
-    /// frame.
-    struct Unit;
+    /// A region, whose context is its code as text.
+    struct Region(&'static str);
 
-    impl IntoContext<'static> for Unit {
+    impl IntoContext<'static> for Region {
         fn into_context(self) -> ContextPiece<'static> {
-            ContextPiece::Unit
+            ContextPiece::Text(self.0.into())
         }
     }
 
-    impl MaybeEmpty for Unit {
+    impl MaybeEmpty for Region {
         fn is_empty(&self) -> bool {
-            false
+            self.0.is_empty()
         }
+    }
+
+    /// The region `code`, proven not empty.
+    fn region(code: &'static str) -> NonEmpty<Region> {
+        NonEmpty::new(Region(code)).expect("the code is not empty")
     }
 
     #[tokio::test]
-    async fn refuses_it_before_any_key_is_requested() {
-        let (cipher, sent) = recording_cipher().await;
-        let tenant = TenantId(NonEmpty::new(Unit).expect("the value is not empty"));
-
-        let refused = ciphertext()
-            .path(segment!("users"))
-            .partition(label(given::<TenantId<NonEmpty<Unit>>>()))
+    async fn is_a_partition_that_the_caller_gives() {
+        let (cipher, _) = recording_cipher().await;
+        let email = || {
+            ciphertext()
+                .path(segment!("users"))
+                .partition(given::<TenantId<NonEmpty<Region>>>())
+        };
+        let encrypted = email()
             .encrypt(EMAIL, &cipher.default_keyset())
-            .with_partition(tenant)
+            .with_partition(TenantId(region("eu")))
+            .await
+            .expect("the call seals the value");
+
+        let opened: Result<String, _> = email()
+            .decrypt(encrypted, &cipher)
+            .with_partition(TenantId(region("eu")))
             .await;
 
-        let reason = match &refused {
-            Err(Error::Input(refusal)) => refusal.reason(),
-            _ => None,
-        };
         assert_eq!(
-            reason,
-            Some(Reason::LabelKind),
-            "expected the reason `label_kind`, got: {:?}",
-            refused.map(drop)
+            opened.ok().as_deref(),
+            Some(EMAIL),
+            "the same region should open the value"
         );
-        assert!(
-            sent.lock().expect("lock").generated().is_empty(),
-            "no key should be requested for a call that is refused"
+    }
+
+    #[tokio::test]
+    async fn is_a_bind_in_the_declaration() {
+        let (cipher, _) = recording_cipher().await;
+        let email = || {
+            ciphertext()
+                .path(segment!("users"))
+                .bind(UniqueId(region("eu")))
+        };
+        let encrypted = email()
+            .encrypt(EMAIL, &cipher.default_keyset())
+            .await
+            .expect("the call seals the value");
+
+        let opened: Result<String, _> = cipher
+            .decrypt(only_ciphertext(encrypted), ("users", ("unique_id", "eu")))
+            .await;
+
+        assert_eq!(
+            opened.ok().as_deref(),
+            Some(EMAIL),
+            "the context should be `(users, (unique_id, eu))`"
         );
     }
 }

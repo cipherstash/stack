@@ -562,8 +562,9 @@ mod given_any_paths_partition_and_bind {
 
     use super::*;
     use crate::context::PathSegment;
+    use crate::dynamic::DynamicValue;
     use crate::encrypt::{BindDeclaration, PartitionDeclaration};
-    use crate::{ContextPiece, IntoContext as _, NonEmpty};
+    use crate::IntoContext as _;
 
     /// Segments that `segment!` checked, each with its text.
     fn segments() -> [(PathSegment, &'static str); 5] {
@@ -595,14 +596,16 @@ mod given_any_paths_partition_and_bind {
         }
 
         /// The value, as a partition or a bind in Rust takes it. The Rust
-        /// type of the value gives its form in a context.
-        fn in_rust(&self) -> NonEmpty<ContextPiece<'static>> {
+        /// type of the value gives its form in a context. A labelled
+        /// partition or bind takes a `DynamicValue`, as it takes a typed
+        /// value, so one type serves each kind of value.
+        fn in_rust(&self) -> DynamicValue {
             let piece = match self {
                 Self::Text(text) => text.as_str().into_context().into_owned(),
                 Self::Unsigned(number) => number.into_context(),
                 Self::Negative(number) => number.into_context(),
             };
-            NonEmpty::new(piece).expect("no generated value is empty")
+            DynamicValue::new(&piece).expect("no generated value is empty")
         }
     }
 

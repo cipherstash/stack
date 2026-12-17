@@ -53,7 +53,7 @@ pub(crate) use label::{frame_of, value_in};
 #[cfg(feature = "fuzz")]
 #[doc(hidden)]
 pub use label::{fuzz_frame_of, fuzz_value_in};
-pub use label::{label, Label, Labelled};
+pub use label::{label, Label, LabelValue, Labelled};
 pub use legacy::*;
 pub use outer::OuterContext;
 pub use partition::{IntoPartition, TenantId};
