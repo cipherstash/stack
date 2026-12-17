@@ -85,12 +85,13 @@ pub(crate) mod sealed {
 /// ```
 /// # async fn example() -> Result<(), stack_encrypt::Error> {
 /// use stack_encrypt::StackCipher;
-/// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-/// // the environment, or from the profile that `npx stash auth login` writes.
-/// let cipher = StackCipher::builder()
-/// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-///     .init()
-///     .await?;
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 /// let keyset = cipher.default_keyset();
 ///
 /// // A value that is present.
@@ -179,12 +180,13 @@ pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 /// #[derive(Decrypt, Zeroize)]
 /// struct Email(String);
 ///
-/// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-/// // the environment, or from the profile that `npx stash auth login` writes.
-/// let cipher = StackCipher::builder()
-/// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-///     .init()
-///     .await?;
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 /// let keyset = cipher.default_keyset();
 /// let stored = keyset.encrypt(String::from("ada@example.com")).await?;
 ///

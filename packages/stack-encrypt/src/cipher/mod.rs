@@ -199,9 +199,13 @@ To name the credentials yourself, or to set other options, use
 ///
 /// This example passes `FakeDataKeySource`, the in-memory source for tests.
 /// Do not use it for real data.
+///
+/// A builder with no key source has no [`init`](StackCipherBuilder::init).
+/// The caller names the source with [`kms`](StackCipherBuilder::kms).
 #[cfg_attr(
     feature = "http",
-    doc = "Without `.kms(..)`, [`init`](StackCipherBuilder::init) uses ZeroKMS."
+    doc = "For ZeroKMS, the caller can name the credentials with \
+           [`auth_strategy`](StackCipherBuilder::auth_strategy) instead."
 )]
 ///
 /// Construction is async because it resolves the client's default keyset
@@ -411,12 +415,13 @@ impl<K> StackCipher<K> {
     /// use stack_encrypt::{nonempty, StackCipher};
     /// use stack_encrypt::kms::IdentifiedBy;
     ///
-    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-    /// // the environment, or from the profile that `npx stash auth login` writes.
-    /// let cipher = StackCipher::builder()
-    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let tenant = cipher.keyset(IdentifiedBy::Name("acme".to_string().into()));
     /// let sealed = tenant.encrypt_tree("hello".to_string(), nonempty!("greeting")).await?;
     /// # Ok(())
@@ -721,12 +726,13 @@ impl<K> KeysetCipher<'_, K> {
     /// use stack_encrypt::{AuditMetadata, Controlled, Protected, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-    /// // the environment, or from the profile that `npx stash auth login` writes.
-    /// let cipher = StackCipher::builder()
-    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     /// let stored = keyset.encrypt_tree(String::from("alice"), "users/name").await?;
     ///
@@ -828,12 +834,13 @@ impl<K> StackCipher<K> {
     /// use stack_encrypt::{AuditMetadata, Controlled, Protected, StackCipher};
     ///
     /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-    /// // With no `.kms(..)`, the cipher uses ZeroKMS. It reads credentials from
-    /// // the environment, or from the profile that `npx stash auth login` writes.
-    /// let cipher = StackCipher::builder()
-    /// #     .kms(stack_encrypt::kms::FakeDataKeySource::new())
-    ///     .init()
-    ///     .await?;
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
     /// let keyset = cipher.default_keyset();
     /// let stored = keyset.encrypt_tree(String::from("alice"), "users/name").await?;
     ///
