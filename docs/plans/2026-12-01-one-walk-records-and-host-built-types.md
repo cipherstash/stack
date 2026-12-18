@@ -341,6 +341,12 @@ question of step 1.4. [A declaration](#a-declaration) and
   - This answers issue #2012. PR #2014 is closed. A developer who wrote
     `impl Scalar for Email` by hand for a derived newtype deletes that
     impl.
+  - Replaced on 18 December 2026: a derived newtype states the type that
+    it wraps once, in `Transparent`, and the shapes follow from blanket
+    impls. The derive writes `impl Transparent for Email { type Inner =
+    String; .. }`. The derive writes no impl of a shape trait. In
+    `recipher-aead`, a shape impl for `&T`, `Box<T>`, or `Pin<T>` goes
+    through `Transparent` too.
 - **The names `ScalarOrNull`, `EncryptMap`, `EncryptSeq`, and
   `ScalarOrNullOnly` stay.** They are no longer placeholders.
   `ScalarOrNull` is sealed: no crate outside `recipher-aead` implements it.
@@ -886,10 +892,13 @@ the plaintext struct must implement `Encrypt`. The derive attribute is
 
 A newtype that derives `Encrypt` has the shape of its inner type. Decided
 on 17 December 2026, and built in PR #2127, item 3 of the order
-below. The derive writes one impl for each shape: `Scalar`, `EncryptSeq`,
-and `EncryptMap`, for the newtype and for a borrow of it. Each impl has a
-bound on the inner type, written as `for<'__a> String: Scalar`. An impl
-applies only when the inner type has that shape.
+below. The form was decided on 18 December 2026. The derive writes an
+impl of `recipher_aead::Transparent`, for the newtype and for a borrow of
+it. That impl names the inner type once, as `Inner`. `recipher-aead` has
+a blanket impl of `Scalar`, `EncryptSeq`, and `EncryptMap` over
+`Transparent`. Each blanket impl applies only when `Inner` has that
+shape. The method of `Transparent` is hidden, so only the derive
+implements the trait outside `recipher-aead`.
 
 So `struct Email(String)` goes to `ciphertext()` and to `keyset.encrypt`,
 `struct Tags(Vec<String>)` goes to `sequence()`, and a newtype over a
