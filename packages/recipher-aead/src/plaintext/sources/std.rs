@@ -16,6 +16,7 @@ use crate::plaintext::kinds::{FixedType, Float, Logical, Physical, Width};
 use crate::plaintext::{
     depth, visit_seq, AnySink, Encrypt, EncryptMap, EncryptRef, EncryptSeq, MapSink, Scalar,
     ScalarOrNull, SeqSink, Sink, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    Transparent,
 };
 
 macro_rules! int {
@@ -338,12 +339,17 @@ impl<T: ?Sized + EncryptRef> Encrypt for &&T {
     }
 }
 
-impl<'b, T: ?Sized + EncryptRef> Scalar for &&'b T
-where
-    &'b T: Scalar,
-{
-    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
-        (*self).visit_scalar(sink)
+/// A borrow of a borrow wraps the borrow. So `&&T` has the shape of `&T`:
+/// the blanket impls over [`Transparent`] make `&&T` a [`Scalar`] when `&T`
+/// is one.
+// Not `impl Scalar for &&T`. That impl and the blanket impl of `Scalar`
+// over `Transparent` do not compile together (E0119). A crate downstream
+// may implement `Transparent` for `&&Local`, because `&` is a fundamental
+// type. Both impls would then apply to `&&Local`.
+impl<'b, T: ?Sized + EncryptRef> Transparent for &&'b T {
+    type Inner = &'b T;
+    fn __into_inner(self) -> &'b T {
+        self
     }
 }
 

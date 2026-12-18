@@ -56,7 +56,8 @@ pub(crate) mod sealed {
 ///
 /// A newtype that derives [`Encrypt`](crate::Encrypt) over a scalar, such
 /// as `struct Email(String)`, meets the first condition with no other code.
-/// The derive writes the impl of `Scalar`. A newtype over a sequence, such
+/// The derive writes an impl of `Transparent`, and `recipher-aead` gives
+/// the newtype the impl of `Scalar` from it. A newtype over a sequence, such
 /// as `struct Tags(Vec<String>)`, is not a `Scalar`. So `keyset.encrypt`
 /// does not compile for it.
 ///

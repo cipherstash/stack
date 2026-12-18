@@ -187,9 +187,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     impl written by hand must do the same, as the docs of `Scalar` say.
 
 - **Breaking: a newtype that derives `Encrypt` has the shape of its
-  inner type (#2012).** The derive writes `Scalar`, `EncryptSeq`, and
-  `EncryptMap` for every newtype. Each impl applies only when the inner
-  type has that shape. The developer writes the derive and nothing else.
+  inner type (#2012).** The derive writes an impl of
+  `recipher_aead::Transparent` for every newtype. That impl names the
+  inner type. The blanket impls of `recipher-aead` over `Transparent`
+  give the newtype the shape of its inner type, and no other. The
+  developer writes the derive and nothing else.
   - `ciphertext()` encrypts `struct Email(String)`, an `Option<Email>`, a
     borrow of one, and a `Protected<Email>`. `sequence()` encrypts
     `struct Tags(Vec<String>)`. A record encrypts a newtype over a struct.

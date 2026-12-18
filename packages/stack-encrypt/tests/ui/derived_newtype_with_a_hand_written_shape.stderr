@@ -1,10 +1,9 @@
 error[E0119]: conflicting implementations of trait `recipher_aead::Scalar` for type `Email`
-  --> tests/ui/derived_newtype_with_a_hand_written_shape.rs:12:10
+  --> tests/ui/derived_newtype_with_a_hand_written_shape.rs:16:1
    |
-12 | #[derive(Encrypt)]
-   |          ^^^^^^^ conflicting implementation for `Email`
-...
-15 | impl Scalar for Email {
-   | --------------------- first implementation here
+16 | impl Scalar for Email {
+   | ^^^^^^^^^^^^^^^^^^^^^
    |
-   = note: this error originates in the derive macro `Encrypt` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: conflicting implementation in crate `recipher_aead`:
+           - impl<T> recipher_aead::Scalar for T
+             where T: Transparent, <T as Transparent>::Inner: recipher_aead::Scalar, <T as Transparent>::Inner: ?Sized;

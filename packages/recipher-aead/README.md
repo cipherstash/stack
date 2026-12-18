@@ -306,7 +306,11 @@ gets exactly that path — no hand-written impl is needed to keep key material w
 
 ### Deriving `Encrypt` and `Decrypt`
 
-A struct walks as a map keyed by field name, each value sealed under its key. The derived `Decrypt` is strict: an unknown key or a duplicate key is refused. A missing field of an `Option` type is `None`, and any other missing field is refused. A fieldless enum is one int leaf holding the variant's discriminant. A newtype walks as the value inside it. A newtype has the shape of that value. So `struct Email(String)` is a `Scalar`. A `struct Tags(Vec<String>)` is an `EncryptSeq`. The derive writes those impls, so a derived newtype has no hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap`.
+A struct walks as a map keyed by field name, each value sealed under its key. A struct decodes strictly: an unknown key or a duplicate key is refused. A missing field of an `Option` type is `None`, and any other missing field is refused. A fieldless enum is one int leaf holding the variant's discriminant.
+
+A newtype walks as the value inside it. A newtype has the shape of that value. So `struct Email(String)` is a `Scalar`. A `struct Tags(Vec<String>)` is an `EncryptSeq`.
+
+The derive writes an impl of `Transparent` for the newtype. That impl names the type inside, and the blanket impls of this crate over `Transparent` give the shape. So a derived newtype has no hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap`.
 
 ```rust
 # use recipher_aead::{Cipher, Context, Unspecified};

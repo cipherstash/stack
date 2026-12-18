@@ -131,8 +131,10 @@ use crate::encrypt::{EncryptFold, WalkError};
 /// }
 /// ```
 ///
-/// The derive writes the impls of the traits of each shape for a newtype.
-/// So a newtype that derives `Encrypt` has no impl of
+/// The derive writes an impl of
+/// [`Transparent`](recipher_aead::Transparent) for a newtype. That impl
+/// names the type inside, and `recipher-aead` gives the newtype the shape
+/// of that type. So a newtype that derives `Encrypt` has no impl of
 /// [`Scalar`](recipher_aead::Scalar), [`EncryptSeq`](recipher_aead::EncryptSeq),
 /// or [`EncryptMap`](recipher_aead::EncryptMap) written by hand. A second
 /// impl does not compile.

@@ -34,10 +34,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - No stored byte changes, and no refusal of a decrypt target changes.
 
 - **Breaking:** a newtype that derives `Encrypt` has the shape of its inner type (#2012).
-  The derive in `recipher-derive` writes `Scalar`, `EncryptSeq`, and `EncryptMap` for every newtype. Each impl applies only when the inner type has that shape.
-  So `#[derive(Encrypt)] struct Email(String)` is a `Scalar`. The impl of this crate makes it a `ScalarOrNull` too.
-  A hand-written impl of one of those traits for a newtype that derives `Encrypt` no longer compiles. Delete it when the inner type has that shape. When the inner type does not have that shape, write `Encrypt` by hand too, in place of the derive.
-  The docs of `Scalar`, `EncryptSeq`, and `EncryptMap` say so. No stored byte changes.
+  - `Transparent` is new. It names the type that a newtype wraps, as `Inner`. The derive in `recipher-derive` implements it for every newtype, and for a borrow of one: `impl Transparent for Email { type Inner = String; .. }`.
+  - This crate has three blanket impls over `Transparent`. A `Transparent` type has the shape of its `Inner`. Such a type is a `Scalar`, an `EncryptSeq`, or an `EncryptMap` when its `Inner` is one.
+  - So `#[derive(Encrypt)] struct Email(String)` is a `Scalar`, and a `ScalarOrNull` too. `struct Tags(Vec<String>)` is an `EncryptSeq`. A newtype over a struct is an `EncryptMap`.
+  - The method of `Transparent` is hidden. The method is not part of the API. Only the derive and this crate implement `Transparent`.
+  - A hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype that derives `Encrypt`, or for a borrow of one, no longer compiles (E0119). Delete it when the inner type has that shape. When the inner type does not have that shape, write `Encrypt` by hand too, in place of the derive.
+  - `&&T` implements `Transparent`, with `&T` as its `Inner`, in place of `impl Scalar for &&T`. So `&&T` is a `Scalar` when `&T` is one, as before. `&&T` is now also an `EncryptSeq` or an `EncryptMap` when `&T` is one.
+  - In this crate, a shape impl for a generic borrow, `Box<T>`, or `Pin<T>` goes through `Transparent`. Decision record 0001 has the rule.
+  - A newtype of the wrong shape gives an error that names the newtype: "the trait bound `Tags: Scalar` is not satisfied". The error no longer names the inner type.
+  - No stored byte changes.
 
 ### Added
 

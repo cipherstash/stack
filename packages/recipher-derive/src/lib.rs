@@ -27,15 +27,18 @@
 //! |---|---|
 //! | A struct with named fields, a tuple struct of two fields or more, a struct with no fields | `EncryptMap` |
 //! | A fieldless enum | `Scalar` |
-//! | A newtype (one unnamed field) | The trait of the shape of its inner type |
+//! | A newtype (one unnamed field) | `Transparent`, which gives it the trait of the shape of its inner type |
 //!
 //! Each trait is written for the type and for a borrow of it, as `Encrypt`
 //! is.
 //!
 //! A newtype has the shape of its inner type. The derive cannot see that
-//! shape, so it writes an impl of `Scalar`, `EncryptSeq`, and `EncryptMap`
-//! for every newtype. Each impl has a bound on the inner type. Each impl
-//! applies only when the inner type has that shape:
+//! shape. So the derive writes an impl of `Transparent` for a newtype, and
+//! no shape trait. The impl names the inner type once:
+//! `impl Transparent for Email { type Inner = String; .. }`.
+//! `recipher-aead` has a blanket impl of `Scalar`, `EncryptSeq`, and
+//! `EncryptMap` over `Transparent`. Each blanket impl applies only when the
+//! inner type has that shape:
 //!
 //! - `struct Email(String)` is a `Scalar`.
 //! - `struct Tags(Vec<String>)` is an `EncryptSeq`.
@@ -61,7 +64,9 @@
 //! `EncryptSeq`, or `EncryptMap` written by hand. A second impl does not
 //! compile. Sometimes a newtype needs a shape that its inner type does not
 //! have. That newtype does not derive `Encrypt`. Its author implements
-//! `Encrypt` and the trait of its shape by hand.
+//! `Encrypt` and the trait of its shape by hand. Only the derive implements
+//! `Transparent` outside `recipher-aead`. Its method is hidden. The method
+//! is not part of the API.
 //!
 //! # Installation and compatibility
 //!
@@ -156,12 +161,13 @@ mod typed_decrypt;
 /// below.
 ///
 /// The derive also writes the trait of the type's shape. A newtype has the
-/// shape of its inner type. The derive writes an impl of `Scalar`,
-/// `EncryptSeq`, and `EncryptMap` for a newtype. Each impl applies only
-/// when the inner type has that shape.
+/// shape of its inner type. The derive writes an impl of `Transparent` for
+/// a newtype. That impl names the inner type. The blanket impls of
+/// `recipher-aead` over `Transparent` give the newtype the shape of that
+/// type.
 ///
-/// So a newtype that derives `Encrypt` has no impl of those traits written
-/// by hand.
+/// So a newtype that derives `Encrypt` has no impl of `Scalar`,
+/// `EncryptSeq`, or `EncryptMap` written by hand.
 #[doc = include_str!("../docs/attributes.md")]
 #[proc_macro_derive(Encrypt, attributes(aead))]
 pub fn derive_encrypt(input: TokenStream) -> TokenStream {

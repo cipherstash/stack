@@ -7,8 +7,9 @@
 //! and `visit` calls it.
 //!
 //! A newtype has the shape of its inner type. A newtype gets an impl of
-//! each shape trait. Each impl applies only when the inner type has that
-//! shape.
+//! `Transparent`, for the type and for a borrow of it, and no shape trait.
+//! The impl names the inner type. The blanket impls of `recipher-aead` over
+//! `Transparent` give the newtype the shape of that type.
 //!
 //! The by-value walk moves each field out and walks it; when the sink or a field refuses part way, the fields not yet
 //! reached are walked into a discarding sink first, so every owned leaf
@@ -92,8 +93,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 
     // The trait of the type's shape, its method, and the trait of the sink
     // that the method takes. A newtype has the shape of its inner type. The
-    // derive cannot see that shape, so `newtype_shapes` writes an impl of
-    // each shape trait for a newtype.
+    // derive cannot see that shape. So `newtype_transparent` writes an
+    // impl of `Transparent` for a newtype. A newtype gets no shape trait.
     let plaintext = quote!(#krate::plaintext);
     let shape_trait = match &shape {
         Shape::Newtype(_) => None,
@@ -202,10 +203,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
 
     // A newtype has the shape of its inner type. The derive cannot see
-    // that shape, so it writes an impl of each shape trait. The bound of
-    // each impl says when the impl applies.
-    let newtype_shapes = match &shape {
-        Shape::Newtype(field) => newtype_shapes(
+    // that shape. So it writes an impl of `Transparent`. The impl names the
+    // inner type, and `recipher-aead` gives the shape from that.
+    let newtype_transparent = match &shape {
+        Shape::Newtype(field) => newtype_transparent(
             krate,
             &input,
             NewtypeImpl {
@@ -222,17 +223,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         #impls
 
-        #newtype_shapes
+        #newtype_transparent
 
         #item_check
     })
 }
 
-/// What the shape impls of a newtype are written from.
+/// What the impls of `Transparent` for a newtype are written from.
 struct NewtypeImpl<'a> {
-    /// The generics of the by-value impls, with the bounds of the derive.
+    /// The generics of the by-value impl, with the bounds of the derive.
     generics: &'a syn::Generics,
-    /// The generics of the by-reference impls, with `'__r` first.
+    /// The generics of the by-reference impl, with `'__r` first.
     ref_generics: &'a syn::Generics,
     /// The one field of the newtype.
     field: &'a FieldInfo,
@@ -242,28 +243,23 @@ struct NewtypeImpl<'a> {
     visit_check: &'a TokenStream,
 }
 
-/// The impls of `Scalar`, `EncryptSeq`, and `EncryptMap` for a newtype,
-/// for the type and for a borrow of it.
+/// The impls of `Transparent` for a newtype, for the type and for a borrow
+/// of it.
 ///
-/// A newtype has the shape of its inner type. Each impl has a bound on the
-/// inner type, written as `for<'__a> Inner: Scalar`. The compiler checks a
-/// bound in that form only where the impl is used. So an impl applies only
-/// when the inner type has that shape, and the impls of the other shapes
-/// never apply.
+/// Each impl names the type inside the newtype once, as `Inner`.
+/// `recipher-aead` has a blanket impl of `Scalar`, `EncryptSeq`, and
+/// `EncryptMap` over `Transparent`. Each blanket impl has a bound on
+/// `Inner`. So the newtype has the shape of the type inside, and no other,
+/// and the derive writes no impl of a shape trait.
 ///
-/// The compiler checks a bound with no `for<'__a>` on a concrete type
-/// where the impl is written. That bound does not compile when the inner
-/// type does not have that shape.
-///
-/// The lifetime of `for<..>` has a name that no lifetime of the newtype
-/// has. A newtype can declare a lifetime named `'__a`. The bound then uses
-/// another name, so that it does not shadow the newtype's lifetime.
-///
-/// Each method calls the method of the same shape on the inner value. So
-/// the compiler checks each body against a sink of one shape. The by-value
-/// method moves the value out as the derived `visit` does: `take` swaps it
-/// for its default.
-fn newtype_shapes(krate: &syn::Path, input: &DeriveInput, parts: NewtypeImpl<'_>) -> TokenStream {
+/// The by-value method moves the value out as the derived `visit` does:
+/// `take` swaps it for its default. The by-reference method lends the
+/// field.
+fn newtype_transparent(
+    krate: &syn::Path,
+    input: &DeriveInput,
+    parts: NewtypeImpl<'_>,
+) -> TokenStream {
     let NewtypeImpl {
         generics,
         ref_generics,
@@ -272,89 +268,35 @@ fn newtype_shapes(krate: &syn::Path, input: &DeriveInput, parts: NewtypeImpl<'_>
         visit_check,
     } = parts;
     let name = &input.ident;
-    let plaintext = quote!(#krate::plaintext);
-    let (_, ty_generics, _) = generics.split_for_impl();
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+    let (ref_impl_generics, _, ref_where_clause) = ref_generics.split_for_impl();
     // `Self` in the field's type is the newtype. In the impl for a borrow,
-    // `Self` is the borrow, so the bound names the newtype instead.
+    // `Self` is the borrow, so `Inner` names the newtype instead.
     let inner = replace_self(&field.ty, &quote!(#name #ty_generics));
     let value = value(field);
     let member = &field.member;
-    let bound = unused_lifetime(ref_generics);
 
-    let shapes = [
-        (
-            quote!(#krate::Scalar),
-            quote!(visit_scalar),
-            quote!(#plaintext::TakesScalar),
-        ),
-        (
-            quote!(#plaintext::EncryptSeq),
-            quote!(visit_seq),
-            quote!(#plaintext::TakesSeq),
-        ),
-        (
-            quote!(#plaintext::EncryptMap),
-            quote!(visit_map),
-            quote!(#plaintext::TakesMap),
-        ),
-    ];
-    shapes
-        .into_iter()
-        .map(|(shape_trait, method, takes)| {
-            let mut owned = generics.clone();
-            owned
-                .make_where_clause()
-                .predicates
-                .push(parse_quote!(for<#bound> #inner: #shape_trait));
-            let (impl_generics, _, where_clause) = owned.split_for_impl();
+    quote! {
+        #[automatically_derived]
+        impl #impl_generics #krate::Transparent for #name #ty_generics #where_clause {
+            type Inner = #inner;
 
-            let mut borrowed = ref_generics.clone();
-            borrowed
-                .make_where_clause()
-                .predicates
-                .push(parse_quote!(for<#bound> &'__r #inner: #shape_trait));
-            let (ref_impl_generics, _, ref_where_clause) = borrowed.split_for_impl();
-
-            quote! {
-                #[automatically_derived]
-                impl #impl_generics #shape_trait for #name #ty_generics #where_clause {
-                    fn #method<__S>(#receiver, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
-                    where
-                        __S: #takes,
-                    {
-                        #visit_check
-                        #shape_trait::#method(#value, __sink)
-                    }
-                }
-
-                #[automatically_derived]
-                impl #ref_impl_generics #shape_trait for &'__r #name #ty_generics #ref_where_clause {
-                    fn #method<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
-                    where
-                        __S: #takes,
-                    {
-                        #visit_check
-                        #shape_trait::#method(&self.#member, __sink)
-                    }
-                }
+            fn __into_inner(#receiver) -> #inner {
+                #visit_check
+                #value
             }
-        })
-        .collect()
-}
+        }
 
-/// A lifetime named `'__a`, or `'__a` with a number after it, that no
-/// lifetime of `generics` has.
-fn unused_lifetime(generics: &syn::Generics) -> syn::Lifetime {
-    let mut name = String::from("__a");
-    let mut number = 0_usize;
-    while generics
-        .lifetimes()
-        .any(|param| param.lifetime.ident == name)
-    {
-        number += 1;
-        name = format!("__a{number}");
+        #[automatically_derived]
+        impl #ref_impl_generics #krate::Transparent for &'__r #name #ty_generics #ref_where_clause {
+            type Inner = &'__r #inner;
+
+            fn __into_inner(self) -> &'__r #inner {
+                #visit_check
+                &self.#member
+            }
+        }
     }
-    syn::Lifetime::new(&format!("'{name}"), proc_macro2::Span::call_site())
 }
 
 /// `ty` with each `Self` in it replaced by `with`.
@@ -840,7 +782,7 @@ mod tests {
     /// takes a sink that takes a map and nothing else, and its `visit`
     /// calls that method. The same holds by reference. A fieldless enum is
     /// one scalar, so it has `Scalar` in the same way. A newtype has the
-    /// shape of its inner type: see the tests below.
+    /// shape of its inner type, through `Transparent`: see the tests below.
     #[rustfmt::skip]
     #[test]
     fn a_type_with_a_shape_writes_the_trait_of_that_shape() {
@@ -879,147 +821,126 @@ mod tests {
         assert_lacks(&out, quote!(EncryptMap));
     }
 
-    /// The three shape traits, with the method of each.
-    fn shapes() -> [(TokenStream, TokenStream); 3] {
-        [
-            (quote!(::recipher_aead::Scalar), quote!(visit_scalar)),
-            (
-                quote!(::recipher_aead::plaintext::EncryptSeq),
-                quote!(visit_seq),
-            ),
-            (
-                quote!(::recipher_aead::plaintext::EncryptMap),
-                quote!(visit_map),
-            ),
-        ]
-    }
-
-    /// A newtype has the shape of its inner type. So the newtype gets an
-    /// impl of each shape trait, for the type and for a borrow of it. The
-    /// bound of each impl is on the inner type, in the form `for<'__a>`.
-    /// The compiler checks a bound in that form only where the impl is
-    /// used. Each method calls the method of the same shape on the inner
-    /// value.
+    /// A newtype names its inner type once, in an impl of `Transparent`,
+    /// for the type and for a borrow of it. The by-value method moves the
+    /// field out, and the by-reference method lends it. The derive writes
+    /// no shape trait for a newtype: `recipher-aead` has a blanket impl of
+    /// each over `Transparent`.
     #[rustfmt::skip]
     #[test]
-    fn a_newtype_writes_each_shape_trait_with_a_bound_on_its_inner_type() {
+    fn a_newtype_names_its_inner_type_once() {
         let out = expand(parse_quote!(
             struct Email(String);
         ));
 
-        for (shape, method) in shapes() {
-            assert_contains(
-                &out,
-                quote!(impl #shape for Email where for<'__a> String: #shape),
-            );
-            assert_contains(
-                &out,
-                quote!(impl<'__r> #shape for &'__r Email where for<'__a> &'__r String: #shape),
-            );
-            assert_contains(&out, quote!(#shape::#method(self.0, __sink)));
-            assert_contains(&out, quote!(#shape::#method(&self.0, __sink)));
-        }
+        assert_contains(
+            &out,
+            quote!(impl ::recipher_aead::Transparent for Email {
+                type Inner = String;
+                fn __into_inner(self) -> String { self.0 }
+            }),
+        );
+        assert_contains(
+            &out,
+            quote!(impl<'__r> ::recipher_aead::Transparent for &'__r Email {
+                type Inner = &'__r String;
+                fn __into_inner(self) -> &'__r String { &self.0 }
+            }),
+        );
+        assert_lacks(&out, quote!(::recipher_aead::Scalar));
+        assert_lacks(&out, quote!(EncryptSeq));
+        assert_lacks(&out, quote!(EncryptMap));
+        assert_lacks(&out, quote!(for<));
     }
 
-    /// A newtype with a type parameter bounds the parameter itself, by
-    /// value and by reference, as `Encrypt` does.
+    /// A newtype with a type parameter bounds the parameter as `Encrypt`
+    /// does, and names the parameter as its inner type. The bound on the
+    /// inner type is on the blanket impls in `recipher-aead`.
     #[rustfmt::skip]
     #[test]
-    fn a_generic_newtype_bounds_its_parameter_on_each_shape() {
+    fn a_generic_newtype_names_its_parameter_as_its_inner_type() {
         let out = expand(parse_quote!(
             struct Wrapper<T>(T);
         ));
 
-        for (shape, _) in shapes() {
-            assert_contains(
-                &out,
-                quote!(impl<T: ::recipher_aead::Encrypt> #shape for Wrapper<T>
-                    where for<'__a> T: #shape),
-            );
-            assert_contains(
-                &out,
-                quote!(impl<'__r, T> #shape for &'__r Wrapper<T>
-                    where T: ::recipher_aead::EncryptRef, for<'__a> &'__r T: #shape),
-            );
-        }
+        assert_contains(
+            &out,
+            quote!(impl<T: ::recipher_aead::Encrypt> ::recipher_aead::Transparent for Wrapper<T>),
+        );
+        assert_contains(&out, quote!(type Inner = T;));
+        assert_contains(
+            &out,
+            quote!(impl<'__r, T> ::recipher_aead::Transparent for &'__r Wrapper<T>
+                where T: ::recipher_aead::EncryptRef),
+        );
+        assert_contains(&out, quote!(type Inner = &'__r T;));
     }
 
-    /// A taken field leaves `self` with `mem::take` in each shape method,
-    /// as it does in `visit`. The borrowed form takes nothing.
+    /// A taken field leaves `self` with `mem::take` in `__into_inner`, as
+    /// it does in `visit`. The borrowed form takes nothing.
     #[rustfmt::skip]
     #[test]
-    fn a_newtype_with_a_taken_field_takes_it_in_each_shape_method() {
+    fn a_newtype_with_a_taken_field_takes_it_in_into_inner() {
         let out = expand(parse_quote!(
             struct Token(#[aead(take)] String);
         ));
 
-        for (shape, method) in shapes() {
-            assert_contains(
-                &out,
-                quote!(fn #method<__S>(mut self, __sink: __S)),
-            );
-            assert_contains(
-                &out,
-                quote!(#shape::#method(::core::mem::take(&mut self.0), __sink)),
-            );
-            assert_contains(&out, quote!(#shape::#method(&self.0, __sink)));
-        }
+        assert_contains(
+            &out,
+            quote!(fn __into_inner(mut self) -> String { ::core::mem::take(&mut self.0) }),
+        );
+        assert_contains(
+            &out,
+            quote!(fn __into_inner(self) -> &'__r String { &self.0 }),
+        );
     }
 
-    /// A newtype that names itself as `Self` names the newtype in each
-    /// bound. In the impl for a borrow, `Self` is the borrow, so the derive
-    /// writes the name of the newtype there.
+    /// A newtype that names itself as `Self` names the newtype in its
+    /// inner type. In the impl for a borrow, `Self` is the borrow, so the
+    /// derive writes the name of the newtype there.
     #[rustfmt::skip]
     #[test]
-    fn a_newtype_that_names_itself_as_self_is_named_in_each_bound() {
+    fn a_newtype_that_names_itself_as_self_is_named_in_its_inner_type() {
         let out = expand(parse_quote!(
             struct Nested(Vec<Self>);
         ));
 
-        for (shape, _) in shapes() {
-            assert_contains(&out, quote!(for<'__a> Vec<Nested>: #shape));
-            assert_contains(&out, quote!(for<'__a> &'__r Vec<Nested>: #shape));
-        }
-        assert_lacks(&out, quote!(Vec<Self>: ));
+        assert_contains(&out, quote!(type Inner = Vec<Nested>;));
+        assert_contains(&out, quote!(type Inner = &'__r Vec<Nested>;));
+        assert_lacks(&out, quote!(Vec<Self>;));
 
         // Inside a tuple, `Self` sits in a delimited group of tokens. The
         // group is searched too.
         let out = expand(parse_quote!(
             struct Paired(Vec<(u32, Self)>);
         ));
-        assert_contains(&out, quote!(for<'__a> &'__r Vec<(u32, Paired)>));
+        assert_contains(&out, quote!(type Inner = &'__r Vec<(u32, Paired)>;));
         assert_lacks(&out, quote!((u32, Self)));
     }
 
-    /// The lifetime of each bound has a name that the newtype does not
-    /// declare. A newtype that declares `'__a` gets `'__a1` in its bounds,
-    /// so the bound does not shadow the newtype's lifetime.
+    /// A newtype with a lifetime of its own keeps it in its inner type.
+    /// The impl for a borrow adds `'__r` in front of it.
     #[rustfmt::skip]
     #[test]
-    fn a_newtype_that_declares_the_lifetime_of_the_bound_gets_another_name() {
+    fn a_newtype_with_a_lifetime_keeps_it_in_its_inner_type() {
         let out = expand(parse_quote!(
-            struct Label<'__a>(&'__a str);
+            struct Label<'a>(&'a str);
         ));
 
-        for (shape, _) in shapes() {
-            assert_contains(
-                &out,
-                quote!(impl<'__a> #shape for Label<'__a> where for<'__a1> &'__a str: #shape),
-            );
-            assert_contains(
-                &out,
-                quote!(impl<'__r, '__a> #shape for &'__r Label<'__a>
-                    where for<'__a1> &'__r &'__a str: #shape),
-            );
-        }
-        assert_lacks(&out, quote!(for<'__a>));
-
-        let out = expand(parse_quote!(
-            struct Pair<'__a, '__a1>(&'__a &'__a1 str);
-        ));
-        assert_contains(&out, quote!(for<'__a2>));
-        assert_lacks(&out, quote!(for<'__a>));
-        assert_lacks(&out, quote!(for<'__a1>));
+        assert_contains(
+            &out,
+            quote!(impl<'a> ::recipher_aead::Transparent for Label<'a> {
+                type Inner = &'a str;
+                fn __into_inner(self) -> &'a str { self.0 }
+            }),
+        );
+        assert_contains(
+            &out,
+            quote!(impl<'__r, 'a> ::recipher_aead::Transparent for &'__r Label<'a> {
+                type Inner = &'__r &'a str;
+                fn __into_inner(self) -> &'__r &'a str { &self.0 }
+            }),
+        );
     }
 
     /// The by-reference impl walks the same entries without moving anything;

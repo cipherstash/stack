@@ -16,16 +16,16 @@
   - `#[derive(Decrypt)]` writes a sink that takes a map only. Its `Checked` refuses every other shape by the name of the struct, as before.
   - The ciphertext of a derived type does not change.
 
-- **Breaking:** `#[derive(Encrypt)]` on a newtype writes `Scalar`, `EncryptSeq`, and `EncryptMap`, for the type and for a borrow of it (#2012).
+- **Breaking:** `#[derive(Encrypt)]` on a newtype writes `recipher_aead::Transparent`, for the type and for a borrow of it (#2012).
   A newtype has the shape of its inner type.
-  Each impl has a bound on the inner type, written as `for<'__a> String: Scalar`, and applies only when the inner type has that shape.
-  The compiler checks a bound in that form only where the impl is used, so the impls of the other shapes compile and never apply.
+  The impl names the inner type once: `impl Transparent for Email { type Inner = String; .. }`, and `impl Transparent for &Email { type Inner = &String; .. }`.
+  The derive writes no impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype. The blanket impls of `recipher-aead` over `Transparent` give the newtype the shape of its inner type.
   So `struct Email(String)` is a `Scalar`, `struct Tags(Vec<String>)` is an `EncryptSeq`, and a newtype over a struct is an `EncryptMap`, with no other code.
   - A hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype that derives `Encrypt` no longer compiles: the type has two impls (E0119).
     When the inner type has that shape, delete the hand-written impl.
     When the inner type does not have that shape, stop deriving `Encrypt` for the type, and write `Encrypt` by hand too.
-  - Each method calls the method of the same shape on the inner value. A field with `#[aead(take)]` is taken with `mem::take`, as in `visit`.
-  - A newtype with a type parameter bounds the parameter, and a newtype over a newtype has the shape of the innermost type.
+  - The by-value method of `Transparent` moves the field out, as `visit` does. A field with `#[aead(take)]` is taken with `mem::take`, so a newtype with a `Drop` impl is dropped holding an empty value.
+  - A newtype with a type parameter bounds the parameter as `Encrypt` does. A newtype over a newtype has the shape of the innermost type.
   - A newtype that names itself, such as `struct Forest(Vec<Forest>)` or `struct Forest(Vec<Self>)`, gets the same impls.
   - The ciphertext of a derived newtype does not change.
 

@@ -1,8 +1,8 @@
 //! A newtype that derives `Encrypt` has the shape of its inner type.
 //!
-//! The derive writes an impl of `Scalar`, `EncryptSeq`, and `EncryptMap`
-//! for every newtype, for the type and for a borrow of it. Each impl
-//! applies only when the inner type has that shape:
+//! The derive writes an impl of `Transparent` for every newtype, for the
+//! type and for a borrow of it. The blanket impls over `Transparent` give
+//! the newtype the shape of its inner type:
 //!
 //! - A newtype over a scalar is a `Scalar`.
 //! - A newtype over a `Vec` is an `EncryptSeq`.

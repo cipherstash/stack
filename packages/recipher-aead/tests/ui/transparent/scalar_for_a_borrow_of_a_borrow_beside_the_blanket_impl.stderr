@@ -1,0 +1,13 @@
+error[E0119]: conflicting implementations of trait `Scalar` for type `&&_`
+  --> tests/ui/transparent/scalar_for_a_borrow_of_a_borrow_beside_the_blanket_impl.rs:23:1
+   |
+16 | / impl<T> Scalar for T
+17 | | where
+18 | |     T: Transparent,
+19 | |     T::Inner: Scalar,
+   | |_____________________- first implementation here
+...
+23 |   impl<'b, T: ?Sized> Scalar for &&'b T where &'b T: Scalar {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `&&_`
+   |
+   = note: downstream crates may implement trait `Transparent` for type `&&_`
