@@ -138,15 +138,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     partition is given to the query call, as to an encrypt call. The query
     takes the values that a field reference's query takes (`QueryInput`).
   - The index's `op::Supports` impl for the operator says what a query
-    refuses and what term it sends. The query calls `prepare` when the
-    value is given, and `check_label` before the term is derived. A
-    refused query requests no key. The query calls `query` last, with
-    the term that was derived. So `query` runs after the key is
-    requested, and refuses nothing.
-  - A query term records its paths as a `Label`. So a path segment that
-    is not plain, such as `2fa`, has no query today: the query is refused
-    with `PlanError::ContextLabel`. A declaration with that path still
-    stores its term.
+    refuses. The query calls `prepare` when the value is given. A refused
+    query requests no key.
+  - The term of a query is derived under the paths and the partitions of
+    the declaration, as the stored term is. The query sends that term. So
+    a query takes every path that the declaration takes, such as the
+    segment `2fa_secret`. The query builds no `Label`, and calls neither
+    `Supports::check_label` nor `Supports::query`. Those two methods stay
+    for the query of a field reference and for the EQL types. The bound of
+    the query says that the query term of the index is of the type of its
+    stored term.
   - A query takes one value, and the compiler checks its type against the
     index. So a query goes into no other declaration. `sequence().each(..)`
     of a query does not compile. `each` takes an

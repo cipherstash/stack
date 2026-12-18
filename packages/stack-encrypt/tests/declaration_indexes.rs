@@ -23,7 +23,7 @@ use stack_encrypt::encrypt::{
 use stack_encrypt::index::{EqualityTerm, TermError};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::{
-    op, segment, CipherText, Decrypt, Encrypt, Error, PlanError, StackCipher, StackCipherText,
+    op, segment, CipherText, Decrypt, Encrypt, Error, StackCipher, StackCipherText,
 };
 use zeroize::Zeroize;
 
@@ -406,6 +406,35 @@ mod given_the_older_derivation {
             "the query of the derived field should be the term that it stores"
         );
     }
+
+    #[tokio::test]
+    async fn sends_the_query_term_of_a_derived_record() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let email = ciphertext()
+            .index(equality())
+            .path(segment!("users"))
+            .path(segment!("email"));
+
+        for value in [EMAIL, "café", "Grace Hopper"] {
+            let older = EncryptedPerson::EMAIL
+                .eq(value)
+                .encrypt(&keyset)
+                .await
+                .expect("the older code should derive the query");
+            let query = email
+                .query::<op::Eq>()
+                .encrypt(value, &keyset)
+                .await
+                .expect("the query should be derived");
+
+            assert_eq!(
+                term(&query),
+                older.as_bytes(),
+                "the query of a declaration should be the query of the older code"
+            );
+        }
+    }
 }
 
 mod given_a_query_of_eq {
@@ -497,16 +526,142 @@ mod given_a_query_of_eq {
             "the index should refuse text with an unassigned code point, got: {refused:?}"
         );
     }
+}
+
+/// A path segment can be any text that `segment!` takes. The rule of a
+/// `Label` refuses each segment here. The first starts with a digit. The
+/// second has a `/`. The third has a `(`. A query is derived under the
+/// paths of the declaration, and builds no `Label`.
+mod given_a_query_under_a_segment_that_a_label_refuses {
+    use super::*;
 
     #[tokio::test]
-    async fn refuses_a_path_that_is_not_a_label_before_any_key_is_requested() {
+    async fn derives_the_term_that_is_stored() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let fields = [
+            ciphertext()
+                .index(equality())
+                .path(segment!("users"))
+                .path(segment!("2fa_secret")),
+            ciphertext()
+                .index(equality())
+                .path(segment!("users"))
+                .path(segment!("a/b")),
+            ciphertext()
+                .index(equality())
+                .path(segment!("users (old)"))
+                .path(segment!("email")),
+        ];
+
+        for field in fields {
+            let stored = field
+                .encrypt(EMAIL, &keyset)
+                .await
+                .expect("the value should be sealed");
+            let query = field
+                .query::<op::Eq>()
+                .encrypt(EMAIL, &keyset)
+                .await
+                .expect("the query should be derived");
+
+            assert_eq!(keys(&query), ["eq"], "a query should write the term only");
+            assert_eq!(
+                term(&query),
+                term(&stored),
+                "the query should send the term that is stored"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn takes_a_given_partition_on_the_call() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let secret = ciphertext()
+            .index(equality())
+            .path(segment!("users"))
+            .path(segment!("2fa_secret"))
+            .partition(given::<TenantId<u64>>());
+
+        let stored = secret
+            .encrypt(EMAIL, &keyset)
+            .with_partition(TenantId(7))
+            .await
+            .expect("the value should be sealed");
+        let query = secret
+            .query::<op::Eq>()
+            .encrypt(EMAIL, &keyset)
+            .with_partition(TenantId(7))
+            .await
+            .expect("the query should be derived");
+        let other_tenant = secret
+            .query::<op::Eq>()
+            .encrypt(EMAIL, &keyset)
+            .with_partition(TenantId(8))
+            .await
+            .expect("the query should be derived");
+
+        assert_eq!(
+            term(&query),
+            term(&stored),
+            "the query should be derived under the partition that the call gives"
+        );
+        assert_ne!(
+            term(&other_tenant),
+            term(&stored),
+            "the query of another tenant should not find the value"
+        );
+    }
+
+    #[tokio::test]
+    async fn takes_a_partition_whose_value_is_in_the_declaration() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let secret = |tenant: u64| {
+            ciphertext()
+                .index(equality())
+                .path(segment!("users"))
+                .path(segment!("2fa_secret"))
+                .partition(TenantId(tenant))
+        };
+
+        let stored = secret(7)
+            .encrypt(EMAIL, &keyset)
+            .await
+            .expect("the value should be sealed");
+        let query = secret(7)
+            .query::<op::Eq>()
+            .encrypt(EMAIL, &keyset)
+            .await
+            .expect("the query should be derived");
+        let other_tenant = secret(8)
+            .query::<op::Eq>()
+            .encrypt(EMAIL, &keyset)
+            .await
+            .expect("the query should be derived");
+
+        assert_eq!(
+            term(&query),
+            term(&stored),
+            "the query should be derived under the partition of the declaration"
+        );
+        assert_ne!(
+            term(&other_tenant),
+            term(&stored),
+            "the query of another tenant should not find the value"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_text_with_no_normal_form_before_any_key_is_requested() {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let call = ciphertext()
             .index(equality())
-            .path(segment!("2fa"))
+            .path(segment!("2fa_secret"))
             .query::<op::Eq>()
-            .encrypt(EMAIL, &keyset)
+            .encrypt("a\u{0378}b", &keyset)
             .pending();
 
         let failed = call.context().has_failed();
@@ -514,8 +669,8 @@ mod given_a_query_of_eq {
 
         assert!(failed, "the query should fail before any key is requested");
         assert!(
-            matches!(refused, Some(Error::Plan(PlanError::ContextLabel(_)))),
-            "a query term records its paths as a label, got: {refused:?}"
+            matches!(refused, Some(Error::Term(TermError::Normalize(_)))),
+            "the index should refuse text with an unassigned code point, got: {refused:?}"
         );
     }
 }

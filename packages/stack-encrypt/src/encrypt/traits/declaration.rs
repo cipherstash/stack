@@ -417,14 +417,16 @@ pub trait Declaration: Sized + PrivateTrait {
     /// this declaration, and no bind. The output of the query is a map with
     /// one entry: the key of the index, such as `eq`, and the term.
     ///
+    /// The term of the query is derived under the paths and the
+    /// partitions of this declaration, as the stored term is. So a query
+    /// takes every path that the declaration takes. A path segment can be
+    /// any text that [`segment!`](crate::segment) takes, such as
+    /// `2fa_secret`.
+    ///
     /// The query is refused before any key is requested when the index
     /// refuses the value, such as text that the equality index cannot
     /// normalize. Each index says what it refuses
-    /// ([`Supports::prepare`](crate::op::Supports::prepare)). A query term
-    /// records its paths as a [`Label`](crate::Label). So a path with a
-    /// segment that is not plain, such as `2fa`, has no query today. The
-    /// query of that path is refused with
-    /// [`PlanError::ContextLabel`](crate::PlanError::ContextLabel).
+    /// ([`Supports::prepare`](crate::op::Supports::prepare)).
     ///
     /// The term of a field of a record is derived under the paths and the
     /// partitions of the record too. So the same field in two records has

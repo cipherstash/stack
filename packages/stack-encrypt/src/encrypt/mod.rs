@@ -132,9 +132,12 @@
 //!   operator.
 //! - A query runs on the one index that answers its operator. A
 //!   declaration with no such index has no `query::<Op>()`.
-//! - What a query refuses, and the term that it sends, are the index's
+//! - What a query refuses is the index's
 //!   [`Supports`](crate::op::Supports) impl for the operator. The query is
 //!   refused before any key is requested.
+//! - A query sends the term that the index derives under the paths and
+//!   the partitions of the declaration. So a query takes every path that
+//!   the declaration takes.
 //! - An index goes before the path. A term alone and a query take no
 //!   bind.
 //! - A query takes one value. A query is not the declaration of each
