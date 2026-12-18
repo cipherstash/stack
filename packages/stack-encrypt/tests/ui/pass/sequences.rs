@@ -5,8 +5,8 @@
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{
-    ciphertext, passthrough, record, sequence, Declaration as _, EncryptionDeclaration as _,
-    RecordDeclaration as _,
+    ciphertext, equality, passthrough, record, sequence, Declaration as _, ElementDeclaration,
+    EncryptionDeclaration, Encrypts, RecordDeclaration as _,
 };
 use stack_encrypt::{
     segment, Decrypt, Encrypt, KeysetCipher, Protected, Seq, StackCipher, StackCipherText,
@@ -18,6 +18,14 @@ use zeroize::Zeroize;
 struct User {
     email: String,
     tags: Vec<String>,
+}
+
+/// A tag, from a function that names the traits of the declaration.
+fn element() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+       + Encrypts<&'static str>
+       + ElementDeclaration
+       + Clone {
+    ciphertext().path(segment!("users")).path(segment!("tags"))
 }
 
 fn user() -> User {
@@ -79,6 +87,19 @@ where
 
     // A sequence of values in the clear.
     let _ = sequence().each(passthrough()).encrypt(vec![1u64, 2], keyset);
+
+    // A sequence of ciphertexts with an index, and a sequence of terms
+    // alone.
+    let _ = sequence()
+        .each(ciphertext().index(equality()).path(segment!("tags")))
+        .encrypt(vec!["admin"], keyset);
+    let _ = sequence()
+        .each(equality().path(segment!("tags")))
+        .encrypt(vec!["admin"], keyset);
+
+    // A declaration that a function returns, with `ElementDeclaration` in
+    // its type.
+    let _ = sequence().each(element()).encrypt(vec!["admin"], keyset);
 
     // The declaration inside has a partition and a bind in it.
     let _ = sequence()

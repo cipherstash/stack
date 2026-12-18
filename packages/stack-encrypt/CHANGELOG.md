@@ -142,6 +142,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     derived. A refused query requests no key. A query term records its
     paths as a `Label`. So the query of a path segment that is not plain
     is refused with `PlanError::ContextLabel`.
+  - A query takes one value, and the compiler checks its type against the
+    index. So a query goes into no other declaration. `sequence().each(..)`
+    of a query does not compile. `each` takes an
+    `encrypt::ElementDeclaration`, and a query does not have that trait.
+    Every other declaration has it. A query is not a field of a record or
+    an index either.
+  - A function that returns a declaration as `impl EncryptionDeclaration`,
+    and gives it to `each(..)`, names `ElementDeclaration` in its return
+    type too.
   - Decryption does not read the term. A stored value with no term
     decrypts.
   - A field of a record can have an index. The term of a field of a

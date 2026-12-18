@@ -101,7 +101,7 @@ pub trait IndexDeclaration:
     message = "`{Self}` takes no index",
     label = "an index goes on `ciphertext()`, before `.path(..)`",
     note = "the index comes first, so that each path, partition and bind after it is the component of the ciphertext and of the term: `ciphertext().index(equality()).path(..)`",
-    note = "a value in the clear, a record, a sequence and a term alone take no index"
+    note = "a value in the clear, a record, a sequence, a term alone, and a query take no index"
 )]
 pub trait TakesAnIndex: Declaration {
     /// This declaration with the index `I`. The bound of

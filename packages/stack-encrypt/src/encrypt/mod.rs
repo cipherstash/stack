@@ -137,6 +137,8 @@
 //!   refused before any key is requested.
 //! - An index goes before the path. A term alone and a query take no
 //!   bind.
+//! - A query takes one value. A query is not the declaration of each
+//!   element of a sequence, a field of a record, or an index.
 //!
 //! A field of a record can have an index. The term of a field of a record
 //! is derived under the paths and the partitions of the record too. So the
@@ -298,6 +300,10 @@
 //! `sequence()` is the whole declaration, the error for a refused element
 //! names its row.
 //!
+//! A [query](Declaration::query) takes one value, and the compiler checks
+//! the type of that value. So `each(..)` takes no query
+//! ([`ElementDeclaration`]). Make one query for each value.
+//!
 //! # The components of a context
 //!
 //! A context has three kinds of component:
@@ -385,6 +391,7 @@
 //! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
 //! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | A record with a path, with a partition, with a bind, or with a field |
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
+//! | [`ElementDeclaration`] | Can be the declaration of each element of a sequence | Every declaration but a [query](Declaration::query) |
 //! | [`TakesAnIndex`] | Takes an index | [`ciphertext()`], and a ciphertext with an index |
 //! | [`IndexDeclaration`] | Is an index that [`index`](Declaration::index) takes | [`equality()`] |
 //! | [`Queries<Op>`](Queries) | Has an index that answers the operator `Op`, and so a [`query`](Declaration::query) of it | A ciphertext with that index, and a path, a partition or a bind over one |
@@ -546,8 +553,8 @@ pub use adapters::{
 };
 pub use call::EncryptCall;
 pub use operations::{
-    ciphertext, equality, passthrough, sequence, Ciphertext, Each, IndexQuery, Passthrough,
-    Sequence,
+    ciphertext, equality, passthrough, sequence, Ciphertext, Each, ElementDeclaration, IndexQuery,
+    Passthrough, Sequence,
 };
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,

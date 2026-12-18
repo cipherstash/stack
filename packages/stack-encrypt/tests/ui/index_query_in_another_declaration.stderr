@@ -1,0 +1,163 @@
+error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` cannot be the declaration of each element of a sequence
+  --> tests/ui/index_query_in_another_declaration.rs:15:29
+   |
+15 |     let _ = sequence().each(tag().query::<op::Eq>());
+   |                        ---- ^^^^^^^^^^^^^^^^^^^^^^^ `each(..)` takes the declaration of one element
+   |                        |
+   |                        required by a bound introduced by this call
+   |
+   = help: the trait `ElementDeclaration` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>`
+   = note: a query takes one value: make one query for each value
+   = note: a function that returns `impl EncryptionDeclaration` names `ElementDeclaration` too, for `each(..)`
+   = help: the following other types implement trait `ElementDeclaration`:
+             DynamicCiphertext
+             DynamicDeclaration
+             Each<D>
+             Indexed<A, I>
+             Partition<A, P>
+             WithField<A, D>
+             stack_encrypt::Equality
+             stack_encrypt::encrypt::Bind<A, B>
+           and $N others
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `ElementDeclaration`
+note: required by a bound in `stack_encrypt::encrypt::Sequence::each`
+  --> src/encrypt/operations/sequence.rs
+   |
+   |     pub fn each<D>(self, each: D) -> Each<D>
+   |            ---- required by a bound in this associated function
+   |     where
+   |         D: ElementDeclaration,
+   |            ^^^^^^^^^^^^^^^^^^ required by this bound in `Sequence::each`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>: ElementDeclaration` trivially holds
+   |
+15 -     let _ = sequence().each(tag().query::<op::Eq>());
+15 +     let _ = sequence().each(tag());
+   |
+
+error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` cannot be the declaration of each element of a sequence
+  --> tests/ui/index_query_in_another_declaration.rs:18:29
+   |
+18 |     let _ = sequence().each(tag().partition(TenantId(7u64)).query::<op::Eq>());
+   |                        ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `each(..)` takes the declaration of one element
+   |                        |
+   |                        required by a bound introduced by this call
+   |
+   = help: the trait `ElementDeclaration` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>`
+   = note: a query takes one value: make one query for each value
+   = note: a function that returns `impl EncryptionDeclaration` names `ElementDeclaration` too, for `each(..)`
+   = help: the following other types implement trait `ElementDeclaration`:
+             DynamicCiphertext
+             DynamicDeclaration
+             Each<D>
+             Indexed<A, I>
+             Partition<A, P>
+             WithField<A, D>
+             stack_encrypt::Equality
+             stack_encrypt::encrypt::Bind<A, B>
+           and $N others
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `ElementDeclaration`
+   = note: 1 redundant requirement hidden
+   = note: required for `Partition<stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>, TenantId<u64>>` to implement `ElementDeclaration`
+note: required by a bound in `stack_encrypt::encrypt::Sequence::each`
+  --> src/encrypt/operations/sequence.rs
+   |
+   |     pub fn each<D>(self, each: D) -> Each<D>
+   |            ---- required by a bound in this associated function
+   |     where
+   |         D: ElementDeclaration,
+   |            ^^^^^^^^^^^^^^^^^^ required by this bound in `Sequence::each`
+help: consider removing this method call, as the receiver has type `Partition<stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>, TenantId<u64>>` and `Partition<stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>, TenantId<u64>>: ElementDeclaration` trivially holds
+   |
+18 -     let _ = sequence().each(tag().partition(TenantId(7u64)).query::<op::Eq>());
+18 +     let _ = sequence().each(tag().partition(TenantId(7u64)));
+   |
+
+error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` with a path cannot be a field of a record
+  --> tests/ui/index_query_in_another_declaration.rs:23:24
+   |
+23 |         .field("tags", tag().query::<op::Eq>());
+   |          -----         ^^^^^^^^^^^^^^^^^^^^^^^ a field with a path is a ciphertext, with or without an index
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>`
+   = note: a record, a term alone, and a query are not fields of a record
+help: the following other types implement trait `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
+  --> src/encrypt/adapters/index.rs
+   |
+   | / impl<A, I, PathLabel> UnderAFieldPath<PathLabel> for Indexed<A, I>
+   | | where
+   | |     A: UnderAFieldPath<PathLabel>,
+   | |     I: IndexDeclaration,
+   | |________________________^ `Indexed<A, I>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
+   |
+  ::: src/encrypt/record/field.rs
+   |
+   |   impl<PathLabel> UnderAFieldPath<PathLabel> for Ciphertext {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
+   |
+   |   impl<A> UnderAFieldPath<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>`
+   |
+   | / impl<A> UnderAFieldPath<IsALabel> for Path<A, Labelled<PathSegment>> where
+   | |     A: UnderAFieldPath<IsALabel>
+   | |________________________________^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<IsALabel>`
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `FieldDeclaration<NotALabel>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>: stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>` trivially holds
+   |
+23 -         .field("tags", tag().query::<op::Eq>());
+23 +         .field("tags", tag());
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` is not an index that `index(..)` takes
+  --> tests/ui/index_query_in_another_declaration.rs:26:32
+   |
+26 |     let _ = ciphertext().index(tag().query::<op::Eq>());
+   |                          ----- ^^^^^^^^^^^^^^^^^^^^^^^ `index(..)` takes an index, such as `equality()`
+   |                          |
+   |                          required by a bound introduced by this call
+   |
+   = help: the trait `IndexDeclaration` is not implemented for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>`
+   = note: an index derives a term of the value beside the ciphertext: `ciphertext().index(equality())`
+help: the trait `IndexDeclaration` is implemented for `stack_encrypt::Equality`
+  --> src/encrypt/operations/equality.rs
+   |
+   | impl IndexDeclaration for Equality {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn index<I>(self, index: I) -> Indexed<Self, I>
+   |        ----- required by a bound in this associated function
+...
+   |         I: IndexDeclaration,
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`
+
+error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` takes no index
+  --> tests/ui/index_query_in_another_declaration.rs:29:37
+   |
+29 |     let _ = tag().query::<op::Eq>().index(equality());
+   |                                     ^^^^^ an index goes on `ciphertext()`, before `.path(..)`
+   |
+   = help: the trait `TakesAnIndex` is not implemented for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>`
+   = note: the index comes first, so that each path, partition and bind after it is the component of the ciphertext and of the term: `ciphertext().index(equality()).path(..)`
+   = note: a value in the clear, a record, a sequence, a term alone, and a query take no index
+help: the following other types implement trait `TakesAnIndex`
+  --> src/encrypt/adapters/index.rs
+   |
+   |   impl TakesAnIndex for Ciphertext {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+...
+   | / impl<A, I> TakesAnIndex for Indexed<A, I>
+   | | where
+   | |     A: TakesAnIndex,
+   | |     I: IndexDeclaration,
+   | |________________________^ `Indexed<A, I>`

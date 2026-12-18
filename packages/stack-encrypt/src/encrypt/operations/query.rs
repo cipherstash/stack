@@ -29,6 +29,12 @@ use crate::{Error, KeysetCipher, Label, Pending, PlanError, StackCipherText};
 /// The query takes a value as a field reference's query does
 /// ([`QueryInput`]): an owned scalar, or text or bytes by reference. The
 /// query copies a value given by reference, and wipes the copy.
+///
+/// A query takes one value, and the compiler checks its type against the
+/// index. So a query goes into no other declaration. A query is not the
+/// declaration of each element of a sequence
+/// ([`ElementDeclaration`](crate::encrypt::ElementDeclaration)), a field of
+/// a record, or an index.
 #[derive(Clone, Copy)]
 pub struct IndexQuery<I, Op> {
     index: I,
@@ -143,7 +149,10 @@ where
         let prepared = match prepared {
             Some(Ok(prepared)) => prepared,
             Some(Err(error)) => return Pending::failed(cipher, error),
-            // A call stages the value before it folds.
+            // Every call stages the value with `stage` before it folds. A
+            // query is not the declaration of an element, a field, or an
+            // index. So no other declaration walks a value into the sink of
+            // a query alone.
             None => return Pending::failed(cipher, refusal::Error::Internal.into_crate()),
         };
         if let Err(error) = outer.check() {
