@@ -1,6 +1,10 @@
 import 'dotenv/config'
 import cipherstash from '@cipherstash/stack-prisma/control'
-import { defineConfig as ormConfig } from '@prisma/orm-postgres/config'
+import {
+  defineConfig as ormConfig,
+  postgres15,
+  postgresDriver,
+} from '@prisma/orm-postgres/config'
 import { definePrismaConfig } from 'prisma/config'
 
 const databaseUrl = process.env['DATABASE_URL']
@@ -10,7 +14,13 @@ export default definePrismaConfig({
   // (`@prisma/orm-postgres`); its `defineConfig` wires the family,
   // target, adapter, driver, and PSL provider internally.
   orm: ormConfig({
-    contract: './prisma/schema.prisma',
+    contract: {
+      path: './prisma/schema.prisma',
+      // What the app needs from the database it runs on. `postgres15` is
+      // the oldest PostgreSQL the extension supports; name a newer list
+      // (up to `postgres18`) if every database you deploy to is newer.
+      requiredCapabilities: [...postgres15, ...postgresDriver],
+    },
     output: 'src/prisma',
     extensions: [cipherstash],
     migrations: {

@@ -36,14 +36,6 @@
 // maps below are kept anyway: `user` is a reserved word in Postgres,
 // and stable physical names keep the example's SQL and docs boring.
 
-// What the app needs from the database it runs on. `+postgres15` is the
-// oldest PostgreSQL the extension supports; name a newer one if every
-// database you deploy to is newer.
-capabilities {
-  +postgres15
-  +postgresDriver
-}
-
 model User {
   id            String @id
   email         cipherstash.TextSearch()

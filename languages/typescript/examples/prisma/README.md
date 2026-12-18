@@ -22,10 +22,10 @@ A single `User` model with one column per plaintext family, exercised end-to-end
 | `docker-compose.yml`       | Local Postgres 16 on port 54338.                                                               |
 | `prisma/schema.prisma`     | Application schema (one `User` model exercising six cipherstash v3 domains).                  |
 | `prisma.config.ts`    | Wires `cipherstash` into `extensions`.                                                    |
-| `src/db.ts`                | One-call setup via `cipherstashFromStack({ contractJson })`.                                |
+| `src/db.ts`                | One-call setup via `cipherstashFromStack({ contractJson })`, and the Prisma client.         |
 | `src/index.ts`             | The demo flow.                                                                                |
 | `src/prisma/contract.*`    | Emitted by `pnpm emit`.                                                                       |
-| `migrations/`              | Emitted by `pnpm migration:plan` (app space + the cipherstash EQL bundle baselines).          |
+| `migrations/`              | Written by `pnpm migration:plan`, and committed: `app/` creates the `users` table, `cipherstash/` installs EQL. |
 
 ## Prerequisites
 
@@ -41,9 +41,18 @@ stash auth login           # one-time, per developer
 docker compose up -d
 pnpm install
 pnpm emit                  # PSL → contract.{json,d.ts}
-pnpm migration:plan --name initial
-pnpm migration:apply       # installs the EQL bundles + your app schema in one sweep (runs `prisma db migrate`)
+pnpm migration:apply       # installs the EQL bundle + the app schema in one sweep (runs `prisma db migrate`)
 pnpm start                 # runs the demo
+```
+
+The migrations are already in `migrations/`, so there is nothing to plan before
+the first run. After you change `prisma/schema.prisma`, emit and plan the change,
+then apply it:
+
+```bash
+pnpm emit
+pnpm migration:plan --name add_something
+pnpm migration:apply
 ```
 
 Teardown:
