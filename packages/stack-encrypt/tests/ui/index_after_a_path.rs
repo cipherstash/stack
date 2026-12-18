@@ -1,7 +1,7 @@
-//! The index goes on `ciphertext()`, before the path. Each path, partition
-//! and bind after it is the component of the ciphertext and of the term.
-//! An index after a path would get a context that the ciphertext does not
-//! have.
+//! The index goes on `ciphertext()`, before the path. Each path and each
+//! partition after it is a component of the ciphertext and of the term. A
+//! bind after it is a component of the ciphertext only. An index after a
+//! path would get a context that the ciphertext does not have.
 use stack_encrypt::context::TenantId;
 use stack_encrypt::encrypt::{ciphertext, equality, passthrough, sequence, Declaration as _};
 use stack_encrypt::segment;

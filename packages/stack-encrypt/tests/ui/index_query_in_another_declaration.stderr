@@ -148,7 +148,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, 
    |                                     ^^^^^ an index goes on `ciphertext()`, before `.path(..)`
    |
    = help: the trait `TakesAnIndex` is not implemented for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>`
-   = note: the index comes first, so that each path, partition and bind after it is the component of the ciphertext and of the term: `ciphertext().index(equality()).path(..)`
+   = note: the index comes first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
    = note: a value in the clear, a record, a sequence, a term alone, and a query take no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
