@@ -898,15 +898,66 @@ pub trait MapSink: Sized {
 
 /// Walk each item into its own element sink: the loop every sequence
 /// source writes.
+///
+/// `len` is the length that the sequence opens with. Pass `None` when the
+/// length is not known for certain. A sink can refuse a wrong length, as
+/// the frame writer does.
+///
+/// The walk ends at the first `None` of `items`, as `collect` does.
+///
+/// # A walk that fails
+///
+/// The walk visits each item exactly once. An item goes into the sink of
+/// its own element, or into a sink that discards it.
+///
+/// The walk can fail at `seq`, at an element, inside the walk of an item,
+/// or at `end`. After a failure, the walk gives every item that is left to
+/// the discarding sink. The item that was drawn for a refused element goes
+/// there too. So every owned scalar among the items is wiped, as a walk
+/// that ends well wipes it. The walk returns the first error.
+///
+/// The walk therefore draws every item up to the first `None`, whether it
+/// ends well or fails. An iterator that reads rows from a store reads all
+/// of them. The walk draws no item after the first `None`.
+///
+/// Every sequence of this crate walks with this function: a `Vec`, a
+/// `&[T]`, and a [`Seq`]. So each of them fails in the same way.
 pub fn visit_seq<S, I>(sink: S, len: Option<usize>, items: I) -> Result<S::Ok, S::Error>
 where
     S: TakesSeq,
     I: IntoIterator,
     I::Item: Encrypt,
 {
+    // One fused iterator for the walk and for the discard. So the discard
+    // draws nothing after the first `None`, even when the walk saw it.
+    let mut items = items.into_iter().fuse();
+    let walked = visit_items(sink, len, &mut items);
+    // After a walk that ends well, `items` gives nothing more.
+    items.for_each(sources::discard_one);
+    walked
+}
+
+/// The walk of [`visit_seq`], up to its first error. The items that the
+/// walk does not draw are still in `items`. When the sink refuses an
+/// element, the item drawn for it is discarded here, because an iterator
+/// cannot take an item back.
+fn visit_items<S, I>(sink: S, len: Option<usize>, items: &mut I) -> Result<S::Ok, S::Error>
+where
+    S: TakesSeq,
+    I: core::iter::FusedIterator,
+    I::Item: Encrypt,
+{
     let mut seq = sink.seq(len)?;
     for item in items {
-        item.visit(seq.element()?)?;
+        match seq.element() {
+            Ok(element) => {
+                item.visit(element)?;
+            }
+            Err(error) => {
+                sources::discard_one(item);
+                return Err(error);
+            }
+        }
     }
     seq.end()
 }

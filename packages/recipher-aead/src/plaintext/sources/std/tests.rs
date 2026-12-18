@@ -478,15 +478,9 @@ fn a_protected_vec_wipes_every_leaf_when_the_walk_fails() {
 
 #[test]
 fn a_failed_walk_still_wipes_the_owned_leaves_it_did_not_reach() {
-    // Bare, the leaves the walk did not reach are walked into a
-    // discarding sink, which wipes them as a finished walk would.
-    let wipes = Counted::default();
-    let items = vec![wipes.clone(), wipes.clone(), wipes.clone()];
-    items.visit(StopAfter::new(1)).expect_err("should stop");
-    assert_eq!(wipes.0.get(), 3);
-
     // Nested in a protected vector, the inner vector is walked bare
-    // once taken out, and fails after its first element.
+    // once taken out, and fails after its first element. The tests of a
+    // bare `Vec` are in `given_a_vec_whose_walk_fails`.
     let wipes = Counted::default();
     let items = Protected::new(vec![vec![wipes.clone(), wipes.clone(), wipes.clone()]]);
     items.visit(StopAfter::new(2)).expect_err("should stop");
@@ -876,54 +870,256 @@ mod given_an_iterator_in_a_seq {
     }
 }
 
+/// Where a [`FailsAt`] sink fails.
+#[derive(Clone, Copy)]
+enum FailAt {
+    /// Nowhere: the walk ends well.
+    Nowhere,
+    /// At `seq`.
+    Seq,
+    /// At the element with this index, counted from 0.
+    Element(usize),
+    /// At `end`.
+    End,
+}
+
+/// A sink of a sequence that fails at one step. The sink counts the
+/// element sinks that it gives out. Each element sink keeps nothing.
+struct FailsAt {
+    at: FailAt,
+    elements: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl Sink for FailsAt {
+    type Ok = ();
+    type Error = RecordError;
+    type Checked = crate::plaintext::Checked<Self, crate::plaintext::SeqOnly>;
+
+    fn checked(self) -> Self::Checked {
+        crate::plaintext::Checked::<Self, crate::plaintext::SeqOnly>::new(self)
+    }
+}
+
+impl TakesSeq for FailsAt {
+    type Seq = Self;
+
+    fn seq(self, _: Option<usize>) -> Result<Self, RecordError> {
+        match self.at {
+            FailAt::Seq => Err(RecordError("refused at seq".into())),
+            _ => Ok(self),
+        }
+    }
+}
+
+impl SeqSink for FailsAt {
+    type Ok = ();
+    type Error = RecordError;
+    type Element<'s> = Discard<RecordError>;
+
+    fn element(&mut self) -> Result<Discard<RecordError>, RecordError> {
+        let index = self.elements.get();
+        match self.at {
+            FailAt::Element(refused) if refused == index => {
+                Err(RecordError("refused at an element".into()))
+            }
+            _ => {
+                self.elements.set(index + 1);
+                Ok(Discard::new())
+            }
+        }
+    }
+
+    fn end(self) -> Result<(), RecordError> {
+        match self.at {
+            FailAt::End => Err(RecordError("refused at end".into())),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// An item of a sequence. The walk of an item adds one to its count, as
+/// the wipe of an owned scalar does. An item that fails walks its count
+/// into a discarding sink, then fails.
+enum Item {
+    Walks(Counted),
+    Fails(Counted),
+}
+
+impl Encrypt for Item {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Walks(wipes) => wipes.visit(sink),
+            Self::Fails(wipes) => {
+                discard_one(wipes);
+                Err(S::Error::source(SourceError::msg("the item fails")))
+            }
+        }
+    }
+}
+
+/// What a walk of four items did: how many items were walked, how many
+/// element sinks the sink gave out, and the error.
+#[derive(Debug, PartialEq)]
+struct Walked {
+    walked: usize,
+    elements: usize,
+    error: Option<String>,
+}
+
+/// Walk four items into a sink that fails `at` one step. The item at the
+/// index `failing` fails its own walk. `source` makes the sequence from
+/// the items.
+fn walk_four<Src: EncryptSeq>(
+    source: fn(Vec<Item>) -> Src,
+    at: FailAt,
+    failing: Option<usize>,
+) -> Walked {
+    let wipes = Counted::default();
+    let items = (0..4)
+        .map(|index| {
+            if failing == Some(index) {
+                Item::Fails(wipes.clone())
+            } else {
+                Item::Walks(wipes.clone())
+            }
+        })
+        .collect();
+    let elements = std::rc::Rc::default();
+    let sink = FailsAt {
+        at,
+        elements: std::rc::Rc::clone(&elements),
+    };
+
+    let error = source(items).visit_seq(sink).err().map(|error| error.0);
+
+    Walked {
+        walked: wipes.0.get(),
+        elements: elements.get(),
+        error,
+    }
+}
+
+/// The same tests for each owning sequence, so that each fails in the
+/// same way. Each item is walked exactly once, whatever step fails.
+macro_rules! an_owning_sequence {
+    ($name:ident, $source:path) => {
+        mod $name {
+            use super::*;
+
+            #[test]
+            fn walks_each_item_once_when_the_walk_ends_well() {
+                assert_eq!(
+                    walk_four($source, FailAt::Nowhere, None),
+                    Walked {
+                        walked: 4,
+                        elements: 4,
+                        error: None
+                    },
+                    "each item should go into its own element"
+                );
+            }
+
+            #[test]
+            fn walks_each_item_once_when_the_sink_refuses_the_second_element() {
+                assert_eq!(
+                    walk_four($source, FailAt::Element(1), None),
+                    Walked {
+                        walked: 4,
+                        elements: 1,
+                        error: Some("refused at an element".into())
+                    },
+                    "the first item should go into its element, and the other three should be discarded"
+                );
+            }
+
+            #[test]
+            fn walks_each_item_once_when_the_walk_of_an_item_fails() {
+                assert_eq!(
+                    walk_four($source, FailAt::Nowhere, Some(1)),
+                    Walked {
+                        walked: 4,
+                        elements: 2,
+                        error: Some("the item fails".into())
+                    },
+                    "the first two items should go into their elements, and the other two should be discarded"
+                );
+            }
+
+            #[test]
+            fn walks_each_item_once_when_the_sink_refuses_the_sequence() {
+                assert_eq!(
+                    walk_four($source, FailAt::Seq, None),
+                    Walked {
+                        walked: 4,
+                        elements: 0,
+                        error: Some("refused at seq".into())
+                    },
+                    "every item should be discarded"
+                );
+            }
+
+            #[test]
+            fn walks_each_item_once_when_the_sink_refuses_the_end() {
+                assert_eq!(
+                    walk_four($source, FailAt::End, None),
+                    Walked {
+                        walked: 4,
+                        elements: 4,
+                        error: Some("refused at end".into())
+                    },
+                    "each item should go into its own element before the end"
+                );
+            }
+
+            #[test]
+            fn wipes_every_item_when_the_sink_refuses_the_first_element() {
+                let wipes = Counted::default();
+                let items = vec![wipes.clone(), wipes.clone()];
+
+                $source(items)
+                    .visit(StopAfter::new(0))
+                    .expect_err("should stop");
+
+                assert_eq!(wipes.0.get(), 2, "every owned item should be wiped");
+            }
+
+            #[test]
+            fn wipes_the_rest_of_an_item_that_stopped_inside_its_own_walk() {
+                // The first item is a sequence of three. The walk of that
+                // item stops after its first element. The walk does not
+                // reach the second item.
+                let wipes = Counted::default();
+                let items = vec![
+                    vec![wipes.clone(), wipes.clone(), wipes.clone()],
+                    vec![wipes.clone()],
+                ];
+
+                $source(items)
+                    .visit(StopAfter::new(2))
+                    .expect_err("should stop");
+
+                assert_eq!(wipes.0.get(), 4, "every owned item should be wiped");
+            }
+        }
+    };
+}
+
+/// The items as a `Vec`.
+fn as_vec<T>(items: Vec<T>) -> Vec<T> {
+    items
+}
+
+/// The items as an iterator in a `Seq`.
+fn as_seq<T>(items: Vec<T>) -> crate::Seq<std::vec::IntoIter<T>> {
+    crate::Seq(items.into_iter())
+}
+
+an_owning_sequence!(given_a_vec_whose_walk_fails, as_vec);
+an_owning_sequence!(given_a_seq_whose_walk_fails, as_seq);
+
 mod given_a_seq_whose_walk_stops {
     use super::*;
     use crate::Seq;
-
-    #[test]
-    fn wipes_the_items_that_the_walk_did_not_reach() {
-        // One element is visited, then the sink refuses the next. The
-        // item drawn for it, and the item not drawn yet, go to the
-        // discarding sink.
-        let wipes = Counted::default();
-        let items = vec![wipes.clone(), wipes.clone(), wipes.clone()];
-
-        Seq(items)
-            .visit(StopAfter::new(1))
-            .expect_err("should stop");
-
-        assert_eq!(wipes.0.get(), 3, "every owned item should be wiped");
-    }
-
-    #[test]
-    fn wipes_every_item_when_the_sink_refuses_the_first_element() {
-        let wipes = Counted::default();
-        let items = vec![wipes.clone(), wipes.clone()];
-
-        Seq(items)
-            .visit(StopAfter::new(0))
-            .expect_err("should stop");
-
-        assert_eq!(wipes.0.get(), 2, "every owned item should be wiped");
-    }
-
-    #[test]
-    fn wipes_the_rest_of_an_item_that_stopped_inside_its_own_walk() {
-        // The first item is a sequence of three. The walk of that item
-        // stops after its first element. The walk does not reach the
-        // second item.
-        let wipes = Counted::default();
-        let items = vec![
-            vec![wipes.clone(), wipes.clone(), wipes.clone()],
-            vec![wipes.clone()],
-        ];
-
-        Seq(items)
-            .visit(StopAfter::new(2))
-            .expect_err("should stop");
-
-        assert_eq!(wipes.0.get(), 4, "every owned item should be wiped");
-    }
 
     #[test]
     fn draws_every_item_of_the_iterator() {

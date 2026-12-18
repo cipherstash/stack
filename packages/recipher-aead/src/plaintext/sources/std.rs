@@ -738,12 +738,12 @@ where
     }
 }
 
-/// An owned sequence takes its elements out one at a time, so a walk that
-/// stops part way never drops an unvisited element bare: the elements the
-/// walk did not reach are walked into a sink that discards them before they
-/// drop, which wipes every owned leaf among them the way a completed walk
-/// would. (Inside a `Protected`, a sequence is walked as a borrow instead,
-/// and is zeroized whole with its wrapper.)
+/// An owned sequence walks with [`visit_seq`], as every sequence does. The
+/// walk takes the elements out one at a time. When the walk fails, the
+/// elements that it did not reach go to a sink that discards them before
+/// they drop. So every owned scalar among them is wiped, as a walk that
+/// ends well wipes it. Inside a `Protected`, a sequence is walked as a
+/// borrow instead. The `Protected` zeroizes the whole sequence.
 impl<T: Encrypt> Encrypt for Vec<T> {
     const DEPTH: Option<usize> = depth::container(T::DEPTH);
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -752,32 +752,9 @@ impl<T: Encrypt> Encrypt for Vec<T> {
 }
 
 impl<T: Encrypt> EncryptSeq for Vec<T> {
-    fn visit_seq<S: TakesSeq>(mut self, sink: S) -> Result<S::Ok, S::Error> {
-        let result = visit_popping(sink, &mut self);
-        discard(self);
-        result
-    }
-}
-
-/// Walk `items` in order, popping each element only once its sink exists,
-/// so on an error every element not yet visited is still in `items`.
-fn visit_popping<S: TakesSeq, T: Encrypt>(sink: S, items: &mut Vec<T>) -> Result<S::Ok, S::Error> {
-    items.reverse();
-    let mut seq = sink.seq(Some(items.len()))?;
-    for _ in 0..items.len() {
-        let element = seq.element()?;
-        if let Some(item) = items.pop() {
-            item.visit(element)?;
-        }
-    }
-    seq.end()
-}
-
-/// Visit each of `items` into [`Discard`], so the owned leaves among them
-/// wrap themselves and are wiped as they drop.
-fn discard<T: Encrypt>(items: Vec<T>) {
-    for item in items {
-        discard_one(item);
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+        let len = Some(self.len());
+        visit_seq(sink, len, self)
     }
 }
 
@@ -981,8 +958,9 @@ impl<T: EncryptRef> EncryptSeq for &[T] {
 ///
 /// # A walk that stops part way
 ///
-/// When a sink refuses an element, the walk still draws every item that is
-/// left, up to the first `None` of the iterator. The walk gives each of
+/// A `Seq` walks with [`visit_seq`], as a `Vec` does, so the two fail in
+/// the same way. When the walk fails, the walk still draws every item that
+/// is left, up to the first `None` of the iterator. The walk gives each of
 /// those items to a sink that discards it. So every owned scalar among them
 /// is wiped, as the walk of an owned `Vec` wipes them. The walk therefore
 /// draws every item up to the first `None` before it returns, whether the
@@ -1016,38 +994,8 @@ where
     I::Item: Encrypt,
 {
     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
-        // One fused iterator for the walk and the drain. So the drain
-        // draws nothing after the first `None`, even when the walk saw it.
-        let mut items = self.0.into_iter().fuse();
-        let result = visit_drawing(sink, &mut items);
-        items.for_each(discard_one);
-        result
+        visit_seq(sink, None, self.0)
     }
-}
-
-/// Walk the items in order, each into the sink of its own element. An
-/// item is drawn before its element sink exists. So when the sink refuses
-/// the element, this function discards the item. The walk ends at the
-/// first `None` of `items`. The items not drawn yet are still in `items`.
-/// `items` is fused. So after a walk that saw the first `None`, `items`
-/// gives nothing more.
-fn visit_drawing<S, I>(sink: S, items: &mut I) -> Result<S::Ok, S::Error>
-where
-    S: TakesSeq,
-    I: core::iter::FusedIterator,
-    I::Item: Encrypt,
-{
-    let mut seq = sink.seq(None)?;
-    for item in items {
-        match seq.element() {
-            Ok(element) => item.visit(element)?,
-            Err(error) => {
-                discard_one(item);
-                return Err(error);
-            }
-        };
-    }
-    seq.end()
 }
 
 /// One impl covers compile-time keys (`&'static str`) and runtime keys
