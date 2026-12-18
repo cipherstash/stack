@@ -227,9 +227,12 @@ date. [A declaration](#a-declaration) has the detail:
   with `zip`. Decided on 18 December 2026: the name is `equality()`. Built
   in the pull request of #2136: the public `zip` is removed.
 - Decided on 18 December 2026: the query of a declaration uses the paths
-  and the partitions of the declaration, and no `Label`.
-  `Supports::check_label` and `QueryToken` stay for the older field query
-  and the EQL types, until that code moves to a declaration.
+  and the partitions of the declaration, and no `Label`. `Supports` loses
+  `check_label` and the `Label` of `QueryToken` too, and nothing replaces
+  them. An EQL type is built from the stack ciphertext by a visitor. The
+  table and the column are in that tree, as the label of the path. So no
+  index needs the context of a query. The two go when the EQL query
+  types are built by a visitor, with the older field query.
 - A record is `record().path(..).field(name, declaration)`. Its fields are
   joined by name from one walk. No adapter takes a function.
 - A plan is the serialized form of a declaration. The layout of its frame
@@ -1416,10 +1419,13 @@ types read the table and the column from the label. A query of a
 declaration records nothing beside its term. So the query does not call
 them.
 
-`check_label` and `QueryToken` stay for the older field query and the
-EQL types, until that code moves to a declaration. The packaged
-`eql-bindings` is built against the published `stack-encrypt`. So
-`Supports` does not change in this step.
+`Supports` loses `check_label` and the `Label` of `QueryToken` too.
+Nothing replaces them. An EQL type is built from the stack ciphertext by
+a visitor. The visitor reads the table and the column from the label of
+the path in that tree. So no index needs the context of a query. The
+two methods go when the EQL query types are built by a visitor, with the
+older field query. Until then, the older field query and the EQL types
+use them.
 
 Every declaration returns a `StackCipherText`: a map of each node under
 its output key. A `ciphertext()` writes `c`. A `passthrough()` writes

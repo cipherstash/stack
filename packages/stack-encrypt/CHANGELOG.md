@@ -144,10 +144,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the declaration, as the stored term is. The query sends that term. So
     a query takes every path that the declaration takes, such as the
     segment `2fa_secret`. The query builds no `Label`, and calls neither
-    `Supports::check_label` nor `Supports::query`. Those two methods stay
-    for the query of a field reference and for the EQL types. The bound of
-    the query says that the query term of the index is of the type of its
-    stored term.
+    `Supports::check_label` nor `Supports::query`. The query of a field
+    reference and the EQL types still call those two methods. The bound
+    of the query says that the query term of the index is of the type of
+    its stored term.
   - A query takes one value, and the compiler checks its type against the
     index. So a query goes into no other declaration. `sequence().each(..)`
     of a query does not compile. `each` takes an

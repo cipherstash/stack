@@ -54,9 +54,9 @@ where
 /// [`Supports::prepare`](crate::op::Supports::prepare) what it refuses. The
 /// query does not call [`Supports::check_label`](crate::op::Supports::check_label)
 /// or [`Supports::query`](crate::op::Supports::query). Those methods take a
-/// [`Label`](crate::Label), for an index whose query value records the
-/// column that it queries. A query of a declaration records nothing beside
-/// its term, and a path segment is any text that is not empty.
+/// [`Label`](crate::Label). The query of a field reference and the EQL
+/// types call them. A query of a declaration records nothing beside its
+/// term, and a path segment is any text that is not empty.
 ///
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
