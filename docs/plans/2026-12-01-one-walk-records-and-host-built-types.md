@@ -1364,9 +1364,23 @@ table of which index answers which operator:
   is the index that answers `Op`, in its query form (`IndexQuery`). The
   query has the same paths and partitions, and no bind. The output of the
   query is a map with one entry: the index's key and the term.
-- The query calls the index's `Supports<Op, In>`: `prepare` when the
-  value is given, and `check_label` and `query` before the term is
-  derived. Every refusal comes before any key is requested.
+- The query calls the index's `Supports<Op, In>` in this order:
+  `prepare` when the value is given, then `check_label` before the term
+  is derived. Every refusal comes before any key is requested. `query`
+  comes last: it makes the query term from the term that was derived,
+  after the key is requested. So an index must not rely on `query` to
+  run before the key is requested.
+- A query takes one value, and the compiler checks its type against the
+  index in `Supports`. The compiler does not check the type of each
+  element of a sequence. So `sequence().each(..)` takes no query.
+  `each` takes an `ElementDeclaration`, and a query does not have that
+  trait. Every other declaration has it. A query is not a field of a
+  record or an index either. The name `ElementDeclaration` is for Dan to
+  confirm. Other names considered: `SequenceElement` and
+  `EachDeclaration`.
+- A function that returns `impl EncryptionDeclaration`, and gives the
+  declaration to `each(..)`, names `ElementDeclaration` too. A field of
+  a record has the same rule with `FieldDeclaration`.
 
 `op::Answers<Op, In>` is not the trait of the query, for two reasons:
 
