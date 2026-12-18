@@ -33,9 +33,9 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// term of an index of a declaration has the type of the term that it
 /// stores, and the query sends that term. So the query calls neither
 /// [`Supports::check_label`] nor [`Supports::query`]. Those two methods
-/// are for an index whose query value records the column that it
-/// queries, such as an EQL type. A query of a declaration records
-/// nothing beside its term.
+/// take a [`Label`](crate::Label). The query of a field reference and the
+/// EQL types call them. A query of a declaration records nothing beside
+/// its term.
 ///
 /// The query takes a value as a field reference's query does
 /// ([`QueryInput`]): an owned scalar, or text or bytes by reference. The
