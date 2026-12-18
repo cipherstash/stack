@@ -310,12 +310,18 @@ impl OuterContext {
         self
     }
 
+    /// Every path, in the order of a context: the paths of each record,
+    /// then the paths of the declaration. The context of a term, the label
+    /// of the path, and the label of a query each read the paths here. So
+    /// the three have one order.
+    fn all_paths(&self) -> impl Iterator<Item = &Component> {
+        self.record_paths.iter().chain(self.paths.iter().rev())
+    }
+
     /// The segments of the path that are a label, in the order of the
     /// declaration.
     fn path_label(&self) -> Vec<ContextPiece<'static>> {
-        self.record_paths
-            .iter()
-            .chain(self.paths.iter().rev())
+        self.all_paths()
             .filter(|path| path.label.is_some())
             .filter_map(|path| path.value.clone())
             .collect()
@@ -341,10 +347,7 @@ impl OuterContext {
 
     /// The paths and the partitions, in the order of a context.
     fn in_a_term(&self) -> impl Iterator<Item = &Component> {
-        self.record_paths
-            .iter()
-            .chain(self.paths.iter().rev())
-            .chain(self.partitions.iter().rev())
+        self.all_paths().chain(self.partitions.iter().rev())
     }
 
     /// Every component, in the order of a context.
@@ -365,8 +368,8 @@ impl OuterContext {
     /// The [`LabelError`] of the first segment that is not plain text, or
     /// `LabelError::Empty` when the context has no path.
     pub(crate) fn term_label(&self) -> Result<(Label, bool), LabelError> {
-        let paths = self.record_paths.iter().chain(self.paths.iter().rev());
-        let segments = paths
+        let segments = self
+            .all_paths()
             .map(|path| match &path.value {
                 Some(ContextPiece::Text(text)) => Ok(text.as_ref()),
                 _ => Err(LabelError::NotText),
@@ -732,6 +735,59 @@ mod tests {
             assert!(
                 is_internal(&field),
                 "a record that is refused should refuse its fields"
+            );
+        }
+    }
+
+    mod given_the_label_of_a_query {
+        use super::*;
+
+        /// A field with the paths `profile` and `email`, of a record with
+        /// the paths `org` and `users`, and a partition.
+        fn field() -> OuterContext {
+            OuterContext::empty()
+                .preceded_by_partition(Some(tenant("acme")), None)
+                .in_record(with_paths(["org", "users"]))
+                .preceded_by_path(text("email"))
+                .preceded_by_path(text("profile"))
+        }
+
+        #[test]
+        fn lists_the_paths_in_the_order_of_the_context_of_the_term() {
+            let outer = field();
+
+            let (label, _) = outer.term_label().expect("plain paths should be a label");
+
+            assert_eq!(
+                outer.term(),
+                Some(pair(
+                    pair(
+                        pair(pair(text("org"), text("users")), text("profile")),
+                        text("email")
+                    ),
+                    tenant("acme")
+                )),
+                "the context of the term should be the paths in order, then the partition"
+            );
+            assert_eq!(
+                label.segments().collect::<Vec<_>>(),
+                ["org", "users", "profile", "email"],
+                "the label should list the paths in the order of the context of the term"
+            );
+        }
+
+        #[test]
+        fn says_that_a_partition_follows_the_paths() {
+            let (_, extended) = field().term_label().expect("plain paths should be a label");
+
+            assert!(extended, "the label should say that a partition follows it");
+        }
+
+        #[test]
+        fn is_refused_for_a_segment_that_is_not_plain() {
+            assert!(
+                with_paths(["2fa"]).term_label().is_err(),
+                "a segment that a label refuses should give no label"
             );
         }
     }
