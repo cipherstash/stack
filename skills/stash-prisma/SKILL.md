@@ -147,9 +147,12 @@ export default definePrismaConfig({
 ```
 
 The first line of `schema.prisma` must be `// use prisma-8`: Prisma 8 reads no
-schema file without it. Name the PostgreSQL features the app needs in the config,
-as above, not in a `capabilities` block in the schema: Prisma 8.0.0-rc.28 ignores
-that block.
+schema file without it. Name the PostgreSQL features the app needs in one place only. The config
+entry above works on every Prisma 8 version this package supports. From
+8.0.0-rc.29 Prisma also reads a `capabilities` block in the schema, which
+`prisma orm init` writes, and refuses a contract that lists them in both
+(`CONTRACT.ARGUMENT_INVALID`): keep the block or the config entry, not both.
+8.0.0-rc.28 ignores the block.
 
 Earlier previews used `prisma-next.config.ts`, the `prisma-next` command and the
 `@prisma-next/*` packages. Prisma 8 uses none of them.
@@ -208,15 +211,19 @@ one, so `@cipherstash/stack-prisma` 1.3.0 and later do not run on Prisma Next
 0.17, and 1.2.x and earlier do not run on Prisma 8. Upgrade both in the same
 change. PostgreSQL 15 is the oldest version Prisma 8 supports.
 
-**Sign every existing database before you plan a migration on Prisma 8** (step 5
-before step 6). Planning adds the EQL 3.1.0 upgrade to `migrations/cipherstash/`.
-Prisma does not sign a database that has not applied every extension migration
-on disk (`MIGRATION.SIGN_INVARIANTS_MISSING`), and does not migrate a database
-it has not signed (`MIGRATION.SIGNATURE_NOT_IN_GRAPH`), so a database planned
-for first can do neither.
+**Sign every existing database before the first `prisma contract emit` or
+`prisma migration plan` on Prisma 8** (step 4 before step 5). Both commands copy
+the EQL 3.1.0 upgrade into `migrations/cipherstash/`. Prisma does not sign a
+database that has not applied every extension migration on disk
+(`MIGRATION.SIGN_INVARIANTS_MISSING`), and does not migrate a database it has
+not signed (`MIGRATION.SIGNATURE_NOT_IN_GRAPH`), so a database you emit or plan
+for first can do neither. Prisma's own upgrade guide runs `prisma contract emit`
+in many of its steps: while you follow it in step 3, run its scripts and hold
+back every `prisma` command it names. If you emitted first anyway, the way back
+is below the steps.
 
-If a deploy pipeline signs and migrates your databases, ship steps 2 to 5 as one
-deploy and steps 6 and 7 as the next. The application runs normally in between,
+If a deploy pipeline signs and migrates your databases, ship steps 2 to 4 as one
+deploy and steps 5 to 7 as the next. The application runs normally in between,
 on the EQL version the database already has.
 
 1. **Before you upgrade**, deploy every pending migration to every database with
@@ -239,40 +246,47 @@ on the EQL version the database already has.
    --data-type cipherstash/eql-v3/eql_v3_text_search@1=cipherstash/eql-v3-text-search
    ```
 
-   Leave `migrations/cipherstash/` as the scripts wrote it for now.
-4. Emit the contract:
-
-   ```bash
-   prisma contract emit
-   ```
-5. Sign every existing database:
+   Leave `migrations/cipherstash/` as the scripts wrote it for now, and do not
+   run `prisma contract emit` yet.
+4. Sign every existing database, with the contract as the scripts left it:
 
    ```bash
    prisma db sign --no-advance-ref
    ```
+5. Emit the contract:
+
+   ```bash
+   prisma contract emit
+   ```
+
+   This also copies the EQL 3.1.0 upgrade into `migrations/cipherstash/`.
 6. Plan from your newest migration, by its directory name:
 
    ```bash
    prisma migration plan --from <newest-migration-directory> --name prisma_8_contract
    ```
 
-   This writes two things. One is an application migration with no operations:
-   Prisma 8 records the search capabilities a column type does not have, which
-   Prisma Next left out, so the contract's hash changes and the database does
-   not. The other is the EQL 3.1.0 upgrade in `migrations/cipherstash/`.
+   This writes an application migration with no operations: Prisma 8 records
+   the search capabilities a column type does not have, which Prisma Next left
+   out, so the contract's hash changes and the database does not.
 7. Migrate every database:
 
    ```bash
    prisma db migrate
    ```
+
+   Until this step, a client built from the emitted contract reports
+   `CONTRACT.SIGNATURE_MISMATCH` when it connects, because the database is
+   still signed with the contract from before the emit. Queries run all the
+   same, and this step clears it.
 8. When every database has migrated, regenerate `migrations/cipherstash/` as
    described in the next section, so that a new database installs EQL 3.1.0
    directly.
 
-If you planned before signing, delete
+If you emitted or planned before signing, delete
 `migrations/cipherstash/20261005T0000_upgrade_eql_v3_3_1_0`, restore
-`migrations/cipherstash/refs/head.json` from version control, sign, and plan
-again.
+`migrations/cipherstash/refs/head.json` from version control, sign, and carry on
+from step 5.
 
 Encrypted values are not touched: the column domains, the payload format and the
 `eql*` operators are the same. Rows written by 1.2.x read and query the same
@@ -280,8 +294,9 @@ after the upgrade.
 
 ### Keeping `migrations/cipherstash/` current
 
-`prisma migration plan` copies this package's migrations into
-`migrations/cipherstash/`, and never rewrites a directory that already exists.
+`prisma contract emit` and `prisma migration plan` copy this package's
+migrations into `migrations/cipherstash/`, and never rewrite a directory that
+already exists.
 The first one, `20260601T0100_install_eql_v3_bundle`, installs EQL. 1.0.0, 1.1.0
 and 1.1.1 shipped it at **eql-3.0.4**, 1.2.0 and 1.2.1 at **eql-3.0.6**, and
 later versions at **eql-3.1.0**. A `migrations/cipherstash/` first generated by an
@@ -293,11 +308,11 @@ it:**
 
 ```bash
 rm -rf migrations/cipherstash
-prisma migration plan
+prisma contract emit
 ```
 
-If Prisma answers `MIGRATION.PLAN_ORIGIN_UNKNOWN`, add
-`--from <newest-migration-directory>`.
+`prisma migration plan` regenerates it too. If it answers
+`MIGRATION.PLAN_ORIGIN_UNKNOWN`, add `--from <newest-migration-directory>`.
 
 Your database is untouched by this. Prisma records each extension migration a
 database has applied as an invariant, so none runs twice, and `prisma db migrate`
@@ -307,16 +322,16 @@ Skipping this is not always fatal, which is why it is easy to miss:
 
 | You run | With a stale `migrations/cipherstash/` |
 | --- | --- |
-| `prisma migration plan` | Succeeds. The stale install migration is kept silently: there is no hash mismatch, because it is intact, just old. |
+| `prisma contract emit` or `prisma migration plan` | Succeeds. The stale install migration is kept silently: there is no hash mismatch, because it is intact, just old. |
 | `prisma db migrate` (existing database) | Correct: applies only the EQL upgrades the database has not applied. A 1.2.x database applies 3.1.0. A 1.0.0 or 1.1.x database applies 3.0.5, 3.0.6 and 3.1.0, in that order, so the EQL bundle is re-installed three times. |
 | `prisma db migrate` (fresh database) | Correct end state, but installs the stale bundle and then immediately re-installs each newer one over it. |
 | `prisma db init` (fresh database) | **Fails.** From a 1.0.0 or 1.1.x directory: `Operation cipherstash.upgrade-eql-v3-bundle-3.0.5 has class "data" which is not allowed by policy.` From a 1.2.x directory: `Operation cipherstash.upgrade-eql-v3-bundle-3.1.0 has class "data" which is not allowed by policy.` `db init` only adds things, and the stale install migration does not cover the newer EQL upgrades, so Prisma has to run them as separate migrations, which `db init` does not allow. The message does not say so. The remedy is the `rm -rf` above. |
 
-Only `prisma migration plan` copies new migrations into your repo. If you
-upgrade this package and run `prisma db migrate` or `prisma db init` **without**
-planning first, the new EQL upgrades are not on disk and are silently skipped:
-your database stays on the older bundle. Always run `prisma migration plan`
-after upgrading this package.
+Only `prisma contract emit` and `prisma migration plan` copy new migrations into
+your repo. If you upgrade this package and run `prisma db migrate` or
+`prisma db init` **without** either first, the new EQL upgrades are not on disk
+and are silently skipped: your database stays on the older bundle. Always run
+`prisma contract emit` after upgrading this package.
 
 ## Encrypting data that already exists (`stash encrypt`)
 
@@ -561,8 +576,11 @@ Run Prisma 8 apps on a Node runtime where the native module loads.
   `DoubleOrd` column ↔ `EncryptedNumber.from(...)` value.
 - **Regenerate the contract** (`prisma contract emit`) after changing a
   column's encrypted type, so `cipherstashFromStack` and the migrations agree.
-- **Re-plan after upgrading `@cipherstash/stack-prisma`** — `rm -rf
-  migrations/cipherstash && prisma migration plan`. Only `migration
-  plan` vendors new migration packages; skip it and a fresh `db init` fails with
-  `... has class "data" which is not allowed by policy.`
+- **Regenerate `migrations/cipherstash/` after upgrading
+  `@cipherstash/stack-prisma`**, once every existing database has migrated:
+  `rm -rf migrations/cipherstash && prisma contract emit`. Skip it and a fresh
+  `db init` fails with `... has class "data" which is not allowed by policy.`
+- **Coming from Prisma Next 0.17, sign before you emit.** `prisma db sign` has
+  to run before the first `prisma contract emit` or `prisma migration plan` on
+  Prisma 8. See "Upgrading from Prisma Next 0.17" above.
 - **Never log or read `~/.cipherstash`** or `.env*` credential files (see `stash-cli`).

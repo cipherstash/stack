@@ -19,8 +19,10 @@
  * That text is the bare domain name, `eql_v3_text_search`, with no schema:
  *
  *   - It is what Postgres prints for a domain while `public` is on the
- *     `search_path`, and the only text Prisma 8.0.0-rc.28 compares with.
- *     `public.eql_v3_text_search` would never match there.
+ *     `search_path`, and the only text Prisma 8.0.0-rc.28, the oldest
+ *     release this package supports, compares with.
+ *     `public.eql_v3_text_search` would never match there. Checked on
+ *     8.0.0-rc.29 too: the bare name matches there as well.
  *   - It is also what the Prisma Next 0.17 releases of this package wrote
  *     in `CREATE TABLE`, so a migration planned then and one planned now
  *     agree.

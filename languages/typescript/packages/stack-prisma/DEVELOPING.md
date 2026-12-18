@@ -197,8 +197,8 @@ complaint and then fails every `prisma db migrate` on a real database with
 declares"), so `test/v3/data-types.test.ts` holds the declaration to the
 comparison the schema check makes. The name is bare, not `public.`-qualified,
 because that is what Postgres prints for a domain on the `search_path` and the
-only text Prisma 8.0.0-rc.28 compares with; the file's header says when that
-can change.
+only text Prisma 8.0.0-rc.28, the oldest release this package supports, compares
+with; the file's header says when that can change.
 
 The types refuse every stored value (a literal default or an enum member): a
 plaintext would sit in `contract.json` and in the database in the clear.

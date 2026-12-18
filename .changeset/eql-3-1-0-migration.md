@@ -17,9 +17,9 @@ Two artefacts carry the new bundle:
 
 - A new upgrade edge, `20261005T0000_upgrade_eql_v3_3_1_0`, carrying the
   invariant `cipherstash:upgrade-eql-v3-bundle-3.1.0-v1`. Existing databases
-  re-install through it on the next `prisma migration plan` followed by
-  `prisma db migrate`. **`migrate` alone is not enough**: only
-  `migration plan` copies the new directory into your repo.
+  re-install through it on the next `prisma contract emit` or
+  `prisma migration plan`, followed by `prisma db migrate`. **`migrate` alone
+  is not enough**: only emit and plan copy the new directory into your repo.
 - The baseline install migration `20260601T0100_install_eql_v3_bundle`, which
   now bakes 3.1.0 and gains a sixth op, a no-SQL carrier for the new
   invariant, so fresh databases land on 3.1.0 from the single all-additive
@@ -37,17 +37,16 @@ depending on `eql_v3`.
 and 1.2.1 shipped the baseline at eql-3.0.6, and this release changes those
 published bytes. 1.0.0 to 1.1.1 shipped it at eql-3.0.4. If your project has a
 `migrations/cipherstash/` directory generated against any earlier version,
-delete it and re-run `prisma migration plan`, **after every existing database
-has migrated**:
+delete it and regenerate it, **after every existing database has migrated**:
 
 ```bash
 rm -rf migrations/cipherstash
-prisma migration plan
+prisma contract emit
 ```
 
 This release also moves to Prisma 8, and that upgrade has an order to keep:
-sign every existing database before the first `prisma migration plan`, or
-Prisma can neither sign nor migrate it. Follow "Upgrading from Prisma Next
+sign every existing database before the first `prisma contract emit` or
+`prisma migration plan`, or Prisma can neither sign nor migrate it. Follow "Upgrading from Prisma Next
 0.17" in the package README first, and do the delete as its last step.
 
 Your database keeps its record of what it applied, so no migration runs twice.

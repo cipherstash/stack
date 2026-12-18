@@ -3,7 +3,8 @@
 ---
 
 Move the Prisma integration from Prisma Next 0.17 to **Prisma 8** (tested on
-`@prisma/orm-*` 8.0.0-rc.28 with `prisma` 8.0.0-rc.43). Consuming apps must move to
+`@prisma/orm-*` 8.0.0-rc.29 with `prisma` 8.0.0-rc.45, and on 8.0.0-rc.28 with
+`prisma` 8.0.0-rc.43). Consuming apps must move to
 Prisma 8 to use this release; stay on 1.2.x for Prisma Next 0.17.
 
 As with the 0.17 move in 1.1.0, this ships as a minor release: the integration
@@ -29,10 +30,13 @@ tracks an upstream surface that has not reached its stable release yet.
 - **Stored contracts and migrations.** Prisma 8 refuses the 0.17 format, and
   Prisma's upgrade scripts rewrite it, `migrations/cipherstash/` included.
   Deploy pending migrations before upgrading. Afterwards **sign each existing
-  database before you run `prisma migration plan`**: planning adds the EQL
-  3.1.0 upgrade, and Prisma neither signs nor migrates a database that was
-  planned for first. The steps, in order, are under "Upgrading from Prisma Next
-  0.17" in the package README. They were run against a database built by 1.2.1.
+  database before the first `prisma contract emit` or `prisma migration plan`**:
+  both add the EQL 3.1.0 upgrade, and Prisma neither signs nor migrates a
+  database that was emitted or planned for first. Prisma's own upgrade guide
+  runs `prisma contract emit` in many of its steps, so run its scripts and hold
+  its commands until the database is signed. The steps, in order, and the way
+  back if you emitted first, are under "Upgrading from Prisma Next 0.17" in the
+  package README. They were run against a database built by 1.2.1.
 - **Column types are matched by name.** The `eql_v3_*` column types are
   Postgres domains, and Prisma 8 checks a domain column by the name Postgres
   reports for it, without a schema. Keep `public` on the `search_path` of the
