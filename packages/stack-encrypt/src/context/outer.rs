@@ -327,15 +327,21 @@ impl OuterContext {
             .collect()
     }
 
+    /// The label of the path and its value, for a ciphertext or a query to
+    /// write: the list of the labelled segments, under the key `path`.
+    /// `None` when no segment of the path is a label.
+    pub(crate) fn label_of_the_path(&self) -> Option<(&'static str, ContextPiece<'static>)> {
+        let segments = self.path_label();
+        (!segments.is_empty()).then_some((PATH, ContextPiece::List(segments)))
+    }
+
     /// Each label and its value, for a ciphertext to write beside its
     /// output: the path, then each partition, then each bind.
     ///
-    /// The label of the path is the list of its labelled segments, under
-    /// the key `path`. The label of a partition or a bind is its value,
-    /// under its name.
+    /// The label of the path is [`label_of_the_path`](Self::label_of_the_path).
+    /// The label of a partition or a bind is its value, under its name.
     pub(crate) fn labels(&self) -> Vec<(&'static str, ContextPiece<'static>)> {
-        let segments = self.path_label();
-        let path = (!segments.is_empty()).then_some((PATH, ContextPiece::List(segments)));
+        let path = self.label_of_the_path();
         let named = self.partitions.iter().rev().chain(self.binds.iter().rev());
         let named = named.filter_map(|component| {
             let key = component.label?;

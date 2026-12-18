@@ -414,8 +414,10 @@ pub trait Declaration: Sized + PrivateTrait {
     /// The query runs on the index of this declaration that answers `Op`.
     /// A declaration with no such index has no `query::<Op>()`: the call
     /// does not compile. The query has the paths and the partitions of
-    /// this declaration, and no bind. The output of the query is a map with
-    /// one entry: the key of the index, such as `eq`, and the term.
+    /// this declaration, and no bind. The output of the query is a map. The
+    /// term is under the key of the index, such as `eq`. When the path is a
+    /// [label](crate::context::label()), the `path` node comes first, as in
+    /// the stored value. So the keys are `path`, then `eq`.
     ///
     /// The term of the query is derived under the paths and the
     /// partitions of this declaration, as the stored term is. So a query

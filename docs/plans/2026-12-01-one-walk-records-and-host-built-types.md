@@ -1320,7 +1320,7 @@ when the plan moves:
 |---|---|---|---|
 | Encrypt | `EncryptionDeclaration` | `declaration.encrypt(value, &keyset)`. A declaration has the trait only when each ciphertext in it has a context. So `ciphertext().encrypt(..)` does not compile | Yes |
 | Decrypt | `DecryptionDeclaration` | `declaration.decrypt(encrypted, &cipher)`. Each adapter adds its component to the context, each operation takes its output, and one key request follows. The opened value is walked into the sink of the type that the caller names | Yes |
-| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context | The equality index, in the pull request of #2136. Not for a field of a record |
+| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. When the path is a label, the `path` node of the stored value comes first. Decided on 18 December 2026: a query writes the `path` node when the path is a label | The equality index, in the pull request of #2136. Not for a field of a record |
 
 The query is built on the traits of decision record 0009, with no second
 table of which index answers which operator:
@@ -1336,7 +1336,10 @@ table of which index answers which operator:
 - `query::<Op>()` returns the declaration of the query. The declaration
   is the index that answers `Op`, in its query form (`IndexQuery`). The
   query has the same paths and partitions, and no bind. The output of the
-  query is a map with one entry: the index's key and the term.
+  query is a map. The term is under the index's key.
+  - When the path is a label, the `path` node comes first, as in the
+    stored value. Decided on 18 December 2026. A label of a partition is
+    not written yet: see below.
 - The query calls the index's `Supports<Op, In>::prepare` when the value
   is given. Every refusal comes before any key is requested. The query
   then derives the term under the paths and the partitions of the
@@ -1375,8 +1378,23 @@ every path that the declaration takes. So the query of the path `users`,
 `Supports::check_label` and `QueryToken` take a `Label`. The two are for
 an index whose query value records the column that it queries. The EQL
 types read the table and the column from the label. A query of a
-declaration records nothing beside its term. So the query does not call
-them.
+declaration does not call them. The query writes the label of its path
+in its tree instead.
+
+Decided on 18 December 2026: a query writes the `path` node when the path
+is a label, as a stored value does. An EQL identifier is a label of a
+path, and a visitor builds an EQL query value from the tree of the query.
+The node has the bytes of the `path` node of the stored value. The node
+comes before the term: `path`, then `eq`. A path that is not a label
+writes no node.
+
+A stored value also writes a node for a partition that is a label, under
+the name of the partition, such as `tenant_id`. The frame of that node
+is the value of the partition. A query does not write that node yet.
+
+The value of the partition comes from the declaration, or from the call
+with `with_partition`. So a query has the value when it derives the term.
+Whether a query writes the node is not decided.
 
 `Supports` loses `check_label` and the `Label` of `QueryToken` too.
 Nothing replaces them. An EQL type is built from the stack ciphertext by
