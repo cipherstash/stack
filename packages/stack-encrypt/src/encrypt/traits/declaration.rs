@@ -479,6 +479,10 @@ pub trait Declaration: Sized + PrivateTrait {
     /// # }).unwrap();
     /// ```
     ///
+    /// A query takes one value. So a query is not the declaration of each
+    /// element of a sequence ([`ElementDeclaration`](crate::encrypt::ElementDeclaration)),
+    /// a field of a record, or an index. Make one query for each value.
+    ///
     /// A declaration with no index that answers the operator has no query:
     ///
     /// ```compile_fail

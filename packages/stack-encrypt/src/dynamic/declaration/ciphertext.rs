@@ -15,8 +15,8 @@ use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::traits::stage_any_shape;
 use crate::encrypt::{
-    ciphertext, Bind, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
-    Partition, Path, PathLabelling, WalkError,
+    ciphertext, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
+    EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling, WalkError,
 };
 use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
 
@@ -214,6 +214,9 @@ impl<Segment> PathLabelling<Segment> for DynamicCiphertext {}
 
 /// The data always has a path. So it can encrypt.
 impl EncryptionDeclaration for DynamicCiphertext {}
+
+/// The data can be the declaration of each element of a sequence.
+impl ElementDeclaration for DynamicCiphertext {}
 
 /// The data can decrypt too.
 impl DecryptionDeclaration for DynamicCiphertext {}

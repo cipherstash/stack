@@ -30,8 +30,8 @@ use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::traits::stage_any_shape;
 use crate::encrypt::{
-    passthrough, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Passthrough,
-    PathLabelling, WalkError,
+    passthrough, Declaration, ElementDeclaration, EncryptFold, EncryptionDeclaration, Encrypts,
+    Passthrough, PathLabelling, WalkError,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -275,6 +275,9 @@ impl<Segment> PathLabelling<Segment> for DynamicDeclaration {}
 /// A ciphertext as data always has a path, and a passthrough needs no
 /// context. So the data can encrypt.
 impl EncryptionDeclaration for DynamicDeclaration {}
+
+/// The data can be the declaration of each element of a sequence.
+impl ElementDeclaration for DynamicDeclaration {}
 
 /// For the same reasons, the data can decrypt.
 impl DecryptionDeclaration for DynamicDeclaration {}

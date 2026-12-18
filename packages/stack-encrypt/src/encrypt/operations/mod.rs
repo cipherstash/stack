@@ -22,4 +22,4 @@ pub use ciphertext::{ciphertext, Ciphertext};
 pub use equality::equality;
 pub use passthrough::{passthrough, Passthrough};
 pub use query::IndexQuery;
-pub use sequence::{sequence, Each, Sequence};
+pub use sequence::{sequence, Each, ElementDeclaration, Sequence};
