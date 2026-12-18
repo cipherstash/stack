@@ -15,7 +15,7 @@
  * `sql-context.ts`). The contract is emitted by the cipherstash control
  * descriptor, whose pack id is `CIPHERSTASH_SPACE_ID`
  * (`'cipherstash'`) — so the v3 runtime descriptor must present that id
- * too, or `postgres<Contract>({...})` rejects the contract at startup
+ * too, or `postgres({...})` rejects the contract at startup
  * with `RUNTIME.MISSING_EXTENSION_PACK`. The descriptor's VERSION
  * carries v3's own identity (`CIPHERSTASH_V3_EXTENSION_VERSION`), and
  * every registered method wears the `eql*` prefix (pinned in

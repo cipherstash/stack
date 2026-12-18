@@ -31,7 +31,8 @@ afterEach(async () => {
 
 async function emit(schema: string) {
   const path = join(dir, 'schema.prisma')
-  await writeFile(path, schema)
+  // Prisma 8 reads a schema file only when it opts in with this directive.
+  await writeFile(path, `// use prisma-8\n\n${schema}`)
   const { contract } = defineConfig({
     contract: path,
     output: dir,

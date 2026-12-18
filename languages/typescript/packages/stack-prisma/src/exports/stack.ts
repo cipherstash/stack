@@ -6,7 +6,7 @@
  * encryption schemas from your contract, constructs the
  * `@cipherstash/stack` `Encryption` client from your `CS_*` env vars or
  * local profile, builds the SDK adapter, and returns ready-to-spread
- * `extensions` / `middleware` for `postgres<Contract>({...})`. The
+ * `extensions` / `middleware` for `postgres({...})`. The
  * remaining exports are the primitives it composes, for advanced users
  * who need to interpose custom logic (custom keyset, multi-tenant
  * routing).

@@ -5,18 +5,37 @@
  * A contract column stores the id of its data type, and everything that
  * writes or recognises the column's SQL type reads the declaration here.
  *
- * ## The texts
+ * ## The name
  *
- * Every v3 domain is created in `public`, and Prisma meets its name in two
- * spellings:
+ * Every v3 type is a Postgres DOMAIN, created in `public`. Prisma reads a
+ * column's reported type by kind first: a domain, enum, composite or range
+ * is matched only by a data type that claims the whole kind, and the texts a
+ * data type lists are never consulted for it. One extension cannot claim
+ * every domain in a database, so each type here is named by its catalog text
+ * instead (`nameIsCatalogText`, Prisma's ADR 273): `render` gives the name,
+ * a migration writes it as given, and the schema check compares it with the
+ * text the database reports, exactly.
  *
- *   - `public.eql_v3_text_search`: what migrations and parameter casts
- *     write, so the name resolves whatever the session's `search_path` is.
- *     Prisma from rc.29 also reports an introspected column's type this way,
- *     even when `public` is off the search path, so a second, unmarked entry
- *     recognises it. (A text marked only `written` recognises nothing.)
- *   - `eql_v3_text_search`: what Postgres prints while `public` is on the
- *     search path, and the only spelling rc.28 reports.
+ * That text is the bare domain name, `eql_v3_text_search`, with no schema:
+ *
+ *   - It is what Postgres prints for a domain while `public` is on the
+ *     `search_path`, and the only text Prisma 8.0.0-rc.28 compares with.
+ *     `public.eql_v3_text_search` would never match there.
+ *   - It is also what the Prisma Next 0.17 releases of this package wrote
+ *     in `CREATE TABLE`, so a migration planned then and one planned now
+ *     agree.
+ *
+ * So `public` must be on the `search_path` of the connection Prisma migrates
+ * and checks with, as it is by default and on Supabase. Prisma 8.0.0-rc.29
+ * and later also report the name with its schema and match a text that names
+ * one whatever the `search_path`. Once this package's floor is such a
+ * release, `render` can return `public.<name>` and drop the requirement; the
+ * name is not stored in a contract, so that changes no hash.
+ *
+ * Prisma sends a parameter of such a type without a cast, and Postgres
+ * parses it with the column's own input function. The query operators bind
+ * their operands as text and write the `eql_v3.query_*` cast themselves
+ * (`../v3/operators-v3`).
  *
  * ## No value has a stored form
  *
@@ -50,11 +69,8 @@ export function toV3DataTypeId(bareDomain: string): string {
 function makeV3DataType(meta: V3DomainMeta): SqlDataType {
   const id = toV3DataTypeId(meta.bareDomain)
   return sqlDataType(id, {
-    texts: [
-      { text: meta.nativeType, written: true },
-      { text: meta.nativeType },
-      { text: meta.bareDomain, catalog: true },
-    ],
+    nameIsCatalogText: true,
+    render: () => meta.bareDomain,
     read: () => {
       throw structuredError(
         'RUNTIME.DECODE_FAILED',

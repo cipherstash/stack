@@ -1,3 +1,5 @@
+// use prisma-8
+
 // PSL contract source for the `extension-cipherstash` package.
 //
 // Authored against the contract-space package layout convention. The same emit

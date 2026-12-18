@@ -167,8 +167,8 @@ export class CipherstashV3CellCodec<
             `cipherstash ${this.descriptor.codecId}: encrypted column value has not been encrypted, ` +
               'and no `bulkEncryptMiddlewareV3(sdk)` has been registered with this SDK. ' +
               'Wire it up alongside the extension descriptor:\n\n' +
-              '  postgres<Contract>({\n' +
-              '    contractJson,\n' +
+              '  postgres({\n' +
+              '    contract,\n' +
               '    extensions: [createCipherstashV3RuntimeDescriptor({ sdk })],\n' +
               '    middleware:  [bulkEncryptMiddlewareV3(sdk)],\n' +
               '  });\n\n' +

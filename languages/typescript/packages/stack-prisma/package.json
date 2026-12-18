@@ -25,6 +25,9 @@
 	},
 	"type": "module",
 	"sideEffects": false,
+	"imports": {
+		"#contract-types": "./src/contract-types.ts"
+	},
 	"exports": {
 		"./codec-types": {
 			"types": "./dist/codec-types.d.ts",

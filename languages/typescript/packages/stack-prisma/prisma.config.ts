@@ -29,16 +29,24 @@ export default definePrismaConfig({
     family: sql,
     target: postgres,
     adapter: postgresAdapter,
-    contract: prismaContract('./src/contract.prisma', {
-      output: 'src/contract.json',
-      target: postgres,
-      createNamespace: postgresCreateNamespace,
-      // What the oldest Postgres this extension supports provides. An app's
-      // contract must require at least this much.
-      requiredCapabilities: [...postgres15, ...postgresDriver],
-    }),
+    contract: {
+      ...prismaContract('./src/contract.prisma', {
+        output: 'src/contract.json',
+        target: postgres,
+        createNamespace: postgresCreateNamespace,
+        // What the oldest Postgres this extension supports provides. An app's
+        // contract must require at least this much.
+        requiredCapabilities: [...postgres15, ...postgresDriver],
+      }),
+      // The module generated `contract.d.ts` files import their types from.
+      // Private to this package (`imports` in package.json): a relative path
+      // is refused, because the copy kept beside each migration is written
+      // into another folder.
+      typesModule: '#contract-types',
+    },
     migrations: {
       dir: 'migrations',
+      module: '@prisma/orm-target-postgres/target/migration',
     },
   }),
 })

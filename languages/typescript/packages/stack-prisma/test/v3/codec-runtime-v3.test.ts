@@ -16,6 +16,7 @@
  *     composite literal.
  */
 
+import { renderSqlTypeName } from '@prisma/orm-family-sql/contract/data-type'
 import type { SqlCodecCallContext } from '@prisma/orm-family-sql/relational-core/ast'
 import type { CodecInstanceContext } from '@prisma/orm-framework/components/codec'
 import { PostgresCodecDescriptor } from '@prisma/orm-target-postgres/target/codec-descriptor'
@@ -56,17 +57,16 @@ describe('createV3CodecDescriptors — descriptor metadata', () => {
     expect(ds.map((d) => d.codecId).sort()).toEqual([...V3_CODEC_IDS].sort())
   })
 
-  it("data type = the domain's own, written as the concrete public.eql_v3_* domain", () => {
+  it("data type = the domain's own, written as the concrete eql_v3_* domain", () => {
     const ds = createV3CodecDescriptors(emptySdk())
     for (const d of ds) {
       expect(d).toBeInstanceOf(PostgresCodecDescriptor)
       expect(d.isParameterized).toBe(true)
       const type = v3DataTypeForCodecId(d.codecId)
       expect(d.dataType).toBe(type.id)
-      const written = type.sql.texts.filter((t) => t.written).map((t) => t.text)
-      expect(written).toEqual([
-        V3_DOMAIN_META_BY_CODEC_ID.get(d.codecId)?.nativeType,
-      ])
+      expect(renderSqlTypeName(type, {})).toBe(
+        V3_DOMAIN_META_BY_CODEC_ID.get(d.codecId)?.bareDomain,
+      )
     }
   })
 
@@ -99,10 +99,14 @@ describe('createV3CodecDescriptors — descriptor metadata', () => {
 
   it('renderOutputType maps castAs to the envelope class name', () => {
     const ds = createV3CodecDescriptors(emptySdk())
-    const render = (codecId: string) =>
-      ds
-        .find((d) => d.codecId === codecId)
-        ?.renderOutputType?.({ castAs: 'string', capabilities: {} })
+    // Called detached, as Prisma's emitter calls it: it stores the method
+    // off the descriptor and invokes it with no `this`.
+    const render = (codecId: string) => {
+      const renderOutputType = ds.find(
+        (d) => d.codecId === codecId,
+      )?.renderOutputType
+      return renderOutputType?.({ castAs: 'string', capabilities: {} })
+    }
     expect(render('cipherstash/eql-v3/eql_v3_text_search@1')).toBe(
       'EncryptedString',
     )

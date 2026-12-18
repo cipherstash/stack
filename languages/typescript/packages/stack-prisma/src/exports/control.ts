@@ -67,7 +67,7 @@ import v3Upgrade310Ops from '../../migrations/20261005T0000_upgrade_eql_v3_3_1_0
   type: 'json',
 }
 import headRef from '../../migrations/refs/head.json' with { type: 'json' }
-import endContractJson from '../../migrations/snapshots/0c0734babd6eeb868fee1f281ca96963022475611560e9f170f465daa35f8599/contract.json' with {
+import endContractJson from '../../migrations/snapshots/64d4b64f45a5eed5da75f456d92729b2412d5c23b7d6f01bafaa8bdb542016de/contract.json' with {
   type: 'json',
 }
 import contractJson from '../contract.json' with { type: 'json' }

@@ -5,8 +5,8 @@
  *
  *   const cipherstash = await cipherstashFromStack({ contractJson })
  *
- *   const db = postgres<Contract>({
- *     contractJson,
+ *   const db = postgres({
+ *     contract: contractFromJson<Contract>(contractJson),
  *     extensions: cipherstash.extensions,
  *     middleware:  cipherstash.middleware,
  *   })
@@ -71,9 +71,9 @@ export interface CipherstashFromStackV3Options {
 }
 
 export interface CipherstashFromStackV3Result {
-  /** Ready to spread into `postgres<Contract>({ extensions })`. */
+  /** Ready to spread into `postgres({ extensions })`. */
   readonly extensions: ReadonlyArray<SqlRuntimeExtensionDescriptor<'postgres'>>
-  /** Ready to spread into `postgres<Contract>({ middleware })`. */
+  /** Ready to spread into `postgres({ middleware })`. */
   readonly middleware: ReadonlyArray<SqlMiddleware>
   /**
    * The initialised v3 `EncryptionClient` for direct SDK access

@@ -88,6 +88,11 @@ export class CipherstashV3CodecDescriptor extends PostgresCodecDescriptor<Cipher
     ) as readonly CodecTrait[]
     this.#typeName = envelopeTypeNameForCastAs(meta.castAs)
     this.#makeCodec = makeCodec
+    // Prisma's emitter stores this method detached from the descriptor and
+    // calls it with no `this`, so it is bound here. Unbound, every
+    // `prisma contract emit` over an encrypted column fails reading
+    // `#typeName` of undefined.
+    this.renderOutputType = this.renderOutputType.bind(this)
   }
 
   override renderOutputType(_params: CipherstashV3CodecParams): string {
