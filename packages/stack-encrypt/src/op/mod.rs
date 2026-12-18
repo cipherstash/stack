@@ -1346,9 +1346,9 @@ mod tests {
             let op = O::OP.expect("a typed operator with a wire name");
             <I::Answer as IsYes>::YES == declared.contains(&op)
         }
-        // `term` names the term of the index: its bounds hold the term's
-        // answers to the index's.
-        fn each<I, T>(declared: &[Op], term: PhantomData<T>) -> Vec<&'static str>
+        // `T` is the term of the index. Its bounds require the answers of
+        // the term to equal the answers of the index.
+        fn each<I, T>(declared: &[Op]) -> Vec<&'static str>
         where
             I: OperatorAnswer<Eq>
                 + OperatorAnswer<Lt>
@@ -1381,7 +1381,6 @@ mod tests {
                 ("between", answers::<I, Between>(declared)),
                 ("matches", answers::<I, Matches>(declared)),
             ];
-            let _ = term;
             checks
                 .into_iter()
                 .filter(|(_, agrees)| !agrees)
@@ -1390,30 +1389,27 @@ mod tests {
         }
         let none: Vec<&str> = Vec::new();
         assert_eq!(
-            each::<Equality, EqualityTerm>(Equality::OPERATORS, PhantomData),
+            each::<Equality, EqualityTerm>(Equality::OPERATORS),
             none,
             "the equality index should answer the operators it declares, and no other"
         );
         assert_eq!(
-            each::<Match<DefaultMatch>, MatchTerms<DefaultMatch>>(
-                Match::<DefaultMatch>::OPERATORS,
-                PhantomData
-            ),
+            each::<Match<DefaultMatch>, MatchTerms<DefaultMatch>>(Match::<DefaultMatch>::OPERATORS),
             none,
             "the match index should answer the operators it declares, and no other"
         );
         assert_eq!(
-            each::<Ore, OreTerm<u32>>(Ore::OPERATORS, PhantomData),
+            each::<Ore, OreTerm<u32>>(Ore::OPERATORS),
             none,
             "the ORE index should answer the operators it declares, and no other"
         );
         assert_eq!(
-            each::<Ope, OpeTerm<u32>>(Ope::OPERATORS, PhantomData),
+            each::<Ope, OpeTerm<u32>>(Ope::OPERATORS),
             none,
             "the OPE index should answer the operators it declares, and no other"
         );
         assert_eq!(
-            each::<OreBlock, OreBlockTerm<u32>>(OreBlock::OPERATORS, PhantomData),
+            each::<OreBlock, OreBlockTerm<u32>>(OreBlock::OPERATORS),
             none,
             "the block ORE index should answer the operators it declares, and no other"
         );
