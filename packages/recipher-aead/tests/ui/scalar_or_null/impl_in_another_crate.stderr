@@ -13,7 +13,6 @@ help: the trait `recipher_aead::Scalar` is not implemented for `Reading`
    = note: a type that is one scalar implements `Scalar`. It is then a `ScalarOrNull`, with no other code.
    = note: for a type with an `Option` of a scalar inside, pass that `Option` instead. Or derive `Encrypt` on a newtype of the scalar, and pass an `Option` of the newtype.
    = help: the following other types implement trait `recipher_aead::Scalar`:
-             &&'b T
              &'a vitaminc_protected::protected::Protected<T>
              &Raw<'_>
              &Vec<u8>
@@ -21,6 +20,7 @@ help: the trait `recipher_aead::Scalar` is not implemented for `Reading`
              &[u8]
              &bool
              &f32
+             &f64
            and $N others
    = note: required for `Reading` to implement `plaintext::sealed::Sealed`
 note: required by a bound in `ScalarOrNull`
