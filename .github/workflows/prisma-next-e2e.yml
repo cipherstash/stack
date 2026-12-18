@@ -154,11 +154,11 @@ jobs:
         uses: ./.github/actions/build-auth-binding
 
       # Write the CS_* credentials and the harness DATABASE_URL into the
-      # example app's .env so the runtime + the `prisma-next migration
-      # apply` invocation in global-setup both pick them up. The harness
+      # example app's .env so the runtime + the `prisma db
+      # migrate` invocation in global-setup both pick them up. The harness
       # also overrides DATABASE_URL inside the test process to point at
       # the container, but the migration:apply subprocess relies on
-      # prisma-next.config.ts → process.env['DATABASE_URL'] being set
+      # prisma.config.ts → process.env['DATABASE_URL'] being set
       # before the test runner spawns it.
       - name: Create .env file in languages/typescript/examples/prisma
         run: |

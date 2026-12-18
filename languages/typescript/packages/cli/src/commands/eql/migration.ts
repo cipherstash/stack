@@ -84,7 +84,7 @@ export interface EqlMigrationOptions {
   /** Emit a Drizzle custom migration. */
   drizzle?: boolean
   /**
-   * Rejected with a pointer — Prisma Next installs EQL through its own
+   * Rejected with a pointer — Prisma 8 installs EQL through its own
    * migration framework, so there is nothing for this command to emit.
    */
   prisma?: boolean
@@ -191,7 +191,7 @@ export function buildEqlV3MigrationSql(opts: { supabase: boolean }): string {
  * modifier for a Supabase-hosted Drizzle project. Only a bare `--supabase`
  * selects the Supabase emitter.
  *
- * v3 only — there is no `--eql-version` here. prisma-next never shipped v2, and
+ * v3 only — there is no `--eql-version` here. the Prisma integration never shipped v2, and
  * the Drizzle v3 surface is the documented one.
  *
  * Validation exits throw {@link CliExit} rather than `process.exit` so the
@@ -207,9 +207,9 @@ export async function eqlMigrationCommand(
   }
 
   if (options.prisma) {
-    // Prisma Next does not need an emitted install migration: its extension
+    // Prisma 8 does not need an emitted install migration: its extension
     // pack contributes the `migrations/cipherstash/` contract space, which
-    // installs the EQL bundle through prisma-next's own migration framework.
+    // installs the EQL bundle through Prisma 8's own migration framework.
     // The flag exists only to route people who try it to that mechanism.
     p.log.error(messages.eql.migrationPrismaNotNeeded)
     throw new CliExit(1)

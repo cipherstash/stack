@@ -126,11 +126,11 @@ export async function initCommand(
   }
 
   // `--prisma-next` was renamed to `--prisma` for consistency with `--supabase`
-  // and `--drizzle`. It selects the same Prisma Next setup flow; error rather
+  // and `--drizzle`. It selects the same Prisma 8 setup flow; error rather
   // than silently ignore a previously-documented flag.
   if (flags['prisma-next'] === true || Object.hasOwn(values, 'prisma-next')) {
     p.log.error(
-      '`--prisma-next` has been renamed to `--prisma`. Re-run `stash init --prisma` — it selects the same Prisma Next setup flow.',
+      '`--prisma-next` has been renamed to `--prisma`. Re-run `stash init --prisma` — it selects the same Prisma 8 setup flow.',
     )
     throw new CliExit(1)
   }
@@ -171,7 +171,7 @@ export async function initCommand(
     // Only claim what actually happened. Auth throws on failure (reaching here
     // means it succeeded); the database step *resolves* a URL but never opens a
     // connection, so don't claim "verified"; the client scaffold is skipped for
-    // Prisma Next (no `clientFilePath` on state). `schemaGenerated` is true only
+    // Prisma 8 (no `clientFilePath` on state). `schemaGenerated` is true only
     // when a placeholder was actually written — when an existing client file is
     // kept, `clientFilePath` is still set but nothing was scaffolded, so don't
     // claim we did.
@@ -256,8 +256,8 @@ export async function initCommand(
     }
 
     // EQL is required for encryption. Some integrations install it out-of-band
-    // and legitimately leave `eqlInstalled` false here: Prisma Next installs it
-    // via `prisma-next migrate`, and the Drizzle and Supabase flows generate a
+    // and legitimately leave `eqlInstalled` false here: Prisma 8 installs it
+    // via `prisma db migrate`, and the Drizzle and Supabase flows generate a
     // migration the user applies themselves (`eqlMigrationPending`). Only a
     // run that neither installed EQL nor generated a migration to install it is
     // genuinely incomplete — say so and exit non-zero so automation can't read

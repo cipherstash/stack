@@ -81,12 +81,11 @@ import {
   unsupportedLeafReason,
 } from '@cipherstash/stack/adapter-kit'
 import type {
-  SqlOperationDescriptor,
   SqlOperationDescriptors,
+  SqlOperationEntry,
 } from '@prisma/orm-family-sql/operations'
 import {
   type AnyExpression,
-  type CodecRef,
   type ColumnRef,
   OrderByItem,
   ParamRef,
@@ -98,7 +97,10 @@ import {
   type ScopeField,
   toExpr,
 } from '@prisma/orm-family-sql/relational-core/expression'
-import type { CodecTrait } from '@prisma/orm-framework/components/codec'
+import type {
+  CodecRef,
+  CodecTrait,
+} from '@prisma/orm-framework/components/codec'
 import {
   type EncryptedEnvelopeBase,
   setHandleRoutingKey,
@@ -411,7 +413,7 @@ function fixedArityOperator(
   gateSpec: GateSpec,
   queryType: V3QueryTermType,
   buildTemplate: (cast: string) => string,
-): SqlOperationDescriptor {
+): SqlOperationEntry {
   return {
     // Cipherstash trait identifiers (`cipherstash:equality`, …) live
     // outside the framework's closed `CodecTrait` union; the runtime
@@ -442,7 +444,6 @@ function fixedArityOperator(
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: buildTemplate(cast),
         },
       })
@@ -461,7 +462,7 @@ function fixedArityOperator(
 function membershipOperator(
   method: string,
   negate: boolean,
-): SqlOperationDescriptor {
+): SqlOperationEntry {
   return {
     // See `fixedArityOperator` for the cast rationale.
     self: {
@@ -503,7 +504,6 @@ function membershipOperator(
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: negate ? `NOT ${disjunction}` : disjunction,
         },
       })
@@ -569,7 +569,7 @@ function normalizeMatchNeedle(
  * (may false-positive). The needle is normalised and guarded by
  * {@link normalizeMatchNeedle} before encryption.
  */
-function matchOperator(): SqlOperationDescriptor {
+function matchOperator(): SqlOperationEntry {
   const method = 'eqlMatch'
   return {
     // See `fixedArityOperator` for the cast rationale.
@@ -593,7 +593,6 @@ function matchOperator(): SqlOperationDescriptor {
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: `eql_v3.matches({{self}}, {{arg0}}::${cast})`,
         },
       })
@@ -614,7 +613,7 @@ function matchOperator(): SqlOperationDescriptor {
  * This mirrors the Drizzle reference's `contains` under the v3 `eql*`
  * vocabulary. A containedBy direction is exposed by neither adapter.
  */
-function jsonContainsOperator(): SqlOperationDescriptor {
+function jsonContainsOperator(): SqlOperationEntry {
   const method = 'eqlJsonContains'
   return {
     // See `fixedArityOperator` for the cast rationale.
@@ -653,7 +652,6 @@ function jsonContainsOperator(): SqlOperationDescriptor {
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: '{{self}} OPERATOR(public.@>) {{arg0}}::eql_v3.query_json',
         },
       })
@@ -674,7 +672,7 @@ type JsonSelectorOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte'
 function jsonSelectorOperator(
   method: string,
   op: JsonSelectorOp,
-): SqlOperationDescriptor {
+): SqlOperationEntry {
   return {
     self: {
       traits: [
@@ -728,7 +726,6 @@ function jsonSelectorOperator(
           returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
           lowering: {
             targetFamily: 'sql',
-            strategy: 'function',
             template:
               op === 'eq'
                 ? contains
@@ -754,7 +751,6 @@ function jsonSelectorOperator(
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: `eql_v3.${op}({{self}} -> {{arg0}}::text, {{arg1}}::${queryCast})`,
         },
       })
@@ -915,7 +911,6 @@ function ordTermExpression(
     returns: { codecId: ctx.selfCodec.codecId, nullable: true },
     lowering: {
       targetFamily: 'sql',
-      strategy: 'function',
       template: `eql_v3.${fn}({{self}})`,
     },
   })
@@ -979,7 +974,6 @@ function jsonPathOrdTermExpression(
     returns: { codecId: ctx.selfCodec.codecId, nullable: true },
     lowering: {
       targetFamily: 'sql',
-      strategy: 'function',
       // The operator form is canonical and structurally matches functional
       // indexes on `eql_v3.ord_term(col -> selector)`. The explicit text cast
       // prevents PostgreSQL from resolving the native jsonb accessor instead.

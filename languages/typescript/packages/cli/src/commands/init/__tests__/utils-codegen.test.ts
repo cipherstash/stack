@@ -68,7 +68,7 @@ describe('generateClientFromSchemas', () => {
     // total: fail loudly rather than silently returning undefined (which would
     // write a broken client file) if a caller ever routes it here.
     expect(() => generateClientFromSchemas('prisma-next', schemas)).toThrow(
-      /does not generate a prisma-next client/,
+      /does not generate a Prisma 8 client/,
     )
   })
 })

@@ -72,8 +72,15 @@ function runStep(commandLine: string, timeoutMs: number): StepResult {
 // walkthrough: the README's `cp .env.example .env` step overwrites it, and
 // without the snapshot the teardown would delete it outright. The snapshot
 // captures it before the run and the restore puts the original back.
+//
+// `migrations/app` itself is NOT transient. The example commits its
+// migrations, and Prisma 8 refuses to plan over existing migrations without
+// a named starting point, so the README no longer plans before the first
+// run: a fresh clone applies what is committed. What the walkthrough does
+// leave behind there is `refs/`, the `db` ref that `prisma db migrate`
+// writes to record where the local database is.
 const TRANSIENT_PATHS = [
-  'migrations/app',
+  'migrations/app/refs',
   'src/prisma/contract.json',
   'src/prisma/contract.d.ts',
   '.env',

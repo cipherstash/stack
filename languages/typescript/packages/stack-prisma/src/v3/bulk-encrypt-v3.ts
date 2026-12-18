@@ -1,12 +1,14 @@
 /**
- * v3 bulk-encrypt middleware — the plain-JSONB twin of the v2
- * `../middleware/bulk-encrypt.ts`. Same `beforeExecute` lifecycle and
- * batching contract, with two deliberate differences:
+ * v3 bulk-encrypt middleware.
+ *
+ * Runs in `beforeEncode`: after the plan is lowered and before its
+ * parameters are encoded, for statements that return rows and statements
+ * that do not. The values it writes back are then encoded through each
+ * param's own codec, and `CipherstashV3CellCodec.toWire` passes a string
+ * through.
  *
  *   - **Jurisdiction**: params are matched against the closed v3
- *     codec-id set ({@link CIPHERSTASH_V3_CODEC_ID_SET}), never the v2
- *     set — the two middlewares partition the param space by codec id,
- *     so a plan whose params carry v2 codec ids is invisible here.
+ *     codec-id set ({@link CIPHERSTASH_V3_CODEC_ID_SET}).
  *   - **Wire**: the param slot is replaced with the plain JSONB text of
  *     the EQL payload ({@link v3ToDriver} — v3 columns are PG domains
  *     over `jsonb`), never the v2 `eql_v2_encrypted` composite literal.
@@ -26,22 +28,16 @@
  *     JSON-string literal with quote characters. Query terms are NOT stamped
  *     into the envelope's ciphertext slot (they are not cell ciphertext).
  *
- * The `(table, column)` routing-key stamping is NOT forked: the AST walk
- * is version-neutral (it touches only the shared envelope base) and is
- * reused from the v2 module via the exported
- * {@link stampRoutingKeysFromAst}.
- *
- * Everything else — one `sdk.bulkEncrypt` per `(table, column)` group,
- * `setHandleCiphertext` stamping with plaintext retention, `ctx.signal`
- * forwarding by identity plus the pre-flight abort check and the abort
- * race, and the ciphertext-count diagnostic — mirrors the v2 middleware;
- * see its module doc for the full lifecycle rationale.
+ * The `(table, column)` routing keys come from the AST walk
+ * ({@link stampRoutingKeysFromAst}). There is one `sdk.bulkEncrypt` per
+ * `(table, column)` group; `ctx.signal` is forwarded by identity, with a
+ * pre-flight abort check and an abort race around the call.
  */
 
 import type {
   ParamRefHandle,
   SqlParamRefMutator,
-} from '@prisma/orm-family-sql/relational-core/middleware'
+} from '@prisma/orm-family-sql/relational-core'
 import type { SqlMiddleware } from '@prisma/orm-family-sql/runtime'
 import { ifDefined } from '@prisma/orm-framework/utils/defined'
 import {
@@ -78,7 +74,7 @@ export function bulkEncryptMiddlewareV3(sdk: CipherstashSdk): SqlMiddleware {
   return {
     name: 'cipherstash.bulk-encrypt-v3',
     familyId: 'sql',
-    async beforeExecute(plan, ctx, params) {
+    async beforeEncode(plan, ctx, params) {
       if (!params) {
         return
       }

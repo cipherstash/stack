@@ -340,7 +340,7 @@ npx stash decrypt status
 
 **Values bound to a lock context are not decrypted.** A value encrypted with an end-user lock context can only be decrypted as that user. The backfill skips those rows, counts them, leaves the twin NULL and reports them; `decrypt drop` refuses while any remain, because dropping the encrypted column would destroy their only copy. Decrypt them in your application on each user's behalf, then re-run the backfill.
 
-The backfill loads your encryption client exactly as `encrypt backfill` does (client file or Prisma Next contract), so export the `CS_*` credentials of the environment that wrote the data.
+The backfill loads your encryption client exactly as `encrypt backfill` does (client file or Prisma 8 contract), so export the `CS_*` credentials of the environment that wrote the data.
 
 ---
 

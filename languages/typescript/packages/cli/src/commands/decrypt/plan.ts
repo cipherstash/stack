@@ -64,7 +64,7 @@ export interface DecryptPlanOptions {
  *   migrate time with "column already exists".
  * - **Everything else** — a reviewed `.sql` migration (`ADD COLUMN IF NOT
  *   EXISTS`), written but not applied, exactly as `stash encrypt drop`
- *   delivers its migration. Prisma Next projects also get the contract change
+ *   delivers its migration. Prisma 8 projects also get the contract change
  *   to make.
  *
  * Twins are added NULLABLE: existing rows have no plaintext until
@@ -233,7 +233,7 @@ export async function decryptPlanCommand(options: DecryptPlanOptions = {}) {
               `  ${pair.plaintextColumn}: a plain (non-cipherstash) field mapping to Postgres ${pair.mapping.sqlType}, optional`,
           )
           .join('\n'),
-        'Prisma Next contract change',
+        'Prisma 8 contract change',
       )
     }
 

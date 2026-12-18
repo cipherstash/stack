@@ -1,45 +1,78 @@
 /**
- * What happens to a consumer who IGNORES the 3.0.5 / 3.0.6 / 3.1.0
- * changesets' "Action required" note — i.e. keeps a `migrations/cipherstash/`
- * directory generated against `@cipherstash/stack-prisma@1.0.0`, `@1.1.x` or
- * `@1.2.x` and upgrades the package underneath it.
+ * What happens to a consumer who keeps a `migrations/cipherstash/` directory
+ * generated against `@cipherstash/stack-prisma@1.0.0`, `@1.1.x` or `@1.2.x`
+ * and upgrades the package underneath it, instead of deleting the directory
+ * and running `prisma migration plan` again as the README says.
  *
  * The baseline (`20260601T0100_install_eql_v3_bundle`) has been re-emitted
- * after publication twice: its bytes, and so its `migrationHash`, are now
- * `SHIPPED_BASELINE_HASH` below. 1.0.0, 1.1.0 and 1.1.1 ship the eql-3.0.4
- * baseline `1030654387…`; 1.2.0 and 1.2.1 ship the eql-3.0.6 baseline
- * `2fdc7caf…`. (An intermediate eql-3.0.5 re-emit, `bad30c9b…`, existed only
- * on main and was never published.) The 1.2.x space is pinned in its own
- * block at the end. For the pre-3.0.5 baseline, two vendored generations
- * exist and they behave DIFFERENTLY, which is why both are pinned below:
- * 1.1.0 (Prisma Next 0.17) is stale-but-intact and passes silently, while
- * 1.0.0's `sha256:`-prefixed hashes no longer verify under 0.17's hash
- * function at all — that space is REPORTED, as a `hashMismatch`.
- * These artefacts are content-addressed and normally append-only, so a
- * re-emit is the one case the machinery was never designed for. The
- * changeset tells consumers to delete the vendored directory and re-run
- * `prisma-next migration plan`. That instruction is prose in a changelog:
- * this suite pins what actually happens when it is not followed.
+ * after publication twice. 1.0.0, 1.1.0 and 1.1.1 ship the eql-3.0.4
+ * baseline; 1.2.0 and 1.2.1 ship the eql-3.0.6 one; this package ships the
+ * eql-3.1.0 one, `SHIPPED_BASELINE_HASH` below. (An intermediate eql-3.0.5
+ * re-emit existed only on main and was never published.)
+ *
+ * Those releases ran on Prisma Next 0.17, and Prisma 8 reads none of their
+ * files as published: the upgrade to Prisma 8 runs Prisma's own scripts over
+ * the project, and they rewrite `migrations/cipherstash/` in place, hashes
+ * included. So the directory a consumer has on Prisma 8 is the published one
+ * AS THOSE SCRIPTS REWRITE IT, and that is what the fixtures here are. The
+ * two fixture hashes were read off a real run: the example app as tagged at
+ * 1.1.0 and at 1.2.1, with Prisma's app upgrade scripts for 8.0.0-rc.15,
+ * rc.26 and rc.29 run over it. That run turned the published baseline hash
+ * `1030654387…` into `STALE_PRE_305_BASELINE_HASH` and `2fdc7caf…` into
+ * `STALE_1_2_BASELINE_HASH`, and gave every upgrade edge the hash this
+ * package ships for it.
+ *
+ * The rewritten directory is stale but intact, and that is the case these
+ * artefacts were never designed for: they are content-addressed and normally
+ * append-only. This suite pins what happens when the directory is kept.
  *
  * The mechanism, established by reading the framework (no live database
  * is involved in any of it):
  *
- *   - `migrationHash` is computed over a package's OWN bytes
- *     (`verifyMigrationHash`), so a stale-but-intact vendored baseline is
- *     SELF-CONSISTENT and passes every integrity check. Nothing anywhere
- *     compares an on-disk package against the descriptor's shipped one.
- *   - The CLI seed phase (`migration plan`) materialises descriptor
- *     packages with `materialiseExtensionMigrationPackageIfMissing` — a
+ *   - `migrationHash` is computed over a package's OWN bytes, so a
+ *     stale-but-intact vendored baseline is SELF-CONSISTENT and passes every
+ *     integrity check. Nothing anywhere compares an on-disk package against
+ *     the descriptor's shipped one.
+ *   - The CLI seed phase (`prisma contract emit` and `prisma migration
+ *     plan` both run it) materialises descriptor
+ *     packages with `materialiseExtensionMigrationPackageIfMissing`, a
  *     by-existence skip. The stale baseline is silently retained; only the
  *     new upgrade directories are written. `refs/head.json` IS overwritten.
- *   - `db init` / `db update` / `migrate` then plan from the ON-DISK
- *     graph only (`computeExtensionSpaceApplyPath`); the descriptor is
- *     never consulted again.
+ *   - `prisma db init` / `db update` / `db migrate` then plan from the
+ *     ON-DISK graph only; the descriptor is never consulted again.
  *
- * The suite is offline and deterministic — each fixture is reconstructed
- * from artefacts already in this repo and proved byte-equivalent to a
- * published baseline by its content hash (see `STALE_PRE_305_BASELINE_HASH`
- * and `STALE_1_2_BASELINE_HASH`). It therefore runs in the normal
+ * ## What is Prisma's code here, and what is this suite's model of it
+ *
+ * Writing a migration, hashing one and the seed phase's by-existence skip
+ * are Prisma's own exported functions. The load-time hash check and the walk
+ * over the on-disk graph are NOT: Prisma exported them
+ * (`readMigrationsDir`, `computeExtensionSpaceApplyPath`) up to 8.0.0-rc.28
+ * and made them private to its CLI in 8.0.0-rc.29. `readSpace` and
+ * `applyPath` below stand in for them.
+ *
+ *   - `readSpace` recomputes each directory's hash with Prisma's
+ *     `computeMigrationHash` and compares it with the stored one, which is
+ *     the whole of the check Prisma makes.
+ *   - `applyPath` is a model of the planner for the ONE graph shape this
+ *     extension ships: a single starting migration, then migrations that
+ *     leave the contract hash where it is, each providing an invariant. It
+ *     takes the starting migration on an empty database, then each later
+ *     migration that provides an invariant the database lacks, oldest first.
+ *     It throws on any other shape rather than guess.
+ *
+ * Every expectation below was first pinned against Prisma's own two
+ * functions, on rc.28, and the model has to reproduce all of them. A model
+ * can still drift from the CLI, so the cases that matter most were also run
+ * on a real database with the real CLI: a database built by 1.2.1 walks only
+ * the 3.1.0 migration, a fresh database on a regenerated directory takes the
+ * starting migration alone, and a fresh `prisma db init` on the 1.2.1
+ * directory is refused with `[MIGRATION.POLICY_VIOLATION] Operation
+ * cipherstash.upgrade-eql-v3-bundle-3.1.0 has class "data" which is not
+ * allowed by policy.` The pre-3.0.5 cases were not run that way.
+ *
+ * The suite is offline and deterministic. Each fixture is reconstructed from
+ * artefacts already in this repo and proved byte-equivalent by its content
+ * hash, so it runs in the normal
  * `pnpm --filter @cipherstash/stack-prisma test` suite with no env guard
  * and no skip.
  */
@@ -51,13 +84,10 @@ import type { MigrationPlanOperation } from '@prisma/orm-framework/components/co
 import { computeMigrationHash } from '@prisma/orm-toolchain/migration-tools/hash'
 import {
   materialiseExtensionMigrationPackageIfMissing,
-  readMigrationsDir,
   writeMigrationPackage,
 } from '@prisma/orm-toolchain/migration-tools/io'
-import type { MigrationMetadata } from '@prisma/orm-toolchain/migration-tools/metadata'
 import type { MigrationOps } from '@prisma/orm-toolchain/migration-tools/package'
 import {
-  computeExtensionSpaceApplyPath,
   emitContractSpaceArtifacts,
   spaceMigrationDirectory,
 } from '@prisma/orm-toolchain/migration-tools/spaces'
@@ -79,27 +109,29 @@ import {
 } from '../../src/extension-metadata/constants-v3'
 
 /**
- * The `migrationHash` a vendored pre-3.0.5 `20260601T0100_install_eql_v3_bundle`
- * carries under the CURRENT (Prisma Next 0.17) hash function. Recorded here as
- * the fixture's acceptance criterion, not as live history: the frozen set of
- * CURRENT hashes lives in `migration-v3.test.ts`.
+ * The `migrationHash` of a vendored pre-3.0.5
+ * `20260601T0100_install_eql_v3_bundle` once Prisma's upgrade scripts have
+ * rewritten it for Prisma 8. Recorded here as the fixture's acceptance
+ * criterion, not as live history: the frozen set of CURRENT hashes lives in
+ * `migration-v3.test.ts`.
  *
- * Read off the published tarball, not computed here — `@cipherstash/stack-prisma@1.1.0`
- * ships exactly this value for that directory. 1.0.0 shipped the SAME BYTES under
- * the pre-0.17 hash (see `STALE_1_0_0_BASELINE_HASH_PRE_017`), so one fixture
- * covers both vendored generations and only the stored digest differs.
+ * Read off a real run of those scripts over the example app as tagged at
+ * `@cipherstash/stack-prisma@1.1.0`, whose vendored baseline carried the
+ * published hash `1030654387…`. 1.0.0 shipped the SAME BYTES under an older
+ * hash format (see `STALE_1_0_0_BASELINE_HASH_PRE_017`).
  */
 const STALE_PRE_305_BASELINE_HASH =
-  '1030654387540db7a053449e478d4b198d8666b360cca9f9c265eddb83b2dd74'
+  '1d32f54869943c364418e8d144cfc6b31c070f8e912c5e76422e18190ef6400c'
 
 /**
  * The `migrationHash` of the eql-3.0.6 baseline that
- * `@cipherstash/stack-prisma@1.2.0` and `@1.2.1` ship, read off both
- * published tarballs. Same Prisma Next hash function as today, so a 1.2.x
- * vendored space is stale-but-intact, like 1.1.x's.
+ * `@cipherstash/stack-prisma@1.2.0` and `@1.2.1` ship, once Prisma's upgrade
+ * scripts have rewritten it for Prisma 8. Read off a real run of those
+ * scripts over the example app as tagged at 1.2.1, whose vendored baseline
+ * carried the published hash `2fdc7caf…`.
  */
 const STALE_1_2_BASELINE_HASH =
-  '2fdc7cafd2c6011b5129267cd77e640077fdc6401cba5a987c3f0bb412dad05c'
+  '3b9c801d6964080c09fc67a39cc76c00236fb1e3e6135c4bcf138fff56435a60'
 
 /**
  * The baseline `migrationHash` this package ships today — the eql-3.1.0
@@ -107,16 +139,16 @@ const STALE_1_2_BASELINE_HASH =
  * only to show the fixtures are NOT the current artefact.
  */
 const SHIPPED_BASELINE_HASH =
-  'cd203837545c166b28762675b69591310ef35c4ad3783660b1bd7277e40d075c'
+  '744434233eeca3b6bfc7debd77a97d50d0ee37fb9e6c0bd9b882c8700805f980'
 
 /**
  * What `@cipherstash/stack-prisma@1.0.0` stored for the same directory, under
  * the pre-0.17 `sha256:`-prefixed hash.
  *
  * It is NOT interchangeable with the constant above, and that is the point of
- * the 1.0.0 case below: 0.17 recomputes a bare digest over these bytes, which
+ * the 1.0.0 case below: Prisma recomputes a bare digest over these bytes, which
  * cannot equal a prefixed stored value, so a 1.0.0-vendored space is caught by
- * `readMigrationsDir` rather than silently accepted. The 1.1.0 one is not.
+ * the load-time hash check rather than silently accepted. The 1.1.0 one is not.
  */
 const STALE_1_0_0_BASELINE_HASH_PRE_017 =
   'sha256:fc495f7f59e6d18ae8e3df594a38898263ca91f8f5fb5f625bff20d04a0d7223'
@@ -184,6 +216,66 @@ function descriptorPackage(dirName: string) {
   return pkg
 }
 
+/** A migration's `migration.json`, as the descriptor's own packages type it. */
+type PackageMetadata = ReturnType<typeof descriptorPackage>['metadata']
+
+interface OnDiskPackage {
+  readonly dirName: string
+  readonly metadata: PackageMetadata
+  readonly ops: MigrationOps
+}
+
+/**
+ * Load a space's migrations and check each against its stored hash.
+ *
+ * Stands in for Prisma's `readMigrationsDir`, private since 8.0.0-rc.29. The
+ * check is the same one: Prisma's `computeMigrationHash` over the directory's
+ * own metadata and ops, compared with the `migrationHash` it stores. A
+ * directory that fails is still returned, as Prisma returns it.
+ */
+async function readSpace(spaceDir: string): Promise<{
+  readonly packages: readonly OnDiskPackage[]
+  readonly problems: ReadonlyArray<{
+    readonly kind: 'hashMismatch'
+    readonly dirName: string
+    readonly stored: string
+    readonly computed: string
+  }>
+}> {
+  const packages: OnDiskPackage[] = []
+  const problems: Array<{
+    kind: 'hashMismatch'
+    dirName: string
+    stored: string
+    computed: string
+  }> = []
+  const entries = await readdir(spaceDir, { withFileTypes: true })
+  for (const entry of entries
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort()) {
+    const dir = join(spaceDir, entry)
+    let manifest: string
+    try {
+      manifest = await readFile(join(dir, 'migration.json'), 'utf8')
+    } catch {
+      // `refs/` and anything else that is not a migration.
+      continue
+    }
+    const metadata = JSON.parse(manifest) as PackageMetadata
+    const ops = JSON.parse(
+      await readFile(join(dir, 'ops.json'), 'utf8'),
+    ) as MigrationOps
+    const { migrationHash: stored, ...envelope } = metadata
+    const computed = computeMigrationHash(envelope, ops)
+    if (computed !== stored) {
+      problems.push({ kind: 'hashMismatch', dirName: entry, stored, computed })
+    }
+    packages.push({ dirName: entry, metadata, ops })
+  }
+  return { packages, problems }
+}
+
 /**
  * Rebuild an older published baseline package from artefacts still in this
  * repo.
@@ -203,7 +295,7 @@ function rewindShippedBaseline(args: {
   readonly invariants: readonly string[]
   readonly migrationHash: string
 }): {
-  readonly metadata: MigrationMetadata
+  readonly metadata: PackageMetadata
   readonly ops: readonly SqlMigrationOp[]
 } {
   const shipped = asSqlOps(
@@ -256,7 +348,7 @@ function rewindShippedBaseline(args: {
     })),
   ]
 
-  const metadata: MigrationMetadata = {
+  const metadata: PackageMetadata = {
     ...descriptorPackage(CIPHERSTASH_V3_BASELINE_MIGRATION_NAME).metadata,
     providedInvariants: [...args.invariants],
     migrationHash: args.migrationHash,
@@ -381,19 +473,106 @@ async function runSeedPhase(migrationsDir: string): Promise<readonly string[]> {
   return written
 }
 
+type ApplyPathOutcome =
+  | {
+      readonly kind: 'ok'
+      readonly walkedMigrationDirs: readonly string[]
+      readonly providedInvariants: readonly string[]
+      readonly pathOps: MigrationOps
+      readonly contractSpaceHeadRef: {
+        readonly hash: string
+        readonly invariants: readonly string[]
+      }
+    }
+  | { readonly kind: 'unreachable' }
+  | { readonly kind: 'unsatisfiable'; readonly missing: readonly string[] }
+
+/**
+ * The migrations Prisma would run to bring a database, described by what its
+ * signature records, to the on-disk head.
+ *
+ * A model of Prisma's planner (`computeExtensionSpaceApplyPath`, private
+ * since 8.0.0-rc.29) for the one graph shape this extension ships; the file
+ * header says what that covers and how it was checked. The planner looks for
+ * the shortest route from the database's hash to the head's that provides
+ * every invariant the head demands and the database lacks. Here that is the
+ * starting migration when the database is empty, then each migration that
+ * stays on the head hash and provides something still missing, in
+ * `createdAt` order, which is the planner's own tie-break.
+ */
 async function applyPath(
   migrationsDir: string,
   marker: {
     readonly hash: string | null
     readonly invariants: readonly string[]
   },
-) {
-  return computeExtensionSpaceApplyPath({
-    projectMigrationsDir: migrationsDir,
-    spaceId: CIPHERSTASH_SPACE_ID,
-    currentMarkerHash: marker.hash,
-    currentMarkerInvariants: marker.invariants,
-  })
+): Promise<ApplyPathOutcome> {
+  const spaceDir = spaceMigrationDirectory(migrationsDir, CIPHERSTASH_SPACE_ID)
+  const head = JSON.parse(
+    await readFile(join(spaceDir, 'refs', 'head.json'), 'utf8'),
+  ) as { hash: string; invariants: string[] }
+  const { packages, problems } = await readSpace(spaceDir)
+  if (problems.length > 0) {
+    throw new Error(
+      `the space does not load cleanly: ${JSON.stringify(problems)}`,
+    )
+  }
+  for (const pkg of packages) {
+    const { from, to } = pkg.metadata
+    if (to !== head.hash || (from !== null && from !== head.hash)) {
+      throw new Error(
+        `${pkg.dirName} goes from ${from} to ${to}: not a graph shape this model covers`,
+      )
+    }
+  }
+
+  const required = new Set(
+    head.invariants.filter((id) => !marker.invariants.includes(id)),
+  )
+  const covered = new Set<string>()
+  const path: OnDiskPackage[] = []
+  const take = (pkg: OnDiskPackage): void => {
+    path.push(pkg)
+    for (const id of pkg.metadata.providedInvariants) covered.add(id)
+  }
+
+  if (marker.hash === null) {
+    const starts = packages.filter((pkg) => pkg.metadata.from === null)
+    const start = starts[0]
+    if (start === undefined || starts.length !== 1) {
+      throw new Error(
+        `expected one starting migration, found ${starts.length}: not a graph shape this model covers`,
+      )
+    }
+    take(start)
+  } else if (marker.hash !== head.hash) {
+    return { kind: 'unreachable' }
+  }
+
+  const stayingOnHead = packages
+    .filter((pkg) => pkg.metadata.from !== null)
+    .sort(
+      (a, b) =>
+        a.metadata.createdAt.localeCompare(b.metadata.createdAt) ||
+        a.metadata.migrationHash.localeCompare(b.metadata.migrationHash),
+    )
+  for (const pkg of stayingOnHead) {
+    const useful = pkg.metadata.providedInvariants.some(
+      (id) => required.has(id) && !covered.has(id),
+    )
+    if (useful) take(pkg)
+  }
+
+  const missing = [...required].filter((id) => !covered.has(id))
+  if (missing.length > 0) return { kind: 'unsatisfiable', missing }
+
+  return {
+    kind: 'ok',
+    walkedMigrationDirs: path.map((pkg) => pkg.dirName),
+    providedInvariants: [...covered].sort(),
+    pathOps: path.flatMap((pkg) => [...pkg.ops]),
+    contractSpaceHeadRef: head,
+  }
 }
 
 function requireOk<T extends { kind: string }>(
@@ -479,10 +658,8 @@ describe('stale vendored migrations/cipherstash/ (generated against 1.0.0 or 1.1
     expect(onDiskBaseline.migrationHash).toBe(STALE_PRE_305_BASELINE_HASH)
     expect(onDiskBaseline.providedInvariants).toEqual([...INVARIANTS_PRE_305])
 
-    // The integrity checker's own load-time verdict: clean.
-    const { packages, problems } = await readMigrationsDir(spaceDir, {
-      migrationsDir: spaceDir,
-    })
+    // The load-time hash check's verdict: clean.
+    const { packages, problems } = await readSpace(spaceDir)
     expect(problems).toEqual([])
     expect(packages).toHaveLength(6)
 
@@ -505,11 +682,11 @@ describe('stale vendored migrations/cipherstash/ (generated against 1.0.0 or 1.1
     )
   })
 
-  it('a 1.0.0-era space is NOT silent — its `sha256:` hashes fail to verify under 0.17', async () => {
+  it('a 1.0.0-era space is NOT silent — its `sha256:` hashes fail to verify', async () => {
     // The counterpart to the headline, and the reason this suite pins TWO
     // vendored generations. 1.0.0 and 1.1.0 vendored the same baseline BYTES;
     // only the stored digest differs, because Prisma Next 0.17 changed the
-    // hash format from `sha256:<hex>` to bare `<hex>`. 0.17 recomputes a bare
+    // hash format from `sha256:<hex>` to bare `<hex>`. Prisma recomputes a bare
     // digest over those bytes, which can never equal a prefixed stored value,
     // so the mismatch is structural rather than content-driven.
     //
@@ -543,9 +720,7 @@ describe('stale vendored migrations/cipherstash/ (generated against 1.0.0 or 1.1
       'utf8',
     )
 
-    const { problems } = await readMigrationsDir(spaceDir, {
-      migrationsDir: spaceDir,
-    })
+    const { problems } = await readSpace(spaceDir)
     expect(problems).toEqual([
       {
         kind: 'hashMismatch',
@@ -676,7 +851,7 @@ describe('fresh database: both install paths must converge on eql-3.1.0', () => 
   })
 
   it('a STALE vendored space still converges on 3.1.0 under `migrate` — but installs the bundle four times', async () => {
-    // `prisma-next migrate` allows every operation class, so it can walk
+    // `prisma db migrate` allows every operation class, so it can walk
     // the data-classed 3.0.5, 3.0.6 and 3.1.0 self-edges. The end state is
     // correct; the cost is that the stale genesis edge installs eql-3.0.4
     // first and the upgrade edges re-install eql-3.0.5, eql-3.0.6 and then
@@ -789,7 +964,7 @@ describe('fresh database: both install paths must converge on eql-3.1.0', () => 
       expect(
         body,
         `${file} does not name the command that vendors it`,
-      ).toContain('prisma-next migration plan')
+      ).toContain('prisma migration plan')
     }
   })
 
@@ -816,17 +991,18 @@ describe('fresh database: both install paths must converge on eql-3.1.0', () => 
 })
 
 /**
- * The seed phase runs from ONE command. `runContractSpaceSeedPhase` is
- * called only by `prisma-next migration plan`
- * (`@prisma/orm-toolchain/cli/commands/migration-plan`); `migrate`,
- * `db init` and `db update` plan straight from whatever is on disk. So a
- * consumer who upgrades the package and runs `migrate` — without a
- * `migration plan` first — never materialises the 3.0.5 directory and
- * never re-pins `refs/head.json`.
+ * The seed phase runs from TWO commands. On Prisma 8,
+ * `runContractSpaceSeedPhase` is called by `prisma contract emit` and by
+ * `prisma migration plan` (seen on 8.0.0-rc.28 and 8.0.0-rc.29: emit on a
+ * 1.2.x directory writes the 3.1.0 directory and re-pins `refs/head.json`).
+ * `migrate`, `db init` and `db update` plan straight from whatever is on
+ * disk. So a consumer who upgrades the package and runs `migrate`, with
+ * neither an emit nor a plan first, never materialises the new directory
+ * and never re-pins `refs/head.json`.
  *
  * This is not specific to the 3.0.5 re-emit (it was equally true of the
  * append-only 3.0.2 and 3.0.4 bumps), but it IS the shape the changeset's
- * "re-install through this edge on the next `prisma-next migrate`"
+ * "re-install through this edge on the next `prisma db migrate`"
  * sentence gets wrong, and it is the only path in this whole area that
  * fails silently rather than loudly.
  */
@@ -914,9 +1090,7 @@ describe('stale vendored migrations/cipherstash/ (generated against 1.2.x)', () 
     ) as { migrationHash: string }
     expect(onDiskBaseline.migrationHash).toBe(STALE_1_2_BASELINE_HASH)
 
-    const { problems } = await readMigrationsDir(spaceDir, {
-      migrationsDir: spaceDir,
-    })
+    const { problems } = await readSpace(spaceDir)
     expect(problems).toEqual([])
   })
 
@@ -1109,7 +1283,7 @@ describe('shipped skills: claims verified false, which must not come back', () =
     // whatever specifier the release resolves — and the guarantee customers
     // actually have is narrower than "pinned": one `stash` RELEASE carries one
     // resolved bundle, but a DATABASE is on whatever bundle was last applied
-    // to it, and the Prisma Next adapter installs and upgrades the bundle
+    // to it, and the Prisma adapter installs and upgrades the bundle
     // through its own migrations without the CLI at all (this package's
     // `migrations/` carries four upgrade edges precisely because databases
     // sit on different bundles).

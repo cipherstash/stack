@@ -48,12 +48,12 @@ languages/typescript/packages/stack-prisma/
 │   ├── stack/
 │   │   └── from-stack-v3.ts             cipherstashFromStack({ contractJson })
 │   ├── migration/
-│   │   ├── cipherstash-codec-v3.ts      v3 control-plane hooks (identity expandNativeType)
 │   │   └── eql-bundle-v3.ts             digest-verified EQL v3 install-SQL reader (baked at emit)
 │   ├── extension-metadata/
 │   │   ├── constants.ts                 shared ids: space id, version, cipherstash:* traits
 │   │   ├── constants-v3.ts              v3 codec-id tuple, invariants, baseline name, guards
 │   │   ├── codec-metadata.ts            SDK-free v3 codec metadata for pack-meta
+│   │   ├── data-types.ts                one Prisma data type per v3 domain, named by its catalog text
 │   │   └── descriptor-meta.ts           cipherstashPackMeta (authoring + codecInstances + storage)
 │   ├── types/
 │   │   ├── codec-types.ts               CodecTypes (40 v3 codec-id entries, decode types)
@@ -74,8 +74,7 @@ languages/typescript/packages/stack-prisma/
     │                                           EQL v3 bundle (baked, digest-verified SQL)
     ├── 20260720T0000_upgrade_eql_v3_3_0_2/    invariant-only self-edge upgrading
     │                                           already-baselined DBs to the pinned release
-    ├── snapshots/<hex>/contract.{json,d.ts}   content-addressed contract store (0.17
-    │                                           layout; replaces sibling end-contract.*)
+    ├── snapshots/<hex>/contract.{json,d.ts}   content-addressed contract store
     └── refs/head.json                          hand-pinned head ref (both v3 invariants)
 ```
 
@@ -179,16 +178,30 @@ The params shape matches the static `{ castAs, capabilities }` block v3
 authoring emits. `encode` reads the ciphertext off the handle; `decode`
 constructs the per-`castAs` envelope via `envelopeTypeNameForCastAs`.
 
-### v3 control-plane hooks — `cipherstashV3CodecControlHooks`
+### v3 data types — `cipherstashV3DataTypes`
 
-`src/migration/cipherstash-codec-v3.ts` registers an identity
-`expandNativeType` hook (which strips the `public.` qualifier so DDL and
-introspection agree on the bare domain name) and **no `onFieldEvent`**.
-The Postgres planner requires an `expandNativeType` hook to *exist* for
-any column carrying `typeParams` (and every v3 column carries the static
-`{ castAs, capabilities }` block); the absence of `onFieldEvent` is what
-guarantees v3 columns emit **no** `add_search_config` /
-`remove_search_config` ops — v3 domains carry their own index metadata.
+`src/extension-metadata/data-types.ts` declares one Prisma data type per
+catalog domain. A contract column stores the id of its data type
+(`cipherstash/eql-v3-text-search`), and Prisma reads the declaration for
+everything that writes or checks the column's SQL type.
+
+Every v3 type is a Postgres **domain**, and that decides how it is declared.
+Prisma matches a column the database reports as a domain only through a data
+type that claims the whole kind, never through a list of type texts, and one
+extension cannot claim every domain in a database. So each type is named by
+its catalog text (`nameIsCatalogText`): `render` returns the bare domain name,
+a migration writes it as given, and `prisma db verify` compares it with the
+text Postgres reports. Declaring `texts` instead loads and emits without
+complaint and then fails every `prisma db migrate` on a real database with
+`MIGRATION.SCHEMA_VERIFY_FAILED` ("which no data type in the configured stack
+declares"), so `test/v3/data-types.test.ts` holds the declaration to the
+comparison the schema check makes. The name is bare, not `public.`-qualified,
+because that is what Postgres prints for a domain on the `search_path` and the
+only text Prisma 8.0.0-rc.28, the oldest release this package supports, compares
+with; the file's header says when that can change.
+
+The types refuse every stored value (a literal default or an enum member): a
+plaintext would sit in `contract.json` and in the database in the clear.
 
 ## The operator surface — the `eql*` vocabulary
 
@@ -287,13 +300,13 @@ contract (`deriveStackSchemasV3` — one `public.eql_v3_*` domain per
 column, selected by `nativeType` via `V3_FACTORY_BY_NATIVE_TYPE`),
 constructs the `@cipherstash/stack` `Encryption` client, adapts it to
 `CipherstashSdk` (`src/v3/sdk-adapter-v3.ts`), and returns ready-to-spread
-`extensions` / `middleware` for `postgres<Contract>({...})`. It rejects a
+`extensions` / `middleware` for `postgres({...})`. It rejects a
 contract carrying non-v3 cipherstash codec ids — the package is v3 only.
 
 The runtime extension descriptor
 (`createCipherstashV3RuntimeDescriptor({ sdk })`,
 `src/v3/runtime-v3.ts`) presents the **pack id** (`CIPHERSTASH_SPACE_ID` =
-`'cipherstash'`) so `postgres<Contract>({ extensions })` accepts contracts
+`'cipherstash'`) so `postgres({ extensions })` accepts contracts
 emitted by the cipherstash control descriptor, with v3's own version
 (`CIPHERSTASH_V3_EXTENSION_VERSION`).
 
@@ -353,7 +366,12 @@ bump (`PN-MIG-5002`).
 **Published migration directories are immutable — DO NOT re-emit them.**
 Their bytes live in consumers' repos and database ledgers; `migration-v3.test.ts`
 freezes each one's `migrationHash` and baked-SQL digest, and re-emitting
-would rewrite content-addressed history. An EQL version bump ships as a NEW
+would rewrite content-addressed history. The one rewrite there has been is the
+move to Prisma 8, which reads none of the Prisma Next 0.17 files: Prisma's own
+upgrade scripts rewrote every directory here, and they rewrite a consumer's
+vendored copy to the same bytes, so the two still agree
+(`test/v3/stale-vendored-space.test.ts` records the run that showed it). The
+baked SQL did not change. An EQL version bump ships as a NEW
 `migrations/<ts>_upgrade_eql_v3_<x>_<y>_<z>/` directory carrying a fresh
 invariant (modelled on `20260720T0000_upgrade_eql_v3_3_0_2`), never as an
 edit to an existing one.
@@ -362,7 +380,7 @@ Authoring loop (pre-publication of a NEW migration only): `migration.ts` is
 hand-edited, then `ops.json` / `migration.json` are emitted via
 `pnpm exec tsx migrations/<dirName>/migration.ts`. The contract-space
 artefacts (`src/contract.{json,d.ts}`) are re-emitted via
-`pnpm exec prisma-next contract emit`; `refs/head.json` is hand-pinned to
+`pnpm exec prisma contract emit`; `refs/head.json` is hand-pinned to
 the head migration's `to` hash and its invariants.
 
 **An EQL bump's migration lands BEFORE the bump.** The Version Packages PR
@@ -543,6 +561,6 @@ alongside.
 
 ## References
 
-- [Prisma Next encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) — user-facing reference for the extension.
+- [Prisma 8 encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) — user-facing reference for the extension.
 - [`@cipherstash/stack`](../stack/README.md) — encryption SDK and schema DSL this package adapts.
 - [CipherStash EQL](https://github.com/cipherstash/encrypt-query-language) — the SQL the baseline migration installs.

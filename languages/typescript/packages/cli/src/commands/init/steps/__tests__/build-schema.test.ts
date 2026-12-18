@@ -82,7 +82,7 @@ describe('buildSchemaStep', () => {
   it('forces the prisma-next integration and skips the scaffold when the `--prisma` provider is selected', async () => {
     // `--prisma` sets provider.name === 'prisma'; the internal integration
     // value stays 'prisma-next' so skill/dep/prompt wiring is unchanged.
-    // Prisma Next derives its schema from contract.json, so there is no
+    // Prisma 8 derives its schema from contract.json, so there is no
     // placeholder client to write.
     const prismaProvider = {
       name: 'prisma',
@@ -101,7 +101,7 @@ describe('buildSchemaStep', () => {
     // name for referrer tracking — 'prisma-supabase', which is not 'prisma'.
     // Reading that name here dropped the run onto `detectIntegration`, and a
     // fresh project with no prisma-next config detects as raw postgres: init
-    // then wrote a placeholder client Prisma Next never uses and reported an
+    // then wrote a placeholder client Prisma 8 never uses and reported an
     // integration the rest of the pipeline routes on.
     const prismaSupabase = {
       name: 'prisma-supabase',

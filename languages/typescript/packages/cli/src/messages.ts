@@ -99,11 +99,11 @@ export const messages = {
     unknownSubcommand: 'Unknown eql subcommand',
     /**
      * Stable leader of the guard shown when `stash eql install` runs in a
-     * Prisma Next project — Prisma Next owns EQL installation via its own
+     * Prisma 8 project — Prisma 8 owns EQL installation via its own
      * migration system, so the standalone installer is the wrong tool. The
      * actionable command + `--force` note are appended at the call site.
      */
-    prismaNextDetected: 'This looks like a Prisma Next project',
+    prismaNextDetected: 'This looks like a Prisma 8 project',
     /** `stash eql migration` with no `--drizzle`/`--supabase`/`--prisma` target. */
     migrationNeedsTarget:
       'Specify a target: `stash eql migration --drizzle` for a Drizzle project, or `stash eql migration --supabase` to write into supabase/migrations/ (or `--prisma`).',
@@ -115,13 +115,13 @@ export const messages = {
       'Pass exactly one target: `--drizzle` or `--prisma`, not both. (`--supabase` is a target on its own, and the role-grants modifier when combined with `--drizzle`.)',
     /**
      * `--prisma` is registered only to route people to the right mechanism:
-     * Prisma Next installs the EQL bundle through its own migration framework
+     * Prisma 8 installs the EQL bundle through its own migration framework
      * (the `migrations/cipherstash/` contract space), so there is no emitter
      * here and never needs to be. Fail with a pointer rather than a silent
      * no-op.
      */
     migrationPrismaNotNeeded:
-      'Prisma Next does not need `stash eql migration` — its extension pack installs the EQL bundle through its own migration framework (the `migrations/cipherstash/` contract space). Run `prisma-next migration plan` and `prisma-next migrate` instead.',
+      'Prisma 8 does not need `stash eql migration` — its extension pack installs the EQL bundle through its own migration framework (the `migrations/cipherstash/` contract space). Run `prisma migration plan` and `prisma db migrate` instead.',
     /** `--name` carried characters outside `[A-Za-z0-9_-]`. */
     migrationBadName:
       'Migration name must contain only letters, numbers, dashes, and underscores.',

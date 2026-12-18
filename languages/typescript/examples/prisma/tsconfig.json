@@ -13,6 +13,6 @@
     "noFallthroughCasesInSwitch": true,
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts", "prisma-next.config.ts"],
+  "include": ["src/**/*.ts", "prisma.config.ts"],
   "exclude": ["dist", "migrations", "node_modules"]
 }

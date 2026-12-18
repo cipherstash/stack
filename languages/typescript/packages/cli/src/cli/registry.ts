@@ -131,7 +131,7 @@ export const registry: CommandGroup[] = [
           {
             name: '--prisma',
             description:
-              'Use Prisma Next-specific setup flow (EQL bundle installed via prisma-next migrate).',
+              'Use Prisma 8-specific setup flow (EQL bundle installed via prisma db migrate).',
           },
           {
             ...REGION_FLAG,
@@ -407,7 +407,7 @@ export const registry: CommandGroup[] = [
       {
         name: 'eql migration',
         summary:
-          'Generate an EQL v3 install migration (Drizzle, or supabase/migrations/; Prisma Next installs EQL through its own migrations)',
+          'Generate an EQL v3 install migration (Drizzle, or supabase/migrations/; Prisma 8 installs EQL through its own migrations)',
         long: [
           'Migration-first is the preferred way to install EQL: it lands in your',
           'migration history and ships to every environment through the same',
@@ -435,7 +435,7 @@ export const registry: CommandGroup[] = [
           {
             name: '--prisma',
             description:
-              'Not needed: Prisma Next installs EQL through its own migration framework — run `prisma-next migrate` instead.',
+              'Not needed: Prisma 8 installs EQL through its own migration framework — run `prisma db migrate` instead.',
           },
           {
             name: '--supabase',

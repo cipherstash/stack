@@ -1,8 +1,8 @@
 {
-  "schemaVersion": "1",
+  "formatVersion": 1,
   "targetFamily": "sql",
   "target": "postgres",
-  "profileHash": "3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2",
+  "profileHash": "acce1918cc027c4643d54a338c3244818bcb05a68c5bf3bee655dc1ed12e8310",
   "roots": {
     "users": {
       "model": "User",
@@ -23,6 +23,7 @@
                   "typeParams": {
                     "capabilities": {
                       "equality": true,
+                      "freeTextSearch": false,
                       "orderAndRange": true
                     },
                     "castAs": "bigint"
@@ -37,6 +38,7 @@
                   "typeParams": {
                     "capabilities": {
                       "equality": true,
+                      "freeTextSearch": false,
                       "orderAndRange": true
                     },
                     "castAs": "date"
@@ -64,7 +66,11 @@
                   "codecId": "cipherstash/eql-v3/eql_v3_boolean@1",
                   "kind": "scalar",
                   "typeParams": {
-                    "capabilities": {},
+                    "capabilities": {
+                      "equality": false,
+                      "freeTextSearch": false,
+                      "orderAndRange": false
+                    },
                     "castAs": "boolean"
                   }
                 }
@@ -83,6 +89,9 @@
                   "kind": "scalar",
                   "typeParams": {
                     "capabilities": {
+                      "equality": false,
+                      "freeTextSearch": false,
+                      "orderAndRange": false,
                       "searchableJson": true
                     },
                     "castAs": "json"
@@ -97,6 +106,7 @@
                   "typeParams": {
                     "capabilities": {
                       "equality": true,
+                      "freeTextSearch": false,
                       "orderAndRange": true
                     },
                     "castAs": "number"
@@ -146,11 +156,12 @@
               "columns": {
                 "accountid": {
                   "codecId": "cipherstash/eql-v3/eql_v3_bigint_ord@1",
-                  "nativeType": "public.eql_v3_bigint_ord",
+                  "dataType": "cipherstash/eql-v3-bigint-ord",
                   "nullable": false,
                   "typeParams": {
                     "capabilities": {
                       "equality": true,
+                      "freeTextSearch": false,
                       "orderAndRange": true
                     },
                     "castAs": "bigint"
@@ -158,11 +169,12 @@
                 },
                 "birthday": {
                   "codecId": "cipherstash/eql-v3/eql_v3_date_ord@1",
-                  "nativeType": "public.eql_v3_date_ord",
+                  "dataType": "cipherstash/eql-v3-date-ord",
                   "nullable": false,
                   "typeParams": {
                     "capabilities": {
                       "equality": true,
+                      "freeTextSearch": false,
                       "orderAndRange": true
                     },
                     "castAs": "date"
@@ -170,7 +182,7 @@
                 },
                 "email": {
                   "codecId": "cipherstash/eql-v3/eql_v3_text_search@1",
-                  "nativeType": "public.eql_v3_text_search",
+                  "dataType": "cipherstash/eql-v3-text-search",
                   "nullable": false,
                   "typeParams": {
                     "capabilities": {
@@ -183,24 +195,31 @@
                 },
                 "emailverified": {
                   "codecId": "cipherstash/eql-v3/eql_v3_boolean@1",
-                  "nativeType": "public.eql_v3_boolean",
+                  "dataType": "cipherstash/eql-v3-boolean",
                   "nullable": false,
                   "typeParams": {
-                    "capabilities": {},
+                    "capabilities": {
+                      "equality": false,
+                      "freeTextSearch": false,
+                      "orderAndRange": false
+                    },
                     "castAs": "boolean"
                   }
                 },
                 "id": {
                   "codecId": "pg/text@1",
-                  "nativeType": "text",
+                  "dataType": "pg/text",
                   "nullable": false
                 },
                 "preferences": {
                   "codecId": "cipherstash/eql-v3/eql_v3_json_search@1",
-                  "nativeType": "public.eql_v3_json_search",
+                  "dataType": "cipherstash/eql-v3-json-search",
                   "nullable": false,
                   "typeParams": {
                     "capabilities": {
+                      "equality": false,
+                      "freeTextSearch": false,
+                      "orderAndRange": false,
                       "searchableJson": true
                     },
                     "castAs": "json"
@@ -208,11 +227,12 @@
                 },
                 "salary": {
                   "codecId": "cipherstash/eql-v3/eql_v3_double_ord@1",
-                  "nativeType": "public.eql_v3_double_ord",
+                  "dataType": "cipherstash/eql-v3-double-ord",
                   "nullable": false,
                   "typeParams": {
                     "capabilities": {
                       "equality": true,
+                      "freeTextSearch": false,
                       "orderAndRange": true
                     },
                     "castAs": "number"
@@ -234,328 +254,43 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "f1cd58a4c67d07d7c45d05b6d11a5629e063848d9597a17af2311542622cd8d7"
+    "storageHash": "64cf20e941582d1e4d2c0a1daf22af2f14e4a8d2ad1fae1132e74d2883df083b"
   },
-  "capabilities": {
-    "postgres": {
-      "distinctOn": true,
-      "jsonAgg": true,
-      "lateral": true,
-      "limit": true,
-      "orderBy": true,
-      "returning": true
-    },
-    "sql": {
-      "defaultInInsert": true,
-      "enums": true,
-      "lateral": true,
-      "returning": true,
-      "scalarList": true
-    }
-  },
+  "requiredCapabilities": [
+    "conn.interactiveTransactions",
+    "db.checkConstraint",
+    "db.defaultInInsert",
+    "db.distinctOn",
+    "db.forKeyShare",
+    "db.forNoKeyUpdate",
+    "db.forShare",
+    "db.forUpdate",
+    "db.insertOnConflictSkip",
+    "db.insertOnConflictTarget",
+    "db.insertOnConflictWithoutTarget",
+    "db.jsonAgg",
+    "db.jsonAggWithoutTruncation",
+    "db.lateral",
+    "db.lockNowait",
+    "db.lockOf",
+    "db.lockSkipLocked",
+    "db.outerReferencesInDerivedTables",
+    "db.returning",
+    "db.scalarList"
+  ],
   "extensions": {
     "cipherstash": {
       "familyId": "sql",
       "id": "cipherstash",
       "kind": "extension",
       "targetId": "postgres",
-      "types": {
-        "codecTypes": {
-          "import": {
-            "alias": "CipherstashTypes",
-            "named": "CodecTypes",
-            "package": "@cipherstash/stack-prisma/codec-types"
-          },
-          "typeImports": [
-            {
-              "alias": "EncryptedString",
-              "named": "EncryptedString",
-              "package": "@cipherstash/stack-prisma/runtime"
-            },
-            {
-              "alias": "EncryptedBigInt",
-              "named": "EncryptedBigInt",
-              "package": "@cipherstash/stack-prisma/runtime"
-            },
-            {
-              "alias": "EncryptedDate",
-              "named": "EncryptedDate",
-              "package": "@cipherstash/stack-prisma/runtime"
-            },
-            {
-              "alias": "EncryptedBoolean",
-              "named": "EncryptedBoolean",
-              "package": "@cipherstash/stack-prisma/runtime"
-            },
-            {
-              "alias": "EncryptedJson",
-              "named": "EncryptedJson",
-              "package": "@cipherstash/stack-prisma/runtime"
-            },
-            {
-              "alias": "EncryptedNumber",
-              "named": "EncryptedNumber",
-              "package": "@cipherstash/stack-prisma/runtime"
-            }
-          ]
-        },
-        "queryOperationTypes": {
-          "import": {
-            "alias": "CipherstashQueryOperationTypes",
-            "named": "QueryOperationTypes",
-            "package": "@cipherstash/stack-prisma/operation-types"
-          }
-        },
-        "storage": [
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_integer",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_integer@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_integer_eq",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_integer_eq@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_integer_ord_ore",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_integer_ord_ore@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_integer_ord",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_integer_ord@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_smallint",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_smallint@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_smallint_eq",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_smallint_eq@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_smallint_ord_ore",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_smallint_ord_ore@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_smallint_ord",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_smallint_ord@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_bigint",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_bigint@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_bigint_eq",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_bigint_eq@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_bigint_ord_ore",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_bigint_ord_ore@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_bigint_ord",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_bigint_ord@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_date",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_date@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_date_eq",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_date_eq@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_date_ord_ore",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_date_ord_ore@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_date_ord",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_date_ord@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_timestamp",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_timestamp@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_timestamp_eq",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_timestamp_eq@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_timestamp_ord_ore",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_timestamp_ord_ore@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_timestamp_ord",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_timestamp_ord@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_numeric",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_numeric@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_numeric_eq",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_numeric_eq@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_numeric_ord_ore",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_numeric_ord_ore@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_numeric_ord",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_numeric_ord@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_text",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_text@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_text_eq",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_text_eq@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_text_match",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_text_match@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_text_ord_ore",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_text_ord_ore@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_text_ord",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_text_ord@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_text_search",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_text_search@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_boolean",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_boolean@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_real",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_real@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_real_eq",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_real_eq@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_real_ord_ore",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_real_ord_ore@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_real_ord",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_real_ord@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_double",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_double@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_double_eq",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_double_eq@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_double_ord_ore",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_double_ord_ore@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_double_ord",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_double_ord@1"
-          },
-          {
-            "familyId": "sql",
-            "nativeType": "public.eql_v3_json_search",
-            "targetId": "postgres",
-            "typeId": "cipherstash/eql-v3/eql_v3_json_search@1"
-          }
-        ]
-      },
       "version": "0.0.1"
     }
   },
   "meta": {},
   "_generated": {
     "warning": "⚠️  GENERATED FILE - DO NOT EDIT",
-    "message": "This file is automatically generated by \"prisma-next contract emit\".",
-    "regenerate": "To regenerate, run: prisma-next contract emit"
+    "message": "This file is automatically generated by \"prisma contract emit\".",
+    "regenerate": "To regenerate, run: prisma contract emit"
   }
 }

@@ -149,7 +149,7 @@ export async function backfillCommand(options: BackfillCommandOptions) {
     }
 
     // `stash eql install` normally creates `cipherstash.cs_migrations`, but
-    // not every integration runs it — Prisma Next installs EQL through its
+    // not every integration runs it — Prisma 8 installs EQL through its
     // own migration graph, which doesn't carry the tracking schema. The DDL
     // is CREATE IF NOT EXISTS throughout, so this is a no-op everywhere else.
     //

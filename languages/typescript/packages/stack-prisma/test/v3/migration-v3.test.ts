@@ -23,15 +23,13 @@
  */
 import { createHash } from 'node:crypto'
 import { readdirSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readInstallSql, releaseManifest } from '@cipherstash/eql/sql'
-import {
-  materialiseMigrationPackage,
-  readMigrationPackage,
-} from '@prisma/orm-toolchain/migration-tools/io'
+import { computeMigrationHash } from '@prisma/orm-toolchain/migration-tools/hash'
+import { materialiseExtensionMigrationPackageIfMissing } from '@prisma/orm-toolchain/migration-tools/io'
 import { describe, expect, it } from 'vitest'
 import v3Metadata from '../../migrations/20260601T0100_install_eql_v3_bundle/migration.json' with {
   type: 'json',
@@ -97,6 +95,14 @@ function firstExecuteSql(ops: unknown): string {
   return sql
 }
 
+/**
+ * A descriptor migration with its metadata as `migration.json` stores it.
+ *
+ * Prisma 8 keeps `formatVersion` out of the in-memory metadata: it describes
+ * the file, not the migration, and `computeMigrationHash` leaves it out. The
+ * disk writer puts it back. So the descriptor's metadata is the committed
+ * file minus that one field, and this adds it for the comparison.
+ */
 function descriptorMigration(dirName: string) {
   const migration = cipherstashDescriptor.contractSpace?.migrations.find(
     (m) => m.dirName === dirName,
@@ -104,7 +110,12 @@ function descriptorMigration(dirName: string) {
   if (!migration) {
     throw new Error(`runtime descriptor is missing migration ${dirName}`)
   }
-  return migration
+  expect(migration.metadata).not.toHaveProperty('formatVersion')
+  return {
+    ...migration,
+    package: migration,
+    metadata: { formatVersion: 1, ...migration.metadata },
+  }
 }
 
 // The published migration set, with the three content-addressed facts this
@@ -159,7 +170,7 @@ const PUBLISHED_MIGRATIONS = [
     // lockstep test below has something to match.
     createdAt: '2026-07-14T20:10:24.325Z',
     migrationHash:
-      'cd203837545c166b28762675b69591310ef35c4ad3783660b1bd7277e40d075c',
+      '744434233eeca3b6bfc7debd77a97d50d0ee37fb9e6c0bd9b882c8700805f980',
     installSqlSha256:
       'c9404de3dccd6702c7addf9fa748402e7de2ac11fb2b0f6a751d7ec3813d870a',
   },
@@ -169,7 +180,7 @@ const PUBLISHED_MIGRATIONS = [
     ops: v3Upgrade310Ops,
     createdAt: '2026-10-05T06:28:35.158Z',
     migrationHash:
-      'dbf05d613aefeee865fe56b4eec40e9fc29a5261c9b435971d76fa39621fff13',
+      'f7dba722b60f27a6c512cbdc35ca9ce777c7674f71f31ddd4de244cad75a74df',
     installSqlSha256:
       'c9404de3dccd6702c7addf9fa748402e7de2ac11fb2b0f6a751d7ec3813d870a',
   },
@@ -179,7 +190,7 @@ const PUBLISHED_MIGRATIONS = [
     ops: v3Upgrade306Ops,
     createdAt: '2026-10-02T04:18:42.588Z',
     migrationHash:
-      'b16c9fc5fbe87f2ec03bcae3fc3d619cb4aac0c5781da7ba2105d3e11a6e0a3a',
+      '70a6714ffb7beedf949b1da2cbf73e6cf40721b63c8f6defe0ed7a203d688f0e',
     installSqlSha256:
       '9b6dab789248f911707f7c1c468c5d455987b47aac4a30fc421bc813073fffb1',
   },
@@ -189,7 +200,7 @@ const PUBLISHED_MIGRATIONS = [
     ops: v3Upgrade305Ops,
     createdAt: '2026-08-14T00:45:14.365Z',
     migrationHash:
-      '8c47bd1d54ef49028c230466d9145d1d74bdaef12981a81230e3c10a266d4e93',
+      'fbb47670a2e58f88f6c08df6223e5c6f20df6a921eadb5ff66667c864f7cf852',
     installSqlSha256:
       'accde0030b8f356af616175640635f67661d51aa900624b7fb0fb059e8115048',
   },
@@ -199,7 +210,7 @@ const PUBLISHED_MIGRATIONS = [
     ops: v3Upgrade304Ops,
     createdAt: '2026-07-28T10:44:32.390Z',
     migrationHash:
-      '94a2ce9c8e973b7a635d92571ff642429e6ebfb7a4600291ee626201e110e13e',
+      '0148288d044153f072e364316d96b34d4ecbdb4a2fddf86a9382d9a7b91615ef',
     installSqlSha256:
       '63104a81aac0aebd59fac3765cbe92c3364a7ecbb0bce99e53fbe518d30a0641',
   },
@@ -209,7 +220,7 @@ const PUBLISHED_MIGRATIONS = [
     ops: v3UpgradeOps,
     createdAt: '2026-07-20T11:40:17.876Z',
     migrationHash:
-      '0c56fe6b641c5839c82be72317b2af165fb574b0dcdfc4aa6b50425e371a9d0f',
+      '3853c332e471856e76f14849e30707dc24573fd5c054af7a2afc5343d6665353',
     installSqlSha256:
       '05860ae47b3760cbba9842b22ddf89cf3f03aa49c33b6386f736c271784094b1',
   },
@@ -381,21 +392,25 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
   })
 
   it('materialises the descriptor package and verifies it on read', async () => {
-    // Round-trip property: the exact package Prisma Next receives from the
-    // descriptor must survive its canonical disk writer + integrity-checking
-    // reader (readMigrationPackage recomputes the hash over the read bytes).
+    // Round-trip property: the exact package Prisma receives from the
+    // descriptor must survive its own disk writer, and the bytes read back
+    // must still have the hash the package names.
     const v3Baseline = descriptorMigration(
       CIPHERSTASH_V3_BASELINE_MIGRATION_NAME,
     )
     const root = await mkdtemp(join(tmpdir(), 'prisma-next-eql-v3-'))
     try {
-      await materialiseMigrationPackage(root, v3Baseline)
-      const reloaded = await readMigrationPackage(
-        join(root, v3Baseline.dirName),
-        { migrationsDir: root },
+      await materialiseExtensionMigrationPackageIfMissing(
+        root,
+        v3Baseline.package,
       )
-      expect(reloaded.metadata).toEqual(v3Metadata)
-      expect(reloaded.ops).toEqual(v3Ops)
+      const read = async (file: string) =>
+        JSON.parse(await readFile(join(root, v3Baseline.dirName, file), 'utf8'))
+      const metadata = await read('migration.json')
+      const ops = await read('ops.json')
+      expect(metadata).toEqual(v3Metadata)
+      expect(ops).toEqual(v3Ops)
+      expect(computeMigrationHash(metadata, ops)).toBe(metadata.migrationHash)
     } finally {
       await rm(root, { recursive: true, force: true })
     }

@@ -166,7 +166,7 @@ If the app talks to the database through Supabase's Data API rather than a Postg
 
 The wrapper fails fast on the unsupported ones rather than silently returning wrong rows. Do not reach for `like` / `ilike` / raw `cs` as substitutes — they are not equivalent and will not match encrypted data.
 
-When you need free-text or encrypted-JSON predicates, the query has to go through something that can emit a cast: Drizzle, Prisma Next, or hand-written SQL in an RPC (`stash-postgres` has the raw forms). `stash-supabase` is canonical for the adapter's full behaviour, including the security note about filter operands travelling in GET query strings.
+When you need free-text or encrypted-JSON predicates, the query has to go through something that can emit a cast: Drizzle, Prisma 8, or hand-written SQL in an RPC (`stash-postgres` has the raw forms). `stash-supabase` is canonical for the adapter's full behaviour, including the security note about filter operands travelling in GET query strings.
 
 ## `encryptedSupabase` in a Worker: declare your schemas
 

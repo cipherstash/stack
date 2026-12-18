@@ -1,6 +1,7 @@
 {
+  "formatVersion": 1,
   "from": null,
-  "to": "0c0734babd6eeb868fee1f281ca96963022475611560e9f170f465daa35f8599",
+  "to": "64d4b64f45a5eed5da75f456d92729b2412d5c23b7d6f01bafaa8bdb542016de",
   "providedInvariants": [
     "cipherstash:install-eql-v3-bundle-v1",
     "cipherstash:upgrade-eql-v3-bundle-3.0.2-v1",
@@ -10,5 +11,5 @@
     "cipherstash:upgrade-eql-v3-bundle-3.1.0-v1"
   ],
   "createdAt": "2026-07-14T20:10:24.325Z",
-  "migrationHash": "cd203837545c166b28762675b69591310ef35c4ad3783660b1bd7277e40d075c"
+  "migrationHash": "744434233eeca3b6bfc7debd77a97d50d0ee37fb9e6c0bd9b882c8700805f980"
 }

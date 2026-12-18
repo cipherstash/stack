@@ -96,7 +96,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       )
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(sdk.bulkEncryptCalls).toHaveLength(1)
       expect(sdk.bulkEncryptCalls[0]?.routingKey).toEqual({
@@ -119,7 +119,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const plan = buildInsertPlan('doc', [{ payload: envelope }], V3_JSON)
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       // The SDK sees the original JS object plaintext untouched.
       expect(sdk.bulkEncryptCalls).toHaveLength(1)
@@ -150,7 +150,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       )
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(sdk.bulkEncryptCalls).toHaveLength(1)
       expect(sdk.bulkEncryptCalls[0]?.values).toEqual(
@@ -180,7 +180,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       )
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(sdk.bulkEncryptCalls).toHaveLength(2)
       const byColumn = new Map(
@@ -200,7 +200,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       )
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(sdk.bulkEncryptCalls).toHaveLength(1)
       expect(sdk.bulkEncryptCalls[0]?.routingKey).toEqual({
@@ -230,7 +230,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const params = createSqlParamRefMutator(plan)
 
       await expect(
-        middleware.beforeExecute?.(plan, createCtx(), params),
+        middleware.beforeEncode?.(plan, createCtx(), params),
       ).rejects.toThrow(/routing-key (table|column) conflict/)
       expect(sdk.bulkEncryptCalls).toEqual([])
     })
@@ -247,7 +247,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       )
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(sdk.bulkEncryptCalls).toEqual([])
     })
@@ -269,7 +269,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       } as SqlExecutionPlan
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(sdk.bulkEncryptCalls).toEqual([])
     })
@@ -287,7 +287,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const params = createSqlParamRefMutator(plan)
       const controller = new AbortController()
 
-      await middleware.beforeExecute?.(
+      await middleware.beforeEncode?.(
         plan,
         createCtx({ signal: controller.signal }),
         params,
@@ -307,7 +307,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       )
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(sdk.bulkEncryptCalls).toHaveLength(1)
       expect(sdk.bulkEncryptCalls[0]?.signal).toBeUndefined()
@@ -329,7 +329,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       // envelope (`checkCipherstashAborted(ctx.signal, 'bulk-encrypt')`
       // in `src/execution/abort.ts`), not just any error.
       await expect(
-        middleware.beforeExecute?.(
+        middleware.beforeEncode?.(
           plan,
           createCtx({ signal: controller.signal }),
           params,
@@ -355,7 +355,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       )
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(envelope.expose().plaintext).toBe('alice@example.com')
       await expect(envelope.decrypt()).resolves.toBe('alice@example.com')
@@ -397,7 +397,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const plan = queryTermPlan(envelope)
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(sdk.bulkEncryptCalls).toHaveLength(1)
       expect(sdk.bulkEncryptCalls[0]?.routingKey).toEqual({
@@ -419,7 +419,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const plan = queryTermPlan(envelope)
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(envelope.expose().ciphertext).toBeUndefined()
       expect(envelope.expose().plaintext).toBe('alice@example.com')
@@ -435,7 +435,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const plan = queryTermPlan(envelope, 'payload')
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(params.currentParams()[0]).toBe(selectorHash)
       expect(params.currentParams()[0]).not.toBe(v3ToDriver(selectorHash))
@@ -451,7 +451,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const params = createSqlParamRefMutator(plan)
 
       await expect(
-        middleware.beforeExecute?.(plan, createCtx(), params),
+        middleware.beforeEncode?.(plan, createCtx(), params),
       ).rejects.toThrow(/steVecSelector must resolve to a bare string hash/)
     })
 
@@ -489,7 +489,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       } as SqlExecutionPlan
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       expect(sdk.bulkEncryptCalls).toHaveLength(1)
       // AST param order: the SET storage value first, the WHERE term
@@ -530,7 +530,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const params = createSqlParamRefMutator(plan)
 
       await expect(
-        middleware.beforeExecute?.(plan, createCtx(), params),
+        middleware.beforeEncode?.(plan, createCtx(), params),
       ).rejects.toThrow(/without a[\s\S]*routing context/)
       expect(sdk.bulkEncryptCalls).toEqual([])
     })
@@ -555,7 +555,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       } as SqlExecutionPlan
       const params = createSqlParamRefMutator(plan)
 
-      await middleware.beforeExecute?.(plan, createCtx(), params)
+      await middleware.beforeEncode?.(plan, createCtx(), params)
 
       // The operator minted a marked envelope; the middleware forwarded
       // it by identity under the (user, score) routing key…
@@ -583,7 +583,7 @@ describe('bulkEncryptMiddlewareV3', () => {
         meta: { ...baseMeta },
       } as unknown as SqlExecutionPlan
 
-      await middleware.beforeExecute?.(plan, createCtx())
+      await middleware.beforeEncode?.(plan, createCtx())
 
       expect(sdk.bulkEncryptCalls).toEqual([])
     })
@@ -604,7 +604,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const params = createSqlParamRefMutator(plan)
 
       await expect(
-        middleware.beforeExecute?.(plan, createCtx(), params),
+        middleware.beforeEncode?.(plan, createCtx(), params),
       ).rejects.toThrow(/1 ciphertexts.*2 were requested/)
     })
 
@@ -625,7 +625,7 @@ describe('bulkEncryptMiddlewareV3', () => {
       const params = createSqlParamRefMutator(plan)
 
       await expect(
-        middleware.beforeExecute?.(plan, createCtx(), params),
+        middleware.beforeEncode?.(plan, createCtx(), params),
       ).rejects.toThrow(/no plaintext/)
       expect(sdk.bulkEncryptCalls).toEqual([])
     })

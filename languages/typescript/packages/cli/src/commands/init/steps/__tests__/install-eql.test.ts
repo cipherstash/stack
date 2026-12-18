@@ -182,10 +182,10 @@ describe('installEqlStep', () => {
     )
   })
 
-  describe('Prisma Next (`--prisma`)', () => {
+  describe('Prisma 8 (`--prisma`)', () => {
     it('skips `stash eql install` when the provider is `prisma` (framework installs the bundle)', async () => {
-      // `--prisma` sets provider.name === 'prisma'. Prisma Next installs the EQL
-      // bundle via `prisma-next migrate`, so init must NOT run its own install —
+      // `--prisma` sets provider.name === 'prisma'. Prisma 8 installs the EQL
+      // bundle via `prisma db migrate`, so init must NOT run its own install —
       // that would duplicate the install and race the framework's journal.
       const prismaProvider = { name: 'prisma' } as unknown as InitProvider
 
@@ -579,7 +579,7 @@ describe('installEqlStep', () => {
     it('keeps the Prisma skip when `--prisma` is combined with another flag', async () => {
       // `--prisma --supabase` joins to 'prisma-supabase', which is not
       // 'prisma', so the skip fell through and init ran a duplicate install
-      // that races `prisma-next migrate`'s journal.
+      // that races `prisma db migrate`'s journal.
       const prismaSupabase = {
         name: 'prisma-supabase',
         selected: ['supabase', 'prisma'],

@@ -6,8 +6,9 @@
  * Counterparts to the argument-less PSL constructors
  * `cipherstash.Encrypted<Stem><Suffix>()` registered in
  * `../contract-authoring`. Each factory returns the domain's concrete
- * descriptor — static codec id, `public.eql_v3_*` native type, and a static
- * `{ castAs, capabilities }` typeParams block — identical to what its PSL
+ * descriptor — static codec id and a static `{ castAs, capabilities }`
+ * typeParams block; the column's `public.eql_v3_*` type follows from the
+ * codec — identical to what its PSL
  * counterpart lowers to, so PSL- and TS-authored contracts emit
  * byte-identical `contract.json`. There are NO options: the factory IS the
  * capability set (`textSearch` vs `text`, and so on).
@@ -43,16 +44,15 @@ type StripPublic<T extends string> = T extends `public.${infer D}` ? D : never
 
 /**
  * Literal-preserving authoring descriptor, generic over the concrete stack
- * column `C`. `codecId`, `nativeType`, and `capabilities` are the domain's
+ * column `C`. `codecId` and `capabilities` are the domain's
  * LITERAL types (not `string` / `unknown`), so two domains' factories are
  * mutually non-assignable — this is the type spine (design "Type Discipline").
  * `castAs` is the one field the stack widens (`build(): ColumnSchema`), which
- * is harmless: `nativeType` already discriminates every domain. Pinned by the
+ * is harmless: `codecId` already discriminates every domain. Pinned by the
  * type-level tests in `test/v3/column-types.test-d.ts`.
  */
 export interface V3ColumnDescriptor<C extends AnyEncryptedV3Column> {
   readonly codecId: `cipherstash/eql-v3/${StripPublic<EqlTypeFromGetter<C>>}@1`
-  readonly nativeType: EqlTypeFromGetter<C>
   readonly typeParams: {
     readonly castAs: V3CastAs
     readonly capabilities: CapabilitiesFromGetter<C>
@@ -76,8 +76,7 @@ function v3Authored<C extends AnyEncryptedV3Column>(
   make: (name: string) => C,
 ): () => V3ColumnDescriptor<C> {
   const probe = make('__probe__')
-  const nativeType = probe.getEqlType()
-  const codecId = toV3CodecId(stripDomainSchema(nativeType))
+  const codecId = toV3CodecId(stripDomainSchema(probe.getEqlType()))
   // Narrowing assertion, mirrors ../v3/catalog.ts: `build()` widens
   // `cast_as` in the bundled d.ts; the value is the domain's literal.
   const castAs = probe.build().cast_as as V3CastAs
@@ -88,7 +87,6 @@ function v3Authored<C extends AnyEncryptedV3Column>(
   return () =>
     ({
       codecId,
-      nativeType,
       typeParams: {
         castAs,
         capabilities: { ...capabilities },

@@ -317,9 +317,9 @@ export function prismaNextInstallGuard(
 ): string | null {
   if (options.force || !detectPrismaNext(cwd)) return null
   return (
-    `${messages.eql.prismaNextDetected} (found prisma-next.config.* or @cipherstash/stack-prisma). ` +
-    'Prisma Next installs the EQL bundle through its own migration system — run ' +
-    '`prisma-next migrate` instead of `stash eql install`. ' +
+    `${messages.eql.prismaNextDetected} (found its prisma.config.* or @cipherstash/stack-prisma). ` +
+    'Prisma 8 installs the EQL bundle through its own migration system — run ' +
+    '`prisma db migrate` instead of `stash eql install`. ' +
     'Pass --force to run the standalone installer against this database anyway.'
   )
 }

@@ -22,13 +22,18 @@
  */
 
 import type { SqlStorage } from '@prisma/orm-family-sql/contract/types'
-import type { MigrationPlanOperation } from '@prisma/orm-framework/components/control'
+import type {
+  MigrationPackage,
+  MigrationPlanOperation,
+} from '@prisma/orm-framework/components/control'
 import type { Contract } from '@prisma/orm-framework/contract/types'
-import type { MigrationMetadata } from '@prisma/orm-toolchain/migration-tools/metadata'
+
+/** The framework publishes the metadata type only as a member of a package. */
+type MigrationMetadata = MigrationPackage['metadata']
 
 function fail(field: string, value: unknown): never {
   throw new Error(
-    `cipherstash contract-space JSON is missing or malformed at "${field}" (saw ${typeof value}). The on-disk JSON drifted from the framework's expected shape — re-run \`prisma-next contract emit\` and \`prisma-next migration plan\` for the cipherstash space.`,
+    `cipherstash contract-space JSON is missing or malformed at "${field}" (saw ${typeof value}). The on-disk JSON drifted from the framework's expected shape — re-run \`prisma contract emit\` and \`prisma migration plan\` for the cipherstash space.`,
   )
 }
 
