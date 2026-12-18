@@ -226,6 +226,10 @@ date. [A declaration](#a-declaration) has the detail:
 - A term joins a ciphertext with `ciphertext().index(equality())`, and not
   with `zip`. Decided on 18 December 2026: the name is `equality()`. Built
   in the pull request of #2136: the public `zip` is removed.
+- Decided on 18 December 2026: the query of a declaration uses the paths
+  and the partitions of the declaration, and no `Label`.
+  `Supports::check_label` and `QueryToken` stay for the older field query
+  and the EQL types, until that code moves to a declaration.
 - A record is `record().path(..).field(name, declaration)`. Its fields are
   joined by name from one walk. No adapter takes a function.
 - A plan is the serialized form of a declaration. The layout of its frame
@@ -1364,12 +1368,13 @@ table of which index answers which operator:
   is the index that answers `Op`, in its query form (`IndexQuery`). The
   query has the same paths and partitions, and no bind. The output of the
   query is a map with one entry: the index's key and the term.
-- The query calls the index's `Supports<Op, In>` in this order:
-  `prepare` when the value is given, then `check_label` before the term
-  is derived. Every refusal comes before any key is requested. `query`
-  comes last: it makes the query term from the term that was derived,
-  after the key is requested. So an index must not rely on `query` to
-  run before the key is requested.
+- The query calls the index's `Supports<Op, In>::prepare` when the value
+  is given. Every refusal comes before any key is requested. The query
+  then derives the term under the paths and the partitions of the
+  declaration, as the stored term is. The query writes the term under
+  the index's key. The query calls neither `check_label` nor `query`,
+  and builds no `Label`. The bound of the query says that the query term
+  of the index is of the type of its stored term.
 - A query takes one value, and the compiler checks its type against the
   index in `Supports`. The compiler does not check the type of each
   element of a sequence. So `sequence().each(..)` takes no query.
@@ -1393,13 +1398,28 @@ So the trait of the query is `Queries<Op>`, in `encrypt/`. The name is
 for Dan to confirm. Other names considered: `AnswersQuery<Op>`,
 `QueryOf<Op>`, and `HasQuery<Op>`.
 
-A query term records its paths as a `Label` (`op::QueryToken`). A
-segment is any text that is not empty, and a `Label` keeps its rule. So
-the query of a path segment that is not plain is refused with
-`PlanError::ContextLabel`, before any key is requested.
+A query is derived under the paths and the partitions of the
+declaration, and takes every path that the declaration takes. A segment
+is text with these three properties:
 
-Not decided: whether `QueryToken` and `check_label` take the context of a
-declaration in place of a `Label`. That would change `Supports`.
+- it is not empty;
+- it has no control character;
+- its first and last characters are not whitespace.
+
+A space inside a segment is allowed. So `2fa_secret` is a segment, and
+the query of the path `users`, `2fa_secret` sends the term that is
+stored under that path.
+
+`Supports::check_label` and `QueryToken` take a `Label`. The two are for
+an index whose query value records the column that it queries. The EQL
+types read the table and the column from the label. A query of a
+declaration records nothing beside its term. So the query does not call
+them.
+
+`check_label` and `QueryToken` stay for the older field query and the
+EQL types, until that code moves to a declaration. The packaged
+`eql-bindings` is built against the published `stack-encrypt`. So
+`Supports` does not change in this step.
 
 Every declaration returns a `StackCipherText`: a map of each node under
 its output key. A `ciphertext()` writes `c`. A `passthrough()` writes
@@ -2541,7 +2561,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | Equality terms | `normalized(value)` alone, for one scalar (`packages/stack-encrypt/src/index/mod.rs`) | `equality()`. Built (#2136): its sink keeps the normalized scalar, and its fold derives the term through the same PRF |
 | Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | An operation with the sink `Terms::by(Order::new(target))` |
 | Match terms | No sink. `MatchTerms` takes text | An operation whose sink keeps a wiped copy of the text, as `match_deferred` does (`sem/mod.rs:1450`) |
-| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`, which `query::<Op>()` calls. Built for `Eq` (#2136). `between` sends two terms, and is not built |
+| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`. The bound of `query::<Op>()` names that type. For `Eq` the query sends the stored term, and calls no `Supports::query` (#2136). `between` sends two terms, and is not built. An index whose query term is not its stored term, such as match, is not built |
 | The declared type | `check_field` reads the whole value and converts it before sealing | A sink in front of the others |
 | Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field. The spike has it. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
 | Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration. A null list is an omitted field: a field with no stored value. `sequence()` takes no null. Decided on 17 December 2026 |
