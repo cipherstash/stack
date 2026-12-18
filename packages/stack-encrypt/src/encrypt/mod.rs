@@ -43,7 +43,7 @@
 //! | [`a.path(path)`](Declaration::path) | [`Path`] | `path` is the next component of the context of `a` |
 //! | [`a.partition(tenant)`](Declaration::partition) | [`Partition`] | `tenant` is the next component of the context of `a` |
 //! | [`a.bind(id)`](Declaration::bind) | [`Bind`] | `id` is the next component of the context of the ciphertext of `a`. A term is never derived under it |
-//! | [`a.index(i)`](Declaration::index) | [`Indexed`] | The term of the index `i`, beside the ciphertext of `a`, from the same walk. The adapters after it give their components to both |
+//! | [`a.index(i)`](Declaration::index) | [`Indexed`] | The term of the index `i`, beside the ciphertext of `a`, from the same walk. Each path and partition after it is a component of both. A bind after it is a component of the ciphertext only |
 //!
 //! A [`record()`] and a [`sequence()`] contain other declarations. A
 //! record has one declaration for each field. A `sequence()` has one
@@ -57,10 +57,10 @@
 //! [`equality()`]: two equal values under one context have one term.
 //!
 //! The index goes on [`ciphertext()`], before the path. The value is walked
-//! once, into the ciphertext and into the index. Each path, partition, and
-//! bind after the index is the component of both. The term is derived
-//! under the paths and the partitions. The term is never derived under the
-//! bind.
+//! once, into the ciphertext and into the index. Each path and each
+//! partition after the index is a component of both. A bind after the
+//! index is a component of the ciphertext only. So the term is derived
+//! under the paths and the partitions, and never under the bind.
 //!
 //! One declaration serves three calls:
 //!

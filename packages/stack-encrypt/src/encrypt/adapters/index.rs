@@ -77,6 +77,12 @@ pub trait IndexDeclaration:
     /// The term of what the walk staged, under the context of a term in
     /// `outer`. A value that the index refuses is refused here, before any
     /// key is requested.
+    ///
+    /// The method checks `outer` after the refusals of the index. A query
+    /// checks `outer` before it calls this method, so a query checks
+    /// `outer` twice. The query checks first to keep the order of its
+    /// errors. A context with a value missing is then the internal error,
+    /// and not a path that is not a label. The second check passes.
     #[doc(hidden)]
     fn derive_term<'a, K>(
         self,
@@ -92,15 +98,16 @@ pub trait IndexDeclaration:
 /// [`ciphertext()`](crate::encrypt::ciphertext), or a ciphertext with an
 /// index.
 ///
-/// The index goes before the path. Each adapter after the index gives its
-/// component to the ciphertext and to the term at once. So the term is
-/// derived under the context of the ciphertext, less its bind. An index
-/// after a path would get a context that the ciphertext does not have, so
-/// it does not compile.
+/// The index goes before the path. Each path and each partition after the
+/// index gives its component to the ciphertext and to the term at once. A
+/// bind after the index gives its component to the ciphertext only. So the
+/// term is derived under the context of the ciphertext, less its bind. An
+/// index after a path would get a context that the ciphertext does not
+/// have, so it does not compile.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` takes no index",
     label = "an index goes on `ciphertext()`, before `.path(..)`",
-    note = "the index comes first, so that each path, partition and bind after it is the component of the ciphertext and of the term: `ciphertext().index(equality()).path(..)`",
+    note = "the index comes first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only",
     note = "a value in the clear, a record, a sequence, a term alone, and a query take no index"
 )]
 pub trait TakesAnIndex: Declaration {

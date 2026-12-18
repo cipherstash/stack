@@ -366,8 +366,9 @@ pub trait Declaration: Sized + PrivateTrait {
     /// written under `eq`, beside `c`.
     ///
     /// The index goes on [`ciphertext()`](crate::encrypt::ciphertext),
-    /// before the path. Each path, partition, and bind after the index is
-    /// the component of the ciphertext and of the term at once. The term is
+    /// before the path. Each path and each partition after the index is a
+    /// component of the ciphertext and of the term at once. A bind after
+    /// the index is a component of the ciphertext only. So the term is
     /// derived under the paths and the partitions. The term is never
     /// derived under the bind, so a search finds the value whatever its bind
     /// is.
@@ -420,9 +421,9 @@ pub trait Declaration: Sized + PrivateTrait {
     /// refuses the value, such as text that the equality index cannot
     /// normalize. Each index says what it refuses
     /// ([`Supports::prepare`](crate::op::Supports::prepare)). A query term
-    /// records its paths as a [`Label`](crate::Label). So each segment of
-    /// a path of a query is plain, as a segment of a `Label` is. A query of
-    /// other paths is refused with
+    /// records its paths as a [`Label`](crate::Label). So a path with a
+    /// segment that is not plain, such as `2fa`, has no query today. The
+    /// query of that path is refused with
     /// [`PlanError::ContextLabel`](crate::PlanError::ContextLabel).
     ///
     /// The term of a field of a record is derived under the paths and the
