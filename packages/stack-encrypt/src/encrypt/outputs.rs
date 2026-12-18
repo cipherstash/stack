@@ -130,8 +130,9 @@ pub(crate) fn take_label(
 /// A copy is a label node in the outputs of a ciphertext. The outputs are
 /// the map of the field, or the map of each element of a sequence field.
 /// A sequence of sequences is read to its last level. A record with no
-/// entry `name`, or that is not a map, adds nothing. The fold of the record
-/// refuses it.
+/// entry `name`, or that is not a map, adds nothing. A record does not
+/// open a field that it lacks. The fold of the record refuses a value that
+/// is not a map.
 pub(crate) fn label_copies<'e>(
     encrypted: &'e StackCipherText,
     name: &str,
