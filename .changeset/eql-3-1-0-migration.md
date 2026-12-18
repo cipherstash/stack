@@ -37,18 +37,24 @@ depending on `eql_v3`.
 and 1.2.1 shipped the baseline at eql-3.0.6, and this release changes those
 published bytes. 1.0.0 to 1.1.1 shipped it at eql-3.0.4. If your project has a
 `migrations/cipherstash/` directory generated against any earlier version,
-delete it and re-run `prisma migration plan`:
+delete it and re-run `prisma migration plan`, **after every existing database
+has migrated**:
 
 ```bash
 rm -rf migrations/cipherstash
 prisma migration plan
 ```
 
-Your database keeps its markers, so already-applied invariants are not re-run.
+This release also moves to Prisma 8, and that upgrade has an order to keep:
+sign every existing database before the first `prisma migration plan`, or
+Prisma can neither sign nor migrate it. Follow "Upgrading from Prisma Next
+0.17" in the package README first, and do the delete as its last step.
+
+Your database keeps its record of what it applied, so no migration runs twice.
 If you skip the delete, a fresh `db init` from a 1.2.x directory refuses with
 `Operation cipherstash.upgrade-eql-v3-bundle-3.1.0 has class "data" which is
 not allowed by policy.` From a 1.0.0 or 1.1.x directory it refuses on the 3.0.5
-edge instead. See "Upgrading from 1.0.0, 1.1.x or 1.2.x" in the package README.
+edge instead. See "Keeping `migrations/cipherstash/` current" in the package README.
 
 **Why the baseline was re-emitted rather than given a second genesis edge.**
 The 3.0.5 and 3.0.6 entries said this trade must be re-argued on adoption
