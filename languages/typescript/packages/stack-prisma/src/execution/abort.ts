@@ -44,10 +44,13 @@
  */
 
 import type { RuntimeErrorEnvelope } from '@prisma/orm-framework/components/runtime'
-import {
-  RUNTIME_ABORTED,
-  runtimeError,
-} from '@prisma/orm-framework/components/runtime'
+import { runtimeError } from '@prisma/orm-framework/components/runtime'
+
+/**
+ * The framework's code for a cancelled operation. Prisma publishes the
+ * code as a string and not as a constant.
+ */
+export const RUNTIME_ABORTED = 'RUNTIME.ABORTED'
 
 /** Discriminator placed in `details.phase` of cipherstash-issued aborts. */
 export type CipherstashAbortPhase = 'bulk-encrypt' | 'decrypt' | 'decrypt-all'

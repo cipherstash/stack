@@ -1,5 +1,5 @@
 /**
- * Wire the Prisma Next Postgres runtime with the cipherstash EQL v3
+ * Wire the Prisma 8 Postgres runtime with the cipherstash EQL v3
  * extension in one call.
  *
  * `cipherstashFromStack({ contractJson })` derives the v3 encryption

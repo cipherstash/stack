@@ -8,22 +8,22 @@
  * derived 1:1 from `EXPOSED_DOMAIN_ENTRIES`:
  *
  *   `cipherstash.TextSearch` → codec
- *   `cipherstash/eql-v3/eql_v3_text_search@1`, native type
- *   `public.eql_v3_text_search`, static
- *   `typeParams: { castAs, capabilities }`.
+ *   `cipherstash/eql-v3/eql_v3_text_search@1`, static
+ *   `typeParams: { castAs, capabilities }`. The column's SQL type,
+ *   `public.eql_v3_text_search`, follows from the codec's data type (see
+ *   `./extension-metadata/data-types`).
  *
  * There are NO options: the constructor IS the capability set. The name is
  * the mechanical PascalCase `<Stem><Suffix>` transform of the bare domain with
  * its `eql_v3_` prefix stripped (`eql_v3_bigint_ord` → `BigIntOrd`);
  * the codec id keeps the registry key VERBATIM (never name-transformed).
  *
- * ### Static typeParams — confirmed framework shape (Step 0)
+ * ### Static typeParams
  *
  * `AuthoringStorageTypeTemplate.typeParams` is
  * `Record<string, AuthoringTemplateValue>`, and `AuthoringTemplateValue`
  * admits plain literals, arrays, and nested plain objects alongside
- * `AuthoringArgRef` nodes (framework-components 0.14,
- * `framework-authoring.d.ts`). `resolveAuthoringTemplateValue` deep-walks
+ * `AuthoringArgRef` nodes. `resolveAuthoringTemplateValue` deep-walks
  * objects and passes every non-`{ kind: 'arg' }` leaf through verbatim, so
  * the static `{ castAs, capabilities }` block below lowers to itself — no
  * `{ kind: 'literal' }` wrapper exists or is needed.
@@ -147,7 +147,6 @@ function v3Constructor(
     args: [],
     output: {
       codecId,
-      nativeType: meta.nativeType,
       // Static, not `{ kind: 'arg' }`: there are no options — the constructor
       // IS the capability set (see "Static typeParams" in the header).
       typeParams: {

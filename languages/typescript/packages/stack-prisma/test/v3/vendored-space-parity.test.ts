@@ -19,7 +19,7 @@
  * migrations, regenerate the example's copy:
  *
  *   cd languages/typescript/examples/prisma && rm -rf migrations/cipherstash \
- *     && pnpm exec prisma-next migration plan --name sync   # then delete
+ *     && pnpm exec prisma migration plan --name sync   # then delete
  *                                                          # the planned
  *                                                          # app-space dir
  *

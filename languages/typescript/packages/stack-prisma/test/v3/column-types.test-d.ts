@@ -24,11 +24,7 @@ expectTypeOf(
   bigIntOrd().codecId,
 ).toEqualTypeOf<'cipherstash/eql-v3/eql_v3_bigint_ord@1'>()
 
-// 3. nativeType is the `public.eql_v3_*` literal, not `string`.
-expectTypeOf(textEq().nativeType).toEqualTypeOf<'public.eql_v3_text_eq'>()
-expectTypeOf(bigIntOrd().nativeType).toEqualTypeOf<'public.eql_v3_bigint_ord'>()
-
-// 4. capabilities is (at least) the concrete QueryCapabilities, never `unknown`.
+// 3. capabilities is (at least) the concrete QueryCapabilities, never `unknown`.
 //    (The stack types each domain's capabilities as literal booleans, so this
 //    also narrows further — the point is it is NOT `unknown`.)
 expectTypeOf(

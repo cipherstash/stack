@@ -6,7 +6,7 @@
  *     one concrete, argument-less `typeConstructor` whose name is the
  *     mechanical `Encrypted<Stem><Suffix>` transform of the bare domain
  *     (`eql_v3_text_search` → `TextSearch`). The output carries the
- *     domain's STATIC codec id, `public.eql_v3_*` native type, and a static
+ *     domain's STATIC codec id and a static
  *     `{ castAs, capabilities }` typeParams block — no options, no
  *     `AuthoringArgRef` nodes.
  *   - `EncryptedString` (unqualified) does not exist — v3 text columns use
@@ -50,7 +50,6 @@ describe('cipherstash v3 authoring (concrete per-domain, static descriptors)', (
       expect(ctor?.args ?? []).toEqual([])
       expect(ctor?.output).toMatchObject({
         codecId,
-        nativeType: meta.nativeType,
         typeParams: { castAs: meta.castAs, capabilities: meta.capabilities },
       })
     }
@@ -59,7 +58,6 @@ describe('cipherstash v3 authoring (concrete per-domain, static descriptors)', (
   it('TextSearch → public.eql_v3_text_search with full capabilities', () => {
     expect(ns.TextSearch?.output).toMatchObject({
       codecId: 'cipherstash/eql-v3/eql_v3_text_search@1',
-      nativeType: 'public.eql_v3_text_search',
       typeParams: {
         castAs: 'string',
         capabilities: {
@@ -74,7 +72,6 @@ describe('cipherstash v3 authoring (concrete per-domain, static descriptors)', (
   it('Boolean → storage-only public.eql_v3_boolean (no equality constructor exists)', () => {
     expect(ns.Boolean?.output).toMatchObject({
       codecId: 'cipherstash/eql-v3/eql_v3_boolean@1',
-      nativeType: 'public.eql_v3_boolean',
       typeParams: {
         castAs: 'boolean',
         capabilities: {
@@ -90,7 +87,6 @@ describe('cipherstash v3 authoring (concrete per-domain, static descriptors)', (
   it('Json → public.eql_v3_json_search with searchableJson-only capabilities', () => {
     expect(ns.Json?.output).toMatchObject({
       codecId: 'cipherstash/eql-v3/eql_v3_json_search@1',
-      nativeType: 'public.eql_v3_json_search',
       typeParams: {
         castAs: 'json',
         capabilities: {
@@ -105,15 +101,10 @@ describe('cipherstash v3 authoring (concrete per-domain, static descriptors)', (
 
   it('BigInt family is present (public.eql_v3_bigint*, castAs bigint); no *OrdOre, no v3 String', () => {
     expect(ns.BigInt?.output).toMatchObject({
-      nativeType: 'public.eql_v3_bigint',
       typeParams: { castAs: 'bigint' },
     })
-    expect(ns.BigIntEq?.output).toMatchObject({
-      nativeType: 'public.eql_v3_bigint_eq',
-    })
-    expect(ns.BigIntOrd?.output).toMatchObject({
-      nativeType: 'public.eql_v3_bigint_ord',
-    })
+    expect(ns.BigIntEq?.output).toMatchObject({})
+    expect(ns.BigIntOrd?.output).toMatchObject({})
     expect(ns.BigIntOrdOre).toBeUndefined()
     expect(ns.IntegerOrdOre).toBeUndefined()
     expect(ns.TextOrdOre).toBeUndefined()

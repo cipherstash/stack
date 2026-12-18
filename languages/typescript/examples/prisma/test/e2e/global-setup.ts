@@ -12,7 +12,7 @@
  *      harness reports a clear actionable error when it's not up
  *      rather than orchestrating Docker itself).
  *   3. Apply the example app's migrations against the harness DB —
- *      the cipherstash baselines (EQL v2 + v3 bundle installs) plus
+ *      the cipherstash baseline (the EQL v3 bundle install) plus
  *      the application `users` table (typed against the
  *      `public.eql_v3_*` domains; v3 needs no per-column search
  *      configs). The apply is idempotent at the marker level so a
@@ -120,14 +120,20 @@ export default async function setup(): Promise<() => Promise<void>> {
   // is for the `pnpm start` demo loop).
   process.env['DATABASE_URL'] = HARNESS_DATABASE_URL
 
-  const apply = spawnSync('pnpm', ['exec', 'prisma-next', 'migrate', '--yes'], {
-    cwd: exampleDir,
-    stdio: 'pipe',
-    env: process.env,
-    timeout: MIGRATION_APPLY_TIMEOUT_MS,
-  })
+  const apply = spawnSync(
+    'pnpm',
+    // `--no-advance-ref`: a throwaway test database must not move the `db`
+    // ref that the example's next `migration plan` starts from.
+    ['exec', 'prisma', 'db', 'migrate', '--no-advance-ref', '--yes'],
+    {
+      cwd: exampleDir,
+      stdio: 'pipe',
+      env: process.env,
+      timeout: MIGRATION_APPLY_TIMEOUT_MS,
+    },
+  )
   if (apply.error || apply.signal || apply.status !== 0) {
-    throw new Error(describeSpawnFailure('`prisma-next migrate`', apply))
+    throw new Error(describeSpawnFailure('`prisma db migrate`', apply))
   }
 
   // Clean slate for the suite. The `users` table is the only data-bearing

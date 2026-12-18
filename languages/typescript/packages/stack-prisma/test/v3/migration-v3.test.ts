@@ -23,15 +23,13 @@
  */
 import { createHash } from 'node:crypto'
 import { readdirSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readInstallSql, releaseManifest } from '@cipherstash/eql/sql'
-import {
-  materialiseMigrationPackage,
-  readMigrationPackage,
-} from '@prisma/orm-toolchain/migration-tools/io'
+import { computeMigrationHash } from '@prisma/orm-toolchain/migration-tools/hash'
+import { materialiseExtensionMigrationPackageIfMissing } from '@prisma/orm-toolchain/migration-tools/io'
 import { describe, expect, it } from 'vitest'
 import v3Metadata from '../../migrations/20260601T0100_install_eql_v3_bundle/migration.json' with {
   type: 'json',
@@ -381,21 +379,22 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
   })
 
   it('materialises the descriptor package and verifies it on read', async () => {
-    // Round-trip property: the exact package Prisma Next receives from the
-    // descriptor must survive its canonical disk writer + integrity-checking
-    // reader (readMigrationPackage recomputes the hash over the read bytes).
+    // Round-trip property: the exact package Prisma receives from the
+    // descriptor must survive its own disk writer, and the bytes read back
+    // must still have the hash the package names.
     const v3Baseline = descriptorMigration(
       CIPHERSTASH_V3_BASELINE_MIGRATION_NAME,
     )
     const root = await mkdtemp(join(tmpdir(), 'prisma-next-eql-v3-'))
     try {
-      await materialiseMigrationPackage(root, v3Baseline)
-      const reloaded = await readMigrationPackage(
-        join(root, v3Baseline.dirName),
-        { migrationsDir: root },
-      )
-      expect(reloaded.metadata).toEqual(v3Metadata)
-      expect(reloaded.ops).toEqual(v3Ops)
+      await materialiseExtensionMigrationPackageIfMissing(root, v3Baseline)
+      const read = async (file: string) =>
+        JSON.parse(await readFile(join(root, v3Baseline.dirName, file), 'utf8'))
+      const metadata = await read('migration.json')
+      const ops = await read('ops.json')
+      expect(metadata).toEqual(v3Metadata)
+      expect(ops).toEqual(v3Ops)
+      expect(computeMigrationHash(metadata, ops)).toBe(metadata.migrationHash)
     } finally {
       await rm(root, { recursive: true, force: true })
     }

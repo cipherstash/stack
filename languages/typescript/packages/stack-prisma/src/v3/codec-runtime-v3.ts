@@ -1,43 +1,30 @@
 /**
- * v3 runtime codecs — one `RuntimeParameterizedCodecDescriptor` per
- * catalog domain, derived from `V3_DOMAIN_META_BY_CODEC_ID` (never
- * hand-listed). Parallel to the v2 `../execution/codec-runtime.ts` +
- * `../execution/parameterized.ts` pair, with three deliberate
- * differences:
+ * v3 runtime codecs — one parameterized codec descriptor per catalog
+ * domain, derived from `V3_DOMAIN_META_BY_CODEC_ID` (never hand-listed).
  *
  *   - **Wire**: plain JSONB (`./wire-v3`), never the v2
- *     `eql_v2_encrypted` composite literal. This module MUST NOT import
- *     the v2 codec/wire (`encodeEqlV2EncryptedWire`), the v2
- *     codec-runtime, or the v2 bulk-encrypt middleware.
- *   - **Native type**: each descriptor targets its concrete
- *     `public.eql_v3_*` domain (v2's six codecs all share one
- *     `eql_v2_encrypted` composite type).
+ *     `eql_v2_encrypted` composite literal.
+ *   - **Data type**: each descriptor names its concrete
+ *     `public.eql_v3_*` domain (`../extension-metadata/data-types`).
  *   - **Traits**: derived per-domain from the catalog's query
  *     capabilities via `v3TraitsForCapabilities` — the capability set is
  *     intrinsic to the domain, not a per-column authoring option.
  *
  * Params shape matches the static `typeParams` block that v3 authoring
  * emits (`contract-authoring.ts`): `{ castAs, capabilities }`. The codec
- * runtime is stateless across params (encode reads ciphertext from the
- * handle; decode constructs the per-castAs envelope), so the factory
- * returns one shared codec per domain, mirroring v2 / pgvector.
+ * runtime is stateless across params (`toWire` reads ciphertext from the
+ * handle; `fromWire` constructs the per-castAs envelope), so the factory
+ * returns one shared codec per domain, mirroring pgvector.
  */
 
-import type {
-  ProjectionExpr,
-  SqlCodecCallContext,
-} from '@prisma/orm-family-sql/relational-core/ast'
-import type { RuntimeParameterizedCodecDescriptor } from '@prisma/orm-family-sql/runtime'
+import type { SqlCodecCallContext } from '@prisma/orm-family-sql/relational-core/ast'
 import {
   type AnyCodecDescriptor,
   CodecImpl,
-  type CodecInstanceContext,
   type CodecTrait,
+  type DataTypeValue,
 } from '@prisma/orm-framework/components/codec'
 import { runtimeError } from '@prisma/orm-framework/components/runtime'
-import type { JsonValue } from '@prisma/orm-framework/contract/types'
-import { postgresCodec } from '@prisma/orm-target-postgres/target/codec-descriptor'
-import { type as arktype } from 'arktype'
 import type { EncryptedEnvelopeBase } from '../execution/envelope-base'
 import { EncryptedBigInt } from '../execution/envelope-bigint'
 import { EncryptedBoolean } from '../execution/envelope-boolean'
@@ -47,33 +34,17 @@ import { EncryptedString } from '../execution/envelope-string'
 import { isBulkEncryptMiddlewareRegistered } from '../execution/middleware-registry'
 import type { CipherstashSdk } from '../execution/sdk'
 import {
-  isCipherstashV3CodecId,
-  v3TraitsForCapabilities,
-} from '../extension-metadata/constants-v3'
-import {
-  envelopeTypeNameForCastAs,
-  V3_DOMAIN_META_BY_CODEC_ID,
-  type V3CastAs,
-  type V3DomainMeta,
-} from './catalog'
+  CipherstashV3CodecDescriptor,
+  type CipherstashV3CodecParams,
+  cipherstashV3ParamsSchema,
+} from '../extension-metadata/codec-descriptor'
+import { isCipherstashV3CodecId } from '../extension-metadata/constants-v3'
+import { v3DataTypeForCodecId } from '../extension-metadata/data-types'
+import { V3_DOMAIN_META_BY_CODEC_ID, type V3CastAs } from './catalog'
 import { EncryptedNumber } from './envelope-number'
 import { v3FromDriver, v3ToDriver } from './wire-v3'
 
-/**
- * Per-domain params emitted by v3 authoring as a static `typeParams`
- * block. Purely descriptive — the runtime codec ignores them (the
- * capability set already determined the descriptor's traits at
- * derivation time).
- */
-export interface CipherstashV3CodecParams {
-  readonly castAs: string
-  readonly capabilities: object
-}
-
-export const cipherstashV3ParamsSchema = arktype({
-  castAs: 'string',
-  capabilities: 'object',
-})
+export { type CipherstashV3CodecParams, cipherstashV3ParamsSchema }
 
 type FromInternal = (args: {
   readonly ciphertext: unknown
@@ -107,20 +78,6 @@ function fromInternalForCastAs(castAs: V3CastAs): FromInternal {
 }
 
 /**
- * `CodecDescriptor.traits` is typed against the framework's closed
- * `CodecTrait` union; the cipherstash traits live in the
- * extension-private `cipherstash:` namespace so trait-gated framework
- * built-ins (e.g. `eq` → SQL `=`) can never attach to encrypted
- * columns. Framework 0.14 treats traits as opaque strings at runtime;
- * the assertion is a type-level adapter only — same pattern (and full
- * rationale) as v2's `CIPHERSTASH_CODEC_TRAITS` in
- * `../extension-metadata/constants.ts`.
- */
-function v3CodecTraits(meta: V3DomainMeta): readonly CodecTrait[] {
-  return v3TraitsForCapabilities(meta.capabilities) as readonly CodecTrait[]
-}
-
-/**
  * The `(table, column)` routing key an EQL v3 payload carries in its own
  * `i` identifier (wire shape `{"t": "...", "c": "..."}`) — a required key
  * on every v3 domain, enforced by each `public.eql_v3_*` domain CHECK.
@@ -132,8 +89,8 @@ function v3CodecTraits(meta: V3DomainMeta): readonly CodecTrait[] {
  * routing from the value is therefore exactly as trustworthy as reading
  * it from the query that projected the value, and it is available on
  * paths where no column context exists at all: aggregates, computed
- * projections, and `decodeJson` (relation includes, whose JSON cells the
- * SQL runtime decodes without a `SqlColumnRef`).
+ * projections, and relation includes, whose JSON cells may arrive without
+ * a `SqlColumnRef`.
  *
  * Returns `undefined` for a payload that carries no usable identifier —
  * a malformed or non-v3 document — so callers can fall back or raise a
@@ -164,7 +121,6 @@ export class CipherstashV3CellCodec<
 > extends CodecImpl<string, readonly CodecTrait[], unknown, E> {
   readonly #sdk: CipherstashSdk
   readonly #fromInternal: FromInternal
-  readonly #typeName: string
   // Memo: once this SDK is known-registered it can never become
   // unregistered (the registry is add-only), so the WeakSet lookup is
   // paid once per codec rather than once per encoded cell.
@@ -177,21 +133,19 @@ export class CipherstashV3CellCodec<
   constructor(
     descriptor: AnyCodecDescriptor,
     sdk: CipherstashSdk,
-    typeName: string,
     fromInternal: FromInternal,
   ) {
-    super(descriptor)
+    super(descriptor, v3DataTypeForCodecId(descriptor.codecId))
     this.#sdk = sdk
-    this.#typeName = typeName
     this.#fromInternal = fromInternal
   }
 
-  async encode(value: E, _ctx: SqlCodecCallContext): Promise<unknown> {
-    // Two-pass write path (same contract as v2, plain-JSONB wire): the
-    // v3 bulk-encrypt middleware replaces the param with the JSONB text
-    // before the driver reads it — pass a pre-serialised string through.
+  async toWire(value: E, _ctx: SqlCodecCallContext): Promise<unknown> {
+    // The v3 bulk-encrypt middleware runs in `beforeEncode` and has
+    // already replaced the param with the JSONB text by the time the
+    // runtime encodes it — pass a pre-serialised string through.
     // If we still hold an envelope, serialise its stamped ciphertext, or
-    // return the envelope itself as the pre-encrypt sentinel.
+    // return the envelope itself as the not-encrypted-yet sentinel.
     if (typeof value === 'string') {
       return value
     }
@@ -200,11 +154,9 @@ export class CipherstashV3CellCodec<
     }
     const handle = value.expose()
     if (handle.ciphertext === undefined) {
-      // Misconfig diagnostic (ported from the v2 codec's
-      // `../execution/cell-codec-factory.ts`, deleted with the rest of
-      // v2): an SDK-bound codec seeing a pre-encrypt envelope means no
-      // `bulkEncryptMiddlewareV3(sdk)` was constructed against this same
-      // SDK, so the two-pass write can never complete. Throw at the
+      // Misconfig diagnostic: an SDK-bound codec seeing an envelope with
+      // no ciphertext means no `bulkEncryptMiddlewareV3(sdk)` was
+      // constructed against this same SDK, so nothing encrypts it. Throw at the
       // codec boundary with a copy-pasteable wiring snippet rather than
       // letting the envelope reach the pg driver, where it surfaces as
       // an opaque serialise error.
@@ -235,7 +187,13 @@ export class CipherstashV3CellCodec<
     return v3ToDriver(handle.ciphertext)
   }
 
-  async decode(wire: unknown, ctx: SqlCodecCallContext): Promise<E> {
+  /**
+   * Build the read-side envelope from a cell: the JSONB value of an
+   * ordinary row, or the payload document of a relation `include()`, which
+   * arrives already parsed inside the parent's JSON and possibly with no
+   * `SqlColumnRef` attached. The payload's own `i` identifier routes both.
+   */
+  async fromWire(wire: unknown, ctx: SqlCodecCallContext): Promise<E> {
     const payload = v3FromDriver(wire as string | object | null | undefined)
     // The payload's own `i` identifier is authoritative (see
     // `routingKeyFromPayload`). `ctx.column` remains as a fallback for a
@@ -316,142 +274,25 @@ export class CipherstashV3CellCodec<
     )
   }
 
-  encodeJson(_value: E): JsonValue {
-    const marker = `$${this.#typeName.charAt(0).toLowerCase()}${this.#typeName.slice(1)}`
-    return { [marker]: '<opaque>' } as JsonValue
-  }
-
   /**
-   * Decode a v3 payload embedded in a database-produced JSON value —
-   * the path the SQL runtime takes for a relation `include()`, where a
-   * cell arrives inside a `json_agg` / `json_build_object` document with
-   * no `SqlColumnRef` attached.
-   *
-   * Routing comes from the payload's own `i` identifier, which is all
-   * this path needs: the codec instance already closes over the SDK, so
-   * the envelope it builds is indistinguishable from one built by
-   * `decode`, and `decryptAll` batches it into the same
-   * `(sdk, table, column)` group.
-   *
-   * Note this is NOT the inverse of `encodeJson`, which deliberately
-   * renders the opaque `$encrypted*` marker so a serialised envelope
-   * never carries ciphertext. Round-tripping an `encodeJson` marker back
-   * through here is not supported and raises below — the two methods
-   * serve the write and read directions of different planes.
-   *
-   * No NULL handling here by design: the SQL runtime short-circuits a
-   * NULL cell before ever reaching a codec — the include-decode loop
-   * (`sql-orm-client` `collection-dispatch`) skips `null`/`undefined`
-   * column values, and the many-typed path skips `null` elements — so
-   * this method, like `decode` (guarded by the runtime's `decodeField`),
-   * only receives a non-null JSON payload. NULL-handling is the runtime's
-   * contract, not the codec's; returning `null` here would also break the
-   * framework's `decodeJson(json): TInput` (envelope) signature.
+   * The framework asks for this to store a value in a contract: a literal
+   * default or an enum member. An encrypted column can have neither, so the
+   * data type refuses every value. The envelope is deliberately not passed
+   * on, so neither its plaintext nor its ciphertext can reach an error.
    */
-  decodeJson(json: JsonValue): E {
-    const routing = routingKeyFromPayload(json)
-    if (!routing) {
-      throw runtimeError(
-        'RUNTIME.DECODE_FAILED',
-        `cipherstash ${this.descriptor.codecId}: decodeJson requires a well-formed EQL v3 payload carrying its ` +
-          '`i` identifier (`{"t": "<table>", "c": "<column>"}`), which is what supplies the routing key on the ' +
-          'JSON plane. The value received carries no such identifier — an opaque `$encrypted*` marker produced by ' +
-          '`encodeJson` will not round-trip here, and neither will a non-v3 document.',
-        {
-          codecId: this.descriptor.codecId,
-          reason: 'cipherstash-v3-decode-json-identifier-missing',
-        },
-      )
-    }
-    return this.#fromInternal({
-      ciphertext: json,
-      table: routing.table,
-      column: routing.column,
-      sdk: this.#sdk,
-    }) as E
+  toDataTypeValue(_value: E): DataTypeValue {
+    return this.dataTypeValueOf(null)
   }
-}
 
-/**
- * Postgres target-descriptor options shared by every v3 descriptor
- * (0.17's replacement for the deleted `meta.db.sql.postgres` channel).
- *
- * The JSON projection is the identity: a v3 column is a Postgres domain
- * over `jsonb` whose stored value IS the serialised EQL payload
- * document, so the target's native JSON conversion already yields the
- * codec's canonical JSON form verbatim. (Decrypting inside the database
- * is impossible by design — the payload only resolves to plaintext
- * through the SDK — so the ciphertext document is the only honest
- * projection.)
- */
-export function v3PostgresCodecOptions(meta: V3DomainMeta): {
-  nativeType: () => string
-  jsonProjection: (expression: ProjectionExpr) => ProjectionExpr
-} {
-  return {
-    nativeType: () => meta.nativeType,
-    jsonProjection: (expression) => expression,
+  /** Unreachable while the data type refuses every stored value: no
+   * `DataTypeValue` of this type can be constructed. */
+  fromDataTypeValue(_value: DataTypeValue): E {
+    throw runtimeError(
+      'RUNTIME.DECODE_FAILED',
+      `cipherstash ${this.descriptor.codecId}: a contract cannot store a value for an encrypted column.`,
+      { codecId: this.descriptor.codecId },
+    )
   }
-}
-
-/**
- * Auxiliary descriptor for the `CodecImpl` base class — carries truthful
- * metadata (codecId, traits, targetTypes, nativeType, renderOutputType)
- * for readers that proxy through `codec.descriptor`, with a throwing
- * `factory` stub: production resolution goes through the parameterized
- * descriptors below, never `codec.descriptor.factory`. Same shape (and
- * circularity rationale) as v2's `makeAuxiliaryDescriptor` in
- * `../execution/cell-codec-factory.ts`.
- */
-function makeV3AuxiliaryDescriptor(
-  codecId: string,
-  meta: V3DomainMeta,
-  typeName: string,
-): AnyCodecDescriptor {
-  const generic: AnyCodecDescriptor = {
-    codecId,
-    traits: v3CodecTraits(meta),
-    targetTypes: [meta.nativeType],
-    paramsSchema: cipherstashV3ParamsSchema,
-    isParameterized: true,
-    renderOutputType: () => typeName,
-    factory: () => () => {
-      throw new Error(
-        'cipherstash v3 codec: auxiliary descriptor factory was invoked. ' +
-          'This is a programming error — v3 codecs are resolved through the ' +
-          'parameterized descriptors returned by `createV3CodecDescriptors(sdk)`, ' +
-          'not through `codec.descriptor.factory`.',
-      )
-    },
-  }
-  return postgresCodec(generic, v3PostgresCodecOptions(meta))
-}
-
-function makeV3Descriptor(
-  sdk: CipherstashSdk,
-  codecId: string,
-  meta: V3DomainMeta,
-): RuntimeParameterizedCodecDescriptor<CipherstashV3CodecParams> {
-  const typeName = envelopeTypeNameForCastAs(meta.castAs)
-  const codec = new CipherstashV3CellCodec<EncryptedEnvelopeBase<unknown>>(
-    makeV3AuxiliaryDescriptor(codecId, meta, typeName),
-    sdk,
-    typeName,
-    fromInternalForCastAs(meta.castAs),
-  )
-  const generic: RuntimeParameterizedCodecDescriptor<CipherstashV3CodecParams> =
-    {
-      codecId,
-      traits: v3CodecTraits(meta),
-      targetTypes: [meta.nativeType],
-      paramsSchema: cipherstashV3ParamsSchema,
-      isParameterized: true as const,
-      renderOutputType: (_params: CipherstashV3CodecParams) => typeName,
-      factory:
-        (_params: CipherstashV3CodecParams) => (_ctx: CodecInstanceContext) =>
-          codec,
-    }
-  return postgresCodec(generic, v3PostgresCodecOptions(meta))
 }
 
 /**
@@ -463,9 +304,7 @@ function makeV3Descriptor(
  */
 export function createV3CodecDescriptors(
   sdk: CipherstashSdk,
-): ReadonlyArray<
-  RuntimeParameterizedCodecDescriptor<CipherstashV3CodecParams>
-> {
+): ReadonlyArray<CipherstashV3CodecDescriptor> {
   return [...V3_DOMAIN_META_BY_CODEC_ID.entries()].map(([codecId, meta]) => {
     // The catalog and the pinned codec-id union are compile-time-locked
     // to each other (see constants-v3.ts); a mismatch here means the
@@ -475,6 +314,15 @@ export function createV3CodecDescriptors(
         `cipherstash v3 codec: catalog produced unpinned codec id "${codecId}" — update CIPHERSTASH_V3_CODEC_IDS.`,
       )
     }
-    return makeV3Descriptor(sdk, codecId, meta)
+    return new CipherstashV3CodecDescriptor(
+      codecId,
+      meta,
+      (descriptor) =>
+        new CipherstashV3CellCodec<EncryptedEnvelopeBase<unknown>>(
+          descriptor,
+          sdk,
+          fromInternalForCastAs(meta.castAs),
+        ),
+    )
   })
 }

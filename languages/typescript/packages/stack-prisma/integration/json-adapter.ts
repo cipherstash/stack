@@ -43,7 +43,7 @@ const SELECTOR_METHOD = {
   lte: 'eqlJsonPathLte',
 } as const
 
-/** Prisma Next implementation of the shared live encrypted-JSON contract. */
+/** Prisma 8 implementation of the shared live encrypted-JSON contract. */
 export function makePrismaNextJsonAdapter(): JsonIntegrationAdapter {
   let sql: postgres.Sql
   let tableName: string

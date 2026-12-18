@@ -362,7 +362,7 @@ Authoring loop (pre-publication of a NEW migration only): `migration.ts` is
 hand-edited, then `ops.json` / `migration.json` are emitted via
 `pnpm exec tsx migrations/<dirName>/migration.ts`. The contract-space
 artefacts (`src/contract.{json,d.ts}`) are re-emitted via
-`pnpm exec prisma-next contract emit`; `refs/head.json` is hand-pinned to
+`pnpm exec prisma contract emit`; `refs/head.json` is hand-pinned to
 the head migration's `to` hash and its invariants.
 
 **An EQL bump's migration lands BEFORE the bump.** The Version Packages PR
@@ -543,6 +543,6 @@ alongside.
 
 ## References
 
-- [Prisma Next encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) — user-facing reference for the extension.
+- [Prisma 8 encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) — user-facing reference for the extension.
 - [`@cipherstash/stack`](../stack/README.md) — encryption SDK and schema DSL this package adapts.
 - [CipherStash EQL](https://github.com/cipherstash/encrypt-query-language) — the SQL the baseline migration installs.

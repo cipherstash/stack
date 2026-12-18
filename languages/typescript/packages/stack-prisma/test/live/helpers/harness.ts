@@ -6,7 +6,7 @@
  *   - the client is `cipherstashFromStack({ contractJson })` over a
  *     real `Encryption` (ZeroKMS round-trips, no fakes);
  *   - writes go through the REAL v3 bulk-encrypt middleware returned by
- *     that factory (`cs.middleware[0].beforeExecute`), driven exactly
+ *     that factory (`cs.middleware[0].beforeEncode`), driven exactly
  *     the way the SQL runtime drives it: an execution plan whose AST
  *     carries the `ParamRef`s, plus `createSqlParamRefMutator(plan)`;
  *   - reads decrypt through the same per-castAs envelope
@@ -23,7 +23,6 @@
  * operator-lowering suites, now pointed at a real database.
  */
 
-import { validateSqlContractFully } from '@prisma/orm-family-sql/contract/validators'
 import {
   type AnyExpression,
   ColumnRef,
@@ -36,10 +35,11 @@ import {
 } from '@prisma/orm-family-sql/relational-core/ast'
 import type { SqlExecutionPlan } from '@prisma/orm-family-sql/relational-core/plan'
 import type { SqlMiddleware } from '@prisma/orm-family-sql/runtime'
-import type { PostgresContract } from '@prisma/orm-target-postgres/adapter/types'
+import type { PostgresContract } from '@prisma/orm-target-postgres/target/types'
 import postgres from 'postgres'
 import type { EncryptedEnvelopeBase } from '../../../src/execution/envelope-base'
 import type { CipherstashSdk } from '../../../src/execution/sdk'
+import { v3DataTypeForCodecId } from '../../../src/extension-metadata/data-types'
 import {
   type CipherstashFromStackV3Result,
   cipherstashFromStack,
@@ -59,6 +59,7 @@ import {
 import {
   literalParamValue,
   makeV3Adapter,
+  validatePostgresContract,
 } from '../../v3/operator-lowering-v3.helpers'
 import { liveDatabaseUrl } from './live-gate'
 
@@ -94,7 +95,7 @@ export function domainFor(codecId: string): string {
 /**
  * Build a validated contract for one live table: a plain-text `id`
  * primary key plus one v3 column per `(name → codec id)` entry, each
- * carrying its concrete `public.eql_v3_*` domain and the catalog's
+ * carrying its codec's data type and the catalog's
  * `{ castAs, capabilities }` typeParams block — the exact shape v3
  * authoring emits.
  */
@@ -103,24 +104,25 @@ export function liveV3Contract(
   columns: Readonly<Record<string, string>>,
 ): PostgresContract {
   const columnEntries: Record<string, object> = {
-    id: { codecId: PG_TEXT, nativeType: 'text', nullable: false },
+    id: { codecId: PG_TEXT, dataType: 'pg/text', nullable: false },
   }
   for (const [name, codecId] of Object.entries(columns)) {
     const meta = V3_DOMAIN_META_BY_CODEC_ID.get(codecId)
     if (!meta) throw new Error(`live harness: unknown v3 codec id ${codecId}`)
     columnEntries[name] = {
       codecId,
-      nativeType: meta.nativeType,
+      dataType: v3DataTypeForCodecId(codecId).id,
       nullable: true,
       typeParams: { castAs: meta.castAs, capabilities: meta.capabilities },
     }
   }
-  return validateSqlContractFully<PostgresContract>({
+  return validatePostgresContract({
+    formatVersion: 1,
     target: 'postgres',
     targetFamily: 'sql',
     profileHash: `cipherstash-live-${tableName}`,
     roots: {},
-    capabilities: {},
+    requiredCapabilities: [],
     extensions: {},
     meta: {},
     storage: {
@@ -194,7 +196,7 @@ export interface LiveRowSpec {
 /**
  * INSERT rows through the REAL v3 bulk-encrypt middleware: build the
  * `InsertAst` + hand-written INSERT statement with positionally-matching
- * params, run `beforeExecute` (which stamps routing keys from the AST,
+ * params, run `beforeEncode` (which stamps routing keys from the AST,
  * batches per-column `bulkEncrypt`/`encryptQuery` crossings, and
  * replaces envelope params with JSONB text), then execute against the
  * live database.
@@ -273,7 +275,7 @@ export async function insertEncryptedRows(
   } as SqlExecutionPlan
 
   const mutator = createSqlParamRefMutator(plan)
-  await middleware.beforeExecute?.(plan, createCtx(), mutator)
+  await middleware.beforeEncode?.(plan, createCtx(), mutator)
   // The middleware replaced every envelope param with plain JSONB text;
   // what remains is driver-serialisable.
   await sql.unsafe(insertSql, [...mutator.currentParams()] as never[])
@@ -325,7 +327,7 @@ export async function runLoweredSelect(
     ast,
   } as SqlExecutionPlan
   const mutator = createSqlParamRefMutator(plan)
-  await middleware.beforeExecute?.(plan, createCtx(), mutator)
+  await middleware.beforeEncode?.(plan, createCtx(), mutator)
   const rows = (await sql.unsafe(lowered.sql, [
     ...mutator.currentParams(),
   ] as never[])) as unknown as Array<{ id: string }>

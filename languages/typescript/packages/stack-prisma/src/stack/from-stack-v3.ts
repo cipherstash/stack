@@ -44,7 +44,7 @@ import { createCipherstashV3RuntimeDescriptor } from '../v3/runtime-v3'
 import { createCipherstashV3Sdk } from '../v3/sdk-adapter-v3'
 
 export interface CipherstashFromStackV3Options {
-  /** The contract.json artefact emitted by `prisma-next contract emit`. */
+  /** The contract.json artefact emitted by `prisma contract emit`. */
   readonly contractJson: V3ContractShape
 
   /**
@@ -90,7 +90,7 @@ export async function cipherstashFromStack(
     throw new Error(
       `cipherstashFromStack: contract.json contains non-v3 cipherstash codec ids [${foreignIds.join(', ')}]. ` +
         '`@cipherstash/stack-prisma` is EQL v3 only — author columns with the v3 ' +
-        '`cipherstash.*()` constructors and re-emit the contract (`prisma-next contract emit`).',
+        '`cipherstash.*()` constructors and re-emit the contract (`prisma contract emit`).',
     )
   }
 
@@ -99,7 +99,7 @@ export async function cipherstashFromStack(
     throw new Error(
       'cipherstashFromStack: no v3 cipherstash columns found in contract.json. ' +
         'Declare at least one v3 `cipherstash.*()` column (e.g. `cipherstash.TextSearch()`) in prisma/schema.prisma ' +
-        'and re-emit the contract (`prisma-next contract emit`).',
+        'and re-emit the contract (`prisma contract emit`).',
     )
   }
 

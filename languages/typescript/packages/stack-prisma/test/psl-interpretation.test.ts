@@ -1,212 +1,155 @@
 /**
- * Full PSL→ColumnTypeDescriptor lowering for the argument-less v3
- * `cipherstash.<Domain>()` constructors.
+ * The argument-less `cipherstash.<Domain>()` constructors, from a
+ * `schema.prisma` to the emitted `contract.json`.
  *
- * Exercises the interpreter end-to-end (parser → authoring contributions
- * → SQL contract IR) so the assertions are about *what users observe*
- * in the emitted contract, not about the descriptor template metadata.
+ * Runs `prisma contract emit`'s own code path (Prisma's published control
+ * client and `defineConfig`), so the assertions are about what a user finds
+ * in the file, not about the descriptor template metadata.
  *
- * Pinned behaviour: argument-less v3 constructors lower to their
- * STATIC `{ castAs, capabilities }` typeParams block (no `AuthoringArgRef`
- * resolution involved), carrying the domain's concrete
- * `cipherstash/eql-v3/*@1` codec id and `public.eql_v3_*` native type;
- * `?` produces `nullable: true`; and passing options is rejected.
+ * Pinned behaviour: a constructor emits its domain's codec id, data type and
+ * STATIC `{ castAs, capabilities }` params; `?` makes the column nullable;
+ * and a constructor given arguments is rejected.
  */
 
-import { interpretPslDocumentToSqlContract } from '@prisma/orm-family-sql/contract-psl'
-import type { AuthoringTypeNamespace } from '@prisma/orm-framework/components/authoring'
-import { collectScalarTypeConstructors } from '@prisma/orm-framework/components/authoring'
-import { buildSymbolTable } from '@prisma/orm-framework/psl-parser'
-import { parse } from '@prisma/orm-framework/psl-parser/syntax'
-import { postgresCreateNamespace } from '@prisma/orm-target-postgres/target/types'
-import { describe, expect, it } from 'vitest'
-import cipherstashControl from '../src/exports/control'
-import cipherstashPack from '../src/exports/pack'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { defineConfig } from '@prisma/orm-postgres/config'
+import { createPostgresControlClient } from '@prisma/orm-postgres/control'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import cipherstash from '../src/exports/control'
 
-const postgresTarget = {
-  kind: 'target' as const,
-  familyId: 'sql' as const,
-  targetId: 'postgres' as const,
-  defaultNamespaceId: 'public',
-  id: 'postgres',
-  version: '0.0.1',
-  capabilities: {},
-}
+let dir: string
 
-// Since 0.17 scalar types are authored through the unified authoring
-// type namespace (zero-arg type constructors) — the retired
-// `scalarTypeDescriptors` map channel is derived from it via
-// `collectScalarTypeConstructors`.
-const postgresScalarAuthoringTypes = {
-  String: {
-    kind: 'typeConstructor',
-    output: { codecId: 'pg/text@1', nativeType: 'text' },
-  },
-  Boolean: {
-    kind: 'typeConstructor',
-    output: { codecId: 'pg/bool@1', nativeType: 'bool' },
-  },
-  Int: {
-    kind: 'typeConstructor',
-    output: { codecId: 'pg/int4@1', nativeType: 'int4' },
-  },
-} satisfies AuthoringTypeNamespace
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'cipherstash-psl-'))
+})
 
-const authoringTypes = {
-  ...postgresScalarAuthoringTypes,
-  ...cipherstashPack.authoring.type,
-} satisfies AuthoringTypeNamespace
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true })
+})
 
-// Since 0.15 the SQL PSL interpreter consumes a symbol table built from
-// the CST parser instead of the legacy `parsePslDocument` AST, and the
-// SQL family no longer materialises a placeholder namespace — the target's
-// `createNamespace` factory and its capability matrix are both required.
-function interpret(schema: string) {
-  const { document, sourceFile } = parse(schema)
-  const { table } = buildSymbolTable({
-    document,
-    sourceFile,
-    pslBlockDescriptors: {},
+async function emit(schema: string) {
+  const path = join(dir, 'schema.prisma')
+  await writeFile(path, schema)
+  const { contract } = defineConfig({
+    contract: path,
+    output: dir,
+    extensions: [cipherstash],
   })
-  return interpretPslDocumentToSqlContract({
-    symbolTable: table,
-    sourceFile,
-    sourceId: 'schema.prisma',
-    target: postgresTarget,
-    scalarColumnDescriptors: collectScalarTypeConstructors(
-      postgresScalarAuthoringTypes,
-    ),
-    composedExtensions: [cipherstashControl.id],
-    composedExtensionContracts: new Map([
-      [cipherstashControl.id, cipherstashControl.contractSpace!.contractJson],
-    ]),
-    authoringContributions: { type: authoringTypes, field: {} },
-    createNamespace: postgresCreateNamespace,
-    capabilities: { sql: { scalarList: true } },
+  if (contract?.output === undefined || contract.typesModule === undefined) {
+    throw new Error('the Postgres config names no contract source')
+  }
+  return createPostgresControlClient({ extensions: [cipherstash] }).emit({
+    contractConfig: {
+      source: contract.source,
+      output: contract.output,
+      typesModule: contract.typesModule,
+    },
   })
 }
 
-// The interpreter returns `Result<Contract, ContractSourceDiagnostics>` and
-// `Contract.storage` is the opaque `StorageBase<string>`. Tests treat it as
-// the structural shape it actually is (tables / types) — same pattern used
-// by `packages/2-sql/2-authoring/contract-psl/test/interpreter.relations.test.ts`.
-type StorageView = {
-  readonly tables: Record<
-    string,
-    {
-      readonly columns: Record<string, Record<string, unknown>>
+/** The one model's column, as `contract.json` stores it. */
+async function emitColumn(field: string): Promise<Record<string, unknown>> {
+  const result = await emit(`model User {
+  id Int @id
+  value ${field}
+}
+`)
+  if (!result.ok) throw new Error(JSON.stringify(result.failure, null, 2))
+  const contract = JSON.parse(result.value.contractJson) as {
+    storage: {
+      namespaces: {
+        public: {
+          entries: {
+            table: Record<
+              string,
+              { columns: Record<string, Record<string, unknown>> }
+            >
+          }
+        }
+      }
     }
-  >
-  readonly types?: Record<string, Record<string, unknown>>
-}
-// Since 0.10 the storage IR is namespace-enveloped: tables live under
-// `storage.namespaces.<ns>` (the target-owned default namespace —
-// `public` for Postgres since 0.12), while `types` stays at the root.
-const asStorage = (storage: unknown): StorageView => {
-  const s = storage as {
-    readonly namespaces?: Record<
-      string,
-      { entries?: { table?: StorageView['tables'] } }
-    >
-    readonly types?: StorageView['types']
   }
-  const tables: StorageView['tables'] = {}
-  for (const ns of Object.values(s.namespaces ?? {})) {
-    Object.assign(tables, ns.entries?.table)
-  }
-  return {
-    tables,
-    ...(s.types !== undefined ? { types: s.types } : {}),
-  }
+  const column =
+    contract.storage.namespaces.public.entries.table['User']?.columns['value']
+  if (column === undefined) throw new Error('no User.value column was emitted')
+  return column
 }
 
 describe('PSL interpretation: v3 argument-less constructors (static typeParams)', () => {
-  it('lowers cipherstash.TextSearch() to the static v3 descriptor', () => {
-    const result = interpret(`model User {
-  id Int @id
-  email cipherstash.TextSearch()
-}
-`)
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(
-      asStorage(result.value.storage).tables['user']?.columns['email'],
-    ).toEqual(
-      expect.objectContaining({
-        codecId: 'cipherstash/eql-v3/eql_v3_text_search@1',
-        nativeType: 'public.eql_v3_text_search',
-        typeParams: {
-          castAs: 'string',
-          capabilities: {
-            equality: true,
-            orderAndRange: true,
-            freeTextSearch: true,
-          },
+  it('lowers cipherstash.TextSearch() to the static v3 descriptor', async () => {
+    expect(await emitColumn('cipherstash.TextSearch()')).toEqual({
+      codecId: 'cipherstash/eql-v3/eql_v3_text_search@1',
+      dataType: 'cipherstash/eql-v3-text-search',
+      typeParams: {
+        castAs: 'string',
+        capabilities: {
+          equality: true,
+          orderAndRange: true,
+          freeTextSearch: true,
         },
-        nullable: false,
-      }),
-    )
+      },
+      nullable: false,
+    })
   })
 
-  it('lowers cipherstash.Boolean() to the storage-only v3 descriptor', () => {
-    const result = interpret(`model User {
-  id Int @id
-  enabled cipherstash.Boolean()
-}
-`)
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(
-      asStorage(result.value.storage).tables['user']?.columns['enabled'],
-    ).toEqual(
-      expect.objectContaining({
-        codecId: 'cipherstash/eql-v3/eql_v3_boolean@1',
-        nativeType: 'public.eql_v3_boolean',
-        typeParams: {
-          castAs: 'boolean',
-          capabilities: {
-            equality: false,
-            orderAndRange: false,
-            freeTextSearch: false,
-          },
+  it('lowers cipherstash.Boolean() to the storage-only v3 descriptor', async () => {
+    expect(await emitColumn('cipherstash.Boolean()')).toEqual({
+      codecId: 'cipherstash/eql-v3/eql_v3_boolean@1',
+      dataType: 'cipherstash/eql-v3-boolean',
+      typeParams: {
+        castAs: 'boolean',
+        capabilities: {
+          equality: false,
+          orderAndRange: false,
+          freeTextSearch: false,
         },
-      }),
-    )
+      },
+      nullable: false,
+    })
   })
 
-  it('lowers cipherstash.Json() with searchableJson-only capabilities', () => {
-    const result = interpret(`model User {
-  id Int @id
-  payload cipherstash.Json()
-}
-`)
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(
-      asStorage(result.value.storage).tables['user']?.columns['payload'],
-    ).toEqual(
-      expect.objectContaining({
-        codecId: 'cipherstash/eql-v3/eql_v3_json_search@1',
-        nativeType: 'public.eql_v3_json_search',
-        typeParams: {
-          castAs: 'json',
-          capabilities: {
-            equality: false,
-            orderAndRange: false,
-            freeTextSearch: false,
-            searchableJson: true,
-          },
+  it('lowers cipherstash.Json() with searchableJson-only capabilities', async () => {
+    expect(await emitColumn('cipherstash.Json()')).toEqual({
+      codecId: 'cipherstash/eql-v3/eql_v3_json_search@1',
+      dataType: 'cipherstash/eql-v3-json-search',
+      typeParams: {
+        castAs: 'json',
+        capabilities: {
+          equality: false,
+          orderAndRange: false,
+          freeTextSearch: false,
+          searchableJson: true,
         },
-      }),
-    )
+      },
+      nullable: false,
+    })
   })
 
-  it('rejects options on a v3 constructor (they take no arguments)', () => {
-    const result = interpret(`model User {
+  it('a ? makes the column nullable', async () => {
+    expect(await emitColumn('cipherstash.TextEq()?')).toMatchObject({
+      dataType: 'cipherstash/eql-v3-text-eq',
+      nullable: true,
+    })
+  })
+
+  it('rejects options on a v3 constructor (they take no arguments)', async () => {
+    const result = await emit(`model User {
   id Int @id
   email cipherstash.TextSearch({ equality: false })
 }
 `)
     expect(result.ok).toBe(false)
+  })
+
+  it('rejects a literal default on an encrypted column, without repeating it', async () => {
+    const result = await emit(`model User {
+  id Int @id
+  email cipherstash.TextSearch() @default("alice@example.com")
+}
+`)
+    expect(result.ok).toBe(false)
+    expect(JSON.stringify(result)).not.toContain('alice@example.com')
   })
 })

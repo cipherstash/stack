@@ -1,19 +1,16 @@
 /**
- * Derive `@cipherstash/stack/eql/v3` schemas from a Prisma Next
- * contract — the v3 twin of `../stack/derive-schemas.ts`.
+ * Derive `@cipherstash/stack/eql/v3` schemas from a Prisma contract.
  *
  * `contract.json` already declares every encrypted column the framework
  * knows about: its physical table name (after `@map(...)` collapsing),
- * its physical column name, its v3 codec id
- * (`cipherstash/eql-v3/eql_v3_*@1`), and its concrete `public.eql_v3_*`
- * domain as `nativeType`. `deriveStackSchemasV3` walks the
+ * its physical column name, and its v3 codec id
+ * (`cipherstash/eql-v3/eql_v3_*@1`). `deriveStackSchemasV3` walks the
  * `storage.namespaces.<ns>.entries.table` envelope and returns one v3
  * `EncryptedTable` per table with at least one v3-codec'd column, ready
  * to pass to `Encryption({ schemas })`.
  *
- * The v3-specific delta vs the v2 derivation: the concrete column
- * factory is selected by `nativeType` via the catalog's
- * `V3_FACTORY_BY_NATIVE_TYPE` (the `(codec id) ⟺ (public.* domain)`
+ * The concrete column factory is selected by codec id via the catalog's
+ * `V3_FACTORY_BY_CODEC_ID` (the `(codec id) ⟺ (public.* domain)`
  * bijection), never by `typeParams` flags — a v3 domain's capabilities
  * are intrinsic to the domain, not per-column authoring options. The
  * derived column keeps its concrete class (`EncryptedTextSearchColumn`,
@@ -28,11 +25,10 @@ import {
 } from '@cipherstash/stack/eql/v3'
 
 import { isCipherstashV3CodecId } from '../extension-metadata/constants-v3'
-import { V3_FACTORY_BY_NATIVE_TYPE } from './catalog'
+import { V3_FACTORY_BY_CODEC_ID } from './catalog'
 
 interface V3ColumnView {
   readonly codecId?: string | null
-  readonly nativeType?: string
   readonly typeParams?: unknown
 }
 
@@ -42,8 +38,7 @@ interface V3TableView {
 
 /**
  * Structural shape of the subset of `contract.json` this derivation
- * reads — the 0.14 `storage.namespaces.<ns>.entries.table` envelope,
- * mirroring the v2 `ContractStorageView`. Declared structurally (vs
+ * reads — the `storage.namespaces.<ns>.entries.table` envelope. Declared structurally (vs
  * importing the framework type) so the derivation has no
  * `@prisma/orm-*` import-edge and is callable against a raw
  * JSON-typed import.
@@ -80,7 +75,6 @@ export interface V3ContractColumnEntry {
   readonly tableName: string
   readonly columnName: string
   readonly codecId: string | undefined
-  readonly nativeType: string | undefined
 }
 
 /**
@@ -101,7 +95,6 @@ export function v3ContractColumnEntries(
         tableName,
         columnName,
         codecId: column.codecId ?? undefined,
-        nativeType: column.nativeType,
       })
     }
   }
@@ -109,7 +102,7 @@ export function v3ContractColumnEntries(
 }
 
 /**
- * Derive an array of v3 `EncryptedTable` builders from a Prisma Next
+ * Derive an array of v3 `EncryptedTable` builders from a Prisma
  * contract. Returns an empty array when no v3 cipherstash columns are
  * present; callers must still pass at least one table to
  * `Encryption({ schemas })`, which requires a non-empty array.
@@ -127,15 +120,11 @@ export function deriveStackSchemasV3(
       const codecId = column.codecId
       if (codecId == null || !isCipherstashV3CodecId(codecId)) continue
 
-      const nativeType = column.nativeType
-      const factory =
-        nativeType !== undefined
-          ? V3_FACTORY_BY_NATIVE_TYPE.get(nativeType)
-          : undefined
+      const factory = V3_FACTORY_BY_CODEC_ID.get(codecId)
       if (!factory) {
         throw new Error(
           `deriveStackSchemasV3: column "${tableName}"."${columnName}" has v3 codec id "${codecId}" ` +
-            `but nativeType "${nativeType}" maps to no eql/v3 factory. ` +
+            'but it maps to no eql/v3 factory. ' +
             'Re-emit the contract with a current @cipherstash/stack-prisma.',
         )
       }

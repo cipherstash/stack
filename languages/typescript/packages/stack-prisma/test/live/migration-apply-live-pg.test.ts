@@ -167,7 +167,7 @@ describeLivePg('v3 baseline migration bundle against live Postgres', () => {
     expect(op.operationClass).toBe('additive')
     expect(op.execute).toHaveLength(1)
     // Byte identity: what installEqlV3IfNeeded just applied IS the migration
-    // bundle the control descriptor gives to `prisma-next migrate`. Red by
+    // bundle the control descriptor gives to `prisma db migrate`. Red by
     // construction while an EQL bump's migration is on main ahead of the
     // Version Packages PR that moves @cipherstash/eql (DEVELOPING.md).
     expect(op.execute[0]?.sql).toBe(readInstallSql())

@@ -15,10 +15,7 @@ import {
 // 0.14 contract shape: tables live under storage.namespaces.<ns>.entries.table
 // (the Postgres default namespace is `public`).
 function contract(
-  columns: Record<
-    string,
-    { codecId: string; nativeType?: string; typeParams?: unknown }
-  >,
+  columns: Record<string, { codecId: string; typeParams?: unknown }>,
   tableName = 'user',
 ) {
   return {
@@ -31,20 +28,17 @@ function contract(
 }
 
 describe('deriveStackSchemasV3', () => {
-  it('derives one v3 EncryptedTable, mapping public.eql_v3_* nativeType -> the concrete factory', () => {
+  it('derives one v3 EncryptedTable, mapping each codec id -> the concrete factory', () => {
     const [table] = deriveStackSchemasV3(
       contract({
         email: {
           codecId: 'cipherstash/eql-v3/eql_v3_text_search@1',
-          nativeType: 'public.eql_v3_text_search',
         },
         score: {
           codecId: 'cipherstash/eql-v3/eql_v3_integer_ord@1',
-          nativeType: 'public.eql_v3_integer_ord',
         },
         balance: {
           codecId: 'cipherstash/eql-v3/eql_v3_bigint_ord@1',
-          nativeType: 'public.eql_v3_bigint_ord',
         },
       }),
     )
@@ -69,7 +63,6 @@ describe('deriveStackSchemasV3', () => {
       contract({
         payload: {
           codecId: 'cipherstash/eql-v3/eql_v3_json_search@1',
-          nativeType: 'public.eql_v3_json_search',
         },
       }),
     )
@@ -85,7 +78,6 @@ describe('deriveStackSchemasV3', () => {
       contract({
         score: {
           codecId: 'cipherstash/eql-v3/eql_v3_integer_ord@1',
-          nativeType: 'public.eql_v3_integer_ord',
         },
       }),
     )
@@ -101,9 +93,8 @@ describe('deriveStackSchemasV3', () => {
         contract({
           x: {
             codecId: 'cipherstash/string@1',
-            nativeType: 'eql_v2_encrypted',
           },
-          y: { codecId: 'pg/text@1', nativeType: 'text' },
+          y: { codecId: 'pg/text@1' },
         }),
       ),
     ).toHaveLength(0)
@@ -120,13 +111,12 @@ describe('deriveStackSchemasV3', () => {
                   columns: {
                     email: {
                       codecId: 'cipherstash/eql-v3/eql_v3_text_eq@1',
-                      nativeType: 'public.eql_v3_text_eq',
                     },
                   },
                 },
                 plain: {
                   columns: {
-                    id: { codecId: 'pg/text@1', nativeType: 'text' },
+                    id: { codecId: 'pg/text@1' },
                   },
                 },
               },
@@ -138,17 +128,14 @@ describe('deriveStackSchemasV3', () => {
     expect(tables.map((t) => t.tableName)).toEqual(['user'])
   })
 
-  it('throws when a v3 codec id has a nativeType with no eql/v3 factory', () => {
-    expect(() =>
+  it('ignores an unknown codec id in the v3 namespace', () => {
+    expect(
       deriveStackSchemasV3(
         contract({
-          email: {
-            codecId: 'cipherstash/eql-v3/eql_v3_text_search@1',
-            nativeType: 'public.not_a_domain',
-          },
+          email: { codecId: 'cipherstash/eql-v3/not_a_domain@1' },
         }),
       ),
-    ).toThrow(/maps to no eql\/v3 factory/)
+    ).toHaveLength(0)
   })
 
   it('returns [] for a contract with no storage plane', () => {
@@ -157,14 +144,13 @@ describe('deriveStackSchemasV3', () => {
 })
 
 describe('v3ContractColumnEntries', () => {
-  it('yields every column with its table, name, codecId, and nativeType', () => {
+  it('yields every column with its table, name, and codecId', () => {
     const entries = v3ContractColumnEntries(
       contract({
         email: {
           codecId: 'cipherstash/eql-v3/eql_v3_text_search@1',
-          nativeType: 'public.eql_v3_text_search',
         },
-        id: { codecId: 'pg/text@1', nativeType: 'text' },
+        id: { codecId: 'pg/text@1' },
       }),
     )
     expect(entries).toHaveLength(2)
@@ -172,7 +158,6 @@ describe('v3ContractColumnEntries', () => {
       tableName: 'user',
       columnName: 'email',
       codecId: 'cipherstash/eql-v3/eql_v3_text_search@1',
-      nativeType: 'public.eql_v3_text_search',
     })
   })
 })

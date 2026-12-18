@@ -1,6 +1,6 @@
 /**
  * `@cipherstash/stack-prisma/stack` — one-call setup for the
- * `@cipherstash/stack` SDK against a Prisma Next contract (EQL v3).
+ * `@cipherstash/stack` SDK against a Prisma 8 contract (EQL v3).
  *
  * Most consumers want {@link cipherstashFromStack}: it derives the v3
  * encryption schemas from your contract, constructs the
