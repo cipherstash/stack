@@ -361,7 +361,8 @@ question of step 1.4. [A declaration](#a-declaration) and
     copies before any key is requested. Two values are refused with
     `Error::ContextMismatch`. A label of a field's own is not compared.
   - A record with one ciphertext field has one copy, so it has nothing to
-    compare.
+    compare. A field that the stored record lacks has no copy. Since 18
+    December 2026, a record opens the fields that are there.
   - A changed label alone already fails with `Error::Aead`, because the
     AAD differs. The check finds a whole field moved from the record of
     another tenant, when the caller gives no value and calls no
@@ -1303,7 +1304,9 @@ Each of these is refused, in every call it applies to:
 
 - a missing field. The spike refused a field that the declaration does not
   name too. Replaced on 5 December 2026: decrypt ignores such a field, and
-  the code of step 1.4 ignores it;
+  the code of step 1.4 ignores it. Replaced on 18 December 2026: a record
+  of a declaration does not refuse a stored record that lacks a field. See
+  [A row that comes back in part](#a-row-that-comes-back-in-part);
 - a changed context field, and another context;
 - a ciphertext moved to another field's place;
 - an operator that the field's index has no term for;
@@ -1438,6 +1441,28 @@ type then decides:
 
 A type that maps a row for an ORM is the place for a "not selected" state.
 Stack Encrypt does not define one.
+
+The rule is in the code of a record of a declaration since 18 December
+2026 (#2125). The record opens the fields that the stored record has,
+and requests a key for those only. The opened map has no entry for a
+missing field. A stored record with no field of the record opens to an
+empty map, and requests no key. Each row of `sequence().each(record()..)`
+follows the rule on its own.
+
+Two refusals still come before any key is requested. A value that is not
+a map is refused with `not_an_object`. A field that is there twice is
+refused with `repeated_key`.
+
+- A struct with `#[derive(Decrypt)]` refuses a missing field with
+  `Error::OpenedType`. The derive refuses an `Option` field that is
+  missing too: the derive takes no missing field as `None`. Whether it
+  should is not decided.
+- A frame has the entries that were opened.
+- The older plan's decrypt (`dynamic/record.rs`) is not changed. That
+  decrypt still refuses a missing field that is not `"null": "sql"` with
+  `FieldMissing`.
+- On encrypt, a value that lacks a field is still refused with
+  `field_missing`.
 
 **The two forms of a null.** A plan field's `"null"` says which form a
 null takes when the field is encrypted
