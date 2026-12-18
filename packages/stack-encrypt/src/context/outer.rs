@@ -4,7 +4,7 @@ use crate::context::path::PATH;
 use crate::context::{named, value_in, GivenComponents};
 use crate::encrypt::outputs;
 use crate::error::refusal::{self, Reason};
-use crate::{ContextPiece, Descriptor, Error, Label, LabelError, StackCipherText};
+use crate::{ContextPiece, Descriptor, Error, StackCipherText};
 
 /// The accumulator of the fold of a declaration: the context that the
 /// declaration says.
@@ -311,9 +311,9 @@ impl OuterContext {
     }
 
     /// Every path, in the order of a context: the paths of each record,
-    /// then the paths of the declaration. The context of a term, the label
-    /// of the path, and the label of a query each read the paths here. So
-    /// the three have one order.
+    /// then the paths of the declaration. The context of a term and the
+    /// label of the path each read the paths here. So the two have one
+    /// order.
     fn all_paths(&self) -> impl Iterator<Item = &Component> {
         self.record_paths.iter().chain(self.paths.iter().rev())
     }
@@ -358,25 +358,6 @@ impl OuterContext {
     /// The context of a term, or `None` when it has no component.
     pub(crate) fn term(&self) -> Option<ContextPiece<'static>> {
         tree(self.in_a_term())
-    }
-
-    /// The paths of the context as a [`Label`], and whether a partition
-    /// follows them. A query term records this label (`op::QueryToken`).
-    ///
-    /// # Errors
-    ///
-    /// The [`LabelError`] of the first segment that is not plain text, or
-    /// `LabelError::Empty` when the context has no path.
-    pub(crate) fn term_label(&self) -> Result<(Label, bool), LabelError> {
-        let segments = self
-            .all_paths()
-            .map(|path| match &path.value {
-                Some(ContextPiece::Text(text)) => Ok(text.as_ref()),
-                _ => Err(LabelError::NotText),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let label = Label::new(segments)?;
-        Ok((label, !self.partitions.is_empty()))
     }
 
     /// The context of a ciphertext, or `None` when it has no component.
@@ -751,24 +732,18 @@ mod tests {
         }
     }
 
-    mod given_the_label_of_a_query {
+    mod given_the_context_of_a_term {
         use super::*;
 
-        /// A field with the paths `profile` and `email`, of a record with
-        /// the paths `org` and `users`, and a partition.
-        fn field() -> OuterContext {
-            OuterContext::empty()
+        #[test]
+        fn lists_the_paths_of_the_record_and_the_field_in_order_then_the_partition() {
+            // A field with the paths `profile` and `email`, of a record
+            // with the paths `org` and `users`, and a partition.
+            let outer = OuterContext::empty()
                 .preceded_by_partition(Some(tenant("acme")), None)
                 .in_record(with_paths(["org", "users"]))
                 .preceded_by_path(text("email"))
-                .preceded_by_path(text("profile"))
-        }
-
-        #[test]
-        fn lists_the_paths_in_the_order_of_the_context_of_the_term() {
-            let outer = field();
-
-            let (label, _) = outer.term_label().expect("plain paths should be a label");
+                .preceded_by_path(text("profile"));
 
             assert_eq!(
                 outer.term(),
@@ -781,25 +756,18 @@ mod tests {
                 )),
                 "the context of the term should be the paths in order, then the partition"
             );
+        }
+
+        #[test]
+        fn takes_a_segment_that_a_label_refuses() {
+            // `2fa` starts with a digit. The rule of a `Label` refuses it,
+            // and a path takes it.
+            let outer = with_paths(["users", "2fa"]);
+
             assert_eq!(
-                label.segments().collect::<Vec<_>>(),
-                ["org", "users", "profile", "email"],
-                "the label should list the paths in the order of the context of the term"
-            );
-        }
-
-        #[test]
-        fn says_that_a_partition_follows_the_paths() {
-            let (_, extended) = field().term_label().expect("plain paths should be a label");
-
-            assert!(extended, "the label should say that a partition follows it");
-        }
-
-        #[test]
-        fn is_refused_for_a_segment_that_is_not_plain() {
-            assert!(
-                with_paths(["2fa"]).term_label().is_err(),
-                "a segment that a label refuses should give no label"
+                outer.term(),
+                Some(pair(text("users"), text("2fa"))),
+                "the context of the term should have the segment as it is"
             );
         }
     }

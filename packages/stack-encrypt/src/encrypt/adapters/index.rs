@@ -47,6 +47,15 @@ where
 /// Each index says once which operators it answers, with
 /// [`OperatorAnswer`]: the same statement that the term it derives makes.
 ///
+/// A query of the declaration sends the term that the index derives, under
+/// the same paths and partitions. The query asks the index's
+/// [`Supports::prepare`](crate::op::Supports::prepare) what it refuses. The
+/// query does not call [`Supports::check_label`](crate::op::Supports::check_label)
+/// or [`Supports::query`](crate::op::Supports::query). Those methods take a
+/// [`Label`](crate::Label), for an index whose query value records the
+/// column that it queries. A query of a declaration records nothing beside
+/// its term, and a path segment is any text that is not empty.
+///
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an index that `index(..)` takes",
@@ -81,8 +90,8 @@ pub trait IndexDeclaration:
     /// The method checks `outer` after the refusals of the index. A query
     /// checks `outer` before it calls this method, so a query checks
     /// `outer` twice. The query checks first to keep the order of its
-    /// errors. A context with a value missing is then the internal error,
-    /// and not a path that is not a label. The second check passes.
+    /// errors. So a context with a value missing gives the internal error
+    /// before a refusal of this method. The second check passes.
     #[doc(hidden)]
     fn derive_term<'a, K>(
         self,
