@@ -135,23 +135,28 @@ export function detectDrizzle(cwd: string): boolean {
 }
 
 /**
- * Return true when the project uses Prisma Next.
+ * Return true when the project uses Prisma 8.
  *
- * Detected via a `prisma-next.config.*` at the cwd (fast path) or a
- * package.json dependency on the 0.17+ publish surface (the `prisma-next`
- * bin shim or an `@prisma/orm-*` facade/platform package), the retired
- * `@prisma-next/cli` scope (≤ 0.16), or `@cipherstash/stack-prisma`.
- * Any signal alone is enough.
+ * Any one signal is enough:
+ *
+ *   - a `prisma.config.*` at the cwd that calls `definePrismaConfig`. The
+ *     file name alone says nothing: Prisma 7 reads a `prisma.config.ts` too,
+ *     and a Prisma 7 project has none of the migration machinery the Prisma 8
+ *     path relies on.
+ *   - a package.json dependency on an `@prisma/orm-*` package or on
+ *     `@cipherstash/stack-prisma`.
+ *   - what the earlier previews left behind: a `prisma-next.config.*`, the
+ *     `prisma-next` bin shim, or the `@prisma-next/cli` scope. Such a project
+ *     has to upgrade Prisma first, and it must still be told that and not be
+ *     handed the plain-Postgres path.
  */
 export function detectPrismaNext(cwd: string): boolean {
-  const configCandidates = [
-    'prisma-next.config.ts',
-    'prisma-next.config.js',
-    'prisma-next.config.mjs',
-    'prisma-next.config.cjs',
-  ]
-  for (const candidate of configCandidates) {
-    if (existsSync(resolve(cwd, candidate))) return true
+  const extensions = ['ts', 'js', 'mjs', 'cjs', 'mts', 'cts']
+  for (const extension of extensions) {
+    if (existsSync(resolve(cwd, `prisma-next.config.${extension}`))) return true
+    if (definesPrisma8Config(resolve(cwd, `prisma.config.${extension}`))) {
+      return true
+    }
   }
 
   const pkgPath = resolve(cwd, 'package.json')
@@ -176,6 +181,15 @@ export function detectPrismaNext(cwd: string): boolean {
       '@cipherstash/stack-prisma' in deps ||
       Object.keys(deps).some((name) => name.startsWith('@prisma/orm-'))
     )
+  } catch {
+    return false
+  }
+}
+
+function definesPrisma8Config(path: string): boolean {
+  if (!existsSync(path)) return false
+  try {
+    return readFileSync(path, 'utf-8').includes('definePrismaConfig')
   } catch {
     return false
   }

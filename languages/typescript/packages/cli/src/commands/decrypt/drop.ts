@@ -194,7 +194,7 @@ export async function decryptDropCommand(options: DecryptDropOptions) {
         '',
         `Once applied, remove ${options.column} from your schema:`,
         `  - Drizzle: delete the ${options.column} column from the table definition. If the next \`drizzle-kit generate\` emits a DROP COLUMN for it, delete that statement — this migration already drops it.`,
-        `  - Prisma Next: remove the cipherstash.* field from the contract and re-emit it.`,
+        `  - Prisma 8: remove the cipherstash.* field from the contract and re-emit it.`,
         `  - Remove the table/column from your encryption client schema if nothing else on it is encrypted.`,
         '  - Then stop writing the encrypted column.',
       ].join('\n'),

@@ -152,7 +152,7 @@ describe('guessIntegration', () => {
     )
   })
 
-  // Same precedence as build-schema's detectIntegration: Prisma Next owns the
+  // Same precedence as build-schema's detectIntegration: Prisma 8 owns the
   // migration framework even when a Supabase signal also fires.
   it('prefers prisma-next over supabase on a combined run', () => {
     expect(guessIntegration(cwd, provider(['supabase', 'prisma']))).toBe(

@@ -212,15 +212,15 @@ export const installEqlStep: InitStep = {
   async run(state: InitState, provider: InitProvider): Promise<InitState> {
     const integration = state.integration ?? 'postgresql'
 
-    // Prisma Next ships the EQL bundle as a baseline migration inside
-    // `@cipherstash/stack-prisma`. `prisma-next migrate` runs
+    // Prisma 8 ships the EQL bundle as a baseline migration inside
+    // `@cipherstash/stack-prisma`. `prisma db migrate` runs
     // it in the same control-plane sweep as the user's application
     // migrations — running `stash eql install` here would be a
     // duplicate install and would race with the framework's
     // migration journal. Skip with guidance instead.
     if (integration === 'prisma-next' || provider.selected.includes('prisma')) {
       p.log.success(
-        'Skipping `stash eql install` — Prisma Next installs the EQL bundle via `prisma-next migrate` (runs alongside your app migrations).',
+        'Skipping `stash eql install` — Prisma 8 installs the EQL bundle via `prisma db migrate` (runs alongside your app migrations).',
       )
       return { ...state, eqlInstalled: false }
     }

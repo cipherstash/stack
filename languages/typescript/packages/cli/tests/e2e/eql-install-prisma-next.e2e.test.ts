@@ -6,12 +6,12 @@ import { messages } from '../../src/messages.js'
 import { runPiped } from '../helpers/spawn-piped.js'
 
 /**
- * `stash eql install` must refuse in a Prisma Next project (Prisma Next owns
+ * `stash eql install` must refuse in a Prisma 8 project (Prisma 8 owns
  * EQL installation via its own migration ledger). The guard fires before any
  * database I/O, so this needs no DB — and proves the wiring end-to-end (the
  * pure guard is unit-tested separately).
  */
-describe('stash eql install — Prisma Next guard', () => {
+describe('stash eql install — Prisma 8 guard', () => {
   let dir: string
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'eql-install-pn-e2e-'))
@@ -21,7 +21,10 @@ describe('stash eql install — Prisma Next guard', () => {
   })
 
   it('refuses with actionable guidance and exits 1 (no DB needed)', async () => {
-    writeFileSync(join(dir, 'prisma-next.config.ts'), 'export default {}')
+    writeFileSync(
+      join(dir, 'prisma.config.ts'),
+      "import { definePrismaConfig } from 'prisma/config'\nexport default definePrismaConfig({})\n",
+    )
 
     const r = await runPiped(['eql', 'install'], { cwd: dir, timeoutMs: 15000 })
 
@@ -29,7 +32,7 @@ describe('stash eql install — Prisma Next guard', () => {
     expect(r.exitCode).toBe(1)
     const out = r.stdout + r.stderr
     expect(out).toContain(messages.eql.prismaNextDetected)
-    expect(out).toContain('prisma-next migrate')
+    expect(out).toContain('prisma db migrate')
     expect(out).toContain('--force')
   })
 })

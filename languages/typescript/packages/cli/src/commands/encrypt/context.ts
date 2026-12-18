@@ -50,7 +50,7 @@ export async function loadEncryptionContext(): Promise<EncryptionContext> {
   const resolvedPath = path.resolve(process.cwd(), stashConfig.client)
 
   if (!fs.existsSync(resolvedPath)) {
-    // Prisma Next projects have no hand-authored encryption client — the
+    // Prisma 8 projects have no hand-authored encryption client — the
     // schema lives in the emitted contract.json and the runtime derives it
     // via `cipherstashFromStack`. Mirror that derivation here so the encrypt
     // commands work without asking users to author a bridge file.
@@ -162,8 +162,8 @@ export async function loadEncryptionContext(): Promise<EncryptionContext> {
 }
 
 /**
- * Well-known locations for a Prisma Next emitted contract, relative to the
- * project root. `prisma-next contract emit` writes `contract.json` next to
+ * Well-known locations for a Prisma 8 emitted contract, relative to the
+ * project root. `prisma contract emit` writes `contract.json` next to
  * the authored contract, which the scaffolds place under `src/prisma/` or
  * `prisma/`.
  */
@@ -174,19 +174,19 @@ const PRISMA_NEXT_CONTRACT_CANDIDATES = [
 ]
 
 /**
- * Derive an `EncryptionContext` for a Prisma Next project — the fallback
+ * Derive an `EncryptionContext` for a Prisma 8 project — the fallback
  * used when the configured encrypt client file does not exist.
  *
- * Prisma Next integrations deliberately have no client file: encrypted
+ * Prisma 8 integrations deliberately have no client file: encrypted
  * columns are declared in the PSL contract, and the runtime adapter derives
  * the v3 schemas from the emitted `contract.json` (`deriveStackSchemasV3`)
  * before constructing the same `Encryption` client this function builds.
  * Reusing that derivation keeps the CLI's view of the schema identical to
  * the application's.
  *
- * Returns `undefined` when the project doesn't look like Prisma Next, so
+ * Returns `undefined` when the project doesn't look like Prisma 8, so
  * the caller can fall through to its existing missing-client error. Inside
- * a detected Prisma Next project, failures are hard errors (exit 1) with
+ * a detected Prisma 8 project, failures are hard errors (exit 1) with
  * the specific missing piece named — falling through to "client file not
  * found" from here would point users at a file they are not supposed to
  * author.
@@ -207,9 +207,9 @@ async function tryLoadPrismaNextContext(
   ).find((candidate) => fs.existsSync(candidate))
   if (!contractPath) {
     console.error(
-      `Error: This looks like a Prisma Next project, but no emitted contract was found.\n` +
+      `Error: This looks like a Prisma 8 project, but no emitted contract was found.\n` +
         `Searched: ${PRISMA_NEXT_CONTRACT_CANDIDATES.join(', ')}\n\n` +
-        'Run `prisma-next contract emit` first. (Or point "client" in stash.config.ts at an encryption client file to skip contract derivation.)',
+        'Run `prisma contract emit` first. (Or point "client" in stash.config.ts at an encryption client file to skip contract derivation.)',
     )
     process.exit(1)
   }
@@ -237,7 +237,7 @@ async function tryLoadPrismaNextContext(
   } catch (error) {
     console.error(
       'Error: Failed to load @cipherstash/stack-prisma / @cipherstash/stack from this project.\n' +
-        'Both must be installed to run encrypt commands against a Prisma Next contract.\n',
+        'Both must be installed to run encrypt commands against a Prisma 8 contract.\n',
     )
     console.error(error)
     process.exit(1)
@@ -274,7 +274,7 @@ async function tryLoadPrismaNextContext(
   if (schemas.length === 0) {
     console.error(
       `Error: No cipherstash-encrypted columns found in ${contractPath}.\n\n` +
-        'Declare at least one `cipherstash.*()` column in your contract and re-run `prisma-next contract emit`.',
+        'Declare at least one `cipherstash.*()` column in your contract and re-run `prisma contract emit`.',
     )
     process.exit(1)
   }

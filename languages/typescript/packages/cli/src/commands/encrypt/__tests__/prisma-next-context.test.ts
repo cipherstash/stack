@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Prisma Next projects have no hand-authored encryption client file — the
+// Prisma 8 projects have no hand-authored encryption client file — the
 // schema lives in the emitted contract.json. `loadEncryptionContext`
 // must derive the v3 schemas from the contract (mirroring the runtime's
 // `cipherstashFromStack`) instead of hard-failing on the missing file, and
 // `backfillCommand` must create `cipherstash.cs_migrations` itself because the
-// Prisma Next EQL install path never runs `stash eql install`.
+// Prisma 8 EQL install path never runs `stash eql install`.
 
 const fsMocks = vi.hoisted(() => ({
   existsSync: vi.fn((_p: string) => false),
@@ -134,8 +134,8 @@ beforeEach(() => {
   deriveStackSchemasV3Mock.mockReturnValue([])
 })
 
-describe('loadEncryptionContext — Prisma Next contract derivation', () => {
-  it('still hard-fails on a missing client file outside Prisma Next projects', async () => {
+describe('loadEncryptionContext — Prisma 8 contract derivation', () => {
+  it('still hard-fails on a missing client file outside Prisma 8 projects', async () => {
     const exit = spyExit()
     const consoleError = spyConsoleError()
 
@@ -149,7 +149,7 @@ describe('loadEncryptionContext — Prisma Next contract derivation', () => {
     consoleError.mockRestore()
   })
 
-  it('derives tables and client from contract.json in a Prisma Next project', async () => {
+  it('derives tables and client from contract.json in a Prisma 8 project', async () => {
     detectPrismaNextMock.mockReturnValue(true)
     fsMocks.existsSync.mockImplementation((p: string) =>
       p.endsWith('src/prisma/contract.json'),
@@ -173,7 +173,7 @@ describe('loadEncryptionContext — Prisma Next contract derivation', () => {
 
     await expect(loadEncryptionContext()).rejects.toThrow('process.exit:1')
     expect(consoleError).toHaveBeenCalledWith(
-      expect.stringContaining('prisma-next contract emit'),
+      expect.stringContaining('prisma contract emit'),
     )
 
     exit.mockRestore()
