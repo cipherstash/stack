@@ -23,9 +23,9 @@
  * check sharp enough to have caught the real defect while permitting the sentence
  * that warns about it.
  *
- * The bare CLI binary `prisma-next` is untouched by any of this: `npx prisma-next
- * migrate` is still the command. Only the npm scope moved, so the pattern is
- * anchored on the leading `@`.
+ * The bare names `prisma-next` and `prisma-next.config.ts` are untouched by any of
+ * this: Prisma 8 replaced both, and the skill has to name them to say so. The
+ * pattern is anchored on the leading `@`.
  */
 
 import { readdirSync, readFileSync } from 'node:fs'

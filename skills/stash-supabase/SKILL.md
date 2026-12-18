@@ -28,7 +28,7 @@ selects, with support for equality, range, and ordering.
 
 > **On a managed AI platform — Lovable, v0, Bolt, Replit — read `stash-managed-platforms` first.** Two things there are decided before anything on this page applies: server code runs on an edge runtime, so it needs `@cipherstash/stack/wasm-inline` (`@cipherstash/protect` is the deprecated predecessor and its native module will not load — that dead end has cost an agent a whole turn), and the database role is not `postgres`, which changes how EQL gets installed. `encryptedSupabase` can be constructed inside an edge runtime, but only from the `@cipherstash/stack-supabase/wasm-inline` entry and only with declared `schemas` — introspection is what needs a Postgres connection, and declaring your tables is what skips it. Step 5 of Setup has the call shape.
 
-> **What survives PostgREST, in one line** (the full treatment is under [Query behaviour on encrypted columns](#query-behaviour-on-encrypted-columns), a long way down): `eq` / `neq` / `in` / `match()` and the range filters `gt` / `gte` / `lt` / `lte` **do** work on capable domains, and so does `order()` on OPE-backed ordering columns. Encrypted free-text `matches()` and encrypted-JSON `contains()` / `selectorEq()` / `selectorNe()` **do not** — they need `eql_v3.query_*` casts PostgREST cannot emit, and the wrapper fails fast rather than returning wrong rows. Agents guess wrong in both directions on this, so don't infer it; for the predicates that don't survive, use Drizzle, Prisma Next, or SQL in an RPC.
+> **What survives PostgREST, in one line** (the full treatment is under [Query behaviour on encrypted columns](#query-behaviour-on-encrypted-columns), a long way down): `eq` / `neq` / `in` / `match()` and the range filters `gt` / `gte` / `lt` / `lte` **do** work on capable domains, and so does `order()` on OPE-backed ordering columns. Encrypted free-text `matches()` and encrypted-JSON `contains()` / `selectorEq()` / `selectorNe()` **do not** — they need `eql_v3.query_*` casts PostgREST cannot emit, and the wrapper fails fast rather than returning wrong rows. Agents guess wrong in both directions on this, so don't infer it; for the predicates that don't survive, use Drizzle, Prisma 8, or SQL in an RPC.
 
 ## Installation
 
@@ -546,7 +546,7 @@ encrypted columns makes N ZeroKMS calls, run in parallel.
 The current EQL 3.0.5 release requires a typed `eql_v3.query_*` right operand
 for encrypted free-text matching. PostgREST cannot express that cast, so
 Supabase v3 `matches()` fails fast. This requirement began in EQL 3.0.2 and
-remains in 3.0.5. Use the Drizzle or Prisma Next adapter, or expose a carefully
+remains in 3.0.5. Use the Drizzle or Prisma 8 adapter, or expose a carefully
 scoped SQL/RPC path. Plaintext `like`/`ilike` queries remain native PostgREST
 operations.
 
@@ -685,7 +685,7 @@ decrypted through Supabase, but EQL 3.0.5 requires an explicit
 PostgREST cannot express that cast. The wrapper therefore fails fast for
 encrypted `contains()`, `selectorEq()`, and `selectorNe()` before encrypting a
 query operand; it never places a decryptable JSON storage envelope in the GET
-query string. Use Drizzle or Prisma Next for containment and selector equality
+query string. Use Drizzle or Prisma 8 for containment and selector equality
 or ordering, or expose a carefully scoped SQL/RPC function.
 
 Plaintext jsonb/array `contains()` remains a native PostgREST operation.
@@ -828,7 +828,7 @@ The column's `public.eql_v3_*` domain determines which filters it accepts:
 | Filter Method | Works On |
 |---|---|
 | `eq`, `neq`, `in`, `match()` | Equality-capable domains (`*_eq`, `*_ord`, `text_search`) |
-| `matches()` / encrypted `contains()` / `selectorEq()` / `selectorNe()` | Unavailable through PostgREST on EQL 3.0.5; use Drizzle, Prisma Next, or scoped SQL/RPC |
+| `matches()` / encrypted `contains()` / `selectorEq()` / `selectorNe()` | Unavailable through PostgREST on EQL 3.0.5; use Drizzle, Prisma 8, or scoped SQL/RPC |
 | `gt`, `gte`, `lt`, `lte` | Range-capable domains (`*_ord`, `text_search`) |
 | `contains()` | Plaintext jsonb/array columns (native containment) |
 | `order()` | OPE-backed ordering domains (plain `*_ord`, `text_ord`, `text_search`) — never `*_ord_ore` |

@@ -16,7 +16,7 @@ const validLevels: readonly LogLevel[] = ['debug', 'info', 'error'] as const
 function levelFromEnv(): LogLevel {
   // `process` is absent in a Worker or Deno isolate. This module is reachable
   // from `@cipherstash/stack/adapter-kit` (which re-exports `logger`), and the
-  // Supabase, Drizzle and Prisma Next adapters all value-import that entry — an
+  // Supabase, Drizzle and Prisma 8 adapters all value-import that entry — an
   // unguarded read here is a ReferenceError at import time on those runtimes.
   //
   // The `!process.env` half only keeps THIS read safe; it does not make a
