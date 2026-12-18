@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
-use crate::context::{IntoPath, OuterContext};
+use crate::context::{frame_of, IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
@@ -22,8 +22,12 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// [`query`](crate::encrypt::Declaration::query) returns.
 ///
 /// The query is the index of the declaration that answers `Op`, in its
-/// query form. The output is a map with one entry: the index's key, and
-/// the term. The term is derived under the paths and the partitions of
+/// query form. The output is a map. The term is under the index's key.
+/// When the path of the declaration is a label, the `path` node comes
+/// first. That node has the bytes of the `path` node of the stored value.
+/// A visitor that builds a query value reads the table and the column
+/// there. A label of a partition is not written. A query has no bind. The
+/// term is derived under the paths and the partitions of
 /// the declaration, as the stored term is. So the query sends the term
 /// that is stored for the same value. A path segment is any text that is
 /// not empty, here as in the stored value.
@@ -35,7 +39,7 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// [`Supports::check_label`] nor [`Supports::query`]. Those two methods
 /// take a [`Label`](crate::Label). The query of a field reference and the
 /// EQL types call them. A query of a declaration records nothing beside
-/// its term.
+/// its term and the label of its path.
 ///
 /// The query takes a value as a field reference's query does
 /// ([`QueryInput`]): an owned scalar, or text or bytes by reference. The
@@ -136,8 +140,9 @@ where
     }
 
     /// Check the context, then derive the term under the paths and the
-    /// partitions, and write it under the key of the index. Every refusal
-    /// comes before any key is requested.
+    /// partitions, and write it under the key of the index. The label of
+    /// the path goes before the term, when the path is a label. Every
+    /// refusal comes before any key is requested.
     fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
@@ -160,10 +165,20 @@ where
         if let Err(error) = outer.check() {
             return Pending::failed(cipher, error);
         }
+        // The label of the path, as the stored value writes it. The label
+        // of a partition is not written. A query has no bind.
+        let path = outer
+            .label_of_the_path()
+            .map(|(key, value)| frame_of(&value).map(|frame| (key, frame)))
+            .transpose();
+        let labels = match path {
+            Ok(path) => path.into_iter().collect(),
+            Err(error) => return Pending::failed(cipher, error),
+        };
         let key = self.index.spec().key();
         self.index
             .derive_term(index, cipher, &outer)
-            .map(move |term| outputs::term(key, term.into()))
+            .map(move |term| outputs::after_labels(labels, outputs::term(key, term.into())))
     }
 }
 

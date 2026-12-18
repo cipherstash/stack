@@ -59,15 +59,36 @@ pub(crate) fn with_labels(
 ) -> StackCipherText {
     match outputs {
         CipherText::Map(mut nodes) => {
-            nodes.extend(
-                labels
-                    .into_iter()
-                    .map(|(key, frame)| (key.to_owned(), CipherText::Label(frame))),
-            );
+            nodes.extend(label_nodes(labels));
             CipherText::Map(nodes)
         }
         other => other,
     }
+}
+
+/// One node for each label, then `outputs`: the frame of the value of each
+/// label, under its key. A query writes the label of its path before its
+/// term.
+///
+/// `outputs` is a map of the outputs of one query. A query returns a map,
+/// so another value is returned as it is.
+pub(crate) fn after_labels(
+    labels: Vec<(&'static str, PassthroughFrame)>,
+    outputs: StackCipherText,
+) -> StackCipherText {
+    match outputs {
+        CipherText::Map(nodes) => CipherText::Map(label_nodes(labels).chain(nodes).collect()),
+        other => other,
+    }
+}
+
+/// The node of each label: the frame of its value, under its key.
+fn label_nodes(
+    labels: Vec<(&'static str, PassthroughFrame)>,
+) -> impl Iterator<Item = (String, StackCipherText)> {
+    labels
+        .into_iter()
+        .map(|(key, frame)| (key.to_owned(), CipherText::Label(frame)))
 }
 
 /// A map of one output.
@@ -715,15 +736,27 @@ mod tests {
     mod given_labels {
         use super::*;
 
-        /// Each key of `encrypted`, with the byte of its node when the
-        /// node is a label.
-        fn labels(encrypted: &StackCipherText) -> Vec<(&str, Option<u8>)> {
+        /// A node of a map of outputs, as a test compares it: its variant,
+        /// and every byte of its frame.
+        #[derive(Debug, PartialEq)]
+        enum Shown<'a> {
+            Label(&'a [u8]),
+            Passthrough(&'a [u8]),
+            Other,
+        }
+
+        /// Each key of `encrypted`, with its node as [`Shown`], in order.
+        fn shown(encrypted: &StackCipherText) -> Vec<(&str, Shown<'_>)> {
             match encrypted {
                 CipherText::Map(entries) => entries
                     .iter()
-                    .map(|(key, node)| match node {
-                        CipherText::Label(frame) => (key.as_str(), frame.0.first().copied()),
-                        _ => (key.as_str(), None),
+                    .map(|(key, node)| {
+                        let node = match node {
+                            CipherText::Label(frame) => Shown::Label(&frame.0),
+                            CipherText::Passthrough(frame) => Shown::Passthrough(&frame.0),
+                            _ => Shown::Other,
+                        };
+                        (key.as_str(), node)
                     })
                     .collect(),
                 other => panic!("expected a map of outputs, got: {other:?}"),
@@ -741,9 +774,41 @@ mod tests {
             let with = with_labels(outputs, two);
 
             assert_eq!(
-                labels(&with),
-                [("c", None), ("tenant_id", Some(2)), ("unique_id", Some(3))],
-                "each label should be a label node under its key, in order"
+                shown(&with),
+                [
+                    ("c", Shown::Passthrough(&[1])),
+                    ("tenant_id", Shown::Label(&[2])),
+                    ("unique_id", Shown::Label(&[3])),
+                ],
+                "the outputs should be as they were, then each label should be a label node under its key, in order"
+            );
+        }
+
+        #[test]
+        fn puts_a_label_node_for_each_one_before_the_outputs() {
+            let outputs = map([("eq", node(1))]);
+            let path = vec![("path", PassthroughFrame(vec![2]))];
+
+            let after = after_labels(path, outputs);
+
+            assert_eq!(
+                shown(&after),
+                [
+                    ("path", Shown::Label(&[2])),
+                    ("eq", Shown::Passthrough(&[1])),
+                ],
+                "the label should be a label node under its key, then the node under `eq` should be the node that the outputs had"
+            );
+        }
+
+        #[test]
+        fn puts_nothing_before_the_outputs_with_no_label() {
+            let after = after_labels(Vec::new(), map([("eq", node(1))]));
+
+            assert_eq!(
+                shown(&after),
+                [("eq", Shown::Passthrough(&[1]))],
+                "the outputs should be as they were"
             );
         }
 
@@ -752,8 +817,8 @@ mod tests {
             let with = with_labels(map([("c", node(1))]), Vec::new());
 
             assert_eq!(
-                entries(&with),
-                [("c", Some(1))],
+                shown(&with),
+                [("c", Shown::Passthrough(&[1]))],
                 "the outputs should be as they were"
             );
         }

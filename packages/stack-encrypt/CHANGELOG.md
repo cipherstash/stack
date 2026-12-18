@@ -137,6 +137,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     output of the query is the term under the key of the index. A `given`
     partition is given to the query call, as to an encrypt call. The query
     takes the values that a field reference's query takes (`QueryInput`).
+  - When the path is a label, the query writes the `path` node first, then
+    `eq`. The node has the bytes of the `path` node of the stored value. A
+    visitor that builds an EQL query value reads the table and the column
+    there. A label of a partition is not written.
   - The index's `op::Supports` impl for the operator says what a query
     refuses. The query calls `prepare` when the value is given. A refused
     query requests no key.
