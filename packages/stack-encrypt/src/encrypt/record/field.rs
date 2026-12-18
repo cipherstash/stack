@@ -590,8 +590,10 @@ pub trait RecordDecryptFold: Declaration {
     /// The binds that the caller gives to decrypt.
     type DecryptBinds: AtMostFour;
 
-    /// Fold each field of the declaration, in its order. Each field is
-    /// added to `fields`.
+    /// Fold each field of the declaration that `encrypted` has, in the
+    /// order of the declaration. Each of those fields is added to
+    /// `fields`. A field that `encrypted` lacks is not added. So no key is
+    /// requested for it, and the opened map has no entry for it.
     ///
     /// Returns `outer` as each field gets it.
     ///
@@ -599,8 +601,6 @@ pub trait RecordDecryptFold: Declaration {
     ///
     /// - `not_an_object` when `encrypted` is not a map.
     /// - `repeated_key` when `encrypted` has a field twice.
-    /// - `field_missing` when `encrypted` lacks a field. It names the
-    ///   field.
     fn fold_decrypt_fields<'a, K>(
         self,
         encrypted: &mut StackCipherText,
@@ -653,15 +653,16 @@ where
     {
         let WithField(record, name, field) = self;
         let outer = record.fold_decrypt_fields(encrypted, cipher.clone(), outer, fields)?;
-        let Some(mut outputs) = outputs::take_field(encrypted, name)? else {
-            return Err(refusal::Error::bad_record(Reason::FieldMissing)
-                .in_field(name)
-                .into_crate());
-        };
-        fields.push((
-            name,
-            field.fold_decrypt(&mut outputs, cipher, outer.clone()),
-        ));
+        // A database query can select some of the columns of a row. So a
+        // stored record can lack a field. The record opens the fields that
+        // it has. The type that the caller names decides what a missing
+        // field means.
+        if let Some(mut outputs) = outputs::take_field(encrypted, name)? {
+            fields.push((
+                name,
+                field.fold_decrypt(&mut outputs, cipher, outer.clone()),
+            ));
+        }
         Ok(outer)
     }
 }
@@ -745,6 +746,20 @@ fn map_of<L>(
 ) -> CipherText<L, crate::PassthroughFrame> {
     let entries = names.into_iter().map(str::to_owned).zip(nodes);
     CipherText::Map(entries.collect())
+}
+
+/// The opened map of a record: each opened field under its name.
+///
+/// A stored record with no field of the declaration opens no field. The
+/// opened map is then the empty map, in the form that the walk of an
+/// opened value takes: [`CipherText::EmptyMap`], with an empty marker. The
+/// type that the caller names decides what an empty map means.
+fn opened_map_of(names: Vec<&'static str>, opened: Vec<Node<Plaintext>>) -> Node<Plaintext> {
+    if opened.is_empty() {
+        CipherText::EmptyMap(Plaintext::new(Vec::new()))
+    } else {
+        map_of(names, opened)
+    }
 }
 
 impl<A, D> EncryptFold for WithField<A, D>
@@ -859,8 +874,11 @@ where
     /// - `shared_identity` when two ciphertext fields have one context;
     /// - `not_an_object` when the encrypted value is not a map;
     /// - `repeated_key` when the map has a field twice;
-    /// - `field_missing` when the map lacks a field;
     /// - what a field fails with.
+    ///
+    /// The record does not open a field that the map lacks. The record
+    /// does not refuse the map for it either. The opened map has no entry
+    /// for that field.
     fn fold_decrypt<'a, K>(
         self,
         encrypted: &mut StackCipherText,
@@ -879,7 +897,7 @@ where
             .map(|_| fields);
         match folded.map(names_and_pending) {
             Ok((names, pending)) => {
-                Pending::collect(cipher, pending).map(move |opened| map_of(names, opened))
+                Pending::collect(cipher, pending).map(move |opened| opened_map_of(names, opened))
             }
             Err(error) => Pending::failed(cipher, error),
         }
@@ -1667,27 +1685,38 @@ mod tests {
     mod given_an_encrypted_record_that_lacks_a_field {
         use super::*;
 
-        // Opening the fields that a record has, and leaving out the ones it
-        // lacks, is a later change. Until then a missing field is refused.
-
         #[tokio::test]
-        async fn does_not_decrypt_and_names_the_field() {
+        async fn opens_the_fields_that_it_has() {
             let cipher = cipher().await;
             let mut encrypted = encrypt(&cipher, users(), ada())
                 .await
                 .expect("the record should encrypt");
             drop(outputs::take_field(&mut encrypted, "id"));
 
-            let opened = decrypt(&cipher, users(), encrypted).await;
+            let opened = decrypt(&cipher, users(), encrypted)
+                .await
+                .expect("a record that lacks a field should decrypt");
 
-            let field = match &opened {
-                Err(Error::Input(refused)) => refused.field(),
-                _ => None,
-            };
+            let names: Vec<&str> = opened.iter().map(|(name, _)| name.as_str()).collect();
             assert_eq!(
-                (reason_of(&opened), field),
-                (Some(Reason::FieldMissing), Some("id")),
-                "a record that lacks a field should be refused by the name of the field"
+                names,
+                ["email"],
+                "the opened map should have an entry for `email` only"
+            );
+        }
+
+        #[tokio::test]
+        async fn opens_nothing_when_it_has_no_field() {
+            let cipher = cipher().await;
+
+            let opened = decrypt(&cipher, users(), CipherText::Map(Vec::new()))
+                .await
+                .expect("a record with no field should decrypt");
+
+            assert!(
+                opened.is_empty(),
+                "the opened map should have no entry, got {} entries",
+                opened.len()
             );
         }
     }

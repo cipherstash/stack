@@ -32,8 +32,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `encrypt::record()` is a record: a value with named fields, each with
     a declaration of its own, added with `field` or `passthrough`. A
     record whose fields repeat a name, or that has two ciphertext fields
-    of one context, is refused before the value is walked. A record that
-    lacks a field does not decrypt.
+    of one context, is refused before the value is walked.
+  - To decrypt, a record opens the fields that the stored record has, and
+    requests a key for those only. A database query can select some of
+    the columns of a row, so a stored record can lack a field. The record
+    does not refuse it. The opened value has no entry for a missing field.
+    The type that the caller names decides what a missing field means. A
+    struct with `#[derive(Decrypt)]` refuses it with `Error::OpenedType`,
+    also for an `Option` field. A stored record with no field opens to an
+    empty map, and requests no key. Before #2125, a record refused a stored
+    record that lacked a field, with the reason `field_missing`. No
+    released version had that rule.
   - With the `dynamic` feature, `dynamic::DynamicDeclaration` reads a
     declaration from data, and a declaration in Rust is written as the
     same data. A declaration with no lossless form as data is refused with

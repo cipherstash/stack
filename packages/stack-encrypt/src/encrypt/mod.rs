@@ -104,11 +104,28 @@
 //! The record finds the first three while it reads the value. So the
 //! record refuses the call before it seals anything.
 //!
-//! To decrypt, a record opens each of its fields, as the declaration of
-//! that field says. An encrypted record that lacks a field of the record
-//! is refused with the reason `field_missing`, before any key is
-//! requested. The error names the field. An entry that no field takes is
-//! not read.
+//! To decrypt, a record opens each field that the stored record has, as
+//! the declaration of that field says. A database query can select some of
+//! the columns of a row. So a stored record can lack a field. The record
+//! does not refuse a stored record for that.
+//!
+//! The record requests no key for a field that is not there. The opened
+//! value has an entry for each field that was opened, and none for a
+//! missing field.
+//!
+//! The type that the caller names decides what a missing field means:
+//!
+//! - A frame has the entries that were opened.
+//! - A struct with `#[derive(Decrypt)]` refuses a missing field with
+//!   [`Error::OpenedType`](crate::Error::OpenedType), a shape mismatch.
+//!   The struct refuses an `Option` field that is missing too. So the
+//!   struct of a query names the columns that the query selects. The
+//!   refusal comes after the fields are opened, when the opened value is
+//!   walked into the struct.
+//!
+//! A stored record with no field of the record opens no field, and
+//! requests no key. The type gets an empty map. An entry that no field
+//! takes is not read.
 //!
 //! # A sequence
 //!

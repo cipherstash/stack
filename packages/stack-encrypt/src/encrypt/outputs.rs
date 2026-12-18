@@ -125,8 +125,8 @@ pub(crate) fn take_label(
 
 /// Take the outputs of the field `name` out of an encrypted record.
 ///
-/// A record with no entry of that name gives `None`. The caller refuses
-/// that record with `field_missing`.
+/// A record with no entry of that name gives `None`. The record then does
+/// not open that field.
 ///
 /// # Errors
 ///

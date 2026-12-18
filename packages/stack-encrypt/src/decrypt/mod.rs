@@ -42,7 +42,7 @@
 //! | [`a.partition(value)`](crate::encrypt::Declaration::partition) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.bind(value)`](crate::encrypt::Declaration::bind) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
-//! | A [record](crate::encrypt::record()) | Each field of the record, as its declaration opens it. An encrypted record that lacks a field is refused with `field_missing`. The result is a map of each field under its name |
+//! | A [record](crate::encrypt::record()) | Each field that the encrypted record has, as its declaration opens it. A field that the encrypted record lacks is not opened, and is not refused. The result is a map of each opened field under its name |
 //! | [`sequence().each(a)`](crate::encrypt::sequence()) | What `a` opens, for each element. The result is a sequence |
 //!
 //! The value of a [label](crate::context::label()) is in the encrypted
