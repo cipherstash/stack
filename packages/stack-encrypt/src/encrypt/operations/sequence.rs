@@ -23,9 +23,11 @@ use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
 use crate::encrypt::record::{FieldContext, Has, TakesTheBind, TakesThePartition};
 use crate::encrypt::{
-    outputs, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, FieldDeclaration,
-    PathLabelling, WalkError,
+    outputs, Bind, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
+    FieldDeclaration, IndexDeclaration, Indexed, Partition, Passthrough, Path, PathLabelling,
+    Record, WalkError, WithField,
 };
+use crate::target::Equality;
 use crate::{CipherText, ContextPiece, KeysetCipher, Pending, Protected, StackCipherText};
 
 /// What [`sequence()`] returns: a sequence declaration that is not
@@ -193,8 +195,10 @@ pub struct Sequence;
 /// When a `sequence()` is a field of a record, the declaration given to
 /// `each(..)` follows the rules of a field. See [`FieldDeclaration`].
 ///
-/// A `sequence()` cannot be a side of a [`zip`](Declaration::zip). A
-/// declaration that is data has no form for a `sequence()`: a
+/// A `sequence()` takes no [`index`](Declaration::index): the index goes on
+/// the ciphertext inside `each(..)`. A [query](Declaration::query) is not
+/// the declaration of an element: a query takes one value. See
+/// [`ElementDeclaration`]. A declaration that is data has no form for a `sequence()`: a
 /// `DynamicDeclaration` is never one.
 //
 // For maintainers: two decision records give the reasons for the rule in
@@ -214,12 +218,121 @@ impl Sequence {
     /// and encrypts one element at a time. The encrypted value is a
     /// sequence too: each element of it is what `each` returns for that
     /// element.
+    ///
+    /// `each` takes every declaration but a
+    /// [query](crate::encrypt::Declaration::query). See
+    /// [`ElementDeclaration`].
     pub fn each<D>(self, each: D) -> Each<D>
     where
-        D: Declaration,
+        D: ElementDeclaration,
     {
         Each(each)
     }
+}
+
+/// A declaration that [`each`](Sequence::each) takes: the declaration of
+/// each element of a sequence.
+///
+/// Every declaration has this trait but a
+/// [query](crate::encrypt::Declaration::query). A query takes one value,
+/// and the compiler checks the type of that value against the index
+/// ([`Supports`](crate::op::Supports)). The compiler does not check the
+/// type of each element of a sequence. So a query is not the declaration
+/// of an element, and `sequence().each(..)` of a query does not compile:
+///
+/// ```compile_fail
+/// use stack_encrypt::encrypt::{ciphertext, equality, sequence, Declaration as _};
+/// use stack_encrypt::{op, segment};
+///
+/// let tag = ciphertext().index(equality()).path(segment!("tags"));
+/// let queries = sequence().each(tag.query::<op::Eq>());
+/// ```
+///
+/// Make one query for each value.
+///
+/// A function that returns a declaration as `impl EncryptionDeclaration`
+/// names this trait too, when the declaration is given to `each(..)`:
+///
+/// ```
+/// use stack_encrypt::encrypt::{
+///     ciphertext, sequence, Declaration as _, ElementDeclaration, EncryptionDeclaration,
+///     Encrypts,
+/// };
+/// use stack_encrypt::segment;
+///
+/// fn tag() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+///        + Encrypts<String>
+///        + ElementDeclaration
+///        + Clone {
+///     ciphertext().path(segment!("users")).path(segment!("tags"))
+/// }
+///
+/// let tags = sequence().each(tag());
+/// # let _ = tags;
+/// ```
+///
+/// This trait is a bound of [`each`](Sequence::each). Only this crate
+/// implements it. The text of the trait is what the compiler says for a
+/// declaration that does not have it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be the declaration of each element of a sequence",
+    label = "`each(..)` takes the declaration of one element",
+    note = "a query takes one value: make one query for each value",
+    note = "a function that returns `impl EncryptionDeclaration` names `ElementDeclaration` too, for `each(..)`"
+)]
+pub trait ElementDeclaration: Declaration {}
+
+// Each operation but the query is the declaration of an element. A record
+// and a sequence are too, with what is inside them.
+
+impl ElementDeclaration for Ciphertext {}
+
+impl ElementDeclaration for Passthrough {}
+
+impl ElementDeclaration for Equality {}
+
+impl ElementDeclaration for Record {}
+
+impl ElementDeclaration for Sequence {}
+
+impl<D> ElementDeclaration for Each<D> where D: ElementDeclaration {}
+
+impl<A, D> ElementDeclaration for WithField<A, D>
+where
+    A: Declaration,
+    D: Declaration,
+{
+}
+
+// An index and each component of a context keep what the declaration
+// inside them is. So a query with a path or a partition is still a query.
+
+impl<A, I> ElementDeclaration for Indexed<A, I>
+where
+    A: ElementDeclaration,
+    I: IndexDeclaration,
+{
+}
+
+impl<A, P> ElementDeclaration for Path<A, P>
+where
+    A: ElementDeclaration,
+    Path<A, P>: Declaration,
+{
+}
+
+impl<A, P> ElementDeclaration for Partition<A, P>
+where
+    A: ElementDeclaration,
+    Partition<A, P>: Declaration,
+{
+}
+
+impl<A, B> ElementDeclaration for Bind<A, B>
+where
+    A: ElementDeclaration,
+    Bind<A, B>: Declaration,
+{
 }
 
 impl PrivateTrait for Sequence {}

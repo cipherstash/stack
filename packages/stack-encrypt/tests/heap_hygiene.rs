@@ -842,6 +842,57 @@ fn a_typed_query_leaves_no_plaintext_on_the_heap() {
     );
 }
 
+/// A declaration with the equality index walks a value once, into the sink
+/// of its ciphertext and the sink of its term. A value given by value is
+/// the declaration's to wipe. The term's sink keeps the normalized scalar
+/// in a wrapper that wipes it, until the term is derived. A query copies a
+/// value given by reference, prepares the copy before any key is
+/// requested, and wipes it. Decrypt reads the ciphertext and not the
+/// term.
+#[test]
+fn a_declaration_with_an_index_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    use stack_encrypt::encrypt::{
+        ciphertext, equality, Declaration as _, EncryptionDeclaration as _,
+    };
+    use stack_encrypt::{op, segment};
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let email = ciphertext()
+        .index(equality())
+        .path(segment!("users"))
+        .path(segment!("email"));
+
+    let value = marked("indexed");
+    let stored = watched("declaration with an index (encrypt)", || {
+        rt.block_on(async { email.encrypt(value, &keyset).await.unwrap() })
+    });
+
+    // The caller's own value stays alive across the watch: the query works
+    // on its copy.
+    let query = marked("indexed");
+    let _ = watched("declaration with an index (query)", || {
+        rt.block_on(async {
+            email
+                .query::<op::Eq>()
+                .encrypt(query.as_str(), &keyset)
+                .await
+                .unwrap()
+        })
+    });
+    drop(query);
+
+    let opened: String = watched("declaration with an index (decrypt)", || {
+        rt.block_on(async { email.decrypt(stored, &cipher).await.unwrap() })
+    });
+    assert_eq!(
+        opened,
+        marked("indexed"),
+        "the watched declaration should open the value that it sealed"
+    );
+}
+
 /// A call built through a default keyset that the cipher has not loaded
 /// yet keeps what it needs of its plaintext until the pending has loaded
 /// the keyset: a normalized scalar, a copy of a match text, an order
@@ -907,6 +958,26 @@ fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() 
         let _: OreTerm<String> = rt
             .block_on(async {
                 text.encrypt_into_with_context(&keyset, nonempty!("users/surname"))
+                    .with_credential(credential())
+                    .await
+            })
+            .unwrap();
+    });
+
+    let cipher = not_loaded();
+    let keyset = cipher.default_keyset();
+    let text = marked("declared equality");
+    watched("declaration with an index (keyset not loaded)", || {
+        use stack_encrypt::encrypt::{
+            ciphertext, equality, Declaration as _, EncryptionDeclaration as _,
+        };
+        let _ = rt
+            .block_on(async {
+                ciphertext()
+                    .index(equality())
+                    .path(stack_encrypt::segment!("users"))
+                    .encrypt(text, &keyset)
+                    .pending()
                     .with_credential(credential())
                     .await
             })

@@ -1,10 +1,10 @@
 //! The context that a declaration says: [`OuterContext`].
 
 use crate::context::path::PATH;
-use crate::context::{named, value_in, GivenComponents};
+use crate::context::{frame_of, named, value_in, GivenComponents};
 use crate::encrypt::outputs;
 use crate::error::refusal::{self, Reason};
-use crate::{ContextPiece, Descriptor, Error, StackCipherText};
+use crate::{ContextPiece, Descriptor, Error, PassthroughFrame, StackCipherText};
 
 /// The accumulator of the fold of a declaration: the context that the
 /// declaration says.
@@ -310,26 +310,38 @@ impl OuterContext {
         self
     }
 
+    /// Every path, in the order of a context: the paths of each record,
+    /// then the paths of the declaration. The context of a term and the
+    /// label of the path each read the paths here. So the two have one
+    /// order.
+    fn all_paths(&self) -> impl Iterator<Item = &Component> {
+        self.record_paths.iter().chain(self.paths.iter().rev())
+    }
+
     /// The segments of the path that are a label, in the order of the
     /// declaration.
     fn path_label(&self) -> Vec<ContextPiece<'static>> {
-        self.record_paths
-            .iter()
-            .chain(self.paths.iter().rev())
+        self.all_paths()
             .filter(|path| path.label.is_some())
             .filter_map(|path| path.value.clone())
             .collect()
     }
 
-    /// Each label and its value, for a ciphertext to write beside its
-    /// output: the path, then each partition, then each bind.
-    ///
-    /// The label of the path is the list of its labelled segments, under
-    /// the key `path`. The label of a partition or a bind is its value,
-    /// under its name.
-    pub(crate) fn labels(&self) -> Vec<(&'static str, ContextPiece<'static>)> {
+    /// The label of the path and its value: the list of the labelled
+    /// segments, under the key `path`. `None` when no segment of the path
+    /// is a label.
+    fn label_of_the_path(&self) -> Option<(&'static str, ContextPiece<'static>)> {
         let segments = self.path_label();
-        let path = (!segments.is_empty()).then_some((PATH, ContextPiece::List(segments)));
+        (!segments.is_empty()).then_some((PATH, ContextPiece::List(segments)))
+    }
+
+    /// Each label and its value: the path, then each partition, then each
+    /// bind.
+    ///
+    /// The label of the path is [`label_of_the_path`](Self::label_of_the_path).
+    /// The label of a partition or a bind is its value, under its name.
+    pub(crate) fn labels(&self) -> Vec<(&'static str, ContextPiece<'static>)> {
+        let path = self.label_of_the_path();
         let named = self.partitions.iter().rev().chain(self.binds.iter().rev());
         let named = named.filter_map(|component| {
             let key = component.label?;
@@ -339,12 +351,26 @@ impl OuterContext {
         path.into_iter().chain(named).collect()
     }
 
+    /// The frame of the value of each label, under its key, in the order of
+    /// [`labels`](Self::labels). A ciphertext writes these nodes after its
+    /// output. A query writes them before its term. So a query has every
+    /// label of the stored value, with the same bytes and in the same order.
+    ///
+    /// # Errors
+    ///
+    /// `label_kind` when the value of a label has no frame. No public call
+    /// reaches this refusal: the compiler refuses a label whose value has no
+    /// frame. See [`frame_of`].
+    pub(crate) fn label_frames(&self) -> Result<Vec<(&'static str, PassthroughFrame)>, Error> {
+        self.labels()
+            .into_iter()
+            .map(|(key, value)| frame_of(&value).map(|frame| (key, frame)))
+            .collect()
+    }
+
     /// The paths and the partitions, in the order of a context.
     fn in_a_term(&self) -> impl Iterator<Item = &Component> {
-        self.record_paths
-            .iter()
-            .chain(self.paths.iter().rev())
-            .chain(self.partitions.iter().rev())
+        self.all_paths().chain(self.partitions.iter().rev())
     }
 
     /// Every component, in the order of a context.
@@ -353,7 +379,6 @@ impl OuterContext {
     }
 
     /// The context of a term, or `None` when it has no component.
-    #[cfg(test)]
     pub(crate) fn term(&self) -> Option<ContextPiece<'static>> {
         tree(self.in_a_term())
     }
@@ -726,6 +751,46 @@ mod tests {
             assert!(
                 is_internal(&field),
                 "a record that is refused should refuse its fields"
+            );
+        }
+    }
+
+    mod given_the_context_of_a_term {
+        use super::*;
+
+        #[test]
+        fn lists_the_paths_of_the_record_and_the_field_in_order_then_the_partition() {
+            // A field with the paths `profile` and `email`, of a record
+            // with the paths `org` and `users`, and a partition.
+            let outer = OuterContext::empty()
+                .preceded_by_partition(Some(tenant("acme")), None)
+                .in_record(with_paths(["org", "users"]))
+                .preceded_by_path(text("email"))
+                .preceded_by_path(text("profile"));
+
+            assert_eq!(
+                outer.term(),
+                Some(pair(
+                    pair(
+                        pair(pair(text("org"), text("users")), text("profile")),
+                        text("email")
+                    ),
+                    tenant("acme")
+                )),
+                "the context of the term should be the paths in order, then the partition"
+            );
+        }
+
+        #[test]
+        fn takes_a_segment_that_a_label_refuses() {
+            // `2fa` starts with a digit. The rule of a `Label` refuses it,
+            // and a path takes it.
+            let outer = with_paths(["users", "2fa"]);
+
+            assert_eq!(
+                outer.term(),
+                Some(pair(text("users"), text("2fa"))),
+                "the context of the term should have the segment as it is"
             );
         }
     }

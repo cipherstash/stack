@@ -83,6 +83,7 @@ where
 /// | With a partition or a bind | When the value is in the declaration |
 /// | With a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
 /// | A record | No |
+/// | [`equality()`](crate::encrypt::equality()) alone, or a [query](crate::encrypt::Declaration::query) | No |
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | Yes, when `a` can be a field. The path of `a` is then the path of the field |
 ///
 /// A field must also take the partition and the bind of its record: see
@@ -126,7 +127,15 @@ impl<PathLabel> FieldDeclaration<PathLabel> for Passthrough {}
 /// What the path of a field is over: a
 /// [`ciphertext()`](crate::encrypt::ciphertext), or an earlier path of
 /// the same kind. Only this crate implements it.
+///
+/// The text of the trait is what the compiler says for a path over
+/// another declaration, such as a record or a query.
 #[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` with a path cannot be a field of a record",
+    label = "a field with a path is a ciphertext, with or without an index",
+    note = "a record, a term alone, and a query are not fields of a record"
+)]
 pub trait UnderAFieldPath<PathLabel>: Declaration + FieldContext {}
 
 /// The context of a field, from the components that the field has: its

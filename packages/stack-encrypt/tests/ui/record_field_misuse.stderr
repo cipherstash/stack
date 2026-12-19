@@ -165,22 +165,13 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
    = help: the trait `PartitionDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>`
    = note: a partition on a record is the partition of every field, after the path of the field
    = note: a field with a partition or a bind of its own takes no partition from its record
-help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: PartitionDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
    = note: required for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>` to implement `TakesThePartition<Has>`
 note: required by a bound in `field`
   --> src/encrypt/record/mod.rs
@@ -207,22 +198,13 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the trait `PartitionDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
    = note: a partition on a record is the partition of every field, after the path of the field
    = note: a field with a partition or a bind of its own takes no partition from its record
-help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: PartitionDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
    = note: required for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` to implement `TakesThePartition<Has>`
 note: required by a bound in `field`
   --> src/encrypt/record/mod.rs
@@ -249,31 +231,12 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
    = note: a bind on a record is the bind of every field, after the path and the partition of the field
    = note: a field with a bind of its own takes no bind from its record
-help: the following other types implement trait `BindDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: BindDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
-   |
-  ::: src/encrypt/adapters/partition.rs
-   |
-   | / impl<A, P> BindDeclaration for Partition<A, P>
-   | | where
-   | |     A: BindDeclaration,
-   | |     P: IntoPartition,
-   | |     P::Given<A::GivenPartitions>: AtMostFour,
-   | |_____________________________________________^ `Partition<A, P>`
+   = help: the following other types implement trait `BindDeclaration`:
+             Partition<A, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
    = note: required for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` to implement `TakesTheBind<Has>`
 note: required by a bound in `field`
   --> src/encrypt/record/mod.rs

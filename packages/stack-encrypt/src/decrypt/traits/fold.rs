@@ -23,7 +23,8 @@ use crate::{Pending, StackCipherText};
 /// | [`ciphertext()`](crate::encrypt::ciphertext) | Yes: it opens the sealed value, under `c` |
 /// | [`passthrough()`](crate::encrypt::passthrough) | Yes: it reads the value in the clear, under `passthrough` |
 /// | `a` with a path, a partition or a bind | When `a` has it |
-/// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | When `a` has it. `b` is not opened |
+/// | [`a.index(i)`](crate::encrypt::Declaration::index) | When `a` has it. The term is not read |
+/// | [`equality()`](crate::encrypt::equality()), a term alone | No: a term opens nothing |
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | When `a` has it. `a` opens each element |
 /// | A [record](crate::encrypt::record()) with a field | When each field has it. Each field opens as its declaration says |
 pub trait DecryptFold: Declaration {

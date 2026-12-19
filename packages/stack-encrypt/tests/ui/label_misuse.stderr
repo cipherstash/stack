@@ -325,22 +325,13 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a partition
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
    = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
-help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/adapters/path.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: PartitionDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
-   |
-  ::: src/encrypt/record/mod.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |

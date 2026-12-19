@@ -71,22 +71,13 @@ error[E0277]: `stack_encrypt::encrypt::Record` does not take a partition
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
    = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
-help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: PartitionDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |
@@ -107,24 +98,13 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = note: a value in the clear takes no path
    = note: a record takes its paths first: before its partition, its bind and its fields
    = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
-help: the following other types implement trait `PathDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl PathDeclaration for Record {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   | / impl<A, P> PathDeclaration for Path<A, P>
-   | | where
-   | |     A: PathDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<A, P>`
-   |
-  ::: src/encrypt/operations/ciphertext.rs
-   |
-   |   impl PathDeclaration for Ciphertext {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   = help: the following other types implement trait `PathDeclaration`:
+             IndexQuery<I, Op>
+             Indexed<A, I>
+             stack_encrypt::Equality
+             stack_encrypt::encrypt::Ciphertext
+             stack_encrypt::encrypt::Path<A, P>
+             stack_encrypt::encrypt::Record
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -151,22 +131,13 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
    = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
-help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: PartitionDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |
@@ -193,31 +164,12 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = note: a declaration takes one bind, and a value in the clear takes none
    = note: a record takes its bind after its paths and its partition, and before its fields
    = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
-help: the following other types implement trait `BindDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: BindDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
-   |
-  ::: src/encrypt/adapters/partition.rs
-   |
-   | / impl<A, P> BindDeclaration for Partition<A, P>
-   | | where
-   | |     A: BindDeclaration,
-   | |     P: IntoPartition,
-   | |     P::Given<A::GivenPartitions>: AtMostFour,
-   | |_____________________________________________^ `Partition<A, P>`
+   = help: the following other types implement trait `BindDeclaration`:
+             Partition<A, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -244,24 +196,13 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = note: a value in the clear takes no path
    = note: a record takes its paths first: before its partition, its bind and its fields
    = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
-help: the following other types implement trait `PathDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl PathDeclaration for Record {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   | / impl<A, P> PathDeclaration for Path<A, P>
-   | | where
-   | |     A: PathDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<A, P>`
-   |
-  ::: src/encrypt/operations/ciphertext.rs
-   |
-   |   impl PathDeclaration for Ciphertext {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   = help: the following other types implement trait `PathDeclaration`:
+             IndexQuery<I, Op>
+             Indexed<A, I>
+             stack_encrypt::Equality
+             stack_encrypt::encrypt::Ciphertext
+             stack_encrypt::encrypt::Path<A, P>
+             stack_encrypt::encrypt::Record
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -288,22 +229,13 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
    = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
-help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: PartitionDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |
@@ -330,22 +262,13 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = note: a declaration takes one partition, and a value in the clear takes none
    = note: a record takes its partition after its paths, and before its bind and its fields
    = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
-help: the following other types implement trait `PartitionDeclaration`
-  --> src/encrypt/record/mod.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
-   |
-  ::: src/encrypt/adapters/path.rs
-   |
-   |   impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: PartitionDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |

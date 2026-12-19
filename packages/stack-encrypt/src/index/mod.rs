@@ -213,7 +213,7 @@ use stack_kms::MaybeSend;
 
 use crate::target::core::Term;
 use crate::target::{DecryptField, Decryptable, Decryption};
-use crate::{Error, KeysetCipher, Pending};
+use crate::{ContextPiece, Error, KeysetCipher, Pending};
 
 // The version suffix (`/v1`, `/v2`) versions the *derivation* (domain +
 // input framing), not the crate. Any change to the bytes a term derives from must bump it: a changed
@@ -2163,18 +2163,35 @@ impl<K> KeysetCipher<'_, K> {
         normalized: Normalized,
         descriptor: NonEmpty<impl IntoPrfContext<'c>>,
     ) -> Pending<'_, EqualityTerm, K> {
+        self.equality_term_in(normalized, descriptor.into_prf_context().into_owned())
+    }
+
+    /// The equality term of one normalized scalar, under the context of a
+    /// term that a declaration gives: its paths and its partitions. The
+    /// PRF is the one that every other equality term goes through.
+    pub(crate) fn equality_term_under(
+        &self,
+        normalized: Normalized,
+        context: ContextPiece<'static>,
+    ) -> Pending<'_, EqualityTerm, K> {
+        self.equality_term_in(normalized, context.into_prf_context())
+    }
+
+    /// The equality term of `normalized` under the encoded `context`: now
+    /// when the keyset is loaded, or when the pending has loaded it.
+    fn equality_term_in(
+        &self,
+        normalized: Normalized,
+        context: Context<'static>,
+    ) -> Pending<'_, EqualityTerm, K> {
         match self.loaded_state() {
             Some(keyset) => {
-                let term =
-                    equality_of_normalized(&keyset.prf, normalized, descriptor.into_prf_context());
+                let term = equality_of_normalized(&keyset.prf, normalized, context);
                 Pending::ready(self, term.map_err(Error::from))
             }
-            None => {
-                let context = descriptor.into_prf_context().into_owned();
-                self.deferred(move |keyset| {
-                    equality_of_normalized(&keyset.prf, normalized, context).map_err(Error::from)
-                })
-            }
+            None => self.deferred(move |keyset| {
+                equality_of_normalized(&keyset.prf, normalized, context).map_err(Error::from)
+            }),
         }
     }
 

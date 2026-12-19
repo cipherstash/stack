@@ -10,12 +10,10 @@ use recipher_aead::{
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::frame_of;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PathDeclaration, PathLabelling, WalkError,
-    ZipDeclaration,
 };
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
@@ -53,6 +51,11 @@ pub struct Ciphertext;
 /// A ciphertext needs a context. So this declaration cannot run until an
 /// adapter gives it one, such as
 /// [`path`](crate::encrypt::Declaration::path).
+///
+/// A ciphertext cannot be searched. To search, give it an index before its
+/// path, such as `ciphertext().index(equality())`. The term of the index
+/// is written beside `c`, from the same walk of the value. See
+/// [`index`](crate::encrypt::Declaration::index).
 pub fn ciphertext() -> Ciphertext {
     Ciphertext
 }
@@ -105,7 +108,7 @@ impl CiphertextSink<'_> {
 }
 
 /// The error for a value that is not a scalar or a null.
-fn not_a_scalar() -> WalkError {
+pub(crate) fn not_a_scalar() -> WalkError {
     EncryptError::Shape(Refusal::new(
         Unencryptable::NotAScalar,
         PlacePath::new(Vec::new()),
@@ -253,7 +256,8 @@ impl Under {
     ///   too long.
     /// - `label_kind` when the value of a label has no frame. No public
     ///   call reaches this refusal: the compiler refuses a label whose
-    ///   value has no frame. See [`frame_of`].
+    ///   value has no frame. See
+    ///   [`OuterContext::label_frames`].
     fn new(outer: &OuterContext) -> Result<Self, Error> {
         outer.check()?;
         let context = outer
@@ -262,11 +266,7 @@ impl Under {
         let descriptor = Descriptor::from_piece(&context);
         descriptor.check()?;
         let aad = context.clone().into_aad().into_owned();
-        let labels = outer
-            .labels()
-            .into_iter()
-            .map(|(key, value)| frame_of(&value).map(|frame| (key, frame)))
-            .collect::<Result<_, _>>()?;
+        let labels = outer.label_frames()?;
         Ok(Self {
             context,
             descriptor,
@@ -282,9 +282,6 @@ impl PathDeclaration for Ciphertext {}
 
 /// The first segment of a path can be a label, or not.
 impl<Segment> PathLabelling<Segment> for Ciphertext {}
-
-/// A ciphertext can be a side of a `zip`.
-impl ZipDeclaration for Ciphertext {}
 
 #[cfg(test)]
 mod tests {
