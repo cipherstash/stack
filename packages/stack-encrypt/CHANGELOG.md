@@ -128,13 +128,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A declaration no longer gives `PlanError::EmptyComponent`. The older
     context code still does, for an empty `Scope` or `Bind`.
   - `TenantId` and `UniqueId` no longer implement `MaybeEmpty`.
-  - Two refusals of a value from the caller still come when the call runs,
-    after the value is walked and before any key is requested. A context
-    that is too long for a key descriptor is refused with
+  - One refusal of a value from the caller still comes when the call
+    runs. The refusal comes after the value is walked, before any key is
+    requested. A context that is too long for a key descriptor is refused with
     `Error::DescriptorTooLong`. A long value from the caller can cause it,
     because a partition and a bind are still in the descriptor (#1566). A
-    labelled value that has no form in a frame is refused with
-    `label_kind`.
+    labelled value with no form beside the ciphertext no longer compiles:
+    the next entry says how.
+- **Breaking: a label takes only a value whose type has a form beside
+  the ciphertext (#2130).** Encryption writes the value of a labelled
+  `TenantId` or `UniqueId` beside the ciphertext. The compiler now checks
+  the type of that value. Before, the call checked the context of the
+  value when the call ran, after the value was walked. So a label whose
+  type is not in the list below changes in one of two ways:
+  - **A label that worked before no longer compiles** when the context of
+    its value was text, bytes, an integer, or a list of those. The label
+    was written, and the value opened. A type of the caller's own whose
+    context is text is one example, such as a `Region` that gives `"eu"`.
+    A pair, an `Option`, and a `ContextPiece` in a `NonEmpty` are others,
+    such as `TenantId(NonEmpty::new(("eu", 7u64))?)`.
+  - **A label that was refused before no longer compiles** when the
+    context of its value was of any other kind, such as the unit context.
+    The call was refused with the reason `label_kind`.
+  - The new trait `context::LabelValue` says what a label takes. Only
+    this crate implements it. A label takes:
+    - an integer, or an integer in a `NonEmpty`;
+    - text in a `NonEmpty`: a `&str` or a `String`;
+    - bytes in a `NonEmpty`: a `&[u8]`, a `Vec<u8>`, a `Cow<[u8]>`, a
+      `[u8; N]`, or a `&[u8; N]`;
+    - a `dynamic::DynamicValue`.
+  - The rule is the same for a label in the declaration and for a `given`
+    one. The compiler says "a label cannot have a value of the type `..`".
+  - For a label that worked before, label the text, the bytes, or the
+    integer inside the type instead: `label(TenantId(nonempty!("eu")))`,
+    or `label(given::<TenantId<NonEmpty<String>>>())`. Give the label the
+    context that the old type gave. Then the stored values open as before.
+    No type in the list gives a pair or a list, except a `DynamicValue`
+    read from data.
+  - For a label that was refused before, label a value from the list, or
+    do not label the component. A partition or a bind that is not a label
+    still takes a type of the caller's own.
+  - No stored byte changes. A label that compiles is written as before.
+- **A record refuses a stored record whose copies of one label differ
+  (#2130).** A labelled partition or bind of a record is a label of every
+  field. Each ciphertext field stores a copy of it, and a field that is a
+  `sequence()` stores a copy in each element. To decrypt, the record now
+  compares the copies before any key is requested.
+  - A stored record that opened before is now refused with
+    `Error::ContextMismatch` when two copies of one label of the record
+    have two values. That happens when a field, or an element of a
+    sequence field, was moved from a record of another tenant or another
+    row. The record must also have another copy of the label. Before, each
+    field opened under its own copy, and the record had the fields of two
+    tenants.
+  - The copies are read in the order of the declaration. The first copy
+    that is read as a value is the one that the others must equal. The
+    error has the first copy that differs from that one. A field in the
+    clear, a field with no copy, and a copy that is not a value are
+    skipped.
+  - A label of a field's own is not compared. A field in the clear stores
+    no copy. A batch, `sequence().each(record()..)`, checks each row alone.
+  - A record with one ciphertext field has one copy. A field moved into
+    it has nothing to differ from. A whole stored record of another tenant
+    has copies that agree. When the label is `given`, both still open.
+    `expect(..)` refuses them, as before.
+  - Encryption does not change, and no stored byte changes.
 - **Breaking: a sink has one trait for each shape that it takes.**
   `recipher-aead` split its `Sink` trait, and this crate follows. No
   stored or wire byte changes, and no value is accepted or refused that

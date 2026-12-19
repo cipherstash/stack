@@ -4,7 +4,7 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::context::named;
-use crate::context::{Given, IntoPartition, Label, Labelled};
+use crate::context::{Given, IntoPartition, Label, LabelValue, Labelled};
 use crate::{ContextPiece, IntoContext, IntoNonEmpty};
 
 /// The name of a [`TenantId`] in a context.
@@ -73,13 +73,20 @@ pub struct TenantId<T>(#[non_sensitive] pub T);
 
 impl<T> PrivateTrait for TenantId<T> {}
 
-/// A labelled tenant ID is a label. Its node is under `tenant_id`.
-impl<T> Label for Labelled<TenantId<T>> {
+/// A labelled tenant ID is a label. Its node is under `tenant_id`. The type of
+/// its value has a form there: see [`LabelValue`].
+impl<T> Label for Labelled<TenantId<T>>
+where
+    T: LabelValue,
+{
     const KEY: &'static str = TENANT_ID;
 }
 
 /// So is a labelled tenant ID that the caller gives.
-impl<T> Label for Labelled<Given<TenantId<T>>> {
+impl<T> Label for Labelled<Given<TenantId<T>>>
+where
+    T: LabelValue,
+{
     const KEY: &'static str = TENANT_ID;
 }
 

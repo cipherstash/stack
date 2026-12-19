@@ -48,14 +48,20 @@ use crate::ContextPiece;
 /// is refused before any key is requested. A declaration that names a
 /// label refuses an encrypted value that does not have it.
 ///
+/// A labelled partition or bind of a [record](crate::encrypt::record())
+/// is a label of every ciphertext field. Each one stores a copy. The record
+/// refuses a stored record whose copies have two values, before any key is
+/// requested. The docs of `record()` say what that check does not find.
+///
 /// [`label`] makes a label from these values:
 ///
 /// | Type | Allowed |
 /// |---|---|
 /// | A path segment, from [`segment!`](crate::segment) | Yes |
-/// | A [`TenantId`](crate::context::TenantId) | Yes |
-/// | A [`UniqueId`](crate::context::UniqueId) | Yes |
+/// | A [`TenantId`](crate::context::TenantId) whose value has [`LabelValue`] | Yes |
+/// | A [`UniqueId`](crate::context::UniqueId) whose value has [`LabelValue`] | Yes |
 /// | A [`given`](crate::context::given()) one of those | Yes |
+/// | A `TenantId` or a `UniqueId` of a type of the caller's own | No. See [`LabelValue`] |
 /// | Any other value | No |
 ///
 /// Only this crate implements this trait.
@@ -67,6 +73,123 @@ pub trait Label: PrivateTrait {
     /// The key of the label's node in the encrypted value.
     #[doc(hidden)]
     const KEY: &'static str;
+}
+
+/// A value that a labelled [`TenantId`](crate::context::TenantId) or a
+/// labelled [`UniqueId`](crate::context::UniqueId) takes.
+///
+/// Encryption writes the value of a label beside the ciphertext, in the
+/// clear. So the value needs a form there. The compiler checks that the
+/// type of the value has one:
+///
+/// | Type | Allowed |
+/// |---|---|
+/// | An integer, from `u8` to `u128` and from `i8` to `i128` | Yes |
+/// | An integer in a [`NonEmpty`](crate::NonEmpty) | Yes |
+/// | Text in a `NonEmpty`: a `&str` or a `String` | Yes |
+/// | Bytes in a `NonEmpty`: a `&[u8]`, a `Vec<u8>`, a `Cow<[u8]>`, a `[u8; N]`, or a `&[u8; N]` | Yes |
+/// | A value read from data: a `DynamicValue`, with the `dynamic` feature | Yes |
+/// | A type of the caller's own | No |
+/// | Any other type, such as a pair, an `Option`, or a `ContextPiece` in a `NonEmpty` | No |
+///
+/// The compiler goes by the type, not by the context that a value gives.
+/// So a type of the caller's own does not compile, even when its context
+/// is text, bytes, or an integer. Label the text, the bytes, or the
+/// integer inside the type instead. A value with the same context gives
+/// the same stored bytes.
+///
+/// A partition or a bind that is not a label takes a type of the caller's
+/// own too. Only a label has this rule.
+///
+/// ```
+/// use stack_encrypt::context::{given, label, TenantId, UniqueId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::{nonempty, segment, NonEmpty};
+///
+/// let email = ciphertext()
+///     .path(segment!("users"))
+///     .partition(label(TenantId(nonempty!("acme"))))
+///     .bind(label(given::<UniqueId<u128>>()));
+///
+/// let name = ciphertext()
+///     .path(segment!("users"))
+///     .partition(label(given::<TenantId<NonEmpty<String>>>()));
+/// # let _ = (email, name);
+/// ```
+///
+/// A type of the caller's own does not compile as the value of a label:
+///
+/// ```compile_fail,E0277
+/// use stack_encrypt::context::{label, TenantId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::{segment, ContextPiece, IntoContext, MaybeEmpty, NonEmpty};
+///
+/// struct Region;
+///
+/// impl IntoContext<'static> for Region {
+///     fn into_context(self) -> ContextPiece<'static> {
+///         ContextPiece::Text("eu".into())
+///     }
+/// }
+///
+/// impl MaybeEmpty for Region {
+///     fn is_empty(&self) -> bool {
+///         false
+///     }
+/// }
+///
+/// let region = NonEmpty::new(Region).expect("a region is not empty");
+/// let email = ciphertext()
+///     .path(segment!("users"))
+///     .partition(label(TenantId(region)));
+/// ```
+///
+/// Only this crate implements this trait.
+#[diagnostic::on_unimplemented(
+    message = "a label cannot have a value of the type `{Self}`",
+    label = "a label takes an integer, or text or bytes that are not empty",
+    note = "put text or bytes in a `NonEmpty`, such as `nonempty!(\"acme\")`",
+    note = "encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there",
+    note = "a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it",
+    note = "a partition or a bind that is not a label takes a type of your own"
+)]
+pub trait LabelValue: PrivateTrait {}
+
+/// An integer has a form beside the ciphertext: an integer of the same
+/// width.
+macro_rules! integers_are_label_values {
+    ($($integer:ty),*) => {$(
+        impl LabelValue for $integer {}
+        impl in_a_non_empty::HasAForm for $integer {}
+    )*};
+}
+
+integers_are_label_values!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128);
+
+/// Text, bytes, and an integer in a `NonEmpty` have a form beside the
+/// ciphertext.
+// The compiler reports the message of `LabelValue` for a `NonEmpty` of
+// another type, and not the bound of this impl.
+#[diagnostic::do_not_recommend]
+impl<T> LabelValue for crate::NonEmpty<T> where T: in_a_non_empty::HasAForm {}
+
+/// The types whose every value has a form beside the ciphertext. The
+/// module is private, so no other crate can name the trait.
+mod in_a_non_empty {
+    use std::borrow::Cow;
+
+    /// A type whose every value has a form beside the ciphertext. Each
+    /// type here has `IntoContext`. The context of each is text, bytes, or
+    /// an integer.
+    pub trait HasAForm {}
+
+    impl HasAForm for &str {}
+    impl HasAForm for String {}
+    impl HasAForm for &[u8] {}
+    impl HasAForm for Vec<u8> {}
+    impl HasAForm for Cow<'_, [u8]> {}
+    impl<const N: usize> HasAForm for [u8; N] {}
+    impl<const N: usize> HasAForm for &[u8; N] {}
 }
 
 /// A value that is also a label. [`label`] returns it.
@@ -190,6 +313,13 @@ where
 ///         .pending()
 /// }
 /// ```
+///
+/// In a [record](crate::encrypt::record()), each ciphertext field stores a
+/// copy of a label of the record. The record compares the copies before
+/// any key is requested.
+///
+/// The value of a labelled `TenantId` or `UniqueId` is written beside the
+/// ciphertext. So its type needs a form there: see [`LabelValue`].
 ///
 /// A label is not a secret. Do not label a value that must not be read.
 pub fn label<P>(value: P) -> Labelled<P>
@@ -409,6 +539,64 @@ mod tests {
             assert!(
                 refused.is_err(),
                 "a label with a second key should be refused, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_a_value_of_each_type_that_a_label_takes {
+        use std::borrow::Cow;
+
+        use super::*;
+        use crate::context::frame_of;
+        use crate::{IntoContext, NonEmpty};
+
+        /// Whether `value` has a frame. The bound lists only the types that
+        /// a label takes.
+        fn has_a_frame<T>(value: T) -> bool
+        where
+            T: LabelValue + IntoContext<'static>,
+        {
+            frame_of(&value.into_context()).is_ok()
+        }
+
+        #[test]
+        fn has_a_frame_for_each_integer() {
+            let integers = [
+                has_a_frame(u8::MAX),
+                has_a_frame(u16::MAX),
+                has_a_frame(u32::MAX),
+                has_a_frame(u64::MAX),
+                has_a_frame(u128::MAX),
+                has_a_frame(i8::MIN),
+                has_a_frame(i16::MIN),
+                has_a_frame(i32::MIN),
+                has_a_frame(i64::MIN),
+                has_a_frame(i128::MIN),
+                has_a_frame(NonEmpty::from(0u64)),
+            ];
+
+            assert!(
+                integers.iter().all(|has| *has),
+                "every integer should have a frame, got: {integers:?}"
+            );
+        }
+
+        #[test]
+        fn has_a_frame_for_text_and_bytes_that_are_not_empty() {
+            let bytes: &'static [u8] = &[1, 2, 3];
+            let text_and_bytes = [
+                has_a_frame(nonempty!("acme")),
+                has_a_frame(NonEmpty::new(String::from("acme")).expect("not empty")),
+                has_a_frame(NonEmpty::new(bytes).expect("not empty")),
+                has_a_frame(NonEmpty::new(bytes.to_vec()).expect("not empty")),
+                has_a_frame(NonEmpty::new(Cow::Borrowed(bytes)).expect("not empty")),
+                has_a_frame(NonEmpty::new([1u8, 2, 3]).expect("not empty")),
+                has_a_frame(NonEmpty::new(&[1u8, 2, 3]).expect("not empty")),
+            ];
+
+            assert!(
+                text_and_bytes.iter().all(|has| *has),
+                "text and bytes should have a frame, got: {text_and_bytes:?}"
             );
         }
     }

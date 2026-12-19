@@ -117,6 +117,38 @@ pub struct Record;
 /// query can select some of the columns of a row. The type that the caller
 /// names decides what a missing field means. See
 /// [A record](crate::encrypt#a-record).
+///
+/// # A label of a record
+///
+/// A partition or a bind of a record can be a
+/// [label](crate::context::label()). Each ciphertext field then stores a
+/// copy of the label, so that one field can be read without the others. A
+/// field that is a [`sequence()`](crate::encrypt::sequence()) stores a
+/// copy in each element. A field in the clear stores none.
+///
+/// To decrypt, the record compares the copies of each of its labels,
+/// before any key is requested. A stored record with two values for one
+/// label is refused with
+/// [`Error::ContextMismatch`](crate::Error::ContextMismatch). So a field
+/// that was moved from the record of another tenant does not open, also
+/// when the caller says no tenant. The record must have another copy of
+/// the label for that: in another ciphertext field, or in another element
+/// of a sequence field.
+///
+/// The check has limits:
+///
+/// - A label of a field's own is not compared. Two fields can each have a
+///   labelled bind of their own, with two values.
+/// - A record with one ciphertext field has one copy, so it has nothing to
+///   compare. A field moved into it opens. For a `given` label, only
+///   [`expect`](crate::decrypt::DecryptCall::expect) refuses that field.
+///   A label with its value in the declaration refuses it already.
+/// - A batch, `sequence().each(record()..)`, checks each row alone. Two
+///   rows of two tenants in one batch are not refused.
+/// - A whole stored record of another tenant has copies that agree. For a
+///   [`given`](crate::context::given()) label, only
+///   [`expect`](crate::decrypt::DecryptCall::expect) refuses that record. A
+///   label with its value in the declaration refuses it already.
 pub fn record() -> Record {
     Record
 }
@@ -339,6 +371,11 @@ pub trait RecordBase: Declaration {
     /// `outer` for a field of this record: with the partition and the
     /// bind of the record, and with its paths.
     fn for_a_field(self, outer: OuterContext) -> OuterContext;
+
+    /// Add the key of each partition and each bind of this record that is
+    /// a label to `keys`. Each ciphertext field stores a copy of each of
+    /// those labels.
+    fn labels(&self, keys: &mut Vec<&'static str>);
 }
 
 impl<A, P> RecordBase for Path<A, P>
@@ -351,6 +388,10 @@ where
     fn for_a_field(self, outer: OuterContext) -> OuterContext {
         outer.in_record(self.preceding(OuterContext::empty()))
     }
+
+    /// A path is not a partition or a bind. The label of a path is not the
+    /// same for every field, so it is not added.
+    fn labels(&self, _: &mut Vec<&'static str>) {}
 }
 
 impl<A, P> RecordBase for Partition<A, P>
@@ -367,6 +408,11 @@ where
         let (record, outer) = self.inside(outer);
         record.for_a_field(outer)
     }
+
+    fn labels(&self, keys: &mut Vec<&'static str>) {
+        self.0.labels(keys);
+        keys.extend(self.1.label());
+    }
 }
 
 impl<A, B> RecordBase for Bind<A, B>
@@ -382,5 +428,10 @@ where
     fn for_a_field(self, outer: OuterContext) -> OuterContext {
         let (record, outer) = self.inside(outer);
         record.for_a_field(outer)
+    }
+
+    fn labels(&self, keys: &mut Vec<&'static str>) {
+        self.0.labels(keys);
+        keys.extend(self.1.label());
     }
 }

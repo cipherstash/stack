@@ -56,6 +56,11 @@ pub(super) fn has_a_form(piece: &ContextPiece<'_>) -> bool {
 
 impl PrivateTrait for DynamicValue {}
 
+/// A value read from data has a form beside the ciphertext. The reader
+/// takes text, bytes, an integer, or a list of those, and each of them has
+/// a form there. So a labelled partition or bind in Rust takes it.
+impl crate::context::LabelValue for DynamicValue {}
+
 /// The value was checked when it was read. So a partition or a bind in
 /// Rust takes it, as it takes a [`NonEmpty`] value.
 impl IntoNonEmpty for DynamicValue {

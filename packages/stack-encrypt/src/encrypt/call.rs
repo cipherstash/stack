@@ -214,15 +214,16 @@ where
     ///
     /// # What is refused when the call runs
     ///
-    /// Two checks of the context still run when the call runs. They run
-    /// after the value is walked, and before any key is requested:
+    /// One check of the context still runs when the call runs. The check
+    /// runs after the value is walked, before any key is requested. A
+    /// context that is too long for a key descriptor
+    /// ([`Descriptor::MAX_LEN`](crate::Descriptor::MAX_LEN) bytes) is
+    /// refused with [`Error::DescriptorTooLong`]. A long value from the
+    /// caller can make it too long.
     ///
-    /// - a context that is too long for a key descriptor
-    ///   ([`Descriptor::MAX_LEN`](crate::Descriptor::MAX_LEN) bytes) is
-    ///   refused with [`Error::DescriptorTooLong`]. A long value from the
-    ///   caller can make it too long;
-    /// - a labelled value that has no form in a frame is refused with the
-    ///   reason `label_kind`. Text, bytes and an integer each have one.
+    /// The value of a label needs a form beside the ciphertext. The
+    /// compiler checks that, with [`LabelValue`](crate::context::LabelValue).
+    /// So no call is refused for it when the call runs.
     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
     where
         V: GivenValues<P>,
