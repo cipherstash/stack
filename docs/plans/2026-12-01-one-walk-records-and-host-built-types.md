@@ -1450,8 +1450,9 @@ empty map, and requests no key. Each row of `sequence().each(record()..)`
 follows the rule on its own.
 
 Two refusals still come before any key is requested. A value that is not
-a map is refused with `not_an_object`. A field that is there twice is
-refused with `repeated_key`.
+a map is refused with `not_an_object`. A field of the declaration that is
+there twice is refused with `repeated_key`. A field that the declaration
+does not name is ignored, also when it is there twice.
 
 - A struct with `#[derive(Decrypt)]` gets `None` for a missing field of an
   `Option` type. Decided on 19 December 2026. The type of the field
