@@ -115,10 +115,16 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// let opened = call.await?;
     /// assert_eq!(opened, "ada@example.com");
     ///
-    /// // A map with no ciphertext is refused when the declaration is
-    /// // folded. No key is requested.
+    /// // A map with no output is a null that is not stored: the `None` of
+    /// // text. It opens as `None`, and no key is requested.
     /// let nothing_to_open = CipherText::Map(Vec::new());
-    /// let refused = email().decrypt::<String, _>(nothing_to_open, &cipher).await;
+    /// let opened = email().decrypt::<Option<String>, _>(nothing_to_open, &cipher).await?;
+    /// assert_eq!(opened, None);
+    ///
+    /// // A value that is not a map is refused when the declaration is
+    /// // folded. No key is requested.
+    /// let not_a_map = CipherText::Sequence(Vec::new());
+    /// let refused = email().decrypt::<String, _>(not_a_map, &cipher).await;
     /// assert!(matches!(refused, Err(Error::Input(_))));
     /// # Ok::<(), stack_encrypt::Error>(())
     /// # }).unwrap();
@@ -129,7 +135,8 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// The call resolves to:
     ///
     /// - [`Error::Input`](crate::Error::Input) when `encrypted` is not a
-    ///   map, or does not have an output that the declaration opens;
+    ///   map, or does not have an output that the declaration opens. A
+    ///   `ciphertext()` opens a map with no output as a null;
     /// - [`Error::Aead`](crate::Error::Aead) when a leaf does not
     ///   authenticate. A different context gives this error;
     /// - [`Error::OpenedType`](crate::Error::OpenedType) when the value

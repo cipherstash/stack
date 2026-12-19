@@ -330,6 +330,9 @@ pub struct FoldedFields<'a, T, K> {
     names: Vec<&'static str>,
     /// What is pending for each folded field, in the same order.
     pending: Vec<Pending<'a, T, K>>,
+    /// What is pending for each field whose value is a null that is not
+    /// stored. Only encryption has such a field.
+    omitted: Vec<Pending<'a, T, K>>,
 }
 
 impl<'a, T, K> FoldedFields<'a, T, K> {
@@ -339,6 +342,7 @@ impl<'a, T, K> FoldedFields<'a, T, K> {
             outer,
             names: Vec::new(),
             pending: Vec::new(),
+            omitted: Vec::new(),
         }
     }
 
@@ -351,11 +355,28 @@ impl<'a, T, K> FoldedFields<'a, T, K> {
 }
 
 impl<'a, K> FoldedFields<'a, StackCipherText, K> {
+    /// These fields, and the fold of a field whose value is a null that is
+    /// not stored. The record has no entry for that field. An error of the
+    /// fold, such as a context that is too long, still refuses the record.
+    fn with_omitted_field(mut self, pending: Pending<'a, StackCipherText, K>) -> Self {
+        self.omitted.push(pending);
+        self
+    }
+
     /// The stored record: the outputs of each field under its name, once
-    /// every field is sealed.
+    /// every field is sealed. The outputs of a field whose null is not
+    /// stored are dropped.
     fn into_stored(self, cipher: impl Into<CipherRef<'a, K>>) -> Pending<'a, StackCipherText, K> {
-        let Self { names, pending, .. } = self;
-        Pending::collect(cipher, pending).map(move |outputs| map_of(names, outputs))
+        let Self {
+            names,
+            pending,
+            omitted,
+            ..
+        } = self;
+        let cipher: CipherRef<'a, K> = cipher.into();
+        Pending::collect(cipher.clone(), pending)
+            .zip(Pending::collect(cipher, omitted))
+            .map(move |(outputs, _)| map_of(names, outputs))
     }
 }
 
@@ -631,8 +652,18 @@ where
         let WithField(record, name, field) = self;
         let (before, staged) = staged;
         let folded = record.fold_encrypt_fields(before, cipher, outer);
+        let omitted = D::is_omitted(&staged.staged);
         let pending = field.fold_encrypt(staged.staged, cipher, folded.outer.clone());
-        folded.with_field(name, pending)
+        // A field whose value is a null that is not stored has no entry. A
+        // database query that selects some of the columns of a row leaves
+        // out a field in the same way. So the field reads back as `None`.
+        // The field is folded all the same, so its context is checked, as
+        // it is for a value.
+        if omitted {
+            folded.with_omitted_field(pending)
+        } else {
+            folded.with_field(name, pending)
+        }
     }
 }
 
@@ -833,6 +864,11 @@ where
             })
             .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
+
+    /// A record is always stored, even with no entry.
+    fn is_omitted(_: &Self::StagedPlaintext) -> bool {
+        false
+    }
 }
 
 /// A record has a path. So each ciphertext in it has a context.
@@ -852,7 +888,7 @@ where
         self,
         value: V,
         cipher: &'a KeysetCipher<'_, K>,
-    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
+    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds, V>
     where
         Self: Encrypts<V>,
         V: Encrypt,
@@ -884,6 +920,8 @@ where
     Self: RecordEncryptFold + RecordFields,
     V: EncryptMap,
 {
+    type Encrypted = StackCipherText;
+
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         value.visit_map(self.sink(staged))
     }

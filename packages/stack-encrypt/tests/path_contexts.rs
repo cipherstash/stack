@@ -41,7 +41,7 @@ struct Calls {
 async fn calls<D>(declaration: impl Fn() -> D) -> Calls
 where
     D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-        + Encrypts<&'static str>
+        + Encrypts<&'static str, Encrypted = StackCipherText>
         + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
         + Decrypts<String>,
 {

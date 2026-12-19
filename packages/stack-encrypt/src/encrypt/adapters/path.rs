@@ -75,6 +75,10 @@ where
         let (inside, outer) = self.inside(outer);
         inside.fold_encrypt(staged, cipher, outer)
     }
+
+    fn is_omitted(staged: &Self::StagedPlaintext) -> bool {
+        A::is_omitted(staged)
+    }
 }
 
 /// A path changes the context only. So a declaration with a path
@@ -84,6 +88,8 @@ where
     A: Encrypts<V>,
     P: IntoPath,
 {
+    type Encrypted = A::Encrypted;
+
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         self.0.stage(value, staged)
     }

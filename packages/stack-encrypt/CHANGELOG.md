@@ -518,6 +518,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   The messages say "sealed value" where they said "sealed-leaf".
 
+- **Breaking: a declaration stores nothing for a null whose length would
+  show.** AES-GCM keeps the length of the plaintext. Before, a
+  `ciphertext()` sealed the `None` of text, of bytes, or of a JSON document
+  as the one-byte null leaf under `c`. That sealed value was shorter than
+  any sealed value of the type, so its length showed that the value was a
+  null. An index beside it wrote the term of the null under `eq`. Each
+  label of the context was written too. The rule of `recipher-aead`
+  (`Encrypt::SEALED_NULL`) now says which nulls are sealed. Stack Encrypt
+  has no list of types.
+  - The `None` of a fixed-width type, such as `Option<u32>`, is sealed as
+    a typed null, as long as a value of the type, as before. So is the
+    `None` of a `bool`, as the null leaf. The term of an index is written
+    for it, as before.
+  - The `None` of text, bytes, or a JSON document is not stored. A
+    `ciphertext()` writes no `c` and no label, and requests no key. An
+    index writes no term. A record has no entry for the field. A query of
+    such a null writes nothing.
+  - `Encrypts` has a new associated type, `Encrypted`. For a value that is
+    an `Option`, `ciphertext()`, `equality()`, a ciphertext with an index,
+    and a query give `Option<StackCipherText>`. `None` means that nothing
+    is stored. A value that is not an `Option` gives `StackCipherText`, as
+    before. A record and a sequence give `StackCipherText`. Code that took
+    the outputs of an `Option` as `StackCipherText` handles the `None`
+    now, such as with `if let Some(stored) = ..`.
+  - `EncryptCall` has a sixth type parameter: the type of the value.
+    `EncryptCall::pending` returns a `Pending` of what the declaration
+    gives for that type.
+  - A field of a record with no entry decrypts into `None`, as a column
+    that a query did not select does. In a sequence, an element whose
+    value is not stored keeps its place, with no output. A `ciphertext()`
+    opens an empty map of outputs as a null, and requests no key.
+  - A stored value with the one-byte null leaf of text still decrypts into
+    `None`. A value that is not a null keeps its stored bytes.
+  - ZeroKMS can count the nulls that are not stored. Such a null requests
+    no data key, to encrypt or to decrypt. A value requests one key. The
+    descriptor of the request names the column, and each partition and
+    bind of the context. Before, a null requested a key, as a value does.
+  - `EncryptFold::StagedPlaintext` of `Ciphertext` and of
+    `DynamicCiphertext` is a type of its own. This crate does not export
+    it. Name it as `<Ciphertext as EncryptFold>::StagedPlaintext`.
+    Before, the type was `Option<Plaintext>`. `EncryptFold` has a hidden
+    method, `is_omitted`.
+  - `KeysetCipher::encrypt_tree` is not changed. It still seals the `None`
+    of text as the one-byte null leaf.
+  - A declaration that is data gives `StackCipherText`, as before. For a
+    Rust value that is the `None` of text, the outputs are the empty map.
+    A frame has one null leaf. A ciphertext in the data seals that null
+    leaf, as before.
+
 - **Breaking: the readers and the visitor are in `sealed`.** `Reader`,
   `Visitor`, `Transcode`, `SequenceReader` and `MapReader` were in
   `target::transcode` in 0.2.0. Name them as `stack_encrypt::sealed::Visitor`,

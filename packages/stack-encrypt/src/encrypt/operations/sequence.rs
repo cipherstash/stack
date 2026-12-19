@@ -503,6 +503,12 @@ where
         Pending::collect(cipher, elements).map(CipherText::Sequence)
     }
 
+    /// A sequence is always stored. An element that is a null that is not
+    /// stored keeps its place, with no output.
+    fn is_omitted(_: &Self::StagedPlaintext) -> bool {
+        false
+    }
+
     /// The call reads one element at a time, and stops at the first
     /// element that it refuses. So the row in progress is the last element
     /// that the call started to read.
@@ -529,6 +535,8 @@ where
     D: EncryptFold + Clone,
     V: EncryptSeq,
 {
+    type Encrypted = StackCipherText;
+
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         value.visit_seq(self.sink(staged))
     }
