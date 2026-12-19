@@ -194,6 +194,11 @@ pub trait Encrypts<V>: EncryptFold {
     /// is such a null has no entry. A sequence gives `StackCipherText`
     /// too. An element whose value is such a null has no output.
     ///
+    /// A passthrough and a declaration that is data give `StackCipherText`
+    /// for every value, a null included. A passthrough keeps a null in the
+    /// clear. A declaration that is data gives the empty map for a null
+    /// that is not stored.
+    ///
     /// The compiler makes the caller handle the `None`:
     ///
     /// ```

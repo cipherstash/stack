@@ -63,12 +63,19 @@
 //! | `None::<bool>` | The null leaf under `c`, as short as a bool | The term of the null | An entry for the field |
 //! | `None::<String>`, or the `None` of bytes or a JSON document | Nothing: no `c`, and no label | No term | No entry for the field |
 //!
-//! For a value that can be a null,
-//! [`encrypt`](EncryptionDeclaration::encrypt) gives
-//! `Option<StackCipherText>`. The `Option` is `None` when nothing is
-//! stored. A record and a sequence give
-//! [`StackCipherText`](crate::StackCipherText). See
-//! [`Encrypts::Encrypted`].
+//! [`encrypt`](EncryptionDeclaration::encrypt) of a [`ciphertext()`] or
+//! of an [`equality()`] index gives `Option<StackCipherText>` for a value
+//! that can be a null. The `Option` is `None` when nothing is stored. An
+//! adapter on one of them gives the same. Every other declaration gives
+//! [`StackCipherText`](crate::StackCipherText), for a null too:
+//!
+//! - A [`passthrough()`] keeps every null in the clear.
+//! - A declaration that is data, such as a `DynamicDeclaration`, gives
+//!   the empty map for a null that is not stored.
+//! - A record and a sequence give the outputs of their fields or
+//!   elements.
+//!
+//! See [`Encrypts::Encrypted`].
 //!
 //! A field with no entry decrypts into `None`, as a column that a query
 //! did not select does. So these three cases look the same:
