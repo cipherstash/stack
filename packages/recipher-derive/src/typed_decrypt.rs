@@ -47,7 +47,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     // where `PhantomData<T>` would make the sink own a `T`.
     let marker = quote!(::core::marker::PhantomData<fn() -> #name #ty_generics>);
     // The names that the generated functions bind: the input uses none of
-    // them (`Names::binding`).
+    // them (`Names::ident`).
     let names = Names::of(&input);
     let bindings = Bindings::of(&names);
 
@@ -104,7 +104,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 
 /// The names that the generated functions bind: their parameters and their
 /// `match` bindings. Each is the base name below, unless the input uses that
-/// name (`Names::binding`).
+/// name (`Names::ident`).
 struct Bindings {
     /// A decoded value: `__value`.
     value: syn::Ident,
@@ -119,10 +119,10 @@ struct Bindings {
 impl Bindings {
     fn of(names: &Names) -> Self {
         Self {
-            value: names.binding("__value"),
-            ty: names.binding("__ty"),
-            key: names.binding("__key"),
-            int: names.binding("__int"),
+            value: names.ident("__value"),
+            ty: names.ident("__ty"),
+            key: names.ident("__key"),
+            int: names.ident("__int"),
         }
     }
 }

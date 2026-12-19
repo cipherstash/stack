@@ -81,14 +81,11 @@ impl Names {
             .expect("a finite input leaves a number free")
     }
 
-    /// A type parameter named `base`, or `base` with a number after it.
-    pub(crate) fn ty(&self, base: &str) -> syn::Ident {
-        syn::Ident::new(&self.unused(base), Span::call_site())
-    }
-
-    /// A binding named `base`, or `base` with a number after it: the
-    /// parameter of a function or a closure, or a `let` or `match` binding.
-    pub(crate) fn binding(&self, base: &str) -> syn::Ident {
+    /// A type parameter or a binding named `base`, or `base` with a number
+    /// after it. A binding is the parameter of a function or a closure, or
+    /// a `let` or `match` binding. The rule is the same for both: no
+    /// identifier of the input has the name, whatever it names.
+    pub(crate) fn ident(&self, base: &str) -> syn::Ident {
         syn::Ident::new(&self.unused(base), Span::call_site())
     }
 
@@ -110,7 +107,7 @@ mod tests {
             struct Email(String);
         ));
 
-        assert_eq!(names.ty("__S"), "__S", "the base should be free");
+        assert_eq!(names.ident("__S"), "__S", "the base should be free");
         assert_eq!(
             names.lifetime("__r").to_string(),
             "'__r",
@@ -125,12 +122,12 @@ mod tests {
         ));
 
         assert_eq!(
-            names.ty("__S"),
+            names.ident("__S"),
             "__S2",
             "a type and a const parameter should both take a name"
         );
         assert_eq!(
-            names.ty("__R"),
+            names.ident("__R"),
             "__R1",
             "a name in a field type, such as a type alias, should be taken"
         );
@@ -148,12 +145,12 @@ mod tests {
         ));
 
         assert_eq!(
-            names.binding("__walk"),
+            names.ident("__walk"),
             "__walk1",
             "a const parameter should take the name of a binding"
         );
         assert_eq!(
-            names.binding("__sink"),
+            names.ident("__sink"),
             "__sink",
             "a name that the input does not use should be kept"
         );
@@ -165,7 +162,7 @@ mod tests {
             struct Wrapper<r#__R>(r#__R);
         ));
 
-        assert_eq!(names.ty("__R"), "__R1", "`r#__R` should take `__R`");
+        assert_eq!(names.ident("__R"), "__R1", "`r#__R` should take `__R`");
     }
 
     #[test]

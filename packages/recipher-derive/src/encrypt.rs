@@ -37,7 +37,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     // lifetime of the impls for a borrow. Each has a name that the input
     // does not use (`names`).
     let names = Names::of(&input);
-    let sink = names.ty("__S");
+    let sink = names.ident("__S");
     let r = names.lifetime("__r");
     // The names that the walks bind. The input does not use them either.
     let bindings = Bindings::of(&names);
@@ -230,7 +230,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 generics: &generics,
                 ref_generics: &ref_generics,
                 r: &r,
-                ret: &names.ty("__R"),
+                ret: &names.ident("__R"),
                 walk: &bindings.walk,
                 field,
                 receiver: &receiver,
@@ -251,7 +251,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 
 /// The names that the walks bind: the parameters of their functions and
 /// closures, and their `let` and `match` bindings. Each is the base name
-/// below, unless the input uses that name (`Names::binding`).
+/// below, unless the input uses that name (`Names::ident`).
 struct Bindings {
     /// The sink that a walk takes: `__sink`.
     sink: syn::Ident,
@@ -270,12 +270,12 @@ struct Bindings {
 impl Bindings {
     fn of(names: &Names) -> Self {
         Self {
-            sink: names.binding("__sink"),
-            walk: names.binding("__walk"),
-            map: names.binding("__map"),
-            entry: names.binding("__entry"),
-            passthrough: names.binding("__passthrough"),
-            err: names.binding("__err"),
+            sink: names.ident("__sink"),
+            walk: names.ident("__walk"),
+            map: names.ident("__map"),
+            entry: names.ident("__entry"),
+            passthrough: names.ident("__passthrough"),
+            err: names.ident("__err"),
         }
     }
 }
