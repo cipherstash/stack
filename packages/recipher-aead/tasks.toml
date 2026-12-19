@@ -55,8 +55,10 @@ run = [
 # process, and a WASI program cannot start a process. The other runs test
 # them on the host.
 #
-# The test harness also reports three `should_panic` tests as ignored: a
-# wasm32-wasip1 build stops on a panic, so the harness cannot catch one.
+# A wasm32-wasip1 build stops on a panic, so nothing can catch one. The test
+# harness reports the three `should_panic` tests as ignored. The tests in
+# `given_a_newtype_whose_drop_impl_panics` catch a panic themselves, so they
+# are compiled only where a panic unwinds (`cfg(panic = "unwind")`).
 ["test:recipher-aead:wasip1"]
 description = "Test recipher-aead on wasm32-wasip1, under wasmtime"
 env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime" }

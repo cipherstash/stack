@@ -194,6 +194,9 @@ mod given_a_newtype_with_a_drop_impl {
     }
 }
 
+// The test catches a panic with `catch_unwind`. A wasm32-wasip1 build stops
+// on a panic, so the test is compiled only where a panic unwinds.
+#[cfg(panic = "unwind")]
 mod given_a_newtype_whose_drop_impl_panics {
     use std::panic::catch_unwind;
 
