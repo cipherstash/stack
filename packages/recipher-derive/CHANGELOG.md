@@ -67,6 +67,15 @@
   The name is `__S`, or `__S` with the first free number after it, such as `__S1`.
   A type alias named `__S` in a field type counts as a use, and so does a raw identifier such as `r#__S`.
 
+- A type now compiles with either derive when a const parameter of the type has the name of a binding in the derived code (#2127).
+  In 0.10.0, the derived code bound `__sink`, `__map`, `__entry`, and `__err` in its walks, and `__key`, `__value`, `__ty`, and `__int` in the code of `Decrypt`.
+  A const parameter of the same name took the place of the binding. So `struct Chunk<const __key: usize>([u8; __key])` with `#[derive(Decrypt)]` did not compile (E0308, E0530).
+  The new `__walk` of `Transparent` had the same fault.
+
+  Now each binding has a name that the type does not use, by the rule for the generic parameters above.
+  A constant that a field type names counts as a use too, such as `__err` in `[u8; __err]`.
+  A constant in scope that the type does not name can still take the place of a binding. Its name would start with `__` and be in lower case. The naming lints of Rust warn about such a name.
+
 ## [0.10.0] - 2026-11-19
 
 ### Breaking

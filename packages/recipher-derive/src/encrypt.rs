@@ -39,6 +39,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let names = Names::of(&input);
     let sink = names.ty("__S");
     let r = names.lifetime("__r");
+    // The names that the walks bind. The input does not use them either.
+    let bindings = Bindings::of(&names);
+    let sink_arg = &bindings.sink;
 
     // Bound every type parameter, serde-style: a field of type `Vec<T>` then
     // picks up `Vec<T>: Encrypt` from the blanket impl in `recipher_aead`.
@@ -90,11 +93,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
 
     let (body, ref_body) = match &shape {
-        Shape::Newtype(field) => (newtype_body(krate, field), newtype_ref_body(krate, field)),
-        Shape::Map(fields) => (map_body(krate, fields), map_ref_body(krate, fields)),
-        Shape::Empty => (empty_body(krate), empty_body(krate)),
+        Shape::Newtype(field) => (
+            newtype_body(krate, field, &bindings),
+            newtype_ref_body(krate, field, &bindings),
+        ),
+        Shape::Map(fields) => (
+            map_body(krate, fields, &bindings),
+            map_ref_body(krate, fields, &bindings),
+        ),
+        Shape::Empty => (empty_body(krate, &bindings), empty_body(krate, &bindings)),
         Shape::Enum(variants) => {
-            let body = enum_body(krate, name, variants);
+            let body = enum_body(krate, name, variants, &bindings);
             (body.clone(), body)
         }
     };
@@ -136,17 +145,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 #depth
                 #null_type
 
-                fn visit<#sink>(self, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
+                fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
                     #sink: #plaintext::AnySink,
                 {
-                    #shape_trait::#method(self, __sink)
+                    #shape_trait::#method(self, #sink_arg)
                 }
             }
 
             #[automatically_derived]
             impl #impl_generics #shape_trait for #name #ty_generics #where_clause {
-                fn #method<#sink>(#receiver, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
+                fn #method<#sink>(#receiver, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
                     #sink: #takes,
                 {
@@ -160,17 +169,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 #ref_depth
                 #ref_null_type
 
-                fn visit<#sink>(self, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
+                fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
                     #sink: #plaintext::AnySink,
                 {
-                    #shape_trait::#method(self, __sink)
+                    #shape_trait::#method(self, #sink_arg)
                 }
             }
 
             #[automatically_derived]
             impl #ref_impl_generics #shape_trait for &#r #name #ty_generics #ref_where_clause {
-                fn #method<#sink>(self, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
+                fn #method<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
                     #sink: #takes,
                 {
@@ -185,7 +194,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 #depth
                 #null_type
 
-                fn visit<#sink>(#receiver, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
+                fn visit<#sink>(#receiver, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
                     #sink: #plaintext::AnySink,
                 {
@@ -199,7 +208,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 #ref_depth
                 #ref_null_type
 
-                fn visit<#sink>(self, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
+                fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
                     #sink: #plaintext::AnySink,
                 {
@@ -222,6 +231,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 ref_generics: &ref_generics,
                 r: &r,
                 ret: &names.ty("__R"),
+                walk: &bindings.walk,
                 field,
                 receiver: &receiver,
                 visit_check: &visit_check,
@@ -239,6 +249,37 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     })
 }
 
+/// The names that the walks bind: the parameters of their functions and
+/// closures, and their `let` and `match` bindings. Each is the base name
+/// below, unless the input uses that name (`Names::binding`).
+struct Bindings {
+    /// The sink that a walk takes: `__sink`.
+    sink: syn::Ident,
+    /// The walk that `__with_inner` takes: `__walk`.
+    walk: syn::Ident,
+    /// The map sink of a struct: `__map`.
+    map: syn::Ident,
+    /// The sink of one entry of the map: `__entry`.
+    entry: syn::Ident,
+    /// The sink of a passthrough field: `__passthrough`.
+    passthrough: syn::Ident,
+    /// The error of a sink that refuses: `__err`.
+    err: syn::Ident,
+}
+
+impl Bindings {
+    fn of(names: &Names) -> Self {
+        Self {
+            sink: names.binding("__sink"),
+            walk: names.binding("__walk"),
+            map: names.binding("__map"),
+            entry: names.binding("__entry"),
+            passthrough: names.binding("__passthrough"),
+            err: names.binding("__err"),
+        }
+    }
+}
+
 /// What the impls of `Transparent` for a newtype are written from.
 struct NewtypeImpl<'a> {
     /// The generics of the by-value impl, with the bounds of the derive.
@@ -251,6 +292,9 @@ struct NewtypeImpl<'a> {
     /// The type parameter of `__with_inner`: `__R`, unless the input uses
     /// that name.
     ret: &'a syn::Ident,
+    /// The parameter of `__with_inner` that takes the walk: `__walk`,
+    /// unless the input uses that name.
+    walk: &'a syn::Ident,
     /// The one field of the newtype.
     field: &'a FieldInfo,
     /// `self`, or `mut self` when the field is taken.
@@ -287,6 +331,7 @@ fn newtype_transparent(
         ref_generics,
         r,
         ret,
+        walk,
         field,
         receiver,
         visit_check,
@@ -307,10 +352,10 @@ fn newtype_transparent(
 
             fn __with_inner<#ret>(
                 #receiver,
-                __walk: impl ::core::ops::FnOnce(Self::Inner) -> #ret,
+                #walk: impl ::core::ops::FnOnce(Self::Inner) -> #ret,
             ) -> #ret {
                 #visit_check
-                __walk(#value)
+                #walk(#value)
             }
         }
 
@@ -320,10 +365,10 @@ fn newtype_transparent(
 
             fn __with_inner<#ret>(
                 self,
-                __walk: impl ::core::ops::FnOnce(Self::Inner) -> #ret,
+                #walk: impl ::core::ops::FnOnce(Self::Inner) -> #ret,
             ) -> #ret {
                 #visit_check
-                __walk(&self.#member)
+                #walk(&self.#member)
             }
         }
     }
@@ -584,17 +629,19 @@ fn value(field: &FieldInfo) -> TokenStream {
 
 /// A newtype adds nothing to the ciphertext — it describes itself exactly
 /// as its inner value, so wrapping a type is not a wire-breaking change.
-fn newtype_body(krate: &syn::Path, field: &FieldInfo) -> TokenStream {
+fn newtype_body(krate: &syn::Path, field: &FieldInfo, bindings: &Bindings) -> TokenStream {
     let value = value(field);
+    let sink = &bindings.sink;
     quote! {
-        #krate::Encrypt::visit(#value, __sink)
+        #krate::Encrypt::visit(#value, #sink)
     }
 }
 
-fn newtype_ref_body(krate: &syn::Path, field: &FieldInfo) -> TokenStream {
+fn newtype_ref_body(krate: &syn::Path, field: &FieldInfo, bindings: &Bindings) -> TokenStream {
     let member = &field.member;
+    let sink = &bindings.sink;
     quote! {
-        #krate::EncryptRef::visit_ref(&self.#member, __sink)
+        #krate::EncryptRef::visit_ref(&self.#member, #sink)
     }
 }
 
@@ -602,7 +649,15 @@ fn newtype_ref_body(krate: &syn::Path, field: &FieldInfo) -> TokenStream {
 /// arrives; if the sink refuses at any point, the fields not yet moved are
 /// discarded through their own walk first, which wipes each owned leaf,
 /// rather than dropped bare with `self`.
-fn map_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
+fn map_body(krate: &syn::Path, fields: &[FieldInfo], bindings: &Bindings) -> TokenStream {
+    let Bindings {
+        sink,
+        map,
+        entry,
+        passthrough,
+        err,
+        ..
+    } = bindings;
     let stored: Vec<&FieldInfo> = fields.iter().filter(|field| field.stored()).collect();
     let len = stored.len();
     // The fields from `from` on, discarded. A passthrough field is
@@ -632,24 +687,24 @@ fn map_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
             // move nor `take`, even on a type that implements `Drop`.
             let member = &field.member;
             quote!(::core::result::Result::and_then(
-                #krate::plaintext::TakesPassthrough::passthrough(__entry),
-                |__passthrough| #krate::EncryptRef::visit_ref(&self.#member, __passthrough),
+                #krate::plaintext::TakesPassthrough::passthrough(#entry),
+                |#passthrough| #krate::EncryptRef::visit_ref(&self.#member, #passthrough),
             ))
         } else {
             let value = value(field);
-            quote!(#krate::Encrypt::visit(#value, __entry))
+            quote!(#krate::Encrypt::visit(#value, #entry))
         };
         quote! {
-            let __entry = match #krate::MapSink::entry(&mut __map, #key) {
-                ::core::result::Result::Ok(__entry) => __entry,
-                ::core::result::Result::Err(__err) => {
+            let #entry = match #krate::MapSink::entry(&mut #map, #key) {
+                ::core::result::Result::Ok(#entry) => #entry,
+                ::core::result::Result::Err(#err) => {
                     #on_entry_failure
-                    return ::core::result::Result::Err(__err);
+                    return ::core::result::Result::Err(#err);
                 }
             };
-            if let ::core::result::Result::Err(__err) = #visit {
+            if let ::core::result::Result::Err(#err) = #visit {
                 #on_visit_failure
-                return ::core::result::Result::Err(__err);
+                return ::core::result::Result::Err(#err);
             }
         }
     });
@@ -658,20 +713,21 @@ fn map_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
         // The encrypting sink binds each field's key into the AAD its value
         // is sealed against (`Context::for_map_entry`), so a stored field
         // cannot be renamed or moved to another key undetected.
-        let mut __map = match #krate::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(#len)) {
-            ::core::result::Result::Ok(__map) => __map,
-            ::core::result::Result::Err(__err) => {
+        let mut #map = match #krate::plaintext::TakesMap::map(#sink, ::core::option::Option::Some(#len)) {
+            ::core::result::Result::Ok(#map) => #map,
+            ::core::result::Result::Err(#err) => {
                 #open
-                return ::core::result::Result::Err(__err);
+                return ::core::result::Result::Err(#err);
             }
         };
         #(#entries)*
-        #krate::MapSink::end(__map)
+        #krate::MapSink::end(#map)
     }
 }
 
 /// The by-reference walk: nothing is moved, so nothing needs discarding.
-fn map_ref_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
+fn map_ref_body(krate: &syn::Path, fields: &[FieldInfo], bindings: &Bindings) -> TokenStream {
+    let Bindings { sink, map, .. } = bindings;
     let stored: Vec<&FieldInfo> = fields.iter().filter(|field| field.stored()).collect();
     let len = stored.len();
     let entries = stored.iter().map(|field| {
@@ -682,29 +738,30 @@ fn map_ref_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
                 #krate::EncryptRef::visit_ref(
                     &self.#member,
                     #krate::plaintext::TakesPassthrough::passthrough(
-                        #krate::MapSink::entry(&mut __map, #key)?,
+                        #krate::MapSink::entry(&mut #map, #key)?,
                     )?,
                 )?;
             }
         } else {
             quote! {
-                #krate::EncryptRef::visit_ref(&self.#member, #krate::MapSink::entry(&mut __map, #key)?)?;
+                #krate::EncryptRef::visit_ref(&self.#member, #krate::MapSink::entry(&mut #map, #key)?)?;
             }
         }
     });
     quote! {
-        let mut __map = #krate::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(#len))?;
+        let mut #map = #krate::plaintext::TakesMap::map(#sink, ::core::option::Option::Some(#len))?;
         #(#entries)*
-        #krate::MapSink::end(__map)
+        #krate::MapSink::end(#map)
     }
 }
 
 /// No fields: an empty map, which the encrypting sink seals as the
 /// authenticated empty-map marker, so even a field-less struct binds its
 /// AAD.
-fn empty_body(krate: &syn::Path) -> TokenStream {
+fn empty_body(krate: &syn::Path, bindings: &Bindings) -> TokenStream {
+    let sink = &bindings.sink;
     quote! {
-        #krate::MapSink::end(#krate::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(0))?)
+        #krate::MapSink::end(#krate::plaintext::TakesMap::map(#sink, ::core::option::Option::Some(0))?)
     }
 }
 
@@ -712,13 +769,19 @@ fn empty_body(krate: &syn::Path) -> TokenStream {
 /// `u32`. Fixed width, so every variant seals to a leaf of the same length
 /// and the ciphertext's size gives nothing away. It is sealed and
 /// authenticated like any other leaf.
-fn enum_body(krate: &syn::Path, name: &syn::Ident, variants: &[VariantInfo]) -> TokenStream {
+fn enum_body(
+    krate: &syn::Path,
+    name: &syn::Ident,
+    variants: &[VariantInfo],
+    bindings: &Bindings,
+) -> TokenStream {
+    let sink = &bindings.sink;
     let arms = variants.iter().map(|variant| {
         let ident = &variant.ident;
         let discriminant = variant.discriminant;
         quote! {
             #name::#ident => #krate::plaintext::TakesScalar::scalar(
-                __sink,
+                #sink,
                 ::core::option::Option::None,
                 #krate::Physical::Int(#krate::Int::U32(#discriminant)),
             ),
@@ -968,6 +1031,49 @@ mod tests {
             struct Row<__S> { value: __S }
         ));
         assert_contains(&out, quote!(fn visit_map<__S1>));
+    }
+
+    /// Each name that a walk binds has a name that the input does not use:
+    /// `__sink`, `__walk`, `__map`, `__entry`, `__passthrough`, and
+    /// `__err`. A const parameter of the input with the same name would
+    /// take the place of the binding.
+    #[rustfmt::skip]
+    #[test]
+    fn each_name_that_a_walk_binds_has_a_name_the_input_does_not_use() {
+        let out = expand(parse_quote!(
+            struct Bytes<const __walk: usize, const __sink: usize>([u8; __walk]);
+        ));
+        assert_contains(
+            &out,
+            quote!(fn __with_inner<__R>(
+                self,
+                __walk1: impl ::core::ops::FnOnce(Self::Inner) -> __R,
+            ) -> __R),
+        );
+        assert_contains(&out, quote!(__walk1(self.0)));
+        assert_contains(&out, quote!(fn visit<__S>(self, __sink1: __S)));
+        assert_lacks(&out, quote!(__walk: impl));
+        assert_lacks(&out, quote!(__sink: __S));
+
+        let out = expand(parse_quote!(
+            struct Row<const __map: usize, const __entry: usize, const __passthrough: usize, const __err: usize> {
+                body: [u8; __map],
+                #[aead(passthrough)]
+                kind: String,
+            }
+        ));
+        assert_contains(&out, quote!(let mut __map1 = match));
+        assert_contains(&out, quote!(let __entry1 = match ::recipher_aead::MapSink::entry(&mut __map1, "body")));
+        assert_contains(&out, quote!(::core::result::Result::Err(__err1) =>));
+        assert_contains(&out, quote!(|__passthrough1| ::recipher_aead::EncryptRef::visit_ref(&self.kind, __passthrough1)));
+        assert_lacks(&out, quote!(let mut __map =));
+        assert_lacks(&out, quote!(Err(__err)));
+
+        // An enum binds the sink too.
+        let out = expand(parse_quote!(
+            enum Level<const __sink: usize> { Low, High }
+        ));
+        assert_contains(&out, quote!(fn visit_scalar<__S>(self, __sink1: __S)));
     }
 
     /// A taken field leaves `self` with `mem::take` in `__with_inner`, as

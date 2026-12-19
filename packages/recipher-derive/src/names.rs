@@ -1,4 +1,5 @@
-//! Names for the generic parameters that the derives write.
+//! Names for the generic parameters and the bindings that the derives
+//! write.
 //!
 //! A derive writes generic parameters of its own, such as the type of the
 //! sink in `visit<__S>` and the lifetime of a borrow in `&'__r Name`. The
@@ -7,6 +8,31 @@
 //! the input has. Otherwise a parameter of the input with the same name is
 //! declared twice (E0403, E0496). A type alias of the same name in a field
 //! type would also name the derive's parameter.
+//!
+//! A derive also binds names in patterns: the parameters of its functions
+//! and closures, and its `let` and `match` bindings, such as `__sink` and
+//! `__walk`. Such a name is not a new binding when an item of the same name
+//! is in scope. That item can be any of these:
+//!
+//! - a constant or a static;
+//! - a unit struct or a unit variant;
+//! - a const parameter.
+//!
+//! A plain `__walk` then names that item, or the compiler refuses it. The
+//! compiler refuses `mut __walk` too. So a binding also has a name that no
+//! identifier of the input has. This covers a const parameter of the input,
+//! as in `struct Bytes<const __walk: usize>([u8; __walk])`. It also covers
+//! a constant that the input names.
+//!
+//! A constant in scope at the derive that the input does not name can still
+//! take the place of a binding. `Span::mixed_site()` does not prevent this.
+//! For that span, the compiler still finds a constant or a const parameter
+//! in scope at the derive. It does the same for a binding of
+//! `macro_rules!`.
+//!
+//! Such a constant would need a name that a derive binds, such as `__walk`.
+//! The bindings start with `__` and are in lower case. The naming lints of
+//! Rust warn about a constant with such a name. So this case is left open.
 
 use std::collections::HashSet;
 
@@ -60,6 +86,12 @@ impl Names {
         syn::Ident::new(&self.unused(base), Span::call_site())
     }
 
+    /// A binding named `base`, or `base` with a number after it: the
+    /// parameter of a function or a closure, or a `let` or `match` binding.
+    pub(crate) fn binding(&self, base: &str) -> syn::Ident {
+        syn::Ident::new(&self.unused(base), Span::call_site())
+    }
+
     /// A lifetime named `'base`, or `'base` with a number after it.
     pub(crate) fn lifetime(&self, base: &str) -> syn::Lifetime {
         syn::Lifetime::new(&format!("'{}", self.unused(base)), Span::call_site())
@@ -106,6 +138,24 @@ mod tests {
             names.lifetime("__r").to_string(),
             "'__r1",
             "a lifetime of the input should be taken"
+        );
+    }
+
+    #[test]
+    fn a_binding_takes_a_number_when_a_const_parameter_has_its_name() {
+        let names = Names::of(&parse_quote!(
+            struct Bytes<const __walk: usize>([u8; __walk]);
+        ));
+
+        assert_eq!(
+            names.binding("__walk"),
+            "__walk1",
+            "a const parameter should take the name of a binding"
+        );
+        assert_eq!(
+            names.binding("__sink"),
+            "__sink",
+            "a name that the input does not use should be kept"
         );
     }
 

@@ -92,6 +92,87 @@ struct Row<'__s> {
     origin: core::marker::PhantomData<&'__s ()>,
 }
 
+/// A newtype with a raw type parameter named as the type parameter of
+/// `__with_inner`.
+#[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
+struct RawShadow<r#__R>(r#__R);
+
+/// Types whose const parameters, or a constant that a field type names,
+/// use the names that the derives bind. A const parameter is in scope in
+/// each function of the impls, so it would take the place of a binding of
+/// the same name. The names are in lower case, as the bindings are, so the
+/// module allows them.
+mod const_names {
+    #![allow(non_upper_case_globals)]
+
+    use super::*;
+
+    /// A struct whose lifetimes, const parameters, and field types use each
+    /// name that the derives write for a struct.
+    #[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
+    pub(super) struct Everything<
+        '__r,
+        '__s,
+        const __sink: usize,
+        const __map: usize,
+        const __entry: usize,
+        const __passthrough: usize,
+        const __err: usize,
+        const __key: usize,
+        const __value: usize,
+    > {
+        pub(super) name: __S,
+        pub(super) other: __R,
+        pub(super) body: [u8; __sink],
+        #[aead(passthrough)]
+        pub(super) kind: __S,
+        #[aead(skip)]
+        #[zeroize(skip)]
+        pub(super) origin: core::marker::PhantomData<(&'__r (), &'__s ())>,
+    }
+
+    /// A newtype whose const parameters use each name that the derives write
+    /// for a newtype.
+    #[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
+    pub(super) struct Chunk<
+        const __walk: usize,
+        const __sink: usize,
+        const __value: usize,
+        const __ty: usize,
+        const __key: usize,
+    >(pub(super) [u8; __walk]);
+
+    /// A fieldless enum whose const parameters use each name that the derives
+    /// write for an enum.
+    #[derive(Encrypt, Decrypt, Debug, Clone, Copy, PartialEq)]
+    pub(super) enum Level<
+        const __sink: usize,
+        const __ty: usize,
+        const __value: usize,
+        const __int: usize,
+    > {
+        Low,
+        High,
+    }
+
+    /// A constant that a field type names, with the name of a binding that the
+    /// derive writes for a struct. It is in a module of its own. So it is not
+    /// in scope at the other derives of this file.
+    pub(super) mod named_constant {
+        use recipher_aead::{Decrypt, Encrypt};
+
+        const __err: usize = 3;
+
+        /// A struct whose field type names the constant `__err`.
+        #[derive(Encrypt, Decrypt, Debug, Clone, PartialEq)]
+        pub(crate) struct Block {
+            pub(crate) body: [u8; __err],
+        }
+    }
+}
+
+use const_names::{named_constant, Chunk, Everything, Level};
+
 /// A newtype over a borrowed scalar.
 #[derive(Encrypt, Debug, Clone, Copy)]
 struct Name<'a>(&'a str);
@@ -462,6 +543,109 @@ mod given_names_that_the_derive_writes {
             walked(|sink| (&borrowed).visit_map(sink)),
             frame_of(&borrowed),
             "a borrow of the struct should walk as `visit` walks it"
+        );
+    }
+
+    #[test]
+    fn a_newtype_with_a_raw_parameter_of_that_name_walks_as_its_scalar() {
+        let raw = RawShadow(String::from("ada"));
+
+        assert_eq!(
+            raw.clone().visit_scalar(RawShadow::<String>::sink()).ok(),
+            Some(raw.clone()),
+            "a newtype with the parameter `r#__R` should walk as a scalar"
+        );
+        assert_eq!(
+            (&raw).visit_scalar(RawShadow::<String>::sink()).ok(),
+            Some(raw),
+            "a borrowed newtype with the parameter `r#__R` should walk as a scalar"
+        );
+    }
+
+    fn everything() -> Everything<'static, 'static, 2, 0, 0, 0, 0, 0, 0> {
+        Everything {
+            name: String::from("ada"),
+            other: String::from("lovelace"),
+            body: [1, 2],
+            kind: String::from("person"),
+            origin: core::marker::PhantomData,
+        }
+    }
+
+    #[test]
+    fn a_struct_with_const_parameters_of_those_names_walks_and_opens() {
+        assert_eq!(
+            walked(|sink| everything().visit_map(sink)),
+            frame_of(everything()),
+            "the struct should walk as `visit` walks it"
+        );
+        assert_eq!(
+            walked(|sink| (&everything()).visit_map(sink)),
+            frame_of(everything()),
+            "a borrow of the struct should walk as `visit` walks it"
+        );
+        assert_eq!(
+            everything().visit_map(Everything::sink()).ok(),
+            Some(everything()),
+            "the struct should walk into its own sink"
+        );
+    }
+
+    #[test]
+    fn a_newtype_with_const_parameters_of_those_names_walks_and_opens() {
+        let chunk: Chunk<3, 0, 0, 0, 0> = Chunk([7, 8, 9]);
+
+        assert_eq!(
+            walked(|sink| chunk.clone().visit_scalar(sink)),
+            frame_of(chunk.clone()),
+            "the newtype should walk as `visit` walks it"
+        );
+        assert_eq!(
+            walked(|sink| (&chunk).visit_scalar(sink)),
+            frame_of(&chunk),
+            "a borrow of the newtype should walk as `visit` walks it"
+        );
+        assert_eq!(
+            chunk.clone().visit_scalar(Chunk::sink()).ok(),
+            Some(chunk),
+            "the newtype should walk into its own sink"
+        );
+    }
+
+    #[test]
+    fn an_enum_with_const_parameters_of_those_names_walks_and_opens() {
+        let level: Level<0, 0, 0, 0> = Level::High;
+
+        assert_eq!(
+            walked(|sink| level.visit_scalar(sink)),
+            frame_of(level),
+            "the enum should walk as `visit` walks it"
+        );
+        assert_eq!(
+            level.visit_scalar(Level::sink()).ok(),
+            Some(level),
+            "the enum should walk into its own sink"
+        );
+        assert_ne!(
+            Level::<0, 0, 0, 0>::Low,
+            level,
+            "the two variants should differ"
+        );
+    }
+
+    #[test]
+    fn a_struct_whose_field_type_names_a_constant_of_that_name_walks_and_opens() {
+        let block = named_constant::Block { body: [4, 5, 6] };
+
+        assert_eq!(
+            walked(|sink| block.clone().visit_map(sink)),
+            frame_of(block.clone()),
+            "the struct should walk as `visit` walks it"
+        );
+        assert_eq!(
+            block.clone().visit_map(named_constant::Block::sink()).ok(),
+            Some(block),
+            "the struct should walk into its own sink"
         );
     }
 

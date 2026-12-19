@@ -46,11 +46,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     // owning anything: `fn() -> T` is covariant and carries no drop check,
     // where `PhantomData<T>` would make the sink own a `T`.
     let marker = quote!(::core::marker::PhantomData<fn() -> #name #ty_generics>);
+    // The names that the generated functions bind: the input uses none of
+    // them (`Names::binding`).
+    let names = Names::of(&input);
+    let bindings = Bindings::of(&names);
 
     let expanded = match &shape {
-        Shape::Enum(variants) => enum_target(krate, &input, variants),
+        Shape::Enum(variants) => enum_target(krate, &input, variants, &bindings),
         Shape::Newtype(field) => {
             let inner = &field.ty;
+            let Bindings { value, ty, key, .. } = &bindings;
             let wrap = format_ident!("__{name}DecryptWrap");
             quote! {
                 #[doc(hidden)]
@@ -59,8 +64,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 #[automatically_derived]
                 impl #impl_generics #krate::typed::Rewrap<#inner> for #wrap #ty_generics #where_clause {
                     type Output = #name #ty_generics;
-                    fn rewrap(__value: #inner) -> ::core::result::Result<Self::Output, #krate::DecodeError> {
-                        ::core::result::Result::Ok(#name(__value))
+                    fn rewrap(#value: #inner) -> ::core::result::Result<Self::Output, #krate::DecodeError> {
+                        ::core::result::Result::Ok(#name(#value))
                     }
                 }
 
@@ -72,16 +77,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                         <#inner as #krate::typed::Decrypt>::Sink,
                         #wrap #ty_generics,
                     >;
-                    fn reads_null(__ty: #krate::FixedType) -> bool {
-                        <#inner as #krate::typed::Decrypt>::reads_null(__ty)
+                    fn reads_null(#ty: #krate::FixedType) -> bool {
+                        <#inner as #krate::typed::Decrypt>::reads_null(#ty)
                     }
                     // A missing field of the newtype is decided by the
                     // inner type. So a newtype over an `Option` is `None`,
                     // as the `Option` is.
                     fn missing_field(
-                        __key: &'static str,
+                        #key: &'static str,
                     ) -> ::core::result::Result<Self, #krate::DecodeError> {
-                        <#inner as #krate::typed::Decrypt>::missing_field(__key)
+                        <#inner as #krate::typed::Decrypt>::missing_field(#key)
                             .and_then(<#wrap #ty_generics as #krate::typed::Rewrap<#inner>>::rewrap)
                     }
                     fn sink() -> Self::Sink {
@@ -90,11 +95,36 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 }
             }
         }
-        Shape::Map(fields) => map_target(krate, &input, fields, &marker),
-        Shape::Empty => map_target(krate, &input, &[], &marker),
+        Shape::Map(fields) => map_target(krate, &input, fields, &marker, &bindings),
+        Shape::Empty => map_target(krate, &input, &[], &marker, &bindings),
     };
 
     Ok(expanded)
+}
+
+/// The names that the generated functions bind: their parameters and their
+/// `match` bindings. Each is the base name below, unless the input uses that
+/// name (`Names::binding`).
+struct Bindings {
+    /// A decoded value: `__value`.
+    value: syn::Ident,
+    /// The type of a leaf: `__ty`.
+    ty: syn::Ident,
+    /// The key of a map entry: `__key`.
+    key: syn::Ident,
+    /// The integer of an enum's leaf: `__int`.
+    int: syn::Ident,
+}
+
+impl Bindings {
+    fn of(names: &Names) -> Self {
+        Self {
+            value: names.binding("__value"),
+            ty: names.binding("__ty"),
+            key: names.binding("__key"),
+            int: names.binding("__int"),
+        }
+    }
 }
 
 fn map_target(
@@ -102,7 +132,14 @@ fn map_target(
     input: &DeriveInput,
     fields: &[FieldInfo],
     marker: &TokenStream,
+    bindings: &Bindings,
 ) -> TokenStream {
+    // Not `key` and `value`: the closures below have locals of those names.
+    let Bindings {
+        value: value_arg,
+        key: key_arg,
+        ..
+    } = bindings;
     let name = &input.ident;
     let vis = &input.vis;
     let expected = name.to_string();
@@ -190,7 +227,7 @@ fn map_target(
         quote! {
             #key => {
                 if self.#local.is_some() {
-                    return ::core::result::Result::Err(#krate::DecodeError::duplicate_key(__key));
+                    return ::core::result::Result::Err(#krate::DecodeError::duplicate_key(#key_arg));
                 }
                 ::core::result::Result::Ok(#wrapped)
             }
@@ -210,7 +247,7 @@ fn map_target(
             // `MissingField`. No tag covers which entries a stored map has.
             // So a missing entry is a matter of shape, not of tampering.
             quote!(#member: match self.#local {
-                ::core::option::Option::Some(__value) => __value,
+                ::core::option::Option::Some(#value_arg) => #value_arg,
                 ::core::option::Option::None => {
                     <#ty as #krate::typed::Decrypt>::missing_field(#key)?
                 }
@@ -271,13 +308,13 @@ fn map_target(
             // have different types at all.
             fn entry(
                 &mut self,
-                __key: &str,
+                #key_arg: &str,
             ) -> ::core::result::Result<Self::Entry<'_>, Self::Error> {
-                match __key {
+                match #key_arg {
                     #(#arms)*
                     // Unknown keys are refused rather than skipped: a
                     // skipped value is one nobody checked.
-                    _ => ::core::result::Result::Err(#krate::DecodeError::unknown_key(__key)),
+                    _ => ::core::result::Result::Err(#krate::DecodeError::unknown_key(#key_arg)),
                 }
             }
 
@@ -301,7 +338,13 @@ fn map_target(
 /// a value that is no variant's included, is refused by the enum's name.
 /// Going through `FromScalar` gives the enum its `Decrypt` through the
 /// blanket impl.
-fn enum_target(krate: &syn::Path, input: &DeriveInput, variants: &[VariantInfo]) -> TokenStream {
+fn enum_target(
+    krate: &syn::Path,
+    input: &DeriveInput,
+    variants: &[VariantInfo],
+    bindings: &Bindings,
+) -> TokenStream {
+    let Bindings { value, ty, int, .. } = bindings;
     let name = &input.ident;
     let expected = name.to_string();
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
@@ -321,12 +364,12 @@ fn enum_target(krate: &syn::Path, input: &DeriveInput, variants: &[VariantInfo])
                 #krate::FixedType::plain(#krate::Width::U32);
 
             fn from_scalar(
-                __ty: ::core::option::Option<#krate::Logical>,
-                __value: #krate::Physical<'_>,
+                #ty: ::core::option::Option<#krate::Logical>,
+                #value: #krate::Physical<'_>,
             ) -> ::core::option::Option<Self> {
-                match (__ty, __value) {
-                    (::core::option::Option::None, #krate::Physical::Int(__int)) => {
-                        match #krate::Int::to_u128(__int) {
+                match (#ty, #value) {
+                    (::core::option::Option::None, #krate::Physical::Int(#int)) => {
+                        match #krate::Int::to_u128(#int) {
                             #(#arms)*
                             _ => ::core::option::Option::None,
                         }
@@ -412,6 +455,35 @@ mod tests {
         assert_contains(&out, quote!(type Entry<'__s1> =));
         assert_contains(&out, quote!(::recipher_aead::typed::Slot<'__s1, String>));
         assert_lacks(&out, quote!(type Entry<'__s>));
+    }
+
+    /// Each name that the generated functions bind has a name that the
+    /// input does not use: `__value`, `__ty`, `__key`, and `__int`. A
+    /// const parameter of the input with the same name would take the place
+    /// of the binding.
+    #[rustfmt::skip]
+    #[test]
+    fn each_name_that_a_function_binds_has_a_name_the_input_does_not_use() {
+        let out = expand(parse_quote!(
+            struct Chunk<const __key: usize, const __value: usize, const __ty: usize>([u8; __key]);
+        ));
+        assert_contains(&out, quote!(fn rewrap(__value1: [u8; __key])));
+        assert_contains(&out, quote!(fn reads_null(__ty1: ::recipher_aead::FixedType) -> bool));
+        assert_contains(&out, quote!(fn missing_field(__key1: &'static str,)));
+        assert_lacks(&out, quote!(__key: &));
+
+        let out = expand(parse_quote!(
+            struct Row<const __key: usize, const __value: usize> { body: [u8; __key] }
+        ));
+        assert_contains(&out, quote!(fn entry(&mut self, __key1: &str,)));
+        assert_contains(&out, quote!(::core::option::Option::Some(__value1) => __value1,));
+        assert_lacks(&out, quote!(Some(__value) =>));
+
+        let out = expand(parse_quote!(
+            enum Level<const __ty: usize, const __value: usize, const __int: usize> { Low, High }
+        ));
+        assert_contains(&out, quote!(match (__ty1, __value1)));
+        assert_contains(&out, quote!((::core::option::Option::None, ::recipher_aead::Physical::Int(__int1)) =>));
     }
 
     /// The type of the field decides what a missing field is, through its
