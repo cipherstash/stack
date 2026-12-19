@@ -1430,9 +1430,12 @@ Three things differ from section 1 apart from the split:
   The sink of an `Option` takes an untyped null, from `null`, whatever the
   type in the `Option`. A source can still give that null as the scalar
   `(None, Physical::Null)`: the two mean the same. A typed null, from
-  `typed_null`, is different. The sink of an `Option` takes it only when
-  the type in the `Option` reads values of that type. So `Option<String>`
-  refuses a typed null of `i32`.
+  `typed_null`, is different. The sink of an `Option` reads it as `None`
+  only when the type in the `Option` reads values of that type. Otherwise
+  the sink hands it to the checked sink of the type in the `Option`. That
+  sink may take it: `Option<OwnedFrame>` reads it as `Some` of a frame.
+  Or that sink refuses it: `Option<String>` refuses a typed null of `i32`,
+  because the sink of `String` does.
 - **`passthrough` takes no value.** It returns a sink, and the source walks
   the subtree into that sink, like any other child.
 - **The sink of an element or of an entry is an `AnySink`.** The compiler

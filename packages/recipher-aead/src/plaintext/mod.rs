@@ -988,21 +988,41 @@ pub trait TakesScalar: Sink {
 /// A sink that takes a null.
 ///
 /// A null is a shape of its own, apart from a scalar. So the sink of an
-/// `Option<T>` target does not claim to take a scalar. The sink takes an
-/// untyped null whatever `T` is. The sink takes a typed null only when `T`
-/// reads values of that type: the sink of `Option<String>` refuses a typed
-/// null of `i32`.
+/// `Option<T>` target does not claim to take a scalar. The sink reads an
+/// untyped null as `None`, whatever `T` is. A typed null takes one of two
+/// paths:
+///
+/// - When `T` reads values of that type
+///   ([`Decrypt::reads_null`](crate::Decrypt::reads_null)), the sink reads
+///   the typed null as `None`.
+/// - Otherwise the sink hands the typed null to the checked sink of `T`.
+///   That sink may build a `T` from it, and the result is `Some` of the
+///   `T`. So `Option<OwnedFrame>` reads it as `Some` of a frame. Or that
+///   sink refuses it. The sink of `String` refuses a typed null of `i64`.
+///   So `Option<String>` refuses it too.
 ///
 /// ```
 /// use recipher_aead::plaintext::TakesNull;
-/// use recipher_aead::{DecodeError, Decrypt, ScalarOrNull};
+/// use recipher_aead::{DecodeError, Decrypt, OwnedFrame, ScalarOrNull};
 ///
-/// // The sink of an `Option` takes a null.
+/// // The sink of an `Option` takes an untyped null.
 /// assert_eq!(Option::<String>::sink().null()?, None);
 ///
 /// // A `None` of an `i64` walks as a typed null. The sink of an
 /// // `Option<i64>` reads the typed null back as `None`.
 /// assert_eq!(None::<i64>.visit_scalar_or_null(Option::<i64>::sink())?, None);
+///
+/// // An `OwnedFrame` does not read values of `i64`. So its sink takes the
+/// // typed null, and the `Option` wraps the frame in `Some`.
+/// let frame = None::<i64>.visit_scalar_or_null(Option::<OwnedFrame>::sink())?;
+/// assert!(frame.is_some(), "the frame should hold the typed null");
+///
+/// // A `String` does not read values of `i64` either. Its sink refuses the
+/// // typed null, and so the sink of `Option<String>` refuses it.
+/// assert!(
+///     None::<i64>.visit_scalar_or_null(Option::<String>::sink()).is_err(),
+///     "the sink of a String should refuse a typed null of i64",
+/// );
 /// # Ok::<(), DecodeError>(())
 /// ```
 pub trait TakesNull: Sink {

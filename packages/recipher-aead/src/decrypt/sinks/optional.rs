@@ -8,8 +8,10 @@ use crate::plaintext::{
 
 /// `Option<T>`: null and `undefined` are `None`; anything else is `T`.
 /// A typed null is `None` if `T` reads values of its type
-/// ([`Decrypt::reads_null`]), and otherwise refused by `T`'s sink as the
-/// wrong kind.
+/// ([`Decrypt::reads_null`]). Otherwise the typed null goes to the checked
+/// sink of `T`. That sink may build a `T` from it, and the result is then
+/// `Some` of the `T`. So `Option<OwnedFrame>` reads a typed null as `Some`
+/// of a frame. Or that sink refuses it, as the sink of `String` does.
 ///
 /// Since `None` is written as null, `Option<Option<T>>` cannot tell
 /// `Some(None)` from `None`: both read back as `None`.
@@ -56,7 +58,8 @@ where
 
 /// An untyped null builds `None`, whatever `T` is. A typed null builds
 /// `None` only when `T` reads values of its type. Otherwise the typed null
-/// goes to the sink of `T`.
+/// goes to the checked sink of `T`. A `T` that the sink builds from it
+/// becomes `Some` of that `T`. A refusal of the sink is the result.
 impl<T, S> TakesNull for Optional<T, S>
 where
     T: Decrypt,

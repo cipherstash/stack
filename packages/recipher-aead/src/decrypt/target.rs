@@ -33,7 +33,10 @@ pub trait Decrypt: Sized {
     /// a scalar target, whether it reads a value of `ty` (see
     /// [`FromScalar::NULL_TYPE`]), so a `None` reads back wherever a `Some`
     /// does, a widened field included. `false`, the default, for a target
-    /// that is not a scalar, whose `Option` then refuses every typed null.
+    /// that is not a scalar. The `Option` of such a target hands a typed
+    /// null to the sink of the target. That sink may take it, as the sink of
+    /// [`OwnedFrame`](crate::OwnedFrame) does, and the `Option` then reads it
+    /// as `Some`. Or that sink refuses it.
     fn reads_null(_: FixedType) -> bool {
         false
     }
