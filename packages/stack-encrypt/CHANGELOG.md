@@ -98,6 +98,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The crate declares its minimum supported Rust version, 1.89.0.** Its
+  `Cargo.toml` now sets `rust-version = "1.89.0"`. Before, the crate
+  declared no version. No older Rust could build it then either: its
+  dependencies `recipher-aead`, `clww-ore`, and `ore-rs` need Rust 1.89.
+  Cargo now names this crate when it refuses an older Rust. A CI job,
+  `mise run check:msrv`, checks the library with Rust 1.89.0, with all
+  features and with the default features off.
+
 - **Breaking: a value that the caller gives cannot be empty, by its
   type.** A `given` partition or bind takes the bound that a value in the
   declaration has, `IntoNonEmpty`: an integer, or a `NonEmpty` value. An

@@ -3,6 +3,7 @@ name = "stack-encrypt-jsonpath"
 description = "The JSONPath subset stack-encrypt's JSON index addresses, shared by stack-encrypt and its derive"
 version = "0.3.0"
 edition.workspace = true
+rust-version = "1.89.0"
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
