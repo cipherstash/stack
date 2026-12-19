@@ -305,6 +305,46 @@ jobs:
           cargo publish --locked --dry-run --allow-dirty \
             -p recipher-derive -p recipher-aead -p recipher-normalize -p recipher-frame
 
+  # Some crates declare a minimum supported Rust version (MSRV), with
+  # `rust-version` in their Cargo.toml. The `rust` job above builds with the
+  # pinned toolchain only. So it does not see a crate that needs a newer Rust
+  # than the crate declares.
+  #
+  # `mise run check:msrv` reads the crates and the version from their
+  # Cargo.toml files, and installs that Rust with rustup. It then checks the
+  # library of each crate with it, with all features and with the default
+  # features off. Tests and benches are not checked: their dev-dependencies
+  # can need a newer Rust. The task in mise.toml says more.
+  #
+  # It runs when this workflow does. That is on a change to one of those
+  # crates, Cargo.lock, mise.toml, this workflow, or another path at the top
+  # of this file.
+  msrv:
+    name: libraries build with the declared minimum Rust
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=16/image=ubuntu22-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      # No install_args, as in `rust`: `mise run` installs any tool of the
+      # toolset that is missing, uncached, so this installs (and caches) the
+      # whole toolset once. The task installs the older Rust itself.
+      - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4
+        with:
+          version: 2026.4.0
+          install: true
+          working_directory: .
+          cache: true
+          # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
+          cache_key_prefix: mise-v1-ubuntu-2204
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+
+      - name: Check each crate with the Rust version it declares
+        run: mise run check:msrv
+
   # `sha2` picks its SHA-256 and SHA-512 code at run time from the CPU, and
   # the `rust` job above runs only on x86_64. This runs three stack-encrypt
   # tests on an aarch64 runner, where `sha2` uses the SHA2 and SHA3

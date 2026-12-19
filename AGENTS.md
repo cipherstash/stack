@@ -847,8 +847,8 @@ own.
   a `#[napi]` change, rebuild and commit `native.d.ts`, or CI's drift guard
   fails.
 - **CI:** `tests-crates.yml` (fmt, clippy, nextest including the trybuild
-  `tests/ui` binary, doctests, rustdoc, the node bindings and
-  `stack-auth-wasm`), `tests-golang.yml` (WASI checks, the guests, the Go
+  `tests/ui` binary, doctests, rustdoc, the node bindings,
+  `stack-auth-wasm`, and the MSRV check), `tests-golang.yml` (WASI checks, the guests, the Go
   module on Linux, macOS and Windows (macOS only, for now, on a pull request
   into any branch but `main`: #2017. A pull request moved onto `main` needs a
   new push before Windows runs), its PostgreSQL tests against the EQL v4
@@ -860,6 +860,9 @@ own.
   `storage-corpus.yml`.
   `scripts/__tests__/crates-ci.test.mjs` fails when a mise task in the root
   `mise.toml` or the crate `tasks.toml` files it includes loses its last CI caller.
+  The MSRV check is the `msrv` job of `tests-crates.yml`. It runs `mise run
+  check:msrv`. That task checks the library of each crate that sets
+  `rust-version` in its Cargo.toml, with that version of Rust: 1.89.0 today.
 - **Auth refresh cancellation soak:** `tests-auth-refresh.yml` runs a short,
   seeded, virtual-time soak on every PR and the long run on auth changes and
   Version Packages PRs. `release-plz.yml` also requires the long run before

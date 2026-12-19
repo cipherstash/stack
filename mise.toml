@@ -69,6 +69,52 @@ run = "mise x --env test -- cargo test --doc --all-features --workspace"
 description = "Build docs for every crate that defines a doc:<crate> task (warnings are errors)"
 depends = ["doc:*"]
 
+# The minimum supported Rust version (MSRV). Some crates declare one with
+# `rust-version` in their Cargo.toml. This task checks each of those crates
+# with the Rust of that version. It reads the crates and the version from
+# `cargo metadata`, so the Cargo.toml files are the only place the version is
+# written. The task stops when two crates declare different versions.
+#
+# It checks only each crate's library, with all features and with the
+# default features off. Tests, benches, and examples are left out. Their
+# dev-dependencies can need a newer Rust, and a user of the crate never
+# builds them. Warnings are not errors here, because an older compiler can
+# warn about a lint name that it does not know. The `rust` job in
+# tests-crates.yml checks warnings on the pinned toolchain.
+#
+# Each cargo run checks one crate with one set of features. A run of two
+# crates could let one crate turn on features of the other.
+[tasks."check:msrv"]
+description = "Check the library of each crate that declares a rust-version, with that version of Rust"
+# bash, not the default sh: the script uses `set -o pipefail` and `<<<`.
+shell = "bash -c"
+run = """
+set -euo pipefail
+meta=$(cargo metadata --locked --no-deps --format-version 1)
+declared=$(jq -r '.packages[] | select(.rust_version != null) | "\\(.name) \\(.rust_version)"' <<<"$meta" | sort)
+if [ -z "$declared" ]; then
+  echo "error: no crate in the workspace declares a rust-version, so there is nothing to check" >&2
+  exit 1
+fi
+versions=$(cut -d ' ' -f 2 <<<"$declared" | sort -u)
+if [ "$(wc -l <<<"$versions")" -ne 1 ]; then
+  echo "error: the crates declare different rust-version values. Give them one version:" >&2
+  echo "$declared" >&2
+  exit 1
+fi
+msrv="$versions"
+echo "Crates that declare Rust $msrv:"
+cut -d ' ' -f 1 <<<"$declared"
+rustup toolchain install "$msrv" --profile minimal --no-self-update
+for crate in $(cut -d ' ' -f 1 <<<"$declared"); do
+  for features in --all-features --no-default-features; do
+    echo "==> $crate $features (Rust $msrv)"
+    cargo "+$msrv" check --locked --lib -p "$crate" "$features"
+  done
+done
+echo "Every crate that declares Rust $msrv builds with it."
+"""
+
 # Mutation testing, the same shape as `doc`: stack-auth and stack-encrypt
 # define `mutants:<crate>` in their tasks.toml (a full sweep of that crate,
 # reading .cargo/mutants.toml), and this fans out over them. Slow — see the
