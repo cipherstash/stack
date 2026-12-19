@@ -787,6 +787,10 @@ impl<E: Error + From<FrameWriteError>> TakesNull for FrameWriter<'_, E> {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<(), E> {
+        self.null()
+    }
+
     fn typed_null(self, _: FixedType) -> Result<(), E> {
         self.scalar(None, Physical::Null)
     }

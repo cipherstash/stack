@@ -247,6 +247,10 @@ impl<O: Put> TakesNull for ValueSink<O> {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<O::Ok, DecodeError> {
+        self.null()
+    }
+
     /// A typed null is a null to the host: its type only hides its length
     /// once sealed.
     fn typed_null(self, _: FixedType) -> Result<O::Ok, DecodeError> {

@@ -5,7 +5,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::decrypt::FromScalar;
 use crate::plaintext::{
-    depth, AnySink, Encrypt, FixedType, Logical, Physical, Scalar, TakesScalar, Width,
+    depth, AnySink, Encrypt, Logical, Physical, Scalar, SealedNull, TakesScalar, ValueKind,
 };
 
 /// A uuid, held as its sixteen bytes and wiped when it is dropped.
@@ -62,7 +62,7 @@ impl From<Uuid> for uuid::Uuid {
 /// The same leaf as `uuid::Uuid`: sixteen bytes under the uuid type.
 impl Encrypt for Uuid {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = <&Uuid as Encrypt>::NULL_TYPE;
+    const SEALED_NULL: Option<SealedNull> = <&Uuid as Encrypt>::SEALED_NULL;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -76,7 +76,7 @@ impl Scalar for Uuid {
 
 impl Encrypt for &Uuid {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = FixedType::new(Some(Logical::Uuid), Width::Bytes16);
+    const SEALED_NULL: Option<SealedNull> = ValueKind::Uuid.sealed_null();
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -121,8 +121,8 @@ mod tests {
             assert_eq!(uuid::Uuid::from(Uuid::from(id)), id);
         }
         assert_eq!(
-            <Uuid as Encrypt>::NULL_TYPE,
-            <uuid::Uuid as Encrypt>::NULL_TYPE
+            <Uuid as Encrypt>::SEALED_NULL,
+            <uuid::Uuid as Encrypt>::SEALED_NULL
         );
         assert_eq!(Uuid::default().to_uuid(), uuid::Uuid::nil());
         let decoded =

@@ -6,7 +6,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 use crate::decrypt::FromScalar;
 use crate::plaintext::kinds::{decimal as conv, strip_trailing_zeros};
 use crate::plaintext::{
-    depth, AnySink, Encrypt, FixedType, Int, Logical, Physical, Scalar, TakesScalar, Width,
+    depth, AnySink, Encrypt, Int, Logical, Physical, Scalar, SealedNull, TakesScalar, ValueKind,
 };
 
 /// A decimal number, held as its mantissa and scale and wiped when it is
@@ -117,7 +117,7 @@ impl From<Decimal> for rust_decimal::Decimal {
 /// The same leaf as `rust_decimal::Decimal`: the mantissa under its scale.
 impl Encrypt for Decimal {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = <&Decimal as Encrypt>::NULL_TYPE;
+    const SEALED_NULL: Option<SealedNull> = <&Decimal as Encrypt>::SEALED_NULL;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -132,8 +132,7 @@ impl Scalar for Decimal {
 impl Encrypt for &Decimal {
     const DEPTH: Option<usize> = depth::SCALAR;
     /// Every scale shares the one typed null, as for `rust_decimal`.
-    const NULL_TYPE: Option<FixedType> =
-        FixedType::new(Some(Logical::Decimal { scale: 0 }), Width::I128);
+    const SEALED_NULL: Option<SealedNull> = ValueKind::Decimal.sealed_null();
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -195,8 +194,8 @@ mod tests {
             assert_eq!(rust_decimal::Decimal::from(Decimal::from(value)), value);
         }
         assert_eq!(
-            <Decimal as Encrypt>::NULL_TYPE,
-            <rust_decimal::Decimal as Encrypt>::NULL_TYPE
+            <Decimal as Encrypt>::SEALED_NULL,
+            <rust_decimal::Decimal as Encrypt>::SEALED_NULL
         );
         assert_eq!(Decimal::default().to_decimal(), rust_decimal::Decimal::ZERO);
         let decoded = Decimal::from_scalar(

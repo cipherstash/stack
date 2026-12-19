@@ -537,6 +537,10 @@ where
         Self::named(self.name, self.sink.null())
     }
 
+    fn omitted_null(self) -> Result<S::Ok, WalkError> {
+        Self::named(self.name, self.sink.omitted_null())
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<S::Ok, WalkError> {
         Self::named(self.name, self.sink.typed_null(ty))
     }

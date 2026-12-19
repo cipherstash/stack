@@ -345,6 +345,10 @@ impl<O: Put> TakesNull for TreeSink<O> {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<O::Ok, DecodeError> {
+        self.null()
+    }
+
     fn typed_null(self, _: FixedType) -> Result<O::Ok, DecodeError> {
         Ok(self.0.put(Tree::Null))
     }

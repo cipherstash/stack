@@ -72,6 +72,10 @@ impl TakesNull for Record<'_> {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<(), RecordError> {
+        self.null()
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<(), RecordError> {
         self.0.push(Event::TypedNull(ty));
         Ok(())
@@ -477,6 +481,56 @@ fn a_missing_field_of_a_newtype_over_another_type_is_refused() {
             DecodeError::MissingField("handle")
         ),
         "a missing field of a newtype over a `String` should be refused by its name"
+    );
+}
+
+#[derive(Decrypt)]
+struct ProtectedContact {
+    email: String,
+    phone: Protected<Option<String>>,
+}
+
+#[derive(Decrypt)]
+#[expect(
+    dead_code,
+    reason = "the tests read only the refusal of a missing field"
+)]
+struct ProtectedLogin {
+    email: String,
+    handle: Protected<String>,
+}
+
+/// A missing field of a `Protected` type is what the type in it gives. A
+/// `Protected` of an `Option` is a `Protected` of `None`.
+#[test]
+fn a_missing_field_of_a_protected_option_is_a_protected_none() {
+    let mut only_email = BTreeMap::new();
+    only_email.insert("email", "ada@example.com");
+
+    let contact: Result<ProtectedContact, _> = round_trip(only_email);
+
+    assert!(
+        matches!(
+            &contact,
+            Ok(contact) if contact.email == "ada@example.com" && contact.phone.risky_ref().is_none()
+        ),
+        "a missing field of a `Protected<Option<String>>` should be a protected `None`"
+    );
+}
+
+/// A missing field of a `Protected` of any other type is refused by its
+/// name, as a missing field of the type in it is.
+#[test]
+fn a_missing_field_of_a_protected_value_of_another_type_is_refused() {
+    let mut only_email = BTreeMap::new();
+    only_email.insert("email", "ada@example.com");
+
+    assert!(
+        matches!(
+            refusal(round_trip::<ProtectedLogin>(only_email)),
+            DecodeError::MissingField("handle")
+        ),
+        "a missing field of a `Protected<String>` should be refused by its name"
     );
 }
 
@@ -1026,6 +1080,10 @@ impl TakesScalar for StopAt {
 impl TakesNull for StopAt {
     fn null(self) -> Result<(), RecordError> {
         self.scalar(None, Physical::Null)
+    }
+
+    fn omitted_null(self) -> Result<(), RecordError> {
+        self.null()
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), RecordError> {

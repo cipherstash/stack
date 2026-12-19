@@ -148,6 +148,10 @@ macro_rules! refuses {
                 self.refused(Shape::Null)
             }
 
+            fn omitted_null(self) -> Result<S::Ok, S::Error> {
+                self.null()
+            }
+
             fn typed_null(self, _: FixedType) -> Result<S::Ok, S::Error> {
                 self.refused(Shape::Null)
             }
@@ -199,6 +203,10 @@ impl<S: TakesScalar> TakesNull for Checked<S, ScalarOnly> {
         self.sink.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<S::Ok, S::Error> {
+        self.null()
+    }
+
     fn typed_null(self, _: FixedType) -> Result<S::Ok, S::Error> {
         self.refused(Shape::Null)
     }
@@ -216,6 +224,10 @@ impl<S: TakesScalar + TakesNull> TakesScalar for Checked<S, ScalarOrNullOnly> {
 impl<S: TakesScalar + TakesNull> TakesNull for Checked<S, ScalarOrNullOnly> {
     fn null(self) -> Result<S::Ok, S::Error> {
         self.sink.null()
+    }
+
+    fn omitted_null(self) -> Result<S::Ok, S::Error> {
+        self.sink.omitted_null()
     }
 
     fn typed_null(self, ty: FixedType) -> Result<S::Ok, S::Error> {

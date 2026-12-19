@@ -78,6 +78,10 @@ impl<E: Error> TakesNull for Nothing<E> {
         self.absurd()
     }
 
+    fn omitted_null(self) -> Result<(), E> {
+        self.null()
+    }
+
     fn typed_null(self, _: FixedType) -> Result<(), E> {
         self.absurd()
     }
@@ -147,6 +151,10 @@ impl<T, E: Error> TakesScalar for Never<T, E> {
 impl<T, E: Error> TakesNull for Never<T, E> {
     fn null(self) -> Result<T, E> {
         self.absurd()
+    }
+
+    fn omitted_null(self) -> Result<T, E> {
+        self.null()
     }
 
     fn typed_null(self, _: FixedType) -> Result<T, E> {

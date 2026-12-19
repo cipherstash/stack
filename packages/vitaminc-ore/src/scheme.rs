@@ -1043,6 +1043,10 @@ impl TakesNull for Scalar {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<OrderPlaintext, ScalarError> {
+        self.null()
+    }
+
     /// The same as a plain null: the space's sentinel in a space that
     /// places nulls, and no term in one that does not. The sentinel is the
     /// extreme code of the space's target, so the null's own type adds

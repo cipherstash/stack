@@ -82,6 +82,10 @@ impl TakesNull for Quiet {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<(), Stopped> {
+        self.null()
+    }
+
     fn typed_null(self, _: FixedType) -> Result<(), Stopped> {
         Ok(())
     }
