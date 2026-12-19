@@ -5,7 +5,8 @@
 //! value is decoded by its own type; `end` builds the struct. For a field
 //! that the map lacks, `end` asks the type of the field through
 //! `Decrypt::missing_field`: `Option<T>` is `None`, and every other type
-//! refuses. The field sinks have different types, so `entry`
+//! refuses. A newtype asks its inner type, so a newtype over an `Option`
+//! is `None` too. The field sinks have different types, so `entry`
 //! returns them as a chain of `Either`s. The two generated types are
 //! hidden items beside the struct, with its visibility, because an
 //! associated type of a public impl cannot name a private one (E0446).
@@ -72,6 +73,15 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                     >;
                     fn reads_null(__ty: #krate::FixedType) -> bool {
                         <#inner as #krate::typed::Decrypt>::reads_null(__ty)
+                    }
+                    // A missing field of the newtype is decided by the
+                    // inner type. So a newtype over an `Option` is `None`,
+                    // as the `Option` is.
+                    fn missing_field(
+                        __key: &'static str,
+                    ) -> ::core::result::Result<Self, #krate::DecodeError> {
+                        <#inner as #krate::typed::Decrypt>::missing_field(__key)
+                            .and_then(<#wrap #ty_generics as #krate::typed::Rewrap<#inner>>::rewrap)
                     }
                     fn sink() -> Self::Sink {
                         #krate::typed::Wrapped::new(<#inner as #krate::typed::Decrypt>::sink())
@@ -504,6 +514,28 @@ mod tests {
         );
         assert_contains(&out, quote!(::core::result::Result::Ok(Wrapper(__value))));
         assert_lacks(&out, quote!(struct __WrapperDecryptMap));
+    }
+
+    /// A newtype asks its inner type what a missing field of the newtype
+    /// is, and rewraps the answer. So a newtype over an `Option` is `None`
+    /// when the stored map lacks its field, as the `Option` is.
+    #[test]
+    fn a_newtype_forwards_a_missing_field_to_its_inner_type() {
+        let out = expand(parse_quote!(
+            struct Nickname(Option<String>);
+        ));
+
+        assert_contains(
+            &out,
+            quote!(
+                fn missing_field(
+                    __key: &'static str,
+                ) -> ::core::result::Result<Self, ::recipher_aead::DecodeError> {
+                    <Option<String> as ::recipher_aead::typed::Decrypt>::missing_field(__key)
+                    .and_then(<__NicknameDecryptWrap as ::recipher_aead::typed::Rewrap<Option<String> >>::rewrap)
+                }
+            ),
+        );
     }
 
     /// A field-less struct accepts only the empty map: any entry at all is a

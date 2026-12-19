@@ -34,6 +34,10 @@
 - `#[derive(Decrypt)]` on a struct gives `None` for a missing field of an `Option` type (#2126). Before, the derived code refused every missing field with `DecodeError::MissingField`, a field of an `Option` type included. Any other missing field is still refused.
   The derived code asks the type of the field, through the hidden method `Decrypt::missing_field` of `recipher-aead`. It does not read the spelling of the type. So an alias of `Option`, a full path of it, and a type parameter that is an `Option` each give `None`.
   A database query can select some of the columns of a row. A field of an `Option` type takes a column that the query did not select. Which entries a stored map has is not authenticated, so a missing field is a matter of shape, not of tampering.
+- `#[derive(Decrypt)]` on a newtype asks the inner type for the value of a missing field (#2012).
+  So a missing field of a newtype over an `Option`, such as `struct Nickname(Option<String>)`, is `None`, as a missing `Option` field is.
+  Before, the derived code refused that field with `DecodeError::MissingField`.
+  A missing field of a newtype over any other type is still refused.
 
 ## [0.10.0] - 2026-11-19
 
