@@ -253,8 +253,10 @@ struct NewtypeImpl<'a> {
 /// and the derive writes no impl of a shape trait.
 ///
 /// The by-value method moves the value out as the derived `visit` does:
-/// `take` swaps it for its default. The by-reference method lends the
-/// field.
+/// `take` swaps it for its default. The method passes the value to the walk,
+/// and drops the newtype after the walk returns, as `visit` does. So a
+/// `Drop` impl that panics cannot drop a taken value before the walk
+/// takes it. The by-reference method lends the field.
 fn newtype_transparent(
     krate: &syn::Path,
     input: &DeriveInput,
@@ -281,9 +283,12 @@ fn newtype_transparent(
         impl #impl_generics #krate::Transparent for #name #ty_generics #where_clause {
             type Inner = #inner;
 
-            fn __into_inner(#receiver) -> #inner {
+            fn __with_inner<__R>(
+                #receiver,
+                __walk: impl ::core::ops::FnOnce(#inner) -> __R,
+            ) -> __R {
                 #visit_check
-                #value
+                __walk(#value)
             }
         }
 
@@ -291,9 +296,12 @@ fn newtype_transparent(
         impl #ref_impl_generics #krate::Transparent for &'__r #name #ty_generics #ref_where_clause {
             type Inner = &'__r #inner;
 
-            fn __into_inner(self) -> &'__r #inner {
+            fn __with_inner<__R>(
+                self,
+                __walk: impl ::core::ops::FnOnce(&'__r #inner) -> __R,
+            ) -> __R {
                 #visit_check
-                &self.#member
+                __walk(&self.#member)
             }
         }
     }
@@ -837,14 +845,20 @@ mod tests {
             &out,
             quote!(impl ::recipher_aead::Transparent for Email {
                 type Inner = String;
-                fn __into_inner(self) -> String { self.0 }
+                fn __with_inner<__R>(
+                    self,
+                    __walk: impl ::core::ops::FnOnce(String) -> __R,
+                ) -> __R { __walk(self.0) }
             }),
         );
         assert_contains(
             &out,
             quote!(impl<'__r> ::recipher_aead::Transparent for &'__r Email {
                 type Inner = &'__r String;
-                fn __into_inner(self) -> &'__r String { &self.0 }
+                fn __with_inner<__R>(
+                    self,
+                    __walk: impl ::core::ops::FnOnce(&'__r String) -> __R,
+                ) -> __R { __walk(&self.0) }
             }),
         );
         assert_lacks(&out, quote!(::recipher_aead::Scalar));
@@ -876,22 +890,28 @@ mod tests {
         assert_contains(&out, quote!(type Inner = &'__r T;));
     }
 
-    /// A taken field leaves `self` with `mem::take` in `__into_inner`, as
+    /// A taken field leaves `self` with `mem::take` in `__with_inner`, as
     /// it does in `visit`. The borrowed form takes nothing.
     #[rustfmt::skip]
     #[test]
-    fn a_newtype_with_a_taken_field_takes_it_in_into_inner() {
+    fn a_newtype_with_a_taken_field_takes_it_in_with_inner() {
         let out = expand(parse_quote!(
             struct Token(#[aead(take)] String);
         ));
 
         assert_contains(
             &out,
-            quote!(fn __into_inner(mut self) -> String { ::core::mem::take(&mut self.0) }),
+            quote!(fn __with_inner<__R>(
+                mut self,
+                __walk: impl ::core::ops::FnOnce(String) -> __R,
+            ) -> __R { __walk(::core::mem::take(&mut self.0)) }),
         );
         assert_contains(
             &out,
-            quote!(fn __into_inner(self) -> &'__r String { &self.0 }),
+            quote!(fn __with_inner<__R>(
+                self,
+                __walk: impl ::core::ops::FnOnce(&'__r String) -> __R,
+            ) -> __R { __walk(&self.0) }),
         );
     }
 
@@ -931,14 +951,20 @@ mod tests {
             &out,
             quote!(impl<'a> ::recipher_aead::Transparent for Label<'a> {
                 type Inner = &'a str;
-                fn __into_inner(self) -> &'a str { self.0 }
+                fn __with_inner<__R>(
+                    self,
+                    __walk: impl ::core::ops::FnOnce(&'a str) -> __R,
+                ) -> __R { __walk(self.0) }
             }),
         );
         assert_contains(
             &out,
             quote!(impl<'__r, 'a> ::recipher_aead::Transparent for &'__r Label<'a> {
                 type Inner = &'__r &'a str;
-                fn __into_inner(self) -> &'__r &'a str { &self.0 }
+                fn __with_inner<__R>(
+                    self,
+                    __walk: impl ::core::ops::FnOnce(&'__r &'a str) -> __R,
+                ) -> __R { __walk(&self.0) }
             }),
         );
     }

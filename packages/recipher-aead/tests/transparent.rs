@@ -194,6 +194,85 @@ mod given_a_newtype_with_a_drop_impl {
     }
 }
 
+mod given_a_newtype_whose_drop_impl_panics {
+    use std::panic::catch_unwind;
+
+    use recipher_aead::plaintext::{AnySink, TakesScalar};
+
+    use super::*;
+
+    thread_local! {
+        /// Whether a `Witness` that still held its text was dropped on
+        /// this thread, before a walk took the text.
+        static DROPPED_UNWALKED: Cell<bool> = const { Cell::new(false) };
+        /// Whether the walk of a `Witness` ran on this thread.
+        static WALKED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// One scalar that records whether a walk took its text before it was
+    /// dropped. A taken text that is dropped before its walk is not wiped.
+    #[derive(Default)]
+    struct Witness(String);
+
+    impl Drop for Witness {
+        fn drop(&mut self) {
+            if !self.0.is_empty() {
+                DROPPED_UNWALKED.with(|dropped| dropped.set(true));
+            }
+        }
+    }
+
+    impl Encrypt for Witness {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.visit_scalar(sink)
+        }
+    }
+
+    impl Scalar for Witness {
+        fn visit_scalar<S: TakesScalar>(mut self, sink: S) -> Result<S::Ok, S::Error> {
+            WALKED.with(|walked| walked.set(true));
+            core::mem::take(&mut self.0).visit_scalar(sink)
+        }
+    }
+
+    impl Encrypt for &Witness {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.0.as_str().visit(sink)
+        }
+    }
+
+    /// A newtype whose `Drop` impl panics. The derive takes its field with
+    /// `mem::take` (`#[aead(take)]`).
+    #[derive(Encrypt)]
+    struct Fuse(#[aead(take)] Witness);
+
+    impl Drop for Fuse {
+        fn drop(&mut self) {
+            panic!("the drop of a `Fuse` panics");
+        }
+    }
+
+    #[test]
+    fn a_walk_of_its_shape_takes_the_value_before_the_newtype_drops() {
+        let outcome = catch_unwind(|| {
+            walked(|sink| Fuse(Witness(String::from("example-only"))).visit_scalar(sink))
+        });
+
+        assert!(
+            outcome.is_err(),
+            "the drop of the newtype should panic after the walk"
+        );
+        assert!(
+            WALKED.with(Cell::get),
+            "the walk should reach the value before the newtype drops"
+        );
+        assert!(
+            !DROPPED_UNWALKED.with(Cell::get),
+            "the taken value should not be dropped before its walk takes it"
+        );
+    }
+}
+
 mod given_a_borrow_of_a_borrow {
     use super::*;
 

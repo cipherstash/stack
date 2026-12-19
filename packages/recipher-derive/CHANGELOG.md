@@ -39,7 +39,8 @@
     So the inner type has to be at least as visible as the newtype. A field type of a struct that derives `Decrypt` already has the same rule.
     Declare the inner type `pub` inside a private module. Other crates still cannot name it.
     Or write `Encrypt` by hand in place of the derive. `docs/attributes.md` shows both.
-  - The by-value method of `Transparent` moves the field out, as `visit` does. A field with `#[aead(take)]` is taken with `mem::take`, so a newtype with a `Drop` impl is dropped holding an empty value.
+  - The by-value method of `Transparent` moves the field out and passes it to the walk, as `visit` does. A field with `#[aead(take)]` is taken with `mem::take`, so a newtype with a `Drop` impl is dropped holding an empty value.
+    The newtype is dropped after the walk of the value, as after `visit`. So a `Drop` impl that panics runs after the walk has taken the value. The taken value is not dropped unwiped while the stack unwinds.
   - A newtype with a type parameter bounds the parameter as `Encrypt` does. A newtype over a newtype has the shape of the innermost type.
   - A newtype that names itself, such as `struct Forest(Vec<Forest>)` or `struct Forest(Vec<Self>)`, gets the same impls.
   - The ciphertext of a derived newtype does not change.

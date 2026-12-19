@@ -539,16 +539,20 @@ pub trait Transparent: Encrypt {
     /// newtype, a borrow of that type.
     type Inner;
 
-    /// Not an API. The value that this type wraps, moved out of `self`.
+    /// Not an API. Calls `walk` with the value that this type wraps,
+    /// moved out of `self`, and returns what `walk` returns.
     ///
     /// A newtype with a `Drop` impl gives the value with `mem::take`
     /// (`#[aead(take)]`), as its `visit` does. So the newtype that is
-    /// dropped holds an empty value.
+    /// dropped has an empty value. The newtype is dropped after `walk`
+    /// returns, as after `visit`. So a `Drop` impl that panics runs after
+    /// the walk has taken the value. The value is not dropped unwiped
+    /// while the stack unwinds.
     // Hidden, and not sealed. The derive writes this impl in the crate of
     // the newtype. A seal would stop the derive too: any path that the
     // derive's code names, code written by hand names as well.
     #[doc(hidden)]
-    fn __into_inner(self) -> Self::Inner;
+    fn __with_inner<R>(self, walk: impl FnOnce(Self::Inner) -> R) -> R;
 }
 
 // Without `do_not_recommend`, the compiler reports a type that is not a
@@ -564,7 +568,7 @@ where
     T::Inner: Scalar,
 {
     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
-        self.__into_inner().visit_scalar(sink)
+        self.__with_inner(|inner| inner.visit_scalar(sink))
     }
 }
 
@@ -576,7 +580,7 @@ where
     T::Inner: EncryptSeq,
 {
     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
-        self.__into_inner().visit_seq(sink)
+        self.__with_inner(|inner| inner.visit_seq(sink))
     }
 }
 
@@ -588,7 +592,7 @@ where
     T::Inner: EncryptMap,
 {
     fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
-        self.__into_inner().visit_map(sink)
+        self.__with_inner(|inner| inner.visit_map(sink))
     }
 }
 

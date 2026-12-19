@@ -348,8 +348,8 @@ impl<T: ?Sized + EncryptRef> Encrypt for &&T {
 // type. Both impls would then apply to `&&Local`.
 impl<'b, T: ?Sized + EncryptRef> Transparent for &&'b T {
     type Inner = &'b T;
-    fn __into_inner(self) -> &'b T {
-        self
+    fn __with_inner<R>(self, walk: impl FnOnce(&'b T) -> R) -> R {
+        walk(self)
     }
 }
 

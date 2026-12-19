@@ -1309,7 +1309,7 @@ trait names the type inside once:
 pub trait Transparent: Encrypt {
     type Inner;
     #[doc(hidden)]
-    fn __into_inner(self) -> Self::Inner;
+    fn __with_inner<R>(self, walk: impl FnOnce(Self::Inner) -> R) -> R;
 }
 
 impl<T> Scalar for T
@@ -1318,7 +1318,7 @@ where
     T::Inner: Scalar,
 {
     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
-        self.__into_inner().visit_scalar(sink)
+        self.__with_inner(|inner| inner.visit_scalar(sink))
     }
 }
 
