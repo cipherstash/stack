@@ -79,14 +79,16 @@ use crate::encrypt::{EncryptFold, WalkError};
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
 /// use stack_encrypt::encrypt::{ciphertext, sequence, Declaration as _, EncryptionDeclaration as _};
 /// use stack_encrypt::{segment, Decrypt, Encrypt, StackCipher};
+/// use vitaminc_protected::OpaqueDebug;
 /// use zeroize::Zeroize;
 ///
-/// /// An email address, stored as the text inside it.
-/// #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
+/// /// An email address, stored as the text inside it. `OpaqueDebug` hides
+/// /// the address when the value is printed.
+/// #[derive(Encrypt, Decrypt, Zeroize, OpaqueDebug, PartialEq)]
 /// struct Email(String);
 ///
 /// /// The tags of a user, stored as a sequence.
-/// #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
+/// #[derive(Encrypt, Decrypt, Zeroize, OpaqueDebug, PartialEq)]
 /// struct Tags(Vec<String>);
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
