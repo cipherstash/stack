@@ -21,9 +21,14 @@
   The impl names the inner type once: `impl Transparent for Email { type Inner = String; .. }`, and `impl Transparent for &Email { type Inner = &String; .. }`.
   The derive writes no impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype. The blanket impls of `recipher-aead` over `Transparent` give the newtype the shape of its inner type.
   So `struct Email(String)` is a `Scalar`, `struct Tags(Vec<String>)` is an `EncryptSeq`, and a newtype over a struct is an `EncryptMap`, with no other code.
-  - A hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype that derives `Encrypt` no longer compiles: the type has two impls (E0119).
-    When the inner type has that shape, delete the hand-written impl.
-    When the inner type does not have that shape, stop deriving `Encrypt` for the type, and write `Encrypt` by hand too.
+  - A hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype that derives `Encrypt` can conflict with the blanket impl of the same trait (E0119).
+    The compiler reports the conflict when the inner type has that shape.
+    It also reports the conflict when the inner type comes from another crate, such as `Vec<String>`. Rust assumes that a later version of `recipher-aead` could give that type the shape.
+    Change your code only when the compiler reports E0119:
+    - When the inner type has that shape, delete the hand-written impl. The newtype has the trait through `Transparent`.
+    - When the inner type does not have that shape, stop deriving `Encrypt` for the newtype, and write `Encrypt` by hand too.
+
+    A hand-written impl that still compiles needs no change. One example is `impl Scalar` for a newtype over a struct of your own crate that is not a `Scalar`.
   - A `pub` newtype over a private type no longer compiles (E0446).
     Before, `#[derive(Encrypt)] pub struct Pin(Digits)` compiled when `Digits` was private.
     Now the impl of `Transparent` names `Digits` as `Inner`, and a public impl cannot name a private type.

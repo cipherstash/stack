@@ -212,10 +212,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     The error names the newtype: "`Ciphertext` does not encrypt a
     `Tags`".
   - A hand-written impl of `recipher_aead::Scalar`, `EncryptSeq`, or
-    `EncryptMap` for a newtype that derives `Encrypt` no longer compiles:
-    the type has two impls (E0119). When the inner type has that shape,
-    delete the hand-written impl. When it does not, stop deriving
-    `Encrypt` for the type, and write `Encrypt` by hand too.
+    `EncryptMap` for a newtype that derives `Encrypt` can conflict with
+    the blanket impl of the same trait (E0119). The compiler reports the
+    conflict when the inner type has that shape, or when the inner type
+    comes from another crate, such as `Vec<String>`. Change your code
+    only when the compiler reports E0119:
+    - When the inner type has that shape, delete the hand-written impl.
+    - When it does not, stop deriving `Encrypt` for the type, and write
+      `Encrypt` by hand too.
+
+    A hand-written impl that still compiles needs no change.
   - A `pub` newtype over a private type no longer compiles (E0446).
     Before, `#[derive(Encrypt)] pub struct Pin(Digits)` compiled when
     `Digits` was private. The impl of `Transparent` names the inner type
