@@ -8,7 +8,12 @@
 //! The keys are the ones that a record described as data uses: `c` for the
 //! ciphertext, and `passthrough` for a value in the clear. The refusals are
 //! the ones that such a record reports too.
+//!
+//! A record takes the outputs of each field out of a stored record. It
+//! reads the stored record as a [`StoredRecord`] first, and takes a field
+//! out only once the copies of its labels agree: a [`CheckedRecord`].
 
+use crate::encrypt::record::DeclaredRecord;
 use crate::error::refusal::{self, Reason};
 use crate::{CipherText, Error, PassthroughFrame, StackCipherText};
 
@@ -177,24 +182,60 @@ impl<'e> Iterator for FieldNodes<'e> {
     }
 }
 
-/// Take the outputs of the field `name` out of an encrypted record.
+/// A stored record, before the copies of the labels of the record are
+/// compared. A record cannot take a field out of it.
+pub(crate) struct StoredRecord<'e>(&'e mut StackCipherText);
+
+/// A stored record whose copies of each label of the record agree.
 ///
-/// A record with no entry of that name gives `None`. The record then does
-/// not open that field.
+/// Only [`StoredRecord::check_label_copies`] makes one. A record takes
+/// its fields out of this type, and out of no other. So no field is
+/// opened before the copies are compared.
 ///
-/// # Errors
-///
-/// - `not_an_object` when the encrypted value is not a map.
-/// - `repeated_key` when the map has the name twice.
-pub(crate) fn take_field(
-    encrypted: &mut StackCipherText,
-    name: &str,
-) -> Result<Option<StackCipherText>, Error> {
-    let CipherText::Map(fields) = encrypted else {
-        return Err(refused(Reason::NotAnObject));
-    };
-    let place = place_of(fields, name).map_err(refused)?;
-    Ok(place.map(|place| fields.remove(place).1))
+/// It is public only because a method of `RecordDecryptFold` takes it.
+/// This module is visible only in this crate, so no code outside this
+/// crate can name it.
+pub struct CheckedRecord<'e>(&'e mut StackCipherText);
+
+impl<'e> StoredRecord<'e> {
+    /// `stored`, as a record reads it.
+    pub(crate) fn new(stored: &'e mut StackCipherText) -> Self {
+        Self(stored)
+    }
+
+    /// This stored record, once the copies of each label of `declared`
+    /// agree.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ContextMismatch`] when two copies of one label have two
+    /// values. See [`DeclaredRecord::check_label_copies`].
+    pub(crate) fn check_label_copies(
+        self,
+        declared: &DeclaredRecord,
+    ) -> Result<CheckedRecord<'e>, Error> {
+        declared.check_label_copies(self.0)?;
+        Ok(CheckedRecord(self.0))
+    }
+}
+
+impl CheckedRecord<'_> {
+    /// Take the outputs of the field `name` out of the stored record.
+    ///
+    /// A record with no entry of that name gives `None`. The record then
+    /// does not open that field.
+    ///
+    /// # Errors
+    ///
+    /// - `not_an_object` when the stored value is not a map.
+    /// - `repeated_key` when the map has the name twice.
+    pub(crate) fn take_field(&mut self, name: &str) -> Result<Option<StackCipherText>, Error> {
+        let CipherText::Map(fields) = &mut *self.0 else {
+            return Err(refused(Reason::NotAnObject));
+        };
+        let place = place_of(fields, name).map_err(refused)?;
+        Ok(place.map(|place| fields.remove(place).1))
+    }
 }
 
 /// Take the elements out of an encrypted sequence, in order.
@@ -318,6 +359,16 @@ mod tests {
 
     mod given_an_encrypted_record {
         use super::*;
+
+        /// Take the field `name` out of `record`. The record has no label.
+        fn take_field(
+            record: &mut StackCipherText,
+            name: &str,
+        ) -> Result<Option<StackCipherText>, Error> {
+            StoredRecord::new(record)
+                .check_label_copies(&DeclaredRecord::empty())?
+                .take_field(name)
+        }
 
         #[test]
         fn takes_the_outputs_of_a_field_out() {

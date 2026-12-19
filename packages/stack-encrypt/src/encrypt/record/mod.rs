@@ -18,6 +18,7 @@ mod declared;
 mod field;
 mod sink;
 
+pub(crate) use declared::DeclaredRecord;
 pub(crate) use field::FieldContext;
 pub use field::{FieldDeclaration, TakesTheBind, TakesThePartition, WithField, WithPassthrough};
 

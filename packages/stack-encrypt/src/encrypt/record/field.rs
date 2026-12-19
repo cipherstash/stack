@@ -16,14 +16,14 @@ use crate::context::{
     TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
-use crate::encrypt::record::declared::DeclaredRecord;
+use crate::encrypt::outputs::{CheckedRecord, StoredRecord};
 use crate::encrypt::record::sink::RecordSink;
 use crate::encrypt::record::{
-    Has, HasNot, IsALabel, NotALabel, RecordBase, RecordPaths, TakesAField,
+    DeclaredRecord, Has, HasNot, IsALabel, NotALabel, RecordBase, RecordPaths, TakesAField,
 };
 use crate::encrypt::traits::walk;
 use crate::encrypt::{
-    outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptCall, EncryptFold,
+    Bind, BindDeclaration, Ciphertext, Declaration, EncryptCall, EncryptFold,
     EncryptionDeclaration, Encrypts, Partition, PartitionDeclaration, Passthrough, Path,
     PathLabelling, WalkError,
 };
@@ -311,6 +311,39 @@ impl TakesTheBind<Has> for Passthrough {}
 /// outputs or its pending plaintext.
 type Folded<'a, T, K> = (&'static str, Pending<'a, T, K>);
 
+/// What the fold of the fields of a record returns: each field that it
+/// folded, and the outer context that each field got.
+///
+/// It is public only because a method of `RecordDecryptFold` returns it.
+/// This module is private, so no code outside this crate can name it.
+pub struct FoldedFields<'a, T, K> {
+    /// The outer context, with the partition, the bind, and the paths of
+    /// the record.
+    outer: OuterContext,
+    /// The name of each folded field, in the order of the declaration.
+    names: Vec<&'static str>,
+    /// What is pending for each folded field, in the same order.
+    pending: Vec<Pending<'a, T, K>>,
+}
+
+impl<'a, T, K> FoldedFields<'a, T, K> {
+    /// No field yet, under `outer`.
+    fn empty(outer: OuterContext) -> Self {
+        Self {
+            outer,
+            names: Vec::new(),
+            pending: Vec::new(),
+        }
+    }
+
+    /// These fields and one more, after the others.
+    fn with_field(mut self, name: &'static str, pending: Pending<'a, T, K>) -> Self {
+        self.names.push(name);
+        self.pending.push(pending);
+        self
+    }
+}
+
 /// The steps of encryption for a record. Only this crate implements this
 /// trait, and only this crate calls its methods.
 #[doc(hidden)]
@@ -592,24 +625,22 @@ pub trait RecordDecryptFold: Declaration {
     /// The binds that the caller gives to decrypt.
     type DecryptBinds: AtMostFour;
 
-    /// Fold each field of the declaration that `encrypted` has, in the
-    /// order of the declaration. Each of those fields is added to
-    /// `fields`. A field that `encrypted` lacks is not added. So no key is
-    /// requested for it, and the opened map has no entry for it.
+    /// Fold each field of the declaration that `stored` has, in the order
+    /// of the declaration. A field that `stored` lacks is not folded. So no
+    /// key is requested for it. The opened map has no entry for it either.
     ///
-    /// Returns `outer` as each field gets it.
+    /// The folded fields have `outer` as each field gets it.
     ///
     /// # Errors
     ///
-    /// - `not_an_object` when `encrypted` is not a map.
-    /// - `repeated_key` when `encrypted` has a field twice.
+    /// - `not_an_object` when `stored` is not a map.
+    /// - `repeated_key` when `stored` has a field twice.
     fn fold_decrypt_fields<'a, K>(
         self,
-        encrypted: &mut StackCipherText,
+        stored: &mut CheckedRecord<'_>,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-        fields: &mut Vec<Folded<'a, Node<Plaintext>, K>>,
-    ) -> Result<OuterContext, Error>
+    ) -> Result<FoldedFields<'a, Node<Plaintext>, K>, Error>
     where
         K: 'a;
 }
@@ -623,15 +654,14 @@ where
 
     fn fold_decrypt_fields<'a, K>(
         self,
-        _: &mut StackCipherText,
+        _: &mut CheckedRecord<'_>,
         _: CipherRef<'a, K>,
         outer: OuterContext,
-        _: &mut Vec<Folded<'a, Node<Plaintext>, K>>,
-    ) -> Result<OuterContext, Error>
+    ) -> Result<FoldedFields<'a, Node<Plaintext>, K>, Error>
     where
         K: 'a,
     {
-        Ok(self.for_a_field(outer))
+        Ok(FoldedFields::empty(self.for_a_field(outer)))
     }
 }
 
@@ -645,27 +675,26 @@ where
 
     fn fold_decrypt_fields<'a, K>(
         self,
-        encrypted: &mut StackCipherText,
+        stored: &mut CheckedRecord<'_>,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-        fields: &mut Vec<Folded<'a, Node<Plaintext>, K>>,
-    ) -> Result<OuterContext, Error>
+    ) -> Result<FoldedFields<'a, Node<Plaintext>, K>, Error>
     where
         K: 'a,
     {
         let WithField(record, name, field) = self;
-        let outer = record.fold_decrypt_fields(encrypted, cipher.clone(), outer, fields)?;
+        let folded = record.fold_decrypt_fields(stored, cipher.clone(), outer)?;
         // A database query can select some of the columns of a row. So a
         // stored record can lack a field. The record opens the fields that
         // it has. The type that the caller names decides what a missing
         // field means.
-        if let Some(mut outputs) = outputs::take_field(encrypted, name)? {
-            fields.push((
-                name,
-                field.fold_decrypt(&mut outputs, cipher, outer.clone()),
-            ));
+        match stored.take_field(name)? {
+            Some(mut outputs) => {
+                let pending = field.fold_decrypt(&mut outputs, cipher, folded.outer.clone());
+                Ok(folded.with_field(name, pending))
+            }
+            None => Ok(folded),
         }
-        Ok(outer)
     }
 }
 
@@ -883,16 +912,13 @@ where
         let declared = self.declared();
         let checked = declared
             .check_fields()
-            .and_then(|()| declared.check_label_copies(encrypted));
-        if let Err(error) = checked {
-            return Pending::failed(cipher, error);
-        }
-        let mut fields = Vec::new();
-        let folded = self
-            .fold_decrypt_fields(encrypted, cipher.clone(), outer, &mut fields)
-            .map(|_| fields);
-        match folded.map(names_and_pending) {
-            Ok((names, pending)) => {
+            .and_then(|()| StoredRecord::new(encrypted).check_label_copies(&declared));
+        let mut stored = match checked {
+            Ok(stored) => stored,
+            Err(error) => return Pending::failed(cipher, error),
+        };
+        match self.fold_decrypt_fields(&mut stored, cipher.clone(), outer) {
+            Ok(FoldedFields { names, pending, .. }) => {
                 Pending::collect(cipher, pending).map(move |opened| opened_map_of(names, opened))
             }
             Err(error) => Pending::failed(cipher, error),
@@ -1090,9 +1116,20 @@ mod tests {
         entries(node).into_iter().map(|(key, _)| key).collect()
     }
 
+    /// Take the field `name` out of an encrypted record. The record has no
+    /// label.
+    fn take_field(
+        encrypted: &mut StackCipherText,
+        name: &str,
+    ) -> Result<Option<StackCipherText>, Error> {
+        StoredRecord::new(encrypted)
+            .check_label_copies(&DeclaredRecord::empty())?
+            .take_field(name)
+    }
+
     /// The outputs of the field `name` of an encrypted record.
     fn field_of(encrypted: &mut StackCipherText, name: &str) -> StackCipherText {
-        outputs::take_field(encrypted, name)
+        take_field(encrypted, name)
             .expect("the encrypted record should be a map")
             .expect("the encrypted record should have the field")
     }
@@ -1688,7 +1725,7 @@ mod tests {
             let mut encrypted = encrypt(&cipher, users(), ada())
                 .await
                 .expect("the record should encrypt");
-            drop(outputs::take_field(&mut encrypted, "id"));
+            drop(take_field(&mut encrypted, "id"));
 
             let opened = decrypt(&cipher, users(), encrypted)
                 .await
