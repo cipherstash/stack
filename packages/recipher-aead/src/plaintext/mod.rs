@@ -441,7 +441,8 @@ pub trait EncryptSeq: Encrypt {
 ///
 /// A newtype of a scalar is a [`ScalarOrNull`] too, as every `Scalar` is.
 /// A blanket impl of this crate gives each of those traits. So a newtype
-/// has exactly the shape of the type inside it, and no other.
+/// has exactly the shape of the type inside it, and no other. The one
+/// exception is a newtype over an `Option`, as the last section says.
 ///
 /// ```
 /// use recipher_aead::{Encrypt, EncryptSeq, Scalar, Transparent};
@@ -500,6 +501,39 @@ pub trait EncryptSeq: Encrypt {
 /// `Box<Local>`, so the two impls could both apply. Such a type implements
 /// `Transparent` instead, as `&&T` does: a borrow of a borrow wraps the
 /// borrow.
+///
+/// # A newtype over an `Option`
+///
+/// `Option<String>` is a [`ScalarOrNull`]. A newtype over it is not.
+/// So code that takes a scalar or a null does not take
+/// `struct Nickname(Option<String>)`:
+///
+/// ```compile_fail,E0277
+/// use recipher_aead::{Encrypt, ScalarOrNull};
+///
+/// #[derive(Encrypt)]
+/// struct Nickname(Option<String>);
+///
+/// fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
+/// seals_a_scalar_or_a_null(Nickname(Some(String::from("ada"))));
+/// ```
+///
+/// Rust cannot tell a blanket impl of `ScalarOrNull` for such a newtype
+/// apart from the impl for every `Scalar`. So this crate has no such impl.
+/// Write the `Option` outside the newtype: `Option<Nickname>`, with
+/// `struct Nickname(String)`. That value walks as the same value, so it is
+/// stored as the same value.
+///
+/// ```
+/// use recipher_aead::{Encrypt, ScalarOrNull};
+///
+/// #[derive(Encrypt)]
+/// struct Nickname(String);
+///
+/// fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
+/// seals_a_scalar_or_a_null(Some(Nickname(String::from("ada"))));
+/// seals_a_scalar_or_a_null(None::<Nickname>);
+/// ```
 pub trait Transparent: Encrypt {
     /// The type of the value that this type wraps. For a borrow of a
     /// newtype, a borrow of that type.

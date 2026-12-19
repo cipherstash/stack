@@ -131,6 +131,17 @@ use crate::encrypt::{EncryptFold, WalkError};
 /// }
 /// ```
 ///
+/// A newtype over an `Option`, such as `struct Nickname(Option<String>)`,
+/// is the one exception. `ciphertext()` refuses it, although it takes an
+/// `Option<String>`. Rust cannot tell a blanket impl of
+/// [`ScalarOrNull`](recipher_aead::ScalarOrNull) for such a newtype apart
+/// from the impl for every `Scalar`. So `recipher-aead` has no such impl.
+/// Write the `Option` outside the newtype: `ciphertext()` encrypts an
+/// `Option<Nickname>`, with `struct Nickname(String)`. That value is stored
+/// as the same value. A field of a record and `passthrough()` still take
+/// the newtype over an `Option`, and `ciphertext()` still decrypts into
+/// it.
+///
 /// The derive writes an impl of
 /// [`Transparent`](recipher_aead::Transparent) for a newtype. That impl
 /// names the type inside, and `recipher-aead` gives the newtype the shape
@@ -143,7 +154,9 @@ use crate::encrypt::{EncryptFold, WalkError};
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not encrypt a `{V}`",
     label = "this value has a shape that the declaration does not take",
-    note = "`ciphertext()` encrypts one scalar, or an `Option` of one",
+    note = "`ciphertext()` encrypts one scalar, or an `Option` of one. A newtype over an `Option` \
+            is neither: put the `Option` outside, as `Option<Nickname>` with \
+            `struct Nickname(String)`",
     note = "a record encrypts a struct with named fields, or a map",
     note = "a sequence encrypts a sequence, such as a `Vec`",
     note = "`passthrough()` takes a value of any shape"

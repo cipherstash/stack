@@ -312,6 +312,10 @@ A newtype walks as the value inside it. A newtype has the shape of that value. S
 
 The derive writes an impl of `Transparent` for the newtype. That impl names the type inside, and the blanket impls of this crate over `Transparent` give the shape. So a derived newtype has no hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap`.
 
+A newtype over an `Option` is the one exception. `Option<String>` is a `ScalarOrNull`. `struct Nickname(Option<String>)` is not. So a sink that takes a scalar or a null, such as the sink of `ciphertext()` in Stack Encrypt, does not take it.
+
+Rust cannot tell a blanket impl of `ScalarOrNull` for such a newtype apart from the impl for every `Scalar`. So this crate has no such impl. Write the `Option` outside the newtype: `Option<Nickname>`, with `struct Nickname(String)`. That value walks as the same value, so it is stored as the same value.
+
 ```rust
 # use recipher_aead::{Cipher, Context, Unspecified};
 # use vitaminc_protected::Protected;

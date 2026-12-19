@@ -6,7 +6,8 @@
 //! inside. `tests/derived_newtype_shapes.rs` tests each shape. This file
 //! tests what `Transparent` adds. Those are the type that it names, the
 //! value that it moves out, and the impls that do not compile beside the
-//! blanket impls.
+//! blanket impls. The last test checks that an `Option` outside a newtype
+//! walks as the `Option` inside one.
 
 // The borrows are the point: each one picks the impl for a borrow of a
 // borrow.
@@ -227,6 +228,39 @@ mod given_a_borrow_of_a_borrow {
             walked(|sink| EncryptSeq::visit_seq(&borrowed, sink)),
             frame_of(borrowed),
             "`&&Vec<String>` should walk as the `&Vec<String>`"
+        );
+    }
+}
+
+/// A nickname: a newtype over a `String`.
+#[derive(Encrypt)]
+struct Nickname(String);
+
+/// A newtype over an `Option`. This newtype is not a `ScalarOrNull`, so a
+/// sink that takes a scalar or a null does not take it. `Option<Nickname>`
+/// is a `ScalarOrNull`.
+#[derive(Encrypt)]
+struct MaybeNickname(Option<String>);
+
+mod given_a_newtype_over_an_option {
+    use super::*;
+
+    #[test]
+    fn an_option_outside_a_newtype_writes_the_same_frame() {
+        assert_eq!(
+            frame_of(Some(Nickname(String::from("ada")))),
+            frame_of(MaybeNickname(Some(String::from("ada")))),
+            "a `Some` outside the newtype should write the frame of the `Some` inside"
+        );
+        assert_eq!(
+            frame_of(None::<Nickname>),
+            frame_of(MaybeNickname(None)),
+            "a `None` outside the newtype should write the frame of the `None` inside"
+        );
+        assert_eq!(
+            frame_of(None::<Nickname>),
+            frame_of(None::<String>),
+            "a `None` of the newtype should write the frame of a `None` of a `String`"
         );
     }
 }

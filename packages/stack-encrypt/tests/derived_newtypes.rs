@@ -6,10 +6,15 @@
 //! | `Email(String)` | `ciphertext()`, and `keyset.encrypt` |
 //! | `Tags(Vec<String>)` | `sequence()` |
 //! | `Account(User)`, where `User` is a struct | A record |
+//! | `Option<Nickname>`, where `Nickname(String)` | `ciphertext()` |
 //!
 //! A newtype adds nothing to what is stored. So the value that a newtype
 //! encrypts decrypts into its inner type, and the value that its inner type
 //! encrypts decrypts into the newtype.
+//!
+//! `ciphertext()` does not take a newtype over an `Option`, such as
+//! `MaybeNickname(Option<String>)`. The `Option` goes outside the newtype,
+//! as `Option<Nickname>`. That form stores the same value.
 //!
 //! The calls that do not compile are in `tests/ui/derived_newtype_*.rs`.
 
@@ -52,6 +57,29 @@ struct Work(Email);
 /// A newtype with a type parameter.
 #[derive(Encrypt, Decrypt, Debug, PartialEq, Zeroize)]
 struct Wrapper<T>(T);
+
+/// A nickname: a newtype over a scalar. A user may have no nickname, so
+/// the tests put the `Option` outside the newtype.
+#[derive(Encrypt, Decrypt, Debug, PartialEq, Zeroize)]
+struct Nickname(String);
+
+/// A nickname with the `Option` inside the newtype. `ciphertext()` does not
+/// take it: `tests/ui/derived_newtype_over_an_option.rs` has that call.
+#[derive(Encrypt, Decrypt, Debug, PartialEq, Zeroize)]
+struct MaybeNickname(Option<String>);
+
+/// A profile with the `Option` outside the newtype.
+#[derive(Encrypt, Decrypt, Debug, PartialEq, Zeroize)]
+struct Profile {
+    nickname: Option<Nickname>,
+}
+
+/// A profile with the `Option` inside the newtype. A record checks each
+/// field when the code runs, so a record takes this field.
+#[derive(Encrypt, Decrypt, Debug, PartialEq, Zeroize)]
+struct ProfileWithTheOptionInside {
+    nickname: MaybeNickname,
+}
 
 fn email() -> Email {
     Email(String::from(EMAIL))
@@ -309,6 +337,172 @@ mod given_a_newtype_over_a_struct {
             opened,
             account(),
             "the record should decrypt back into the `Account` that it encrypts"
+        );
+    }
+}
+
+mod given_an_option_outside_a_newtype_over_a_scalar {
+    use super::*;
+
+    fn nickname() -> Nickname {
+        Nickname(String::from("ada"))
+    }
+
+    #[tokio::test]
+    async fn a_ciphertext_encrypts_some_and_none() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let field = || {
+            ciphertext()
+                .path(segment!("users"))
+                .path(segment!("nickname"))
+        };
+        let some = field()
+            .encrypt(Some(nickname()), &keyset)
+            .await
+            .expect("a `Some` of the nickname should encrypt");
+        let none = field()
+            .encrypt(None::<Nickname>, &keyset)
+            .await
+            .expect("a `None` of the nickname should encrypt");
+
+        let opened_some: Option<Nickname> = field()
+            .decrypt(some, &cipher)
+            .await
+            .expect("the ciphertext of a `Some` should decrypt");
+        let opened_none: Option<Nickname> = field()
+            .decrypt(none, &cipher)
+            .await
+            .expect("the ciphertext of a `None` should decrypt");
+
+        assert_eq!(
+            (opened_some, opened_none),
+            (Some(nickname()), None),
+            "a `Some` and a `None` of the nickname should each decrypt back into itself"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_record_encrypts_it_in_a_field() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let users = || {
+            record()
+                .path(segment!("users"))
+                .field("nickname", ciphertext().path(segment!("nickname")))
+        };
+        let with = || Profile {
+            nickname: Some(nickname()),
+        };
+        let without = || Profile { nickname: None };
+
+        let stored_with = users()
+            .encrypt(with(), &keyset)
+            .await
+            .expect("a profile with a nickname should encrypt");
+        let stored_without = users()
+            .encrypt(without(), &keyset)
+            .await
+            .expect("a profile with no nickname should encrypt");
+
+        let opened_with: Profile = users()
+            .decrypt(stored_with, &cipher)
+            .await
+            .expect("the record of a profile with a nickname should decrypt");
+        let opened_without: Profile = users()
+            .decrypt(stored_without, &cipher)
+            .await
+            .expect("the record of a profile with no nickname should decrypt");
+
+        assert_eq!(
+            (opened_with, opened_without),
+            (with(), without()),
+            "each profile should decrypt back into itself"
+        );
+    }
+
+    /// The `Option` outside the newtype stores what the `Option` inside
+    /// the newtype stores. So each form decrypts what the other form
+    /// encrypts.
+    #[tokio::test]
+    async fn it_stores_what_a_newtype_over_an_option_stores() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let users = || {
+            record()
+                .path(segment!("users"))
+                .field("nickname", ciphertext().path(segment!("nickname")))
+        };
+
+        for text in [Some("ada"), None] {
+            let outside = || text.map(|text| Nickname(String::from(text)));
+            let inside = || MaybeNickname(text.map(String::from));
+
+            let from_outside = users()
+                .encrypt(
+                    Profile {
+                        nickname: outside(),
+                    },
+                    &keyset,
+                )
+                .await
+                .expect("a profile with the `Option` outside should encrypt");
+            let from_inside = users()
+                .encrypt(ProfileWithTheOptionInside { nickname: inside() }, &keyset)
+                .await
+                .expect("a profile with the `Option` inside should encrypt");
+
+            let as_inside: ProfileWithTheOptionInside = users()
+                .decrypt(from_outside, &cipher)
+                .await
+                .expect("the `Option` outside should decrypt into the `Option` inside");
+            let as_outside: Profile = users()
+                .decrypt(from_inside, &cipher)
+                .await
+                .expect("the `Option` inside should decrypt into the `Option` outside");
+
+            assert_eq!(
+                (as_inside.nickname, as_outside.nickname),
+                (inside(), outside()),
+                "each form should decrypt what the other form encrypts, for {text:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_ciphertext_of_it_decrypts_into_a_newtype_over_an_option() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let field = || {
+            ciphertext()
+                .path(segment!("users"))
+                .path(segment!("nickname"))
+        };
+        let some = field()
+            .encrypt(Some(nickname()), &keyset)
+            .await
+            .expect("a `Some` of the nickname should encrypt");
+        let none = field()
+            .encrypt(None::<Nickname>, &keyset)
+            .await
+            .expect("a `None` of the nickname should encrypt");
+
+        let opened_some: MaybeNickname = field()
+            .decrypt(some, &cipher)
+            .await
+            .expect("the ciphertext of a `Some` should decrypt into the newtype over an `Option`");
+        let opened_none: MaybeNickname = field()
+            .decrypt(none, &cipher)
+            .await
+            .expect("the ciphertext of a `None` should decrypt into the newtype over an `Option`");
+
+        assert_eq!(
+            (opened_some, opened_none),
+            (
+                MaybeNickname(Some(String::from("ada"))),
+                MaybeNickname(None)
+            ),
+            "`ciphertext()` should decrypt the `Option` outside into the `Option` inside"
         );
     }
 }

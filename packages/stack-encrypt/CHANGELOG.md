@@ -197,6 +197,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `struct Tags(Vec<String>)`. A record encrypts a newtype over a struct.
     A newtype over a newtype, and a newtype with a type parameter, have
     the shape of the type inside.
+  - `ciphertext()` does not encrypt a newtype over an `Option`, such as
+    `struct Nickname(Option<String>)`. Rust cannot tell a blanket impl of
+    `ScalarOrNull` for such a newtype apart from the impl for every
+    `Scalar`. Write the `Option` outside the newtype: `Option<Nickname>`,
+    with `struct Nickname(String)`. That value is stored as the same
+    value. Before the change in the entry above, `ciphertext()` took such
+    a newtype, as it took a value of any shape. A field of a record and
+    `passthrough()` still take it, and `ciphertext()` still decrypts into
+    it. The error of `ciphertext()` says to put the `Option` outside.
   - `keyset.encrypt(Email(..))` compiles when `Email` also implements
     `Zeroize`. `keyset.encrypt(Tags(..))` is still refused when the
     program compiles.
