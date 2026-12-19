@@ -913,7 +913,8 @@ a value on 16 December 2026.
 The change is built, and merged into `next` in three pull requests:
 PR #2114, PR #2115, and PR #2116, on top of PR #2106.
 [The order of work](#14-one-walk-declarations) says what each has. The
-clean-up of the sink traits is not built.
+clean-up of the sink traits is built, in the pull request of item 4 of the
+stack. It is not merged yet.
 
 A spike tested it, as a module of `recipher-aead` on the local branch
 `spike/sink-traits-by-shape`. The spike is not merged. It has one file for
@@ -931,9 +932,10 @@ The rules for the change:
 - One word names one thing, in the name of a trait, a method, or a type:
   "scalar", not "leaf", and "passthrough", not "clear".
 
-Today `Sink` is one trait with every shape in it. So a declaration cannot
-say that it takes only a scalar, or only a map. A value of the wrong shape
-is refused when the code runs. Each sink has methods that only refuse.
+Before the change, `Sink` was one trait with every shape in it. So a
+declaration could not say that it takes only a scalar, or only a map. A
+value of the wrong shape was refused when the code ran. Each sink had
+methods that only refused.
 
 `Sink` is split, one trait for each shape. A value gets a trait for its
 shape:
@@ -1030,15 +1032,29 @@ differ. Each of the two methods is still checked against the sink that it
 takes. A sink of one shape still refuses the other shapes when the code
 runs.
 
-`ScalarOrNull` has two impls, both in `recipher-aead`: one for each
-`Scalar`, and one for an `Option` of a `Scalar`. No type has an impl of its
-own. The trait must be in the crate that has `Scalar`. `stack-encrypt`
-cannot write those two impls for a trait of its own: the compiler refuses
-them, because `recipher-aead` could make an `Option` a `Scalar` later.
+`ScalarOrNull` has seven impls, all in `recipher-aead`. One is for each
+`Scalar`. One is for an `Option` of a `Scalar`, and one for a borrowed
+`Option` of one. Four are for a `Protected` or a `ProtectedRef` of such an
+`Option`, by value and by reference. The trait is sealed, so no other crate
+has an impl.
+
+The impl for an owned `Option<T>` needs `T: Scalar` only. The other five
+walk `T` by reference. So each needs `T: EncryptRef` and `&T: Scalar`, and
+a `Protected` needs `T: Zeroize` too.
+
+An enum that derives `Encrypt` meets the first two. A derived newtype meets them only when a borrow of its
+inner type is a `Scalar`. A borrow of each scalar of `recipher-aead` is
+one. So an owned `Option` of such a newtype can be a `ScalarOrNull` when
+a borrowed one is not.
+
+The trait must be in the crate that has `Scalar`.
+`stack-encrypt` cannot write the impls for a trait of its own: the
+compiler refuses them, because `recipher-aead` could make an `Option` a
+`Scalar` later.
 
 `ScalarOrNull` is sealed: no crate outside `recipher-aead` implements it.
-Decided on 17 December 2026. The seal comes with the clean-up of the sink
-traits. `Scalar` is not sealed.
+Decided on 17 December 2026. The seal is built, with the clean-up of the
+sink traits. `Scalar` is not sealed.
 
 The sink of a declaration implements only the traits of the shapes that
 the declaration takes. The declaration takes a value that has the trait of
@@ -2290,9 +2306,32 @@ before that step. It has four parts:
      ciphertext that refuses a list leaves a list with no declaration,
      until a sequence exists. This is PR #2116, merged, on top of
      PR #2115.
-4. **The clean-up.** What the split makes redundant is removed. Not
-   built. It is item 4 of the stack below, with the seal of
-   `ScalarOrNull`.
+4. **The clean-up.** What the split makes redundant is removed. Built, in
+   the pull request of item 4 of the stack below. Not merged yet.
+   - `ScalarOrNull` is sealed, through a private supertrait. A compile
+     test has the message for an impl in another crate. `Scalar`,
+     `EncryptMap`, and `EncryptSeq` stay open.
+   - The first decision record of `recipher-aead` has an amendment of
+     18 December 2026. It shows the traits of each shape. The old text
+     stays.
+   - No sink lost a method. Three sinks implement the trait of a shape
+     only to refuse that shape. Each takes a set of shapes that no marker
+     of `Checked<S, Shape>` names, so each keeps its methods. Dan decided
+     on 18 December 2026 to add no marker for them. A marker would be a
+     new public name in `recipher-aead`, with no user but these three
+     sinks. The three sinks:
+     - `Slot` reads the value of a label in `stack-encrypt`. `Slot` takes
+       a scalar and a sequence. The scalar is text, bytes, or an integer.
+       `Slot` refuses a null, a map, and a passthrough. So a label has no
+       null value. `Slot::null` hands the null to `scalar`, and `scalar`
+       refuses it.
+     - `ValueSink` in `stack-guest-abi` and `JsonText` in the value bridge
+       of `recipher-js` take every shape except a passthrough.
+   - The checks of `DEPTH` on each `Scalar` type stay. The compiler does
+     not check that the `DEPTH` of a hand-written impl agrees with its
+     shape.
+   - The docs of `Sink` say that a sink of one shape implements the trait
+     of that shape only. The changelog entry of the split says the same.
 
 Each part writes its own entries under `[Unreleased]` in the changelogs
 of the crates that it changes. Part 2 wrote entries for `recipher-aead`,
@@ -2313,7 +2352,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 1 | `Seq`, a wrapper type that makes an iterator a sequence (#2123) | Built, in PR #2124. Not merged yet |
 | 2 | Docs: this document gets the decisions of 17 December 2026 (#2125) | Built, in the pull request of #2125. Not merged yet |
 | 3 | A derived newtype has the shape of its inner type (#2012) | Built, in PR #2127. Not merged yet |
-| 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` | No |
+| 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Built. Not merged yet |
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ | No |
 | 6 | A path segment is any text that is not empty. The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). `Descriptor::is_plain`, the view of the contexts, `Label`, and `label_segments.json` keep the rule. So no descriptor changes for a context that is accepted today | No |
 | 7 | A declaration as data takes an integer of every width | No |

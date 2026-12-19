@@ -636,3 +636,70 @@ mod given_two_sinks_that_share_a_walk {
         );
     }
 }
+
+mod given_a_type_of_another_crate {
+    use recipher_aead::plaintext::{depth, AnySink, FixedType, TakesScalar};
+
+    use super::*;
+
+    /// A temperature in degrees Celsius: one scalar.
+    struct Celsius(i32);
+
+    impl Scalar for Celsius {
+        fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.0.visit_scalar(sink)
+        }
+    }
+
+    impl Encrypt for Celsius {
+        const DEPTH: Option<usize> = depth::SCALAR;
+        const NULL_TYPE: Option<FixedType> = <i32 as Encrypt>::NULL_TYPE;
+
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.visit_scalar(sink)
+        }
+    }
+
+    #[test]
+    fn a_scalar_is_a_scalar_or_a_null() {
+        assert_eq!(
+            Celsius(21).visit_scalar_or_null(Option::<i32>::sink()).ok(),
+            Some(Some(21)),
+            "a scalar of another crate should be a scalar or a null"
+        );
+    }
+
+    #[test]
+    fn an_option_of_a_scalar_is_a_scalar_or_a_null() {
+        assert_eq!(
+            None::<Celsius>
+                .visit_scalar_or_null(Option::<i32>::sink())
+                .ok(),
+            Some(None),
+            "an absent scalar of another crate should walk as the null of its type"
+        );
+    }
+
+    /// The null of a `None` is typed: an `Option<String>` refuses it. An
+    /// `Option<i32>` takes a typed `i32` null and an untyped null alike. So
+    /// only another sink shows that the null has the type of `Celsius`.
+    #[test]
+    fn an_option_of_a_scalar_walks_as_the_typed_null_of_its_type() {
+        let refused = None::<Celsius>.visit_scalar_or_null(Option::<String>::sink());
+
+        assert!(
+            refused.is_err(),
+            "an absent `Celsius` should walk as a typed `i32` null, which an \
+             `Option<String>` refuses, got {refused:?}"
+        );
+    }
+
+    // `trybuild` starts rustc and reads the filesystem. Neither can run
+    // inside Miri.
+    #[cfg(not(miri))]
+    #[test]
+    fn an_impl_of_scalar_or_null_does_not_compile() {
+        let tests = trybuild::TestCases::new();
+        tests.compile_fail("tests/ui/scalar_or_null/*.rs");
+    }
+}

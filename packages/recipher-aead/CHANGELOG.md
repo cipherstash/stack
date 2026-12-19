@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Breaking:** `Sink` is split, one trait for each shape, and a value has a trait for its shape.
   - `Sink` is the base. It has `Ok`, `Error`, and `Checked` with `checked()`. It has no method for a shape.
-  - `TakesScalar`, `TakesNull`, `TakesSeq`, `TakesMap` and `TakesPassthrough` each have the method of one shape. `AnySink` is all five. A sink has no method that only refuses.
+  - `TakesScalar`, `TakesNull`, `TakesSeq`, `TakesMap` and `TakesPassthrough` each have the method of one shape. `AnySink` is all five. A sink of one shape implements the trait of that shape only, and has no method that only refuses.
     `TakesScalar` was an empty marker in `decrypt`. A null is `TakesNull::null`: a source calls it where it called `scalar(None, Physical::Null)`.
   - `TakesPassthrough::passthrough` takes no value. It returns the sink that the source walks the subtree into.
   - `MapSink` and `SeqSink` keep their names and what they mean. The sink of an entry or of an element is an `AnySink`.
@@ -46,6 +46,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - In this crate, a shape impl for a generic borrow, `Box<T>`, or `Pin<T>` goes through `Transparent`. Decision record 0001 has the rule.
   - A newtype of the wrong shape gives an error that names the newtype: "the trait bound `Tags: Scalar` is not satisfied". The error no longer names the inner type.
   - No stored byte changes.
+
+- **Breaking:** `ScalarOrNull` is sealed. Only this crate implements it (#2128).
+  An impl of `ScalarOrNull` in another crate no longer compiles. No such impl is known.
+  A type that is one scalar implements `Scalar` in its place. This crate's impls then make the type a `ScalarOrNull`, and an `Option` of the type too.
+  A type with an `Option` of a scalar inside, such as `struct Reading(Option<u32>)`, cannot implement `Scalar` in its place. `visit_scalar` cannot write the typed null that an `Option<u32>` writes for a `None`. Do one of these instead:
+  - Pass the `Option<u32>` inside it.
+  - Derive `Encrypt` on `struct Reading(u32)`, and pass an `Option<Reading>`. That value is stored as the same value. The entry for `Transparent` above gives the same advice for `struct Nickname(Option<String>)`.
+  Every type that was a `ScalarOrNull` through this crate's impls still is one. `Scalar`, `EncryptSeq`, and `EncryptMap` stay open.
+  The first decision record of the crate has an amendment for the traits of each shape.
 
 ### Added
 
