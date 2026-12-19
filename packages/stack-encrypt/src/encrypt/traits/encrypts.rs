@@ -2,7 +2,9 @@
 
 use recipher_aead::plaintext::Sink as _;
 
+use crate::__private::PrivateTrait;
 use crate::encrypt::{EncryptFold, WalkError};
+use crate::StackCipherText;
 
 /// A declaration that encrypts a value of the type `V`: the value has the
 /// shape that the declaration takes.
@@ -12,17 +14,17 @@ use crate::encrypt::{EncryptFold, WalkError};
 /// value. So a value of another shape does not compile, and the text of
 /// the trait is what the compiler says.
 ///
-/// | Declaration | It encrypts | The trait of the value |
-/// |---|---|---|
-/// | [`ciphertext()`](crate::encrypt::ciphertext) | One scalar, or an `Option` of one | [`ScalarOrNull`](recipher_aead::ScalarOrNull) |
-/// | [`passthrough()`](crate::encrypt::passthrough) | A value of any shape | [`Encrypt`](crate::Encrypt) |
-/// | A [`record()`](crate::encrypt::record()) with a field | A struct with named fields, or a map | [`EncryptMap`](recipher_aead::EncryptMap) |
-/// | [`sequence().each(a)`](crate::encrypt::sequence()) | A sequence, such as a `Vec` | [`EncryptSeq`](recipher_aead::EncryptSeq) |
-/// | `a` with a path, a partition or a bind | What `a` encrypts | |
-/// | [`a.index(i)`](crate::encrypt::Declaration::index) | What both `a` and the index `i` take | |
-/// | [`equality()`](crate::encrypt::equality()), a term alone | One scalar, or an `Option` of one | [`ScalarOrNull`](recipher_aead::ScalarOrNull) |
-/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) | What a field reference's query takes, of a type that the index answers `Op` for | [`QueryInput`](crate::field_reference::QueryInput) |
-/// | A declaration that is data | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) |
+/// | Declaration | It encrypts | The trait of the value | [`Encrypted`](Self::Encrypted) |
+/// |---|---|---|---|
+/// | [`ciphertext()`](crate::encrypt::ciphertext) | One scalar, or an `Option` of one | [`ScalarOrNull`](recipher_aead::ScalarOrNull) | `StackCipherText`, or `Option<StackCipherText>` for an `Option` |
+/// | [`passthrough()`](crate::encrypt::passthrough) | A value of any shape | [`Encrypt`](crate::Encrypt) | `StackCipherText` |
+/// | A [`record()`](crate::encrypt::record()) with a field | A struct with named fields, or a map | [`EncryptMap`](recipher_aead::EncryptMap) | `StackCipherText` |
+/// | [`sequence().each(a)`](crate::encrypt::sequence()) | A sequence, such as a `Vec` | [`EncryptSeq`](recipher_aead::EncryptSeq) | `StackCipherText` |
+/// | `a` with a path, a partition or a bind | What `a` encrypts | | What `a` gives |
+/// | [`a.index(i)`](crate::encrypt::Declaration::index) | What both `a` and the index `i` take | | What `a` gives |
+/// | [`equality()`](crate::encrypt::equality()), a term alone | One scalar, or an `Option` of one | [`ScalarOrNull`](recipher_aead::ScalarOrNull) | `StackCipherText`, or `Option<StackCipherText>` for an `Option` |
+/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) | What a field reference's query takes, of a type that the index answers `Op` for | [`QueryInput`](crate::field_reference::QueryInput) | What the index gives for the value |
+/// | A declaration that is data | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) | `StackCipherText` |
 ///
 /// A struct is not one scalar, so a ciphertext does not encrypt it:
 ///
@@ -167,6 +169,63 @@ use crate::encrypt::{EncryptFold, WalkError};
     note = "`passthrough()` takes a value of any shape"
 )]
 pub trait Encrypts<V>: EncryptFold {
+    /// What [`encrypt`](super::EncryptionDeclaration::encrypt) gives for a
+    /// value of the type `V`.
+    ///
+    /// The type is [`StackCipherText`] for a value that is always stored.
+    /// For a value that can be a null, a ciphertext and an index give
+    /// `Option<StackCipherText>`. The rule of `recipher-aead`
+    /// ([`Encrypt::SEALED_NULL`](crate::Encrypt::SEALED_NULL)) says which
+    /// nulls are sealed:
+    ///
+    /// | The value | `encrypt` gives |
+    /// |---|---|
+    /// | `Some` of any scalar | `Some`, the sealed value |
+    /// | `None::<u32>`, or the `None` of another fixed-width type | `Some`, a typed null as long as a value |
+    /// | `None::<bool>` | `Some`, the null leaf, as short as a bool |
+    /// | `None::<String>`, or the `None` of bytes or a JSON document | `None`. Nothing is stored |
+    ///
+    /// AES-GCM keeps the length of the plaintext. A sealed null of text is
+    /// shorter than any sealed text, so its length would show that the
+    /// value is absent. So nothing is stored for it. A database column
+    /// with no value stands for it, such as SQL `NULL`.
+    ///
+    /// A record gives `StackCipherText`. A field of the record whose value
+    /// is such a null has no entry. A sequence gives `StackCipherText`
+    /// too. An element whose value is such a null has no output.
+    ///
+    /// The compiler makes the caller handle the `None`:
+    ///
+    /// ```
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::{segment, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let keyset = cipher.default_keyset();
+    /// let phone = || ciphertext().path(segment!("users")).path(segment!("phone"));
+    ///
+    /// // A user with no phone number: nothing is stored.
+    /// let stored = phone().encrypt(None::<String>, &keyset).await?;
+    /// assert!(stored.is_none());
+    ///
+    /// // A user with one: the sealed value, which opens as the number.
+    /// let stored = phone().encrypt(Some("+61 400 000 000"), &keyset).await?;
+    /// let stored = stored.expect("a number is stored");
+    /// let opened: Option<String> = phone().decrypt(stored, &cipher).await?;
+    /// assert_eq!(opened.as_deref(), Some("+61 400 000 000"));
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    type Encrypted: EncryptOutput;
+
     /// Walk `value` into the sink of this declaration, which stages it in
     /// `staged`.
     ///
@@ -178,6 +237,41 @@ pub trait Encrypts<V>: EncryptFold {
     /// The refusal of the walk: the value's own error, or the reason that
     /// the sink refuses the value for.
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError>;
+}
+
+/// What [`encrypt`](super::EncryptionDeclaration::encrypt) gives:
+/// [`StackCipherText`], or `Option<StackCipherText>`.
+///
+/// The `Option` is `None` when the value is a null that is not stored. See
+/// [`Encrypts::Encrypted`].
+///
+/// Only this crate implements this trait.
+// `PrivateTrait` has a parameter of its own here, because the two types
+// are of another crate. So they gain no other trait of this crate.
+pub trait EncryptOutput: PrivateTrait<StackCipherText> + Sized + 'static {
+    /// The result of the fold of a declaration: its `outputs`. `omitted`
+    /// says that the walk staged a null that is not stored.
+    #[doc(hidden)]
+    fn from_outputs(outputs: StackCipherText, omitted: bool) -> Self;
+}
+
+impl PrivateTrait<StackCipherText> for StackCipherText {}
+
+/// The outputs as they are. For a null that is not stored, they are the
+/// empty map.
+impl EncryptOutput for StackCipherText {
+    fn from_outputs(outputs: StackCipherText, _omitted: bool) -> Self {
+        outputs
+    }
+}
+
+impl PrivateTrait<StackCipherText> for Option<StackCipherText> {}
+
+/// `None` for a null that is not stored, and the outputs otherwise.
+impl EncryptOutput for Option<StackCipherText> {
+    fn from_outputs(outputs: StackCipherText, omitted: bool) -> Self {
+        (!omitted).then_some(outputs)
+    }
 }
 
 /// Walks `value` into the checked sink of `declaration`. The sink keeps

@@ -35,7 +35,7 @@ fn tags() -> Vec<String> {
 
 /// A sequence of tags. The context of each tag is `(users, tags)`.
 fn tags_of_a_user() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-       + Encrypts<Vec<String>>
+       + Encrypts<Vec<String>, Encrypted = StackCipherText>
        + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
        + Decrypts<Vec<String>> {
     sequence().each(ciphertext().path(segment!("users")).path(segment!("tags")))
@@ -540,7 +540,7 @@ mod given_a_batch_of_records {
 
     /// One row: the record `users`, for the tenant of each call.
     fn row() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-           + Encrypts<User>
+           + Encrypts<User, Encrypted = StackCipherText>
            + DecryptionDeclaration<DecryptPartitions = (TenantId<u64>, ()), DecryptBinds = ()>
            + Decrypts<User>
            + ElementDeclaration
@@ -713,7 +713,7 @@ mod given_a_batch_with_a_row_that_is_refused {
 
     /// One row: the record `users`, with the fields `email` and `id`.
     fn row() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + Encrypts<BTreeMap<&'static str, &'static str>>
+           + Encrypts<BTreeMap<&'static str, &'static str>, Encrypted = StackCipherText>
            + ElementDeclaration
            + Clone {
         record()
@@ -806,7 +806,7 @@ mod given_a_record_with_a_sequence_as_a_field {
     /// The record `users`, for the tenant of each call. The field `tags`
     /// is a sequence.
     fn users() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-           + Encrypts<User>
+           + Encrypts<User, Encrypted = StackCipherText>
            + DecryptionDeclaration<DecryptPartitions = (TenantId<u64>, ()), DecryptBinds = ()>
            + Decrypts<User> {
         record()
@@ -1045,7 +1045,7 @@ mod given_a_labelled_tenant {
     /// encrypts. Each element has the tenant as a label.
     fn tags_of_a_tenant(
     ) -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-           + Encrypts<Vec<String>>
+           + Encrypts<Vec<String>, Encrypted = StackCipherText>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Vec<String>>
            + ExpectsPartition<TenantId<u64>> {

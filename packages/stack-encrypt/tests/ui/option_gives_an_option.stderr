@@ -1,0 +1,21 @@
+error[E0308]: mismatched types
+  --> tests/ui/option_gives_an_option.rs:15:46
+   |
+15 |     let _: Pending<'_, StackCipherText, K> = phone().encrypt(None::<String>, keyset).pending();
+   |            -------------------------------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Pending<'_, CipherText<..., ...>, ...>`, found `Pending<'_, Option<...>, ...>`
+   |            |
+   |            expected due to this
+   |
+   = note: expected struct `stack_encrypt::Pending<'_, CipherText<SealedValue, PassthroughFrame>, K>`
+              found struct `stack_encrypt::Pending<'_, Option<CipherText<SealedValue, PassthroughFrame>>, K>`
+
+error[E0308]: mismatched types
+  --> tests/ui/option_gives_an_option.rs:18:46
+   |
+18 |     let _: Pending<'_, StackCipherText, K> = phone().encrypt(Some(7u32), keyset).pending();
+   |            -------------------------------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Pending<'_, CipherText<..., ...>, ...>`, found `Pending<'_, Option<...>, ...>`
+   |            |
+   |            expected due to this
+   |
+   = note: expected struct `stack_encrypt::Pending<'_, CipherText<SealedValue, PassthroughFrame>, K>`
+              found struct `stack_encrypt::Pending<'_, Option<CipherText<SealedValue, PassthroughFrame>>, K>`

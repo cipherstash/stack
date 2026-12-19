@@ -31,6 +31,17 @@ use zeroize::Zeroize;
 /// The value that the tests seal.
 const EMAIL: &str = "ada@example.com";
 
+/// The length of the stored bytes of the sealed value under `c`.
+fn sealed_len(outputs: &StackCipherText) -> usize {
+    let CipherText::Map(entries) = outputs else {
+        panic!("the outputs of a ciphertext should be a map");
+    };
+    let Some((_, CipherText::Single(sealed))) = entries.iter().find(|(key, _)| key == "c") else {
+        panic!("the outputs of a ciphertext should have a sealed value under `c`");
+    };
+    sealed.to_bytes().len()
+}
+
 #[derive(Encrypt, Decrypt, Zeroize)]
 struct User {
     email: String,
@@ -52,7 +63,8 @@ mod given_a_ciphertext {
         let encrypted = email()
             .encrypt(Some(EMAIL), &cipher.default_keyset())
             .await
-            .expect("an `Option` with a scalar should encrypt");
+            .expect("an `Option` with a scalar should encrypt")
+            .expect("a `Some` should be stored");
 
         let opened: Option<String> = email()
             .decrypt(encrypted, &cipher)
@@ -63,20 +75,82 @@ mod given_a_ciphertext {
     }
 
     #[tokio::test]
-    async fn decrypts_an_option_that_has_no_value_into_an_option_with_none() {
-        let (cipher, _) = recording_cipher().await;
+    async fn stores_nothing_for_an_option_of_text_that_has_no_value() {
+        let (cipher, recorder) = recording_cipher().await;
         let email = || ciphertext().path(segment!("users")).path(segment!("email"));
         let encrypted = email()
             .encrypt(None::<String>, &cipher.default_keyset())
             .await
             .expect("an `Option` with no value should encrypt");
 
-        let opened: Option<String> = email()
+        assert!(
+            encrypted.is_none(),
+            "a null of text should not be stored, because its length would show that it is a null"
+        );
+        assert!(
+            recorder.lock().expect("lock").generate.is_empty(),
+            "nothing should be sealed, so no data key should be generated"
+        );
+    }
+
+    #[tokio::test]
+    async fn seals_an_option_of_a_number_that_has_no_value_as_a_typed_null() {
+        let (cipher, _) = recording_cipher().await;
+        let age = || ciphertext().path(segment!("users")).path(segment!("age"));
+        let keyset = cipher.default_keyset();
+        let encrypted = age()
+            .encrypt(None::<u32>, &keyset)
+            .await
+            .expect("an `Option` with no value should encrypt")
+            .expect("a typed null should be stored");
+        let a_value = age()
+            .encrypt(Some(7u32), &keyset)
+            .await
+            .expect("an `Option` with a value should encrypt")
+            .expect("a `Some` should be stored");
+
+        assert_eq!(
+            sealed_len(&encrypted),
+            sealed_len(&a_value),
+            "a typed null should be as long as a sealed value of its type"
+        );
+        let opened: Option<u32> = age()
             .decrypt(encrypted, &cipher)
             .await
-            .expect("the ciphertext should decrypt into an `Option`");
+            .expect("the typed null should decrypt into an `Option`");
+        assert_eq!(opened, None, "a typed null should decrypt into `None`");
+    }
 
-        assert_eq!(opened, None);
+    #[tokio::test]
+    async fn seals_an_option_of_a_bool_that_has_no_value_as_the_null_leaf() {
+        let (cipher, _) = recording_cipher().await;
+        let verified = || {
+            ciphertext()
+                .path(segment!("users"))
+                .path(segment!("verified"))
+        };
+        let keyset = cipher.default_keyset();
+        let encrypted = verified()
+            .encrypt(None::<bool>, &keyset)
+            .await
+            .expect("an `Option` with no value should encrypt")
+            .expect("the null of a bool should be stored");
+        let a_value = verified()
+            .encrypt(Some(true), &keyset)
+            .await
+            .expect("an `Option` with a value should encrypt")
+            .expect("a `Some` should be stored");
+
+        assert_eq!(
+            sealed_len(&encrypted),
+            sealed_len(&a_value),
+            "the null leaf should be as long as a sealed bool"
+        );
+        let opened: Option<bool> = verified()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the null leaf should decrypt into an `Option`");
+        assert_eq!(opened, None, "the null leaf should decrypt into `None`");
     }
 
     #[tokio::test]
@@ -89,7 +163,8 @@ mod given_a_ciphertext {
         let from_a_value = email()
             .encrypt(&has_a_value, &keyset)
             .await
-            .expect("an `Option` by reference should encrypt");
+            .expect("an `Option` by reference should encrypt")
+            .expect("a `Some` by reference should be stored");
         let from_none = email()
             .encrypt(&has_none, &keyset)
             .await
@@ -99,12 +174,12 @@ mod given_a_ciphertext {
             .decrypt(from_a_value, &cipher)
             .await
             .expect("the ciphertext should decrypt");
-        let opened_none: Option<String> = email()
-            .decrypt(from_none, &cipher)
-            .await
-            .expect("the ciphertext should decrypt");
 
-        assert_eq!((opened_value, opened_none), (has_a_value, has_none));
+        assert_eq!(
+            (opened_value, from_none.is_none()),
+            (has_a_value, true),
+            "a `Some` by reference should round trip, and a `None` of text should not be stored"
+        );
     }
 
     #[tokio::test]
@@ -115,7 +190,8 @@ mod given_a_ciphertext {
         let from_a_value = email()
             .encrypt(Protected::new(Some(String::from(EMAIL))), &keyset)
             .await
-            .expect("a protected `Option` should encrypt");
+            .expect("a protected `Option` should encrypt")
+            .expect("a protected `Some` should be stored");
         let from_none = email()
             .encrypt(Protected::new(None::<String>), &keyset)
             .await
@@ -125,15 +201,11 @@ mod given_a_ciphertext {
             .decrypt(from_a_value, &cipher)
             .await
             .expect("the ciphertext should decrypt");
-        let opened_none: Option<String> = email()
-            .decrypt(from_none, &cipher)
-            .await
-            .expect("the ciphertext should decrypt");
 
         assert_eq!(
-            (opened_value.as_deref(), opened_none),
-            (Some(EMAIL), None),
-            "a protected `Option` should decrypt as the `Option` inside it"
+            (opened_value.as_deref(), from_none.is_none()),
+            (Some(EMAIL), true),
+            "a protected `Some` should decrypt as the `Option` inside it, and a protected `None` of text should not be stored"
         );
     }
 

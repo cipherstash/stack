@@ -3,6 +3,7 @@ status: accepted
 amended:
   - 2026-12-18, the trait `Sink` is split by shape, and `ScalarOrNull` is sealed
   - 2026-12-18, a derived newtype states the type that it wraps, in `Transparent`
+  - 2026-12-19, a missing `Option<T>` field reads as `None`, and a null whose length would show is not stored
 ---
 
 # Describe plaintext once and consume it with sinks
@@ -22,6 +23,13 @@ amended:
 > shape impl of this crate for a generic borrow, `Box<T>`, or `Pin<T>`
 > goes through `Transparent` too. The rest of the decision stands. The
 > section [A newtype states the type that it wraps](#amended-2026-12-18-2127-a-newtype-states-the-type-that-it-wraps)
+> has what changed, and why.
+>
+> **Amended 2026-12-19.** A missing `Option<T>` field reads as `None`. A
+> null whose sealed form would show that it is a null is not stored. One
+> rule, `ValueKind::sealed_null`, says which nulls those are. The rest of
+> the decision stands. The section
+> [A null whose length would show is not stored](#amended-2026-12-19-a-null-whose-length-would-show-is-not-stored)
 > has what changed, and why.
 
 When this was decided, Stack Encrypt was unreleased, so vitaminc's
@@ -1527,3 +1535,115 @@ has a method that only refuses for each other shape. Such a sink is its own
 - The sink of a host value in `stack-guest-abi`, and the sink of JSON
   text in the TypeScript value bridge, take every shape except a
   passthrough.
+
+## Amended 2026-12-19: a null whose length would show is not stored
+
+Section 5 says that the sink of a derived struct refuses a missing
+`Option<T>` field. That rule changed in two steps. This amendment records
+both. Section 5 keeps the old text, so the record shows what was decided
+first.
+
+### A missing `Option<T>` field reads as `None`
+
+`#[derive(Decrypt)]` reads a missing field of an `Option` type as `None`.
+Any other missing field is still refused. The derived code asks the type
+of the field, through the hidden method `Decrypt::missing_field`. A
+database query can select some of the columns of a row. So a stored record
+can lack a field, and the field of an `Option` type takes that column.
+
+### What was wrong with a sealed null of every type
+
+AES-GCM keeps the length of the plaintext. A sealed int, float, decimal,
+date, timestamp, or UUID has a fixed length. Its typed null is padded to
+that length, so its length shows nothing. The null leaf of a bool is as
+short as a bool's leaf.
+
+Text, bytes, a container, and a JSON document have no fixed length. Their
+null was the one-byte null leaf. So a stored `None::<String>` was shorter
+than any stored `Some`, and anyone who reads the stored row could see
+which values are absent.
+
+Two tables gave the answer for a type. `Encrypt::NULL_TYPE` named the
+typed null of a fixed-width type, and `None` meant the plain null.
+`ValueKind::sealed_null` gave the answer for a host value. The two could disagree. A bool had no entry in the first.
+
+### The rule now
+
+The type of a value decides how its null is sealed, through one rule:
+
+```rust
+pub enum SealedNull {
+    /// The null leaf: a bool's null, as short as a bool.
+    Plain,
+    /// A typed null, padded to the length of a value of the type.
+    Typed(FixedType),
+}
+
+impl ValueKind {
+    /// `None` for text, bytes, an array, an object, and a JSON document.
+    pub const fn sealed_null(self) -> Option<SealedNull>;
+}
+
+pub trait Encrypt {
+    /// The kind's answer: `ValueKind::Int32.sealed_null()` for an `i32`.
+    const SEALED_NULL: Option<SealedNull> = None;
+    // ...
+}
+
+pub trait TakesNull: Sink {
+    fn null(self) -> Result<Self::Ok, Self::Error>;
+    /// A null whose sealed form would show that it is a null.
+    fn omitted_null(self) -> Result<Self::Ok, Self::Error>;
+    fn typed_null(self, ty: FixedType) -> Result<Self::Ok, Self::Error>;
+}
+
+pub trait ScalarOrNull: Encrypt + sealed::Sealed {
+    /// `T` for a `Scalar`, and `Option<T>` for an `Option` of one.
+    type Nullable<T>;
+    // ...
+}
+```
+
+`Option<T>` walks its `None` as `SEALED_NULL` of `T` says. A typed null
+goes to `typed_null`, the plain null to `null`, and `None` to
+`omitted_null`. A test checks the constant of each Rust type of this crate
+against the rule of its kind.
+
+`omitted_null` has no default. A sink that forwards to other sinks must
+forward it as it is. A default that called `null` would let a forwarder
+lose the difference without a compile error.
+
+A sink that decides what is stored does not store an omitted null. The
+declarations of `stack-encrypt` are such sinks:
+
+- a field of a record has no entry;
+- a lone ciphertext gives `None`;
+- an index beside the ciphertext writes no term.
+
+Every other sink treats an omitted null as a null. The encrypting sink of
+this crate still seals it as the null leaf. So the bytes of `encrypt`, of
+`plan`, and of the frame do not change.
+
+`ScalarOrNull::Nullable` lets a caller name a result that is absent for
+some nulls. In `stack-encrypt`, a ciphertext and an index give
+`V::Nullable<StackCipherText>`, through `Encrypts::Encrypted`. That type is `StackCipherText` for a
+`String`, and `Option<StackCipherText>` for an `Option<String>`. So the
+compiler makes the caller of an `Option` handle a value that has nothing
+to store.
+
+### What it costs
+
+For text, bytes, a container, or a JSON document, three cases now look
+the same in storage:
+
+- a null;
+- a column that a query did not select;
+- an entry that was deleted.
+
+Each one reads back as `None`. The membership of a
+stored map was not authenticated before this change either
+([ADR 0002](0002-leaves-are-authenticated-container-membership-and-order-are-not.md)).
+So no reader could tell a deleted entry from a missing one before. The
+change adds the null to the cases that look the same.
+
+A null of those types sealed before this change still decrypts to `None`.

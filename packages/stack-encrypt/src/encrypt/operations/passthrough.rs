@@ -85,6 +85,11 @@ impl EncryptFold for Passthrough {
             .map_err(|_| Error::Aead);
         Pending::ready(cipher, output)
     }
+
+    /// A passthrough keeps every null in the clear, as the frame writes it.
+    fn is_omitted(_: &Self::StagedPlaintext) -> bool {
+        false
+    }
 }
 
 /// A passthrough takes no path. So only
@@ -99,6 +104,8 @@ impl<V> Encrypts<V> for Passthrough
 where
     V: Encrypt,
 {
+    type Encrypted = StackCipherText;
+
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         value.visit(self.sink(staged)).map(drop)
     }
