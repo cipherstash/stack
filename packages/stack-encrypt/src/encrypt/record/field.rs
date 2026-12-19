@@ -307,15 +307,12 @@ impl<D> TakesTheBind<Has> for D where D: BindDeclaration {}
 /// bind.
 impl TakesTheBind<Has> for Passthrough {}
 
-/// One field of a record, as the fold has it: its name, and its pending
-/// outputs or its pending plaintext.
-type Folded<'a, T, K> = (&'static str, Pending<'a, T, K>);
-
 /// What the fold of the fields of a record returns: each field that it
 /// folded, and the outer context that each field got.
 ///
-/// It is public only because a method of `RecordDecryptFold` returns it.
-/// This module is private, so no code outside this crate can name it.
+/// It is public only because the methods of `RecordEncryptFold` and
+/// `RecordDecryptFold` return it. This module is private, so no code
+/// outside this crate can name it.
 pub struct FoldedFields<'a, T, K> {
     /// The outer context, with the partition, the bind, and the paths of
     /// the record.
@@ -371,18 +368,16 @@ pub trait RecordEncryptFold: Declaration {
     /// The first field that the walk gave no entry for.
     fn missing(&self, staged: &Self::Staged) -> Option<&'static str>;
 
-    /// Fold each field, in the order of the declaration. Each field is
-    /// added to `fields`.
+    /// Fold each field, in the order of the declaration.
     ///
-    /// Returns `outer` as each field gets it: with the partition, the
-    /// bind and the paths of the record.
+    /// The folded fields have `outer` as each field gets it: with the
+    /// partition, the bind, and the paths of the record.
     fn fold_encrypt_fields<'a, K>(
         self,
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-        fields: &mut Vec<Folded<'a, StackCipherText, K>>,
-    ) -> OuterContext
+    ) -> FoldedFields<'a, StackCipherText, K>
     where
         K: 'static;
 }
@@ -411,12 +406,11 @@ where
         (): (),
         _: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-        _: &mut Vec<Folded<'a, StackCipherText, K>>,
-    ) -> OuterContext
+    ) -> FoldedFields<'a, StackCipherText, K>
     where
         K: 'static,
     {
-        self.for_a_field(outer)
+        FoldedFields::empty(self.for_a_field(outer))
     }
 }
 
@@ -599,19 +593,15 @@ where
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-        fields: &mut Vec<Folded<'a, StackCipherText, K>>,
-    ) -> OuterContext
+    ) -> FoldedFields<'a, StackCipherText, K>
     where
         K: 'static,
     {
         let WithField(record, name, field) = self;
         let (before, staged) = staged;
-        let outer = record.fold_encrypt_fields(before, cipher, outer, fields);
-        fields.push((
-            name,
-            field.fold_encrypt(staged.staged, cipher, outer.clone()),
-        ));
-        outer
+        let folded = record.fold_encrypt_fields(before, cipher, outer);
+        let pending = field.fold_encrypt(staged.staged, cipher, folded.outer.clone());
+        folded.with_field(name, pending)
     }
 }
 
@@ -753,11 +743,6 @@ where
     }
 }
 
-/// The names of `fields`, and what is pending for each, in the same order.
-fn names_and_pending<T>(fields: Vec<(&'static str, T)>) -> (Vec<&'static str>, Vec<T>) {
-    fields.into_iter().unzip()
-}
-
 /// A map of each node under the name of its field.
 fn map_of<L>(
     names: Vec<&'static str>,
@@ -815,9 +800,7 @@ where
         if let Err(error) = self.declared().check_fields() {
             return Pending::failed(cipher, error);
         }
-        let mut fields = Vec::new();
-        drop(self.fold_encrypt_fields(staged, cipher, outer, &mut fields));
-        let (names, pending) = names_and_pending(fields);
+        let FoldedFields { names, pending, .. } = self.fold_encrypt_fields(staged, cipher, outer);
         Pending::collect(cipher, pending).map(move |outputs| map_of(names, outputs))
     }
 }
