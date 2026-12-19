@@ -12,10 +12,10 @@
 //!   context it stores, once that context has passed the caller's check.
 use crate::owned_encrypt::{encrypt_input, spanned_predicate, threaded_input};
 use crate::shape::{check, struct_literal_path, trait_impl, zip_wiping, Field, Record};
-use proc_macro2::{Span, TokenStream};
+use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{parse_quote, DeriveInput, Ident, Member, Result, Type};
+use syn::{parse_quote, DeriveInput, Member, Result, Type};
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let record = Record::parse(&input)?;
@@ -53,7 +53,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     } else {
         let checks = groups
             .iter()
-            .map(|(from, fields)| check(krate, name, *from, fields));
+            .map(|(from, fields)| check(&record, name, *from, fields));
         quote!(#(#checks)*)
     };
     let (definition_check, body_check) = if input.generics.params.is_empty() {
@@ -63,17 +63,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
 
     let input_type = decrypt_input(&record);
-    let (plaintexts, generic) = record.sources(parse_quote!(__P));
+    let written = &record.written;
+    let p = &written.plaintext;
+    let ctx = &written.field_context;
+    let k = &written.key_source;
+    let context = &written.context;
+    let context_arg = &written.given_context;
+    let (plaintexts, generic) = record.sources(parse_quote!(#p));
     let mut impls = Vec::new();
     for plaintext in plaintexts {
         let mut generics = input.generics.clone();
         if generic {
-            generics.params.push(parse_quote!(__P));
+            generics.params.push(parse_quote!(#p));
         }
         let predicates = &mut generics.make_where_clause().predicates;
         predicates.push(parse_quote!(Self: 'static));
         if generic {
-            predicates.push(parse_quote!(__P: #krate::__private::Zeroize + 'static));
+            predicates.push(parse_quote!(#p: #krate::__private::Zeroize + 'static));
         }
         let body = if record.by_field {
             struct_body(&record, &plaintext, &groups, explicit)?
@@ -93,7 +99,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             quote!(#krate::__private::DecryptSource<#plaintext>),
             quote! {
                 type ContextInput = #input_type;
-                fn decryption<__K: 'static>(self, __context: Self::ContextInput) -> #krate::__private::Decryption<#plaintext, __K> {
+                fn decryption<#k: 'static>(self, #context: Self::ContextInput) -> #krate::__private::Decryption<#plaintext, #k> {
                     #body_check #body
                 }
             },
@@ -109,20 +115,20 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut generics = input.generics.clone();
     generics
         .params
-        .push(parse_quote!(__P: #krate::__private::Zeroize));
-    generics.params.push(parse_quote!(__Ctx));
+        .push(parse_quote!(#p: #krate::__private::Zeroize));
+    generics.params.push(parse_quote!(#ctx));
     let predicates = &mut generics.make_where_clause().predicates;
-    predicates.push(parse_quote!(Self: #krate::__private::DecryptSource<__P>));
+    predicates.push(parse_quote!(Self: #krate::__private::DecryptSource<#p>));
     predicates.push(
-        parse_quote!(__Ctx: Into<<Self as #krate::__private::DecryptSource<__P>>::ContextInput>),
+        parse_quote!(#ctx: Into<<Self as #krate::__private::DecryptSource<#p>>::ContextInput>),
     );
     let field = trait_impl(
         &input,
         &generics,
-        quote!(#krate::__private::DecryptField<__P, __Ctx>),
+        quote!(#krate::__private::DecryptField<#p, #ctx>),
         quote! {
-            fn decryption_field<__K: 'static>(self, context: __Ctx) -> Option<#krate::__private::Decryption<__P, __K>> {
-                Some(<Self as #krate::__private::DecryptSource<__P>>::decryption(self, context.into()))
+            fn decryption_field<#k: 'static>(self, #context_arg: #ctx) -> Option<#krate::__private::Decryption<#p, #k>> {
+                Some(<Self as #krate::__private::DecryptSource<#p>>::decryption(self, #context_arg.into()))
             }
         },
     );
@@ -161,6 +167,10 @@ fn struct_body(
     explicit: bool,
 ) -> Result<TokenStream> {
     let krate = &record.krate;
+    let k = &record.written.key_source;
+    let context = &record.written.context;
+    let context_arg = &record.written.given_context;
+    let error = &record.written.context_error;
     let literal = struct_literal_path(plaintext)?;
     let mut operations = Vec::new();
     for (index, (_, fields)) in groups.iter().enumerate() {
@@ -169,18 +179,15 @@ fn struct_body(
             let ty = &field.ty;
             let member = &field.member;
             let own = record.context_expr(field);
-            quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptSource<_>>::decryption::<__K>(self.#member, ::core::convert::Into::into(#own)))
+            quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptSource<_>>::decryption::<#k>(self.#member, ::core::convert::Into::into(#own)))
         } else {
             let field = fields[0];
             let ty = &field.ty;
             let member = &field.member;
             let own = record.context_expr(field);
-            quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptField<_, #krate::__private::CallerContext>>::decryption_field::<__K>(self.#member, #own).unwrap_or_else(|| #krate::__private::Decryption::failed(#krate::__private::Error::NotOpened)))
+            quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptField<_, #krate::__private::CallerContext>>::decryption_field::<#k>(self.#member, #own).unwrap_or_else(|| #krate::__private::Decryption::failed(#krate::__private::Error::NotOpened)))
         };
-        operations.push((
-            operation,
-            Ident::new(&format!("__group_{index}"), Span::call_site()),
-        ));
+        operations.push((operation, record.written.group_binding(index)));
     }
     let opened = groups
         .iter()
@@ -199,7 +206,7 @@ fn struct_body(
     // A field opened before a later field is refused is wiped, not dropped as
     // it is.
     let zipped = zip_wiping(operations, output);
-    let context = if record.parts.any() {
+    let declared = if record.parts.any() {
         // The stored parts are read from the row, and the caller's parts
         // are checked against them. A part the row stores and the caller
         // passes must agree. A part the caller alone supplies follows the
@@ -214,17 +221,17 @@ fn struct_body(
             stored = quote!(#stored.bind(::core::clone::Clone::clone(&self.#member)));
         }
         quote! {
-            let __context: #krate::__private::DeclaredContext =
-                match #krate::__private::CheckedInput::checked(__context, #stored) {
-                    ::core::result::Result::Ok(context) => context,
-                    ::core::result::Result::Err(error) => return #krate::__private::Decryption::failed(error),
+            let #context: #krate::__private::DeclaredContext =
+                match #krate::__private::CheckedInput::checked(#context, #stored) {
+                    ::core::result::Result::Ok(#context_arg) => #context_arg,
+                    ::core::result::Result::Err(#error) => return #krate::__private::Decryption::failed(#error),
                 };
         }
     } else {
-        quote!(let __context: #krate::__private::DeclaredContext = ::core::convert::Into::into(__context);)
+        quote!(let #context: #krate::__private::DeclaredContext = ::core::convert::Into::into(#context);)
     };
     Ok(quote! {
-        #context
+        #declared
         #zipped
     })
 }
@@ -243,13 +250,17 @@ fn value_body(
     predicates: &mut syn::punctuated::Punctuated<syn::WherePredicate, syn::Token![,]>,
 ) -> TokenStream {
     let krate = &record.krate;
+    let k = &record.written.key_source;
     let threaded = threaded_input(record);
+    let context = &record.written.context;
+    let context_arg = &record.written.given_context;
+    let error = &record.written.context_error;
     let stored = record.context_field().map(|field| {
         let member = &field.member;
         quote! {
-            let __context = match __context.decryption_context(self.#member) {
-                ::core::result::Result::Ok(context) => <#threaded as #krate::__private::AcceptsContext>::supplied(::core::convert::Into::into(context)),
-                ::core::result::Result::Err(error) => return #krate::__private::Decryption::failed(error),
+            let #context = match #context.decryption_context(self.#member) {
+                ::core::result::Result::Ok(#context_arg) => <#threaded as #krate::__private::AcceptsContext>::supplied(::core::convert::Into::into(#context_arg)),
+                ::core::result::Result::Err(#error) => return #krate::__private::Decryption::failed(#error),
             };
         }
     });
@@ -278,20 +289,20 @@ fn value_body(
         let field = fields[0];
         let ty = &field.ty;
         let member = &field.member;
-        quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptSource<#plaintext>>::decryption::<__K>(self.#member, ::core::convert::Into::into(__context)))
+        quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptSource<#plaintext>>::decryption::<#k>(self.#member, ::core::convert::Into::into(#context)))
     } else {
         let calls: Vec<_> = fields
             .iter()
             .map(|field| {
                 let ty = &field.ty;
                 let member = &field.member;
-                quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptField<#plaintext, #threaded>>::decryption_field::<__K>(self.#member, ::core::clone::Clone::clone(&__context)))
+                quote_spanned!(ty.span()=> <#ty as #krate::__private::DecryptField<#plaintext, #threaded>>::decryption_field::<#k>(self.#member, ::core::clone::Clone::clone(&#context)))
             })
             .collect();
         // Run every inspection before chaining them. A context error belongs
         // to the whole declaration, not to an `Option::or_else` closure.
         let locals: Vec<_> = (0..calls.len())
-            .map(|n| Ident::new(&format!("__candidate_{n}"), Span::call_site()))
+            .map(|n| record.written.candidate_binding(n))
             .collect();
         let bindings = calls
             .iter()
@@ -311,6 +322,8 @@ fn value_body(
 /// gets none, because its generic impl could already cover `Protected<_>`.
 fn protected(input: &DeriveInput, record: &Record, plaintext: &Type) -> TokenStream {
     let krate = &record.krate;
+    let k = &record.written.key_source;
+    let context = &record.written.context;
     let mut generics = input.generics.clone();
     generics
         .make_where_clause()
@@ -322,10 +335,77 @@ fn protected(input: &DeriveInput, record: &Record, plaintext: &Type) -> TokenStr
         quote!(#krate::__private::DecryptSource<#krate::__private::Protected<#plaintext>>),
         quote! {
             type ContextInput = <Self as #krate::__private::DecryptSource<#plaintext>>::ContextInput;
-            fn decryption<__K: 'static>(self, __context: Self::ContextInput) -> #krate::__private::Decryption<#krate::__private::Protected<#plaintext>, __K> {
-                <Self as #krate::__private::DecryptSource<#plaintext>>::decryption::<__K>(self, __context)
+            fn decryption<#k: 'static>(self, #context: Self::ContextInput) -> #krate::__private::Decryption<#krate::__private::Protected<#plaintext>, #k> {
+                <Self as #krate::__private::DecryptSource<#plaintext>>::decryption::<#k>(self, #context)
                     .map(#krate::__private::Protected::new)
             }
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use syn::parse_quote;
+
+    use super::*;
+
+    /// The text of the expansion of `input`.
+    fn expand(input: DeriveInput) -> String {
+        derive(input)
+            .unwrap_or_else(|error| panic!("the derive should take the input: {error}"))
+            .to_string()
+    }
+
+    #[test]
+    fn each_name_that_a_struct_decryption_writes_has_a_name_the_input_does_not_use() {
+        let text = expand(parse_quote! {
+            #[stash(struct = User, scope = "user", scope(id: u64))]
+            struct Row<
+                const __P: usize,
+                const __Ctx: usize,
+                const __K: usize,
+                const __context: usize,
+                const context: usize,
+                const error: usize,
+                const __group_0: usize,
+                const __decryptable: usize,
+            > {
+                age: Age,
+                email: Email,
+            }
+        });
+
+        for fragment in [
+            "__P1 : :: stack_encrypt :: __private :: Zeroize",
+            "DecryptField < __P1 , __Ctx1 >",
+            "fn decryption < __K1 : 'static > (self , __context1 :",
+            "(self , context1 : __Ctx1)",
+            "Ok (context1) => context1",
+            "Err (error1)",
+            "__group1_0",
+            "let __decryptable1 : usize",
+        ] {
+            assert!(
+                text.contains(fragment),
+                "the expansion should write `{fragment}`: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_name_that_a_plaintext_decryption_writes_has_a_name_the_input_does_not_use() {
+        let text = expand(parse_quote! {
+            struct Pair<const __candidate_0: usize> {
+                c: Ciphertext,
+                hm: Term,
+            }
+        });
+
+        for fragment in ["let __candidate1_0 =", "let __candidate1_1 ="] {
+            assert!(
+                text.contains(fragment),
+                "the expansion should write `{fragment}`: {text}"
+            );
+        }
+    }
 }
