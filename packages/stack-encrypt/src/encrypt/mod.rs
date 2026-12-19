@@ -1,0 +1,424 @@
+//! A plaintext becomes encrypted.
+//!
+//! A [`Declaration`] says how one value is encrypted, and how it is
+//! decrypted. To encrypt, a declaration has two steps ([`EncryptFold`]):
+//!
+//! 1. **A sink.** The value is walked into it once. The sink stages what
+//!    the declaration needs, such as the plaintext to seal. Nothing is
+//!    sealed. The sink has no context.
+//! 2. **A fold.** [`fold_encrypt`](EncryptFold::fold_encrypt) takes
+//!    what the walk staged, the cipher, and the
+//!    [`OuterContext`](crate::context::OuterContext). That is the
+//!    accumulator of the fold: the components of the context that the adapters
+//!    outside the declaration have added. The fold
+//!    makes the key requests, and returns a [`Pending`](crate::Pending). When
+//!    the `Pending` is awaited, the keys are requested. The staged value
+//!    is then sealed into the outputs.
+//!
+//! An operation starts a declaration. An adapter takes a declaration and
+//! returns another one.
+//!
+//! | Operation | What it writes |
+//! |---|---|
+//! | [`ciphertext()`] | One output under `c`: the sealed value, one scalar or a null |
+//! | [`passthrough()`] | One output under `passthrough`: the value in the clear, not authenticated |
+//! | [`sequence()`] | A sequence: what the declaration inside writes, for each element |
+//! | [`record()`] | A map: what each field's declaration writes, under the field's name |
+//!
+//! A [`ciphertext()`] also writes one node for each
+//! [label](crate::context::label()) of its context, after its own output:
+//!
+//! | Label | Output key | The node |
+//! |---|---|---|
+//! | A path, with every segment labelled | `path` | The list of the segments, in the clear |
+//! | A labelled [`TenantId`](crate::context::TenantId) | `tenant_id` | The value, in the clear |
+//! | A labelled [`UniqueId`](crate::context::UniqueId) | `unique_id` | The value, in the clear |
+//!
+//! Each adapter returns a small struct. That struct is a declaration too,
+//! as an adapter of [`Iterator`] is an iterator.
+//!
+//! | Adapter | Struct | What it changes |
+//! |---|---|---|
+//! | [`a.path(path)`](Declaration::path) | [`Path`] | `path` is the next component of the context of `a` |
+//! | [`a.partition(tenant)`](Declaration::partition) | [`Partition`] | `tenant` is the next component of the context of `a` |
+//! | [`a.bind(id)`](Declaration::bind) | [`Bind`] | `id` is the next component of the context of the ciphertext of `a`. A term is never derived under it |
+//! | [`a.zip(b)`](Declaration::zip) | [`Zip`] | Both declarations read one walk, under the same outer context. Their outputs are joined |
+//!
+//! A [`record()`] and a [`sequence()`] contain other declarations. A
+//! record has one declaration for each field. A `sequence()` has one
+//! declaration for every element.
+//!
+//! # A record
+//!
+//! [`record()`] starts a record: a value with named fields, such as a
+//! struct. A record has a path of its own. Each field has a name and a
+//! declaration:
+//!
+//! ```
+//! use stack_encrypt::context::{given, TenantId};
+//! use stack_encrypt::encrypt::{ciphertext, record, Declaration as _, RecordDeclaration as _};
+//! use stack_encrypt::segment;
+//!
+//! // The context of `email` is `((users, email), (tenant_id, tenant))`.
+//! let user = record()
+//!     .path(segment!("users"))
+//!     .partition(given::<TenantId<u64>>())
+//!     .field("email", ciphertext().path(segment!("email")))
+//!     .passthrough("id");
+//! # let _ = user;
+//! ```
+//!
+//! | Call | What it adds |
+//! |---|---|
+//! | [`record.path(path)`](Declaration::path) | The next path of the record |
+//! | [`record.partition(tenant)`](Declaration::partition) | The partition of every field. A short form of the same partition on each field |
+//! | [`record.bind(id)`](Declaration::bind) | The bind of every field. A short form of the same bind on each field |
+//! | [`record.field(name, a)`](RecordDeclaration::field) | The field `name`. It is encrypted as `a` says |
+//! | [`record.passthrough(name)`](RecordDeclaration::passthrough) | The field `name`. It stays in the clear |
+//!
+//! The calls go in that order. What is before the first field belongs to
+//! the record.
+//!
+//! The value to encrypt is a map. One walk of it gives each entry to the
+//! declaration of the field of that name. The encrypted value is a map
+//! too: each field is under its name, as the outputs of its declaration.
+//!
+//! The context of a field has the components in this order:
+//!
+//! 1. the paths of the record;
+//! 2. the components of the field's own declaration;
+//! 3. the partition of the record, then its bind.
+//!
+//! A record encrypts a map only, and the compiler checks that: see
+//! [The shape of a value](#the-shape-of-a-value).
+//!
+//! A record refuses a value before any key is requested when:
+//!
+//! - the value lacks a field of the record;
+//! - the value has an entry that no field takes, or one entry twice;
+//! - the value of a field has a shape that the field's declaration does
+//!   not take, such as a sequence in a field with a [`ciphertext()`]. The
+//!   error names the field;
+//! - two fields of the record have one name.
+//!
+//! The record finds the first three while it reads the value. So the
+//! record refuses the call before it seals anything.
+//!
+//! To decrypt, a record opens each field that the stored record has, as
+//! the declaration of that field says. A database query can select some of
+//! the columns of a row. So a stored record can lack a field. The record
+//! does not refuse a stored record for that.
+//!
+//! The record requests no key for a field that is not there. The opened
+//! value has an entry for each field that was opened, and none for a
+//! missing field.
+//!
+//! The type that the caller names decides what a missing field means:
+//!
+//! - A frame has the entries that were opened.
+//! - A struct with `#[derive(Decrypt)]` gets `None` for a missing field of
+//!   an `Option` type. The type of the field decides, so an alias of
+//!   `Option` gets `None` too.
+//! - The struct refuses any other missing field with
+//!   [`Error::OpenedType`](crate::Error::OpenedType), a shape mismatch. So
+//!   a field that the query does not select is an `Option`, or is not in
+//!   the struct. The refusal comes after the fields are opened, when the
+//!   opened value is walked into the struct.
+//!
+//! A stored record with no field of the record opens no field, and
+//! requests no key. The type gets an empty map. An entry that no field
+//! takes is not read.
+//!
+//! # A sequence
+//!
+//! [`sequence()`] encrypts many values in one call, such as many rows of a
+//! table. The value is a sequence: a value with elements, such as a `Vec`.
+//! [`each`](Sequence::each) takes the declaration that encrypts every
+//! element:
+//!
+//! ```
+//! use stack_encrypt::encrypt::{ciphertext, record, sequence};
+//! use stack_encrypt::encrypt::{Declaration as _, RecordDeclaration as _};
+//! use stack_encrypt::segment;
+//!
+//! // A sequence of scalars. The context of each tag is `(users, tags)`.
+//! let tags = sequence().each(ciphertext().path(segment!("users")).path(segment!("tags")));
+//!
+//! // A sequence as a field of a record. Each tag has the same context
+//! // as above: the path of the record, then the path of the field.
+//! let user = record()
+//!     .path(segment!("users"))
+//!     .field("email", ciphertext().path(segment!("email")))
+//!     .field("tags", sequence().each(ciphertext().path(segment!("tags"))));
+//!
+//! // A batch of records: each row is one encrypted record.
+//! let users = sequence().each(user);
+//! # let _ = (tags, users);
+//! ```
+//!
+//! To encrypt the items of an iterator, wrap the iterator in a
+//! [`Seq`](crate::Seq).
+//!
+//! A `sequence()` has no context of its own. So `.path(..)`,
+//! `.partition(..)`, and `.bind(..)` do not compile on one. Each element is
+//! encrypted under the context of the declaration given to `each(..)`.
+//! When that declaration takes a [`given`](crate::context::given())
+//! partition or bind, the caller gives the value once, with the call.
+//! Every element then has that value.
+//!
+//! The encrypted value is a sequence. Each element of it is what the
+//! declaration given to `each(..)` returns for that element. That
+//! declaration opens one element without the others. One call makes one
+//! key request for every element.
+//!
+//! The call seals each element alone, as a single value. So nothing ties
+//! an element to its position, to the number of elements, or to this
+//! sequence. The docs of [`sequence()`] say what follows from that.
+//!
+//! The compiler checks that the value is a sequence. The declaration given
+//! to `each(..)` checks each element when the code runs. When the
+//! `sequence()` is the whole declaration, the error for a refused element
+//! names its row.
+//!
+//! # The components of a context
+//!
+//! A context has three kinds of component:
+//!
+//! | Component | What it is | The value | A ciphertext is under it | A term is derived under it |
+//! |---|---|---|---|---|
+//! | A path | What the value is | [`segment!`](crate::segment): `users`, then `email` | Yes | Yes |
+//! | A partition | A value that splits data into groups | A [`TenantId`](crate::context::TenantId) | Yes | Yes |
+//! | A bind | A value that ties one ciphertext to one value | A [`UniqueId`](crate::context::UniqueId) | Yes | No |
+//!
+//! The components go in one order: one or more paths, then at most one
+//! partition, then at most one bind. Each later component is nested after the
+//! earlier ones. A ciphertext needs a path.
+//!
+//! A path is in the context as text. A partition or a bind is in the
+//! context as a pair of its name and its value: `(tenant_id, acme)`. So
+//! `.path(a).partition(TenantId(t)).bind(UniqueId(u))` gives the context
+//! `((a, (tenant_id, t)), (unique_id, u))`.
+//!
+//! The first component is always a path. So text is always a path. A pair is
+//! always a partition or a bind. A value from the caller is never read as
+//! a path. A tenant ID is never read as a unique ID.
+//!
+//! ```
+//! use stack_encrypt::context::{TenantId, UniqueId};
+//! use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+//! use stack_encrypt::{nonempty, segment};
+//!
+//! // The context is `(((users, email), (tenant_id, acme)), (unique_id, 42))`.
+//! let email = ciphertext()
+//!     .path(segment!("users"))
+//!     .path(segment!("email"))
+//!     .partition(TenantId(nonempty!("acme")))
+//!     .bind(UniqueId(42u64));
+//! # let _ = email;
+//! ```
+//!
+//! # What the types refuse
+//!
+//! The type of a declaration says which adapters it takes, and which calls
+//! it can make. Each trait below is one of those rules. A declaration that
+//! breaks a rule does not compile.
+//!
+//! | Declaration | `.path` | `.partition` | `.bind` | `.zip` |
+//! |---|---|---|---|---|
+//! | [`ciphertext()`] | Yes | No | No | Yes |
+//! | [`passthrough()`] | No | No | No | No |
+//! | A declaration with a path | Yes | Yes | Yes | Yes |
+//! | A declaration with a partition | No | No | Yes | Yes |
+//! | A declaration with a bind | No | No | No | Yes |
+//! | [`sequence()`], and a sequence with [`each`](Sequence::each) | No | No | No | No |
+//!
+//! | Record | `.path` | `.partition` | `.bind` | `.field` |
+//! |---|---|---|---|---|
+//! | [`record()`] | Yes | No | No | No |
+//! | A record with a path | Yes | Yes | Yes | Yes |
+//! | A record with a partition | No | No | Yes | Yes |
+//! | A record with a bind | No | No | No | Yes |
+//! | A record with a field | No | No | No | Yes |
+//!
+//! | Field | In a record |
+//! |---|---|
+//! | A declaration with a path that is a label | When the path of the record is a label too |
+//! | A declaration with a path that is not a label | When the path of the record is not a label |
+//! | A declaration with a partition of its own | When the record has no partition |
+//! | A declaration with a bind of its own | When the record has no partition and no bind |
+//! | A declaration with a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
+//! | [`passthrough()`] | Yes. It has no context |
+//! | [`ciphertext()`] with no path of its own | No. Two such fields of one record would have one context |
+//! | A sequence | Yes, when the declaration given to `each(..)` can be a field |
+//!
+//! | Value | `.partition` | `.bind` |
+//! |---|---|---|
+//! | A [`TenantId`](crate::context::TenantId) | Yes | No |
+//! | A [`UniqueId`](crate::context::UniqueId) | No | Yes |
+//! | A value with no name, such as `42u64` | No | No |
+//!
+//! | Trait | The declaration | Implemented by |
+//! |---|---|---|
+//! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], and a declaration with a path |
+//! | [`PartitionDeclaration`] | Takes a partition | A declaration with a path and no later component |
+//! | [`PathLabelling`] | Takes a path that is a label, or one that is not | [`ciphertext()`] takes either. A declaration with a path takes the kind of its last segment |
+//! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
+//! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | A record with a path, with a partition, with a bind, or with a field |
+//! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
+//! | [`ZipDeclaration`] | Can be a side of a `zip` | [`ciphertext()`], and every adapter here. [`passthrough()`], a record and a sequence are not |
+//! | [`EncryptFold`] | Has the steps of encryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has them, and every adapter here |
+//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has it, and every adapter here |
+//! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
+//! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
+//! | [`Encrypts<V>`](Encrypts) | Encrypts a value of the type `V` | Each declaration, for the values of the shape that it takes |
+//! | [`Decrypts<T>`](crate::decrypt::Decrypts) | Decrypts into the type `T` | Each declaration, for the types that are built from the shape that it holds |
+//!
+//! # The shape of a value
+//!
+//! A declaration takes a value of one shape. A value of another shape
+//! given to [`encrypt`](EncryptionDeclaration::encrypt) does not compile.
+//! A type that is built from another shape, given to
+//! [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt), does not
+//! compile.
+//!
+//! | Declaration | It encrypts | It decrypts into |
+//! |---|---|---|
+//! | [`ciphertext()`] | One scalar, or an `Option` of one | A type that is built from one scalar, or an `Option` of one |
+//! | A [`record()`] with a field | A struct with named fields, or a map | A type that is built from a map, such as a struct with named fields |
+//! | [`sequence().each(a)`](sequence()) | A sequence, such as a `Vec` | A type that is built from a sequence, such as a `Vec` |
+//! | [`passthrough()`] | A value of any shape | Any type |
+//! | A declaration that is data | A value of any shape | Any type |
+//!
+//! ```compile_fail,E0277
+//! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::{segment, KeysetCipher};
+//!
+//! fn seal<K>(scores: Vec<u64>, keyset: &KeysetCipher<'_, K>)
+//! where
+//!     K: 'static,
+//! {
+//!     // A sequence is not one scalar.
+//!     let call = ciphertext().path(segment!("scores")).encrypt(scores, keyset);
+//! }
+//! ```
+//!
+//! The compiler checks the value that is given to the call. The compiler
+//! does not check four things:
+//!
+//! - The value of each field of a record. A record joins its fields to the
+//!   entries of the value by name, when the code runs. A ciphertext that
+//!   is a field refuses a value that is not a scalar or a null, when the
+//!   code runs.
+//! - The value of each element of a sequence. The declaration given to
+//!   `each(..)` checks each element when the code runs.
+//! - A value given to a declaration that is data. A ciphertext in the data
+//!   refuses a value that is not a scalar or a null, when the code runs. A
+//!   passthrough in the data takes every shape.
+//! - The type that a [`passthrough()`], or a declaration that is data,
+//!   decrypts into. The decrypt checks the value against that type when
+//!   the code runs.
+//!
+//! A function that returns a declaration as `impl EncryptionDeclaration`
+//! also says what it encrypts:
+//!
+//! ```
+//! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration, Encrypts};
+//! use stack_encrypt::segment;
+//!
+//! fn email() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<String>
+//! {
+//!     ciphertext().path(segment!("users")).path(segment!("email"))
+//! }
+//! # let _ = email();
+//! ```
+//!
+//! # The outputs
+//!
+//! Every declaration returns a [`StackCipherText`](crate::StackCipherText):
+//! a map of each node under its output key. A record that is described as
+//! data has the same outputs under the same keys. So a value has one
+//! encrypted form, whichever way it was declared.
+//!
+//! A [`record()`] returns a map of its fields. Each field is under its
+//! name, as the map of the outputs of its declaration.
+//!
+//! A [`sequence()`] returns a sequence. Each element of it is what the
+//! declaration given to `each(..)` returns for that element.
+//!
+//! [`EncryptionDeclaration::encrypt`] is the last call of the chain. The call
+//! takes the value, and returns an [`EncryptCall`]. Nothing is sent until
+//! the call is awaited. [`EncryptCall::pending`] gives the call as a
+//! [`Pending`](crate::Pending), to merge with other calls.
+//!
+//! # A component that the caller gives
+//!
+//! A partition or a bind can change with each call, as the tenant of a
+//! request does. [`given`](crate::context::given()) declares such a component by
+//! its type. The caller gives the component on the call:
+//!
+//! ```
+//! use stack_encrypt::context::{given, TenantId, UniqueId};
+//! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::{segment, KeysetCipher, Pending, StackCipherText};
+//!
+//! // The context is `((users, (tenant_id, tenant)), (unique_id, id))`.
+//! fn seal<'a, K>(
+//!     tenant: u64,
+//!     id: u128,
+//!     keyset: &'a KeysetCipher<'_, K>,
+//! ) -> Pending<'a, StackCipherText, K>
+//! where
+//!     K: 'static,
+//! {
+//!     ciphertext()
+//!         .path(segment!("users"))
+//!         .partition(given::<TenantId<u64>>())
+//!         .bind(given::<UniqueId<u128>>())
+//!         .encrypt("ada@example.com", keyset)
+//!         .with_partition(TenantId(tenant))
+//!         .with_bind(UniqueId(id))
+//!         .pending()
+//! }
+//! ```
+//!
+//! | The call | Compiles |
+//! |---|---|
+//! | Awaited with every given value | Yes |
+//! | Awaited with a given value missing | No |
+//! | `with_partition` for a declaration with no given partition | No |
+//! | A value of another type, or a value with no name | No |
+//!
+//! ```
+//! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::{segment, KeysetCipher, Pending, StackCipherText};
+//!
+//! // The context of the ciphertext is `(users, email)`.
+//! fn seal<'a, K>(keyset: &'a KeysetCipher<'_, K>) -> Pending<'a, StackCipherText, K>
+//! where
+//!     K: 'static,
+//! {
+//!     ciphertext()
+//!         .path(segment!("users"))
+//!         .path(segment!("email"))
+//!         .encrypt("ada@example.com", keyset)
+//!         .pending()
+//! }
+//! ```
+
+pub mod adapters;
+mod call;
+pub mod operations;
+pub(crate) mod outputs;
+pub mod record;
+pub mod traits;
+
+pub use adapters::{
+    Bind, BindDeclaration, Partition, PartitionDeclaration, Path, PathDeclaration, PathLabelling,
+    Zip, ZipDeclaration,
+};
+pub use call::EncryptCall;
+pub use operations::{ciphertext, passthrough, sequence, Ciphertext, Each, Passthrough, Sequence};
+pub use record::{
+    record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
+};
+pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, WalkError};

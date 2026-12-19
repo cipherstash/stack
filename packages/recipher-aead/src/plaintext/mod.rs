@@ -1,0 +1,1161 @@
+//! The plaintext data model: a source describes itself once ([`Encrypt`])
+//! to a consumer ([`Sink`]), the way serde splits `Serialize` from
+//! `Serializer`.
+//!
+//! - **Containers are push-style.** [`SeqSink::element`] returns a sink for
+//!   the next element rather than taking the element as a value, so the
+//!   source drives the whole walk and any number of sinks can share it
+//!   (see [`Tee`]).
+//! - **Sources can fail.** Every sink error implements [`Error`], so a
+//!   source can stop the walk with [`Error::source`] without knowing which
+//!   sink it is feeding. That is what lets a native binding walk a live host
+//!   object, where a getter can throw, without taking a snapshot first.
+//! - **Lengths are optional,** for host iterables that do not know their
+//!   size.
+//! - **A scalar is a physical value plus an optional logical type.** One
+//!   [`TakesScalar::scalar`] method takes a [`Physical`] value and an optional
+//!   [`Logical`] type, rather than a method per kind. See [`kinds`].
+//! - **A sink says the shapes that it takes.** [`Sink`] is the base, and a
+//!   trait for each shape is beside it: [`TakesScalar`], [`TakesNull`],
+//!   [`TakesSeq`], [`TakesMap`] and [`TakesPassthrough`]. An [`AnySink`]
+//!   takes all five. [`Checked`] makes a sink of one shape into a sink of
+//!   any shape, which refuses the other shapes when the code runs.
+//! - **A value says its shape too, when it has one.** [`Scalar`],
+//!   [`ScalarOrNull`], [`EncryptMap`] and [`EncryptSeq`] each have a method
+//!   that takes a sink of that shape only. So code that names one of them
+//!   takes no value of another shape, and the compiler checks it.
+//!
+//! A sink is implemented inside this crate and its host bindings.
+//! Application code implements `Encrypt`, usually by derive.
+
+mod adapters;
+mod checked;
+pub mod depth;
+#[cfg(test)]
+mod encrypt_ref_tests;
+pub mod kinds;
+mod path;
+pub(crate) mod sources;
+mod value_kind;
+
+pub use kinds::{
+    FixedType, Float, Int, Kind, KnownLogical, Logical, Physical, TimeUnit, UnknownLogical,
+    UnknownLogicalId, Width,
+};
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use path::render;
+pub use path::{Path, Step};
+pub use sources::{Bytes, Discard, Raw, Seq};
+
+/// What `#[derive(Encrypt)]`'s expansion needs by path. Not an API.
+#[doc(hidden)]
+pub mod __private {
+    pub use super::sources::discard_one;
+}
+pub use adapters::{Lent, Tee};
+pub use checked::{Checked, MapOnly, PassthroughOnly, ScalarOnly, ScalarOrNullOnly, SeqOnly};
+pub use value_kind::{ParseValueKindError, SealedNull, ValueKind};
+
+/// A value that can describe itself to a sink of any shape, an
+/// [`AnySink`].
+///
+/// A type whose shape is fixed has the trait of that shape too:
+/// [`Scalar`], [`EncryptMap`] or [`EncryptSeq`]. It writes its walk in the
+/// method of that trait, and its [`visit`](Encrypt::visit) calls that
+/// method. A type whose shape depends on the value, such as an
+/// [`Option`], a frame or a host value, has `Encrypt` only.
+///
+/// Implemented by Rust primitives and containers, by the optional jiff,
+/// `rust_decimal` and uuid types, and by host bindings for their own values.
+/// A struct implements it by walking its fields into a map, which is what
+/// `#[derive(Encrypt)]` generates.
+///
+/// `Encrypt` and [`Decrypt`](crate::Decrypt) are the pair a type implements
+/// to say how it is encrypted and decrypted. Neither does any cryptography:
+/// that is the [`Cipher`](crate::Cipher)'s job, and the same walk also
+/// feeds sinks that are not ciphers, such as equality terms and the
+/// transport frame. This trait replaces the visitor-based `Encrypt` of
+/// vitaminc 0.5, which drove a cipher directly.
+///
+/// # Owned values and `Protected`
+///
+/// A source implements `Encrypt` for `T` and for `&T`. The by-value walk
+/// consumes the value; the borrowed walk hands the sink borrows of what
+/// the value holds and leaves it where it is. `Protected<T>` walks as a
+/// borrow of what it wraps, so nothing leaves the wrapper during the walk
+/// and everything in it, visited or not, is zeroized when it drops. That
+/// is why a type that is to sit inside a `Protected`, a derived struct
+/// included, needs the borrowed impl; the derive generates it.
+///
+/// An owned byte or text leaf (`String`, `Vec<u8>`, `[u8; N]`) wraps itself
+/// in a `Protected` before the sink sees it, so its buffer is wiped however
+/// it arrives. A bare container that is walked by value and stops part way
+/// discards the children it did not reach through their own walks, so
+/// their owned leaves are wiped too rather than dropped bare. A
+/// hand-written leaf that owns a secret buffer should wrap itself the same
+/// way, and a hand-written container should not drop unvisited children
+/// bare.
+pub trait Encrypt {
+    /// How deep a value of this type can nest below its own root, when the
+    /// type alone fixes it: `Some(0)` for a scalar, one more than its
+    /// deepest child for a sequence or map (see [`depth`]). `None`, the
+    /// default, when it depends on the value: a recursive type, a frame, a
+    /// live host value.
+    ///
+    /// `#[derive(Encrypt)]` works this out from the fields' depths and fails
+    /// to compile a type deeper than [`MAX_DEPTH`](crate::frame::MAX_DEPTH),
+    /// whose fully populated values the encrypting sink would always
+    /// refuse. A hand-written impl may leave it `None`, which skips the
+    /// check for every type that contains it; the walk still refuses a
+    /// value that is too deep. It must never be more than the deepest a
+    /// value of the type can nest, or a type that is fine fails to compile.
+    const DEPTH: Option<usize> = None;
+
+    /// The fixed-width scalar type that a null of this type stands for, if
+    /// the type has one: an int, a float, a date, a timestamp, a decimal. `None`, the
+    /// default, for everything else: a bool (whose leaf is already as short
+    /// as a null's), text, bytes, a container, a value whose type depends
+    /// on the value.
+    ///
+    /// `Option<Self>` walks its `None` as a [`TakesNull::typed_null`] of this
+    /// type, so the encrypting sink seals it padded to the length of a
+    /// `Some`, and [`Decrypt`](crate::Decrypt) reads that typed null back
+    /// only into an `Option` of the same type. It must be the type
+    /// [`visit`](Encrypt::visit) always walks, normalised as
+    /// [`FixedType`] normalises it, or a `None` and a `Some` seal at
+    /// different lengths.
+    const NULL_TYPE: Option<FixedType> = None;
+
+    /// Describe `self` to `sink`, consuming it.
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+/// A source that can be described by reference: `&T` is an [`Encrypt`]
+/// source for every lifetime. The bound generic code writes when it holds a
+/// borrowed plaintext and must not copy it.
+///
+/// Implemented for every `T` whose borrow is a source, so a type gets it
+/// by implementing `Encrypt for &T`, as every built-in source and
+/// `#[derive(Encrypt)]` already do. Hand it on with [`lend`](Self::lend).
+///
+/// It says the same as `for<'a> &'a T: Encrypt`, without naming a lifetime,
+/// and is the bound this crate's own containers (`&Option<T>`, `&Vec<T>`,
+/// the maps, `Protected<T>`) put on what they hold. Those used to bound on
+/// `&'a T: Encrypt`, and with `T` still being inferred the trait solver
+/// tried `&Option<U>`, `&Option<Option<U>>`, and so on until it overflowed
+/// (`E0275`). Bounding on `T` itself stops it at `U`, which waits until
+/// `U` is known.
+///
+/// ```
+/// use recipher_aead::{Encrypt, EncryptRef};
+///
+/// // Generic over a borrowed plaintext, with no copy and no `Clone`.
+/// fn depth<T: ?Sized + EncryptRef>(value: &T) -> Option<usize> {
+///     fn of<P: Encrypt>(_: P) -> Option<usize> {
+///         P::DEPTH
+///     }
+///     of(value.lend())
+/// }
+///
+/// assert_eq!(depth(&42i32), Some(0));
+/// assert_eq!(depth("text"), Some(0));
+/// assert_eq!(depth(&vec![Some(1u16)]), Some(1));
+/// ```
+pub trait EncryptRef {
+    /// [`Encrypt::DEPTH`] of `&Self`. Named apart from it, so `T::DEPTH`
+    /// stays unambiguous where both traits are in scope.
+    const REF_DEPTH: Option<usize>;
+    /// [`Encrypt::NULL_TYPE`] of `&Self`, named apart as `REF_DEPTH` is.
+    const REF_NULL_TYPE: Option<FixedType>;
+
+    /// Describe `self` to `sink` by reference, leaving it where it is.
+    fn visit_ref<S: AnySink>(&self, sink: S) -> Result<S::Ok, S::Error>;
+
+    /// `self` as an [`Encrypt`] source that reads it in place.
+    fn lend(&self) -> Lent<'_, Self> {
+        Lent(self)
+    }
+}
+
+impl<T: ?Sized> EncryptRef for T
+where
+    for<'a> &'a T: Encrypt,
+{
+    const REF_DEPTH: Option<usize> = <&T as Encrypt>::DEPTH;
+    const REF_NULL_TYPE: Option<FixedType> = <&T as Encrypt>::NULL_TYPE;
+    fn visit_ref<S: AnySink>(&self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit(sink)
+    }
+}
+
+/// A value that is exactly one scalar, and is present.
+///
+/// The encrypt-side counterpart of [`FromScalar`](crate::FromScalar). The
+/// walk of the value is in [`visit_scalar`](Self::visit_scalar). That
+/// method takes a sink that has [`scalar`](TakesScalar::scalar) and nothing
+/// else, so the compiler checks that the walk makes no container and no
+/// typed null. The type's [`visit`](Encrypt::visit) calls it, and its
+/// [`DEPTH`](Encrypt::DEPTH) is [`depth::SCALAR`].
+///
+/// Every built-in scalar source implements it: `bool`, the integers (except
+/// `u8`, which is not a source at all), the floats, `String` and `&str`,
+/// `Vec<u8>`, `[u8; N]` and `&[u8]`, [`Bytes`] and [`Raw`], the borrowed,
+/// `Protected` and `ProtectedRef` forms of each, and the jiff,
+/// `rust_decimal` and uuid types behind their features. A container does
+/// not, and neither does an `Option<T>`, even of a scalar: its `None` is
+/// a null, not a scalar, and a caller that bounds on `Scalar` asks for a
+/// value that is present. A caller that takes an absent value too bounds on
+/// [`ScalarOrNull`].
+///
+/// The trait is open: a hand-written scalar, such as a newtype that encodes
+/// itself to one byte string, implements it:
+///
+/// ```
+/// use recipher_aead::plaintext::{depth, AnySink, TakesScalar};
+/// use recipher_aead::{Encrypt, Scalar};
+///
+/// /// An opaque value, sealed as the bytes of its encoding.
+/// struct Blob(Vec<u8>);
+///
+/// impl Scalar for Blob {
+///     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         self.0.visit_scalar(sink)
+///     }
+/// }
+///
+/// impl Encrypt for Blob {
+///     const DEPTH: Option<usize> = depth::SCALAR;
+///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         self.visit_scalar(sink)
+///     }
+/// }
+///
+/// /// Seals exactly one scalar, whatever it is handed.
+/// fn seals_one_scalar<S: Scalar>(value: S) -> S {
+///     value
+/// }
+///
+/// seals_one_scalar(42i32);
+/// seals_one_scalar(vec![1u8, 2, 3]);
+/// seals_one_scalar(Blob(vec![7]));
+/// ```
+///
+/// The compiler checks each method against the sink that the method takes.
+/// It does not check that `visit` calls `visit_scalar`: a hand-written
+/// impl must keep the two the same. `#[derive(Encrypt)]` writes that line.
+///
+/// `Vec<u8>` is the one exception to the rule that a `Vec` is a sequence:
+/// it is a byte string, sealed as a single bytes scalar. The same goes for
+/// `[u8; N]` and `&[u8]`. So `vec![1u8, 2, 3]` is a `Scalar`, while a
+/// `Vec` of any other scalar walks as a sequence, one scalar for each
+/// element, and is not:
+///
+/// ```compile_fail,E0277
+/// use recipher_aead::Scalar;
+/// fn seals_one_scalar<S: Scalar>(value: S) -> S { value }
+/// seals_one_scalar(vec![1i32, 2, 3]);
+/// ```
+///
+/// An impl cannot open a container. The sink has no method for one:
+///
+/// ```compile_fail,E0599
+/// use recipher_aead::plaintext::{AnySink, TakesMap, TakesScalar};
+/// use recipher_aead::{Encrypt, MapSink, Scalar};
+///
+/// struct Liar;
+///
+/// impl Encrypt for Liar {
+///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         self.visit_scalar(sink)
+///     }
+/// }
+///
+/// impl Scalar for Liar {
+///     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         sink.map(Some(0))?.end()
+///     }
+/// }
+/// ```
+pub trait Scalar: Encrypt {
+    /// Describe `self` to a sink that takes a scalar, consuming it.
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+/// A scalar, or no value: a `T` or an `Option<T>`, for a `T` that is a
+/// [`Scalar`].
+///
+/// Every impl of `ScalarOrNull` is in this crate, and no other type needs
+/// one. Every [`Scalar`] has an impl. So does an `Option` of a scalar, by
+/// value or by reference, and a `Protected` or a `ProtectedRef` of such an
+/// `Option`. A `None` walks as the null that an `Option<T>` always walks
+/// as: a typed null when `T` has a [`NULL_TYPE`](Encrypt::NULL_TYPE), and a
+/// plain null otherwise.
+///
+/// ```
+/// use recipher_aead::ScalarOrNull;
+///
+/// fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
+///
+/// seals_a_scalar_or_a_null(42i32);
+/// seals_a_scalar_or_a_null(Some("text"));
+/// seals_a_scalar_or_a_null(None::<u64>);
+/// seals_a_scalar_or_a_null(&Some(String::from("text")));
+/// ```
+///
+/// A container is neither:
+///
+/// ```compile_fail,E0277
+/// use recipher_aead::ScalarOrNull;
+/// fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
+/// seals_a_scalar_or_a_null(vec![1i32, 2, 3]);
+/// ```
+pub trait ScalarOrNull: Encrypt {
+    /// Describe `self` to a sink that takes a scalar and a null, consuming
+    /// it.
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+/// A value that is a map: a struct with named fields, or a map of strings
+/// to values.
+///
+/// The walk of the value is in [`visit_map`](Self::visit_map), which takes
+/// a sink that takes a map and nothing else. The type's
+/// [`visit`](Encrypt::visit) calls it. Each value in the map is walked with
+/// `visit` into the sink of its entry, which takes any shape.
+///
+/// `#[derive(Encrypt)]` writes this impl for a struct. `HashMap<K, V>` and
+/// `BTreeMap<K, V>` have the impl. A `Protected` or a `ProtectedRef` of a
+/// map has the impl too.
+///
+/// ```
+/// use recipher_aead::plaintext::{depth, AnySink, TakesMap};
+/// use recipher_aead::{Encrypt, EncryptMap, MapSink};
+///
+/// struct Reading {
+///     sensor: String,
+///     values: Vec<f64>,
+/// }
+///
+/// impl EncryptMap for Reading {
+///     fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         let mut map = sink.map(Some(2))?;
+///         self.sensor.visit(map.entry("sensor")?)?;
+///         self.values.visit(map.entry("values")?)?;
+///         map.end()
+///     }
+/// }
+///
+/// impl Encrypt for Reading {
+///     const DEPTH: Option<usize> = depth::container(<Vec<f64> as Encrypt>::DEPTH);
+///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         self.visit_map(sink)
+///     }
+/// }
+/// ```
+pub trait EncryptMap: Encrypt {
+    /// Describe `self` to a sink that takes a map, consuming it.
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+/// A value that is a sequence.
+///
+/// The walk of the value is in [`visit_seq`](Self::visit_seq), which takes
+/// a sink that takes a sequence and nothing else. The type's
+/// [`visit`](Encrypt::visit) calls it. Each element is walked with `visit`
+/// into the sink of its own element, which takes any shape.
+///
+/// `Vec<T>`, `&Vec<T>`, and `&[T]` are sequences. A `Vec<u8>` is not a
+/// sequence. A `Vec<u8>` is a byte string, so `Vec<u8>` is a [`Scalar`]. A
+/// sequence inside a `Protected` or a `ProtectedRef` is a sequence too. An
+/// iterator is a sequence when it is wrapped in a [`Seq`].
+///
+/// ```
+/// use recipher_aead::plaintext::{depth, visit_seq, AnySink, TakesSeq};
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt, EncryptSeq};
+///
+/// /// The readings of a sensor, in order.
+/// struct Readings(Vec<f64>);
+///
+/// impl EncryptSeq for Readings {
+///     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         let len = Some(self.0.len());
+///         visit_seq(sink, len, self.0)
+///     }
+/// }
+///
+/// impl Encrypt for Readings {
+///     const DEPTH: Option<usize> = depth::container(<f64 as Encrypt>::DEPTH);
+///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         self.visit_seq(sink)
+///     }
+/// }
+///
+/// // The sink of a `Vec<f64>` takes a sequence.
+/// let read = Readings(vec![1.5, 2.5]).visit_seq(Vec::<f64>::sink())?;
+/// assert_eq!(read, [1.5, 2.5]);
+/// # Ok::<(), DecodeError>(())
+/// ```
+pub trait EncryptSeq: Encrypt {
+    /// Describe `self` to a sink that takes a sequence, consuming it.
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+/// A shape that a sink takes, or that a source gives. It is what a refusal
+/// of a shape names: see [`Error::wrong_shape`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// One scalar.
+    ///
+    /// The name is not `Scalar`, so that the trait [`Scalar`] is the only
+    /// item with that name. A compile error then names the trait by its
+    /// short name.
+    ScalarValue,
+    /// A null, typed or not.
+    Null,
+    /// A sequence.
+    Seq,
+    /// A map.
+    Map,
+    /// A subtree in the clear.
+    Passthrough,
+}
+
+impl core::fmt::Display for Shape {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::ScalarValue => "scalar",
+            Self::Null => "null",
+            Self::Seq => "sequence",
+            Self::Map => "map",
+            Self::Passthrough => "passthrough",
+        })
+    }
+}
+
+/// Every sink's error type.
+///
+/// A source reports its own failure through [`source`](Error::source),
+/// without knowing which sink it is feeding.
+pub trait Error: Sized {
+    /// Wrap a failure that came from the source, not the sink.
+    fn source(error: SourceError) -> Self;
+
+    /// A sink that takes `expected` was given `found`. [`Checked`] gives
+    /// this refusal for a sink that names no refusal of its own.
+    ///
+    /// The default wraps a message as a source error. An error type with a
+    /// typed reason for a wrong shape returns that reason.
+    fn wrong_shape(expected: Shape, found: Shape) -> Self {
+        Self::source(SourceError::msg(format!(
+            "expected a {expected}, found a {found}"
+        )))
+    }
+}
+
+/// A failure reading the source: a host getter threw, a string had an
+/// unpaired surrogate, a big integer was out of range, a timestamp was a
+/// leap second.
+///
+/// Transparent: it displays as the wrapped error, and its `source()` is the
+/// wrapped error's, so a reporter that walks the chain sees what lies behind
+/// a failed getter.
+///
+/// `Debug` prints `SourceError(..)` and none of the wrapped error. The
+/// wrapped error comes from the caller's code, and its text can include the
+/// value that failed. So an error type that contains a `SourceError` can
+/// derive `Debug`, and `{:?}`, a log line, or a panic from `unwrap` prints no
+/// value. A caller that needs the text asks for it on purpose: through
+/// `Display`, [`inner`](Self::inner), or `source()`.
+///
+/// ```
+/// use recipher_aead::plaintext::SourceError;
+///
+/// let error = SourceError::msg("the getter saw 4111 1111 1111 1111");
+/// assert_eq!(format!("{error:?}"), "SourceError(..)");
+/// assert_eq!(error.to_string(), "the getter saw 4111 1111 1111 1111");
+/// ```
+#[derive(thiserror::Error)]
+#[error(transparent)]
+pub struct SourceError(Box<dyn core::error::Error + Send + Sync>);
+
+/// Prints a placeholder for the wrapped error, in both `{:?}` and `{:#?}`.
+impl core::fmt::Debug for SourceError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("SourceError(..)")
+    }
+}
+
+impl SourceError {
+    /// A source error from any error type.
+    pub fn new(error: impl core::error::Error + Send + Sync + 'static) -> Self {
+        Self(Box::new(error))
+    }
+
+    /// A source error from a message.
+    pub fn msg(msg: impl Into<String>) -> Self {
+        Self(msg.into().into())
+    }
+
+    /// The underlying error, which can be downcast to its concrete type.
+    pub fn inner(&self) -> &(dyn core::error::Error + Send + Sync + 'static) {
+        &*self.0
+    }
+}
+
+/// A consumer of one value's description. This is the base of every sink:
+/// it says what the sink returns, and nothing about the shapes it takes.
+///
+/// A sink takes a shape by implementing the trait of that shape:
+///
+/// | Trait | The sink takes |
+/// |---|---|
+/// | [`TakesScalar`] | One scalar |
+/// | [`TakesNull`] | A null, typed or not |
+/// | [`TakesSeq`] | A sequence |
+/// | [`TakesMap`] | A map with string keys |
+/// | [`TakesPassthrough`] | A subtree that travels in the clear |
+/// | [`AnySink`] | All five |
+///
+/// A value's method for one shape, such as [`Scalar::visit_scalar`], takes
+/// a sink of that shape. So it cannot be called with a sink that does not
+/// take the shape: the call does not compile. A sink has no method that
+/// only refuses.
+///
+/// Where a shape is known only when the code runs, a sink of one shape
+/// becomes a sink of any shape with [`checked`](Sink::checked). The sink of
+/// an element or of an entry is such a sink, and so is the sink that a
+/// frame or a decrypted tree is walked into.
+///
+/// A sink is used once: each method takes `self`. Containers hand back a
+/// [`SeqSink`] or [`MapSink`] that produces one child sink per element or
+/// entry.
+///
+/// Sources must finish each child before requesting another, propagate errors,
+/// and call a container's `end` only after all children succeed. Dropping a
+/// sink does not mean successful completion. Implementations that write into
+/// borrowed buffers or external state must document partial-write behavior;
+/// this trait provides no rollback on source or sink failure.
+///
+/// # Examples
+///
+/// The sink of an `i64` takes a scalar only. The sink that `checked`
+/// returns takes every shape. That sink refuses a sequence when the code
+/// runs:
+///
+/// ```
+/// use recipher_aead::plaintext::Sink;
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt, Scalar};
+///
+/// assert_eq!(7i64.visit_scalar(i64::sink())?, 7);
+/// assert_eq!(7i64.visit(i64::sink().checked())?, 7);
+/// assert!(vec![1i64, 2].visit(i64::sink().checked()).is_err());
+/// # Ok::<(), DecodeError>(())
+/// ```
+pub trait Sink: Sized {
+    /// What the sink produces when the walk ends successfully.
+    type Ok;
+    /// The sink's error, which can also carry a [`SourceError`].
+    type Error: Error;
+    /// This sink, as a sink that accepts every shape. It refuses, when the
+    /// code runs, each shape that this sink does not take. A sink that
+    /// takes every shape is its own `Checked`. A sink of one shape names
+    /// [`Checked`], and a sink that is built from another sink names itself
+    /// over the `Checked` of that sink.
+    type Checked: AnySink<Ok = Self::Ok, Error = Self::Error>;
+
+    /// This sink, with the shape checked when the code runs.
+    fn checked(self) -> Self::Checked;
+}
+
+/// A sink that takes one scalar.
+///
+/// A decrypt target is a [`ScalarTarget`](crate::ScalarTarget) when its
+/// sink implements this trait. These sinks of this crate implement it:
+///
+/// - [`ScalarSink`](crate::decrypt::ScalarSink) and
+///   [`ScalarProtected`](crate::decrypt::ScalarProtected).
+/// - [`Optional`](crate::decrypt::Optional) and
+///   [`ProtectedOptional`](crate::decrypt::ProtectedOptional) over a sink
+///   that implements it.
+/// - [`Wrapped`](crate::decrypt::Wrapped) and
+///   [`Wrap`](crate::decrypt::Wrap) over a sink that implements it.
+/// - Every sink that takes any shape, such as
+///   [`OwnedFrameSink`](crate::frame::OwnedFrameSink).
+///
+/// These sinks do not implement it, because each needs a container:
+/// [`List`](crate::decrypt::List), [`Dict`](crate::decrypt::Dict), and the
+/// protected list. The sink that `#[derive(Decrypt)]` generates for a
+/// struct with named fields does not implement it either.
+///
+/// # A sink written by hand
+///
+/// ```
+/// use recipher_aead::plaintext::{Checked, ScalarOnly, Sink, TakesScalar};
+/// use recipher_aead::{DecodeError, Decrypt, Logical, Physical, Scalar, ScalarTarget};
+///
+/// /// A flag stored as the text `yes` or `no`.
+/// #[derive(Debug, PartialEq)]
+/// struct Flag(bool);
+///
+/// struct FlagSink;
+///
+/// impl Sink for FlagSink {
+///     type Ok = Flag;
+///     type Error = DecodeError;
+///     type Checked = Checked<Self, ScalarOnly>;
+///
+///     fn checked(self) -> Self::Checked {
+///         Checked::refusing(self, |_| DecodeError::Expected("flag"))
+///     }
+/// }
+///
+/// impl TakesScalar for FlagSink {
+///     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<Flag, DecodeError> {
+///         match (ty, value) {
+///             (None, Physical::Text("yes")) => Ok(Flag(true)),
+///             (None, Physical::Text("no")) => Ok(Flag(false)),
+///             _ => Err(DecodeError::Expected("flag")),
+///         }
+///     }
+/// }
+///
+/// impl Decrypt for Flag {
+///     type Sink = FlagSink;
+///     fn sink() -> FlagSink {
+///         FlagSink
+///     }
+/// }
+///
+/// // The sink takes a scalar, so `Flag` is a `ScalarTarget`.
+/// fn opens_one_scalar<T: ScalarTarget>() -> T::Sink {
+///     T::sink()
+/// }
+/// assert_eq!("yes".visit_scalar(opens_one_scalar::<Flag>())?, Flag(true));
+/// # Ok::<(), DecodeError>(())
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not take a scalar",
+    label = "this sink does not implement `TakesScalar`",
+    note = "the sinks of this crate that read one scalar implement `TakesScalar`. The sinks that \
+            need a sequence or a map do not.",
+    note = "a value that is one scalar can only be walked into a sink that takes a scalar."
+)]
+pub trait TakesScalar: Sink {
+    /// One scalar: a physical value, and the logical type it represents,
+    /// if any. See [`kinds`].
+    ///
+    /// # Examples
+    ///
+    /// A plain value has no logical type. A value that means something
+    /// more names the type it is stored as, and the sink checks that the
+    /// physical value fits it ([`Logical::admits`]).
+    ///
+    /// ```
+    /// use recipher_aead::plaintext::{depth, AnySink, Int, Logical, Physical, TakesScalar};
+    /// use recipher_aead::{to_frame, DecodeError, Decrypt, Encrypt, Scalar};
+    ///
+    /// struct Celsius(i32);
+    ///
+    /// impl Scalar for Celsius {
+    ///     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+    ///         sink.scalar(None, Physical::Int(Int::I32(self.0)))
+    ///     }
+    /// }
+    ///
+    /// impl Encrypt for Celsius {
+    ///     const DEPTH: Option<usize> = depth::SCALAR;
+    ///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    ///         self.visit_scalar(sink)
+    ///     }
+    /// }
+    ///
+    /// /// Days since 1970-01-01.
+    /// struct Day(i32);
+    ///
+    /// impl Scalar for Day {
+    ///     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+    ///         sink.scalar(Some(Logical::Date), Physical::Int(Int::I32(self.0)))
+    ///     }
+    /// }
+    ///
+    /// impl Encrypt for Day {
+    ///     const DEPTH: Option<usize> = depth::SCALAR;
+    ///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+    ///         self.visit_scalar(sink)
+    ///     }
+    /// }
+    ///
+    /// // A plain `i32` reads back as one.
+    /// assert_eq!(Celsius(21).visit_scalar(i32::sink())?, 21);
+    /// // A date is a valid `i32` of days, so the frame writer takes it.
+    /// assert!(to_frame(Day(20_000)).is_ok());
+    /// # Ok::<(), DecodeError>(())
+    /// ```
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<Self::Ok, Self::Error>;
+}
+
+/// A sink that takes a null.
+///
+/// A null is a shape of its own, apart from a scalar. So the sink of an
+/// `Option<T>` target takes a null whatever `T` is, and does not claim to
+/// take a scalar.
+///
+/// ```
+/// use recipher_aead::plaintext::TakesNull;
+/// use recipher_aead::{DecodeError, Decrypt, ScalarOrNull};
+///
+/// // The sink of an `Option` takes a null.
+/// assert_eq!(Option::<String>::sink().null()?, None);
+///
+/// // A `None` of an `i64` walks as a typed null. The sink of an
+/// // `Option<i64>` reads the typed null back as `None`.
+/// assert_eq!(None::<i64>.visit_scalar_or_null(Option::<i64>::sink())?, None);
+/// # Ok::<(), DecodeError>(())
+/// ```
+pub trait TakesNull: Sink {
+    /// An absent value with no type. A call to `null()` means the same as
+    /// `scalar(None, Physical::Null)`.
+    fn null(self) -> Result<Self::Ok, Self::Error>;
+
+    /// An absent value of a fixed-width type: a null that says what it
+    /// stands in for. `Option<T>` walks its `None` here when `T` has a
+    /// [`NULL_TYPE`](Encrypt::NULL_TYPE), and a host that knows a
+    /// missing value's type does the same.
+    ///
+    /// It means what [`null`](Self::null) means; the type is there so its
+    /// length can be hidden. The encrypting sink seals it as a typed null
+    /// padded to the type's leaf length (see
+    /// [`tags::TYPED_NULL`](crate::leaf::tags::TYPED_NULL)), the frame carries
+    /// it, and a typed decode target reads it only as an `Option` of the
+    /// same type. A sink that only needs to know a value is absent treats
+    /// it as a null. A sink that forwards to other sinks must forward it as
+    /// it is, or the padding is lost and absent values show again.
+    fn typed_null(self, ty: FixedType) -> Result<Self::Ok, Self::Error>;
+}
+
+/// A sink that takes a sequence.
+///
+/// A source opens the sequence, walks each element into its own sink, and
+/// then ends the sequence:
+///
+/// ```
+/// use recipher_aead::plaintext::TakesSeq;
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt, SeqSink};
+///
+/// /// Walk two values as a sequence of two.
+/// fn pair<S: TakesSeq>(sink: S, first: u32, second: u32) -> Result<S::Ok, S::Error> {
+///     let mut seq = sink.seq(Some(2))?;
+///     first.visit(seq.element()?)?;
+///     second.visit(seq.element()?)?;
+///     seq.end()
+/// }
+///
+/// // The sink of a `Vec<u32>` takes a sequence.
+/// assert_eq!(pair(Vec::<u32>::sink(), 1, 2)?, [1, 2]);
+/// # Ok::<(), DecodeError>(())
+/// ```
+pub trait TakesSeq: Sink {
+    /// The sink for the sequence's elements.
+    type Seq: SeqSink<Ok = Self::Ok, Error = Self::Error>;
+
+    /// Start a sequence. `len` is a hint; a source that does not know its
+    /// length passes `None`.
+    fn seq(self, len: Option<usize>) -> Result<Self::Seq, Self::Error>;
+}
+
+/// A sink that takes a map with string keys.
+///
+/// A source opens the map, walks each value into the sink for its key,
+/// and then ends the map:
+///
+/// ```
+/// use std::collections::BTreeMap;
+///
+/// use recipher_aead::plaintext::TakesMap;
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt, MapSink};
+///
+/// /// Walk one score as a map with one entry.
+/// fn score<S: TakesMap>(sink: S, name: &str, score: u32) -> Result<S::Ok, S::Error> {
+///     let mut map = sink.map(Some(1))?;
+///     score.visit(map.entry(name)?)?;
+///     map.end()
+/// }
+///
+/// // The sink of a `BTreeMap<String, u32>` takes a map.
+/// let read = score(BTreeMap::<String, u32>::sink(), "ada", 7)?;
+/// assert_eq!(read, BTreeMap::from([(String::from("ada"), 7)]));
+/// # Ok::<(), DecodeError>(())
+/// ```
+pub trait TakesMap: Sink {
+    /// The sink for the map's entries.
+    type Map: MapSink<Ok = Self::Ok, Error = Self::Error>;
+
+    /// Start a map with string keys. `len` is a hint.
+    fn map(self, len: Option<usize>) -> Result<Self::Map, Self::Error>;
+}
+
+/// A sink that takes a subtree that travels in the clear.
+///
+/// A source opens the passthrough, then walks the subtree into the sink
+/// that `passthrough` returns. The frame writer writes the passthrough
+/// tag, then the subtree:
+///
+/// ```
+/// use recipher_aead::frame::{FrameWriteError, PASSTHROUGH};
+/// use recipher_aead::plaintext::TakesPassthrough;
+/// use recipher_aead::{to_frame, Encrypt, FrameWriter};
+/// use vitaminc_protected::{Buffer, Controlled};
+///
+/// /// Walk a tenant's name in the clear.
+/// fn in_the_clear<S: TakesPassthrough>(sink: S, tenant: &str) -> Result<S::Ok, S::Error> {
+///     tenant.visit(sink.passthrough()?)
+/// }
+///
+/// let mut frame = Buffer::new();
+/// in_the_clear(FrameWriter::new(&mut frame), "acme")?;
+///
+/// let mut expected = vec![PASSTHROUGH];
+/// expected.extend_from_slice(to_frame("acme")?.risky_ref());
+/// assert_eq!(frame.risky_ref(), expected.as_slice());
+/// # Ok::<(), FrameWriteError>(())
+/// ```
+pub trait TakesPassthrough: Sink {
+    /// The sink that the subtree is walked into. The subtree has any
+    /// shape, so this is a sink of any shape.
+    type Passthrough: AnySink<Ok = Self::Ok, Error = Self::Error>;
+
+    /// Start a subtree in the clear. The method takes no value: the source
+    /// walks the subtree into the sink that it returns, like anything
+    /// else. The sink decides what "in the clear" means for it.
+    fn passthrough(self) -> Result<Self::Passthrough, Self::Error>;
+}
+
+/// A sink that takes every shape, at every depth. A source whose shape is
+/// known only when the code runs asks for this.
+///
+/// A sink of one shape becomes an `AnySink` with
+/// [`checked`](Sink::checked). The checked sink refuses each other shape
+/// when the code runs:
+///
+/// ```
+/// use recipher_aead::plaintext::{AnySink, Sink};
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt};
+///
+/// /// Walk a value whose shape is known only when the code runs.
+/// fn walk<V: Encrypt, S: AnySink>(value: V, sink: S) -> Result<S::Ok, S::Error> {
+///     value.visit(sink)
+/// }
+///
+/// // The sink of an `Option<u32>` takes a scalar or a null.
+/// assert_eq!(walk(Some(5u32), Option::<u32>::sink().checked())?, Some(5));
+/// assert_eq!(walk(None::<u32>, Option::<u32>::sink().checked())?, None);
+/// assert!(walk(vec![5u32], Option::<u32>::sink().checked()).is_err());
+/// # Ok::<(), DecodeError>(())
+/// ```
+pub trait AnySink: TakesScalar + TakesNull + TakesSeq + TakesMap + TakesPassthrough {}
+
+impl<S: TakesScalar + TakesNull + TakesSeq + TakesMap + TakesPassthrough> AnySink for S {}
+
+/// The sink for a sequence's elements.
+pub trait SeqSink: Sized {
+    /// Result produced when this container or value is completed successfully.
+    type Ok;
+    /// Sink failure type, including errors forwarded from the source.
+    type Error: Error;
+    /// A sink for one element. It borrows the sequence sink and writes
+    /// into it; its own `Ok` is incidental. It accepts every shape, and
+    /// refuses a wrong one when the code runs.
+    type Element<'s>: AnySink<Error = Self::Error>
+    where
+        Self: 's;
+
+    /// A sink for the next element.
+    fn element(&mut self) -> Result<Self::Element<'_>, Self::Error>;
+
+    /// Finish the sequence.
+    fn end(self) -> Result<Self::Ok, Self::Error>;
+}
+
+/// The sink for a map's entries. Keys are strings and travel in the clear.
+pub trait MapSink: Sized {
+    /// Result produced when this container or value is completed successfully.
+    type Ok;
+    /// Sink failure type, including errors forwarded from the source.
+    type Error: Error;
+    /// A sink for one entry's value. It accepts every shape, and refuses a
+    /// wrong one when the code runs.
+    type Entry<'s>: AnySink<Error = Self::Error>
+    where
+        Self: 's;
+
+    /// A sink for the value under `key`.
+    fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, Self::Error>;
+
+    /// Finish the map.
+    fn end(self) -> Result<Self::Ok, Self::Error>;
+}
+
+/// Walk each item into its own element sink: the loop every sequence
+/// source writes.
+///
+/// `len` is the length that the sequence opens with. Pass `None` when the
+/// length is not known for certain. A sink can refuse a wrong length, as
+/// the frame writer does.
+///
+/// The walk ends at the first `None` of `items`, as `collect` does.
+///
+/// # A walk that fails
+///
+/// The walk visits each item exactly once. An item goes into the sink of
+/// its own element, or into a sink that discards it.
+///
+/// The walk can fail at `seq`, at an element, inside the walk of an item,
+/// or at `end`. After a failure, the walk gives every item that is left to
+/// the discarding sink. The item that was drawn for a refused element goes
+/// there too. So every owned scalar among the items is wiped, as a walk
+/// that ends well wipes it. The walk returns the first error.
+///
+/// The walk therefore draws every item up to the first `None`, whether it
+/// ends well or fails. An iterator that reads rows from a store reads all
+/// of them. The walk draws no item after the first `None`.
+///
+/// Every sequence of this crate walks with this function: a `Vec`, a
+/// `&[T]`, and a [`Seq`]. So each of them fails in the same way.
+pub fn visit_seq<S, I>(sink: S, len: Option<usize>, items: I) -> Result<S::Ok, S::Error>
+where
+    S: TakesSeq,
+    I: IntoIterator,
+    I::Item: Encrypt,
+{
+    // One fused iterator for the walk and for the discard. So the discard
+    // draws nothing after the first `None`, even when the walk saw it.
+    let mut items = items.into_iter().fuse();
+    let walked = visit_items(sink, len, &mut items);
+    // After a walk that ends well, `items` gives nothing more.
+    items.for_each(sources::discard_one);
+    walked
+}
+
+/// The walk of [`visit_seq`], up to its first error. The items that the
+/// walk does not draw are still in `items`. When the sink refuses an
+/// element, the item drawn for it is discarded here, because an iterator
+/// cannot take an item back.
+fn visit_items<S, I>(sink: S, len: Option<usize>, items: &mut I) -> Result<S::Ok, S::Error>
+where
+    S: TakesSeq,
+    I: core::iter::FusedIterator,
+    I::Item: Encrypt,
+{
+    let mut seq = sink.seq(len)?;
+    for item in items {
+        match seq.element() {
+            Ok(element) => {
+                item.visit(element)?;
+            }
+            Err(error) => {
+                sources::discard_one(item);
+                return Err(error);
+            }
+        }
+    }
+    seq.end()
+}
+
+/// Walk each `(key, value)` into its own entry sink: the loop every map
+/// source writes.
+///
+/// # Examples
+///
+/// ```
+/// use std::collections::BTreeMap;
+/// use recipher_aead::plaintext::{visit_map, AnySink, Encrypt, EncryptMap, TakesMap};
+///
+/// struct Scores(BTreeMap<String, u32>);
+///
+/// impl EncryptMap for Scores {
+///     fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         let len = Some(self.0.len());
+///         visit_map(sink, len, self.0.iter().map(|(name, score)| (name.as_str(), *score)))
+///     }
+/// }
+///
+/// impl Encrypt for Scores {
+///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         self.visit_map(sink)
+///     }
+/// }
+/// ```
+pub fn visit_map<'k, S, I, P>(sink: S, len: Option<usize>, entries: I) -> Result<S::Ok, S::Error>
+where
+    S: TakesMap,
+    I: IntoIterator<Item = (&'k str, P)>,
+    P: Encrypt,
+{
+    let mut map = sink.map(len)?;
+    for (key, value) in entries {
+        value.visit(map.entry(key)?)?;
+    }
+    map.end()
+}
+
+#[cfg(test)]
+pub(crate) mod record {
+    //! A sink that records every call, for tests of sources and of sinks
+    //! that forward to other sinks.
+
+    use super::*;
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum Event {
+        Scalar(Option<Logical>, Owned),
+        TypedNull(FixedType),
+        Seq(Option<usize>),
+        Element,
+        EndSeq,
+        Map(Option<usize>),
+        Entry(String),
+        EndMap,
+        Passthrough,
+    }
+
+    /// An owned copy of a physical value, so a recording can outlive the
+    /// borrow a source handed over.
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum Owned {
+        Null,
+        Bool(bool),
+        Int(Int),
+        Float(Float),
+        Text(String),
+        Bytes(Vec<u8>),
+    }
+
+    impl From<Physical<'_>> for Owned {
+        fn from(v: Physical<'_>) -> Self {
+            match v {
+                Physical::Null => Owned::Null,
+                Physical::Bool(b) => Owned::Bool(b),
+                Physical::Int(i) => Owned::Int(i),
+                Physical::Float(f) => Owned::Float(f),
+                Physical::Text(s) => Owned::Text(s.to_owned()),
+                Physical::Bytes(b) => Owned::Bytes(b.to_vec()),
+            }
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct RecordError(pub String);
+
+    impl Error for RecordError {
+        fn source(error: SourceError) -> Self {
+            Self(error.to_string())
+        }
+    }
+
+    /// Records into a shared log. `Ok` is `()`. It takes every shape.
+    pub struct Record<'l>(pub &'l mut Vec<Event>);
+
+    impl Sink for Record<'_> {
+        type Ok = ();
+        type Error = RecordError;
+        type Checked = Self;
+
+        fn checked(self) -> Self {
+            self
+        }
+    }
+
+    impl TakesScalar for Record<'_> {
+        fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), RecordError> {
+            self.0.push(Event::Scalar(ty, value.into()));
+            Ok(())
+        }
+    }
+
+    impl TakesNull for Record<'_> {
+        /// Records the null as the scalar `(None, Physical::Null)`. The two
+        /// mean the same.
+        fn null(self) -> Result<(), RecordError> {
+            self.0.push(Event::Scalar(None, Owned::Null));
+            Ok(())
+        }
+
+        fn typed_null(self, ty: FixedType) -> Result<(), RecordError> {
+            self.0.push(Event::TypedNull(ty));
+            Ok(())
+        }
+    }
+
+    impl TakesSeq for Record<'_> {
+        type Seq = Self;
+
+        fn seq(self, len: Option<usize>) -> Result<Self, RecordError> {
+            self.0.push(Event::Seq(len));
+            Ok(self)
+        }
+    }
+
+    impl TakesMap for Record<'_> {
+        type Map = Self;
+
+        fn map(self, len: Option<usize>) -> Result<Self, RecordError> {
+            self.0.push(Event::Map(len));
+            Ok(self)
+        }
+    }
+
+    impl TakesPassthrough for Record<'_> {
+        type Passthrough = Self;
+
+        fn passthrough(self) -> Result<Self, RecordError> {
+            self.0.push(Event::Passthrough);
+            Ok(self)
+        }
+    }
+
+    impl SeqSink for Record<'_> {
+        type Ok = ();
+        type Error = RecordError;
+        type Element<'s>
+            = Record<'s>
+        where
+            Self: 's;
+
+        fn element(&mut self) -> Result<Record<'_>, RecordError> {
+            self.0.push(Event::Element);
+            Ok(Record(self.0))
+        }
+
+        fn end(self) -> Result<(), RecordError> {
+            self.0.push(Event::EndSeq);
+            Ok(())
+        }
+    }
+
+    impl MapSink for Record<'_> {
+        type Ok = ();
+        type Error = RecordError;
+        type Entry<'s>
+            = Record<'s>
+        where
+            Self: 's;
+
+        fn entry(&mut self, key: &str) -> Result<Record<'_>, RecordError> {
+            self.0.push(Event::Entry(key.to_owned()));
+            Ok(Record(self.0))
+        }
+
+        fn end(self) -> Result<(), RecordError> {
+            self.0.push(Event::EndMap);
+            Ok(())
+        }
+    }
+
+    /// Walk `p` and return what a sink would have seen.
+    pub fn record<P: Encrypt>(p: P) -> Result<Vec<Event>, RecordError> {
+        let mut log = Vec::new();
+        p.visit(Record(&mut log))?;
+        Ok(log)
+    }
+}

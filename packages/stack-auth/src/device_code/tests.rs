@@ -1,7 +1,11 @@
 use super::*;
+use crate::error::RequestError;
+use crate::transport::{HttpRequest, HttpResponse, HttpTransport};
 use cts_common::Region;
-use mocktail::prelude::*;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
+use tokio::time::{Duration, Instant};
 
 fn device_code_json() -> serde_json::Value {
     serde_json::json!({
@@ -57,22 +61,80 @@ fn error_json(error: &str) -> serde_json::Value {
     })
 }
 
-fn mock_code_endpoint(mocks: &mut MockSet) {
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/code");
-        then.json(device_code_json());
-    });
+/// A finite script: an unexpected or extra request fails immediately, even
+/// if a regression removes every sleep from the polling loop. No real I/O
+/// may run under the paused clock: it can jump to a deadline before a socket
+/// response becomes ready (#2080).
+struct Script {
+    steps: Mutex<VecDeque<(&'static str, HttpResponse)>>,
+    polls: Mutex<Vec<Instant>>,
+    poll_delay: Duration,
 }
 
-async fn start_server(mocks: MockSet) -> MockServer {
-    let server = MockServer::new_http("stack-auth-test").with_mocks(mocks);
-    server.start().await.unwrap();
-    server
+impl Script {
+    fn new(steps: impl IntoIterator<Item = (&'static str, HttpResponse)>) -> Arc<Self> {
+        Arc::new(Self {
+            steps: Mutex::new(steps.into_iter().collect()),
+            polls: Mutex::new(Vec::new()),
+            poll_delay: Duration::ZERO,
+        })
+    }
+
+    fn flow(code: serde_json::Value, polls: impl IntoIterator<Item = HttpResponse>) -> Arc<Self> {
+        Self::new(
+            std::iter::once(("/oauth/device/code", response(200, code))).chain(
+                polls
+                    .into_iter()
+                    .map(|response| ("/oauth/device/token", response)),
+            ),
+        )
+    }
+
+    fn assert_polls(&self, started: Instant, seconds: &[u64]) {
+        let actual: Vec<_> = self
+            .polls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|at| at.duration_since(started))
+            .collect();
+        let expected: Vec<_> = seconds.iter().map(|&s| Duration::from_secs(s)).collect();
+        assert_eq!(
+            actual, expected,
+            "polls must follow the protocol's intervals"
+        );
+        assert!(self.steps.lock().unwrap().is_empty(), "unused responses");
+    }
 }
 
-fn strategy_for(server: &MockServer, dir: &TempDir) -> DeviceCodeStrategy {
+impl HttpTransport for Script {
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, RequestError> {
+        let (path, response) = self
+            .steps
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("unexpected request: the response script is exhausted");
+        assert_eq!(request.method(), "POST");
+        assert_eq!(request.url().path(), path);
+        if path == "/oauth/device/token" {
+            self.polls.lock().unwrap().push(Instant::now());
+            if !self.poll_delay.is_zero() {
+                tokio::time::sleep(self.poll_delay).await;
+            }
+        }
+        Ok(response)
+    }
+}
+
+fn response(status: u16, body: serde_json::Value) -> HttpResponse {
+    HttpResponse::new(status, Vec::new(), serde_json::to_vec(&body).unwrap())
+}
+
+fn strategy_for(script: &Arc<Script>, dir: &TempDir) -> DeviceCodeStrategy {
     DeviceCodeStrategy::builder(Region::aws("ap-southeast-2").unwrap(), "cli")
-        .base_url(server.url(""))
+        .base_url("https://cts.example.com/".parse().unwrap())
+        .transport(script.clone())
         .profile_dir(dir.path())
         .build()
         .unwrap()
@@ -83,11 +145,9 @@ fn strategy_for(server: &MockServer, dir: &TempDir) -> DeviceCodeStrategy {
 #[tokio::test]
 async fn test_begin_returns_pending_device_code() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    let server = start_server(mocks).await;
+    let script = Script::flow(device_code_json(), []);
 
-    let pending = strategy_for(&server, &dir).begin().await.unwrap();
+    let pending = strategy_for(&script, &dir).begin().await.unwrap();
 
     assert_eq!(pending.user_code(), "ABCD-EFGH");
     assert_eq!(pending.verification_uri(), "http://example.com/activate");
@@ -101,14 +161,12 @@ async fn test_begin_returns_pending_device_code() {
 #[tokio::test]
 async fn test_begin_invalid_client() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/code");
-        then.bad_request().json(error_json("invalid_client"));
-    });
-    let server = start_server(mocks).await;
+    let script = Script::new([(
+        "/oauth/device/code",
+        response(400, error_json("invalid_client")),
+    )]);
 
-    let err = strategy_for(&server, &dir).begin().await.unwrap_err();
+    let err = strategy_for(&script, &dir).begin().await.unwrap_err();
 
     assert!(matches!(err, AuthError::InvalidClient(_)));
 }
@@ -116,14 +174,12 @@ async fn test_begin_invalid_client() {
 #[tokio::test]
 async fn test_begin_server_error() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/code");
-        then.bad_request().json(error_json("server_error"));
-    });
-    let server = start_server(mocks).await;
+    let script = Script::new([(
+        "/oauth/device/code",
+        response(400, error_json("server_error")),
+    )]);
 
-    let err = strategy_for(&server, &dir).begin().await.unwrap_err();
+    let err = strategy_for(&script, &dir).begin().await.unwrap_err();
 
     assert!(
         matches!(&err, AuthError::Server(crate::error::ServerError(desc)) if desc == "server_error occurred")
@@ -132,10 +188,10 @@ async fn test_begin_server_error() {
 
 // ---- poll_for_token() tests ----
 
-/// Helper: calls begin() against a server that already has the code mock,
+/// Helper: calls begin() against the in-process script,
 /// then returns the PendingDeviceCode ready for polling.
-async fn begin_pending(server: &MockServer, dir: &TempDir) -> PendingDeviceCode {
-    strategy_for(server, dir).begin().await.unwrap()
+async fn begin_pending(script: &Arc<Script>, dir: &TempDir) -> PendingDeviceCode {
+    strategy_for(script, dir).begin().await.unwrap()
 }
 
 /// Stand in for the OS launcher only; `open_in_browser` itself is unchanged
@@ -164,10 +220,8 @@ pub(super) mod browser {
 #[tokio::test]
 async fn opening_the_browser_reports_the_launchers_result() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    let server = start_server(mocks).await;
-    let pending = begin_pending(&server, &dir).await;
+    let script = Script::flow(device_code_json(), []);
+    let pending = begin_pending(&script, &dir).await;
 
     for succeeds in [true, false] {
         browser::EXPECTED.with_borrow_mut(|expected| {
@@ -190,15 +244,10 @@ async fn opening_the_browser_reports_the_launchers_result() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_success() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.json(token_json());
-    });
-    let server = start_server(mocks).await;
+    let code = device_code_json();
+    let script = Script::flow(code, [response(200, token_json())]);
 
-    let token = begin_pending(&server, &dir)
+    let token = begin_pending(&script, &dir)
         .await
         .poll_for_token()
         .await
@@ -222,55 +271,13 @@ async fn test_poll_for_token_success() {
     );
 }
 
-/// The device-code start and the token poll both go to CTS, whose edge
-/// refuses a request without a `user-agent` it accepts: each names the crate.
-/// The mocks answer only a request that carries it.
-#[tokio::test(start_paused = true)]
-async fn device_code_requests_identify_the_crate() {
-    let user_agent = format!(
-        "stack-auth/{} ({} {})",
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-    );
-    let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    let code_agent = user_agent.clone();
-    mocks.mock(move |when, then| {
-        when.post()
-            .path("/oauth/device/code")
-            .header("user-agent", code_agent);
-        then.json(device_code_json());
-    });
-    mocks.mock(move |when, then| {
-        when.post()
-            .path("/oauth/device/token")
-            .header("user-agent", user_agent);
-        then.json(token_json());
-    });
-    let server = start_server(mocks).await;
-
-    let token = begin_pending(&server, &dir)
-        .await
-        .poll_for_token()
-        .await
-        .unwrap();
-
-    assert_eq!(token.token_type(), "Bearer");
-}
-
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_access_denied() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.bad_request().json(error_json("access_denied"));
-    });
-    let server = start_server(mocks).await;
+    let code = device_code_json();
+    let script = Script::flow(code, [response(400, error_json("access_denied"))]);
 
-    let err = begin_pending(&server, &dir)
+    let err = begin_pending(&script, &dir)
         .await
         .poll_for_token()
         .await
@@ -286,20 +293,20 @@ async fn test_poll_for_token_access_denied() {
 #[tokio::test(start_paused = true)]
 async fn poll_reports_a_usage_limit_not_access_denied() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.status(reqwest::StatusCode::PAYMENT_REQUIRED)
-            .json(serde_json::json!({
+    let code = device_code_json();
+    let script = Script::flow(
+        code,
+        [response(
+            402,
+            serde_json::json!({
                 "error": "access_denied",
                 "cs_code": "USAGE_LIMIT_EXCEEDED",
                 "error_description": "Workspace has exceeded its usage limit",
-            }));
-    });
-    let server = start_server(mocks).await;
+            }),
+        )],
+    );
 
-    let err = begin_pending(&server, &dir)
+    let err = begin_pending(&script, &dir)
         .await
         .poll_for_token()
         .await
@@ -316,15 +323,10 @@ async fn poll_reports_a_usage_limit_not_access_denied() {
 #[tokio::test(start_paused = true)]
 async fn poll_classifies_a_bodyless_402() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.status(reqwest::StatusCode::PAYMENT_REQUIRED);
-    });
-    let server = start_server(mocks).await;
+    let code = device_code_json();
+    let script = Script::flow(code, [HttpResponse::new(402, Vec::new(), Vec::new())]);
 
-    let err = begin_pending(&server, &dir)
+    let err = begin_pending(&script, &dir)
         .await
         .poll_for_token()
         .await
@@ -339,15 +341,10 @@ async fn poll_classifies_a_bodyless_402() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_expired_token() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.bad_request().json(error_json("expired_token"));
-    });
-    let server = start_server(mocks).await;
+    let code = device_code_json();
+    let script = Script::flow(code, [response(400, error_json("expired_token"))]);
 
-    let err = begin_pending(&server, &dir)
+    let err = begin_pending(&script, &dir)
         .await
         .poll_for_token()
         .await
@@ -359,15 +356,10 @@ async fn test_poll_for_token_expired_token() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_invalid_grant() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.bad_request().json(error_json("invalid_grant"));
-    });
-    let server = start_server(mocks).await;
+    let code = device_code_json();
+    let script = Script::flow(code, [response(400, error_json("invalid_grant"))]);
 
-    let err = begin_pending(&server, &dir)
+    let err = begin_pending(&script, &dir)
         .await
         .poll_for_token()
         .await
@@ -379,15 +371,10 @@ async fn test_poll_for_token_invalid_grant() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_invalid_client() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.bad_request().json(error_json("invalid_client"));
-    });
-    let server = start_server(mocks).await;
+    let code = device_code_json();
+    let script = Script::flow(code, [response(400, error_json("invalid_client"))]);
 
-    let err = begin_pending(&server, &dir)
+    let err = begin_pending(&script, &dir)
         .await
         .poll_for_token()
         .await
@@ -399,15 +386,10 @@ async fn test_poll_for_token_invalid_client() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_unknown_error() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.bad_request().json(error_json("something_unexpected"));
-    });
-    let server = start_server(mocks).await;
+    let code = device_code_json();
+    let script = Script::flow(code, [response(400, error_json("something_unexpected"))]);
 
-    let err = begin_pending(&server, &dir)
+    let err = begin_pending(&script, &dir)
         .await
         .poll_for_token()
         .await
@@ -421,59 +403,42 @@ async fn test_poll_for_token_unknown_error() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_authorization_pending_then_success() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mock_token_errors(&mut mocks, "authorization_pending", 2);
-    let server = start_server(mocks).await;
-    let pending = begin_pending(&server, &dir).await;
-
-    // Use tokio::join! so the swap future can borrow server.mocks() directly
-    // (the shared RwLock) rather than cloning the MockSet.
-    // Polls at T=0s and T=5s return "authorization_pending".
-    // At T=6s the mock is swapped. Second poll at T=10s returns success.
-    let (result, _) = tokio::join!(pending.poll_for_token(), async {
-        tokio::time::sleep(tokio::time::Duration::from_secs(6)).await;
-        server.mocks().clear();
-        server.mocks().mock(|when, then| {
-            when.post().path("/oauth/device/token");
-            then.json(token_json());
-        });
-    });
-
-    let token = result.unwrap();
-    assert_eq!(token.token_type(), "Bearer");
-    assert!(
-        token.workspace_id().is_ok(),
-        "token should contain a valid workspace claim"
+    let script = Script::flow(
+        device_code_json(),
+        [
+            response(400, error_json("authorization_pending")),
+            response(400, error_json("authorization_pending")),
+            response(200, token_json()),
+        ],
     );
+    let pending = begin_pending(&script, &dir).await;
+    let started = Instant::now();
+    let token = pending.poll_for_token().await.unwrap();
+    assert_eq!(token.token_type(), "Bearer");
+    assert!(token.workspace_id().is_ok());
+    script.assert_polls(started, &[0, 5, 10]);
+    assert_eq!(started.elapsed(), Duration::from_secs(10));
 }
 
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_slow_down_then_success() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mock_token_errors(&mut mocks, "slow_down", 2);
-    let server = start_server(mocks).await;
-    let pending = begin_pending(&server, &dir).await;
-
-    // First poll returns "slow_down", interval increases to 10s.
-    // Swap the mock to return success before the second poll.
-    let (result, _) = tokio::join!(pending.poll_for_token(), async {
-        tokio::time::sleep(tokio::time::Duration::from_secs(6)).await;
-        server.mocks().clear();
-        server.mocks().mock(|when, then| {
-            when.post().path("/oauth/device/token");
-            then.json(token_json());
-        });
-    });
-
-    let token = result.unwrap();
-    assert_eq!(token.token_type(), "Bearer");
-    assert!(
-        token.workspace_id().is_ok(),
-        "token should contain a valid workspace claim"
+    let script = Script::flow(
+        device_code_json(),
+        [
+            response(400, error_json("slow_down")),
+            response(400, error_json("authorization_pending")),
+            response(400, error_json("slow_down")),
+            response(200, token_json()),
+        ],
     );
+    let pending = begin_pending(&script, &dir).await;
+    let started = Instant::now();
+    let token = pending.poll_for_token().await.unwrap();
+    assert_eq!(token.token_type(), "Bearer");
+    assert!(token.workspace_id().is_ok());
+    script.assert_polls(started, &[0, 10, 20, 35]);
+    assert_eq!(started.elapsed(), Duration::from_secs(35));
 }
 
 /// Proves that `slow_down` increases the poll interval: with a short
@@ -482,43 +447,17 @@ async fn test_poll_for_token_slow_down_then_success() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_slow_down_increases_interval() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    // expires_in = 12: without slow_down, second poll at T=10 is within
-    // the deadline. With slow_down, interval becomes 10s, so second poll
-    // at T=15 exceeds the 12s deadline.
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/code");
-        then.json(serde_json::json!({
-            "device_code": "test_device_code",
-            "user_code": "ABCD-EFGH",
-            "verification_uri": "http://example.com/activate",
-            "verification_uri_complete": "http://example.com/activate?user_code=ABCD-EFGH",
-            "expires_in": 12
-        }));
-    });
-    mock_token_errors(&mut mocks, "slow_down", 2);
-    let server = start_server(mocks).await;
-    let pending = begin_pending(&server, &dir).await;
-
+    let script = Script::flow(
+        device_code_json_expiring_in(12),
+        (0..2).map(|_| response(400, error_json("slow_down"))),
+    );
+    let pending = begin_pending(&script, &dir).await;
+    let started = Instant::now();
     let err = pending.poll_for_token().await.unwrap_err();
-
     assert!(matches!(err, AuthError::TokenExpired(_)));
-}
-
-/// Answer the token endpoint with `error` for at most `polls` requests,
-/// then with `access_denied`. A test whose server never stops answering
-/// `authorization_pending` or `slow_down` would spin forever if polling
-/// stopped waiting between requests (paused time only advances when the
-/// runtime is idle); the cap turns that into a fast failure instead.
-fn mock_token_errors(mocks: &mut MockSet, error: &'static str, polls: usize) {
-    mocks.mock_with_options(1, Some(polls), move |when, then| {
-        when.post().path("/oauth/device/token");
-        then.bad_request().json(error_json(error));
-    });
-    mocks.mock_with_options(2, None, |when, then| {
-        when.post().path("/oauth/device/token");
-        then.bad_request().json(error_json("access_denied"));
-    });
+    // Poll at 0, then 10. The next interval is 15, but expiry is at 12.
+    script.assert_polls(started, &[0, 10]);
+    assert_eq!(started.elapsed(), Duration::from_secs(12));
 }
 
 fn device_code_json_expiring_in(expires_in: u64) -> serde_json::Value {
@@ -532,18 +471,11 @@ fn device_code_json_expiring_in(expires_in: u64) -> serde_json::Value {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_clamps_an_oversized_device_code_lifetime() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/code");
-        then.json(device_code_json_expiring_in(u64::MAX));
-    });
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.json(token_json());
-    });
-    let server = start_server(mocks).await;
+    let code = device_code_json_expiring_in(u64::MAX);
 
-    let pending = begin_pending(&server, &dir).await;
+    let script = Script::flow(code, [response(200, token_json())]);
+
+    let pending = begin_pending(&script, &dir).await;
     assert_eq!(
         pending.expires_in(),
         3_600,
@@ -562,32 +494,23 @@ async fn test_poll_for_token_clamps_an_oversized_device_code_lifetime() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_expires_at_the_clamped_deadline() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/code");
-        then.json(device_code_json_expiring_in(u64::MAX));
-    });
-    mock_token_errors(&mut mocks, "authorization_pending", 721);
-    let server = start_server(mocks).await;
-    let pending = begin_pending(&server, &dir).await;
+    let code = device_code_json_expiring_in(u64::MAX);
+
+    let script = Script::flow(
+        code,
+        (0..720).map(|_| response(400, error_json("authorization_pending"))),
+    );
+    let pending = begin_pending(&script, &dir).await;
     let started = tokio::time::Instant::now();
 
     let err = pending.poll_for_token().await.unwrap_err();
 
     assert!(matches!(err, AuthError::TokenExpired(_)));
-    let elapsed = started.elapsed().as_secs();
-    assert!(
-        (MAX_DEVICE_CODE_LIFETIME_SECS..MAX_DEVICE_CODE_LIFETIME_SECS + 10).contains(&elapsed),
-        "polling should stop at the one-hour cap; stopped after {elapsed}s"
+    assert_eq!(
+        started.elapsed(),
+        Duration::from_secs(MAX_DEVICE_CODE_LIFETIME_SECS)
     );
-}
-
-fn mock_pending_for(mocks: &mut MockSet, expires_in: u64, polls: usize) {
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/code");
-        then.json(device_code_json_expiring_in(expires_in));
-    });
-    mock_token_errors(mocks, "authorization_pending", polls);
+    script.assert_polls(started, &(0..720).map(|n| n * 5).collect::<Vec<_>>());
 }
 
 /// The lifetime runs from when the code was received, not from when
@@ -595,10 +518,8 @@ fn mock_pending_for(mocks: &mut MockSet, expires_in: u64, polls: usize) {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_counts_the_lifetime_from_begin() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_pending_for(&mut mocks, 900, 1);
-    let server = start_server(mocks).await;
-    let pending = begin_pending(&server, &dir).await;
+    let script = Script::flow(device_code_json_expiring_in(900), []);
+    let pending = begin_pending(&script, &dir).await;
 
     tokio::time::advance(tokio::time::Duration::from_secs(901)).await;
     let started = tokio::time::Instant::now();
@@ -610,17 +531,19 @@ async fn test_poll_for_token_counts_the_lifetime_from_begin() {
         0,
         "an already-expired code must not be polled for another window"
     );
+    script.assert_polls(started, &[]);
 }
 
 /// Polling stops at the deadline itself, not at the first poll after it.
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_does_not_sleep_past_the_deadline() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
     // Polls at T=0 and T=5; the next would be T=10, past the 7s deadline.
-    mock_pending_for(&mut mocks, 7, 2);
-    let server = start_server(mocks).await;
-    let pending = begin_pending(&server, &dir).await;
+    let script = Script::flow(
+        device_code_json_expiring_in(7),
+        (0..2).map(|_| response(400, error_json("authorization_pending"))),
+    );
+    let pending = begin_pending(&script, &dir).await;
     let started = tokio::time::Instant::now();
 
     let err = pending.poll_for_token().await.unwrap_err();
@@ -631,6 +554,7 @@ async fn test_poll_for_token_does_not_sleep_past_the_deadline() {
         7,
         "polling should stop at the deadline, not sleep past it"
     );
+    script.assert_polls(started, &[0, 5]);
 }
 
 /// Polling waits the interval between requests: the server allows exactly
@@ -638,15 +562,14 @@ async fn test_poll_for_token_does_not_sleep_past_the_deadline() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_waits_the_interval_between_polls() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/code");
-        then.json(device_code_json_expiring_in(12));
-    });
+    let code = device_code_json_expiring_in(12);
+
     // Polls at T=0, 5 and 10; the next would be T=15, past the deadline.
-    mock_token_errors(&mut mocks, "authorization_pending", 3);
-    let server = start_server(mocks).await;
-    let pending = begin_pending(&server, &dir).await;
+    let script = Script::flow(
+        code,
+        (0..3).map(|_| response(400, error_json("authorization_pending"))),
+    );
+    let pending = begin_pending(&script, &dir).await;
     let started = tokio::time::Instant::now();
 
     let err = pending.poll_for_token().await.unwrap_err();
@@ -656,6 +579,7 @@ async fn test_poll_for_token_waits_the_interval_between_polls() {
         "expected the deadline to end polling after three polls, got {err:?}"
     );
     assert_eq!(started.elapsed().as_secs(), 12);
+    script.assert_polls(started, &[0, 5, 10]);
 }
 
 /// A server-supplied token lifetime past the cap is clamped on the
@@ -664,19 +588,20 @@ async fn test_poll_for_token_waits_the_interval_between_polls() {
 #[tokio::test(start_paused = true)]
 async fn test_poll_for_token_clamps_an_oversized_token_lifetime() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    mocks.mock(|when, then| {
-        when.post().path("/oauth/device/token");
-        then.json(serde_json::json!({
-            "access_token": test_access_token(),
-            "token_type": "Bearer",
-            "expires_in": u64::MAX
-        }));
-    });
-    let server = start_server(mocks).await;
+    let code = device_code_json();
+    let script = Script::flow(
+        code,
+        [response(
+            200,
+            serde_json::json!({
+                "access_token": test_access_token(),
+                "token_type": "Bearer",
+                "expires_in": u64::MAX
+            }),
+        )],
+    );
 
-    let token = begin_pending(&server, &dir)
+    let token = begin_pending(&script, &dir)
         .await
         .poll_for_token()
         .await
@@ -734,15 +659,85 @@ fn test_relative_join_on_root_url() {
 #[tokio::test]
 async fn test_pending_device_code_debug_does_not_leak() {
     let dir = TempDir::new().unwrap();
-    let mut mocks = MockSet::new();
-    mock_code_endpoint(&mut mocks);
-    let server = start_server(mocks).await;
+    let script = Script::flow(device_code_json(), []);
 
-    let pending = begin_pending(&server, &dir).await;
+    let pending = begin_pending(&script, &dir).await;
     let debug = format!("{:?}", pending);
 
     assert!(
         !debug.contains("test_device_code"),
         "PendingDeviceCode Debug should not contain the device code, got: {debug}"
+    );
+}
+
+/// The device-code start and the token poll both go to CTS, whose edge
+/// refuses a request without a `user-agent` it accepts: each names the crate.
+/// The mocks answer only a request that carries it.
+#[tokio::test]
+async fn device_code_requests_identify_the_crate() {
+    use mocktail::prelude::*;
+    let user_agent = format!(
+        "stack-auth/{} ({} {})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
+    let mut mocks = MockSet::new();
+    let code_agent = user_agent.clone();
+    mocks.mock(move |when, then| {
+        when.post()
+            .path("/oauth/device/code")
+            .header("user-agent", code_agent)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::bytes("client_id=cli"));
+        then.json(device_code_json());
+    });
+    mocks.mock_with_options(1, Some(1), |when, then| {
+        when.post().path("/oauth/device/token");
+        then.bad_request().json(error_json("authorization_pending"));
+    });
+    mocks.mock_with_options(2, Some(1), move |when, then| {
+        when.post()
+            .path("/oauth/device/token")
+            .header("user-agent", user_agent)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::bytes("client_id=cli&device_code=test_device_code&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"));
+        then.json(token_json());
+    });
+    let server = MockServer::new_http("stack-auth-device-code").with_mocks(mocks);
+    server.start().await.unwrap();
+    let dir = TempDir::new().unwrap();
+    let strategy = DeviceCodeStrategy::builder(Region::aws("ap-southeast-2").unwrap(), "cli")
+        .base_url(server.url(""))
+        .profile_dir(dir.path())
+        .build()
+        .unwrap();
+    let mut pending = strategy.begin().await.unwrap();
+    pending.poll_interval = Duration::from_millis(1);
+    let token = pending.poll_for_token().await.unwrap();
+
+    assert_eq!(token.token_type(), "Bearer");
+}
+
+/// A response still in flight at expiry must be dropped without persisting
+/// its token, even if it would eventually be successful.
+#[tokio::test(start_paused = true)]
+async fn test_poll_for_token_cancels_a_request_at_the_deadline() {
+    let dir = TempDir::new().unwrap();
+    let mut script = Script::flow(
+        device_code_json_expiring_in(7),
+        [response(200, token_json())],
+    );
+    Arc::get_mut(&mut script).unwrap().poll_delay = Duration::from_secs(8);
+    let pending = begin_pending(&script, &dir).await;
+    let started = Instant::now();
+    let err = pending.poll_for_token().await.unwrap_err();
+    assert!(matches!(err, AuthError::TokenExpired(_)));
+    assert_eq!(started.elapsed(), Duration::from_secs(7));
+    script.assert_polls(started, &[0]);
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        0,
+        "a response past the deadline must not save a profile"
     );
 }

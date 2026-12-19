@@ -189,7 +189,7 @@ First hit wins:
 4. Interactive prompt — skipped under CI / non-TTY
 5. Hard fail, naming the sources it tried
 
-`stash.config.ts` is **not** a separate tier: the scaffolded config calls this same resolver, and the `--database-url` flag still wins. The one exception is a hand-edited config assigning a literal `databaseUrl` string — that bypasses the resolver entirely and beats both flag and env.
+`stash.config.ts` is **not** a separate tier: the scaffolded config calls this same resolver, and the `--database-url` flag still wins. The one exception is a hand-edited config assigning a literal `databaseUrl` string — that bypasses the resolver entirely and beats both flag and env. Three commands work differently. `eql install` and `eql verify` skip the config when you pass `--database-url`, so the flag wins there. `eql repair` never reads the config, so the flag wins, and with no flag `DATABASE_URL` wins.
 
 The resolved URL is returned in memory only. It is never written to disk or into `process.env`.
 
@@ -405,7 +405,7 @@ Read-only report of whether the connected role can install EQL, run before anyth
 
 Membership of `postgres` is reported but never blocks: `eql install` handles a non-member role by skipping the owner-scoped `ALTER DEFAULT PRIVILEGES FOR ROLE postgres` statements, which are **optional** — the install is complete without them (see `eql install` below). This matters on managed platforms whose database role is not `postgres` and not a member of it (e.g. Lovable's `sandbox_exec`).
 
-**The `ORE operator class` row never blocks either** (`canCreateOperatorClass` in `--json`; `creatable` / `not creatable` / `unknown`). It answers the one schema-design question you want settled *before* writing types: `not creatable` means `eql install` will skip the ORE operator class and install the bundle's loud-failure fallback in its place, so **declare ordered columns `types.*Ord`, not `types.*OrdOre`** — every write to an `_ord_ore` domain on such a database fails its `eql_ore_unavailable` CHECK. This is probed, not inferred from `superuser`: `CREATE OPERATOR CLASS` is superuser-gated in stock PostgreSQL, but AWS RDS and Aurora let their admin role create one while cloud-hosted Supabase does not — so a role with `rolsuper = f` is not evidence either way. The probe attempts the DDL inside a transaction it always rolls back, so preflight stays read-only; `unknown` means it could not ask (a read-only replica, say) and must not be read as either answer.
+**The `ORE operator class` row never blocks either** (`canCreateOperatorClass` in `--json`; `creatable` / `not creatable` / `unknown`). It answers the one schema-design question you want settled *before* writing types. `not creatable` means `eql install` will skip the ORE operator class and install the bundle's loud-failure fallback in its place. So **declare ordered columns with OPE-ordered types (`*Ord`), not ORE types (`*OrdOre`, `*SearchOre`)**. On such a database, every write to an ORE column fails its `eql_ore_unavailable` CHECK. Where EQL is already installed, `eql install` without `--force` keeps the existing ORE state, so preflight points at `eql status` instead. The output names types by suffix, so it reads the same for every SDK and EQL version. In TypeScript, use `types.*Ord`. This is probed, not inferred from `superuser`: `CREATE OPERATOR CLASS` is superuser-gated in stock PostgreSQL, but AWS RDS and Aurora let their admin role create one while cloud-hosted Supabase does not — so a role with `rolsuper = f` is not evidence either way. The probe attempts the DDL inside a transaction it always rolls back, so preflight stays read-only; `unknown` means it could not ask (a read-only replica, say) and must not be read as either answer.
 
 | Flag | Description |
 |---|---|
@@ -517,7 +517,7 @@ stash eql repair --drizzle --out db/migrations \
 | `--drizzle` | Required. Repair a Drizzle migration directory. |
 | `--out <path>` | Directory to sweep. Default `drizzle`; set it to match your `drizzle.config.ts`. |
 | `--dry-run` | Report what would be rewritten without writing anything. |
-| `--database-url <url>` | Check which migrations the database has already applied, and leave those alone. Also read from `DATABASE_URL`. |
+| `--database-url <url>` | Check which migrations the database has already applied, and leave those alone. Also read from `DATABASE_URL`. Repair never reads `stash.config.ts`, so the flag wins even when the config sets a literal `databaseUrl`. |
 | `--migrations-table <[schema.]table>` | Drizzle's migration ledger, when `drizzle.config.ts` overrides `migrations.table` / `migrations.schema`. Defaults to `drizzle.__drizzle_migrations`. Only read alongside `--database-url`. |
 
 What it rewrites, what it refuses, and the schema reconciliation afterwards are identical to the `eql migration --drizzle` sweep above — both call the same rewriter and print the same report. It exits non-zero if any statement is left unrepaired.

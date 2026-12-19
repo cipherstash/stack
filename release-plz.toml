@@ -4,7 +4,7 @@
 # `manifest_path: Cargo.toml` and `config: release-plz.toml`. The EQL workspace
 # has its own file at packages/eql/release-plz.toml.
 #
-# Five crates publish from here, in three version groups:
+# Six crates publish from here, in three version groups:
 #
 # - `stack-auth` and `stack-profile` (the 0.43 line). In cipherstash-suite
 #   they shared a group with `cipherstash-client`, which stays there.
@@ -13,18 +13,22 @@
 #   usable without stack-encrypt. stack-encrypt depends on it publicly and
 #   re-exports it as `stack_encrypt::kms`, so its callers always get the
 #   version stack-encrypt was built against.
-# - `stack-encrypt` and `stack-encrypt-derive` (from 0.1.0). The derive emits
-#   code against `stack-encrypt`'s paths and traits, so the two move as one.
+# - `stack-encrypt` and `stack-encrypt-derive` (from 0.1.0), and
+#   `stack-encrypt-jsonpath` (from 0.3.0). The derive emits code against
+#   `stack-encrypt`'s paths and traits, and both read JSON paths through
+#   `stack-encrypt-jsonpath`'s grammar, so the three move as one.
 #   `eql-bindings` depends on `stack-encrypt` (its optional `stack-encrypt`
 #   feature), so a crates.io release of `eql-bindings` needs the matching
 #   `stack-encrypt` published first.
 #
-# Every other workspace member is `publish = false` in its Cargo.toml and is
-# also listed below with `release = false`, so `release-plz update` does not
-# bump its version or write its changelog either. Each also repeats
-# `publish = false`: the workspace `publish = true` applies to every package
-# that does not override it, and release-plz refuses to run when that
-# contradicts the Cargo.toml.
+# Every other workspace member is listed below with `release = false`, so
+# `release-plz update` does not bump its version or write its changelog. Each
+# also has `publish = false` here. Most are `publish = false` in their
+# Cargo.toml too. The workspace `publish = true` applies to every package
+# that does not override it. release-plz refuses to run when that
+# contradicts the Cargo.toml. The four recipher crates are the exception:
+# their manifests allow publishing, because their owner publishes them by
+# hand (see their entries below).
 #
 # Tags are release-plz's default, `<crate>-v<semver>`. No workflow triggers
 # on any of them.
@@ -58,6 +62,10 @@ name = "stack-encrypt-derive"
 version_group = "stack-encrypt"
 
 [[package]]
+name = "stack-encrypt-jsonpath"
+version_group = "stack-encrypt"
+
+[[package]]
 name = "stack-guest-abi"
 release = false
 publish = false
@@ -74,5 +82,59 @@ publish = false
 
 [[package]]
 name = "stack-auth-wasm"
+release = false
+publish = false
+
+# The crates moved here from cipherstash/vitaminc, under new names:
+# recipher-aead, recipher-frame, recipher-derive and recipher-normalize.
+# They are publishable, and their manifests say so, but release-plz neither
+# bumps nor publishes them. The owner publishes the first 0.10.0 of each by
+# hand, in this order: recipher-derive, then recipher-aead, then
+# recipher-normalize and recipher-frame. On crates.io each name has a 0.1.0
+# with no code, which reserves it.
+[[package]]
+name = "recipher-aead"
+release = false
+publish = false
+
+[[package]]
+name = "recipher-frame"
+release = false
+publish = false
+
+[[package]]
+name = "recipher-derive"
+release = false
+publish = false
+
+[[package]]
+name = "recipher-normalize"
+release = false
+publish = false
+
+# Thin crates under the old names, for the patch tables. They only
+# re-export recipher-aead and recipher-normalize, and are never published.
+[[package]]
+name = "vitaminc-aead"
+release = false
+publish = false
+
+[[package]]
+name = "vitaminc-normalize"
+release = false
+publish = false
+
+# vitaminc-prf and vitaminc-ore moved here from cipherstash/vitaminc after
+# vitaminc-normalize. crates.io's 0.10.0 of each was published from
+# vitaminc. They are listed here so that release-plz neither bumps nor
+# publishes them. They stay listed until they are published from here under
+# the same names.
+[[package]]
+name = "vitaminc-prf"
+release = false
+publish = false
+
+[[package]]
+name = "vitaminc-ore"
 release = false
 publish = false

@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
 	"github.com/cipherstash/stack/languages/golang/internal/record"
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 )
 
 // Checker asks the embedded engine about declarations, with no credentials,
@@ -53,11 +53,16 @@ func (k *Checker) Check(ctx context.Context, plan *record.Plan) error {
 // engineCheck asks se_plan_check alone, with no host rule first: the half
 // of Check that reaches the engine.
 func (k *Checker) engineCheck(ctx context.Context, plan *record.Plan) error {
-	encoded, err := vcffi.Marshal(plan.Wire())
+	encoded, err := frame.Marshal(plan.Wire())
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrEncoding, err)
 	}
-	_, err = k.c.call(ctx, func(inst *instance) ([]byte, error) {
+	return k.checkFrame(ctx, encoded)
+}
+
+// checkFrame is the common engine boundary for lowered plans and raw-frame tests.
+func (k *Checker) checkFrame(ctx context.Context, encoded []byte) error {
+	_, err := k.c.call(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
 		return inst.call(ctx, inst.planCheck, buf(encoded))
 	})
 	return err
@@ -66,17 +71,87 @@ func (k *Checker) engineCheck(ctx context.Context, plan *record.Plan) error {
 // Targets lists the EQL types this build of the engine produces: none until
 // the EQL target dispatch lands.
 func (k *Checker) Targets(ctx context.Context) ([]record.Target, error) {
-	out, err := k.c.call(ctx, func(inst *instance) ([]byte, error) {
+	out, err := k.c.call(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
 		return inst.call(ctx, inst.targets)
 	})
 	if err != nil {
 		return nil, err
 	}
-	decoded, err := vcffi.Unmarshal(out)
+	decoded, err := guest.DecodeAnswer("se_targets", out)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInternal, err)
+		return nil, err
 	}
 	return parseTargets(decoded)
+}
+
+// Operators lists the operators one field of a plan answers, in the
+// engine's order, each with its fidelity, its arity and the index that
+// answers it: exactly the operators [Cipher.QueryTerm] derives a term for
+// on that field, so stashgen writes one query method for each and holds no
+// copy of which index answers which operator. A field the plan does not
+// have is [ErrEncoding].
+func (k *Checker) Operators(ctx context.Context, plan *record.Plan, field string) ([]record.Operator, error) {
+	if err := plan.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	encoded, err := frame.Marshal(plan.Wire())
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	out, err := k.c.call(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
+		return inst.call(ctx, inst.operators, buf(encoded), buf([]byte(field)))
+	})
+	if err != nil {
+		return nil, err
+	}
+	decoded, err := guest.DecodeAnswer("se_operators", out)
+	if err != nil {
+		return nil, err
+	}
+	operators, err := parseOperators(decoded)
+	if err != nil {
+		return nil, guest.BadAnswer("se_operators", err)
+	}
+	return operators, nil
+}
+
+// Contexts shows the contexts the plan's fields are sealed and indexed
+// under, before any key is requested: one line per field, then one indented
+// line with its context, such as "email\n  context: users / email\n". A
+// context read from a field of each record shows as a placeholder. The text
+// is the engine's, and the same as a Rust record's contexts() for the same
+// declaration, so a test that pins it agrees with Rust. A plan the engine
+// refuses is [ErrEncoding]. For the contexts a cipher's extension adds, use
+// [Cipher.Contexts].
+func (k *Checker) Contexts(ctx context.Context, plan *record.Plan) (string, error) {
+	if err := plan.Validate(); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	return contextsOf(ctx, k.c, plan)
+}
+
+// contextsOf asks se_contexts about a lowered plan: the half of
+// [Checker.Contexts] and [Cipher.Contexts] that reaches the engine.
+func contextsOf(ctx context.Context, c *Client, plan *record.Plan) (string, error) {
+	encoded, err := frame.Marshal(plan.Wire())
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrEncoding, err)
+	}
+	out, err := c.call(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
+		return inst.call(ctx, inst.contexts, buf(encoded))
+	})
+	if err != nil {
+		return "", err
+	}
+	decoded, err := guest.DecodeAnswer("se_contexts", out)
+	if err != nil {
+		return "", err
+	}
+	text, ok := decoded.(string)
+	if !ok {
+		return "", guest.BadAnswer("se_contexts", fmt.Errorf("it is %s, not a string", guest.KindOf(decoded)))
+	}
+	return text, nil
 }
 
 // parseTargets reads se_targets's decoded value: {"targets": [entry, ...]},
@@ -86,30 +161,33 @@ func (k *Checker) Targets(ctx context.Context) ([]record.Target, error) {
 // ErrInternal: a decoder that kept a zero value would let stashgen decide an
 // encrypt_into on a type with no kind or no indexes.
 func parseTargets(decoded any) ([]record.Target, error) {
-	obj, ok := decoded.(vcvalue.Object)
-	if !ok || len(obj) != 1 || obj[0].Key != "targets" {
-		return nil, fmt.Errorf("%w: se_targets returned %T, not {\"targets\": [...]}", ErrInternal, decoded)
+	obj, ok := decoded.(value.Object)
+	if !ok {
+		return nil, guest.BadAnswer("se_targets", fmt.Errorf("it is %s, not an object", guest.KindOf(decoded)))
+	}
+	if len(obj) != 1 || obj[0].Key != "targets" {
+		return nil, guest.BadAnswer("se_targets", errors.New(`it is not {"targets": [...]}`))
 	}
 	items, ok := obj[0].Value.([]any)
 	if !ok {
-		return nil, fmt.Errorf("%w: se_targets returned %T for the list", ErrInternal, obj[0].Value)
+		return nil, guest.BadAnswer("se_targets", fmt.Errorf("targets is %s, not a list", guest.KindOf(obj[0].Value)))
 	}
 	targets := make([]record.Target, 0, len(items))
 	for i, item := range items {
-		entry, ok := item.(vcvalue.Object)
+		entry, ok := item.(value.Object)
 		if !ok {
-			return nil, fmt.Errorf("%w: target %d came back as %T", ErrInternal, i, item)
+			return nil, guest.BadAnswer("se_targets", fmt.Errorf("target %d is %s, not an object", i, guest.KindOf(item)))
 		}
 		t, err := parseTarget(entry)
 		if err != nil {
-			return nil, fmt.Errorf("%w: target %d: %v", ErrInternal, i, err)
+			return nil, guest.BadAnswer("se_targets", fmt.Errorf("target %d: %v", i, err))
 		}
 		targets = append(targets, t)
 	}
 	return targets, nil
 }
 
-func parseTarget(entry vcvalue.Object) (record.Target, error) {
+func parseTarget(entry value.Object) (record.Target, error) {
 	var t record.Target
 	seen := map[string]bool{}
 	for _, f := range entry {
@@ -137,17 +215,17 @@ func parseTarget(entry vcvalue.Object) (record.Target, error) {
 		case "indexes":
 			list, ok := f.Value.([]any)
 			if !ok {
-				return t, fmt.Errorf("indexes is %T, not a list", f.Value)
+				return t, fmt.Errorf("indexes is %s, not a list", guest.KindOf(f.Value))
 			}
 			for _, item := range list {
 				s, ok := item.(string)
 				if !ok {
-					return t, fmt.Errorf("an index is %T, not a string", item)
+					return t, fmt.Errorf("an index is %s, not a string", guest.KindOf(item))
 				}
 				switch o := record.Output(s); o {
-				// "json" is the SteVec document index, which no plan output
+				// "json" is the JSON index a document type carries, which no plan output
 				// carries.
-				case record.Equality, record.Match, record.Ore, record.Ope, "json":
+				case record.Equality, record.Match, record.Ore, record.Ope, record.OreBlock, "json":
 					t.Indexes = append(t.Indexes, o)
 				default:
 					return t, fmt.Errorf("unknown index %q", s)
@@ -160,11 +238,13 @@ func parseTarget(entry vcvalue.Object) (record.Target, error) {
 		case "producible":
 			b, ok := f.Value.(bool)
 			if !ok {
-				return t, fmt.Errorf("producible is %T, not a bool", f.Value)
+				return t, fmt.Errorf("producible is %s, not a bool", guest.KindOf(f.Value))
 			}
 			t.Producible = b
 		case "reason":
 			t.Reason, err = targetOptionalString(f)
+		case "operators":
+			t.Operators, err = parseOperators(f.Value)
 		default:
 			return t, fmt.Errorf("unknown key %q", f.Key)
 		}
@@ -175,7 +255,7 @@ func parseTarget(entry vcvalue.Object) (record.Target, error) {
 	if t.Name == "" {
 		return t, errors.New("no name")
 	}
-	for _, key := range []string{"indexes", "producible"} {
+	for _, key := range []string{"indexes", "producible", "operators"} {
 		if !seen[key] {
 			return t, fmt.Errorf("no %s", key)
 		}
@@ -183,15 +263,113 @@ func parseTarget(entry vcvalue.Object) (record.Target, error) {
 	return t, nil
 }
 
-func targetString(f vcvalue.Field) (string, error) {
+// parseOperators reads a list of operators, an se_targets entry's or
+// se_operators's: a list of objects, each with exactly the keys operator,
+// fidelity, arity, index and input, every value one the engine writes.
+func parseOperators(val any) ([]record.Operator, error) {
+	list, ok := val.([]any)
+	if !ok {
+		return nil, fmt.Errorf("operators is %s, not a list", guest.KindOf(val))
+	}
+	operators := make([]record.Operator, 0, len(list))
+	for i, item := range list {
+		entry, ok := item.(value.Object)
+		if !ok {
+			return nil, fmt.Errorf("operator %d is %s, not an object", i, guest.KindOf(item))
+		}
+		var op record.Operator
+		seen := map[string]bool{}
+		for _, f := range entry {
+			if seen[f.Key] {
+				return nil, fmt.Errorf("operator %d: key %q twice", i, f.Key)
+			}
+			seen[f.Key] = true
+			s, err := targetString(f)
+			if err != nil {
+				return nil, fmt.Errorf("operator %d: %v", i, err)
+			}
+			switch f.Key {
+			case "operator":
+				op.Name, err = parseOperatorName(s)
+			case "fidelity":
+				op.Fidelity, err = parseFidelity(s)
+			case "arity":
+				switch s {
+				case "one":
+				case "pair":
+					op.Pair = true
+				default:
+					return nil, fmt.Errorf("operator %d: unknown arity %q", i, s)
+				}
+			case "index":
+				op.Index, err = parseOperatorIndex(s)
+			case "input":
+				switch s {
+				case "value", "pair", "json", "path_json", "path_pair", "path", "path_bound", "path_predicates", "predicate":
+					op.Input = s
+				default:
+					return nil, fmt.Errorf("operator %d: unknown input %q", i, s)
+				}
+			default:
+				return nil, fmt.Errorf("operator %d: unknown key %q", i, f.Key)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("operator %d: %v", i, err)
+			}
+		}
+		if len(seen) != 5 || op.Name == "" {
+			return nil, fmt.Errorf("operator %d: not every key, or no name", i)
+		}
+		operators = append(operators, op)
+	}
+	return operators, nil
+}
+
+// parseOperatorName reads an operator's name as the engine writes it: one
+// of the names the engine's Op::parse accepts, the scalar operators
+// (eq, lt, lte, gt, gte, between, matches) and a document's (contains,
+// contained_by, eq_at, the orderings at a path, between_at, selector,
+// subtree, children, child_count, element_match, match). The catalog
+// (se_targets) and se_query_term are read through this, parseFidelity and
+// parseOperatorIndex, so the two readers refuse the same values.
+func parseOperatorName(s string) (string, error) {
+	switch s {
+	case "eq", "lt", "lte", "gt", "gte", "between", "matches",
+		"contains", "contained_by", "eq_at", "lt_at", "lte_at", "gt_at", "gte_at", "between_at",
+		"selector", "subtree", "children", "child_count", "element_match", "match":
+		return s, nil
+	}
+	return "", fmt.Errorf("unknown operator %q", s)
+}
+
+// parseFidelity reads an operator's fidelity: exact or probabilistic.
+func parseFidelity(s string) (record.Fidelity, error) {
+	switch f := record.Fidelity(s); f {
+	case record.Exact, record.Probabilistic:
+		return f, nil
+	}
+	return "", fmt.Errorf("unknown fidelity %q", s)
+}
+
+// parseOperatorIndex reads the index that answers an operator: eq, match,
+// ore, ope, ore_block or json.
+func parseOperatorIndex(s string) (record.Output, error) {
+	switch o := record.Output(s); o {
+	case record.Equality, record.Match, record.Ore, record.Ope, record.OreBlock, record.JSONIndex:
+		return o, nil
+	}
+	return "", fmt.Errorf("unknown index %q", s)
+}
+
+func targetString(f value.Field) (string, error) {
 	s, ok := f.Value.(string)
 	if !ok {
-		return "", fmt.Errorf("%s is %T, not a string", f.Key, f.Value)
+		return "", fmt.Errorf("%s is %s, not a string", f.Key, guest.KindOf(f.Value))
 	}
 	return s, nil
 }
 
-func targetOptionalString(f vcvalue.Field) (string, error) {
+func targetOptionalString(f value.Field) (string, error) {
 	if f.Value == nil {
 		return "", nil
 	}

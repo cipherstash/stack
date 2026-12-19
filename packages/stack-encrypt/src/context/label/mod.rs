@@ -1,0 +1,495 @@
+//! A label: a value of a context that the encrypted value also has.
+//! [`label`] makes one. A value that is a label has the [`Label`] trait.
+
+mod frame;
+
+pub(crate) use frame::{frame_of, value_in};
+#[cfg(feature = "fuzz")]
+pub use frame::{fuzz_frame_of, fuzz_value_in};
+
+use vitaminc_protected::OpaqueDebug;
+
+use crate::__private::PrivateTrait;
+#[cfg(feature = "dynamic")]
+use crate::context::named;
+use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext, PathSegment};
+use crate::ContextPiece;
+
+/// A value of a context that is a label. In Rust, only [`label`] makes
+/// one.
+///
+/// A value is not a label until [`label`] takes it. A plain
+/// [`TenantId`](crate::context::TenantId) does not have this trait. A
+/// `label(TenantId(..))` has it.
+///
+/// A context is in the key and in the AAD of a ciphertext. It is not in
+/// the encrypted value. A label is a value of the context that encryption
+/// also writes in the encrypted value, in the clear:
+///
+/// | Value | The label in the encrypted value |
+/// |---|---|
+/// | A path, with every segment labelled | One node under `path`: the list of the segments |
+/// | A labelled [`TenantId`](crate::context::TenantId) | One node under `tenant_id`: the value |
+/// | A labelled [`UniqueId`](crate::context::UniqueId) | One node under `unique_id`: the value |
+///
+/// A label is **not a secret**. Anyone who can read the encrypted value
+/// can read it.
+///
+/// At decryption, the encrypted value gives the value of each label:
+///
+/// | The label | At encryption | At decryption |
+/// |---|---|---|
+/// | Has its value in the declaration | The value is written | The label must be that value |
+/// | Is [`given`](crate::context::given()) | The caller gives the value, and it is written | The label gives the value. The caller gives nothing |
+///
+/// A label is not authenticated before the ciphertext opens under it. So
+/// a caller says what it expects with
+/// [`expect`](crate::decrypt::DecryptCall::expect). A label that differs
+/// is refused before any key is requested. A declaration that names a
+/// label refuses an encrypted value that does not have it.
+///
+/// [`label`] makes a label from these values:
+///
+/// | Type | Allowed |
+/// |---|---|
+/// | A path segment, from [`segment!`](crate::segment) | Yes |
+/// | A [`TenantId`](crate::context::TenantId) | Yes |
+/// | A [`UniqueId`](crate::context::UniqueId) | Yes |
+/// | A [`given`](crate::context::given()) one of those | Yes |
+/// | Any other value | No |
+///
+/// Only this crate implements this trait.
+#[diagnostic::on_unimplemented(
+    message = "this value cannot be a label",
+    note = "a label is a path segment, a `TenantId`, a `UniqueId`, or a `given` one of those two"
+)]
+pub trait Label: PrivateTrait {
+    /// The key of the label's node in the encrypted value.
+    #[doc(hidden)]
+    const KEY: &'static str;
+}
+
+/// A value that is also a label. [`label`] returns it.
+///
+/// With the `dynamic` feature, a label has a form as data: a map with the
+/// one key `label`, such as `{ "label": { "tenant_id": 42 } }`.
+#[derive(Clone, Copy, PartialEq, Eq, OpaqueDebug)]
+pub struct Labelled<P>(#[non_sensitive] pub(crate) P);
+
+impl<P> PrivateTrait for Labelled<P> {}
+
+/// The key of a label as data.
+#[cfg(feature = "dynamic")]
+pub(crate) const LABEL: &str = "label";
+
+/// As data, a label is a map with the one key `label`. The value under
+/// it is the data of the value that is labelled.
+#[cfg(feature = "dynamic")]
+impl<P> serde::Serialize for Labelled<P>
+where
+    P: serde::Serialize,
+{
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        named::serialize(LABEL, &self.0, serializer)
+    }
+}
+
+/// A label is read from a map with the one key `label`. Only a value
+/// that [`label`] takes is read as one.
+#[cfg(feature = "dynamic")]
+impl<'de, P> serde::Deserialize<'de> for Labelled<P>
+where
+    P: serde::Deserialize<'de>,
+    Self: Label,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        named::deserialize(LABEL, deserializer).map(Self)
+    }
+}
+
+/// Make a value of a context a label too.
+///
+/// The value is a component of the context, as it is with no label. Encryption
+/// also writes it in the encrypted value, in the clear.
+///
+/// ```
+/// use stack_encrypt::context::{given, label, TenantId, UniqueId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// // The context is `((users, (tenant_id, 42)), (unique_id, id))`, for the
+/// // ID of each call. The encrypted value has the tenant ID and the unique
+/// // ID beside the ciphertext.
+/// let email = ciphertext()
+///     .path(segment!("users"))
+///     .partition(label(TenantId(42u64)))
+///     .bind(label(given::<UniqueId<u128>>()));
+/// # let _ = email;
+/// ```
+///
+/// A path is a label as a whole, or not at all:
+///
+/// ```
+/// use stack_encrypt::context::label;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// // The encrypted value has the path `[users, email]`.
+/// let email = ciphertext()
+///     .path(label(segment!("users")))
+///     .path(label(segment!("email")));
+/// # let _ = email;
+/// ```
+///
+/// A path with one segment labelled and another not does not compile:
+///
+/// ```compile_fail
+/// use stack_encrypt::context::label;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// let email = ciphertext()
+///     .path(label(segment!("users")))
+///     .path(segment!("email"));
+/// ```
+///
+/// A value with no name is not a label:
+///
+/// ```compile_fail
+/// use stack_encrypt::context::label;
+///
+/// let id = label(42u64);
+/// ```
+///
+/// To decrypt, the caller does not give the value of a label. The
+/// encrypted value has it. The caller can say what it expects:
+///
+/// ```
+/// use stack_encrypt::context::{given, label, UniqueId};
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::{segment, Pending, StackCipher, StackCipherText};
+///
+/// fn open<K>(
+///     record: u128,
+///     encrypted: StackCipherText,
+///     cipher: &StackCipher<K>,
+/// ) -> Pending<'_, String, K> {
+///     ciphertext()
+///         .path(segment!("users"))
+///         .bind(label(given::<UniqueId<u128>>()))
+///         .decrypt(encrypted, cipher)
+///         // The value is refused when it is not the one of this record.
+///         .expect(UniqueId(record))
+///         .pending()
+/// }
+/// ```
+///
+/// A label is not a secret. Do not label a value that must not be read.
+pub fn label<P>(value: P) -> Labelled<P>
+where
+    Labelled<P>: Label,
+{
+    Labelled(value)
+}
+
+/// A labelled segment is the same path. It is also a label.
+impl IntoPath for Labelled<PathSegment> {
+    fn preceding(self, outer: OuterContext) -> OuterContext {
+        self.0.preceding_as_a_label(outer)
+    }
+}
+
+/// A labelled partition is the same partition. It is also a label.
+impl<P> IntoPartition for Labelled<P>
+where
+    P: IntoPartition,
+    Self: Label,
+{
+    type Given<Inner> = P::Given<Inner>;
+    type GivenAtDecryption<Inner> = Inner;
+
+    fn into_declared(self) -> Option<ContextPiece<'static>> {
+        self.0.into_declared()
+    }
+
+    fn label(&self) -> Option<&'static str> {
+        Some(<Self as Label>::KEY)
+    }
+}
+
+/// A labelled bind is the same bind. It is also a label.
+impl<B> IntoBind for Labelled<B>
+where
+    B: IntoBind,
+    Self: Label,
+{
+    type Given<Inner> = B::Given<Inner>;
+    type GivenAtDecryption<Inner> = Inner;
+
+    fn into_declared(self) -> Option<ContextPiece<'static>> {
+        self.0.into_declared()
+    }
+
+    fn label(&self) -> Option<&'static str> {
+        Some(<Self as Label>::KEY)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::{given, GivenValues, TenantId, UniqueId};
+    use crate::encrypt::{Bind, Partition};
+    use crate::tests::{pair, text, with_paths};
+    use crate::{nonempty, segment};
+
+    /// `outer` with `partition`, as the adapter of a declaration adds it.
+    fn with_partition(partition: impl IntoPartition, outer: OuterContext) -> OuterContext {
+        Partition((), partition).inside(outer).1
+    }
+
+    /// `outer` with `bind`, as the adapter of a declaration adds it.
+    fn with_bind(bind: impl IntoBind, outer: OuterContext) -> OuterContext {
+        Bind((), bind).inside(outer).1
+    }
+
+    mod given_a_labelled_partition {
+        use super::*;
+
+        #[test]
+        fn is_the_partition_that_it_is_with_no_label() {
+            let labelled = with_partition(label(TenantId(42u64)), OuterContext::empty());
+            let plain = with_partition(TenantId(42u64), OuterContext::empty());
+
+            assert_eq!(
+                labelled.ciphertext(),
+                plain.ciphertext(),
+                "a label should not change the partition"
+            );
+        }
+
+        #[test]
+        fn is_a_label_under_the_name_of_its_kind() {
+            let outer = with_partition(label(TenantId(nonempty!("acme"))), OuterContext::empty());
+
+            assert_eq!(
+                outer.labels(),
+                [("tenant_id", text("acme"))],
+                "the value should be the label under `tenant_id`"
+            );
+        }
+    }
+
+    mod given_a_labelled_bind {
+        use super::*;
+
+        #[test]
+        fn is_the_bind_that_it_is_with_no_label() {
+            let labelled = with_bind(label(UniqueId(9u64)), OuterContext::empty());
+            let plain = with_bind(UniqueId(9u64), OuterContext::empty());
+
+            assert_eq!(
+                labelled.ciphertext(),
+                plain.ciphertext(),
+                "a label should not change the bind"
+            );
+        }
+
+        #[test]
+        fn is_a_label_under_the_name_of_its_kind() {
+            let outer = with_bind(label(UniqueId(9u128)), OuterContext::empty());
+
+            assert_eq!(
+                outer.labels(),
+                [("unique_id", ContextPiece::U128(9))],
+                "the value should be the label under `unique_id`"
+            );
+        }
+
+        #[test]
+        fn labels_the_value_that_the_caller_gives() {
+            let values = GivenValues::<(UniqueId<u128>, ())>::into_components(UniqueId(9u128));
+            let outer = OuterContext::empty().with_given_binds(values);
+
+            let outer = with_bind(label(given::<UniqueId<u128>>()), outer);
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(text("unique_id"), ContextPiece::U128(9))),
+                "the bind should be the value that the caller gave"
+            );
+            assert_eq!(
+                outer.labels(),
+                [("unique_id", ContextPiece::U128(9))],
+                "the label should be the value that the caller gave"
+            );
+        }
+    }
+
+    mod given_a_labelled_path {
+        use super::*;
+
+        #[test]
+        fn is_the_path_that_it_is_with_no_label() {
+            let labelled = label(segment!("users")).preceding(OuterContext::empty());
+
+            assert_eq!(
+                labelled.ciphertext(),
+                with_paths(["users"]).ciphertext(),
+                "a label should not change the path"
+            );
+        }
+
+        #[test]
+        fn is_one_label_with_every_segment_in_order() {
+            // The adapter of the last call runs first.
+            let outer = label(segment!("email")).preceding(OuterContext::empty());
+            let outer = label(segment!("users")).preceding(outer);
+
+            assert_eq!(
+                outer.labels(),
+                [(
+                    "path",
+                    ContextPiece::List(vec![text("users"), text("email")])
+                )],
+                "the path should be one label, in the order of the calls"
+            );
+        }
+    }
+
+    #[cfg(feature = "dynamic")]
+    mod given_a_label_as_data {
+        use serde_json::json;
+
+        use super::*;
+
+        fn read(data: serde_json::Value) -> Result<Labelled<TenantId<u64>>, String> {
+            serde_json::from_value(data).map_err(|refused| refused.to_string())
+        }
+
+        #[test]
+        fn is_written_as_the_value_under_the_key_label() {
+            assert_eq!(
+                serde_json::to_value(label(TenantId(42u64))).ok(),
+                Some(json!({ "label": { "tenant_id": 42 } })),
+                "a label should be the data of its value under `label`"
+            );
+        }
+
+        #[test]
+        fn is_read_from_the_value_under_the_key_label() {
+            assert_eq!(
+                read(json!({ "label": { "tenant_id": 42 } })),
+                Ok(label(TenantId(42u64))),
+                "the value under `label` should be read as a label"
+            );
+        }
+
+        #[test]
+        fn is_not_read_from_the_value_alone() {
+            let refused = read(json!({ "tenant_id": 42 }));
+
+            assert!(
+                refused.is_err(),
+                "a value with no `label` key should not be a label, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn is_not_read_with_a_second_key() {
+            let refused = read(json!({ "label": { "tenant_id": 42 }, "other": 1 }));
+
+            assert!(
+                refused.is_err(),
+                "a label with a second key should be refused, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_no_label {
+        use super::*;
+
+        #[test]
+        fn has_no_label() {
+            let outer = with_partition(TenantId(42u64), with_paths(["users"]));
+
+            assert_eq!(
+                outer.labels(),
+                [],
+                "a declaration with no label should have none"
+            );
+        }
+    }
+
+    mod given_a_declaration_with_labels {
+        use super::*;
+        use crate::decrypt::DecryptionDeclaration as _;
+        use crate::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+        use crate::tests::cipher;
+        use crate::CipherText;
+
+        #[tokio::test]
+        async fn encrypts_to_the_ciphertext_and_one_node_for_each_label() {
+            let cipher = cipher().await;
+            let email = ciphertext()
+                .path(label(segment!("users")))
+                .path(label(segment!("email")))
+                .partition(label(TenantId(42u64)))
+                .bind(label(given::<UniqueId<u128>>()));
+
+            let encrypted = email
+                .encrypt("ada@example.com", &cipher.default_keyset())
+                .with_bind(UniqueId(9u128))
+                .await
+                .expect("the declaration should encrypt");
+
+            let kinds: Vec<(String, bool)> = match encrypted {
+                CipherText::Map(outputs) => outputs
+                    .into_iter()
+                    .map(|(key, node)| (key, matches!(node, CipherText::Label(_))))
+                    .collect(),
+                other => panic!("expected a map of outputs, got: {other:?}"),
+            };
+            assert_eq!(
+                kinds,
+                [
+                    ("c".to_owned(), false),
+                    ("path".to_owned(), true),
+                    ("tenant_id".to_owned(), true),
+                    ("unique_id".to_owned(), true),
+                ],
+                "the encrypted value should have the ciphertext, then each label"
+            );
+        }
+
+        #[tokio::test]
+        async fn encrypts_to_the_same_context_as_the_declaration_with_no_label() {
+            let cipher = cipher().await;
+            let labelled = ciphertext()
+                .path(label(segment!("users")))
+                .partition(label(TenantId(42u64)));
+            let plain = ciphertext()
+                .path(segment!("users"))
+                .partition(TenantId(42u64));
+            let encrypted = labelled
+                .encrypt(7u64, &cipher.default_keyset())
+                .await
+                .expect("the declaration should encrypt");
+
+            let opened: Result<u64, _> = plain.decrypt(encrypted, &cipher).await;
+
+            assert_eq!(
+                opened.ok(),
+                Some(7),
+                "the declaration with no label should decrypt the value"
+            );
+        }
+    }
+}

@@ -9,16 +9,32 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
+	"time"
 
+	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 	"github.com/cipherstash/stack/languages/golang/internal/guest"
-	"github.com/cipherstash/vitaminc/bindings/go/vcffi"
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
 )
 
 // Client is one wasm instance holding one ZeroKMS client: its key, its
 // default keyset, and the keysets it has loaded since. It is safe for
-// concurrent use; calls are serialised internally, because a wasm instance
-// is single-threaded. Close it when done, as with any resource.
+// concurrent use; the guest runs one call's step at a time, because a wasm
+// instance is single-threaded, but never waits on the network inside one:
+// a ZeroKMS request is performed between steps, with the client free for
+// other callers (see step.go). Close it when done, as with any resource.
+//
+// A call whose context ends fails with the context's error, and only that
+// call: one request's cancellation or deadline never closes the client for
+// the others sharing it. A call waiting its turn leaves the queue when its
+// context ends; a call waiting on ZeroKMS has its request cancelled, and
+// the error matches both the context's error and [ErrTransport].
+//
+// The client closes itself, and every later call is [ErrState], only when
+// the guest's state is unknown. Either the guest trapped, or a call ran on
+// long after its caller gave up, which is a bug. Nothing can interrupt
+// such a call, so its own caller waits until it returns. Every other
+// caller, queued or later, gets [ErrState] at once.
 //
 // Its key material lives in the guest's linear memory, which this package
 // supplies: reserved once so it never moves, locked in RAM and excluded
@@ -29,21 +45,50 @@ import (
 // where the protection lives. [Client.MemoryLocked] reports whether the
 // lock was granted.
 type Client struct {
-	mu        sync.Mutex
+	mu        guest.Lock
 	inst      *instance
 	transport *transport
-	// closed refuses further calls: either Close ran, or an interrupted
-	// call took the module down under us (see Client.call). released is
-	// the runtime's own state, tracked apart from it because those two
-	// things come apart: an interrupted call closes the module — and so
-	// the client — while the runtime and the host modules beside it are
-	// still allocated. Close is what frees those, so it must do its work
-	// even on a client that is already closed.
-	closed   bool
-	released bool
+	// stuck is how long a call may run on after its context ends before
+	// the guest is treated as stuck and the client closed. guest.StuckAfter;
+	// tests shorten it.
+	stuck time.Duration
+	// wedged ends, once, when a step is still running stuck after its
+	// caller's context ended (see Client.step); markWedged ends it. The
+	// runtime cannot interrupt the step (it is built without
+	// WithCloseOnContextDone, see newInstance), and the step holds mu. So
+	// every wait an operation makes before its step (a paused slot, its
+	// token, mu) also ends when wedged does, and the operation fails with
+	// ErrState. The stuck step releases the instance itself if it ever
+	// returns.
+	wedged     context.Context
+	markWedged context.CancelFunc
+	// paused bounds the operations that may be paused in the guest at once
+	// to its cap (maxPaused): an operation that can reach ZeroKMS takes a
+	// slot before its first step and gives it back when it ends, so a
+	// caller past the cap waits here for one rather than being refused by
+	// the guest.
+	paused chan struct{}
+	// onYield, when set, runs each time a step pauses to yield rather than
+	// to reach ZeroKMS (see step.go), on the caller's goroutine, before the
+	// host resumes the step. Only tests set it.
+	onYield func()
+	// closed refuses further calls: Close ran, or a trapped or stuck call
+	// closed the client (see Client.step).
+	closed bool
+	// released records that the runtime, and the host modules beside it,
+	// are freed. It is tracked apart from closed because the two come
+	// apart: a trapped call closes the module but leaves the runtime
+	// allocated, and Close frees it, so Close does its work even on a
+	// client that is already closed. A stuck step frees it itself, once it
+	// returns. It is atomic because a Close that finds the client wedged
+	// reads it without the lock, which the stuck step holds.
+	released atomic.Bool
 	def      KeysetID
-	// releaseCredentials is the resolved credentials' Close, run once by
-	// Close. Nil when they hold nothing open.
+	// releaseCredentials is the resolved credentials' Close, run at most
+	// once (a sync.OnceValue). Release runs it, and so does a Close that
+	// finds the client wedged: the stuck step reads only the token it was
+	// handed, so the credentials need not wait for it. Nil when they hold
+	// nothing open.
 	releaseCredentials func() error
 	// credentialsLockErr is the resolved credentials' MemoryLockError: the
 	// memory the key passed through before it reached this guest, asked
@@ -97,10 +142,8 @@ func NewClient(ctx context.Context, opts ...ClientOption) (_ *Client, err error)
 	if err == nil && cfg.keysetCacheSize < 0 {
 		err = fmt.Errorf("%w: WithKeysetCacheSize must not be negative", ErrEncoding)
 	}
-	if explicit, ok := creds.(*explicitCredentials); ok && err == nil && explicit.token == nil {
-		// Knowable from the credentials as they were built: the one place
-		// a missing token source is decided.
-		err = fmt.Errorf("%w: NewCredentials needs an auth strategy for the token", ErrEncoding)
+	if err == nil {
+		err = checkCredentials(creds)
 	}
 	wasm := cfg.guest
 	if err == nil && wasm == nil {
@@ -140,7 +183,8 @@ func NewClient(ctx context.Context, opts ...ClientOption) (_ *Client, err error)
 	if cfg.requireLockedMemory && resolved.MemoryLockError != nil {
 		// The credentials' own guest held the key, and holds the token
 		// strategy: under the strict policy its memory must be locked too.
-		// AutoCredentials and OIDCFederation open it strict and cannot get
+		// AutoCredentials, AccessKeyCredentials, OIDCFederation, and
+		// OIDCFederationWithDetectedWorkspace open it strict and cannot get
 		// here unlocked; NewCredentials' store is the caller's, opened
 		// however the caller chose.
 		if lockErr := resolved.MemoryLockError(); lockErr != nil {
@@ -171,23 +215,53 @@ func NewClient(ctx context.Context, opts ...ClientOption) (_ *Client, err error)
 	c := newClient(inst, t)
 	// From here the credentials are the client's: every exit below goes
 	// through its Close, which releases them once, and so does the
-	// client's own Close later.
-	c.releaseCredentials = resolved.Close
+	// client's own Close later. That includes a panic in the caller's
+	// RoundTripper, which reaches the caller through the init call: a
+	// caller that recovers it never gets the client to close.
+	if resolved.Close != nil {
+		c.releaseCredentials = sync.OnceValue(resolved.Close)
+	}
 	c.credentialsLockErr = resolved.MemoryLockError
 	owned = true
-	out, err := c.call(ctx, func(inst *instance) ([]byte, error) {
+	ready := false
+	defer func() {
+		if !ready {
+			_ = c.Close()
+		}
+	}()
+	out, err := c.callKMS(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
 		return inst.call(ctx, inst.cipherInit, buf(encoded))
 	})
 	if err != nil {
-		_ = c.Close()
 		return nil, fmt.Errorf("encrypt: cipher init: %w", err)
 	}
 	if len(out) != len(KeysetID{}) {
-		_ = c.Close()
 		return nil, fmt.Errorf("%w: cipher init returned %d bytes for the keyset id", ErrInternal, len(out))
 	}
 	copy(c.def[:], out)
+	ready = true
 	return c, nil
+}
+
+// checkCredentials refuses credentials that were built wrong. Each of these
+// checks needs nothing resolved, and this is the only place it is made.
+func checkCredentials(creds Credentials) error {
+	switch c := creds.(type) {
+	case *explicitCredentials:
+		if c.token == nil {
+			return fmt.Errorf("%w: NewCredentials needs an auth strategy for the token", ErrEncoding)
+		}
+	case AccessKeyCredentials:
+		return c.validate()
+	case *AccessKeyCredentials:
+		// A nil pointer inside the Credentials interface passes NewClient's
+		// nil check. Calling its value method would then panic.
+		if c == nil {
+			return fmt.Errorf("%w: the credentials are a nil *AccessKeyCredentials", ErrEncoding)
+		}
+		return c.validate()
+	}
+	return nil
 }
 
 // consumeUnresolved is what NewClient owes a Credentials it refuses a
@@ -217,7 +291,8 @@ func consumeUnresolved(creds Credentials) {
 // instance, not the client: a cleanup whose argument reaches its object
 // keeps that object alive forever.
 func newClient(inst *instance, t *transport) *Client {
-	c := &Client{inst: inst, transport: t}
+	wedged, markWedged := context.WithCancel(context.Background())
+	c := &Client{inst: inst, transport: t, stuck: guest.StuckAfter, paused: make(chan struct{}, maxPaused), wedged: wedged, markWedged: markWedged}
 	c.cleanup = runtime.AddCleanup(c, func(inst *instance) { _ = inst.release() }, inst)
 	return c
 }
@@ -225,7 +300,9 @@ func newClient(inst *instance, t *transport) *Client {
 // MemoryLocked reports whether the memory the client's key material lives
 // in — this guest's, where the client key and every loaded index key are,
 // and whatever the credentials held it in on the way (auth's
-// credential guest, for [AutoCredentials]) — is locked in RAM and, on
+// credential guest, for [AutoCredentials], [AccessKeyCredentials],
+// [OIDCFederation], and [OIDCFederationWithDetectedWorkspace]) — is locked
+// in RAM and, on
 // Linux, excluded from core dumps. False means a lock was refused (on
 // Linux, most often RLIMIT_MEMLOCK, which defaults to 64 KiB on many
 // hosts) or is not available on this platform, and the client is working
@@ -299,17 +376,17 @@ func encodeConfig(cfg initConfig) ([]byte, error) {
 	// neither can the marshaller's copy; both live until the collector takes
 	// them: the copies of the key this package cannot zero, accepted for the
 	// length of NewClient. A marshaller that took bytes would remove both.
-	fields := vcvalue.Object{
+	fields := value.Object{
 		{Key: "client_id", Value: cfg.clientID},
 		{Key: "client_key", Value: string(guest.KeyBytes(cfg.clientKey))},
 	}
 	if cfg.zerokmsURL != "" {
-		fields = append(fields, vcvalue.Field{Key: "zerokms_url", Value: cfg.zerokmsURL})
+		fields = append(fields, value.Field{Key: "zerokms_url", Value: cfg.zerokmsURL})
 	}
 	if cfg.keysetCacheSize > 0 {
-		fields = append(fields, vcvalue.Field{Key: "keyset_cache_size", Value: strconv.Itoa(cfg.keysetCacheSize)})
+		fields = append(fields, value.Field{Key: "keyset_cache_size", Value: strconv.Itoa(cfg.keysetCacheSize)})
 	}
-	return vcffi.Marshal(fields)
+	return frame.Marshal(fields)
 }
 
 // Close shuts the guest down — the client key and every loaded index key
@@ -320,15 +397,45 @@ func encodeConfig(cfg initConfig) ([]byte, error) {
 // It takes no context because it does no I/O and must not be skippable:
 // a deferred Close is ordinary resource hygiene, and the memory's
 // protection (see [Client]) does not wait on it.
+//
+// A client closed by a call that ran on after its context ended (see
+// [Client]) cannot free its guest while that call runs in the guest's
+// memory. Close then releases the credentials and returns [ErrState]
+// without waiting for that call. Releasing the credentials can wait for a
+// token refresh already sent, as it does on any Close. The call frees the
+// guest, wiped, if it ever returns. A Close after that returns nil.
 func (c *Client) Close() error {
-	c.mu.Lock()
+	if c.mu.AcquireUnless(context.Background(), c.wedged.Done()) != nil {
+		return c.closeWedged()
+	}
 	defer c.mu.Unlock()
-	// Idempotency turns on the runtime, not on the client: a client an
-	// interrupted call already closed has never released its runtime.
-	if c.released {
+	return c.release()
+}
+
+// closeWedged is Close on a wedged client. It runs without the lock, which
+// the stuck step holds until it returns, and then releases the instance
+// itself (see Client.step).
+func (c *Client) closeWedged() error {
+	if c.released.Load() {
 		return nil
 	}
-	c.released = true
+	err := fmt.Errorf("%w; the guest is released if the call returns", errStuck)
+	if c.releaseCredentials != nil {
+		err = errors.Join(err, c.releaseCredentials())
+	}
+	return err
+}
+
+// release is Close's work, under the lock.
+func (c *Client) release() error {
+	// Idempotency turns on the runtime, not on the client: a client a
+	// trapped call already closed has not released its runtime. It is set
+	// last, so a Close that reads it without the lock (closeWedged) sees
+	// it only once everything is freed.
+	if c.released.Load() {
+		return nil
+	}
+	defer c.released.Store(true)
 	c.closed = true
 	c.cleanup.Stop()
 	err := c.inst.release()
@@ -364,11 +471,11 @@ func (c *Client) DefaultKeyset() *Cipher { return &Cipher{client: c, keyset: def
 // of a name or id on this client is one ZeroKMS round trip, later uses
 // come from the guest's cache. The default keyset never makes a request.
 func (c *Client) resolveKeyset(ctx context.Context, sel KeysetSelector) (KeysetID, error) {
-	encoded, err := vcffi.Marshal(sel.selector())
+	encoded, err := frame.Marshal(sel.selector())
 	if err != nil {
 		return KeysetID{}, err
 	}
-	out, err := c.call(ctx, func(inst *instance) ([]byte, error) {
+	out, err := c.callKMS(ctx, func(ctx context.Context, inst *instance) ([]byte, error) {
 		return inst.call(ctx, inst.keyset, buf(encoded))
 	})
 	if err != nil {
@@ -382,35 +489,319 @@ func (c *Client) resolveKeyset(ctx context.Context, sel KeysetSelector) (KeysetI
 	return id, nil
 }
 
-// call runs f on the instance under the client's lock.
+// maxPaused is the most operations the guest holds paused at once: MAX_OPEN
+// in stack-guest-abi's step module. One more is refused there, so the
+// client never starts more than this many operations that can pause.
+const maxPaused = 64
+
+// call runs an operation that never reaches ZeroKMS (a plan check, the
+// catalog, a verify): the step loop with no token to fetch.
+func (c *Client) call(ctx context.Context, f stepFunc) ([]byte, error) {
+	return c.drive(ctx, false, f)
+}
+
+// callKMS runs an operation that can reach ZeroKMS: the step loop, with a
+// token fetched before its first step.
+func (c *Client) callKMS(ctx context.Context, f stepFunc) ([]byte, error) {
+	return c.drive(ctx, true, f)
+}
+
+// drive runs an operation to its end, a step at a time (see step.go): its
+// first step is f, and each later one resumes it with the responses to the
+// requests the step before asked for. The client's lock is held for each
+// step and released while the requests run, so callers share the client
+// between steps rather than queue behind a round trip.
 //
-// A call interrupted by its context (the runtime closes the module on a
-// deadline or cancellation, see newInstance) leaves the instance closed:
-// its key material is gone with its memory and no further call can run.
-// The client is then closed, so later calls are ErrState rather than a
-// runtime error, and Close releases the runtime without a shutdown call.
-// A guest that trapped is closed the same way, by this method: the guest
-// builds with panic-as-abort, so a trap is an abort mid-export, after
-// which its state is unknown and its keys are better wiped than reused.
-func (c *Client) call(ctx context.Context, f func(*instance) ([]byte, error)) ([]byte, error) {
-	c.mu.Lock()
+// When kms is set, the operation first takes one of the guest's paused
+// slots (see Client.paused), and the token is fetched once, before its
+// first step and outside the lock; every step of the operation hands it
+// over, so the guest's token_get never waits. The token source is asked
+// once per such operation, including one the guest answers from its cache
+// without asking for the token (a query term on a loaded keyset, a cached
+// keyset lookup): which operations reach ZeroKMS is known only once the
+// guest has run. A source that fails is reported only if the guest asks.
+//
+// An operation without kms takes no slot, because it cannot pause. It
+// never reaches ZeroKMS, and it does not yield either: it runs no batch of
+// records, and the guest yields only while it builds, seals or opens one,
+// after each chunk of rows that take 64 keys (see step.go). Fields with an
+// EQL type are not built in chunks: the guest prepares every such field of
+// every row before its first yield, and for an encrypt that derives all of
+// their search terms.
+//
+// The caller's context governs everything the host waits on: the slot, the
+// token fetch, the wait for the lock and the requests, which run under it.
+// A wedged client (see Client.step) ends the first three as well, and the
+// call fails with ErrState: its step could only fail behind the stuck one. It
+// never reaches the guest, which runs each step under guest.Detach (see
+// step). An operation whose caller gives up between steps is aborted,
+// which drops it in the guest with everything it held, and the call fails
+// with the context's error; one abandoned while it waited on ZeroKMS
+// matches ErrTransport too. One abandoned at a yield does not: it asked
+// for no requests, so none was sent or about to be.
+func (c *Client) drive(ctx context.Context, kms bool, f stepFunc) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if c.wedged.Err() != nil {
+		return nil, errStuck
+	}
+	token, tokenErr := "", error(nil)
+	if kms {
+		select {
+		case c.paused <- struct{}{}:
+			defer func() { <-c.paused }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-c.wedged.Done():
+			return nil, errStuck
+		}
+	}
+	if kms && c.transport != nil {
+		token, tokenErr = c.fetchToken(ctx)
+		// A caller that gave up waiting on its token never starts the
+		// operation, and nor does one the client wedged under.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if c.wedged.Err() != nil {
+			return nil, errStuck
+		}
+	}
+	step, resumed := f, false
+	var handle uint64
+	var responses []byte
+	for {
+		out, io, err := c.step(ctx, token, tokenErr, step)
+		if resumed {
+			// The resume step wipes its responses when it runs; when it
+			// never ran (its caller gave up waiting for the client, or the
+			// client closed meanwhile) they are wiped here.
+			wipe(responses)
+		}
+		if errors.Is(err, errLockWait) {
+			// The step never ran: a paused operation is still the
+			// guest's to drop.
+			if resumed {
+				c.abort(handle)
+			}
+			return nil, ctx.Err()
+		}
+		if io == nil {
+			return settle(ctx, out, err)
+		}
+		yield := len(io.requests) == 0
+		// A caller that gave up while the guest ran sends no request.
+		if err := ctx.Err(); err != nil {
+			io.wipe()
+			c.abort(io.handle)
+			return nil, abandoned(err, yield)
+		}
+		if yield {
+			// A yield: nothing to perform. The lock was released when the
+			// step returned, so other callers, and the garbage collector,
+			// had their turn.
+			if c.onYield != nil {
+				c.onYield()
+			}
+			responses, err = frame.Marshal([]any{})
+		} else {
+			responses, err = c.performStep(ctx, io)
+		}
+		if err != nil {
+			c.abort(io.handle)
+			return nil, err
+		}
+		// The requests ran under the caller's context, so one it cancelled
+		// came back a transport failure: the guest is not resumed with it.
+		// Nor is a yield whose caller gave up meanwhile.
+		if err := ctx.Err(); err != nil {
+			wipe(responses)
+			c.abort(io.handle)
+			return nil, abandoned(err, yield)
+		}
+		h, pending := io.handle, responses
+		handle, resumed = h, true
+		step = func(ctx context.Context, inst *instance) ([]byte, error) {
+			defer wipe(pending)
+			return inst.call(ctx, inst.resume, scalar(h), buf(pending))
+		}
+	}
+}
+
+// performStep performs a paused operation's requests. A panic in the
+// caller's RoundTripper, which performStep raises again on this goroutine,
+// aborts the operation before it goes on up: a caller that recovers it, as
+// net/http does in each handler, would otherwise leave the operation
+// paused in the guest, holding its plaintext and keys and one of the
+// guest's maxPaused slots, and one paused in se_cipher_init would refuse
+// every later init.
+func (c *Client) performStep(ctx context.Context, io *ioStep) ([]byte, error) {
+	done := false
+	defer func() {
+		if !done {
+			c.abort(io.handle)
+		}
+	}()
+	responses, err := c.transport.performStep(ctx, io)
+	done = true
+	return responses, err
+}
+
+// abandoned is how an operation fails when its caller gave up at a pause:
+// with the context's error, ctxErr. A pause that asked for requests also
+// matches ErrTransport, because they were sent or about to be. A yield
+// asked for none, so its error is the context's alone, as it would be had
+// the batch run to its end in one step (see settle).
+func abandoned(ctxErr error, yield bool) error {
+	if yield {
+		return ctxErr
+	}
+	return fmt.Errorf("%w: %w", ctxErr, ErrTransport)
+}
+
+// settle is how an operation ends for its caller. A call that failed after
+// its context ended failed because of it, or as good as: the caller asks
+// errors.Is(err, context.Canceled) or DeadlineExceeded, and the cause
+// stays matchable too. A call that succeeded after its context ended fails
+// as well: work the guest does without the network (a query term, a batch
+// under a cached key) runs on through a cancellation, and the caller was
+// promised the context's error. The output nobody will read is wiped.
+func settle(ctx context.Context, out []byte, err error) ([]byte, error) {
+	ctxErr := ctx.Err()
+	if err != nil {
+		if ctxErr != nil && !errors.Is(err, ctxErr) {
+			err = fmt.Errorf("%w: %w", ctxErr, err)
+		}
+		return nil, err
+	}
+	if ctxErr != nil {
+		wipe(out)
+		return nil, ctxErr
+	}
+	return out, nil
+}
+
+// fetchToken fetches an operation's token under its caller's context, and
+// stops when the client is wedged. A stopped fetch also lets go of the
+// credentials, so a Close of the wedged client does not wait for it.
+func (c *Client) fetchToken(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(c.wedged, cancel)
+	defer stop()
+	return c.transport.fetchToken(ctx)
+}
+
+// wedge marks the client unusable while a stuck step holds its lock.
+func (c *Client) wedge() { c.markWedged() }
+
+// abort drops a paused operation in the guest, for a caller that gave up
+// on it between steps. It waits for the lock however long that takes, and
+// runs under no deadline: the operation's plaintext and keys are wiped
+// only when it is dropped.
+//
+// A wedged client is the exception: the step holding the lock may never
+// return, and the paused operation is dropped with the instance.
+func (c *Client) abort(handle uint64) {
+	if c.mu.AcquireUnless(context.Background(), c.wedged.Done()) != nil {
+		return
+	}
+	defer c.mu.Unlock()
+	if c.closed || c.inst.module.IsClosed() {
+		return
+	}
+	ctx := context.Background()
+	_, _ = c.inst.call(ctx, c.inst.abort, scalar(handle))
+}
+
+// errLockWait marks a step that never ran because its caller's context
+// ended while it waited for the client.
+var errLockWait = errors.New("encrypt: the caller's context ended waiting for the client")
+
+// errStuck is how a call fails, and how Close fails while the call still
+// runs, once a call ran on long after its caller's context ended (see
+// step). It matches ErrState.
+var errStuck = fmt.Errorf("%w: %w, and the client is closed", ErrState, guest.ErrStuck)
+
+// step runs one step of an operation on the instance under the client's
+// lock: the operation's output when it finishes, or its next step when it
+// pauses, taken from the guest before the lock is released (a host reads a
+// step before it runs any other).
+//
+// The caller's context bounds the wait for the lock, and is refused if it
+// has already ended, so a step whose caller timed out in the queue never
+// reaches the guest. The guest then runs under guest.Detach, never the
+// caller's context: the caller's context reaches only the host functions
+// (guest.Caller), so one caller giving up cancels its own requests and
+// nothing else.
+//
+// The client is closed, so later calls are ErrState rather than a runtime
+// error, when the guest's state is unknown. A guest that trapped is one:
+// it builds with panic-as-abort, so a trap is an abort mid-export, after
+// which its keys are better wiped than reused. A guest still running
+// c.stuck after its caller's context ended is the other: Detach's context
+// ends with guest.ErrStuck, and the client is wedged at that moment, so
+// that every caller waiting for the lock, and every later one, fails with
+// ErrState rather than wait on a step nothing can interrupt. The runtime
+// is built without WithCloseOnContextDone (see newInstance), so the step
+// itself runs on, and its own caller waits for it. If it returns, the
+// instance is released here, and its key material goes with its memory.
+func (c *Client) step(ctx context.Context, token string, tokenErr error, f stepFunc) ([]byte, *ioStep, error) {
+	if err := c.mu.AcquireUnless(ctx, c.wedged.Done()); err != nil {
+		if errors.Is(err, guest.ErrAbandoned) {
+			return nil, nil, errStuck
+		}
+		return nil, nil, fmt.Errorf("%w: %w", errLockWait, err)
+	}
 	defer c.mu.Unlock()
 	if c.closed || c.inst.module.IsClosed() {
 		c.closed = true
-		return nil, ErrState
+		return nil, nil, ErrState
 	}
 	growth := c.inst.mem.GrowthRefusal()
 	if c.transport != nil {
-		c.transport.tokenErr = nil
+		c.transport.held, c.transport.fetchErr, c.transport.tokenErr = token, tokenErr, nil
+		defer func() { c.transport.held, c.transport.fetchErr = "", nil }()
 	}
-	out, err := f(c.inst)
-	switch {
-	case c.inst.module.IsClosed():
-		c.closed = true
-		if err == nil {
-			err = ErrState
+	run, done := guest.Detach(ctx, c.stuck)
+	// The watchdog: wedge the client the moment the backstop fires, while
+	// the step may still be running, so nobody queues behind it.
+	stopWatch := context.AfterFunc(run, func() {
+		if guest.Stuck(run) {
+			c.wedge()
 		}
-		err = fmt.Errorf("%w: interrupted call closed the client", err)
+	})
+	out, err := f(run, c.inst)
+	var io *ioStep
+	if errors.Is(err, guest.ErrNeedsIO) {
+		// A step that cannot be read cannot be resumed; the guest drops
+		// the operation at shutdown, and refuses new pauses past its cap.
+		io, err = c.inst.takeIO(run)
+	}
+	done()
+	stopWatch()
+	switch {
+	case guest.Stuck(run) || c.inst.module.IsClosed():
+		// The step outlived the backstop. It has returned now, so no guest
+		// code is running and the release is immediate: the client is
+		// already unusable, so its instance goes, with its memory wiped,
+		// as Close would release it. A step it paused is dropped with the
+		// instance; its requests carry the bearer token and key-material
+		// contexts, so they are wiped here, as drive wipes them on every
+		// other path that drops a step.
+		c.wedge()
+		wipe(out)
+		if io != nil {
+			io.wipe()
+		}
+		out, io = nil, nil
+		_ = c.release()
+		if err == nil {
+			err = errStuck
+		} else {
+			err = fmt.Errorf("%w: %w", errStuck, err)
+		}
 	case errors.Is(err, errGuestTrap):
 		// No guest code is running (f has returned), so the close is
 		// immediate: the module's memory is wiped and freed here.
@@ -439,7 +830,7 @@ func (c *Client) call(ctx context.Context, f func(*instance) ([]byte, error)) ([
 		}
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return out, nil
+	return out, io, nil
 }

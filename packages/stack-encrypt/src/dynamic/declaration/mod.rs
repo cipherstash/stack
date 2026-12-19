@@ -1,0 +1,312 @@
+//! A declaration that is read from data: [`DynamicDeclaration`].
+//!
+//! | File | What it has |
+//! |---|---|
+//! | `ciphertext` | A ciphertext and its context, as data |
+//! | `path` | The paths, as a list of segments |
+//! | `maybe_labelled` | A path, a partition or a bind, with or without a label |
+//! | `value` | The value of a partition or a bind, as data |
+//! | `serialize` | A declaration in Rust, written as data |
+
+mod ciphertext;
+mod maybe_labelled;
+mod path;
+mod serialize;
+mod value;
+
+use recipher_aead::decrypt::Either;
+use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
+use serde::{Deserialize, Serialize};
+use vitaminc_protected::OpaqueDebug;
+
+pub use ciphertext::DynamicCiphertext;
+pub use serialize::NotDynamic;
+pub use value::DynamicValue;
+
+use crate::__private::PrivateTrait;
+use crate::cipher::CipherRef;
+use crate::context::OuterContext;
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
+use crate::encrypt::traits::stage_any_shape;
+use crate::encrypt::{
+    passthrough, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Passthrough,
+    PathLabelling, WalkError,
+};
+use crate::{KeysetCipher, Pending, StackCipherText};
+
+/// A declaration that is read from data.
+///
+/// A declaration in Rust has its shape in its type:
+/// `ciphertext().path(..).partition(..)`. A language adapter does not have
+/// that type. It sends the declaration as data, and serde reads the data
+/// into this type.
+///
+/// The data is a [`Declaration`], as a declaration in Rust is. Each component
+/// of its context is added by the adapter that adds it in Rust. So the
+/// two give the same context for the same paths, partition and bind.
+///
+/// | To | Call |
+/// |---|---|
+/// | Encrypt | [`encrypt`](EncryptionDeclaration::encrypt) |
+/// | Decrypt | [`decrypt`](DecryptionDeclaration::decrypt) |
+///
+/// The data has its whole context. So it takes no path, partition or bind
+/// from a method:
+///
+/// ```compile_fail
+/// use stack_encrypt::dynamic::DynamicDeclaration;
+/// use stack_encrypt::encrypt::Declaration as _;
+/// use stack_encrypt::segment;
+///
+/// fn with_a_path(data: DynamicDeclaration) {
+///     let declaration = data.path(segment!("users"));
+/// }
+/// ```
+///
+/// The data can be a passthrough. A passthrough is not a side of a
+/// [`zip`](Declaration::zip), so this type is not one either. A
+/// [`DynamicCiphertext`] is:
+///
+/// ```compile_fail
+/// use stack_encrypt::dynamic::DynamicDeclaration;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+///
+/// fn with_another(data: DynamicDeclaration) {
+///     let both = data.zip(ciphertext());
+/// }
+/// ```
+///
+/// # Where the data differs from a declaration in Rust
+///
+/// The data runs the code of a declaration in Rust: the same adapters,
+/// the same operations and the same calls. It differs only in these
+/// places:
+///
+/// | In Rust | With the data | Why |
+/// |---|---|---|
+/// | A rule is checked when the program compiles: the order of the context, the kind of a partition or a bind, a segment that is plain, a value that is not empty | The same rules are checked when the data is read. serde refuses data that breaks one | The data does not exist before the program runs |
+/// | `path`, `partition` and `bind` add to the context | Those methods do not compile on the data | The data has its whole context. A method would add its value after the bind |
+/// | A declaration with a ciphertext is a side of a `zip` | `zip` does not compile on this type. It compiles on a [`DynamicCiphertext`] | The data says its operation only when the program runs, and it can be a passthrough |
+/// | A [`given`](crate::context::given()) value comes with each call. Its type cannot be empty | Each value is in the data | The data has no form yet for a value that comes with a call. That form is not built |
+/// | A label can be `given`. At decryption, the encrypted value then gives its value, and [`expect`](crate::decrypt::DecryptCall::expect) says what the caller expects | A label has its value in the data. At decryption, the label must be that value. `expect` does not compile on the data | The data has no `given` value yet. So the value in the data is what the caller expects |
+/// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |
+/// | The walk stages the value for the one operation | The staged value has a place for each operation, and the walk fills one | The data says its operation only when the program runs |
+/// | A value has a type, and the type gives its form in a context | serde reads the value. JSON has no width for an integer, so a JSON number is read as 64 bits wide. A frame keeps the width. A value is written only in a form that reads back as the same value: see [`DynamicValue`] | The data has no Rust type |
+/// | A partition or a bind takes an integer of any width | An integer of 8, 16 or 128 bits has no form as data. [`from_declaration`](DynamicDeclaration::from_declaration) refuses it with [`NotDynamic::Value`] | Which widths the data takes is not decided |
+///
+/// # The form of the data
+///
+/// As JSON, a declaration is one of these:
+///
+/// ```json
+/// { "ciphertext": {
+///     "path": ["users", "email"],
+///     "partition": { "tenant_id": 42 },
+///     "bind": { "unique_id": 9 }
+/// } }
+/// ```
+///
+/// ```json
+/// "passthrough"
+/// ```
+///
+/// | Key | Needed | What it is |
+/// |---|---|---|
+/// | `path` | Yes | One or more plain segments |
+/// | `partition` | No | One kind of partition, by its name, with its value |
+/// | `bind` | No | One kind of bind, by its name, with its value |
+///
+/// The data has no order to get wrong. A value in the clear has no place
+/// for a context.
+///
+/// Each of the three can be a [label](crate::context::label()). A label
+/// is the same data under the key `label`:
+///
+/// ```json
+/// { "ciphertext": {
+///     "path": { "label": ["users", "email"] },
+///     "partition": { "label": { "tenant_id": 42 } },
+///     "bind": { "label": { "unique_id": 9 } }
+/// } }
+/// ```
+///
+/// A labelled path, partition or bind runs the code of
+/// [`label(..)`](crate::context::label()) in Rust. Encryption writes the
+/// same label node. At decryption, the label of the encrypted value must
+/// be the value in the data.
+///
+/// # Examples
+///
+/// ```
+/// use stack_encrypt::dynamic::DynamicDeclaration;
+///
+/// let email: DynamicDeclaration = serde_json::from_str(
+///     r#"{ "ciphertext": { "path": ["users", "email"], "partition": { "tenant_id": 42 } } }"#,
+/// )?;
+/// # let _ = email;
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+///
+/// The data encrypts and decrypts with the calls of a declaration in
+/// Rust:
+///
+/// ```
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+/// use stack_encrypt::dynamic::DynamicDeclaration;
+/// use stack_encrypt::encrypt::EncryptionDeclaration as _;
+/// use stack_encrypt::StackCipher;
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// let email: DynamicDeclaration =
+///     serde_json::from_str(r#"{ "ciphertext": { "path": ["users", "email"] } }"#)
+///         .expect("the data is a declaration");
+///
+/// let encrypted = email
+///     .clone()
+///     .encrypt("ada@example.com", &cipher.default_keyset())
+///     .await?;
+/// let opened: String = email.decrypt(encrypted, &cipher).await?;
+///
+/// assert_eq!(opened, "ada@example.com");
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
+///
+/// A declaration in Rust is written as the same data:
+///
+/// ```
+/// use stack_encrypt::context::TenantId;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// let email = ciphertext()
+///     .path(segment!("users"))
+///     .path(segment!("email"))
+///     .partition(TenantId(42u64));
+///
+/// assert_eq!(
+///     serde_json::to_string(&email)?,
+///     r#"{"ciphertext":{"path":["users","email"],"partition":{"tenant_id":42}}}"#,
+/// );
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicDeclaration {
+    /// The value is encrypted, under the context in the data.
+    Ciphertext(#[non_sensitive] DynamicCiphertext),
+    /// The value is kept in the clear. It has no context.
+    Passthrough,
+}
+
+impl PrivateTrait for DynamicDeclaration {}
+
+/// The data has each of its values today. So no call gives a value. The
+/// data has no form yet for a [`given`](crate::context::given()) value.
+impl Declaration for DynamicDeclaration {
+    type GivenPartitions = ();
+    type GivenBinds = ();
+
+    fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
+        match self {
+            Self::Ciphertext(data) => data.to_dynamic(outer),
+            Self::Passthrough => passthrough().to_dynamic(outer),
+        }
+    }
+}
+
+/// The steps of the operation that the data says.
+///
+/// The operation is known only when the program runs. So the staged value
+/// has a place for each operation, and the walk fills one of them.
+impl EncryptFold for DynamicDeclaration {
+    type StagedPlaintext = (
+        <DynamicCiphertext as EncryptFold>::StagedPlaintext,
+        <Passthrough as EncryptFold>::StagedPlaintext,
+    );
+    type Sink<'s> = Either<
+        <DynamicCiphertext as EncryptFold>::Sink<'s>,
+        <Passthrough as EncryptFold>::Sink<'s>,
+    >;
+
+    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
+        match self {
+            Self::Ciphertext(data) => Either::Left(data.sink(&mut staged.0)),
+            Self::Passthrough => Either::Right(EncryptFold::sink(&Passthrough, &mut staged.1)),
+        }
+    }
+
+    fn fold_encrypt<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
+        match self {
+            Self::Ciphertext(data) => data.fold_encrypt(staged.0, cipher, outer),
+            Self::Passthrough => passthrough().fold_encrypt(staged.1, cipher, outer),
+        }
+    }
+}
+
+/// The step of the operation that the data says.
+impl DecryptFold for DynamicDeclaration {
+    type DecryptPartitions = ();
+    type DecryptBinds = ();
+
+    fn fold_decrypt<'a, K>(
+        self,
+        encrypted: &mut StackCipherText,
+        cipher: CipherRef<'a, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
+        match self {
+            Self::Ciphertext(data) => data.fold_decrypt(encrypted, cipher, outer),
+            Self::Passthrough => passthrough().fold_decrypt(encrypted, cipher, outer),
+        }
+    }
+}
+
+/// The data takes no path. So only
+/// [`PathDeclaration`](crate::encrypt::PathDeclaration) refuses one.
+impl<Segment> PathLabelling<Segment> for DynamicDeclaration {}
+
+/// A ciphertext as data always has a path, and a passthrough needs no
+/// context. So the data can encrypt.
+impl EncryptionDeclaration for DynamicDeclaration {}
+
+/// For the same reasons, the data can decrypt.
+impl DecryptionDeclaration for DynamicDeclaration {}
+
+/// The data names its operation only when the code runs, so the data
+/// takes a value of any shape. The operation checks the value when the
+/// code runs. A ciphertext in the data takes a scalar or a null, and
+/// refuses any other shape. A passthrough in the data takes every shape.
+impl<V> Encrypts<V> for DynamicDeclaration
+where
+    V: Encrypt,
+{
+    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+        stage_any_shape(self, value, staged)
+    }
+}
+
+/// The data decrypts into any type for the compiler. The value is checked
+/// against the type when the code runs.
+impl<T> Decrypts<T> for DynamicDeclaration where T: Decrypt {}
+
+#[cfg(test)]
+mod tests;

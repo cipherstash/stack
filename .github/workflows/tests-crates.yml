@@ -21,8 +21,19 @@ on:
       - packages/stack-profile/**
       - packages/stack-kms/**
       - packages/stack-encrypt/**
+      - conformance/stack-encrypt/**
+      - conformance/recipher-aead/**
       - packages/stack-encrypt-derive/**
+      - packages/stack-encrypt-jsonpath/**
       - packages/stack-guest-abi/**
+      - packages/recipher-aead/**
+      - packages/vitaminc-aead/**
+      - packages/recipher-frame/**
+      - packages/recipher-derive/**
+      - packages/recipher-normalize/**
+      - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
       - languages/typescript/packages/stack-auth-wasm/**
@@ -36,6 +47,7 @@ on:
       - .cargo/config.toml
       - .config/nextest.toml
       - pnpm-lock.yaml
+      - lychee.toml
       - .github/workflows/tests-crates.yml
   push:
     branches: [main]
@@ -44,8 +56,19 @@ on:
       - packages/stack-profile/**
       - packages/stack-kms/**
       - packages/stack-encrypt/**
+      - conformance/stack-encrypt/**
+      - conformance/recipher-aead/**
       - packages/stack-encrypt-derive/**
+      - packages/stack-encrypt-jsonpath/**
       - packages/stack-guest-abi/**
+      - packages/recipher-aead/**
+      - packages/vitaminc-aead/**
+      - packages/recipher-frame/**
+      - packages/recipher-derive/**
+      - packages/recipher-normalize/**
+      - packages/vitaminc-normalize/**
+      - packages/vitaminc-prf/**
+      - packages/vitaminc-ore/**
       - languages/typescript/packages/auth/**
       - languages/typescript/packages/profile/**
       - languages/typescript/packages/stack-auth-wasm/**
@@ -56,6 +79,7 @@ on:
       - .cargo/config.toml
       - .config/nextest.toml
       - pnpm-lock.yaml
+      - lychee.toml
       - .github/workflows/tests-crates.yml
   workflow_dispatch: {}
 
@@ -128,11 +152,24 @@ jobs:
       - name: nextest
         run: mise x --env test -- cargo nextest run --locked --workspace --all-features
 
+      # The run above turns every feature on at once; this tests the AEAD
+      # crates' optional features one at a time.
+      - name: recipher-aead feature combinations
+        run: mise run test:recipher-aead:features
+
+      # The run above tests stack-encrypt's leaf cipher with aws-lc-rs only.
+      # This tests it with the RustCrypto backend that wasm32 builds use, and
+      # runs the heap_hygiene test with it.
+      - name: stack-encrypt with the RustCrypto backend
+        run: mise run test:stack-encrypt:rust-crypto
+
       - name: doctests
         run: mise run test:doc
 
       # Rustdoc with warnings as errors, one `doc:<crate>` task per crate.
       # `test:doc` runs the examples; only this sees a broken intra-doc link.
+      # Each task builds the public docs, then the docs of private items too,
+      # so a broken link in a private module's docs also fails.
       - name: rustdoc
         run: mise run doc
 
@@ -142,19 +179,316 @@ jobs:
         run: cargo build --locked -p stack-encrypt --examples
 
       # The crates release-plz publishes. `--dry-run` packages and compiles
-      # each the way crates.io would (all five together, so each resolves the
+      # each the way crates.io would (all together, so each resolves the
       # others from cargo's temporary local registry rather than from
       # crates.io), catching a publish-blocker on the PR instead of in
       # release-crates on main: missing metadata, a runtime path dependency
       # with no `version`, or a crate that uses API its dependency's packaged
       # source does not have yet. stack-profile and stack-auth are in the list
-      # because stack-kms and stack-encrypt depend on them: without them, cargo
-      # resolves the published versions, which lag the tree. No token.
-      # `--allow-dirty` tolerates files earlier steps leave in the tree. Once a
-      # version is on crates.io, cargo warns rather than fails on a dry run of
-      # it.
+      # because stack-kms depends on them: without them, cargo resolves the
+      # published versions, which lag the tree. No token. `--allow-dirty`
+      # tolerates files earlier steps leave in the tree. Once a version is on
+      # crates.io, cargo warns rather than fails on a dry run of it.
+      #
+      # stack-encrypt is not in the list. A packaged crate has no
+      # `[patch.crates-io]` table. So its vitaminc-prf and vitaminc-ore come
+      # from crates.io, and depend on vitaminc-aead and vitaminc-normalize
+      # from crates.io too. Stack Encrypt passes those two crates the types of
+      # recipher-aead and recipher-normalize. The types differ, so the
+      # packaged build cannot compile.
+      #
+      # Publishing the recipher crates does not change that. Only releases of
+      # vitaminc-prf and vitaminc-ore against the recipher crates change it.
+      # So the step leaves stack-encrypt out and says so in a warning, on
+      # every run. Its result does not change on the day the recipher crates
+      # are published.
+      #
+      # One failure is a warning, not an error. It is a dependency named in
+      # `awaiting_publish` that crates.io does not have at the version the
+      # tree needs. Each entry is `name@version`: a crate of this workspace,
+      # and the version in the tree that is not published yet. No packaged
+      # build can resolve that crate until it is.
+      #
+      # The list is empty today: no crate in the list above depends on a
+      # version that is not on crates.io yet.
+      #
+      # The step reads two wordings of that failure in the output of cargo:
+      #
+      # - "no matching package named": crates.io has no crate of that name.
+      # - "failed to select a version for the requirement", followed by
+      #   "candidate versions found which didn't match": crates.io has the
+      #   name at other versions only. That happens once a name is reserved
+      #   with an early version. The requirement has to name the version in
+      #   the entry. A requirement for any other version fails the step, so an
+      #   entry cannot outlive the version it waits for.
+      #
+      # `cargo publish` refuses the crate that needs one at release time, so
+      # nothing can ship by mistake. The step drops the crate that needs it,
+      # with a warning. It then packages the rest again, so they are still
+      # verified.
+      #
+      # Any other failure fails the step. That includes a version that was
+      # published and then yanked, and a dependency on a crate that is
+      # `publish = false` for good, such as stack-guest-abi. Remove an entry
+      # once its version is on crates.io.
       - name: Verify the stack-* crates package cleanly for crates.io
-        run: cargo publish --locked --dry-run --allow-dirty -p stack-profile -p stack-auth -p stack-kms -p stack-encrypt-derive -p stack-encrypt
+        run: |
+          set -euo pipefail
+          crates=(stack-profile stack-auth stack-kms stack-encrypt-jsonpath stack-encrypt-derive)
+          awaiting_publish=()
+          echo "::warning title=stack-encrypt not verified against crates.io::A packaged stack-encrypt builds vitaminc-prf and vitaminc-ore against crates.io's vitaminc-aead and vitaminc-normalize, whose types are not those of recipher-aead and recipher-normalize. It cannot compile until those crates are released against the recipher crates, so this step does not package it."
+          target_dir="$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.target_directory')"
+          while [ "${#crates[@]}" -gt 0 ]; do
+            args=()
+            for crate in "${crates[@]}"; do args+=(-p "$crate"); done
+            # cargo's own status is kept in `status`: `|| status=$?` reads it
+            # before anything else runs.
+            status=0
+            out="$(cargo publish --locked --dry-run --allow-dirty "${args[@]}" 2>&1)" || status=$?
+            printf '%s\n' "$out"
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            missing="$(sed -n 's/^ *no matching package named `\([^`]*\)` found$/\1/p' <<<"$out" | head -n 1)"
+            # The requirement cargo could not meet, such as
+            # `recipher-frame = "^0.10.0"`, and the version it names. Both stay
+            # empty when crates.io has no crate of that name.
+            requirement=""
+            wanted=""
+            if [ -z "$missing" ] && grep -q "^ *candidate versions found which didn't match" <<<"$out"; then
+              requirement="$(sed -n 's/^ *failed to select a version for the requirement `\([^`]*\)`.*$/\1/p' <<<"$out" | head -n 1)"
+              missing="${requirement%% = *}"
+              wanted="${requirement#* = }"
+              wanted="${wanted//\"/}"
+              wanted="${wanted#^}"
+              wanted="${wanted#=}"
+            fi
+            needs="$(sed -n 's/^ *required by package `\([^ `]*\) v.*$/\1/p' <<<"$out" | head -n 1)"
+            awaiting=0
+            awaited=""
+            for entry in "${awaiting_publish[@]}"; do
+              if [ "${entry%@*}" = "$missing" ] && { [ -z "$wanted" ] || [ "${entry#*@}" = "$wanted" ]; }; then
+                awaiting=1
+                awaited="$entry"
+              fi
+            done
+            if [ -z "$missing" ] || [ -z "$needs" ] || [ "$awaiting" -eq 0 ]; then
+              exit "$status"
+            fi
+            remaining=()
+            for crate in "${crates[@]}"; do
+              if [ "$crate" != "$needs" ]; then remaining+=("$crate"); fi
+            done
+            if [ "${#remaining[@]}" -eq "${#crates[@]}" ]; then
+              exit "$status"
+            fi
+            echo "::warning title=${needs} not verified against crates.io::${needs} depends on ${awaited}, a crate of this workspace at a version that is not on crates.io yet, so it cannot be packaged against crates.io. cargo publish refuses ${needs} until ${awaited} is published. The other crates are verified without it."
+            crates=("${remaining[@]}")
+            # The attempt left its temporary registry of packaged crates
+            # behind; the next one must start without it, or cargo finds a
+            # crate there with no checksum and stops.
+            rm -rf -- "${target_dir}/package"
+          done
+
+      # The four crates moved from cipherstash/vitaminc. Their owner publishes
+      # them by hand, and release-plz leaves them alone.
+      #
+      # The four are packaged together, in a run of their own, so each
+      # resolves the others from cargo's temporary local registry. Until
+      # the first 0.10.0 is published, crates.io has only a 0.1.0 of each,
+      # with no code. After that, cargo warns rather than fails on a dry run
+      # of a published version. So the result does not change on that day.
+      # No failure is tolerated.
+      - name: Verify the recipher crates package cleanly for crates.io
+        run: |
+          set -euo pipefail
+          cargo publish --locked --dry-run --allow-dirty \
+            -p recipher-derive -p recipher-aead -p recipher-normalize -p recipher-frame
+
+  # `sha2` picks its SHA-256 and SHA-512 code at run time from the CPU, and
+  # the `rust` job above runs only on x86_64. This runs three stack-encrypt
+  # tests on an aarch64 runner, where `sha2` uses the SHA2 and SHA3
+  # instructions. `sha2_known_answers` checks `sha2` 0.11 against NIST's test
+  # vectors. It does not check the `sha2` 0.10 that stack-kms and stack-auth
+  # use. `term_bytes` and `frozen_bytes` pin derivations that go through
+  # HMAC-SHA256, so they check HMAC on the same CPU. `--no-capture` puts the
+  # CPU features the test prints in the log.
+  #
+  # It runs when this workflow does: on a change to stack-encrypt, Cargo.lock,
+  # this workflow or the other paths at the top of this file.
+  sha2-aarch64:
+    name: SHA-2 known answers on aarch64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-D warnings"
+      # nextest is pinned in mise.test.toml. mise loads that file only in the
+      # test environment. This job calls cargo itself, not through `mise run`
+      # or `mise x`. So mise-action installs only what install_args names.
+      # cargo-binstall fetches a prebuilt nextest.
+      MISE_ENV: test
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4
+        with:
+          version: 2026.4.0
+          install: true
+          working_directory: .
+          install_args: rust cargo-binstall cargo:cargo-nextest
+          cache: true
+          # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
+          cache_key_prefix: mise-v1-ubuntu-2404
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+
+      - name: sha2_known_answers, term_bytes and frozen_bytes
+        run: >-
+          cargo nextest run --locked -p stack-encrypt --all-features
+          --test sha2_known_answers --test term_bytes --test frozen_bytes
+          --no-capture
+
+  # recipher-aead's tests on wasm32-wasip1, the target the Go guests build
+  # for, with wasmtime as the test runner. The task says which tests it
+  # skips and why.
+  recipher-aead-wasip1:
+    name: recipher-aead tests on wasm32-wasip1
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-D warnings"
+      # wasmtime is pinned in mise.test.toml, which mise loads only in the
+      # test environment.
+      MISE_ENV: test
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      # No install_args, as in `rust`: this installs (and caches) the whole
+      # test toolset, wasmtime with it.
+      - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4
+        with:
+          version: 2026.4.0
+          install: true
+          working_directory: .
+          cache: true
+          # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
+          cache_key_prefix: mise-v1-ubuntu-2404
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+
+      - name: recipher-aead tests on wasm32-wasip1 (wasmtime)
+        run: mise run test:recipher-aead:wasip1
+
+  # stack-encrypt's unit tests on wasm32-wasip1, with wasmtime as the test
+  # runner. The leaf cipher is the RustCrypto backend on this target. The
+  # task says which tests it runs and why.
+  stack-encrypt-wasip1:
+    name: stack-encrypt unit tests on wasm32-wasip1
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-D warnings"
+      # wasmtime is pinned in mise.test.toml, which mise loads only in the
+      # test environment.
+      MISE_ENV: test
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      # No install_args, as in `rust`: this installs (and caches) the whole
+      # test toolset, wasmtime with it.
+      - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4
+        with:
+          version: 2026.4.0
+          install: true
+          working_directory: .
+          cache: true
+          # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
+          cache_key_prefix: mise-v1-ubuntu-2404
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+
+      - name: stack-encrypt unit tests on wasm32-wasip1 (wasmtime)
+        run: mise run test:stack-encrypt:wasip1
+
+  # rustdoc checks intra-doc links but never fetches a URL, so this checks
+  # the web links in the crates' docs with lychee. It reads every crate under
+  # packages/ except EQL, which has its own docs checks. lychee.toml holds
+  # the shared settings and the addresses CI cannot fetch.
+  doc-links:
+    name: links in the Rust docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      # A Rust file is mostly code, and its test strings hold URLs that are
+      # not links (`http://localhost:3001/`, `https://kms/0`). This copies
+      # only the doc comments of each file, as Markdown, to one file per
+      # source file. Every other line becomes blank, so a reported line
+      # number is the line in the source.
+      - name: Extract the doc comments
+        run: |
+          out="$RUNNER_TEMP/rust-docs"
+          git ls-files -z 'packages/*.rs' ':(exclude)packages/eql' |
+            while IFS= read -r -d '' file; do
+              mkdir -p "$out/$(dirname "$file")"
+              awk '{
+                if (match($0, /^[ \t]*\/\/[\/!]/)) {
+                  line = substr($0, RLENGTH + 1)
+                  sub(/^ /, "", line)
+                  print line
+                } else {
+                  print ""
+                }
+              }' "$file" > "$out/$file.md"
+            done
+
+      # lychee from its release, checked against the SHA-256 of that release
+      # asset (the `digest` GitHub records for it), so the binary that runs
+      # is the one that was reviewed. To move to a new version, change both
+      # lines together.
+      - name: Install lychee
+        env:
+          LYCHEE_VERSION: v0.24.2
+          LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/lychee"
+          mkdir -p "$dir"
+          asset=lychee-x86_64-unknown-linux-gnu.tar.gz
+          curl -sSfL -o "$dir/$asset" \
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-${LYCHEE_VERSION}/${asset}"
+          echo "${LYCHEE_SHA256}  $dir/$asset" | sha256sum --check --strict
+          tar -xzf "$dir/$asset" -C "$dir" --strip-components=1 lychee-x86_64-unknown-linux-gnu/lychee
+          echo "$dir" >> "$GITHUB_PATH"
+
+      # The doc comments' intra-doc links (`crate::Foo`) read as relative
+      # file paths, which rustdoc checks already, so only web links are
+      # checked here.
+      - name: Check the web links in the doc comments
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          lychee --config lychee.toml
+          --scheme https --scheme http
+          "$RUNNER_TEMP/rust-docs/**/*.md"
+
+      # The crates' Markdown: READMEs (some are a crate's docs), changelogs,
+      # ADRs and guides. Links to files in the repository are checked too.
+      - name: Check the links in the crates' Markdown
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: lychee --config lychee.toml 'packages/*/**/*.md'
 
   node-bindings:
     name: node bindings, napi typings, stack-auth-wasm

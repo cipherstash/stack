@@ -57,6 +57,7 @@ mod auth_strategy_fn;
 mod clock;
 mod error;
 mod service_token;
+mod strategy_kind;
 mod token;
 mod token_store;
 mod transport;
@@ -74,6 +75,7 @@ mod device_session_refresher;
 mod device_session_strategy;
 mod oidc_federation_strategy;
 mod oidc_refresher;
+mod refresh_schedule;
 mod refresher;
 
 pub use error::StoreError;
@@ -114,13 +116,21 @@ mod test_support;
 pub use access_key::{AccessKey, InvalidAccessKey};
 pub use access_key_strategy::{AccessKeyStrategy, AccessKeyStrategyBuilder};
 pub use auth_strategy_fn::AuthStrategyFn;
+pub use auto_refresh::RefreshDriver;
 pub use auto_strategy::{AutoStrategy, AutoStrategyBuilder};
 pub use device_session_strategy::{DeviceSessionStrategy, DeviceSessionStrategyBuilder};
-pub use oidc_federation_strategy::{OidcFederationStrategy, OidcFederationStrategyBuilder};
-pub use oidc_refresher::{OidcProvider, OidcProviderFn};
+pub use oidc_federation_strategy::{
+    profile_workspace_crn, OidcFederationStrategy, OidcFederationStrategyBuilder,
+};
+pub use oidc_refresher::{CredentialPerCall, OidcProvider, OidcProviderFn};
+pub use refresh_schedule::{
+    NextRefresh, RefreshSchedule, BACKOFF_CAP_SECS, REFRESH_AHEAD_SECS, REFRESH_FLOOR_SECS,
+    REFRESH_JITTER_SECS,
+};
 pub use service_token::ServiceToken;
 #[cfg(any(test, feature = "test-utils"))]
 pub use static_token_strategy::StaticTokenStrategy;
+pub use strategy_kind::{OwnIdentity, StrategyKind};
 pub use token::Token;
 pub use token_store::{InMemoryTokenStore, NoStore, TokenStore, TokenStoreFn};
 #[cfg(feature = "http")]
@@ -179,8 +189,9 @@ pub use cts_common::Crn;
 /// All items in this module are also re-exported at the crate root.
 pub mod auth {
     pub use crate::{
-        AccessKey, AuthError, AuthStrategy, AuthStrategyBounds, AuthStrategyFn, HttpRequest,
-        HttpResponse, HttpTransport, InvalidAccessKey, SecretToken, ServiceToken,
+        AccessKey, AuthError, AuthStrategy, AuthStrategyBounds, AuthStrategyFn,
+        CredentialAuthStrategy, HttpRequest, HttpResponse, HttpTransport, InvalidAccessKey,
+        OwnIdentity, SecretToken, ServiceToken, StrategyKind,
     };
 
     #[cfg(feature = "http")]
@@ -188,8 +199,8 @@ pub mod auth {
 
     pub use crate::{
         AccessKeyStrategy, AccessKeyStrategyBuilder, AutoStrategy, AutoStrategyBuilder,
-        DeviceSessionStrategy, DeviceSessionStrategyBuilder, OidcFederationStrategy,
-        OidcFederationStrategyBuilder, OidcProvider, OidcProviderFn,
+        CredentialPerCall, DeviceSessionStrategy, DeviceSessionStrategyBuilder,
+        OidcFederationStrategy, OidcFederationStrategyBuilder, OidcProvider, OidcProviderFn,
     };
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -254,15 +265,59 @@ pub mod store {
 ///   A token can be "expired" (in the preemptive sense) but still "usable"
 ///   (the server will still accept it).
 ///
-/// ## Concurrent refresh strategies
+/// ## Refreshing ahead of expiry
 ///
-/// The gap between "expired" and "unusable" enables two refresh modes:
+/// A token is refreshed before it expires, off the caller's path, by the
+/// rule in [`RefreshSchedule`]: its refresh is due 90 to 120 seconds before
+/// it expires (later for a token with little life left), and only while
+/// the strategy is in use, so an idle process stops asking the auth server.
+/// After a refresh fails, the next attempt waits about a second, doubling
+/// up to [`BACKOFF_CAP_SECS`], and a minute after a refusal of the account.
 ///
-/// 1. **Expiring but still usable** — The first caller triggers a background
-///    refresh. Concurrent callers receive the current (still-valid) token
-///    immediately without blocking.
-/// 2. **Fully expired** — The first caller blocks while refreshing. Concurrent
-///    callers wait until the refresh completes, then all receive the new token.
+/// On native targets an access-key or device-session strategy runs that
+/// rule on a background task on the current Tokio runtime, started by the
+/// first `get_token`. The task holds the strategy weakly and ends when it
+/// is dropped. On wasm32 there is no task: a host can keep the timer itself
+/// ([`AccessKeyStrategy::drive_refresh`]); without one, calls refresh as
+/// described below.
+///
+/// An [`OidcFederationStrategy`] has no task on any target. Each user's
+/// token is refreshed by that user's calls, as described below, so nothing
+/// renews it once their requests stop, and nothing re-exchanges a JWT that
+/// may have expired by then.
+/// The refresh floor described below does not apply to it: a call inside
+/// the 90 seconds before expiry refreshes, as with no task.
+///
+/// ## Short-lived tokens
+///
+/// A token that lasts less than 90 seconds is inside the refresh window
+/// from the moment it arrives. Its background refresh is due half way
+/// through its life, so a 60-second token is refreshed about every 30
+/// seconds while it is in use. With the default floor, calls in the first
+/// half of its life get it at once. Calls in the second half refresh it,
+/// or wait for the background refresh. Keep the floor at or below half
+/// the token's lifetime: with a larger floor, calls start waiting before
+/// the background refresh is due.
+///
+/// ## What a call does
+///
+/// - **Its token still works**: it gets that token, at once. With a
+///   background task or a host driving the refresh, it does not start or
+///   wait for one. The exception is a token with less than the refresh
+///   floor left: [`REFRESH_FLOOR_SECS`], 30 seconds unless set with
+///   [`AccessKeyStrategyBuilder::refresh_floor`] or
+///   [`DeviceSessionStrategyBuilder::refresh_floor`]. Under the floor, the
+///   call refreshes the token itself, or waits for the refresh already
+///   running. So it does not get back a token that may expire before it is
+///   used. Without a task or a host, the first call within 90 seconds of
+///   expiry refreshes and waits for its own refresh, while concurrent
+///   callers get the current token.
+/// - **The token has expired**: the first caller refreshes, and concurrent
+///   callers wait for it, then all receive the new token. If a refresh has
+///   failed and its backoff has not ended, the call fails at once with that
+///   refresh's error instead.
+/// - **There is no token yet**: the first caller authenticates, and
+///   concurrent callers wait for it.
 ///
 /// Only one refresh runs at a time, regardless of how many callers request a
 /// token concurrently.
@@ -329,6 +384,82 @@ pub trait AuthStrategy: Send {
 pub trait AuthStrategy {
     /// Retrieve a valid access token, refreshing or re-authenticating as needed.
     fn get_token(self) -> impl Future<Output = Result<ServiceToken, AuthError>>;
+}
+
+/// A strategy that issues the token for a credential handed in with the
+/// call.
+///
+/// [`AuthStrategy::get_token`] takes no argument. A strategy that issues a
+/// different token for each caller therefore has to find the caller itself,
+/// from a callback and whatever ambient state the callback reads. This trait
+/// is the direct route: the caller hands the credential over with the
+/// request, and the token it gets back is the one for that credential.
+///
+/// The credential is whatever the strategy exchanges for a token. For
+/// [`OidcFederationStrategy`] it is a JWT from an identity provider, most
+/// often that of the end user who signed in. It can also be the JWT of a
+/// service or a job.
+///
+/// A strategy implements this trait or [`AuthStrategy`], never both.
+/// [`StrategyKind`] holds that: this trait requires the kind
+/// [`CredentialPerCall`], and every `AuthStrategy` has the kind
+/// [`OwnIdentity`]. A type that implements both does not compile.
+///
+/// - A strategy that takes a credential with each call implements this
+///   trait. It has no token for a call that brings no credential, so it has
+///   no `get_token`. Code that forgets the credential does not compile.
+///   [`OidcFederationStrategy::credential_per_call`] builds one.
+/// - A strategy with an identity of its own implements [`AuthStrategy`]
+///   ([`AccessKeyStrategy`], [`DeviceSessionStrategy`], [`AutoStrategy`], and
+///   an [`OidcFederationStrategy`] built with an [`OidcProvider`]). It has
+///   no `get_token_with_credential`, so code that passes a credential does
+///   not compile against one. A credential is never ignored.
+///
+/// Like [`AuthStrategy`], it is implemented for `&T`.
+///
+// The example builds a strategy over the bundled HTTP transport, so it is
+// in the docs only with `http`. Without it, a strategy is given a transport.
+#[cfg_attr(
+    feature = "http",
+    doc = r#"# Example
+
+```
+use stack_auth::{CredentialAuthStrategy, OidcFederationStrategy, SecretToken};
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let crn = "crn:ap-southeast-2.aws:ZVATKW3VHMFG27DY".parse()?;
+// Built once, at startup. No request is made.
+let strategy = OidcFederationStrategy::credential_per_call(crn)?;
+
+// A request handler passes the JWT of the user who signed in. Awaiting
+// this future exchanges the JWT at the auth server for that user's token.
+let jwt = SecretToken::new("header.payload.signature");
+let token = (&strategy).get_token_with_credential(jwt);
+# drop(token);
+# Ok(())
+# }
+```"#
+)]
+#[cfg(not(target_arch = "wasm32"))]
+pub trait CredentialAuthStrategy: StrategyKind<Kind = CredentialPerCall> + Send {
+    /// Retrieve a valid access token for `credential`, refreshing or
+    /// re-authenticating as needed.
+    fn get_token_with_credential(
+        self,
+        credential: SecretToken,
+    ) -> impl Future<Output = Result<ServiceToken, AuthError>> + Send;
+}
+
+/// Wasm32 variant of [`CredentialAuthStrategy`]: drops the `Send` bound, as
+/// [`AuthStrategy`] does.
+#[cfg(target_arch = "wasm32")]
+pub trait CredentialAuthStrategy: StrategyKind<Kind = CredentialPerCall> {
+    /// Retrieve a valid access token for `credential`, refreshing or
+    /// re-authenticating as needed.
+    fn get_token_with_credential(
+        self,
+        credential: SecretToken,
+    ) -> impl Future<Output = Result<ServiceToken, AuthError>>;
 }
 
 /// Marker trait alias for the bounds an owned `AuthStrategy`-providing

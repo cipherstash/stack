@@ -8,15 +8,16 @@ run = [
   # compile-fail cases in a scratch cargo project, which contributes nothing to
   # this crate's coverage and only slows the instrumented run.
   "mise x --env test -- cargo llvm-cov nextest -p stack-encrypt --all-features -E 'not binary(ui)' --lcov --output-path {{config_root}}/target/stack-encrypt-lcov.info",
-  # Score every production function. Excludes test code, the examples, and the
-  # detached fuzz crate (which lives under this package's directory and would
-  # otherwise be walked as production source). `--fail-above` exits non-zero
-  # when any function's CRAP score exceeds the threshold from the workspace-root
-  # .cargo-crap.toml (30), so this gates both local runs and CI.
+  # Score every production function. Excludes test code (a `tests/` directory,
+  # and a unit test module in a file of its own: `tests.rs` or `*_tests.rs`),
+  # the examples, and the detached fuzz crate (which lives under this package's
+  # directory and would otherwise be walked as production source). `--fail-above`
+  # exits non-zero when any function's CRAP score exceeds the threshold from the
+  # workspace-root .cargo-crap.toml (30), so this gates both local runs and CI.
   # NOTE: this must stay the LAST command — the crap-crates.yml CI
   # workflow runs this task and relies on mise appending its trailing args
   # (e.g. --format github) to this `cargo crap` invocation.
-  "mise x --env test -- cargo crap --path packages/stack-encrypt --lcov {{config_root}}/target/stack-encrypt-lcov.info --exclude 'examples/**' --exclude 'fuzz/**' --exclude '**/tests/**' --fail-above",
+  "mise x --env test -- cargo crap --path packages/stack-encrypt --lcov {{config_root}}/target/stack-encrypt-lcov.info --exclude 'examples/**' --exclude 'fuzz/**' --exclude '**/tests.rs' --exclude '**/*_tests.rs' --exclude '**/tests/**' --fail-above",
 ]
 
 # Fuzz the frozen v1 leaf byte decoder (`SealedValue::from_bytes`, also
@@ -24,22 +25,22 @@ run = [
 # through, so it is the crate's widest untrusted-input parser: it must never
 # panic, and a leaf it accepts must re-encode to exactly the bytes it was
 # decoded from (the format is documented as lossless). Same flags and
-# rationale as `fuzz:access-key` in stack-auth: nightly, `--sanitizer none`
-# (pure safe Rust), and the native host triple. The fuzz crate lives in
-# `packages/stack-encrypt/fuzz/` (detached).
+# rationale as `fuzz:access-key` in stack-auth: the pinned Rust,
+# `--sanitizer none` (pure safe Rust), and the native host triple. The fuzz
+# crate lives in `packages/stack-encrypt/fuzz/` (detached).
 ["fuzz:sealed-value"]
-description = "Fuzz stack-encrypt's frozen leaf byte decoder, SealedValue::from_bytes (libFuzzer, nightly, 60s default)"
+description = "Fuzz stack-encrypt's frozen leaf byte decoder, SealedValue::from_bytes (libFuzzer, 60s default)"
 dir = "{{config_root}}/packages/stack-encrypt"
-run = "mise x --env test -- cargo +nightly fuzz run sealed_value_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+run = "mise x --env test -- cargo fuzz run sealed_value_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
 
 # Fuzz the SEM index-term byte decoders — every `from_bytes` / `TryFrom<&[u8]>`
 # a stored term comes back through (equality, match, ORE and OPE). One target
 # for all four: each is a length or range check over the same untrusted
 # slice, so a separate campaign per kind would only split the corpus.
 ["fuzz:term-decode"]
-description = "Fuzz stack-encrypt's SEM index-term byte decoders (libFuzzer, nightly, 60s default)"
+description = "Fuzz stack-encrypt's SEM index-term byte decoders (libFuzzer, 60s default)"
 dir = "{{config_root}}/packages/stack-encrypt"
-run = "mise x --env test -- cargo +nightly fuzz run term_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+run = "mise x --env test -- cargo fuzz run term_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
 
 # Fuzz the stored-record preflight (`dynamic::record::check_record`) with
 # structure-aware inputs: an `Arbitrary`-derived mirror of a plan value and
@@ -47,29 +48,72 @@ run = "mise x --env test -- cargo +nightly fuzz run term_decode --sanitizer none
 # — in particular that a passthrough under a field's `"c"` is refused, which
 # is what stops a rewritten stored tree being reported as a decrypt.
 ["fuzz:check-record"]
-description = "Fuzz stack-encrypt's stored-record preflight against a model of its rules (structure-aware, libFuzzer, nightly, 60s default)"
+description = "Fuzz stack-encrypt's stored-record preflight against a model of its rules (structure-aware, libFuzzer, 60s default)"
 dir = "{{config_root}}/packages/stack-encrypt"
-run = "mise x --env test -- cargo +nightly fuzz run check_record --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+run = "mise x --env test -- cargo fuzz run check_record --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
 
-# Fuzz fields-plan building (`FieldsBuilder::build`) over untrusted names
-# with structure-aware inputs: the context, field names, pinned identities
-# and verbs a binding takes from its caller. Building and rendering must
-# never panic, a sealed or indexed field that builds has a well-formed
-# `<context>/<identity>` label, and passthrough names, which are under no
-# label, are never refused for their text.
-["fuzz:plan-build"]
-description = "Fuzz stack-encrypt's fields-plan build over untrusted names (structure-aware, libFuzzer, nightly, 60s default)"
+# Fuzz the JSON index's wire decoders: a stored `json_tree` document and the
+# entries `->` and the walks return come back through them before anything is
+# authenticated. The base64 tags, the base85 ciphertexts (SIMD-decoded on
+# aarch64 and x86_64) and the header's frozen layout must never panic, and an
+# accepted document or entry must survive a round trip through its wire form.
+["fuzz:json-wire"]
+description = "Fuzz stack-encrypt's JSON index wire decoders: JsonDocument, JsonNode, JsonSelectorSet, JsonLeafQuery and JsonHeader (libFuzzer, 60s default)"
 dir = "{{config_root}}/packages/stack-encrypt"
-run = "mise x --env test -- cargo +nightly fuzz run plan_build --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+run = "mise x --env test -- cargo fuzz run json_wire_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+
+# Fuzz the boundary parser a language SDK's JSON document goes through
+# (`index::json::parse_text`), the engine's own: it must never panic, and it is held
+# to serde_json, reading what serde_json reads to the same value and refusing
+# only repeated members and out-of-range integers beyond it.
+["fuzz:json-text"]
+description = "Fuzz stack-encrypt's JSON text parser (json::parse_text) against serde_json (libFuzzer, 60s default)"
+dir = "{{config_root}}/packages/stack-encrypt"
+run = "mise x --env test -- cargo fuzz run json_text --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+
+# Fuzz the label parser and constructor (`Label::parse`, `Label::new`). A
+# label is often the caller's text: a binding's record keys and options, a
+# data plan's names, and a context field's value. Neither may panic, a label
+# must render back to the text it was read from, and a refusal must name a
+# segment that shows the reason the error gives.
+["fuzz:label-parse"]
+description = "Fuzz stack-encrypt's label parser and constructor, Label::parse and Label::new (libFuzzer, 60s default)"
+dir = "{{config_root}}/packages/stack-encrypt"
+run = "mise x --env test -- cargo fuzz run label_parse --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+
+# Fuzz the transport decoder of a ciphertext tree
+# (`recipher_frame::decode_ciphertext`). A binding hands a stored tree in
+# these bytes, and a label node in it is not authenticated. The decoder must
+# never panic, an accepted tree must be written back as the same bytes, and
+# the value of each label in it is read as decryption reads it.
+["fuzz:ciphertext-decode"]
+description = "Fuzz the ciphertext tree's transport decoder, with its label nodes (libFuzzer, 60s default)"
+dir = "{{config_root}}/packages/stack-encrypt"
+run = "mise x --env test -- cargo fuzz run ciphertext_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+
+# Fuzz the reader of a label's value (`context::label`'s `value_in`, through
+# the `fuzz` feature's `context::fuzz_value_in`). Decryption reads the label
+# from the encrypted value, unauthenticated. The reader must never panic, and
+# a value it reads must be written to a frame and read back as itself.
+["fuzz:label-value"]
+description = "Fuzz the reader of a label's value, the frame in a label node (libFuzzer, 60s default)"
+dir = "{{config_root}}/packages/stack-encrypt"
+run = "mise x --env test -- cargo fuzz run label_value --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
 
 # Rustdoc with warnings as errors: a broken intra-doc link or a rustdoc
-# warning fails the build. Doc *examples* are `test:doc:stack-encrypt`. Both run
-# with all features so nothing feature-gated goes unchecked; the root `doc`
-# task fans out over every `doc:<crate>`.
+# warning fails the build. It builds twice. The first build documents
+# public items only, and only it warns when a public doc links to a
+# private item. The second documents private items too, so a broken link
+# in a private module's docs fails as well. Doc *examples* are
+# `test:doc:stack-encrypt`. Both run with all features so nothing feature-gated
+# goes unchecked; the root `doc` task fans out over every `doc:<crate>`.
 ["doc:stack-encrypt"]
-description = "Build docs for stack-encrypt with all features (warnings are errors)"
+description = "Build docs for stack-encrypt with all features, public then private items (warnings are errors)"
 env = { RUSTDOCFLAGS = "-D warnings" }
-run = "cargo doc -p stack-encrypt --no-deps --all-features"
+run = [
+  "cargo doc -p stack-encrypt --no-deps --all-features",
+  "cargo doc -p stack-encrypt --no-deps --all-features --document-private-items",
+]
 
 ["test:doc:stack-encrypt"]
 description = "Run documentation tests for stack-encrypt"
@@ -83,3 +127,40 @@ run = "mise x --env test -- cargo test -p stack-encrypt --doc --all-features"
 ["mutants:stack-encrypt"]
 description = "Full mutation-testing sweep of stack-encrypt (cargo-mutants; ~60 min)"
 run = "mise x --env test -- cargo mutants -p stack-encrypt --jobs 4"
+
+# The workspace run tests the leaf cipher with aws-lc-rs, the native
+# backend. This runs the library's tests and the heap_hygiene test again
+# with the `stack_encrypt_rust_crypto` cfg. The cfg makes a native build use
+# the RustCrypto backend that wasm32 builds use. heap_hygiene checks that no
+# heap block freed while sealing or opening still holds plaintext. The cfg
+# is added to RUSTFLAGS, so the `-D warnings` that CI puts there still
+# applies. nextest is pinned in mise.test.toml.
+["test:stack-encrypt:rust-crypto"]
+description = "Test stack-encrypt's library and heap hygiene with the RustCrypto AES-256-GCM backend"
+run = 'RUSTFLAGS="$RUSTFLAGS --cfg stack_encrypt_rust_crypto" mise x --env test -- cargo nextest run --locked -p stack-encrypt --all-features --lib --test heap_hygiene'
+
+# The library's unit tests on wasm32-wasip1, the target the Go guests build
+# for, with wasmtime as the runner. On that target the leaf cipher is the
+# RustCrypto backend. A column also yields while it seals. The task runs
+# cargo under `mise x --env test`, because mise.test.toml pins wasmtime.
+#
+# The `http` feature is off, as it is in a guest: the HTTP client does not
+# build for this target. Every other feature is on.
+#
+# Only the unit tests run. The tests under `tests/` use trybuild, threads,
+# and environment variables. A program on this target has none of them.
+#
+# On wasm a panic stops the program before the test harness prints captured
+# output, so `--nocapture` keeps the message of a failed assertion.
+#
+# wasmtime gives a program 512 KiB of call stack unless it is told otherwise.
+# One test wipes a JSON document 3,000 levels deep, one call for each level,
+# and a debug build needs more stack than that for it. The runner gets 8 MiB,
+# the size of a main thread's stack on Linux.
+["test:stack-encrypt:wasip1"]
+description = "Test stack-encrypt's unit tests on wasm32-wasip1, under wasmtime"
+env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime -W max-wasm-stack=8388608" }
+run = [
+  "rustup target add wasm32-wasip1",
+  "mise x --env test -- cargo test --locked -p stack-encrypt --target wasm32-wasip1 --no-default-features --features dynamic,jiff,rust_decimal,uuid,eql-simulator,test-support,testing --lib -- --nocapture",
+]

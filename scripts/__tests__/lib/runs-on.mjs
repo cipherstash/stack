@@ -9,12 +9,16 @@ const RUN_ID_EXPRESSION = '${{ github.run_id }}'
 // Each Blacksmith size keeps its Ubuntu version on RunsOn.
 const IMAGE_FOR_CPU = { 16: 'ubuntu22-full-x64', 4: 'ubuntu24-full-x64' }
 
-/** `family: 'm8a'` is for a job that ran out of memory on c8a's 2 GB per vCPU. */
+/**
+ * `family: 'm8a'` is for a job that ran out of memory on c8a's 2 GB per vCPU.
+ * `image` sets another Ubuntu version, to match a job's Blacksmith label. The
+ * CRAP jobs ran on `blacksmith-16vcpu-ubuntu-2404`.
+ */
 export function runsOnLabel(
   cpu,
-  { family = 'c8a+m8a', runId = RUN_ID_EXPRESSION } = {},
+  { family = 'c8a+m8a', runId = RUN_ID_EXPRESSION, image: imageFor } = {},
 ) {
-  const image = IMAGE_FOR_CPU[cpu]
+  const image = imageFor ?? IMAGE_FOR_CPU[cpu]
   if (!image)
     throw new Error(`ADR 0004 names no RunsOn label with ${cpu} vCPUs`)
   return `runs-on=${runId}/family=${family}/cpu=${cpu}/image=${image}/volume=80gb/extras=s3-cache`
@@ -25,6 +29,9 @@ export const RUNS_ON_LABELS = new Set([
   runsOnLabel(4),
   runsOnLabel(16, { family: 'm8a' }),
   runsOnLabel(4, { family: 'm8a' }),
+  // The CRAP jobs (crap-crates.yml): cargo-crap's prebuilt binary needs the
+  // glibc of Ubuntu 24.04.
+  runsOnLabel(16, { image: 'ubuntu24-full-x64' }),
 ])
 
 // A guard cannot read which runner a matrix picks, so each such job is
