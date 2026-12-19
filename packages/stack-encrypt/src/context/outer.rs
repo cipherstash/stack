@@ -1,10 +1,10 @@
 //! The context that a declaration says: [`OuterContext`].
 
 use crate::context::path::PATH;
-use crate::context::{named, value_in, GivenComponents};
+use crate::context::{frame_of, named, value_in, GivenComponents};
 use crate::encrypt::outputs::StoredLabels;
 use crate::error::refusal::{self, Reason};
-use crate::{ContextPiece, Error};
+use crate::{ContextPiece, Error, PassthroughFrame};
 
 /// The accumulator of the fold of a declaration: the context that the
 /// declaration says.
@@ -327,16 +327,16 @@ impl OuterContext {
             .collect()
     }
 
-    /// The label of the path and its value, for a ciphertext or a query to
-    /// write: the list of the labelled segments, under the key `path`.
-    /// `None` when no segment of the path is a label.
-    pub(crate) fn label_of_the_path(&self) -> Option<(&'static str, ContextPiece<'static>)> {
+    /// The label of the path and its value: the list of the labelled
+    /// segments, under the key `path`. `None` when no segment of the path
+    /// is a label.
+    fn label_of_the_path(&self) -> Option<(&'static str, ContextPiece<'static>)> {
         let segments = self.path_label();
         (!segments.is_empty()).then_some((PATH, ContextPiece::List(segments)))
     }
 
-    /// Each label and its value, for a ciphertext to write beside its
-    /// output: the path, then each partition, then each bind.
+    /// Each label and its value: the path, then each partition, then each
+    /// bind.
     ///
     /// The label of the path is [`label_of_the_path`](Self::label_of_the_path).
     /// The label of a partition or a bind is its value, under its name.
@@ -349,6 +349,28 @@ impl OuterContext {
             Some((key, named::value_of(key, value).unwrap_or(value).clone()))
         });
         path.into_iter().chain(named).collect()
+    }
+
+    /// The frame of the value of each label of this context, under its key,
+    /// in the order of [`labels`](Self::labels). A ciphertext writes these
+    /// nodes after its output. A query writes them before its term.
+    ///
+    /// The context of a query has the paths and the partitions of its
+    /// declaration, and no bind. So a query has the label of the path and
+    /// the label of each partition of the stored value. Each has the same
+    /// bytes, in the same order. A query has no label of a bind, such as
+    /// `unique_id`.
+    ///
+    /// # Errors
+    ///
+    /// `label_kind` when the value of a label has no frame. No public call
+    /// reaches this refusal: the compiler refuses a label whose value has no
+    /// frame. See [`frame_of`].
+    pub(crate) fn label_frames(&self) -> Result<Vec<(&'static str, PassthroughFrame)>, Error> {
+        self.labels()
+            .into_iter()
+            .map(|(key, value)| frame_of(&value).map(|frame| (key, frame)))
+            .collect()
     }
 
     /// The paths and the partitions, in the order of a context.

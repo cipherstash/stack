@@ -56,8 +56,8 @@ where
 /// or [`Supports::query`](crate::op::Supports::query). Those methods take a
 /// [`Label`](crate::Label). The query of a field reference and the EQL
 /// types call them. A query of a declaration records nothing beside its
-/// term and the label of its path. A path segment is any text that is not
-/// empty.
+/// term and the labels of its context. See [`segment!`](crate::segment)
+/// for the text that a path segment can be.
 ///
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
