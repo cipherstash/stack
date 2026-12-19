@@ -123,26 +123,6 @@ pub(crate) fn take_label(
     }
 }
 
-/// Add each copy of a label under one of `keys` in the field `name` of an
-/// encrypted record to `copies`, with its key. Nothing is taken out of
-/// the record.
-///
-/// A copy is a label node in the outputs of a ciphertext: one of the
-/// [`FieldNodes`] of the field.
-pub(crate) fn label_copies<'e>(
-    encrypted: &'e StackCipherText,
-    name: &str,
-    keys: &[&'static str],
-    copies: &mut Vec<(&'static str, &'e PassthroughFrame)>,
-) {
-    for (node_key, node) in FieldNodes::of(encrypted, name) {
-        let key = keys.iter().find(|key| **key == node_key);
-        if let (Some(key), CipherText::Label(frame)) = (key, node) {
-            copies.push((key, frame));
-        }
-    }
-}
-
 /// Each node in the outputs of one field of a stored record, with its
 /// key. The nodes are borrowed, so nothing is taken out of the record.
 ///

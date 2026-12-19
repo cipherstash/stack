@@ -12,19 +12,21 @@ use recipher_aead::{Decrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal,
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{
-    named, value_in, AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext,
-    PathSegment, TenantId, UniqueId,
+    AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
+    TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
+use crate::encrypt::record::declared::DeclaredRecord;
 use crate::encrypt::record::sink::RecordSink;
-use crate::encrypt::record::{Has, HasNot, IsALabel, NotALabel, RecordBase, TakesAField};
+use crate::encrypt::record::{
+    Has, HasNot, IsALabel, NotALabel, RecordBase, RecordPaths, TakesAField,
+};
 use crate::encrypt::traits::walk;
 use crate::encrypt::{
     outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptCall, EncryptFold,
     EncryptionDeclaration, Encrypts, Partition, PartitionDeclaration, Passthrough, Path,
     PathLabelling, WalkError,
 };
-use crate::error::refusal::{self, Reason};
 use crate::{CipherText, ContextPiece, Encrypt, Error, KeysetCipher, Pending, StackCipherText};
 
 /// A record with one more field.
@@ -667,31 +669,47 @@ where
     }
 }
 
-/// The fields of a record, by reference: the name and the context of each.
-/// Also the labels of the record.
+/// What a record declares: the name and the context of each field, and
+/// the labels of the record.
 ///
 /// Only this crate implements this trait, and only this crate calls its
-/// methods.
+/// method.
 #[doc(hidden)]
 pub trait RecordFields {
-    /// Add the name and the context of each field to `fields`, in the order
-    /// of the declaration. A field in the clear has no context.
-    fn fields(&self, fields: &mut Vec<(&'static str, Option<ContextPiece<'static>>)>);
-
-    /// Add the key of each partition and each bind of the record that is a
-    /// label to `keys`. A label of a field's own is not added.
-    fn labels(&self, keys: &mut Vec<&'static str>);
+    /// What this record declares, in the order of the declaration. A field
+    /// in the clear has no context. A label of a field's own is not a
+    /// label of the record.
+    fn declared(&self) -> DeclaredRecord;
 }
 
-/// A record with no field yet has none to add.
-impl<R> RecordFields for R
+/// A path is not a partition or a bind. The label of a path is not the
+/// same for every field, so it is not a label of the record.
+impl<A, P> RecordFields for Path<A, P>
 where
-    R: RecordBase,
+    Self: RecordPaths,
 {
-    fn fields(&self, _: &mut Vec<(&'static str, Option<ContextPiece<'static>>)>) {}
+    fn declared(&self) -> DeclaredRecord {
+        DeclaredRecord::empty()
+    }
+}
 
-    fn labels(&self, keys: &mut Vec<&'static str>) {
-        RecordBase::labels(self, keys);
+impl<A, P> RecordFields for Partition<A, P>
+where
+    A: RecordFields,
+    P: IntoPartition,
+{
+    fn declared(&self) -> DeclaredRecord {
+        self.0.declared().with_label(self.1.label())
+    }
+}
+
+impl<A, B> RecordFields for Bind<A, B>
+where
+    A: RecordFields,
+    B: IntoBind,
+{
+    fn declared(&self) -> DeclaredRecord {
+        self.0.declared().with_label(self.1.label())
     }
 }
 
@@ -700,105 +718,10 @@ where
     A: RecordFields,
     D: FieldContext,
 {
-    fn fields(&self, fields: &mut Vec<(&'static str, Option<ContextPiece<'static>>)>) {
-        self.0.fields(fields);
-        fields.push((self.1, self.2.field_context(OuterContext::empty())));
+    fn declared(&self) -> DeclaredRecord {
+        let context = self.2.field_context(OuterContext::empty());
+        self.0.declared().with_field(self.1, context)
     }
-
-    fn labels(&self, keys: &mut Vec<&'static str>) {
-        self.0.labels(keys);
-    }
-}
-
-/// Why `record` cannot run, if it cannot.
-///
-/// The components of a record are the same for each field. So two fields
-/// have one context when the components that each field has are the same.
-/// A sealed value of one field would then open as the value of the other.
-///
-/// # Errors
-///
-/// - `duplicate_field` when two fields have one name. It names the second
-///   field;
-/// - `shared_identity` when two ciphertext fields have one context. It
-///   names the second field.
-fn refusal<R>(record: &R) -> Option<Error>
-where
-    R: RecordFields,
-{
-    let mut fields = Vec::new();
-    record.fields(&mut fields);
-    let earlier = |place: usize| fields[..place].iter();
-    let named_twice = fields
-        .iter()
-        .enumerate()
-        .find(|(place, (name, _))| earlier(*place).any(|(other, _)| other == name));
-    if let Some((_, (name, _))) = named_twice {
-        return Some(refused(Reason::DuplicateField, name));
-    }
-    let one_context = fields.iter().enumerate().find(|(place, (_, context))| {
-        context.is_some() && earlier(*place).any(|(_, other)| other == context)
-    });
-    one_context.map(|(_, (name, _))| refused(Reason::SharedIdentity, name))
-}
-
-/// Why the stored record `encrypted` cannot be opened as `record`: two
-/// copies of one label of the record differ.
-///
-/// A partition or a bind of a record is the partition or the bind of
-/// every field. So each ciphertext field stores a copy of each label of
-/// the record. A field that is a `sequence()` stores a copy in each
-/// element. A field in the clear stores none. A label of a field's own is
-/// not compared.
-///
-/// The copies are compared as values, not as bytes. A copy whose bytes
-/// are not the value of a label is left out. The field that reads that
-/// copy refuses it with `not_label`.
-///
-/// # Errors
-///
-/// [`Error::ContextMismatch`] when two copies of one label have two
-/// values. The error has the first copy that differs from the first copy
-/// that is read as a value.
-///
-/// The copies are read in the order of the declaration. A field in the
-/// clear, a field with no copy, and a copy that is not a value are
-/// skipped. So the copy that the others must equal is not always the copy
-/// of the first field.
-fn copies_differ<R>(record: &R, encrypted: &StackCipherText) -> Option<Error>
-where
-    R: RecordFields,
-{
-    let mut keys = Vec::new();
-    record.labels(&mut keys);
-    if keys.is_empty() {
-        return None;
-    }
-    let mut fields = Vec::new();
-    record.fields(&mut fields);
-    let with_a_context = fields
-        .iter()
-        .filter(|(_, context)| context.is_some())
-        .map(|(name, _)| *name);
-    let mut copies = Vec::new();
-    for name in with_a_context {
-        outputs::label_copies(encrypted, name, &keys, &mut copies);
-    }
-    keys.into_iter().find_map(|key| {
-        let mut values = copies
-            .iter()
-            .filter(|(copy, _)| *copy == key)
-            .filter_map(|(_, frame)| value_in(frame));
-        let first = values.next()?;
-        values
-            .find(|value| *value != first)
-            .map(|value| Error::context_mismatch(&named::pair(key, value)))
-    })
-}
-
-/// The refusal of a record for `reason`, about the field `name`.
-fn refused(reason: Reason, name: &str) -> Error {
-    refusal::Error::bad_plan(reason).in_field(name).into_crate()
 }
 
 /// The names of `fields`, and what is pending for each, in the same order.
@@ -860,7 +783,7 @@ where
     where
         K: 'static,
     {
-        if let Some(error) = refusal(&self) {
+        if let Err(error) = self.declared().check_fields() {
             return Pending::failed(cipher, error);
         }
         let mut fields = Vec::new();
@@ -893,12 +816,12 @@ where
         V: Encrypt,
         K: 'static,
     {
-        match refusal(&self) {
-            Some(error) => {
+        match self.declared().check_fields() {
+            Err(error) => {
                 discard_one(value);
                 EncryptCall::new(self, Err(error), cipher)
             }
-            None => walk(self, value, cipher),
+            Ok(()) => walk(self, value, cipher),
         }
     }
 }
@@ -957,7 +880,11 @@ where
     where
         K: 'a,
     {
-        if let Some(error) = refusal(&self).or_else(|| copies_differ(&self, encrypted)) {
+        let declared = self.declared();
+        let checked = declared
+            .check_fields()
+            .and_then(|()| declared.check_label_copies(encrypted));
+        if let Err(error) = checked {
             return Pending::failed(cipher, error);
         }
         let mut fields = Vec::new();
@@ -1050,6 +977,7 @@ mod tests {
     use crate::context::label;
     use crate::encrypt::traits::walk_refusal;
     use crate::encrypt::{ciphertext, record, RecordDeclaration as _};
+    use crate::error::refusal::Reason;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, sealed_node};
     use crate::{segment, Encrypt, StackCipher};
@@ -1559,8 +1487,8 @@ mod tests {
     where
         R: RecordFields,
     {
-        match refusal(record) {
-            Some(Error::Input(refused)) => {
+        match record.declared().check_fields() {
+            Err(Error::Input(refused)) => {
                 Some((refused.reason(), refused.field().map(str::to_owned)))
             }
             _ => None,

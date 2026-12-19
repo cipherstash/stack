@@ -14,6 +14,7 @@
 //! A record is not an adapter: a record has several declarations inside
 //! it, one for each field.
 
+mod declared;
 mod field;
 mod sink;
 
@@ -371,11 +372,6 @@ pub trait RecordBase: Declaration {
     /// `outer` for a field of this record: with the partition and the
     /// bind of the record, and with its paths.
     fn for_a_field(self, outer: OuterContext) -> OuterContext;
-
-    /// Add the key of each partition and each bind of this record that is
-    /// a label to `keys`. Each ciphertext field stores a copy of each of
-    /// those labels.
-    fn labels(&self, keys: &mut Vec<&'static str>);
 }
 
 impl<A, P> RecordBase for Path<A, P>
@@ -388,10 +384,6 @@ where
     fn for_a_field(self, outer: OuterContext) -> OuterContext {
         outer.in_record(self.preceding(OuterContext::empty()))
     }
-
-    /// A path is not a partition or a bind. The label of a path is not the
-    /// same for every field, so it is not added.
-    fn labels(&self, _: &mut Vec<&'static str>) {}
 }
 
 impl<A, P> RecordBase for Partition<A, P>
@@ -408,11 +400,6 @@ where
         let (record, outer) = self.inside(outer);
         record.for_a_field(outer)
     }
-
-    fn labels(&self, keys: &mut Vec<&'static str>) {
-        self.0.labels(keys);
-        keys.extend(self.1.label());
-    }
 }
 
 impl<A, B> RecordBase for Bind<A, B>
@@ -428,10 +415,5 @@ where
     fn for_a_field(self, outer: OuterContext) -> OuterContext {
         let (record, outer) = self.inside(outer);
         record.for_a_field(outer)
-    }
-
-    fn labels(&self, keys: &mut Vec<&'static str>) {
-        self.0.labels(keys);
-        keys.extend(self.1.label());
     }
 }
