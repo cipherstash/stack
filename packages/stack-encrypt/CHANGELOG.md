@@ -216,6 +216,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the type has two impls (E0119). When the inner type has that shape,
     delete the hand-written impl. When it does not, stop deriving
     `Encrypt` for the type, and write `Encrypt` by hand too.
+  - A `pub` newtype over a private type no longer compiles (E0446).
+    Before, `#[derive(Encrypt)] pub struct Pin(Digits)` compiled when
+    `Digits` was private. The impl of `Transparent` names the inner type
+    now. Declare the inner type `pub` inside a private module, or write
+    `Encrypt` by hand. The changelog of `recipher-derive` has the
+    details.
   - No stored byte changes. A newtype walks as its inner value.
 
 - **Breaking: `ciphertext()` seals one scalar, wherever it is.** A

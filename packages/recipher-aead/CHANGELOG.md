@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - So `#[derive(Encrypt)] struct Email(String)` is a `Scalar`, and a `ScalarOrNull` too. `struct Tags(Vec<String>)` is an `EncryptSeq`. A newtype over a struct is an `EncryptMap`.
   - The method of `Transparent` is hidden. The method is not part of the API. Only the derive and this crate implement `Transparent`.
   - A hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype that derives `Encrypt`, or for a borrow of one, no longer compiles (E0119). Delete it when the inner type has that shape. When the inner type does not have that shape, write `Encrypt` by hand too, in place of the derive.
+  - `Transparent::Inner` names the inner type of a newtype. So a `pub` newtype over a private type no longer compiles (E0446). Before, `#[derive(Encrypt)] pub struct Pin(Digits)` compiled when `Digits` was private. The changelog of `recipher-derive` says how to keep the inner type out of reach of other crates.
   - `&&T` implements `Transparent`, with `&T` as its `Inner`, in place of `impl Scalar for &&T`. So `&&T` is a `Scalar` when `&T` is one, as before. `&&T` is now also an `EncryptSeq` or an `EncryptMap` when `&T` is one.
   - In this crate, a shape impl for a generic borrow, `Box<T>`, or `Pin<T>` goes through `Transparent`. Decision record 0001 has the rule.
   - A newtype of the wrong shape gives an error that names the newtype: "the trait bound `Tags: Scalar` is not satisfied". The error no longer names the inner type.

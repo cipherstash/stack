@@ -115,6 +115,31 @@ mod given_a_derived_newtype {
     }
 }
 
+/// A type that only this file names: `pub`, inside a private module.
+mod digits {
+    /// The digits of a PIN.
+    #[derive(recipher_aead::Encrypt)]
+    pub struct Digits(pub(crate) String);
+}
+
+/// A `pub` newtype over a type that other crates cannot name.
+#[derive(Encrypt)]
+pub struct Pin(digits::Digits);
+
+mod given_a_pub_newtype_over_a_type_in_a_private_module {
+    use super::*;
+
+    #[test]
+    fn it_wraps_the_type_and_walks_as_the_scalar_inside() {
+        wraps::<Pin, digits::Digits>();
+        assert_eq!(
+            walked(|sink| Pin(digits::Digits("1234".into())).visit_scalar(sink)),
+            frame_of("1234"),
+            "a `pub` newtype over a type in a private module should walk as the text inside"
+        );
+    }
+}
+
 mod given_a_newtype_with_a_drop_impl {
     use super::*;
 

@@ -480,6 +480,11 @@ pub trait EncryptSeq: Encrypt {
 /// borrow of one. Code outside this crate does not implement it by hand.
 /// Code outside this crate bounds on `Transparent`, and reads `Inner`.
 ///
+/// `Inner` names the type inside a newtype. So that type has to be at
+/// least as visible as the newtype. A `pub` newtype over a private type
+/// does not compile (E0446). A type that other crates should not name can
+/// be `pub` inside a private module.
+///
 /// The method of `Transparent` is hidden. The method is not part of the
 /// API. The method gives the value that the blanket impls walk. A
 /// hand-written impl could give a value that differs from the value that

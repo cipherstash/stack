@@ -24,6 +24,12 @@
   - A hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype that derives `Encrypt` no longer compiles: the type has two impls (E0119).
     When the inner type has that shape, delete the hand-written impl.
     When the inner type does not have that shape, stop deriving `Encrypt` for the type, and write `Encrypt` by hand too.
+  - A `pub` newtype over a private type no longer compiles (E0446).
+    Before, `#[derive(Encrypt)] pub struct Pin(Digits)` compiled when `Digits` was private.
+    Now the impl of `Transparent` names `Digits` as `Inner`, and a public impl cannot name a private type.
+    So the inner type has to be at least as visible as the newtype. A field type of a struct that derives `Decrypt` already has the same rule.
+    Declare the inner type `pub` inside a private module. Other crates still cannot name it.
+    Or write `Encrypt` by hand in place of the derive. `docs/attributes.md` shows both.
   - The by-value method of `Transparent` moves the field out, as `visit` does. A field with `#[aead(take)]` is taken with `mem::take`, so a newtype with a `Drop` impl is dropped holding an empty value.
   - A newtype with a type parameter bounds the parameter as `Encrypt` does. A newtype over a newtype has the shape of the innermost type.
   - A newtype that names itself, such as `struct Forest(Vec<Forest>)` or `struct Forest(Vec<Self>)`, gets the same impls.

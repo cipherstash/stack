@@ -305,3 +305,39 @@ or the derive fails with E0446 ("private type in public interface"). A type
 that should stay unreachable from outside can be declared `pub` inside a
 private module; it is then visible enough for the derive and still not
 nameable by other crates.
+
+The `Encrypt` derive has the same rule for a newtype. Its impl of
+`Transparent` names the inner type, as the associated type `Inner`. So the
+inner type of a newtype has to be at least as visible as the newtype. A
+`pub` newtype over a private type fails with E0446:
+
+```rust,compile_fail,E0446
+use recipher_aead::Encrypt;
+
+#[derive(Encrypt)]
+struct Digits(String);
+
+#[derive(Encrypt)]
+pub struct Pin(Digits);
+
+fn main() {}
+```
+
+Declare the inner type `pub` inside a private module. Other crates still
+cannot name it:
+
+```rust
+mod digits {
+    #[derive(recipher_aead::Encrypt)]
+    pub struct Digits(pub(crate) String);
+}
+
+#[derive(recipher_aead::Encrypt)]
+pub struct Pin(digits::Digits);
+
+fn main() {}
+```
+
+A newtype that cannot make its inner type that visible does not derive
+`Encrypt`. Its author writes `Encrypt` by hand, and the trait of its shape
+too.
