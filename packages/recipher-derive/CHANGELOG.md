@@ -69,6 +69,7 @@
   Now each of those parameters has a name that the type does not use: in its generics, in its field types, or as its name.
   The name is `__S`, or `__S` with the first free number after it, such as `__S1`.
   A type alias named `__S` in a field type counts as a use, and so does a raw identifier such as `r#__S`.
+  The path of `#[aead(crate = "..")]` counts too. In 0.10.0, `use recipher_aead as __S;` with `#[aead(crate = "__S")]` did not compile, because `__S::plaintext::AnySink` named the type parameter.
 
 - A type now compiles with either derive when a const parameter of the type has the name of a binding in the derived code (#2127).
   In 0.10.0, the derived code bound `__sink`, `__map`, `__entry`, and `__err` in its walks, and `__key`, `__value`, `__ty`, and `__int` in the code of `Decrypt`.

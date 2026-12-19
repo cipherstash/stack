@@ -48,7 +48,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let marker = quote!(::core::marker::PhantomData<fn() -> #name #ty_generics>);
     // The names that the generated functions bind: the input uses none of
     // them (`Names::ident`).
-    let names = Names::of(&input);
+    let names = Names::of(&input, krate);
     let bindings = Bindings::of(&names);
 
     let expanded = match &shape {
@@ -153,7 +153,7 @@ fn map_target(
     let map = format_ident!("__{name}DecryptMap");
     // The lifetime of an entry sink: `'__s`, unless the input uses that
     // name. The field types are written inside its scope.
-    let s = Names::of(input).lifetime("__s");
+    let s = Names::of(input, krate).lifetime("__s");
 
     let stored: Vec<&FieldInfo> = fields.iter().filter(|field| field.stored()).collect();
 

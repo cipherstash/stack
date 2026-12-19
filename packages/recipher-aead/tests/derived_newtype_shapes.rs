@@ -102,6 +102,16 @@ struct RawShadow<r#__R>(r#__R);
 /// each function of the impls, so it would take the place of a binding of
 /// the same name. The names are in lower case, as the bindings are, so the
 /// module allows them.
+/// The crate under the name of the type parameter of `visit`, `__S`.
+mod crate_named_as_a_parameter {
+    pub(super) use recipher_aead as __S;
+
+    /// A newtype whose derives name the crate as `__S`.
+    #[derive(super::Encrypt, super::Decrypt, Debug, Clone, PartialEq)]
+    #[aead(crate = "__S")]
+    pub(super) struct Pin(pub(super) u32);
+}
+
 mod const_names {
     #![allow(non_upper_case_globals)]
 
@@ -554,6 +564,24 @@ mod given_names_that_the_derive_writes {
             walked(|sink| (&borrowed).visit_map(sink)),
             frame_of(&borrowed),
             "a borrow of the struct should walk as `visit` walks it"
+        );
+    }
+
+    #[test]
+    fn a_newtype_whose_crate_path_has_one_of_those_names_walks_and_opens() {
+        use crate_named_as_a_parameter::Pin;
+
+        let pin = Pin(1234);
+
+        assert_eq!(
+            pin.clone().visit_scalar(Pin::sink()).ok(),
+            Some(pin.clone()),
+            "a newtype that names the crate as `__S` should walk as a scalar and open"
+        );
+        assert_eq!(
+            (&pin).visit_scalar(Pin::sink()).ok(),
+            Some(pin),
+            "a borrowed newtype that names the crate as `__S` should walk as a scalar"
         );
     }
 

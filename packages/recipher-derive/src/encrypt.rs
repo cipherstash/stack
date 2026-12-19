@@ -36,7 +36,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     // The parameters that the derive writes: the sink of each walk, and the
     // lifetime of the impls for a borrow. Each has a name that the input
     // does not use (`names`).
-    let names = Names::of(&input);
+    let names = Names::of(&input, krate);
     let sink = names.ident("__S");
     let r = names.lifetime("__r");
     // The names that the walks bind. The input does not use them either.

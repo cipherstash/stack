@@ -9,6 +9,12 @@
 //! declared twice (E0403, E0496). A type alias of the same name in a field
 //! type would also name the derive's parameter.
 //!
+//! The path of `#[aead(crate = "..")]` is in the scope of each parameter
+//! too: the derive writes `__S: krate::plaintext::AnySink`. The path is a
+//! string literal, so its identifiers are not tokens of the input. So
+//! [`Names::of`] takes the path, and a parameter has a name that no
+//! identifier of the path has either.
+//!
 //! A derive also binds names in patterns: the parameters of its functions
 //! and closures, and its `let` and `match` bindings, such as `__sink` and
 //! `__walk`. Such a name is not a new binding when an item of the same name
@@ -33,6 +39,11 @@
 //! Such a constant would need a name that a derive binds, such as `__walk`.
 //! The bindings start with `__` and are in lower case. The naming lints of
 //! Rust warn about a constant with such a name. So this case is left open.
+//!
+//! `stack-encrypt-derive` has a copy of this module, in
+//! `packages/stack-encrypt-derive/src/names.rs`. One proc-macro crate
+//! cannot export a helper to another, so each crate has its own copy. Keep
+//! the rule of the two copies the same.
 
 use std::collections::HashSet;
 
@@ -50,9 +61,10 @@ pub(crate) struct Names {
 }
 
 impl Names {
-    /// The identifiers of `input`: its attributes, its name, its generics,
-    /// and its fields.
-    pub(crate) fn of(input: &DeriveInput) -> Self {
+    /// The identifiers of `input`, and of `krate`, the path to the crate
+    /// that the derived code names. The identifiers of `input` are in its
+    /// attributes, its name, its generics, and its fields.
+    pub(crate) fn of(input: &DeriveInput, krate: &syn::Path) -> Self {
         fn collect(tokens: TokenStream, taken: &mut HashSet<String>) {
             for token in tokens {
                 match token {
@@ -66,6 +78,7 @@ impl Names {
         }
         let mut taken = HashSet::new();
         collect(input.to_token_stream(), &mut taken);
+        collect(krate.to_token_stream(), &mut taken);
         Self { taken }
     }
 
@@ -103,9 +116,12 @@ mod tests {
 
     #[test]
     fn a_name_that_the_input_does_not_use_is_kept() {
-        let names = Names::of(&parse_quote!(
-            struct Email(String);
-        ));
+        let names = Names::of(
+            &parse_quote!(
+                struct Email(String);
+            ),
+            &parse_quote!(::recipher_aead),
+        );
 
         assert_eq!(names.ident("__S"), "__S", "the base should be free");
         assert_eq!(
@@ -117,9 +133,12 @@ mod tests {
 
     #[test]
     fn a_name_that_the_input_uses_anywhere_gets_a_number() {
-        let names = Names::of(&parse_quote!(
-            struct Wrapper<'__r, __S, const __S1: usize>([__R; __S1], &'__r __S);
-        ));
+        let names = Names::of(
+            &parse_quote!(
+                struct Wrapper<'__r, __S, const __S1: usize>([__R; __S1], &'__r __S);
+            ),
+            &parse_quote!(::recipher_aead),
+        );
 
         assert_eq!(
             names.ident("__S"),
@@ -140,9 +159,12 @@ mod tests {
 
     #[test]
     fn a_binding_takes_a_number_when_a_const_parameter_has_its_name() {
-        let names = Names::of(&parse_quote!(
-            struct Bytes<const __walk: usize>([u8; __walk]);
-        ));
+        let names = Names::of(
+            &parse_quote!(
+                struct Bytes<const __walk: usize>([u8; __walk]);
+            ),
+            &parse_quote!(::recipher_aead),
+        );
 
         assert_eq!(
             names.ident("__walk"),
@@ -157,19 +179,41 @@ mod tests {
     }
 
     #[test]
+    fn a_name_in_the_crate_path_gets_a_number() {
+        let names = Names::of(
+            &parse_quote!(
+                struct Email(String);
+            ),
+            &parse_quote!(__S::aead),
+        );
+
+        assert_eq!(
+            names.ident("__S"),
+            "__S1",
+            "an identifier of the crate path should take a name"
+        );
+    }
+
+    #[test]
     fn a_raw_identifier_takes_the_name_without_its_prefix() {
-        let names = Names::of(&parse_quote!(
-            struct Wrapper<r#__R>(r#__R);
-        ));
+        let names = Names::of(
+            &parse_quote!(
+                struct Wrapper<r#__R>(r#__R);
+            ),
+            &parse_quote!(::recipher_aead),
+        );
 
         assert_eq!(names.ident("__R"), "__R1", "`r#__R` should take `__R`");
     }
 
     #[test]
     fn a_lifetime_inside_a_field_type_is_taken() {
-        let names = Names::of(&parse_quote!(
-            struct Callback(for<'__s> fn(&'__s str));
-        ));
+        let names = Names::of(
+            &parse_quote!(
+                struct Callback(for<'__s> fn(&'__s str));
+            ),
+            &parse_quote!(::recipher_aead),
+        );
 
         assert_eq!(
             names.lifetime("__s").to_string(),
