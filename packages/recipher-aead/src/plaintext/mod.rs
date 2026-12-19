@@ -988,8 +988,10 @@ pub trait TakesScalar: Sink {
 /// A sink that takes a null.
 ///
 /// A null is a shape of its own, apart from a scalar. So the sink of an
-/// `Option<T>` target takes a null whatever `T` is, and does not claim to
-/// take a scalar.
+/// `Option<T>` target does not claim to take a scalar. The sink takes an
+/// untyped null whatever `T` is. The sink takes a typed null only when `T`
+/// reads values of that type: the sink of `Option<String>` refuses a typed
+/// null of `i32`.
 ///
 /// ```
 /// use recipher_aead::plaintext::TakesNull;

@@ -54,7 +54,9 @@ where
     }
 }
 
-/// A null builds `None`, whatever `T` is.
+/// An untyped null builds `None`, whatever `T` is. A typed null builds
+/// `None` only when `T` reads values of its type. Otherwise the typed null
+/// goes to the sink of `T`.
 impl<T, S> TakesNull for Optional<T, S>
 where
     T: Decrypt,

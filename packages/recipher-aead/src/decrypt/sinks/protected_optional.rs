@@ -56,7 +56,9 @@ where
     }
 }
 
-/// A null builds a protected `None`, whatever `T` is.
+/// An untyped null builds a protected `None`, whatever `T` is. A typed
+/// null builds a protected `None` only when `T` reads values of its type.
+/// Otherwise the typed null goes to the sink of `T`.
 impl<T, S> TakesNull for ProtectedOptional<T, S>
 where
     T: DecryptProtected,
