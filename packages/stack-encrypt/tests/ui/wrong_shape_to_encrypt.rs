@@ -5,7 +5,7 @@ use recipher_aead::plaintext::AnySink;
 use stack_encrypt::encrypt::{
     ciphertext, record, Declaration as _, EncryptionDeclaration as _, RecordDeclaration as _,
 };
-use stack_encrypt::{segment, Encrypt, KeysetCipher};
+use stack_encrypt::{segment, Encrypt, KeysetCipher, Seq};
 
 #[derive(Encrypt)]
 struct User {
@@ -58,6 +58,13 @@ where
     // A record does not encrypt an `Option` of a struct: a `None` is not a
     // map.
     let _ = users().encrypt(Some(user()), keyset);
+
+    // A ciphertext does not encrypt an iterator in a `Seq`: a `Seq` is a
+    // sequence.
+    let _ = email().encrypt(Seq(["ada@example.com"].into_iter()), keyset);
+
+    // A record does not encrypt an iterator in a `Seq`.
+    let _ = users().encrypt(Seq([user()].into_iter()), keyset);
 }
 
 fn main() {}

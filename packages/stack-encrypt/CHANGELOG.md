@@ -64,6 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `encrypt` takes a value that is a sequence. `decrypt` takes a type
     that is built from one. A value or a type of another shape does not
     compile. `declaration` checks each element when the code runs.
+  - `Seq` makes an iterator a sequence, so `encrypt` takes the items of an
+    iterator with no `collect` first: `.encrypt(Seq(rows.map(..)), &keyset)`.
+    Each item is one element, in the order of the iterator. The encrypted
+    value has the form that a `Vec` of the same items gives. `Seq` is
+    `recipher-aead`'s type, exported from the root of this crate (#2123).
   - A `sequence()` never binds the position of an element. The call seals
     each element alone, as a single value. So nothing authenticates the
     order of the elements, how many there are, or which sequence an

@@ -48,7 +48,7 @@ mod unspecified;
 pub use plaintext::{
     AnySink, Bytes, Encrypt, EncryptMap, EncryptRef, EncryptSeq, FixedType, Float, Int, Kind,
     KnownLogical, Lent, Logical, MapSink, ParseValueKindError, Physical, Raw, Scalar, ScalarOrNull,
-    SealedNull, SeqSink, Sink, SourceError, Tee, TimeUnit, UnknownLogical, UnknownLogicalId,
+    SealedNull, Seq, SeqSink, Sink, SourceError, Tee, TimeUnit, UnknownLogical, UnknownLogicalId,
     ValueKind, Width,
 };
 /// Derive [`Encrypt`] for a struct or a fieldless enum. A struct walks as

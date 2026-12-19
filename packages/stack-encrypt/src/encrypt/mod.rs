@@ -133,6 +133,9 @@
 //! # let _ = (tags, users);
 //! ```
 //!
+//! To encrypt the items of an iterator, wrap the iterator in a
+//! [`Seq`](crate::Seq).
+//!
 //! A `sequence()` has no context of its own. So `.path(..)`,
 //! `.partition(..)`, and `.bind(..)` do not compile on one. Each element is
 //! encrypted under the context of the declaration given to `each(..)`.

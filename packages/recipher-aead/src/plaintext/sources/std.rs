@@ -738,12 +738,12 @@ where
     }
 }
 
-/// An owned sequence takes its elements out one at a time, so a walk that
-/// stops part way never drops an unvisited element bare: the elements the
-/// walk did not reach are walked into a sink that discards them before they
-/// drop, which wipes every owned leaf among them the way a completed walk
-/// would. (Inside a `Protected`, a sequence is walked as a borrow instead,
-/// and is zeroized whole with its wrapper.)
+/// An owned sequence walks with [`visit_seq`], as every sequence does. The
+/// walk takes the elements out one at a time. When the walk fails, the
+/// elements that it did not reach go to a sink that discards them before
+/// they drop. So every owned scalar among them is wiped, as a walk that
+/// ends well wipes it. Inside a `Protected`, a sequence is walked as a
+/// borrow instead. The `Protected` zeroizes the whole sequence.
 impl<T: Encrypt> Encrypt for Vec<T> {
     const DEPTH: Option<usize> = depth::container(T::DEPTH);
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -752,32 +752,9 @@ impl<T: Encrypt> Encrypt for Vec<T> {
 }
 
 impl<T: Encrypt> EncryptSeq for Vec<T> {
-    fn visit_seq<S: TakesSeq>(mut self, sink: S) -> Result<S::Ok, S::Error> {
-        let result = visit_popping(sink, &mut self);
-        discard(self);
-        result
-    }
-}
-
-/// Walk `items` in order, popping each element only once its sink exists,
-/// so on an error every element not yet visited is still in `items`.
-fn visit_popping<S: TakesSeq, T: Encrypt>(sink: S, items: &mut Vec<T>) -> Result<S::Ok, S::Error> {
-    items.reverse();
-    let mut seq = sink.seq(Some(items.len()))?;
-    for _ in 0..items.len() {
-        let element = seq.element()?;
-        if let Some(item) = items.pop() {
-            item.visit(element)?;
-        }
-    }
-    seq.end()
-}
-
-/// Visit each of `items` into [`Discard`], so the owned leaves among them
-/// wrap themselves and are wiped as they drop.
-fn discard<T: Encrypt>(items: Vec<T>) {
-    for item in items {
-        discard_one(item);
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+        let len = Some(self.len());
+        visit_seq(sink, len, self)
     }
 }
 
@@ -931,6 +908,93 @@ impl<T: EncryptRef> Encrypt for &[T] {
 impl<T: EncryptRef> EncryptSeq for &[T] {
     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
         visit_seq(sink, Some(self.len()), self.iter().map(EncryptRef::lend))
+    }
+}
+
+/// An iterator as a sequence, so that a caller can encrypt the items of an
+/// iterator with no `Vec` in between.
+///
+/// `Seq` takes a value that has `into_iter`: an iterator, or a collection.
+/// Each item is one element of the sequence, in the order of the iterator.
+/// The sequence ends at the first `None` of the iterator, as `collect`
+/// does. An item is any [`Encrypt`] source. The walk of a `Seq` gives each sink
+/// the same elements as the walk of a `Vec` of the same items. So the
+/// stored form is the same, and the sink of a `Vec` reads it back.
+///
+/// ```
+/// use recipher_aead::{DecodeError, Decrypt, EncryptSeq, Seq};
+///
+/// let rows = [" ada ", " grace "];
+///
+/// // The trimmed rows, as a sequence, with no `collect` first.
+/// let names = Seq(rows.iter().map(|row| row.trim()));
+///
+/// assert_eq!(names.visit_seq(Vec::<String>::sink())?, ["ada", "grace"]);
+/// # Ok::<(), DecodeError>(())
+/// ```
+///
+/// A value is not a sequence because it has `into_iter`. A `Vec<u8>` is a
+/// byte string. An `Option` and a map have `into_iter` too. So the caller
+/// names `Seq`, and a bare iterator is not a sequence:
+///
+/// ```compile_fail,E0277
+/// use recipher_aead::EncryptSeq;
+///
+/// fn seals_a_sequence<V: EncryptSeq>(_: V) {}
+/// seals_a_sequence(["ada", "grace"].into_iter());
+/// ```
+///
+/// A `Seq` is a sequence and nothing else: not a [`Scalar`], a
+/// [`ScalarOrNull`], or an [`EncryptMap`].
+///
+/// # The length
+///
+/// The walk opens the sequence with no length: `None`. The `size_hint` of
+/// an iterator is only a hint. A hint can be wrong. A sink that is given a
+/// wrong length can refuse the sequence, as the frame writer does.
+///
+/// With no length, a sink reserves no room ahead. The sink then refuses
+/// nothing for the length.
+///
+/// # A walk that stops part way
+///
+/// A `Seq` walks with [`visit_seq`], as a `Vec` does, so the two fail in
+/// the same way. When the walk fails, the walk still draws every item that
+/// is left, up to the first `None` of the iterator. The walk gives each of
+/// those items to a sink that discards it. So every owned scalar among them
+/// is wiped, as the walk of an owned `Vec` wipes them. The walk therefore
+/// draws every item up to the first `None` before it returns, whether the
+/// walk ends or stops. An iterator that reads rows from a store reads all
+/// of them.
+///
+/// The walk never draws an item after the first `None`. The contract of
+/// [`Iterator::next`] lets an iterator give items again after a `None`.
+/// Those items stay in the iterator. The walk does not wipe them.
+///
+/// `Debug` prints no item.
+#[derive(OpaqueDebug)]
+pub struct Seq<I>(pub I);
+
+/// A `Seq` is a sequence, as a `Vec` is. The depth of a `Seq` is one more
+/// than the depth of an item. A `Seq` has no null type.
+impl<I> Encrypt for Seq<I>
+where
+    I: IntoIterator,
+    I::Item: Encrypt,
+{
+    const DEPTH: Option<usize> = depth::container(<I::Item as Encrypt>::DEPTH);
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_seq(sink)
+    }
+}
+
+impl<I> EncryptSeq for Seq<I>
+where
+    I: IntoIterator,
+    I::Item: Encrypt,
+{
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+        visit_seq(sink, None, self.0)
     }
 }
 

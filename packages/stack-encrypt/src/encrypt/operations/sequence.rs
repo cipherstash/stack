@@ -72,6 +72,47 @@ pub struct Sequence;
 /// # }).unwrap();
 /// ```
 ///
+/// # An iterator
+///
+/// A `sequence()` encrypts the items of an iterator when the iterator is
+/// wrapped in a [`Seq`](crate::Seq). Each item is one element, in the
+/// order of the iterator. So the caller needs no `collect` first:
+///
+/// ```
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+/// use stack_encrypt::encrypt::{ciphertext, sequence, Declaration as _, EncryptionDeclaration as _};
+/// use stack_encrypt::{segment, Seq, StackCipher};
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+///
+/// let tags = || sequence().each(ciphertext().path(segment!("users")).path(segment!("tags")));
+///
+/// // The rows as they are read, with the tags in any case.
+/// let rows = ["Admin", "STAFF"];
+///
+/// // Each tag in lower case, with no `Vec` in between.
+/// let encrypted = tags()
+///     .encrypt(Seq(rows.iter().map(|tag| tag.to_lowercase())), &cipher.default_keyset())
+///     .await?;
+///
+/// let opened: Vec<String> = tags().decrypt(encrypted, &cipher).await?;
+/// assert_eq!(opened, ["admin", "staff"]);
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
+///
+/// The encrypted value has the form that a `Vec` of the same items gives.
+/// A bare iterator is not a sequence, so a `sequence()` does not take one. The
+/// docs of [`Seq`](crate::Seq) say why, and what happens to the items when
+/// the call refuses an element.
+///
 /// # The context of an element
 ///
 /// A `sequence()` has no context of its own. Each element is encrypted

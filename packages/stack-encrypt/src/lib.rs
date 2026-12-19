@@ -793,10 +793,11 @@ pub use target::{
 // value describes itself once (`Encrypt`) and names the sink that reads it
 // back (`Decrypt`). A context type of your own implements `IntoContext` once;
 // `IntoAad` and `IntoPrfContext` are vitaminc's blankets over it, so both
-// derivations see the same bytes.
+// derivations see the same bytes. `Seq` makes an iterator a sequence, so a
+// caller can give `sequence()` an iterator with no `collect` first.
 pub use recipher_aead::{
     CipherText, Context, ContextPiece, DecodeError, Decrypt, Encrypt, EncryptRef, IntoAad,
-    IntoContext, Node, PassthroughFrame, ScalarTarget, Term, Unspecified,
+    IntoContext, Node, PassthroughFrame, ScalarTarget, Seq, Term, Unspecified,
 };
 /// A type with an order target of its own: what an order index
 /// ([`Ore`], [`Ope`], [`OreBlock`]), an order term ([`index::OreTerm`],

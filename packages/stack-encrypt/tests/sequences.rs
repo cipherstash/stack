@@ -6,6 +6,7 @@
 //! | `sequence().each(ciphertext()..)` | A `Vec` of scalars | A sequence. Each element is a map with the sealed scalar under `c` |
 //! | `sequence().each(record()..)` | A `Vec` of structs | A sequence of maps: one encrypted record for each struct |
 //! | A record with a sequence as a field | A struct with a `Vec` in it | A map. The field is a sequence |
+//! | `sequence().each(ciphertext()..)` | An iterator in a `Seq` | The sequence that a `Vec` of the same items gives |
 //!
 //! `tests/ui/sequence_misuse.rs` has the calls that do not compile.
 
@@ -23,7 +24,7 @@ use stack_encrypt::encrypt::{
 };
 use stack_encrypt::error::refusal::Reason;
 use stack_encrypt::{
-    segment, CipherText, Decrypt, Encrypt, Error, Protected, SealedValue, StackCipherText,
+    segment, CipherText, Decrypt, Encrypt, Error, Protected, SealedValue, Seq, StackCipherText,
 };
 use zeroize::Zeroize;
 
@@ -377,6 +378,141 @@ mod given_a_sequence_with_no_element {
             .expect("the sequence that was read should decrypt");
 
         assert!(opened.is_empty(), "no element should come back");
+    }
+}
+
+mod given_an_iterator_in_a_seq {
+    use super::*;
+    use stack_encrypt::context::PathSegment;
+    use stack_encrypt::encrypt::{Ciphertext, Each, Path};
+
+    /// The tags as an iterator: each tag of `tags()`, drawn one at a time.
+    fn tags_one_at_a_time() -> Seq<impl Iterator<Item = String>> {
+        Seq(tags().into_iter().map(|tag| tag.trim().to_owned()))
+    }
+
+    /// The declaration of `tags_of_a_user()`, as its own type. So it
+    /// encrypts a value of any type that is a sequence.
+    fn tags_of_each_item() -> Each<Path<Path<Ciphertext, PathSegment>, PathSegment>> {
+        sequence().each(ciphertext().path(segment!("users")).path(segment!("tags")))
+    }
+
+    /// The form of an encrypted value: its nodes, with no byte of a leaf.
+    fn form_of(encrypted: &StackCipherText) -> String {
+        match encrypted {
+            CipherText::Single(_) => String::from("sealed"),
+            CipherText::Sequence(elements) => {
+                let elements: Vec<String> = elements.iter().map(form_of).collect();
+                format!("[{}]", elements.join(", "))
+            }
+            CipherText::Map(entries) => {
+                let entries: Vec<String> = entries
+                    .iter()
+                    .map(|(key, value)| format!("{key}: {}", form_of(value)))
+                    .collect();
+                format!("{{{}}}", entries.join(", "))
+            }
+            other => panic!("expected a sealed value, a sequence or a map, got: {other:?}"),
+        }
+    }
+
+    /// How many bytes the transport codec writes for `encrypted`.
+    fn encoded_len(encrypted: &StackCipherText) -> usize {
+        let mut bytes = Vec::new();
+        encode_ciphertext(encrypted, &mut bytes).expect("the codec should write the value");
+        bytes.len()
+    }
+
+    #[tokio::test]
+    async fn gives_the_form_that_a_vec_of_the_same_items_gives() {
+        let (cipher, _) = recording_cipher().await;
+        let from_the_iterator = tags_of_each_item()
+            .encrypt(tags_one_at_a_time(), &cipher.default_keyset())
+            .await
+            .expect("the iterator should encrypt");
+        let from_the_vec = tags_of_a_user()
+            .encrypt(tags(), &cipher.default_keyset())
+            .await
+            .expect("the `Vec` should encrypt");
+
+        assert_eq!(
+            form_of(&from_the_iterator),
+            form_of(&from_the_vec),
+            "the encrypted value should have the nodes that a `Vec` gives"
+        );
+        assert_eq!(
+            encoded_len(&from_the_iterator),
+            encoded_len(&from_the_vec),
+            "the encrypted value should be as long as the one that a `Vec` gives"
+        );
+    }
+
+    #[tokio::test]
+    async fn opens_with_a_declaration_of_a_vec_as_the_vec_of_its_items() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = tags_of_each_item()
+            .encrypt(tags_one_at_a_time(), &cipher.default_keyset())
+            .await
+            .expect("the iterator should encrypt");
+
+        let opened: Vec<String> = tags_of_a_user()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the declaration of a `Vec` should open it");
+
+        assert_eq!(opened, tags(), "the items should come back in order");
+    }
+
+    #[tokio::test]
+    async fn makes_one_key_request_to_encrypt_every_item() {
+        let (cipher, sent) = recording_cipher().await;
+        let encrypted = tags_of_each_item()
+            .encrypt(tags_one_at_a_time(), &cipher.default_keyset())
+            .await;
+
+        assert!(encrypted.is_ok(), "the iterator should encrypt");
+        assert_eq!(
+            requests(&sent),
+            (1, 0),
+            "two items should be one request to generate keys"
+        );
+    }
+
+    #[tokio::test]
+    async fn encrypts_an_iterator_with_no_item_to_a_sequence_with_no_element() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = tags_of_each_item()
+            .encrypt(Seq(std::iter::empty::<String>()), &cipher.default_keyset())
+            .await
+            .expect("an iterator with no item should encrypt");
+
+        assert!(
+            elements_of(encrypted).is_empty(),
+            "an iterator with no item should give no element"
+        );
+    }
+
+    #[tokio::test]
+    async fn names_the_row_of_an_item_that_is_not_a_scalar() {
+        let (cipher, _) = recording_cipher().await;
+        // A ciphertext takes the null in row 0. A ciphertext does not take
+        // the sequence in row 1.
+        let items = [None, Some(vec!["admin"])].into_iter();
+
+        let refused = tags_of_each_item()
+            .encrypt(Seq(items), &cipher.default_keyset())
+            .await;
+
+        assert_eq!(
+            reason_of(&refused),
+            Some(Reason::NotAScalar),
+            "a list is not one scalar, got: {refused:?}"
+        );
+        assert_eq!(
+            row_and_field_of(&refused),
+            (Some(1), None),
+            "the error should name the second row, and no field"
+        );
     }
 }
 
