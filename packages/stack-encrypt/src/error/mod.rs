@@ -12,7 +12,7 @@ use std::sync::Arc;
 use recipher_aead::Unspecified;
 use uuid::Uuid;
 
-use crate::Descriptor;
+use crate::{ContextPiece, Descriptor};
 
 /// Errors from sealing or opening a [`StackCipherText`](crate::StackCipherText).
 ///
@@ -209,9 +209,19 @@ pub enum Error {
     #[error("destination does not support this encrypted output shape")]
     #[diagnostic(code(stack_encrypt::unsupported_shape))]
     UnsupportedShape,
-    /// A record carrying its context in storage (`#[stash(context_field)]`)
-    /// was opened with an expected context that differs from the stored
-    /// one. Refused before any key is retrieved.
+    /// A stored context, or a label of a stored value, differs from the
+    /// context that the value is opened under. Refused before any key is
+    /// retrieved.
+    ///
+    /// Three things return it:
+    ///
+    /// - a record that stores its context (`#[stash(context_field)]`),
+    ///   opened with an expected context that differs from the stored one;
+    /// - a label of a stored value that differs from the declaration, or
+    ///   from what the caller expects with
+    ///   [`expect`](crate::decrypt::DecryptCall::expect);
+    /// - two copies of one label of a stored record that differ. A field
+    ///   was then moved from a record of another tenant or row.
     ///
     /// `stored` is the stored context's descriptor, rendered as ZeroKMS
     /// would log it, for a caller in this process. The message gives only
@@ -224,7 +234,7 @@ pub enum Error {
     )]
     #[diagnostic(
         code(stack_encrypt::context_mismatch),
-        help("The record was stored under another context than the one it is opened with. Open it with the context it was stored under.")
+        help("The value was stored under another context than the one it is opened with, or a stored record has fields of two contexts. Open the value with the context it was stored under, and check where each field of a stored record came from.")
     )]
     ContextMismatch { stored: Descriptor },
     /// A [`Pending`](crate::Pending) fulfilment's requests and
@@ -395,6 +405,20 @@ impl From<stack_kms::StackKmsBuilderError> for Error {
 impl From<Unspecified> for Error {
     fn from(_: Unspecified) -> Self {
         Error::Aead
+    }
+}
+
+impl Error {
+    /// The error for a stored context that differs from the context that
+    /// a value is opened under. `stored` is what was read: a whole stored
+    /// context, or one label under its name.
+    ///
+    /// The error has the descriptor of `stored`. Its message gives only
+    /// the length of the descriptor and the number of its parts.
+    pub(crate) fn context_mismatch(stored: &ContextPiece<'_>) -> Self {
+        Self::ContextMismatch {
+            stored: Descriptor::from_piece(stored),
+        }
     }
 }
 

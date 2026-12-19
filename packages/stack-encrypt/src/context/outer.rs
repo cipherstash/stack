@@ -4,7 +4,7 @@ use crate::context::path::PATH;
 use crate::context::{named, value_in, GivenComponents};
 use crate::encrypt::outputs;
 use crate::error::refusal::{self, Reason};
-use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
+use crate::{ContextPiece, Error, LabelError, StackCipherText};
 
 /// The accumulator of the fold of a declaration: the context that the
 /// declaration says.
@@ -173,7 +173,7 @@ impl OuterContext {
             }
             Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into_crate()),
             Some(Refusal::NoLabel(reason)) => Err(refusal::Error::bad_record(*reason).into_crate()),
-            Some(Refusal::LabelDiffers(label)) => Err(differs(label)),
+            Some(Refusal::LabelDiffers(label)) => Err(Error::context_mismatch(label)),
         }
     }
 
@@ -394,19 +394,6 @@ impl OuterContext {
 fn read(encrypted: &mut StackCipherText, key: &str) -> Result<ContextPiece<'static>, Reason> {
     let frame = outputs::take_label(encrypted, key)?;
     value_in(&frame).ok_or(Reason::NotLabel)
-}
-
-/// The error for a stored record with two values for the label under
-/// `key`. It has `value`, the label of one copy, under its name.
-pub(crate) fn label_differs(key: &'static str, value: ContextPiece<'static>) -> Error {
-    differs(&named::pair(key, value))
-}
-
-/// The error for a label that differs. It has the label that was read.
-fn differs(label: &ContextPiece<'static>) -> Error {
-    Error::ContextMismatch {
-        stored: Descriptor::from_piece(label),
-    }
 }
 
 /// The components as one context: the first one, and each later one

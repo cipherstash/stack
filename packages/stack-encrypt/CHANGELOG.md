@@ -201,6 +201,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     it has nothing to differ from. A whole stored record of another tenant
     has copies that agree. When the label is `given`, both still open.
     `expect(..)` refuses them, as before.
+  - The help of `Error::ContextMismatch` names this cause too. It says to
+    check where each field of a stored record came from. The code, the
+    message, and the payload do not change.
   - Encryption does not change, and no stored byte changes.
 - **Breaking: a sink has one trait for each shape that it takes.**
   `recipher-aead` split its `Sink` trait, and this crate follows. No

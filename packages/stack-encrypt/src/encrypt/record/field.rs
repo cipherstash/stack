@@ -12,8 +12,8 @@ use recipher_aead::{Decrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal,
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{
-    label_differs, value_in, AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled,
-    OuterContext, PathSegment, TenantId, UniqueId,
+    named, value_in, AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext,
+    PathSegment, TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
 use crate::encrypt::record::sink::RecordSink;
@@ -792,7 +792,7 @@ where
         let first = values.next()?;
         values
             .find(|value| *value != first)
-            .map(|value| label_differs(key, value))
+            .map(|value| Error::context_mismatch(&named::pair(key, value)))
     })
 }
 
