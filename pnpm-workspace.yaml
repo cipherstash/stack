@@ -101,7 +101,11 @@ overrides:
   # both of which declare ^1.x, so the pin is in range for every consumer.
   'source-map-js@>=1.0.0 <1.2.2': '1.2.2'
   # #145 GHSA-fx2h-pf6j-xcff, #146 GHSA-v6wh-96g9-6wx3, #250-#252 GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw — vite dev server
-  'vite@>=7.0.0 <7.3.7': '~7.3.7'
+  # #308 GHSA-p4f5-76q4-ffq7 (CVE-2026-140097), fixed in 7.3.8. vite reaches the
+  # tree mainly as an auto-installed peer of vitest, and this override only
+  # rewrites peer ranges, so the root package.json also lists vite ~7.3.8 as a
+  # peer-resolution pin. Remove both once vitest resolves vite >= 7.3.8 itself.
+  'vite@>=7.0.0 <7.3.8': '~7.3.8'
   # #142 GHSA-g7r4-m6w7-qqqr — esbuild dev server. 0.28.1 is the FIRST patched
   # release and sits outside tsup@8.5.1's declared ^0.27.0 (esbuild 0.x minors
   # are breaking). Exercised builds pass; retire by bumping tsup once a release
