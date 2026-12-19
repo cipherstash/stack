@@ -327,6 +327,20 @@ mod tests {
     }
 
     #[test]
+    fn compares_the_copies_of_each_entry_of_a_field_that_is_twice_in_the_record() {
+        let record = outputs([
+            ("email", outputs([("tenant_id", copy(7))])),
+            ("email", outputs([("tenant_id", copy(8))])),
+        ]);
+
+        assert_eq!(
+            stored(declared().check_label_copies(&record)),
+            stored(Err(differs(8))),
+            "the copies should be compared before the repeated field is refused"
+        );
+    }
+
+    #[test]
     fn has_no_copies_to_compare_without_a_label() {
         let record = outputs([
             ("email", outputs([("tenant_id", copy(7))])),

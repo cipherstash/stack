@@ -148,6 +148,12 @@ impl<'e> FieldNodes<'e> {
     /// A stored value that is not a map, or that lacks the field, has no
     /// nodes. A record does not open a field that it lacks. The fold of the
     /// record refuses a value that is not a map.
+    ///
+    /// A stored record with the field twice has the nodes of each entry, in
+    /// order. [`CheckedRecord::take_field`] refuses that record later, with
+    /// `repeated_key`. The copies of the labels are compared first. So when
+    /// two of them differ, the record is refused with
+    /// [`Error::ContextMismatch`] instead.
     pub(crate) fn of(stored: &'e StackCipherText, name: &str) -> Self {
         let pending = match stored {
             CipherText::Map(fields) => fields
