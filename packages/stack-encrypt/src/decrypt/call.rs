@@ -313,8 +313,12 @@ where
     /// This call as a [`Pending`], to merge with other calls.
     ///
     /// The call has every value that it needs, so the declaration is
-    /// folded now: each operation takes its output and makes its key
-    /// requests. Nothing is sent until the `Pending` is awaited.
+    /// folded now. Each [`ciphertext()`](crate::encrypt::ciphertext) in it
+    /// that the encrypted value has takes its output and makes its key
+    /// request. A record opens only the fields that the stored record has.
+    /// So a record of the fields `email` and `phone`, stored with no
+    /// `phone`, requests a key for `email` alone.
+    /// Nothing is sent until the `Pending` is awaited.
     ///
     /// The `Pending` is marked as plaintext. When it is merged with other
     /// calls and a later one fails, the value that this call decrypted is

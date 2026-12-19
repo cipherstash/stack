@@ -10,9 +10,10 @@ use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
 /// declaration says.
 ///
 /// A fold starts with an empty `OuterContext`. Each adapter adds its own
-/// component, and hands the accumulator to the declaration inside it. An
-/// operation is the last to get it. The operation reads its two contexts
-/// from it:
+/// component, and hands the accumulator to the declaration inside it. A
+/// record or a sequence hands it to each declaration inside it. A
+/// [`ciphertext()`](crate::encrypt::ciphertext) is the last to get it, and
+/// reads its two contexts from it:
 ///
 /// | Component | The term context | The ciphertext context |
 /// |---|---|---|
@@ -24,9 +25,11 @@ use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
 /// Each kind is in the order of the declaration. So three paths give
 /// `((a, b), c)`.
 ///
-/// A component can be a label. To encrypt, an operation writes each label
-/// beside its output. To decrypt, an operation reads the labels from its
-/// own outputs, once. No adapter reads the encrypted value.
+/// A component can be a label. To encrypt, a `ciphertext()` writes each
+/// label beside its output. To decrypt, a `ciphertext()` reads the labels
+/// from its own outputs, once. No adapter reads the encrypted value. A
+/// [`passthrough()`](crate::encrypt::passthrough) does not read the outer
+/// context, and writes no label.
 ///
 /// Only this crate makes an `OuterContext`, or adds a component to one.
 /// So the declaration is the only source of the components.
@@ -53,7 +56,8 @@ pub struct OuterContext {
     /// Whether the fold is for decryption. A label with no value in the
     /// declaration is then read from the encrypted value.
     decrypting: bool,
-    /// Why no operation may run under this outer context, if one may not.
+    /// Why no ciphertext may be sealed or opened under this outer context,
+    /// if one may not.
     refusal: Option<Refusal>,
 }
 
@@ -61,14 +65,14 @@ pub struct OuterContext {
 #[derive(Clone)]
 struct Component {
     /// The component as it is in a context. `None` at decryption for a
-    /// label that has no value in the declaration: the operation reads
+    /// label that has no value in the declaration: the ciphertext reads
     /// the value from its outputs.
     value: Option<ContextPiece<'static>>,
     /// The key of its label, when it is a label.
     label: Option<&'static str>,
 }
 
-/// Why no operation may run under an outer context.
+/// Why no ciphertext may be sealed or opened under an outer context.
 #[derive(Clone, Debug, PartialEq)]
 enum Refusal {
     /// A path segment is not plain text.
@@ -104,7 +108,7 @@ impl OuterContext {
     /// This outer context for the fold of a decryption.
     ///
     /// A label with no value in the declaration then has no value until
-    /// the operation reads it ([`with_labels_read`]). The caller does not
+    /// the ciphertext reads it ([`with_labels_read`]). The caller does not
     /// give one.
     ///
     /// [`with_labels_read`]: Self::with_labels_read
@@ -148,7 +152,8 @@ impl OuterContext {
         })
     }
 
-    /// Whether an operation may run under this outer context.
+    /// Whether a ciphertext may be sealed or opened under this outer
+    /// context.
     ///
     /// # Errors
     ///
@@ -202,7 +207,7 @@ impl OuterContext {
     /// declaration. `label` is the key of its label, when it is one.
     ///
     /// A partition with no value in the declaration takes the value that
-    /// the caller gave. At decryption, a label takes none: the operation
+    /// the caller gave. At decryption, a label takes none: the ciphertext
     /// reads it.
     pub(crate) fn preceded_by_partition(
         mut self,
@@ -267,7 +272,7 @@ impl OuterContext {
     }
 
     /// This outer context with each label read from `encrypted`: the
-    /// outputs of the operation that calls it. An operation calls it once,
+    /// outputs of the ciphertext that calls it. A ciphertext calls it once,
     /// to decrypt.
     ///
     /// Each node of a label is taken out of `encrypted`. A label takes
@@ -328,7 +333,7 @@ impl OuterContext {
             .collect()
     }
 
-    /// Each label and its value, for an operation to write beside its
+    /// Each label and its value, for a ciphertext to write beside its
     /// output: the path, then each partition, then each bind.
     ///
     /// The label of the path is the list of its labelled segments, under
@@ -432,7 +437,7 @@ mod tests {
         pair(text("unique_id"), text(value))
     }
 
-    /// The outputs of an operation, with a label node for each of `labels`.
+    /// The outputs of a ciphertext, with a label node for each of `labels`.
     fn outputs<const N: usize>(labels: [(&str, ContextPiece<'static>); N]) -> StackCipherText {
         let nodes = labels.into_iter().map(|(key, value)| {
             let frame = frame_of(&value).expect("the value should have a frame");

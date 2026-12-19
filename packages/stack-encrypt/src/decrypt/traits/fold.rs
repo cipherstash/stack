@@ -9,8 +9,10 @@ use crate::{Pending, StackCipherText};
 
 /// The step of decryption: a fold.
 ///
-/// Every operation and every adapter that has an output to read implements
-/// this trait. An adapter calls the step of the declaration inside it.
+/// Each operation implements this trait once it is complete, when the
+/// declarations inside it do. An adapter implements it when the
+/// declaration inside the adapter does. An adapter calls the step of the
+/// declaration inside it.
 ///
 /// A declaration that has the step cannot always decrypt. A ciphertext
 /// has it, and it needs a context first. A declaration that can decrypt
@@ -23,6 +25,7 @@ use crate::{Pending, StackCipherText};
 /// | `a` with a path, a partition or a bind | When `a` has it |
 /// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | When `a` has it. `b` is not opened |
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | When `a` has it. `a` opens each element |
+/// | A [record](crate::encrypt::record()) with a field | When each field has it. Each field opens as its declaration says |
 pub trait DecryptFold: Declaration {
     /// The types of the partitions that a decrypt call takes from the
     /// caller: one for each [`given`](crate::context::given()) partition
@@ -51,7 +54,9 @@ pub trait DecryptFold: Declaration {
     /// | Declaration | What its `fold_decrypt` does |
     /// |---|---|
     /// | An adapter | Adds its own component to `outer`, and calls `fold_decrypt` of the declaration inside it |
-    /// | An operation | Takes its own output out of `encrypted`, reads its context from `outer`, and makes one key request for each leaf of that output |
+    /// | A `ciphertext()` | Takes its own output out of `encrypted`. Reads its context from `outer` and its labels from that output, and makes the key request for the one sealed scalar |
+    /// | A `passthrough()` | Takes its own output out of `encrypted`, and reads the value in the clear. Does not read `outer`, and makes no key request |
+    /// | A record | Takes the outputs of each field out of `encrypted`, by the name of the field. For each field, calls `fold_decrypt` of the declaration of the field, under the context of the record |
     /// | A sequence | Takes the elements out of `encrypted`. For each element, calls `fold_decrypt` of the declaration given to `each(..)`, with `outer` unchanged |
     ///
     /// A refusal that `fold_decrypt` finds is in the `Pending`. An

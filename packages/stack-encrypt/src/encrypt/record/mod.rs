@@ -7,8 +7,12 @@
 //! | `field` | [`WithField`], and the three traits that say what can be a field |
 //! | `sink` | The sink of the walk of a record |
 //!
-//! A record is not an operation: it has no output of its own. It is not an
-//! adapter: it has several declarations inside it, one for each field.
+//! A record is an operation: [`record()`] starts a declaration. A record
+//! writes no output of its own. The encrypted record is a map of what the
+//! declaration of each field writes, under the name of the field.
+//!
+//! A record is not an adapter: a record has several declarations inside
+//! it, one for each field.
 
 mod field;
 mod sink;
@@ -105,6 +109,14 @@ pub struct Record;
 ///
 /// A field in the clear has no context. It takes no partition and no
 /// bind.
+///
+/// # Decryption
+///
+/// To decrypt, a record opens the fields that the stored record has. A
+/// stored record that lacks a field is not refused, because a database
+/// query can select some of the columns of a row. The type that the caller
+/// names decides what a missing field means. See
+/// [A record](crate::encrypt#a-record).
 pub fn record() -> Record {
     Record
 }
@@ -198,6 +210,11 @@ pub trait RecordDeclaration: TakesAField {
     /// record refuses the value when the code runs. No key is requested.
     /// The error names the field. An error from further inside the value,
     /// such as for one element of a sequence, names no field.
+    ///
+    /// To decrypt, the record opens the field when the stored record has
+    /// it. A stored record that lacks the field is not refused. The opened
+    /// value then has no entry for the field. See
+    /// [A record](crate::encrypt#a-record).
     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
     where
         D: FieldDeclaration<Self::PathLabel>

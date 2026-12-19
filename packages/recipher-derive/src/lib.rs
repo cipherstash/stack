@@ -69,7 +69,17 @@
 //!
 //! Field values are **not** authenticated in any particular order, so the
 //! derived `Decrypt` reads keys first and matches them to fields. Decoding is
-//! strict: an unknown key, a duplicate key, or a missing field is rejected.
+//! strict: an unknown key or a duplicate key is rejected.
+//!
+//! The type of a field decides what a missing field is. A field of an
+//! `Option` type is `None`. Any other missing field is rejected. A database
+//! query can select some of the columns of a row, and an `Option` field
+//! takes a column that the query did not select.
+//!
+//! The decision goes through the type's `Decrypt`, not the spelling of the
+//! type. So an alias of `Option` is `None` too. Which entries a map has is
+//! not authenticated, so a missing field is a matter of shape, not of
+//! tampering.
 //!
 //! # Enums
 //!

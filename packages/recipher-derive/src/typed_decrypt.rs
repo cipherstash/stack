@@ -2,8 +2,10 @@
 //!
 //! A struct's target is a map sink with one slot per stored field. Its
 //! `entry` looks the key up and hands back that field's own sink, so each
-//! value is decoded by its own type; `end` refuses a missing field and
-//! builds the struct. The field sinks have different types, so `entry`
+//! value is decoded by its own type; `end` builds the struct. For a field
+//! that the map lacks, `end` asks the type of the field through
+//! `Decrypt::missing_field`: `Option<T>` is `None`, and every other type
+//! refuses. The field sinks have different types, so `entry`
 //! returns them as a chain of `Either`s. The two generated types are
 //! hidden items beside the struct, with its visibility, because an
 //! associated type of a public impl cannot name a private one (E0446).
@@ -185,12 +187,20 @@ fn map_target(
         let member = &field.member;
         let local = &field.local;
         let key = &field.key;
+        let ty = &field.ty;
         if field.skip {
             quote!(#member: ::core::default::Default::default(),)
         } else {
-            // A missing field is a refusal, not a default: an absent entry
-            // is an unauthenticated one.
-            quote!(#member: self.#local.ok_or(#krate::DecodeError::MissingField(#key))?,)
+            // The type of the field decides what a missing field is.
+            // `Option<T>` is `None`, and every other type refuses with
+            // `MissingField`. No tag covers which entries a stored map has.
+            // So a missing entry is a matter of shape, not of tampering.
+            quote!(#member: match self.#local {
+                ::core::option::Option::Some(__value) => __value,
+                ::core::option::Option::None => {
+                    <#ty as #krate::typed::Decrypt>::missing_field(#key)?
+                }
+            },)
         }
     });
 
@@ -371,22 +381,32 @@ mod tests {
         );
     }
 
-    /// An absent entry is an unauthenticated one, so a missing field is a
-    /// refusal that names the key, rather than a default.
+    /// The type of the field decides what a missing field is, through its
+    /// `Decrypt`, with the key of the field. The spelling of the type plays
+    /// no part.
     #[test]
-    fn a_missing_field_is_refused_by_name() {
+    fn a_missing_field_is_decided_by_the_type_of_the_field() {
         let out = expand(parse_quote! {
             struct User {
                 name: String,
+                nickname: Option<String>,
             }
         });
 
         assert_contains(
             &out,
-            quote!(name: self
-                .__field_0
-                .ok_or(::recipher_aead::DecodeError::MissingField("name"))?),
+            quote!(name: match self.__field_0 {
+                ::core::option::Option::Some(__value) => __value,
+                ::core::option::Option::None => {
+                    <String as ::recipher_aead::typed::Decrypt>::missing_field("name")?
+                }
+            }),
         );
+        assert_contains(
+            &out,
+            quote!(<Option<String> as ::recipher_aead::typed::Decrypt>::missing_field("nickname")?),
+        );
+        assert_lacks(&out, quote!(DecodeError::MissingField));
     }
 
     /// Belt and braces over the walk's own duplicate rejection: last-wins

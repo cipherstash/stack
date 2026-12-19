@@ -13,8 +13,12 @@ pub type WalkError = EncryptError<Unspecified>;
 
 /// The steps of encryption: a sink, and a fold.
 ///
-/// Every operation and every adapter implements this trait. An adapter
-/// calls the steps of the declaration inside it.
+/// Each operation implements this trait once it is complete:
+/// [`ciphertext()`](crate::encrypt::ciphertext),
+/// [`passthrough()`](crate::encrypt::passthrough), a record with a field,
+/// and a sequence with [`each`](crate::encrypt::Sequence::each). An
+/// adapter implements it when the declaration inside the adapter does. An
+/// adapter calls the steps of the declaration inside it.
 ///
 /// A declaration that has the steps cannot always encrypt. A ciphertext
 /// has them, and it needs a context first. A declaration that can encrypt
@@ -49,7 +53,9 @@ pub trait EncryptFold: Declaration {
     /// | Declaration | What its `fold_encrypt` does |
     /// |---|---|
     /// | An adapter | Adds its own component to `outer`, and calls `fold_encrypt` of the declaration inside it |
-    /// | An operation | Reads its context from `outer`, and makes one key request for each leaf of the staged value |
+    /// | A `ciphertext()` | Reads its context from `outer`, and makes the key request for the one scalar that the walk staged |
+    /// | A `passthrough()` | Does not read `outer`, and makes no key request. The output is the staged value in the clear |
+    /// | A record | For each field, calls `fold_encrypt` of the declaration of the field, under the context of the record |
     /// | A sequence | For each element, calls `fold_encrypt` of the declaration given to `each(..)`, with `outer` unchanged |
     ///
     /// A refusal that `fold_encrypt` finds is in the `Pending`. Awaiting

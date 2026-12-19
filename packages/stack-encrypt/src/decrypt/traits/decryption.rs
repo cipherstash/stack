@@ -72,8 +72,8 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// | When | What happens |
     /// |---|---|
     /// | `decrypt` is called | Nothing yet |
-    /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no component in the outer context: each adapter adds its component, and each operation takes its output and makes its key requests |
-    /// | The `Pending` is awaited | The keys are requested, as one batch. Each operation then opens its output. The opened value is walked into the sink of `T` |
+    /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_decrypt`](DecryptFold::fold_decrypt) starts with no component in the outer context. Each adapter adds its component. A record folds each field that the encrypted record has. A sequence folds the declaration inside it for each element. Each [`ciphertext()`](crate::encrypt::ciphertext) takes its output and makes its key request. A [`passthrough()`](crate::encrypt::passthrough) takes its value in the clear, and makes no key request |
+    /// | The `Pending` is awaited | The keys are requested, as one batch. Each `ciphertext()` then opens its output. The opened value is walked into the sink of `T` |
     ///
     /// The `T` is returned to the caller. The caller must wipe it. A
     /// [`Protected`](crate::Protected) is wiped when it is dropped, so

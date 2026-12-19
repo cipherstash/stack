@@ -443,35 +443,287 @@ mod given_a_record_that_cannot_run {
     }
 }
 
+/// A database query can select some of the columns of a row. So a stored
+/// record can lack a field. The record opens the fields that it has. The
+/// type that the caller names decides what a missing field means.
 mod given_an_encrypted_record_that_lacks_a_field {
+    use std::collections::BTreeMap;
+
+    use recipher_aead::plaintext::Sink as _;
+    use recipher_aead::OwnedFrame;
+    use stack_encrypt::encrypt::sequence;
+
     use super::*;
 
-    #[tokio::test]
-    async fn does_not_decrypt_and_requests_no_key() {
-        let (cipher, sent) = recording_cipher().await;
-        let encrypted = users()
-            .encrypt(ada(), &cipher.default_keyset())
-            .with_partition(TenantId(10))
-            .await
-            .expect("the record should encrypt");
+    #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
+    struct Contact {
+        email: String,
+        phone: String,
+    }
+
+    /// The columns that a query selected: `email` alone.
+    #[derive(Decrypt, Zeroize, Debug, PartialEq)]
+    struct Email {
+        email: String,
+    }
+
+    /// The columns that a query selected, when it may not select `phone`.
+    #[derive(Decrypt, Zeroize, Debug, PartialEq)]
+    struct MaybePhone {
+        email: String,
+        phone: Option<String>,
+    }
+
+    /// The record `contacts`, of two ciphertext fields.
+    fn contacts() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + Encrypts<Contact>
+           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+           + Decrypts<Contact>
+           + Decrypts<Email>
+           + Decrypts<MaybePhone>
+           + Decrypts<OwnedFrame>
+           + Clone {
+        record()
+            .path(segment!("contacts"))
+            .field("email", ciphertext().path(segment!("email")))
+            .field("phone", ciphertext().path(segment!("phone")))
+    }
+
+    fn ada() -> Contact {
+        Contact {
+            email: String::from("ada@example.com"),
+            phone: String::from("+61 400 000 000"),
+        }
+    }
+
+    /// `encrypted`, a map of fields, with the field `name` removed.
+    fn without(encrypted: StackCipherText, name: &str) -> StackCipherText {
         let CipherText::Map(mut fields) = encrypted else {
             panic!("expected a map of fields");
         };
-        fields.retain(|(name, _)| name != "id");
+        fields.retain(|(key, _)| key != name);
+        CipherText::Map(fields)
+    }
 
-        let opened: Result<User, _> = users()
-            .decrypt(CipherText::Map(fields), &cipher)
-            .with_partition(TenantId(10))
-            .await;
+    /// The stored record of `ada`, with no `phone`.
+    async fn without_phone(cipher: &StackCipher<RecordingSource>) -> StackCipherText {
+        let encrypted = contacts()
+            .encrypt(ada(), &cipher.default_keyset())
+            .await
+            .expect("the record should encrypt");
+        without(encrypted, "phone")
+    }
 
-        assert!(
-            matches!(&opened, Err(Error::Input(refusal)) if refusal.field() == Some("id")),
-            "a record that lacks `id` should be refused by that name, got: {:?}",
-            opened.as_ref().map(drop)
+    /// The record `users`, decrypted into a struct with no `id`.
+    fn users_by_email(
+    ) -> impl DecryptionDeclaration<DecryptPartitions = (TenantId<u64>, ()), DecryptBinds = ()>
+           + Decrypts<Email> {
+        record()
+            .path(segment!("users"))
+            .partition(given::<TenantId<u64>>())
+            .field("email", ciphertext().path(segment!("email")))
+            .passthrough("id")
+    }
+
+    /// The entries of the map in `frame`, each a text.
+    fn entries(frame: OwnedFrame) -> BTreeMap<String, String> {
+        frame
+            .visit(<BTreeMap<String, String> as Decrypt>::sink().checked())
+            .expect("the frame should be a map of texts")
+    }
+
+    /// How many keys `sent` has for decryption.
+    fn keys_retrieved(sent: &Arc<Mutex<SentDescriptors>>) -> usize {
+        sent.lock().expect("lock").retrieved().len()
+    }
+
+    #[tokio::test]
+    async fn decrypts_into_a_struct_of_the_fields_that_it_has_with_one_key() {
+        let (cipher, sent) = recording_cipher().await;
+        let encrypted = without_phone(&cipher).await;
+
+        let opened: Email = contacts()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("a record that lacks `phone` should decrypt into a struct with no `phone`");
+
+        assert_eq!(
+            opened,
+            Email {
+                email: String::from("ada@example.com")
+            },
+            "`email` should open to its value"
         );
+        assert_eq!(
+            keys_retrieved(&sent),
+            1,
+            "the record should request a key for `email` only"
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_into_a_frame_with_an_entry_for_each_field_that_it_has() {
+        let (cipher, sent) = recording_cipher().await;
+        let encrypted = without_phone(&cipher).await;
+
+        let opened: OwnedFrame = contacts()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("a record that lacks `phone` should decrypt into a frame");
+
+        assert_eq!(
+            entries(opened),
+            BTreeMap::from([(String::from("email"), String::from("ada@example.com"))]),
+            "the frame should have `email`, and no entry for `phone`"
+        );
+        assert_eq!(
+            keys_retrieved(&sent),
+            1,
+            "the record should request a key for `email` only"
+        );
+    }
+
+    #[tokio::test]
+    async fn is_refused_by_a_struct_that_needs_the_field_with_a_shape_mismatch() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = without_phone(&cipher).await;
+
+        let opened: Result<Contact, _> = contacts().decrypt(encrypted, &cipher).await;
+
         assert!(
-            sent.lock().expect("lock").retrieved().is_empty(),
-            "no key should be requested"
+            matches!(opened, Err(Error::OpenedType { .. })),
+            "a struct with a `phone` that is not an `Option` should refuse the record \
+             as a shape mismatch, and not as an AEAD error, got: {:?}",
+            opened.as_ref().err()
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_into_a_struct_whose_option_field_it_lacks_with_none() {
+        let (cipher, sent) = recording_cipher().await;
+        let encrypted = without_phone(&cipher).await;
+
+        let opened: MaybePhone = contacts().decrypt(encrypted, &cipher).await.expect(
+            "a record that lacks `phone` should decrypt into a struct whose `phone` is an `Option`",
+        );
+
+        assert_eq!(
+            opened,
+            MaybePhone {
+                email: String::from("ada@example.com"),
+                phone: None,
+            },
+            "the missing `phone` should be `None`, and `email` its value"
+        );
+        assert_eq!(
+            keys_retrieved(&sent),
+            1,
+            "the record should request a key for `email` only"
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_the_option_field_to_its_value_when_it_has_the_field() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = contacts()
+            .encrypt(ada(), &cipher.default_keyset())
+            .await
+            .expect("the record should encrypt");
+
+        let opened: MaybePhone = contacts()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("a record with both fields should decrypt into `MaybePhone`");
+
+        assert_eq!(
+            opened.phone.as_deref(),
+            Some("+61 400 000 000"),
+            "`phone` should open to its value"
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_a_record_with_no_field_and_requests_no_key() {
+        let (cipher, sent) = recording_cipher().await;
+
+        let opened: OwnedFrame = contacts()
+            .decrypt(CipherText::Map(Vec::new()), &cipher)
+            .await
+            .expect("a record with no field should decrypt");
+
+        assert_eq!(
+            entries(opened),
+            BTreeMap::new(),
+            "the frame should have no entry"
+        );
+        assert_eq!(keys_retrieved(&sent), 0, "no key should be requested");
+    }
+
+    #[tokio::test]
+    async fn decrypts_a_record_that_lacks_its_passthrough_field() {
+        let (cipher, sent) = recording_cipher().await;
+        let encrypted = users()
+            .encrypt(super::ada(), &cipher.default_keyset())
+            .with_partition(TenantId(10))
+            .await
+            .expect("the record should encrypt");
+
+        let opened: Email = users_by_email()
+            .decrypt(without(encrypted, "id"), &cipher)
+            .with_partition(TenantId(10))
+            .await
+            .expect("a record that lacks `id` should decrypt into a struct with no `id`");
+
+        assert_eq!(
+            opened.email, "ada@example.com",
+            "`email` should open to its value"
+        );
+        assert_eq!(
+            keys_retrieved(&sent),
+            1,
+            "the record should request a key for `email` only"
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_each_row_of_a_batch_with_the_fields_of_that_row() {
+        let (cipher, sent) = recording_cipher().await;
+        let grace = Contact {
+            email: String::from("grace@example.com"),
+            phone: String::from("+61 400 000 001"),
+        };
+        let encrypted = sequence()
+            .each(contacts())
+            .encrypt(vec![ada(), grace], &cipher.default_keyset())
+            .await
+            .expect("the batch should encrypt");
+        let CipherText::Sequence(mut rows) = encrypted else {
+            panic!("expected a sequence of rows");
+        };
+        let second = rows.pop().expect("the batch should have two rows");
+        rows.push(without(second, "phone"));
+
+        let opened: Vec<OwnedFrame> = sequence()
+            .each(contacts())
+            .decrypt(CipherText::Sequence(rows), &cipher)
+            .await
+            .expect("a batch with a row that lacks a field should decrypt");
+
+        assert_eq!(
+            opened.into_iter().map(entries).collect::<Vec<_>>(),
+            [
+                BTreeMap::from([
+                    (String::from("email"), String::from("ada@example.com")),
+                    (String::from("phone"), String::from("+61 400 000 000")),
+                ]),
+                BTreeMap::from([(String::from("email"), String::from("grace@example.com"))]),
+            ],
+            "each row should have an entry for each field that it has"
+        );
+        assert_eq!(
+            keys_retrieved(&sent),
+            3,
+            "the batch should request a key for each field that it has"
         );
     }
 }

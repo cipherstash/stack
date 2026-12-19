@@ -37,6 +37,23 @@ pub trait Decrypt: Sized {
     fn reads_null(_: FixedType) -> bool {
         false
     }
+
+    /// The value of a struct field of this type when the stored map has no
+    /// entry for the field. `#[derive(Decrypt)]` calls it for each missing
+    /// field, with the key of the field.
+    ///
+    /// The default refuses with [`DecodeError::MissingField`]. `Option<T>`
+    /// returns `None`. The type decides, so a type alias or a full path of
+    /// `Option` gets `None` too.
+    ///
+    /// No tag covers which entries a stored map has. So a missing entry is a
+    /// matter of shape, not of tampering. A database query can select some
+    /// of the columns of a row, and the row then reaches decrypt without the
+    /// others.
+    #[doc(hidden)]
+    fn missing_field(key: &'static str) -> Result<Self, DecodeError> {
+        Err(DecodeError::MissingField(key))
+    }
 }
 
 /// A type that decodes from one scalar.

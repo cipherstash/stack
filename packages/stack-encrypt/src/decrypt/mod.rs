@@ -24,10 +24,10 @@
 //! | | Encryption | Decryption |
 //! |---|---|---|
 //! | 1 | The value is walked into the declaration's sink | Each adapter adds its component to the outer context |
-//! | 2 | Each adapter adds its component to the outer context | Each operation takes its output, reads each label from its outputs, and makes its key requests |
-//! | 3 | Each operation makes its key requests | |
+//! | 2 | Each adapter adds its component to the outer context | Each `ciphertext()` takes its output, reads each label from its outputs, and makes its key request. Each `passthrough()` takes its value in the clear |
+//! | 3 | Each `ciphertext()` makes its key request | |
 //! | 4 | The keys are requested, as one batch | The keys are requested, as one batch |
-//! | 5 | Each operation seals what the walk staged | Each operation opens its output |
+//! | 5 | Each `ciphertext()` seals what the walk staged | Each `ciphertext()` opens its output |
 //! | 6 | | The opened value is walked into the sink of the type that the caller names |
 //!
 //! Steps 1 to 3 run when `encrypt` or `decrypt` is called. Nothing is
@@ -42,10 +42,11 @@
 //! | [`a.partition(value)`](crate::encrypt::Declaration::partition) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.bind(value)`](crate::encrypt::Declaration::bind) | What `a` opens, with `value` as the next component of its context |
 //! | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What `a` opens. `b` is not opened |
-//! | A [record](crate::encrypt::record()) | Each field that the encrypted record has, as its declaration opens it. The result is a map of each field under its name |
+//! | A [record](crate::encrypt::record()) | Each field that the encrypted record has, as its declaration opens it. A field that the encrypted record lacks is not opened, and is not refused. The result is a map of each opened field under its name |
+//! | [`sequence().each(a)`](crate::encrypt::sequence()) | What `a` opens, for each element. The result is a sequence |
 //!
 //! The value of a [label](crate::context::label()) is in the encrypted
-//! value. An operation reads each label from its own outputs. So the
+//! value. A `ciphertext()` reads each label from its own outputs. So the
 //! caller does not give the value of a label. [`DecryptCall::expect`]
 //! says what a label must be.
 //!

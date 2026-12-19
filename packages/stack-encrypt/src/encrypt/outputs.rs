@@ -1,9 +1,9 @@
 //! The outputs of one value, in a stack ciphertext.
 //!
-//! A declaration encrypts one value into a map: each node under its output
-//! key. An operation writes one output. On decryption, each operation takes
-//! the output that it opens out of the map. An output that no operation
-//! takes is ignored.
+//! A `ciphertext()` and a `passthrough()` each encrypt one value into a
+//! map: each node under its output key. Each of them writes one output. On
+//! decryption, each of them takes the output that it opens out of the map.
+//! An output that neither takes is ignored.
 //!
 //! The keys are the ones that a record described as data uses: `c` for the
 //! ciphertext, and `passthrough` for a value in the clear. The refusals are
@@ -30,8 +30,8 @@ pub(crate) fn passthrough(frame: PassthroughFrame) -> StackCipherText {
 /// `outputs` with one more node for each label: the frame of its value,
 /// under its key.
 ///
-/// `outputs` is a map of the outputs of one operation. Each operation
-/// returns a map, so another value is returned as it is.
+/// `outputs` is a map of the outputs of one `ciphertext()`. A
+/// `ciphertext()` returns a map, so another value is returned as it is.
 pub(crate) fn with_labels(
     outputs: StackCipherText,
     labels: Vec<(&'static str, PassthroughFrame)>,
@@ -58,7 +58,7 @@ fn one(key: &str, node: StackCipherText) -> StackCipherText {
 ///
 /// # Errors
 ///
-/// An internal error when either side is not a map. Every operation
+/// An internal error when either side is not a map. Each side of a `zip`
 /// returns a map, so that is a bug in this crate.
 pub(crate) fn join(
     first: StackCipherText,
@@ -125,8 +125,8 @@ pub(crate) fn take_label(
 
 /// Take the outputs of the field `name` out of an encrypted record.
 ///
-/// A record with no entry of that name gives `None`. Decryption reads the
-/// fields that a record has.
+/// A record with no entry of that name gives `None`. The record then does
+/// not open that field.
 ///
 /// # Errors
 ///

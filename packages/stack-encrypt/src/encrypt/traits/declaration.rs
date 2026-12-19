@@ -335,7 +335,9 @@ pub trait Declaration: Sized + PrivateTrait {
     /// outside it added to `outer`.
     ///
     /// An adapter adds its own to `outer` and asks the declaration inside
-    /// it, as the folds do. An operation reads `outer`.
+    /// it, as the folds do. A [`ciphertext()`](crate::encrypt::ciphertext)
+    /// reads `outer`. A [`passthrough()`](crate::encrypt::passthrough) does
+    /// not.
     #[cfg(feature = "dynamic")]
     #[doc(hidden)]
     fn to_dynamic(
