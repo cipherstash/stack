@@ -467,12 +467,20 @@ mod given_an_encrypted_record_that_lacks_a_field {
         email: String,
     }
 
+    /// The columns that a query selected, when it may not select `phone`.
+    #[derive(Decrypt, Zeroize, Debug, PartialEq)]
+    struct MaybePhone {
+        email: String,
+        phone: Option<String>,
+    }
+
     /// The record `contacts`, of two ciphertext fields.
     fn contacts() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
            + Encrypts<Contact>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Contact>
            + Decrypts<Email>
+           + Decrypts<MaybePhone>
            + Decrypts<OwnedFrame>
            + Clone {
         record()
@@ -587,6 +595,50 @@ mod given_an_encrypted_record_that_lacks_a_field {
             "a struct with a `phone` that is not an `Option` should refuse the record \
              as a shape mismatch, and not as an AEAD error, got: {:?}",
             opened.as_ref().err()
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_into_a_struct_whose_option_field_it_lacks_with_none() {
+        let (cipher, sent) = recording_cipher().await;
+        let encrypted = without_phone(&cipher).await;
+
+        let opened: MaybePhone = contacts().decrypt(encrypted, &cipher).await.expect(
+            "a record that lacks `phone` should decrypt into a struct whose `phone` is an `Option`",
+        );
+
+        assert_eq!(
+            opened,
+            MaybePhone {
+                email: String::from("ada@example.com"),
+                phone: None,
+            },
+            "the missing `phone` should be `None`, and `email` its value"
+        );
+        assert_eq!(
+            keys_retrieved(&sent),
+            1,
+            "the record should request a key for `email` only"
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_the_option_field_to_its_value_when_it_has_the_field() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = contacts()
+            .encrypt(ada(), &cipher.default_keyset())
+            .await
+            .expect("the record should encrypt");
+
+        let opened: MaybePhone = contacts()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("a record with both fields should decrypt into `MaybePhone`");
+
+        assert_eq!(
+            opened.phone.as_deref(),
+            Some("+61 400 000 000"),
+            "`phone` should open to its value"
         );
     }
 

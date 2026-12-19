@@ -189,7 +189,9 @@ That independence is bought by giving up everything, and the trade is total:
   decrypts. Treat what comes back as untrusted input — it is exactly as
   trustworthy as the column it was read from.
 - Deleting the entry is caught only by the ordinary missing-field rule, and is
-  not distinguished from a value that was never written.
+  not distinguished from a value that was never written. A field of an
+  `Option` type reads a missing entry as `None`, so for such a field nothing
+  catches the deletion.
 
 So: non-sensitive, non-security-deciding data only. Never a field the program
 then trusts to make an authorization choice.

@@ -38,8 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the columns of a row, so a stored record can lack a field. The record
     does not refuse it. The opened value has no entry for a missing field.
     The type that the caller names decides what a missing field means. A
-    struct with `#[derive(Decrypt)]` refuses it with `Error::OpenedType`,
-    also for an `Option` field. A stored record with no field opens to an
+    struct with `#[derive(Decrypt)]` gets `None` for a missing field of an
+    `Option` type, and refuses any other missing field with
+    `Error::OpenedType`. A stored record with no field opens to an
     empty map, and requests no key. Before #2125, a record refused a stored
     record that lacked a field, with the reason `field_missing`. No
     released version had that rule.

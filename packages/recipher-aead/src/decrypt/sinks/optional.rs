@@ -205,4 +205,10 @@ impl<T: Decrypt> Decrypt for Option<T> {
     fn reads_null(ty: FixedType) -> bool {
         T::reads_null(ty)
     }
+
+    /// A struct field of an `Option` type that the stored map lacks is
+    /// `None`.
+    fn missing_field(_: &'static str) -> Result<Self, DecodeError> {
+        Ok(None)
+    }
 }

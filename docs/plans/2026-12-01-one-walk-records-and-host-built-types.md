@@ -1453,10 +1453,12 @@ Two refusals still come before any key is requested. A value that is not
 a map is refused with `not_an_object`. A field that is there twice is
 refused with `repeated_key`.
 
-- A struct with `#[derive(Decrypt)]` refuses a missing field with
-  `Error::OpenedType`. The derive refuses an `Option` field that is
-  missing too: the derive takes no missing field as `None`. Whether it
-  should is not decided.
+- A struct with `#[derive(Decrypt)]` gets `None` for a missing field of an
+  `Option` type. Decided on 19 December 2026. The type of the field
+  decides, through a hidden method of `Decrypt` (`missing_field`): an
+  alias or a full path of `Option` gets `None` too. The derive refuses
+  any other missing field, with `Error::OpenedType`. Before, the derive
+  refused a missing `Option` field too.
 - A frame has the entries that were opened.
 - The older plan's decrypt (`dynamic/record.rs`) is not changed. That
   decrypt still refuses a missing field that is not `"null": "sql"` with

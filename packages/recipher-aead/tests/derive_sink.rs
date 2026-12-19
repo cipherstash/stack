@@ -320,10 +320,11 @@ fn an_unknown_key_and_a_missing_field_are_refused_by_name() {
     ));
 }
 
-/// A missing entry is refused even when the field could hold nothing: an
-/// absent entry is not authenticated, so it is never read as a default.
+/// A missing field of an `Option` type is `None`. Which entries a stored
+/// map has is not authenticated, so a missing entry is a matter of shape.
+/// A database query can select some of the columns of a row.
 #[test]
-fn a_missing_option_or_passthrough_field_is_refused() {
+fn a_missing_option_field_is_none() {
     struct NoNickname;
     impl Encrypt for NoNickname {
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -335,11 +336,58 @@ fn a_missing_option_or_passthrough_field_is_refused() {
             map.end()
         }
     }
-    assert!(matches!(
-        refusal(round_trip::<Account>(NoNickname)),
-        DecodeError::MissingField("nickname")
-    ));
+    let account: Account =
+        round_trip(NoNickname).expect("a map with no `nickname` should decode into `Account`");
+    assert_eq!(
+        account,
+        Account {
+            owner: ada(),
+            aliases: vec!["ada".into()],
+            nickname: None,
+            scores: vec![Some(1)],
+            nested: vec![vec![1]],
+        },
+        "the missing `nickname` should be `None`, and the other fields their values"
+    );
+}
 
+/// The alias of `Option` that a field names.
+type Nickname = Option<String>;
+
+#[derive(Decrypt, Debug, PartialEq)]
+struct Spelled<T> {
+    email: String,
+    alias: Nickname,
+    path: ::core::option::Option<u32>,
+    generic: T,
+}
+
+/// The type decides, not the spelling. An alias of `Option`, a full path of
+/// it, and a type parameter that is an `Option` each give `None`.
+#[test]
+fn a_missing_field_whose_type_is_an_option_by_any_spelling_is_none() {
+    let mut only_email = BTreeMap::new();
+    only_email.insert("email", "ada@example.com");
+
+    let spelled: Spelled<Option<u64>> = round_trip(only_email)
+        .expect("a map with `email` alone should decode when every other field is an `Option`");
+
+    assert_eq!(
+        spelled,
+        Spelled {
+            email: "ada@example.com".into(),
+            alias: None,
+            path: None,
+            generic: None,
+        },
+        "each missing field of an `Option` type should be `None`"
+    );
+}
+
+/// A missing field of any other type is refused by its name, a passthrough
+/// field included, and a type parameter that is not an `Option`.
+#[test]
+fn a_missing_field_of_another_type_is_refused() {
     struct NoTenant;
     impl Encrypt for NoTenant {
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -350,10 +398,23 @@ fn a_missing_option_or_passthrough_field_is_refused() {
             map.end()
         }
     }
-    assert!(matches!(
-        refusal(round_trip::<Row>(NoTenant)),
-        DecodeError::MissingField("tenant")
-    ));
+    assert!(
+        matches!(
+            refusal(round_trip::<Row>(NoTenant)),
+            DecodeError::MissingField("tenant")
+        ),
+        "a missing passthrough `String` should be refused by its name"
+    );
+
+    let mut only_email = BTreeMap::new();
+    only_email.insert("email", "ada@example.com");
+    assert!(
+        matches!(
+            refusal(round_trip::<Spelled<u64>>(only_email)),
+            DecodeError::MissingField("generic")
+        ),
+        "a missing field of the type parameter `u64` should be refused by its name"
+    );
 }
 
 #[test]

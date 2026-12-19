@@ -41,6 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The walk ends at the first `None` of the iterator, as `collect` does. The walk draws no item that the iterator gives after that `None`.
   An iterator is still not a sequence on its own, so a `Vec<u8>`, an `Option`, and a map keep their shapes.
 - A protected value has the shape of the value inside it. `Protected<T>`, `&Protected<T>`, `ProtectedRef<'_, T>`, and `&ProtectedRef<'_, T>` are an `EncryptMap` when `T` is a map, and an `EncryptSeq` when `T` is a sequence. The same four forms of an `Option` of a scalar are a `ScalarOrNull`. Each form was already a `Scalar` when `T` is one.
+- A struct field of an `Option` type is `None` when the stored map has no entry for it (#2126). `Decrypt` has a hidden method, `missing_field`, that `#[derive(Decrypt)]` calls for each missing field. Its default refuses with `DecodeError::MissingField`, as the derive did for every missing field. The impl for `Option<T>` returns `None`. So the type of the field decides, and an alias or a full path of `Option` gets `None` too.
+  Which entries a stored map has is not authenticated, so a missing entry is a matter of shape, not of tampering. A database query can select some of the columns of a row.
 - `plaintext::Discard<E>`: a sink that takes every shape and keeps nothing. `E` is the error type of the walk. A sink that ignores a passthrough subtree hands one out.
 - The encrypting sink writes a passthrough subtree to a frame in a buffer of its own, through the sink that its `passthrough` returns. `recipher-normalize` opens the same sink for its terms sink, through `shape::PassthroughSink` and `shape::Slot`. The `shape` module is hidden from the docs, and is not a stable interface.
 

@@ -116,12 +116,14 @@
 //! The type that the caller names decides what a missing field means:
 //!
 //! - A frame has the entries that were opened.
-//! - A struct with `#[derive(Decrypt)]` refuses a missing field with
-//!   [`Error::OpenedType`](crate::Error::OpenedType), a shape mismatch.
-//!   The struct refuses an `Option` field that is missing too. So the
-//!   struct of a query names the columns that the query selects. The
-//!   refusal comes after the fields are opened, when the opened value is
-//!   walked into the struct.
+//! - A struct with `#[derive(Decrypt)]` gets `None` for a missing field of
+//!   an `Option` type. The type of the field decides, so an alias of
+//!   `Option` gets `None` too.
+//! - The struct refuses any other missing field with
+//!   [`Error::OpenedType`](crate::Error::OpenedType), a shape mismatch. So
+//!   a field that the query does not select is an `Option`, or is not in
+//!   the struct. The refusal comes after the fields are opened, when the
+//!   opened value is walked into the struct.
 //!
 //! A stored record with no field of the record opens no field, and
 //! requests no key. The type gets an empty map. An entry that no field
