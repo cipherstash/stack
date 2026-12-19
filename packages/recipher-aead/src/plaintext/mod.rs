@@ -227,8 +227,12 @@ where
 /// seals_one_scalar(Email(String::from("ada@example.com")));
 /// ```
 ///
-/// So do not write an impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for
-/// a newtype that derives `Encrypt`. A second impl does not compile.
+/// So a newtype that derives `Encrypt` needs no impl of `Scalar`,
+/// `EncryptSeq`, or `EncryptMap`. A hand-written impl can conflict with a
+/// blanket impl (E0119). The compiler reports the conflict when the inner
+/// type has that shape, or comes from another crate. Change such an impl
+/// only when the compiler reports E0119. A hand-written impl that compiles
+/// needs no change.
 /// Do not implement `Transparent` by hand either. Only the derive and this
 /// crate implement it.
 ///
@@ -493,7 +497,10 @@ pub trait EncryptSeq: Encrypt {
 ///
 /// The blanket impls give a derived newtype the trait of its shape. So a
 /// hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for such
-/// a newtype is a second impl. A second impl does not compile.
+/// a newtype can conflict with a blanket impl (E0119). The compiler
+/// reports the conflict when the inner type has that shape, or comes from
+/// another crate. Change such an impl only when the compiler reports
+/// E0119. A hand-written impl that compiles needs no change.
 ///
 /// In this crate, a shape impl for a generic borrow, `Box`, or `Pin`, such
 /// as `impl<T: Scalar> Scalar for Box<T>`, does not compile beside the

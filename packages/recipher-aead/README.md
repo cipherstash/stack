@@ -310,7 +310,7 @@ A struct walks as a map keyed by field name, each value sealed under its key. A 
 
 A newtype walks as the value inside it. A newtype has the shape of that value. So `struct Email(String)` is a `Scalar`. A `struct Tags(Vec<String>)` is an `EncryptSeq`.
 
-The derive writes an impl of `Transparent` for the newtype. That impl names the type inside, and the blanket impls of this crate over `Transparent` give the shape. So a derived newtype has no hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap`.
+The derive writes an impl of `Transparent` for the newtype. That impl names the type inside, and the blanket impls of this crate over `Transparent` give the shape. So a derived newtype needs no hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap`. A hand-written impl can conflict with a blanket impl (E0119). Change it only when the compiler reports E0119.
 
 A newtype over an `Option` is the one exception. `Option<String>` is a `ScalarOrNull`. `struct Nickname(Option<String>)` is not. So a sink that takes a scalar or a null, such as the sink of `ciphertext()` in Stack Encrypt, does not take it.
 

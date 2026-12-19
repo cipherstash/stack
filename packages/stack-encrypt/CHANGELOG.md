@@ -39,11 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     does not refuse it. The opened value has no entry for a missing field.
     The type that the caller names decides what a missing field means. A
     struct with `#[derive(Decrypt)]` gets `None` for a missing field of an
-    `Option` type, and refuses any other missing field with
-    `Error::OpenedType`. A stored record with no field opens to an
-    empty map, and requests no key. Before #2125, a record refused a stored
-    record that lacked a field, with the reason `field_missing`. No
-    released version had that rule.
+    `Option` type. A newtype reads a missing field as its inner type
+    does, so `struct Nickname(Option<String>)` gets `Nickname(None)`. The
+    struct refuses any other missing field with `Error::OpenedType`. A
+    stored record with no field opens to an empty map, and requests no
+    key. Before #2125, a record refused a stored record that lacked a
+    field, with the reason `field_missing`. No released version had that
+    rule.
   - With the `dynamic` feature, `dynamic::DynamicDeclaration` reads a
     declaration from data, and a declaration in Rust is written as the
     same data. A declaration with no lossless form as data is refused with
