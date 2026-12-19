@@ -55,6 +55,11 @@ struct Work(Email);
 #[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
 struct Wrapper<T>(T);
 
+/// A newtype with a type parameter named as the type parameter of a
+/// method that the derive writes.
+#[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
+struct Shadow<__R>(__R);
+
 /// A newtype over a borrowed scalar.
 #[derive(Encrypt, Debug, Clone, Copy)]
 struct Name<'a>(&'a str);
@@ -353,6 +358,22 @@ mod given_a_newtype_with_a_type_parameter {
             Wrapper(ada()).visit_scalar(Wrapper::<Email>::sink()).ok(),
             Some(Wrapper(ada())),
             "a newtype of a derived newtype should walk as its scalar"
+        );
+    }
+
+    #[test]
+    fn it_walks_with_a_parameter_named_as_one_of_the_derive() {
+        let shadow = Shadow(String::from("ada"));
+
+        assert_eq!(
+            shadow.clone().visit_scalar(Shadow::<String>::sink()).ok(),
+            Some(shadow.clone()),
+            "a newtype with a parameter named `__R` should walk as a scalar"
+        );
+        assert_eq!(
+            (&shadow).visit_scalar(Shadow::<String>::sink()).ok(),
+            Some(shadow.clone()),
+            "a borrowed newtype with a parameter named `__R` should walk as a scalar"
         );
     }
 

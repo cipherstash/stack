@@ -277,16 +277,17 @@ fn newtype_transparent(
     let inner = replace_self(&field.ty, &quote!(#name #ty_generics));
     let value = value(field);
     let member = &field.member;
+    let ret = unused_parameter_name(&input.generics, "__R");
 
     quote! {
         #[automatically_derived]
         impl #impl_generics #krate::Transparent for #name #ty_generics #where_clause {
             type Inner = #inner;
 
-            fn __with_inner<__R>(
+            fn __with_inner<#ret>(
                 #receiver,
-                __walk: impl ::core::ops::FnOnce(#inner) -> __R,
-            ) -> __R {
+                __walk: impl ::core::ops::FnOnce(#inner) -> #ret,
+            ) -> #ret {
                 #visit_check
                 __walk(#value)
             }
@@ -296,15 +297,40 @@ fn newtype_transparent(
         impl #ref_impl_generics #krate::Transparent for &'__r #name #ty_generics #ref_where_clause {
             type Inner = &'__r #inner;
 
-            fn __with_inner<__R>(
+            fn __with_inner<#ret>(
                 self,
-                __walk: impl ::core::ops::FnOnce(&'__r #inner) -> __R,
-            ) -> __R {
+                __walk: impl ::core::ops::FnOnce(&'__r #inner) -> #ret,
+            ) -> #ret {
                 #visit_check
                 __walk(&self.#member)
             }
         }
     }
+}
+
+/// A name for a type parameter of a generated method that no type or const
+/// parameter of the input has.
+///
+/// The name is `base`, or `base` with the first number after it that is
+/// free. A method's type parameter cannot have the name of a parameter of
+/// its impl, so `struct Wrapper<__R>(__R)` gets `__R1`. A lifetime has a
+/// name of its own kind, so a lifetime cannot have the same name.
+fn unused_parameter_name(generics: &syn::Generics, base: &str) -> syn::Ident {
+    let taken = |name: &str| {
+        generics.params.iter().any(|param| match param {
+            syn::GenericParam::Type(param) => param.ident == name,
+            syn::GenericParam::Const(param) => param.ident == name,
+            syn::GenericParam::Lifetime(_) => false,
+        })
+    };
+    let name = (0..)
+        .map(|n| match n {
+            0 => base.to_owned(),
+            n => format!("{base}{n}"),
+        })
+        .find(|name| !taken(name))
+        .expect("a finite list of parameters leaves a number free");
+    syn::Ident::new(&name, proc_macro2::Span::call_site())
 }
 
 /// `ty` with each `Self` in it replaced by `with`.
@@ -888,6 +914,39 @@ mod tests {
                 where T: ::recipher_aead::EncryptRef),
         );
         assert_contains(&out, quote!(type Inner = &'__r T;));
+    }
+
+    /// A newtype whose type or const parameter is named `__R` gets another
+    /// name for the type parameter of `__with_inner`. A method cannot reuse
+    /// the name of a parameter of its impl.
+    #[rustfmt::skip]
+    #[test]
+    fn a_newtype_with_a_parameter_named_r_gets_another_name_for_with_inner() {
+        let out = expand(parse_quote!(
+            struct Wrapper<__R>(__R);
+        ));
+
+        assert_contains(
+            &out,
+            quote!(fn __with_inner<__R1>(
+                self,
+                __walk: impl ::core::ops::FnOnce(__R) -> __R1,
+            ) -> __R1),
+        );
+        assert_contains(
+            &out,
+            quote!(fn __with_inner<__R1>(
+                self,
+                __walk: impl ::core::ops::FnOnce(&'__r __R) -> __R1,
+            ) -> __R1),
+        );
+
+        let out = expand(parse_quote!(
+            struct Pair<__R, const __R1: usize>([__R; __R1]);
+        ));
+        assert_contains(&out, quote!(fn __with_inner<__R2>));
+        assert_lacks(&out, quote!(fn __with_inner<__R>));
+        assert_lacks(&out, quote!(fn __with_inner<__R1>));
     }
 
     /// A taken field leaves `self` with `mem::take` in `__with_inner`, as
