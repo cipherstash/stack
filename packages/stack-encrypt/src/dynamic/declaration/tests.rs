@@ -566,14 +566,19 @@ mod given_any_paths_partition_and_bind {
     use crate::encrypt::{BindDeclaration, PartitionDeclaration};
     use crate::IntoContext as _;
 
-    /// Segments that `segment!` checked, each with its text.
-    fn segments() -> [(PathSegment, &'static str); 5] {
+    /// Segments that `segment!` checked, each with its text. The last
+    /// four are segments that the key descriptor escapes.
+    fn segments() -> [(PathSegment, &'static str); 9] {
         [
             (segment!("app"), "app"),
             (segment!("users"), "users"),
             (segment!("email"), "email"),
             (segment!("café"), "café"),
             (segment!("a_b"), "a_b"),
+            (segment!("2fa_secret"), "2fa_secret"),
+            (segment!("a/b"), "a/b"),
+            (segment!("users (old)"), "users (old)"),
+            (segment!("b64:dXNlcnM"), "b64:dXNlcnM"),
         ]
     }
 
@@ -772,7 +777,7 @@ mod given_any_paths_partition_and_bind {
         /// same values. Each side decrypts what the other encrypted.
         #[test]
         fn the_data_is_the_declaration_in_rust(
-            chosen in proptest::collection::vec(0..5usize, 1..=3),
+            chosen in proptest::collection::vec(0..9usize, 1..=3),
             path_is_a_label in any::<bool>(),
             partition in proptest::option::of((value(), any::<bool>())),
             bind in proptest::option::of((value(), any::<bool>())),

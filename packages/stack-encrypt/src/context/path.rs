@@ -4,38 +4,28 @@ use std::borrow::Cow;
 
 use crate::__private::PrivateTrait;
 use crate::context::{Labelled, OuterContext};
-use crate::{ContextPiece, Label, NonEmpty};
+use crate::{ContextPiece, NonEmpty};
 
 /// What [`path`](crate::encrypt::Declaration::path) takes.
 ///
 /// [`segment!`](crate::segment) makes the one public type that implements
 /// it.
 pub trait IntoPath: PrivateTrait {
-    /// `outer` with this path before everything that it has. A path that
-    /// is not plain text makes `outer` refuse every ciphertext under it.
+    /// `outer` with this path before everything that it has.
     #[doc(hidden)]
     fn preceding(self, outer: OuterContext) -> OuterContext;
 }
 
-/// One segment of a path: plain text that is not empty.
+/// One segment of a path: text that is not empty.
 ///
 /// [`segment!`](crate::segment) makes it. That macro checks the text when
-/// the program compiles.
-///
-/// The text is checked again each time a declaration with this segment
-/// runs. So a segment that is not plain never reaches a context, however
-/// the segment was made.
+/// the program compiles. The segment is in the context as its text.
 #[derive(Clone, Copy)]
 pub struct PathSegment(NonEmpty<&'static str>);
 
 impl PathSegment {
     /// For the expansion of [`segment!`](crate::segment) only. The macro
-    /// has checked that `text` is plain.
-    ///
-    /// This function does not check `text`. A declaration checks it when
-    /// the declaration runs, and refuses text that is not plain with
-    /// [`PlanError::ContextLabel`](crate::plan::PlanError::ContextLabel),
-    /// before any key is requested.
+    /// has checked that `text` is a string literal.
     #[doc(hidden)]
     pub const fn __checked(text: NonEmpty<&'static str>) -> Self {
         Self(text)
@@ -60,21 +50,10 @@ impl IntoPath for PathSegment {
 
 /// `outer` with the one segment `text` before everything that it has.
 ///
-/// This is the one place that puts a segment in a context. The text is
-/// checked here, each time a declaration runs. Text that is not plain
-/// makes `outer` refuse every ciphertext under it.
-pub(crate) fn segment_preceding(text: Cow<'static, str>, mut outer: OuterContext) -> OuterContext {
-    let segment = checked_segment(text, &mut outer);
-    outer.preceded_by_path(segment)
-}
-
-/// The segment `text` as it is in a context. Text that is not plain makes
-/// `outer` refuse every ciphertext under it.
-fn checked_segment(text: Cow<'static, str>, outer: &mut OuterContext) -> ContextPiece<'static> {
-    if let Err(why) = Label::check_segment(0, &text) {
-        outer.refuse_path(why);
-    }
-    ContextPiece::Text(text)
+/// This is the one place that puts a segment in a context. The segment is
+/// in the context as its text.
+pub(crate) fn segment_preceding(text: Cow<'static, str>, outer: OuterContext) -> OuterContext {
+    outer.preceded_by_path(ContextPiece::Text(text))
 }
 
 /// `outer` with the one labelled segment `text` before everything that it
@@ -99,20 +78,28 @@ impl PathSegment {
 
 /// One segment of a path, checked when the program compiles.
 ///
-/// The text must be a string literal. It must also be plain:
-///
-/// - It is not empty.
-/// - It has no `/`, `(` or `)`.
-/// - It has no control character and no invisible character.
-/// - It does not begin with `b64:`, a digit or `-`.
+/// The segment is a string literal that is not empty. Any other text is a
+/// segment: `2fa_secret`, `a/b`, and `users (old)` are each one segment.
 ///
 /// ```
 /// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
 /// use stack_encrypt::segment;
 ///
 /// let email = ciphertext().path(segment!("users")).path(segment!("email"));
-/// # let _ = email;
+/// let secret = ciphertext().path(segment!("users")).path(segment!("2fa_secret"));
+/// # let _ = (email, secret);
 /// ```
+///
+/// # The key descriptor
+///
+/// ZeroKMS logs each key request with the key
+/// [descriptor](crate::Descriptor) of its context. The descriptor prints a
+/// segment such as `email` as it is. The descriptor prints other text as
+/// `b64:` and the base64 of the text, so that no segment reads as another
+/// one. So the path `users`, then `2fa_secret`, has the descriptor
+/// `users/b64:MmZhX3NlY3JldA==`.
+///
+/// # What does not compile
 ///
 /// An empty segment does not compile:
 ///
@@ -120,10 +107,11 @@ impl PathSegment {
 /// let users = stack_encrypt::segment!("");
 /// ```
 ///
-/// A segment that is not plain does not compile:
+/// A value that is not a string literal does not compile:
 ///
 /// ```compile_fail
-/// let users = stack_encrypt::segment!("users/email");
+/// let name = "users";
+/// let users = stack_encrypt::segment!(name);
 /// ```
 #[macro_export]
 macro_rules! segment {
@@ -135,7 +123,6 @@ macro_rules! segment {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ContextPiece;
 
     mod given_the_text_of_a_labelled_segment {
         use super::*;
@@ -168,12 +155,17 @@ mod tests {
         }
 
         #[test]
-        fn refuses_text_that_is_not_plain() {
+        fn is_one_segment_of_the_label_when_it_has_the_separator() {
             let outer = labelled_segment_preceding("a/b".into(), OuterContext::empty());
 
-            assert!(
-                outer.check().is_err(),
-                "a labelled segment that is not plain should be refused"
+            assert!(outer.check().is_ok(), "the segment should not be refused");
+            assert_eq!(
+                outer.labels(),
+                [(
+                    PATH,
+                    ContextPiece::List(vec![ContextPiece::Text("a/b".into())])
+                )],
+                "the label should have the one segment `a/b`"
             );
         }
 
@@ -239,47 +231,26 @@ mod tests {
         }
     }
 
-    mod given_a_segment_that_the_macro_did_not_make {
+    mod given_a_segment_that_the_descriptor_escapes {
         use super::*;
-        use crate::plan::PlanError;
-        use crate::{nonempty, Error, LabelError};
-
-        /// The refusal of a declaration with a segment of `text`.
-        fn refusal(text: NonEmpty<&'static str>) -> Option<Error> {
-            PathSegment::__checked(text)
-                .preceding(OuterContext::empty())
-                .check()
-                .err()
-        }
 
         #[test]
-        fn refuses_text_with_the_separator() {
-            let refused = refusal(nonempty!("users/email"));
+        fn is_its_text_as_a_component_of_a_context() {
+            for (segment, text) in [
+                (crate::segment!("2fa_secret"), "2fa_secret"),
+                (crate::segment!("users/email"), "users/email"),
+                (crate::segment!("users (old)"), "users (old)"),
+                (crate::segment!("b64:dXNlcnM"), "b64:dXNlcnM"),
+            ] {
+                let outer = segment.preceding(OuterContext::empty());
 
-            assert!(
-                matches!(
-                    refused,
-                    Some(Error::Plan(PlanError::ContextLabel(
-                        LabelError::Separator { index: 0 }
-                    )))
-                ),
-                "expected `LabelError::Separator`, got: {refused:?}"
-            );
-        }
-
-        #[test]
-        fn refuses_text_that_begins_like_another_form() {
-            let refused = refusal(nonempty!("b64:dXNlcnM"));
-
-            assert!(
-                matches!(
-                    refused,
-                    Some(Error::Plan(PlanError::ContextLabel(
-                        LabelError::ReservedPrefix { index: 0 }
-                    )))
-                ),
-                "expected `LabelError::ReservedPrefix`, got: {refused:?}"
-            );
+                assert!(outer.check().is_ok(), "{text:?} should not be refused");
+                assert_eq!(
+                    outer.ciphertext(),
+                    Some(ContextPiece::Text(text.into())),
+                    "the path should be the text {text:?}, unchanged"
+                );
+            }
         }
     }
 }

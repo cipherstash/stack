@@ -11,7 +11,6 @@ use serde::{Serialize, Serializer};
 use super::DynamicDeclaration;
 use crate::context::OuterContext;
 use crate::encrypt::{Bind, Declaration, Partition, Passthrough, Path};
-use crate::LabelError;
 
 /// Why a declaration in Rust has no form as data.
 #[derive(Debug, thiserror::Error)]
@@ -23,9 +22,6 @@ pub enum NotDynamic {
     /// The declaration has a ciphertext with no path.
     #[error("a ciphertext with no path has no form as data")]
     NoPath,
-    /// A path of the declaration is not plain text.
-    #[error("a path of the declaration is not plain text: {0}")]
-    Path(#[source] LabelError),
     /// The data has no form for this kind of declaration yet.
     #[error("this kind of declaration has no form as data yet")]
     Kind,

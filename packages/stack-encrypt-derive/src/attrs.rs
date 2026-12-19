@@ -679,6 +679,10 @@ impl FieldAttrs {
 /// rule of `stack_encrypt::Label`, copied here because a proc-macro crate
 /// cannot depend on the crate it serves. The test below reads the fixture the
 /// Rust and Go suites share, so this copy cannot drift from them.
+///
+/// The derive applies the rule to a `scope`, to an `identity`, and to the
+/// name of a field that it takes as a segment. `segment!` does not apply
+/// it: a path segment is any text that is not empty.
 pub(crate) fn is_plain_segment(text: &str) -> bool {
     const INVISIBLE: &[char] = &[
         '\u{00AD}', '\u{061C}', '\u{180E}', '\u{200B}', '\u{200C}', '\u{200D}', '\u{200E}',
