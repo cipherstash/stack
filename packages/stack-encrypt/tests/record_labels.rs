@@ -268,6 +268,90 @@ mod given_a_copy_that_is_not_the_value_of_a_label {
     }
 }
 
+mod given_a_first_copy_that_is_not_the_value_of_a_label {
+    use stack_encrypt::PassthroughFrame;
+
+    use super::*;
+
+    #[derive(Debug, PartialEq, Encrypt, Decrypt, Zeroize)]
+    struct Contact {
+        email: String,
+        name: String,
+        phone: String,
+    }
+
+    fn contact(name: &str) -> Contact {
+        Contact {
+            email: format!("{name}@example.com"),
+            name: String::from(name),
+            phone: String::from("+61 2 5550 1234"),
+        }
+    }
+
+    /// The contacts record: three ciphertext fields, each with a copy of
+    /// the tenant.
+    macro_rules! contacts {
+        () => {
+            record()
+                .path(segment!("contacts"))
+                .partition(label(given::<TenantId<u64>>()))
+                .field("email", ciphertext().path(segment!("email")))
+                .field("name", ciphertext().path(segment!("name")))
+                .field("phone", ciphertext().path(segment!("phone")))
+        };
+    }
+
+    async fn stored(cipher: &Cipher, tenant: u64, contact: Contact) -> StackCipherText {
+        contacts!()
+            .encrypt(contact, &cipher.default_keyset())
+            .with_partition(TenantId(tenant))
+            .await
+            .expect("the record should be sealed")
+    }
+
+    /// `encrypted` with bytes under `tenant_id` of the field `email` that
+    /// are not the frame of a value.
+    fn with_a_broken_first_copy(encrypted: StackCipherText) -> StackCipherText {
+        let CipherText::Map(mut fields) = encrypted else {
+            panic!("a record stores a map");
+        };
+        for (name, outputs) in &mut fields {
+            let (true, CipherText::Map(nodes)) = (name == "email", outputs) else {
+                continue;
+            };
+            for (key, node) in nodes.iter_mut() {
+                if key == "tenant_id" {
+                    *node = CipherText::Label(PassthroughFrame(vec![0xF0]));
+                }
+            }
+        }
+        CipherText::Map(fields)
+    }
+
+    /// The copy of `email` is not a value, so it is skipped. The copy of
+    /// `name` is then the one that the others must equal. The copy of
+    /// `phone`, moved from tenant 7, differs from it.
+    #[tokio::test]
+    async fn names_the_copy_that_differs_from_the_first_value() {
+        let (cipher, sent) = recording_cipher().await;
+        let ada = with_a_broken_first_copy(stored(&cipher, 42, contact("ada")).await);
+        let bob = stored(&cipher, 7, contact("bob")).await;
+        let mixed = with_the_field_of(ada, bob, "phone");
+
+        let opened: Result<Contact, _> = contacts!().decrypt(mixed, &cipher).await;
+
+        match opened {
+            Err(Error::ContextMismatch { stored }) => assert_eq!(
+                stored,
+                descriptor_of("tenant_id", 7),
+                "the error should have the copy of the field `phone`"
+            ),
+            other => panic!("expected `Error::ContextMismatch`, got: {other:?}"),
+        }
+        assert_eq!(retrieve_calls(&sent), 0, "no key should be requested");
+    }
+}
+
 mod given_a_record_with_a_labelled_bind {
     use super::*;
 
