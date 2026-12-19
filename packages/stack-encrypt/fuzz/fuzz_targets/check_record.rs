@@ -422,8 +422,8 @@ struct Case {
 
 fuzz_target!(|case: Case| {
     // Replaying one input with this set shows what it decoded to and how it
-    // was judged: `STACK_ENCRYPT_FUZZ_TRACE=1 cargo +nightly fuzz run
-    // check_record <input>`. Off during a campaign.
+    // was judged: `STACK_ENCRYPT_FUZZ_TRACE=1 cargo fuzz run check_record
+    // --sanitizer none <input>`. Off during a campaign.
     let trace = std::env::var_os("STACK_ENCRYPT_FUZZ_TRACE").is_some();
     if trace {
         eprintln!("case: {case:#?}");

@@ -870,7 +870,8 @@ own.
 
 Untrusted-input parsers are fuzzed with cargo-fuzz / libFuzzer. The fuzz
 crates live in `packages/*/fuzz/` (detached workspaces) and run via `fuzz:*`
-mise tasks (nightly toolchain), e.g.:
+mise tasks. The tasks run on the Rust that the root `mise.toml` pins, with
+`--sanitizer none`, so they need no nightly toolchain. For example:
 
 ```bash
 mise run fuzz:access-key                      # 60s default
@@ -879,7 +880,12 @@ mise run fuzz:access-key -- -runs=0           # replay seed corpus only (CI regr
 ```
 
 CI is split into a blocking per-PR regression replay and a nightly,
-non-blocking bug-finding campaign (`.github/workflows/fuzz.yml`).
+non-blocking bug-finding campaign (`.github/workflows/fuzz.yml`). Both run
+on the pinned Rust.
+
+CI runs no sanitizer, because a sanitizer needs a nightly.
+`docs/fuzzing.md` says how to run AddressSanitizer by hand.
+
 The guests' ABI (the `(ptr, len)` checks, which compile only for wasm32) is
 fuzzed from Go instead: `Fuzz*` targets in `languages/golang/encrypt` and
 `languages/golang/auth` call the real guests through wazero, `go test`

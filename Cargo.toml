@@ -42,7 +42,7 @@ members = [
 exclude = [
   "packages/eql",
   "languages/typescript/packages/protect-ffi",
-  # cargo-fuzz crates: nightly-only, run through the `fuzz:*` mise tasks.
+  # cargo-fuzz crates, run through the `fuzz:*` mise tasks.
   "packages/stack-auth/fuzz",
   "packages/stack-kms/fuzz",
   "packages/stack-encrypt/fuzz",

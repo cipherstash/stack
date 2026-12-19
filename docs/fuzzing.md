@@ -58,7 +58,7 @@ under CI's `-D warnings`.
 
 Each fuzzed crate has a `fuzz/` subdirectory that is a **detached
 workspace** — its `Cargo.toml` ends with an empty `[workspace]` table so
-the `libfuzzer-sys` dependency and the nightly-only build never touch the
+the `libfuzzer-sys` dependency and the cargo-fuzz build never touch the
 main monorepo workspace, and it is **not** a member of the root
 `Cargo.toml`:
 
@@ -79,10 +79,16 @@ the scheduled campaign grows the corpus from there.
 
 ## Running locally
 
-cargo-fuzz needs the **nightly** toolchain and the `cargo-fuzz` binary;
-`mise` provides the latter (`cargo:cargo-fuzz` in `mise.test.toml`,
-which the `fuzz:*` tasks load with `mise x --env test`). Install
-nightly once with `rustup toolchain install nightly`.
+The `fuzz:*` tasks need no nightly toolchain. They run on the Rust that
+the root `mise.toml` pins, the same Rust as every other Rust task here.
+`mise` also provides the `cargo-fuzz` binary: `cargo:cargo-fuzz` in
+`mise.test.toml`. The tasks load it with `mise x --env test`.
+
+cargo-fuzz needs a nightly only for a sanitizer, for `--careful` and for
+`--build-std`, because those pass `-Z` flags to rustc. Its default
+sanitizer is AddressSanitizer, so its own README says that it needs a
+nightly. The tasks pass `--sanitizer none`. With that flag, cargo-fuzz
+passes only flags that stable Rust accepts.
 
 Run a target via its `mise` task (60s by default):
 
@@ -104,18 +110,43 @@ regression job does):
 mise run fuzz:access-key -- -runs=0
 ```
 
-The tasks pin `--sanitizer none` (these parsers are pure safe Rust, so
-ASan buys nothing and roughly doubles throughput) and
-`--target $(rustc … host)` (the cargo-fuzz binary can be an x86_64 build
-under Rosetta on Apple Silicon, which otherwise misdetects the target and
-fails to find `std`).
+The tasks pin `--sanitizer none`. The fuzzed crates deny unsafe code,
+and a run with no sanitizer makes about twice as many inputs. The tasks
+also pin `--target $(rustc … host)`. The cargo-fuzz binary can be an
+x86_64 build under Rosetta on Apple Silicon. Without the flag, it then
+picks the wrong target and fails to find `std`.
 
-A crash drops a reproducer into `fuzz/artifacts/<target>/`; re-run that
-single input with `cargo +nightly fuzz run <target> <path-to-reproducer>`.
+A crash drops a reproducer into `fuzz/artifacts/<target>/`. To run that
+one input again, run this from the crate's folder, such as
+`packages/stack-auth`:
+
+```bash
+mise x --env test -- cargo fuzz run <target> --sanitizer none <path-to-reproducer>
+```
+
+### With AddressSanitizer, on a nightly
+
+The crates that we fuzz deny unsafe code. Some of their dependencies
+contain unsafe code, such as the SIMD decoder in `base85-simd`. A memory
+error in that code may not crash the process, so a run with no sanitizer
+can miss it.
+
+AddressSanitizer reports such an error. CI does not run it. You can run
+it by hand on a nightly toolchain:
+
+```bash
+rustup toolchain install nightly --profile minimal
+cd packages/stack-encrypt
+mise x --env test -- cargo +nightly fuzz run <target> --sanitizer address
+```
+
+On Apple Silicon, add `--target aarch64-apple-darwin` for the reason
+above.
 
 ## CI (`.github/workflows/fuzz.yml`)
 
-Two jobs with deliberately different roles:
+The cargo-fuzz jobs run on the Rust that the root `mise.toml` pins. The
+jobs have deliberately different roles:
 
 - **fuzz-regression** (`pull_request`, **blocking**): builds every
   harness — which catches harness/API drift, e.g. a changed `FromStr`
@@ -226,7 +257,8 @@ generated corpus (`$(go env GOCACHE)/fuzz`) in the Actions cache. A new
 2. Register it as a `[[bin]]` in that crate's `fuzz/Cargo.toml`.
 3. Commit at least one valid seed under `fuzz/corpus/<name>/`.
 4. Add a `fuzz:<slug>` task in the crate's `tasks.toml` mirroring the
-   existing ones (nightly, `--sanitizer none`, host `--target`).
+   existing ones (`cargo fuzz run` with no `+toolchain`,
+   `--sanitizer none`, host `--target`).
 5. Add the target to **both** matrices in `fuzz.yml` — the regression
    `include` (task + slug) and the campaign `include` (task, slug, dir,
    target).

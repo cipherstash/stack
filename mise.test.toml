@@ -24,9 +24,9 @@
 # Mutation testing for the stack crates; config in .cargo/mutants.toml, run
 # via `mutants:<crate>`.
 "cargo:cargo-mutants" = "27.1.0"
-# Fuzzing (libFuzzer) for the pure-`&str` parsers. The `cargo-fuzz` binary
-# installs on stable, but running a target needs the nightly toolchain
-# (`cargo +nightly fuzz run …`); see the `fuzz:*` tasks.
+# Fuzzing (libFuzzer) for the pure-`&str` parsers. The `fuzz:*` tasks run
+# `cargo fuzz run --sanitizer none` on the Rust that mise.toml pins. With no
+# sanitizer, cargo-fuzz needs no nightly.
 "cargo:cargo-fuzz" = "0.13.2"
 # Runs on nightly-2026-07-10: `cargo +nightly-2026-07-10 udeps`. 0.1.60, not
 # 0.1.61: see above.

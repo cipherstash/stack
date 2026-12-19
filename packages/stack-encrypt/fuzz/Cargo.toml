@@ -1,10 +1,12 @@
 # Fuzz crate for stack-encrypt's frozen byte decoders.
 #
 # This is a DETACHED crate: the `[workspace]` table at the bottom makes it its
-# own workspace root so the libfuzzer-sys dependency and the nightly-only build
+# own workspace root so the libfuzzer-sys dependency and the cargo-fuzz build
 # never touch the main monorepo workspace. It is not a member of the root
-# workspace (see the root Cargo.toml `members` list). Run via the `fuzz:*`
-# mise tasks, which invoke `cargo +nightly fuzz run`.
+# workspace (see the root Cargo.toml `members` list). Run it through the
+# `fuzz:*` mise tasks. They run `cargo fuzz run --sanitizer none` on the Rust
+# that the root mise.toml pins. A sanitizer needs a nightly: see
+# docs/fuzzing.md.
 [package]
 name = "stack-encrypt-fuzz"
 version = "0.0.0"
