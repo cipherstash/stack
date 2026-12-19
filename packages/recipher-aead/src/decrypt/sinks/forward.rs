@@ -82,6 +82,11 @@ impl<S: TakesNull, O: Put<S::Ok>> TakesNull for Forward<S, O> {
         Ok(())
     }
 
+    fn omitted_null(self) -> Result<(), S::Error> {
+        self.1.put(self.0.omitted_null()?);
+        Ok(())
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<(), S::Error> {
         self.1.put(self.0.typed_null(ty)?);
         Ok(())

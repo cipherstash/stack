@@ -49,6 +49,13 @@ impl<L: TakesNull, R: TakesNull<Error = L::Error>> TakesNull for Either<L, R> {
         }
     }
 
+    fn omitted_null(self) -> Result<Self::Ok, Self::Error> {
+        match self {
+            Either::Left(l) => l.omitted_null().map(Either::Left),
+            Either::Right(r) => r.omitted_null().map(Either::Right),
+        }
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<Self::Ok, Self::Error> {
         match self {
             Either::Left(l) => l.typed_null(ty).map(Either::Left),

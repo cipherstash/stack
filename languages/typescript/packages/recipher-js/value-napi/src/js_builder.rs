@@ -143,6 +143,10 @@ impl<'e, O: Out<'e>> TakesNull for JsBuilder<'e, O> {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<O::Ok, JsFault> {
+        self.null()
+    }
+
     /// An absent value is JavaScript's `null`, whatever its type.
     fn typed_null(self, _: FixedType) -> Result<O::Ok, JsFault> {
         self.scalar(None, Physical::Null)

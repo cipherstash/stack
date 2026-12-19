@@ -139,6 +139,10 @@ impl TakesNull for CiphertextSink<'_> {
         self.keep(EncryptSink::<Unspecified>::new().null())
     }
 
+    fn omitted_null(self) -> Result<(), WalkError> {
+        self.null()
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<(), WalkError> {
         self.keep(EncryptSink::<Unspecified>::new().typed_null(ty))
     }

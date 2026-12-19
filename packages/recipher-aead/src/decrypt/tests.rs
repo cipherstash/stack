@@ -4,7 +4,9 @@ use crate::plaintext::{
     AnySink, Checked, Encrypt, MapOnly, TakesMap, TakesNull, TakesPassthrough, TakesScalar,
     TakesSeq,
 };
-use crate::plaintext::{EncryptRef, FixedType, Logical, MapSink, Physical, SeqSink, Sink};
+use crate::plaintext::{
+    EncryptRef, FixedType, Logical, MapSink, Physical, SealedNull, SeqSink, Sink,
+};
 use crate::plaintext::{Int, Raw, Width};
 use crate::seal::mock::Mock;
 use std::collections::{BTreeMap, HashMap};
@@ -203,7 +205,9 @@ fn a_protected_option_reads_its_typed_null() {
 #[test]
 fn every_target_reads_its_own_sources_none() {
     fn own<T: Encrypt + Decrypt>() {
-        let ty = <T as Encrypt>::NULL_TYPE.expect("fixed width");
+        let Some(SealedNull::Typed(ty)) = <T as Encrypt>::SEALED_NULL else {
+            panic!("a fixed-width source should seal a typed null");
+        };
         assert!(<T as Decrypt>::reads_null(ty), "{ty:?}");
         assert!(<Option<T> as Decrypt>::reads_null(ty), "{ty:?}");
     }

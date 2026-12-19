@@ -8,7 +8,7 @@
 use recipher_aead::plaintext::AnySink;
 use recipher_aead::{
     decrypt, decrypt_into, encrypt, tags, to_frame, CipherText, Context, DecodeError, Decrypt,
-    DecryptError, Encrypt, FixedType, Frame, FrameWriter, IntoAad, Node, Width,
+    DecryptError, Encrypt, FixedType, Frame, FrameWriter, IntoAad, Node, SealedNull, Width,
 };
 use vitaminc_protected::{Controlled, Protected};
 
@@ -139,9 +139,22 @@ fn a_derived_enum_and_newtype_hide_absence() {
     hides_absence(Status::Suspended);
     hides_absence(Age(42));
     let u32 = FixedType::plain(Width::U32);
-    assert_eq!(<Age as Encrypt>::NULL_TYPE, u32);
-    assert_eq!(<&Age as Encrypt>::NULL_TYPE, u32);
-    assert_eq!(<Status as Encrypt>::NULL_TYPE, u32);
+    let sealed_u32 = u32.map(SealedNull::Typed);
+    assert_eq!(
+        <Age as Encrypt>::SEALED_NULL,
+        sealed_u32,
+        "a newtype has its inner type's null"
+    );
+    assert_eq!(
+        <&Age as Encrypt>::SEALED_NULL,
+        sealed_u32,
+        "by reference too"
+    );
+    assert_eq!(
+        <Status as Encrypt>::SEALED_NULL,
+        sealed_u32,
+        "an enum is a u32"
+    );
     assert!(<Age as Decrypt>::reads_null(u32.expect("fixed")));
     assert!(<Status as Decrypt>::reads_null(u32.expect("fixed")));
     // An absent enum is not one of its variants.

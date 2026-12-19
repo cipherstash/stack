@@ -72,6 +72,10 @@ impl TakesNull for Record<'_> {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<(), RecordError> {
+        self.null()
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<(), RecordError> {
         self.0.push(Event::TypedNull(ty));
         Ok(())
@@ -1026,6 +1030,10 @@ impl TakesScalar for StopAt {
 impl TakesNull for StopAt {
     fn null(self) -> Result<(), RecordError> {
         self.scalar(None, Physical::Null)
+    }
+
+    fn omitted_null(self) -> Result<(), RecordError> {
+        self.null()
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), RecordError> {

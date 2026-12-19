@@ -14,6 +14,10 @@
   - `terms`, `terms_by`, `plan_with_terms` and `encrypt_with_terms` do not change.
   - No term and no domain label changes. A value is refused for the same reason at the same path.
 
+### Changed
+
+- `Terms` implements `TakesNull::omitted_null`, the new method of `recipher-aead`. An omitted null gives the term of a null, as `null` does. No term changes.
+
 ## [0.10.0] - 2026-11-19
 
 ### Index terms

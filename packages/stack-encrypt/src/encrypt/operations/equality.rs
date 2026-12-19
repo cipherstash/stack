@@ -142,6 +142,10 @@ impl TakesNull for EqualitySink<'_> {
         keep(self.refused, self.terms.null())
     }
 
+    fn omitted_null(self) -> Result<(), WalkError> {
+        self.null()
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<(), WalkError> {
         keep(self.refused, self.terms.typed_null(ty))
     }

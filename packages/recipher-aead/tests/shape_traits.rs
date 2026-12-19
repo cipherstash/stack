@@ -638,7 +638,7 @@ mod given_two_sinks_that_share_a_walk {
 }
 
 mod given_a_type_of_another_crate {
-    use recipher_aead::plaintext::{depth, AnySink, FixedType, TakesScalar};
+    use recipher_aead::plaintext::{depth, AnySink, SealedNull, TakesScalar};
 
     use super::*;
 
@@ -653,7 +653,7 @@ mod given_a_type_of_another_crate {
 
     impl Encrypt for Celsius {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const NULL_TYPE: Option<FixedType> = <i32 as Encrypt>::NULL_TYPE;
+        const SEALED_NULL: Option<SealedNull> = <i32 as Encrypt>::SEALED_NULL;
 
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.visit_scalar(sink)

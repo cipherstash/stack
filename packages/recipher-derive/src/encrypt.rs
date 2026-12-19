@@ -133,7 +133,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         item_check,
         visit_check,
     } = depth(krate, &input, &shape, attrs.recursive);
-    let (null_type, ref_null_type) = null_type(krate, &input, &shape, attrs.recursive);
+    let (sealed_null, ref_sealed_null) = sealed_null(krate, &input, &shape, attrs.recursive);
 
     // A type with a shape writes its walk in the method of that shape's
     // trait, which takes a sink of that shape only. Its `visit` calls that
@@ -143,7 +143,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #impl_generics #krate::Encrypt for #name #ty_generics #where_clause {
                 #depth
-                #null_type
+                #sealed_null
 
                 fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
@@ -167,7 +167,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #ref_impl_generics #krate::Encrypt for &#r #name #ty_generics #ref_where_clause {
                 #ref_depth
-                #ref_null_type
+                #ref_sealed_null
 
                 fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
@@ -192,7 +192,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #impl_generics #krate::Encrypt for #name #ty_generics #where_clause {
                 #depth
-                #null_type
+                #sealed_null
 
                 fn visit<#sink>(#receiver, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
@@ -206,7 +206,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #ref_impl_generics #krate::Encrypt for &#r #name #ty_generics #ref_where_clause {
                 #ref_depth
-                #ref_null_type
+                #ref_sealed_null
 
                 fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
@@ -499,18 +499,20 @@ fn depth(krate: &syn::Path, input: &DeriveInput, shape: &Shape, recursive: bool)
     }
 }
 
-/// The `NULL_TYPE` constants for both impls: what an absent value of the type
-/// is sealed as. A newtype is transparent, so it has its inner type's (by
+/// The `SEALED_NULL` constants for both impls: how an absent value of the
+/// type is sealed. A newtype is transparent, so it has its inner type's (by
 /// value and by reference, as `DEPTH` does). A fieldless enum is always a
-/// `u32` leaf. A struct is a map, which has none, and a recursive newtype
-/// keeps the default rather than name its own constant in a cycle.
-fn null_type(
+/// `u32` scalar, so it has the typed null of `ValueKind::UInt32`. A struct
+/// is a map, and the null of a map is not sealed. A recursive newtype keeps
+/// the default rather than name its own constant in a cycle. The default is
+/// `None`: a null that is not stored.
+fn sealed_null(
     krate: &syn::Path,
     input: &DeriveInput,
     shape: &Shape,
     recursive: bool,
 ) -> (TokenStream, TokenStream) {
-    let decl = |value: TokenStream| quote!(const NULL_TYPE: ::core::option::Option<#krate::FixedType> = #value;);
+    let decl = |value: TokenStream| quote!(const SEALED_NULL: ::core::option::Option<#krate::SealedNull> = #value;);
     match shape {
         Shape::Newtype(_) if recursive || names_itself(&input.ident, shape) => {
             (TokenStream::new(), TokenStream::new())
@@ -518,12 +520,12 @@ fn null_type(
         Shape::Newtype(field) => {
             let ty = &field.ty;
             (
-                decl(quote!(<#ty as #krate::Encrypt>::NULL_TYPE)),
-                decl(quote!(<#ty as #krate::EncryptRef>::REF_NULL_TYPE)),
+                decl(quote!(<#ty as #krate::Encrypt>::SEALED_NULL)),
+                decl(quote!(<#ty as #krate::EncryptRef>::REF_SEALED_NULL)),
             )
         }
         Shape::Enum(_) => {
-            let u32 = decl(quote!(#krate::FixedType::plain(#krate::Width::U32)));
+            let u32 = decl(quote!(#krate::ValueKind::UInt32.sealed_null()));
             (u32.clone(), u32)
         }
         Shape::Map(_) | Shape::Empty => (TokenStream::new(), TokenStream::new()),
@@ -1427,22 +1429,22 @@ mod tests {
     /// type's, by value and by reference; a `u32` leaf for a fieldless
     /// enum; nothing for a struct, which is a map.
     #[test]
-    fn null_type_follows_the_shape() {
+    fn sealed_null_follows_the_shape() {
         let out = expand(parse_quote!(
             struct Age(u32);
         ));
         assert_contains(
             &out,
             quote!(
-                const NULL_TYPE: ::core::option::Option<::recipher_aead::FixedType> =
-                    <u32 as ::recipher_aead::Encrypt>::NULL_TYPE;
+                const SEALED_NULL: ::core::option::Option<::recipher_aead::SealedNull> =
+                    <u32 as ::recipher_aead::Encrypt>::SEALED_NULL;
             ),
         );
         assert_contains(
             &out,
             quote!(
-                const NULL_TYPE: ::core::option::Option<::recipher_aead::FixedType> =
-                    <u32 as ::recipher_aead::EncryptRef>::REF_NULL_TYPE;
+                const SEALED_NULL: ::core::option::Option<::recipher_aead::SealedNull> =
+                    <u32 as ::recipher_aead::EncryptRef>::REF_SEALED_NULL;
             ),
         );
 
@@ -1454,8 +1456,8 @@ mod tests {
         assert_contains(
             &out,
             quote!(
-                const NULL_TYPE: ::core::option::Option<::recipher_aead::FixedType> =
-                    ::recipher_aead::FixedType::plain(::recipher_aead::Width::U32);
+                const SEALED_NULL: ::core::option::Option<::recipher_aead::SealedNull> =
+                    ::recipher_aead::ValueKind::UInt32.sealed_null();
             ),
         );
 
@@ -1464,14 +1466,14 @@ mod tests {
                 id: u32,
             }
         });
-        assert_lacks(&out, quote!(const NULL_TYPE));
+        assert_lacks(&out, quote!(const SEALED_NULL));
     }
 
-    /// A recursive newtype keeps the default `NULL_TYPE` rather than name its
+    /// A recursive newtype keeps the default `SEALED_NULL` rather than name its
     /// own constant in a cycle, whether it names itself or says so with
     /// `#[aead(recursive)]`.
     #[test]
-    fn a_recursive_newtype_declares_no_null_type() {
+    fn a_recursive_newtype_declares_no_sealed_null() {
         for input in [
             parse_quote!(
                 struct Wrapped(Option<Box<Wrapped>>);
@@ -1481,7 +1483,7 @@ mod tests {
                 struct Even(Option<Box<Odd>>);
             ),
         ] {
-            assert_lacks(&expand(input), quote!(const NULL_TYPE));
+            assert_lacks(&expand(input), quote!(const SEALED_NULL));
         }
     }
 
