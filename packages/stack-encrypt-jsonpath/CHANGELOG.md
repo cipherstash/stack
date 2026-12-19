@@ -36,3 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The `diagnostics` feature gives `JsonPathError` its `miette::Diagnostic`
   and `ErrorPayload`; `stack-encrypt` turns it on, and the derive leaves it
   off.
+
+### Changed
+
+- **The crate declares its minimum supported Rust version, 1.89.0.** Its
+  `Cargo.toml` now sets `rust-version = "1.89.0"`, the same version as
+  `stack-encrypt`. Before, the crate declared no version. A crate that
+  depends on this one directly, without `stack-encrypt`, built with Rust
+  1.88 when the `diagnostics` feature was off. Cargo now refuses Rust 1.88
+  and older for this crate. With the `diagnostics` feature, its
+  dependencies already needed Rust 1.89. A CI job, `mise run check:msrv`,
+  checks the library with Rust 1.89.0, with all features and with the
+  default features off.

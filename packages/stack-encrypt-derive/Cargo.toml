@@ -3,6 +3,7 @@ name = "stack-encrypt-derive"
 description = "Derive macros for stack-encrypt's target-directed encryption"
 version = "0.3.0"
 edition.workspace = true
+rust-version = "1.89.0"
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true

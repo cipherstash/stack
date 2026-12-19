@@ -3,6 +3,7 @@ name = "stack-encrypt"
 description = "Encrypt Rust values under per-value ZeroKMS data keys via the vitaminc cipher traits"
 version = "0.3.0"
 edition.workspace = true
+rust-version = "1.89.0"
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
