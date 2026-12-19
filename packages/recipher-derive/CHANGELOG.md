@@ -56,6 +56,17 @@
   Before, the derived code refused such a field with `DecodeError::MissingField`.
   A newtype refuses a missing field only when its inner type refuses one, as `struct Email(String)` does.
 
+### Fixes
+
+- A type now compiles with either derive when it uses one of the names of the generic parameters that the derived code declares (#2127).
+  In 0.10.0, `#[derive(Encrypt)]` declared the type parameter `__S` on each walk method. It declared the lifetime `'__r` on the impls for a borrow.
+  The `Decrypt` derive declared the lifetime `'__s` on the entry sink of a struct.
+  So `struct Wrapper<__S>(__S)`, `struct Label<'__r>(&'__r str)`, and a struct with a lifetime `'__s` that derives `Decrypt` did not compile (E0403, E0496).
+
+  Now each of those parameters has a name that the type does not use: in its generics, in its field types, or as its name.
+  The name is `__S`, or `__S` with the first free number after it, such as `__S1`.
+  A type alias named `__S` in a field type counts as a use, and so does a raw identifier such as `r#__S`.
+
 ## [0.10.0] - 2026-11-19
 
 ### Breaking

@@ -21,6 +21,7 @@ use syn::{parse_quote, DeriveInput, Result};
 
 use crate::{
     attrs::ContainerAttrs,
+    names::Names,
     shape::{FieldInfo, Shape, VariantInfo},
 };
 
@@ -113,6 +114,9 @@ fn map_target(
     let (decl_generics, _, decl_where) = input.generics.split_for_impl();
     let sink = format_ident!("__{name}DecryptSink");
     let map = format_ident!("__{name}DecryptMap");
+    // The lifetime of an entry sink: `'__s`, unless the input uses that
+    // name. The field types are written inside its scope.
+    let s = Names::of(input).lifetime("__s");
 
     let stored: Vec<&FieldInfo> = fields.iter().filter(|field| field.stored()).collect();
 
@@ -132,11 +136,11 @@ fn map_target(
     let field_sink = |field: &FieldInfo| {
         let ty = &field.ty;
         if field.passthrough {
-            quote!(<#krate::typed::Passthrough<#ty, #krate::typed::Slot<'__s, #ty>> as #krate::Sink>::Checked)
+            quote!(<#krate::typed::Passthrough<#ty, #krate::typed::Slot<#s, #ty>> as #krate::Sink>::Checked)
         } else {
             quote!(#krate::typed::Forward<
                 <<#ty as #krate::typed::Decrypt>::Sink as #krate::Sink>::Checked,
-                #krate::typed::Slot<'__s, #ty>,
+                #krate::typed::Slot<#s, #ty>,
             >)
         }
     };
@@ -257,10 +261,10 @@ fn map_target(
         impl #impl_generics #krate::MapSink for #map #ty_generics #where_clause {
             type Ok = #name #ty_generics;
             type Error = #krate::DecodeError;
-            type Entry<'__s>
+            type Entry<#s>
                 = #entry_ty
             where
-                Self: '__s;
+                Self: #s;
 
             // Keys are matched, not positions: entry order in a stored
             // ciphertext is not authenticated, and it is what lets fields
@@ -389,6 +393,25 @@ mod tests {
                 ::recipher_aead::typed::Slot<'__s, String>,
             >,),
         );
+    }
+
+    /// The lifetime of an entry sink has a name that the input does not
+    /// use. A struct with a lifetime named `'__s` gets `'__s1`, so the
+    /// lifetime of the entry sink does not shadow it.
+    #[rustfmt::skip]
+    #[test]
+    fn the_lifetime_of_an_entry_sink_has_a_name_the_input_does_not_use() {
+        let out = expand(parse_quote! {
+            struct Row<'__s> {
+                name: String,
+                #[aead(skip)]
+                origin: ::core::marker::PhantomData<&'__s ()>,
+            }
+        });
+
+        assert_contains(&out, quote!(type Entry<'__s1> =));
+        assert_contains(&out, quote!(::recipher_aead::typed::Slot<'__s1, String>));
+        assert_lacks(&out, quote!(type Entry<'__s>));
     }
 
     /// The type of the field decides what a missing field is, through its

@@ -149,6 +149,7 @@ use syn::{parse_macro_input, DeriveInput};
 
 mod attrs;
 mod encrypt;
+mod names;
 mod shape;
 #[cfg(test)]
 mod test_support;

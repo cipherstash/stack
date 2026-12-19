@@ -24,6 +24,7 @@ use syn::{parse_quote, DeriveInput, Result};
 
 use crate::{
     attrs::ContainerAttrs,
+    names::Names,
     shape::{FieldInfo, Shape, VariantInfo},
 };
 
@@ -32,6 +33,12 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let krate = &attrs.krate;
     let shape = Shape::parse(&input)?;
     let name = &input.ident;
+    // The parameters that the derive writes: the sink of each walk, and the
+    // lifetime of the impls for a borrow. Each has a name that the input
+    // does not use (`names`).
+    let names = Names::of(&input);
+    let sink = names.ty("__S");
+    let r = names.lifetime("__r");
 
     // Bound every type parameter, serde-style: a field of type `Vec<T>` then
     // picks up `Vec<T>: Encrypt` from the blanket impl in `recipher_aead`.
@@ -50,7 +57,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
-    // The by-reference impl, for `&'__r Name<..>`: every type parameter can
+    // The by-reference impl, for `&'__r Name<..>` (`r` is `'__r` unless
+    // the input uses that name): every type parameter can
     // be walked by reference (`EncryptRef`), which is what a field of `T`,
     // `Vec<T>` or `Option<T>` walked by reference needs. No lifetime is
     // bounded on `'__r`: `&'__r Name<'a>` being well formed already says
@@ -69,7 +77,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .make_where_clause()
         .predicates
         .extend(ref_predicates);
-    ref_generics.params.insert(0, parse_quote!('__r));
+    ref_generics.params.insert(0, parse_quote!(#r));
     let (ref_impl_generics, _, ref_where_clause) = ref_generics.split_for_impl();
 
     // `take` writes an empty value back into `self`, so the receiver has to
@@ -128,9 +136,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 #depth
                 #null_type
 
-                fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn visit<#sink>(self, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #plaintext::AnySink,
+                    #sink: #plaintext::AnySink,
                 {
                     #shape_trait::#method(self, __sink)
                 }
@@ -138,9 +146,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 
             #[automatically_derived]
             impl #impl_generics #shape_trait for #name #ty_generics #where_clause {
-                fn #method<__S>(#receiver, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn #method<#sink>(#receiver, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #takes,
+                    #sink: #takes,
                 {
                     #visit_check
                     #body
@@ -148,23 +156,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
 
             #[automatically_derived]
-            impl #ref_impl_generics #krate::Encrypt for &'__r #name #ty_generics #ref_where_clause {
+            impl #ref_impl_generics #krate::Encrypt for &#r #name #ty_generics #ref_where_clause {
                 #ref_depth
                 #ref_null_type
 
-                fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn visit<#sink>(self, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #plaintext::AnySink,
+                    #sink: #plaintext::AnySink,
                 {
                     #shape_trait::#method(self, __sink)
                 }
             }
 
             #[automatically_derived]
-            impl #ref_impl_generics #shape_trait for &'__r #name #ty_generics #ref_where_clause {
-                fn #method<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+            impl #ref_impl_generics #shape_trait for &#r #name #ty_generics #ref_where_clause {
+                fn #method<#sink>(self, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #takes,
+                    #sink: #takes,
                 {
                     #visit_check
                     #ref_body
@@ -177,9 +185,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 #depth
                 #null_type
 
-                fn visit<__S>(#receiver, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn visit<#sink>(#receiver, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #plaintext::AnySink,
+                    #sink: #plaintext::AnySink,
                 {
                     #visit_check
                     #body
@@ -187,13 +195,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
 
             #[automatically_derived]
-            impl #ref_impl_generics #krate::Encrypt for &'__r #name #ty_generics #ref_where_clause {
+            impl #ref_impl_generics #krate::Encrypt for &#r #name #ty_generics #ref_where_clause {
                 #ref_depth
                 #ref_null_type
 
-                fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn visit<#sink>(self, __sink: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #plaintext::AnySink,
+                    #sink: #plaintext::AnySink,
                 {
                     #visit_check
                     #ref_body
@@ -212,6 +220,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             NewtypeImpl {
                 generics: &generics,
                 ref_generics: &ref_generics,
+                r: &r,
+                ret: &names.ty("__R"),
                 field,
                 receiver: &receiver,
                 visit_check: &visit_check,
@@ -233,8 +243,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 struct NewtypeImpl<'a> {
     /// The generics of the by-value impl, with the bounds of the derive.
     generics: &'a syn::Generics,
-    /// The generics of the by-reference impl, with `'__r` first.
+    /// The generics of the by-reference impl, with `r` first.
     ref_generics: &'a syn::Generics,
+    /// The lifetime of the impl for a borrow: `'__r`, unless the input
+    /// uses that name.
+    r: &'a syn::Lifetime,
+    /// The type parameter of `__with_inner`: `__R`, unless the input uses
+    /// that name.
+    ret: &'a syn::Ident,
     /// The one field of the newtype.
     field: &'a FieldInfo,
     /// `self`, or `mut self` when the field is taken.
@@ -257,6 +273,10 @@ struct NewtypeImpl<'a> {
 /// and drops the newtype after the walk returns, as `visit` does. So a
 /// `Drop` impl that panics cannot drop a taken value before the walk
 /// takes it. The by-reference method lends the field.
+///
+/// The closure of each method takes `Self::Inner`, as the trait does. So
+/// no type of the input is written inside the scope of the parameter
+/// `ret`.
 fn newtype_transparent(
     krate: &syn::Path,
     input: &DeriveInput,
@@ -265,6 +285,8 @@ fn newtype_transparent(
     let NewtypeImpl {
         generics,
         ref_generics,
+        r,
+        ret,
         field,
         receiver,
         visit_check,
@@ -277,7 +299,6 @@ fn newtype_transparent(
     let inner = replace_self(&field.ty, &quote!(#name #ty_generics));
     let value = value(field);
     let member = &field.member;
-    let ret = unused_parameter_name(&input.generics, "__R");
 
     quote! {
         #[automatically_derived]
@@ -286,7 +307,7 @@ fn newtype_transparent(
 
             fn __with_inner<#ret>(
                 #receiver,
-                __walk: impl ::core::ops::FnOnce(#inner) -> #ret,
+                __walk: impl ::core::ops::FnOnce(Self::Inner) -> #ret,
             ) -> #ret {
                 #visit_check
                 __walk(#value)
@@ -294,43 +315,18 @@ fn newtype_transparent(
         }
 
         #[automatically_derived]
-        impl #ref_impl_generics #krate::Transparent for &'__r #name #ty_generics #ref_where_clause {
-            type Inner = &'__r #inner;
+        impl #ref_impl_generics #krate::Transparent for &#r #name #ty_generics #ref_where_clause {
+            type Inner = &#r #inner;
 
             fn __with_inner<#ret>(
                 self,
-                __walk: impl ::core::ops::FnOnce(&'__r #inner) -> #ret,
+                __walk: impl ::core::ops::FnOnce(Self::Inner) -> #ret,
             ) -> #ret {
                 #visit_check
                 __walk(&self.#member)
             }
         }
     }
-}
-
-/// A name for a type parameter of a generated method that no type or const
-/// parameter of the input has.
-///
-/// The name is `base`, or `base` with the first number after it that is
-/// free. A method's type parameter cannot have the name of a parameter of
-/// its impl, so `struct Wrapper<__R>(__R)` gets `__R1`. A lifetime has a
-/// name of its own kind, so a lifetime cannot have the same name.
-fn unused_parameter_name(generics: &syn::Generics, base: &str) -> syn::Ident {
-    let taken = |name: &str| {
-        generics.params.iter().any(|param| match param {
-            syn::GenericParam::Type(param) => param.ident == name,
-            syn::GenericParam::Const(param) => param.ident == name,
-            syn::GenericParam::Lifetime(_) => false,
-        })
-    };
-    let name = (0..)
-        .map(|n| match n {
-            0 => base.to_owned(),
-            n => format!("{base}{n}"),
-        })
-        .find(|name| !taken(name))
-        .expect("a finite list of parameters leaves a number free");
-    syn::Ident::new(&name, proc_macro2::Span::call_site())
 }
 
 /// `ty` with each `Self` in it replaced by `with`.
@@ -873,7 +869,7 @@ mod tests {
                 type Inner = String;
                 fn __with_inner<__R>(
                     self,
-                    __walk: impl ::core::ops::FnOnce(String) -> __R,
+                    __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
                 ) -> __R { __walk(self.0) }
             }),
         );
@@ -883,7 +879,7 @@ mod tests {
                 type Inner = &'__r String;
                 fn __with_inner<__R>(
                     self,
-                    __walk: impl ::core::ops::FnOnce(&'__r String) -> __R,
+                    __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
                 ) -> __R { __walk(&self.0) }
             }),
         );
@@ -916,37 +912,62 @@ mod tests {
         assert_contains(&out, quote!(type Inner = &'__r T;));
     }
 
-    /// A newtype whose type or const parameter is named `__R` gets another
-    /// name for the type parameter of `__with_inner`. A method cannot reuse
-    /// the name of a parameter of its impl.
+    /// Each parameter that the derive writes has a name that the input
+    /// does not use. The parameters are `__S` for the sink of `visit`,
+    /// `__R` for `__with_inner`, and `'__r` for the impls for a borrow. A parameter
+    /// of the input with the same name would be declared twice. A type
+    /// alias of the same name in a field type would name the derive's
+    /// parameter.
     #[rustfmt::skip]
     #[test]
-    fn a_newtype_with_a_parameter_named_r_gets_another_name_for_with_inner() {
+    fn each_parameter_that_the_derive_writes_has_a_name_the_input_does_not_use() {
         let out = expand(parse_quote!(
-            struct Wrapper<__R>(__R);
+            struct Wrapper<'__r, __S, __R>(&'__r (__S, __R));
         ));
-
+        assert_contains(
+            &out,
+            quote!(fn visit<__S1>(self, __sink: __S1) -> ::core::result::Result<__S1::Ok, __S1::Error>
+                where __S1: ::recipher_aead::plaintext::AnySink,),
+        );
+        assert_contains(
+            &out,
+            quote!(impl<'__r1, '__r, __S, __R> ::recipher_aead::Transparent for &'__r1 Wrapper<'__r, __S, __R>),
+        );
+        assert_contains(&out, quote!(type Inner = &'__r1 &'__r (__S, __R);));
         assert_contains(
             &out,
             quote!(fn __with_inner<__R1>(
                 self,
-                __walk: impl ::core::ops::FnOnce(__R) -> __R1,
+                __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R1,
             ) -> __R1),
         );
-        assert_contains(
-            &out,
-            quote!(fn __with_inner<__R1>(
-                self,
-                __walk: impl ::core::ops::FnOnce(&'__r __R) -> __R1,
-            ) -> __R1),
-        );
+        assert_lacks(&out, quote!(fn visit<__S>));
+        assert_lacks(&out, quote!(fn __with_inner<__R>));
 
+        // A const parameter takes its name too.
         let out = expand(parse_quote!(
             struct Pair<__R, const __R1: usize>([__R; __R1]);
         ));
         assert_contains(&out, quote!(fn __with_inner<__R2>));
-        assert_lacks(&out, quote!(fn __with_inner<__R>));
-        assert_lacks(&out, quote!(fn __with_inner<__R1>));
+
+        // A type alias in the field type takes its name.
+        let out = expand(parse_quote!(
+            struct Aliased(__R);
+        ));
+        assert_contains(&out, quote!(fn __with_inner<__R1>));
+
+        // A raw identifier takes the name without its `r#`.
+        let out = expand(parse_quote!(
+            struct Raw<r#__S, r#__R>((r#__S, r#__R));
+        ));
+        assert_contains(&out, quote!(fn __with_inner<__R1>));
+        assert_contains(&out, quote!(fn visit<__S1>));
+
+        // A struct with fields takes the names in its shape trait too.
+        let out = expand(parse_quote!(
+            struct Row<__S> { value: __S }
+        ));
+        assert_contains(&out, quote!(fn visit_map<__S1>));
     }
 
     /// A taken field leaves `self` with `mem::take` in `__with_inner`, as
@@ -962,14 +983,14 @@ mod tests {
             &out,
             quote!(fn __with_inner<__R>(
                 mut self,
-                __walk: impl ::core::ops::FnOnce(String) -> __R,
+                __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
             ) -> __R { __walk(::core::mem::take(&mut self.0)) }),
         );
         assert_contains(
             &out,
             quote!(fn __with_inner<__R>(
                 self,
-                __walk: impl ::core::ops::FnOnce(&'__r String) -> __R,
+                __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
             ) -> __R { __walk(&self.0) }),
         );
     }
@@ -1012,7 +1033,7 @@ mod tests {
                 type Inner = &'a str;
                 fn __with_inner<__R>(
                     self,
-                    __walk: impl ::core::ops::FnOnce(&'a str) -> __R,
+                    __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
                 ) -> __R { __walk(self.0) }
             }),
         );
@@ -1022,7 +1043,7 @@ mod tests {
                 type Inner = &'__r &'a str;
                 fn __with_inner<__R>(
                     self,
-                    __walk: impl ::core::ops::FnOnce(&'__r &'a str) -> __R,
+                    __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
                 ) -> __R { __walk(&self.0) }
             }),
         );

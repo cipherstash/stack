@@ -60,6 +60,38 @@ struct Wrapper<T>(T);
 #[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
 struct Shadow<__R>(__R);
 
+/// A type alias named as the type parameter of `__with_inner`.
+type __R = String;
+
+/// A type alias named as the type parameter of `visit`.
+type __S = String;
+
+/// A newtype over the alias `__R`.
+#[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
+struct Aliased(__R);
+
+/// A newtype over the alias `__S`.
+#[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
+struct AliasedSink(__S);
+
+/// A struct with the names of two parameters that the derive writes: the
+/// lifetime of a borrow, and the sink of each walk.
+#[derive(Encrypt, Debug, Clone, PartialEq)]
+struct Borrowed<'__r, __S> {
+    name: &'__r str,
+    count: __S,
+}
+
+/// A struct with a lifetime named as the lifetime of the entry sink that
+/// `Decrypt` writes.
+#[derive(Encrypt, Decrypt, Debug, PartialEq, Zeroize)]
+struct Row<'__s> {
+    name: String,
+    #[aead(skip)]
+    #[zeroize(skip)]
+    origin: core::marker::PhantomData<&'__s ()>,
+}
+
 /// A newtype over a borrowed scalar.
 #[derive(Encrypt, Debug, Clone, Copy)]
 struct Name<'a>(&'a str);
@@ -385,6 +417,65 @@ mod given_a_newtype_with_a_type_parameter {
             (&wrapped).visit_scalar(Wrapper::<String>::sink()).ok(),
             Some(wrapped.clone()),
             "a borrowed newtype of a `String` should walk as a scalar"
+        );
+    }
+}
+
+mod given_names_that_the_derive_writes {
+    use super::*;
+
+    #[test]
+    fn a_newtype_over_a_type_alias_of_one_of_those_names_walks_as_its_scalar() {
+        let aliased = Aliased(String::from("ada"));
+        let sink = AliasedSink(String::from("ada"));
+
+        assert_eq!(
+            aliased.clone().visit_scalar(Aliased::sink()).ok(),
+            Some(aliased.clone()),
+            "a newtype over the alias `__R` should walk as a scalar"
+        );
+        assert_eq!(
+            (&aliased).visit_scalar(Aliased::sink()).ok(),
+            Some(aliased),
+            "a borrowed newtype over the alias `__R` should walk as a scalar"
+        );
+        assert_eq!(
+            sink.clone().visit_scalar(AliasedSink::sink()).ok(),
+            Some(sink),
+            "a newtype over the alias `__S` should walk as a scalar"
+        );
+    }
+
+    #[test]
+    fn a_struct_with_a_lifetime_and_a_parameter_of_those_names_walks() {
+        let borrowed = Borrowed {
+            name: "ada",
+            count: 7u32,
+        };
+
+        assert_eq!(
+            walked(|sink| borrowed.clone().visit_map(sink)),
+            frame_of(borrowed.clone()),
+            "a struct named with `'__r` and `__S` should walk as `visit` walks it"
+        );
+        assert_eq!(
+            walked(|sink| (&borrowed).visit_map(sink)),
+            frame_of(&borrowed),
+            "a borrow of the struct should walk as `visit` walks it"
+        );
+    }
+
+    #[test]
+    fn a_struct_with_a_lifetime_of_that_name_opens_as_itself() {
+        let row = || Row {
+            name: String::from("ada"),
+            origin: core::marker::PhantomData,
+        };
+
+        assert_eq!(
+            row().visit_map(Row::sink()).ok(),
+            Some(row()),
+            "a struct with the lifetime `'__s` should walk into its own sink"
         );
     }
 }
