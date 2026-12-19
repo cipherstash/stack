@@ -2580,6 +2580,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`stack-encrypt-derive`: each name that a derive writes is a name that
+  the record does not use.** A derive writes generic parameters, a
+  lifetime, and bindings of its own. In 0.3.0 and earlier, each had a
+  fixed name, such as `__P`, `__Ctx`, `__K`, `__S`, `__context`, and
+  `__source`.
+  - A record with a generic parameter of one of these names failed to
+    compile (E0403).
+  - A record with a const parameter, or a constant, of the name of a
+    binding failed to compile too. The code of the derive named the
+    constant in place of its own binding (E0530, E0308).
+  - A type alias of one of these names in a field type named the
+    parameter of the derive.
+  - The path of `#[stash(crate = "..")]` named the parameter of the derive
+    when the path started with one of these names. So
+    `use stack_encrypt as __S;` with `#[stash(crate = "__S")]` failed to
+    compile.
+
+  Now a name that the record uses has a number after it, as in `__K1`.
+  The lifetime of an encryption is `'__source1` when the record has a
+  lifetime `'__source`. Before, an underscore went after it.
+
+  A constant in scope at the derive that the record does not name can
+  still take the place of a binding. Its name would start with `__`, or be
+  a word in lower case such as `context`. The naming lints of Rust warn
+  about a constant with such a name.
+
 - **A query on an EQL type whose twin carries every term is refused for
   what any of its indexes refuses, before any key is requested** (#1668).
   `eql_v4.query_text_ord_ore` requires its `hm` and its `ob` together, so

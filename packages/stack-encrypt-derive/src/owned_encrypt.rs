@@ -12,8 +12,7 @@
 //! given. So a target that cannot take the record's context is a compile error
 //! at that field.
 use crate::shape::{
-    decryptable_impl, fresh_lifetime, struct_literal_path, trait_impl, ByField, Field, Kind,
-    OwnContext, Record,
+    decryptable_impl, struct_literal_path, trait_impl, ByField, Field, Kind, OwnContext, Record,
 };
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
@@ -54,6 +53,8 @@ fn json_options_fns(input: &DeriveInput, record: &Record) -> TokenStream {
     let krate = &record.krate;
     let name = &input.ident;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let paths_var = &record.written.json_paths;
+    let options = &record.written.json_options;
     let fns: Vec<TokenStream> = record
         .fields
         .iter()
@@ -68,17 +69,17 @@ fn json_options_fns(input: &DeriveInput, record: &Record) -> TokenStream {
             let paths: Vec<_> = json.ordered.iter().map(|ordered| &ordered.text).collect();
             let count = paths.len();
             let sealed_root = json.sealed_root.as_ref().map(|sealed| {
-                quote!(options.sealed_root = #sealed;)
+                quote!(#options.sealed_root = #sealed;)
             });
             Some(quote_spanned! {json.span=>
                 #[doc(hidden)]
                 #[allow(dead_code)]
                 fn #fn_name() -> ::core::result::Result<#krate::__private::JsonOptions, #krate::__private::TermError> {
-                    let paths: [&'static str; #count] = [#(#paths),*];
+                    let #paths_var: [&'static str; #count] = [#(#paths),*];
                     #[allow(unused_mut)]
-                    let mut options = #krate::__private::JsonOptions::new().ordering(paths)?;
+                    let mut #options = #krate::__private::JsonOptions::new().ordering(#paths_var)?;
                     #sealed_root
-                    ::core::result::Result::Ok(options)
+                    ::core::result::Result::Ok(#options)
                 }
             })
         })
@@ -115,6 +116,7 @@ fn json_path_accessors(input: &DeriveInput, record: &Record) -> Result<TokenStre
         };
         items.extend(crate::json_paths::accessors(
             &record.krate,
+            &record.written.accessors,
             &input.vis,
             &input.ident,
             ident,
@@ -281,7 +283,8 @@ fn field_name(field: &Field) -> String {
 fn contexts_fn(input: &DeriveInput, record: &Record) -> TokenStream {
     let krate = &record.krate;
     let name = &input.ident;
-    let (sources, generic) = record.sources(parse_quote!(__S));
+    let s = &record.written.source;
+    let (sources, generic) = record.sources(parse_quote!(#s));
     let source = &sources[0];
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let doc = format!(
@@ -293,11 +296,11 @@ fn contexts_fn(input: &DeriveInput, record: &Record) -> TokenStream {
     // declaration needs.
     let (params, bounds) = if generic {
         (
-            quote!(<__S: #krate::__private::Zeroize>),
+            quote!(<#s: #krate::__private::Zeroize>),
             quote! {
                 where
-                    Self: #krate::__private::EncryptTarget<__S>,
-                    <Self as #krate::__private::EncryptTarget<__S>>::ContextInput: #krate::__private::SuppliedContext,
+                    Self: #krate::__private::EncryptTarget<#s>,
+                    <Self as #krate::__private::EncryptTarget<#s>>::ContextInput: #krate::__private::SuppliedContext,
             },
         )
     } else {
@@ -324,21 +327,22 @@ fn contexts_fn(input: &DeriveInput, record: &Record) -> TokenStream {
 fn root_context(record: &Record, source: &Type) -> TokenStream {
     let krate = &record.krate;
     let parts = &record.parts;
+    let source_arg = &record.written.source_value;
     let mut root = if parts.stored_any() {
         let mut stored = quote!(#krate::__private::StoredParts::none());
         let mut scope_name = quote!(::core::option::Option::None);
         let mut bind_name = quote!(::core::option::Option::None);
         if let Some(part) = &parts.stored_scope {
             let (from, ty, name) = (&part.from, &part.ty, &part.name);
-            stored = quote!(#stored.scope(::core::clone::Clone::clone(&__source.#from)));
+            stored = quote!(#stored.scope(::core::clone::Clone::clone(&#source_arg.#from)));
             scope_name = quote!(::core::option::Option::Some((#name, #krate::__private::type_name::<#ty>())));
         }
         if let Some(part) = &parts.stored_bind {
             let (from, ty, name) = (&part.from, &part.ty, &part.name);
-            stored = quote!(#stored.bind(::core::clone::Clone::clone(&__source.#from)));
+            stored = quote!(#stored.bind(::core::clone::Clone::clone(&#source_arg.#from)));
             bind_name = quote!(::core::option::Option::Some((#name, #krate::__private::type_name::<#ty>())));
         }
-        quote!(.parts_from::<Self::ContextInput>(|__source: &#source| #stored, #scope_name, #bind_name))
+        quote!(.parts_from::<Self::ContextInput>(|#source_arg: &#source| #stored, #scope_name, #bind_name))
     } else {
         quote!(.accepting::<Self::ContextInput>())
     };
@@ -408,6 +412,10 @@ fn literal(record: &Record, stored: Option<TokenStream>) -> TokenStream {
 ///   target.
 fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
     let krate = &record.krate;
+    let written = &record.written;
+    let k = &written.key_source;
+    let source_arg = &written.source_value;
+    let parts_arg = &written.parts;
     let source = &record.plaintexts[0];
     let struct_input = encrypt_input(record);
     let fields = participating(record);
@@ -428,10 +436,12 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     // `query = T` is checked against the plaintext field:
                     // it is `T`, or `Option<T>`. The closure is never run.
                     let check = query.as_ref().map(|query| {
+                        let v = &written.query;
+                        let f = &written.query_field;
                         quote_spanned! {query.span()=>
-                            let _ = |__source: &#source| {
-                                fn __query_field<__V, __F: #krate::__private::QueryField<__V> + ?Sized>(_: &__F) {}
-                                __query_field::<#query, _>(&__source.#from);
+                            let _ = |#source_arg: &#source| {
+                                fn __query_field<#v, #f: #krate::__private::QueryField<#v> + ?Sized>(_: &#f) {}
+                                __query_field::<#query, _>(&#source_arg.#from);
                             };
                         }
                     });
@@ -440,21 +450,21 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     let description = match json {
                         Some(_) => {
                             let fn_name = json_options_name(field);
-                            quote_spanned!(ty.span()=> #krate::__private::seal_field::<#ty, _, __K>(Self::#fn_name()))
+                            quote_spanned!(ty.span()=> #krate::__private::seal_field::<#ty, _, #k>(Self::#fn_name()))
                         }
-                        None => quote_spanned!(ty.span()=> <#ty as #krate::__private::EncryptTarget<_>>::encryption::<__K>()),
+                        None => quote_spanned!(ty.span()=> <#ty as #krate::__private::EncryptTarget<_>>::encryption::<#k>()),
                     };
                     quote_spanned! {ty.span()=>
                         #check
                         let #local = #description
                             .under_field(#own)
-                            .project(|__source: &#source| &__source.#from)
+                            .project(|#source_arg: &#source| &#source_arg.#from)
                             .named(#name);
                     }
                 }
                 Kind::Passthrough { from } => quote_spanned! {ty.span()=>
-                    let #local = #krate::__private::passthrough::<_, __K, #krate::__private::Borrowed, #krate::__private::DeclaredContext>()
-                        .project(|__source: &#source| &__source.#from);
+                    let #local = #krate::__private::passthrough::<_, #k, #krate::__private::Borrowed, #krate::__private::DeclaredContext>()
+                        .project(|#source_arg: &#source| &#source_arg.#from);
                 },
                 _ => unreachable!("only derived and passthrough fields participate"),
             }
@@ -484,9 +494,9 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     let description = match json {
                         Some(_) => {
                             let fn_name = json_options_name(field);
-                            quote_spanned!(ty.span()=> #krate::__private::seal_field_owned::<#ty, _, __K>(Self::#fn_name()))
+                            quote_spanned!(ty.span()=> #krate::__private::seal_field_owned::<#ty, _, #k>(Self::#fn_name()))
                         }
-                        None => quote_spanned!(ty.span()=> <#ty as #krate::__private::EncryptTarget<_>>::owned_encryption::<__K>()),
+                        None => quote_spanned!(ty.span()=> <#ty as #krate::__private::EncryptTarget<_>>::owned_encryption::<#k>()),
                     };
                     // `under_field` wipes the field's plaintext when the
                     // context is refused before the field's target runs.
@@ -497,7 +507,7 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     }
                 }
                 Kind::Passthrough { .. } => quote_spanned! {ty.span()=>
-                    let #local = #krate::__private::passthrough::<_, __K, #krate::__private::Owned, #krate::__private::DeclaredContext>();
+                    let #local = #krate::__private::passthrough::<_, #k, #krate::__private::Owned, #krate::__private::DeclaredContext>();
                 },
                 _ => unreachable!("only derived and passthrough fields participate"),
             }
@@ -524,8 +534,8 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
         Err(error) => return error.to_compile_error(),
     };
     let pattern = quote_spanned!(source.span()=> #literal_path { #(#bindings),* });
-    let divide = quote!(|__source: #source| {
-        let #pattern = __source;
+    let divide = quote!(|#source_arg: #source| {
+        let #pattern = #source_arg;
         #nested
     });
     let split = match locals.as_slice() {
@@ -542,10 +552,10 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
             };
             for index in (1..locals.len() - 1).rev() {
                 let local = locals[index];
-                let wipe = wipe_waiting(krate, &fields[index + 1..]);
-                tail = quote!(#local.split(#tail, |__parts| __parts, #wipe));
+                let wipe = wipe_waiting(krate, parts_arg, &fields[index + 1..]);
+                tail = quote!(#local.split(#tail, |#parts_arg| #parts_arg, #wipe));
             }
-            let wipe = wipe_waiting(krate, &fields[1..]);
+            let wipe = wipe_waiting(krate, parts_arg, &fields[1..]);
             quote!(#first.split(#tail, #divide, #wipe))
         }
         [] => unreachable!("a record has a derived field"),
@@ -555,7 +565,7 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
         #split.map(move |#nested| #value)#root
     };
 
-    let lifetime = fresh_lifetime(&input.generics, "__source");
+    let lifetime = &written.source_lifetime;
     let mut generics = input.generics.clone();
     generics
         .make_where_clause()
@@ -567,10 +577,10 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
         quote!(#krate::__private::EncryptTarget<#source>),
         quote! {
             type ContextInput = #struct_input;
-            fn encryption<#lifetime, __K: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, __K, Self::ContextInput> where #source: #lifetime {
+            fn encryption<#lifetime, #k: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, #k, Self::ContextInput> where #source: #lifetime {
                 #borrowed_body
             }
-            fn owned_encryption<#lifetime, __K: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, __K, Self::ContextInput, #krate::__private::Owned> where #source: #lifetime {
+            fn owned_encryption<#lifetime, #k: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, #k, Self::ContextInput, #krate::__private::Owned> where #source: #lifetime {
                 #owned_body
             }
         },
@@ -584,9 +594,9 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
 /// The plaintext of a sealed field already implements `Zeroize`, as the source
 /// of every `EncryptTarget` does, so this adds no bound. A passthrough field
 /// is stored in the clear, so it needs no bound.
-fn wipe_waiting(krate: &syn::Path, waiting: &[&Field]) -> TokenStream {
+fn wipe_waiting(krate: &syn::Path, parts_arg: &Ident, waiting: &[&Field]) -> TokenStream {
     let mut wipes = Vec::new();
-    let mut base = quote!((*__parts));
+    let mut base = quote!((*#parts_arg));
     for (index, field) in waiting.iter().enumerate() {
         let last = index == waiting.len() - 1;
         let place = if last {
@@ -606,7 +616,7 @@ fn wipe_waiting(krate: &syn::Path, waiting: &[&Field]) -> TokenStream {
     if wipes.is_empty() {
         quote!(|_| {})
     } else {
-        quote!(|__parts| { #(#wipes)* })
+        quote!(|#parts_arg| { #(#wipes)* })
     }
 }
 
@@ -644,8 +654,15 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
     let input_type = encrypt_input(record);
     let threaded = threaded_input(record);
     let stored = record.context_field().map(|field| field.ty.clone());
-    let (sources, generic) = record.sources(parse_quote!(__S));
-    let lifetime = fresh_lifetime(&input.generics, "__source");
+    let written = &record.written;
+    let s = &written.source;
+    let k = &written.key_source;
+    let collected = &written.indexes;
+    let stored_arg = &written.stored;
+    let described = &written.described;
+    let error = &written.index_error;
+    let (sources, generic) = record.sources(parse_quote!(#s));
+    let lifetime = &written.source_lifetime;
     let locals: Vec<&Ident> = fields.iter().map(|field| &field.local).collect();
     let (zipped, zip_pattern) = zip_chain(&locals);
     let mut impls = Vec::new();
@@ -654,7 +671,7 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
         if generic {
             generics
                 .params
-                .push(parse_quote!(__S: #krate::__private::Zeroize));
+                .push(parse_quote!(#s: #krate::__private::Zeroize));
         }
         let predicates = &mut generics.make_where_clause().predicates;
         predicates.push(parse_quote!(Self: 'static));
@@ -681,7 +698,7 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
                 }
                 let name = field_name(field);
                 quote_spanned! {ty.span()=>
-                    let #local = <#ty as #krate::__private::EncryptTarget<#source>>::encryption::<__K>()
+                    let #local = <#ty as #krate::__private::EncryptTarget<#source>>::encryption::<#k>()
                         .accepting::<#threaded>()
                         .named(#name);
                 }
@@ -689,7 +706,7 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
             .collect();
         let indexes = fields.iter().map(|field| {
             let ty = &field.ty;
-            quote_spanned!(ty.span()=> __indexes.extend(<#ty as #krate::__private::EncryptTarget<#source>>::indexes());)
+            quote_spanned!(ty.span()=> #collected.extend(<#ty as #krate::__private::EncryptTarget<#source>>::indexes());)
         });
         let body = match &stored {
             None => {
@@ -697,40 +714,40 @@ fn value_derive(input: &DeriveInput, record: &Record, fields: &[&Field]) -> Toke
                 quote!(#zipped.map(move |#zip_pattern| #value).accepting::<Self::ContextInput>())
             }
             Some(stored) => {
-                let value = literal(record, Some(quote!(__stored)));
+                let value = literal(record, Some(quote!(#stored_arg)));
                 quote! {
-                    #zipped.storing(move |#zip_pattern, __stored: #stored| #value)
+                    #zipped.storing(move |#zip_pattern, #stored_arg: #stored| #value)
                 }
             }
         };
-        let owned = owned_form(record, fields, &source, &lifetime, &threaded, &body);
+        let owned = owned_form(record, fields, &source, &threaded, &body);
         impls.push(trait_impl(
             input,
             &generics,
             quote!(#krate::__private::EncryptTarget<#source>),
             quote! {
                 type ContextInput = #input_type;
-                fn encryption<#lifetime, __K: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, __K, Self::ContextInput> where #source: #lifetime {
+                fn encryption<#lifetime, #k: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, #k, Self::ContextInput> where #source: #lifetime {
                     #(#descriptions)*
-                    let __described = #body;
+                    let #described = #body;
                     // The derive sees the fields' types, not the indexes
                     // they declare. Two fields that declare one index, or
                     // two indexes that answer one operator, are refused
                     // here, before any key is requested. The refusal keeps
                     // the fields' contexts, so `contexts()` still shows
                     // them.
-                    if let ::core::result::Result::Err(__error) = #krate::__private::check_indexes(
+                    if let ::core::result::Result::Err(#error) = #krate::__private::check_indexes(
                         &<Self as #krate::__private::EncryptTarget<#source>>::indexes(),
                     ) {
-                        return __described.refused(__error);
+                        return #described.refused(#error);
                     }
-                    __described
+                    #described
                 }
                 #owned
                 fn indexes() -> ::std::vec::Vec<#krate::__private::IndexSpec> {
-                    let mut __indexes = ::std::vec::Vec::new();
+                    let mut #collected = ::std::vec::Vec::new();
                     #(#indexes)*
-                    __indexes
+                    #collected
                 }
             },
         ));
@@ -755,7 +772,6 @@ fn owned_form(
     record: &Record,
     fields: &[&Field],
     source: &Type,
-    lifetime: &syn::Lifetime,
     threaded: &Type,
     body: &TokenStream,
 ) -> TokenStream {
@@ -763,21 +779,169 @@ fn owned_form(
         return TokenStream::new();
     };
     let krate = &record.krate;
+    let k = &record.written.key_source;
+    let lifetime = &record.written.source_lifetime;
+    let described = &record.written.described;
+    let error = &record.written.index_error;
     let ty = &field.ty;
     let local = &field.local;
     let name = field_name(field);
     quote! {
-        fn owned_encryption<#lifetime, __K: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, __K, Self::ContextInput, #krate::__private::Owned> where #source: #lifetime {
-            let #local = <#ty as #krate::__private::EncryptTarget<#source>>::owned_encryption::<__K>()
+        fn owned_encryption<#lifetime, #k: 'static>() -> #krate::__private::Encryption<#lifetime, #source, Self, #k, Self::ContextInput, #krate::__private::Owned> where #source: #lifetime {
+            let #local = <#ty as #krate::__private::EncryptTarget<#source>>::owned_encryption::<#k>()
                 .accepting::<#threaded>()
                 .named(#name);
-            let __described = #body;
-            if let ::core::result::Result::Err(__error) = #krate::__private::check_indexes(
+            let #described = #body;
+            if let ::core::result::Result::Err(#error) = #krate::__private::check_indexes(
                 &<Self as #krate::__private::EncryptTarget<#source>>::indexes(),
             ) {
-                return __described.refused_wiping(__error);
+                return #described.refused_wiping(#error);
             }
-            __described
+            #described
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use syn::parse_quote;
+
+    use super::*;
+
+    /// The text of the expansion of `input`.
+    fn expand(input: DeriveInput) -> String {
+        derive(input)
+            .unwrap_or_else(|error| panic!("the derive should take the input: {error}"))
+            .to_string()
+    }
+
+    #[test]
+    fn each_name_that_a_struct_encryption_writes_has_a_name_the_input_does_not_use() {
+        let text = expand(parse_quote! {
+            #[stash(struct = User, scope = "user")]
+            struct Row<
+                '__source: 'static,
+                const __K: usize,
+                const __V: usize,
+                const __F: usize,
+                const __source: usize,
+                const __parts: usize,
+                const __field_0: usize,
+            > {
+                age: Age,
+                #[stash(query = String)]
+                email: Email,
+            }
+        });
+
+        for fragment in [
+            "fn encryption < '__source1 , __K1 : 'static >",
+            "| __source1 : & User |",
+            "| __parts1 |",
+            "__field1_0",
+            "fn __query_field < __V1 , __F1 :",
+        ] {
+            assert!(
+                text.contains(fragment),
+                "the expansion should write `{fragment}`: {text}"
+            );
+        }
+        for fragment in [
+            "__K : 'static",
+            "| __source :",
+            "| __parts |",
+            "__field_0 .",
+        ] {
+            assert!(
+                !text.contains(fragment),
+                "the expansion should not write `{fragment}`: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_name_that_a_plaintext_encryption_writes_has_a_name_the_input_does_not_use() {
+        let text = expand(parse_quote! {
+            struct Stored<
+                const __S: usize,
+                const __stored: usize,
+                const __described: usize,
+                const __error: usize,
+                const __indexes: usize,
+            > {
+                #[stash(context_field)]
+                scope: Label,
+                c: Ciphertext,
+            }
+        });
+
+        for fragment in [
+            "__S1 : :: stack_encrypt :: __private :: Zeroize",
+            "__stored1 :",
+            "let __described1 =",
+            "Err (__error1)",
+            "let mut __indexes1 =",
+        ] {
+            assert!(
+                text.contains(fragment),
+                "the expansion should write `{fragment}`: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_name_that_the_json_accessors_write_has_a_name_the_input_does_not_use() {
+        let text = expand(parse_quote! {
+            #[stash(struct = Customer, scope = "customers")]
+            struct Aliased<
+                const paths: usize,
+                const options: usize,
+                const reference: usize,
+                const members: usize,
+                const query: usize,
+            > {
+                #[stash(json(
+                    ordered = { "$.age": T, "$.visits[*].at": Q, "$.score": V },
+                    paths = { "$.name": W, "$.city": C, "$.zip": P }
+                ))]
+                profile: Document,
+            }
+        });
+
+        for fragment in [
+            "let paths1 :",
+            "let mut options1 =",
+            "type Accessor < W1 , T1 , C1 , P1 > =",
+            "DeclaredPath < W1 , T1 , C1 , P1 , T ,",
+            "ElementMember < Q1 , Q >",
+            "fn ordered < V1 :",
+            "(reference1 :",
+            "(members1 :",
+            "(query1 : Q1)",
+        ] {
+            assert!(
+                text.contains(fragment),
+                "the expansion should write `{fragment}`: {text}"
+            );
+        }
+    }
+
+    /// A const parameter alone takes the name of the binding of the paths.
+    /// The field declares no `paths = {..}`, so the key does not take the
+    /// name.
+    #[test]
+    fn a_const_parameter_alone_takes_the_name_of_the_binding_of_the_paths() {
+        let text = expand(parse_quote! {
+            #[stash(struct = Customer, scope = "customers")]
+            struct Ordered<const paths: usize> {
+                #[stash(json(ordered = { "$.age": u32 }))]
+                profile: Document,
+            }
+        });
+
+        assert!(
+            text.contains("let paths1 :"),
+            "the expansion should write `let paths1 :`: {text}"
+        );
     }
 }

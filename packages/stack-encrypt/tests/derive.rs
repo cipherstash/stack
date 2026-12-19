@@ -100,12 +100,12 @@ struct Borrowed<'__k: 'static> {
 #[derive(EncryptTarget)]
 #[stash(plaintext = u32)]
 #[allow(dead_code)]
-struct BorrowedSource<'__source: 'static, '__source_: 'static> {
+struct BorrowedSource<'__source: 'static, '__source1: 'static> {
     c: StackCipherText,
     #[stash(default)]
     label: Option<&'__source str>,
     #[stash(default)]
-    other: Option<&'__source_ str>,
+    other: Option<&'__source1 str>,
 }
 
 /// The record's own generics (and their bounds) are carried through, and the
@@ -991,4 +991,105 @@ async fn a_batch_of_context_field_rows_refuses_a_mismatched_row_before_any_key_r
         "{refused:?}"
     );
     assert_eq!(retrieves.load(AtomicOrdering::SeqCst), 0);
+}
+
+// --- Names that the derives write ------------------------------------------
+
+/// Records whose generics use each name that the derives write: each generic
+/// parameter, each lifetime, and each binding. Each derive gives its own
+/// names a number when the record uses them, so each record compiles and
+/// round-trips.
+mod given_names_that_the_derives_write {
+    // The const parameters have the names of the bindings, in lower case.
+    #![allow(non_upper_case_globals)]
+
+    use std::marker::PhantomData;
+
+    use super::*;
+
+    /// A `struct = ..` record. Its const parameters have the names of the
+    /// parameters and the bindings of both derives. Its lifetime has the
+    /// name of the lifetime of an encryption.
+    #[derive(EncryptTarget, DecryptSource)]
+    #[stash(struct = User, scope = "user")]
+    pub(super) struct EveryName<
+        '__source: 'static,
+        const __K: usize,
+        const __P: usize,
+        const __Ctx: usize,
+        const __V: usize,
+        const __F: usize,
+        const __source: usize,
+        const __parts: usize,
+        const __field_0: usize,
+        const __group_0: usize,
+        const __context: usize,
+        const context: usize,
+        const __decryptable: usize,
+    > {
+        age: EncryptedAge,
+        #[stash(query = String)]
+        email: Encrypted<(EqualityTerm, MatchTerms)>,
+        #[stash(default)]
+        marker: PhantomData<&'__source [u8; __K]>,
+    }
+
+    type Row = EveryName<'static, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0>;
+
+    /// A record that stores its context, generic over its plaintext. Its
+    /// const parameters have the names that a `plaintext` record writes.
+    #[derive(EncryptTarget, DecryptSource)]
+    pub(super) struct StoredName<
+        const __S: usize,
+        const __P: usize,
+        const __Ctx: usize,
+        const __K: usize,
+        const __stored: usize,
+        const __described: usize,
+        const __error: usize,
+        const __indexes: usize,
+        const __candidate_0: usize,
+        const __context: usize,
+        const context: usize,
+        const error: usize,
+        const __decryptable: usize,
+    > {
+        #[stash(context_field)]
+        scope: Label,
+        c: StackCipherText,
+    }
+
+    type Stored = StoredName<0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0>;
+
+    #[tokio::test]
+    async fn a_struct_record_round_trips() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let row: Row = user().encrypt_into(&keyset).await.unwrap();
+        let recovered = User::decrypt_from(row, &cipher).await.unwrap();
+
+        assert_eq!(recovered, user(), "the record should open to its plaintext");
+    }
+
+    #[tokio::test]
+    async fn a_record_that_stores_its_context_round_trips() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let row: Stored = email()
+            .encrypt_into_with_context(&keyset, scope())
+            .await
+            .unwrap();
+        assert_eq!(
+            row.scope,
+            scope().into_inner(),
+            "the record should store its context"
+        );
+        let opened = String::decrypt_from_with_context(row, &cipher, scope())
+            .await
+            .unwrap();
+
+        assert_eq!(opened, email(), "the record should open to its plaintext");
+    }
 }
