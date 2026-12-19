@@ -87,7 +87,7 @@ pub trait EncryptFold: Declaration {
     /// Whether the walk staged a null that is not stored.
     ///
     /// The rule of `recipher-aead` says which nulls those are
-    /// ([`Encrypt::SEALED_NULL`](crate::Encrypt::SEALED_NULL)): the null
+    /// ([`EncryptNull::SEALED_NULL`](crate::EncryptNull::SEALED_NULL)): the null
     /// of text, of bytes, or of a JSON document. A sealed null of those
     /// types would be shorter than a sealed value. The walk gives such a
     /// null to [`TakesNull::omitted_null`](recipher_aead::plaintext::TakesNull::omitted_null).

@@ -7,7 +7,8 @@ use vitaminc_aead::plaintext::{AnySink, TakesScalar, TakesSeq};
 
 use vitaminc_aead::plaintext::render;
 use vitaminc_aead::{
-    Encrypt, EncryptError, EncryptSink, Int, Logical, Physical, Raw, Tee, Unencryptable,
+    Encrypt, EncryptError, EncryptNull, EncryptSink, Int, Logical, Physical, Raw, Tee,
+    Unencryptable,
 };
 use vitaminc_normalize::{terms, Terms, TermsError};
 use vitaminc_ore::{
@@ -39,6 +40,8 @@ impl Encrypt for Record {
         map.end()
     }
 }
+
+impl EncryptNull for Record {}
 
 #[test]
 fn one_term_per_orderable_scalar_with_its_path_as_the_target() {

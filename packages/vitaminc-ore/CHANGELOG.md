@@ -1,4 +1,10 @@
 
+## [Unreleased]
+
+### Added
+
+- The crate re-exports `EncryptNull` beside `Encrypt`. A type that implements `Encrypt` now needs an impl of `EncryptNull`. That trait says how a null of the type is sealed. So a caller who writes an impl of `Encrypt` through this crate can write that one too.
+
 ## [0.10.0] - 2026-11-19
 
 ### Order terms

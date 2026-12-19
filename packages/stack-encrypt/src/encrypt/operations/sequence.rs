@@ -669,7 +669,7 @@ mod tests {
 
     use super::*;
     use crate::encrypt::{ciphertext, passthrough};
-    use crate::{segment, Controlled as _, Encrypt};
+    use crate::{segment, Controlled as _, Encrypt, EncryptNull};
 
     /// A value that is stored in the clear: a passthrough.
     struct InTheClear;
@@ -679,6 +679,8 @@ mod tests {
             7u64.visit(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for InTheClear {}
 
     /// Why the `sequence()` refuses `value`, if it does: the reason, and
     /// the place in the value. Each element of the sequence is one

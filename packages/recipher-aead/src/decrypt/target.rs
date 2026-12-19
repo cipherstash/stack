@@ -99,7 +99,7 @@ pub trait FromScalar: Sized {
     /// field reads a `u32` field's `None` as it reads its values. Only a
     /// target that refuses zero needs this, to read its own `None`: a
     /// fieldless enum with no variant at zero sets it to the type of its
-    /// typed [`Encrypt::SEALED_NULL`](crate::Encrypt::SEALED_NULL).
+    /// typed [`EncryptNull::SEALED_NULL`](crate::EncryptNull::SEALED_NULL).
     const NULL_TYPE: Option<FixedType> = None;
     /// Convert a physical value with its logical annotation, or return `None`
     /// for a wrong kind, unsupported annotation, or out-of-range value.

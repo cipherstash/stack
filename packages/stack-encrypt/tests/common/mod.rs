@@ -333,7 +333,7 @@ pub fn passthrough_u32(payload: &stack_encrypt::PassthroughFrame) -> u32 {
 pub mod frames {
     use recipher_aead::plaintext::{visit_map, AnySink};
     use stack_encrypt::dynamic::frame::OwnedFrame;
-    use stack_encrypt::Encrypt;
+    use stack_encrypt::{Encrypt, EncryptNull};
     use vitaminc_protected::Controlled;
 
     /// A Rust value as its frame.
@@ -370,6 +370,8 @@ pub mod frames {
             )
         }
     }
+
+    impl<K: AsRef<str>> EncryptNull for Object<K> {}
 }
 
 /// Canonical hex helpers for shared conformance artifacts.

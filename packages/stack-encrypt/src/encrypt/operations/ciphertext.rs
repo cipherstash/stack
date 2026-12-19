@@ -37,7 +37,7 @@ pub struct Ciphertext;
 /// AES-GCM keeps the length of the plaintext. So a null is sealed only
 /// when its sealed form is as long as a value of its type. The rule of
 /// `recipher-aead` says which nulls those are
-/// ([`Encrypt::SEALED_NULL`](crate::Encrypt::SEALED_NULL)):
+/// ([`EncryptNull::SEALED_NULL`](crate::EncryptNull::SEALED_NULL)):
 ///
 /// | The value | What is stored | `encrypt` gives |
 /// |---|---|---|

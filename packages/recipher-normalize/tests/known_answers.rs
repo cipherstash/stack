@@ -13,8 +13,8 @@ use recipher_aead::plaintext::kinds::jiff as conv;
 use recipher_aead::plaintext::{render, AnySink, EncryptRef, TakesPassthrough};
 use recipher_aead::seal::Cipher;
 use recipher_aead::{
-    Context, Encrypt, EncryptError, Float, Int, IntoAad, Logical, Physical, Refusal, SeqSink,
-    SourceError, TimeUnit, Unencryptable,
+    Context, Encrypt, EncryptError, EncryptNull, Float, Int, IntoAad, Logical, Physical, Refusal,
+    SeqSink, SourceError, TimeUnit, Unencryptable,
 };
 use recipher_normalize::{
     domain, encrypt_with_terms, normalize, plan_with_terms, terms, NormalizeError, Path, Term,
@@ -1176,6 +1176,8 @@ fn scalars_without_a_domain_and_passthroughs_get_no_term_and_a_null_gets_one() {
             map.end()
         }
     }
+
+    impl EncryptNull for Doc {}
     let (_, terms) = plan_with_terms::<_, Refused>(Doc).expect("plans");
     assert_eq!(
         paths(&terms),
@@ -1381,6 +1383,8 @@ fn terms_passes_a_source_failure_through() {
             ))
         }
     }
+
+    impl EncryptNull for Throws {}
     let err = terms(Throws).expect_err("refused");
     assert!(err.term().is_none());
     assert_eq!(err.to_string(), "getter threw");
@@ -1420,6 +1424,8 @@ fn encrypt_with_terms_has_every_term_before_its_first_seal() {
             out
         }
     }
+
+    impl EncryptNull for Source {}
     let cipher = AfterWalk { walked: &WALKED };
     let (sealed, terms) = encrypt_with_terms(Source, &cipher, "ctx").expect("encrypts");
     assert_eq!(paths(&terms), ["[0]", "[1]"]);

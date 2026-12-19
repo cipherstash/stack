@@ -9,8 +9,8 @@ use recipher_aead::plaintext::{
 use std::collections::BTreeMap;
 
 use recipher_aead::{
-    decrypt, encrypt, Bytes, Context, DecodeError, Decrypt, DecryptError, Encrypt, EncryptRef,
-    FixedType, Int, Logical, MapSink, Physical, Raw, SeqSink, Sink, SourceError,
+    decrypt, encrypt, Bytes, Context, DecodeError, Decrypt, DecryptError, Encrypt, EncryptNull,
+    EncryptRef, FixedType, Int, Logical, MapSink, Physical, Raw, SeqSink, Sink, SourceError,
 };
 use vitaminc_protected::{Controlled, Protected};
 use zeroize::ZeroizeOnDrop;
@@ -218,6 +218,8 @@ impl Encrypt for HandWritten {
     }
 }
 
+impl EncryptNull for HandWritten {}
+
 fn ada() -> User {
     User {
         email: "ada@example.com".into(),
@@ -259,6 +261,8 @@ fn a_derived_struct_round_trips() {
             map.end()
         }
     }
+
+    impl EncryptNull for AsMap {}
     assert_eq!(round_trip::<User>(AsMap).expect("decodes"), ada());
     assert!(matches!(
         refusal(round_trip::<BTreeMap<String, String>>(ada())),
@@ -311,6 +315,8 @@ fn an_unknown_key_and_a_missing_field_are_refused_by_name() {
             map.end()
         }
     }
+
+    impl EncryptNull for Extra {}
     assert!(matches!(
         refusal(round_trip::<User>(Extra)),
         DecodeError::UnknownKey(key) if key == "rank"
@@ -340,6 +346,8 @@ fn a_missing_option_field_is_none() {
             map.end()
         }
     }
+
+    impl EncryptNull for NoNickname {}
     let account: Account =
         round_trip(NoNickname).expect("a map with no `nickname` should decode into `Account`");
     assert_eq!(
@@ -402,6 +410,8 @@ fn a_missing_field_of_another_type_is_refused() {
             map.end()
         }
     }
+
+    impl EncryptNull for NoTenant {}
     assert!(
         matches!(
             refusal(round_trip::<Row>(NoTenant)),
@@ -562,6 +572,8 @@ fn a_struct_target_refuses_a_scalar_a_sequence_and_a_passthrough() {
             ada().visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for Clear {}
     assert!(matches!(
         refusal(round_trip::<User>(Clear)),
         DecodeError::Expected("User")
@@ -582,6 +594,8 @@ fn a_repeated_key_is_refused_by_the_sink_itself() {
             map.end()
         }
     }
+
+    impl EncryptNull for Repeats {}
     assert!(matches!(
         Repeats.visit(User::sink().checked()),
         Err(DecodeError::DuplicateKey(key)) if key == "email"
@@ -647,6 +661,8 @@ fn a_passthrough_field_refuses_a_sealed_value_and_a_sealed_field_refuses_a_passt
             map.end()
         }
     }
+
+    impl EncryptNull for Swapped {}
     assert!(matches!(
         refusal(round_trip::<Row>(Swapped)),
         DecodeError::Expected("passthrough")
@@ -662,6 +678,8 @@ fn a_passthrough_field_refuses_a_sealed_value_and_a_sealed_field_refuses_a_passt
             map.end()
         }
     }
+
+    impl EncryptNull for SealedPassthrough {}
     assert!(matches!(
         refusal(round_trip::<Row>(SealedPassthrough)),
         DecodeError::Expected("string")
@@ -685,6 +703,8 @@ fn an_entry_under_a_skipped_key_is_refused() {
             map.end()
         }
     }
+
+    impl EncryptNull for WithCached {}
     assert!(matches!(
         refusal(round_trip::<Row>(WithCached)),
         DecodeError::UnknownKey(key) if key == "cached"
@@ -910,6 +930,8 @@ fn a_newtype_over_a_container_is_transparent_and_refuses_a_passthrough() {
             vec![1u16].visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for Clear {}
     assert!(matches!(
         refusal(round_trip::<Wrapper>(Clear)),
         DecodeError::Expected("sequence")
@@ -1043,6 +1065,8 @@ impl Encrypt for Counted {
         Protected::new(self).visit(sink)
     }
 }
+
+impl EncryptNull for Counted {}
 
 impl Encrypt for &Counted {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {

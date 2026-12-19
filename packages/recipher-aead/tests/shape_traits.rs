@@ -13,8 +13,8 @@ use recipher_aead::plaintext::{
     Discard, EncryptMap, EncryptSeq, ScalarOrNull, Sink, TakesPassthrough, Tee,
 };
 use recipher_aead::{
-    plan, to_frame, CipherText, DecodeError, Decrypt, Encrypt, EncryptError, Frame, Node,
-    Plaintext, Scalar, Unencryptable,
+    plan, to_frame, CipherText, DecodeError, Decrypt, Encrypt, EncryptError, EncryptNull, Frame,
+    Node, Plaintext, Scalar, Unencryptable,
 };
 use vitaminc_protected::{AsProtectedRef, Buffer, Controlled, Protected};
 use zeroize::Zeroize;
@@ -653,11 +653,14 @@ mod given_a_type_of_another_crate {
 
     impl Encrypt for Celsius {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const SEALED_NULL: Option<SealedNull> = <i32 as Encrypt>::SEALED_NULL;
 
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.visit_scalar(sink)
         }
+    }
+
+    impl EncryptNull for Celsius {
+        const SEALED_NULL: Option<SealedNull> = <i32 as EncryptNull>::SEALED_NULL;
     }
 
     #[test]

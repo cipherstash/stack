@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use vitaminc_protected::{AsProtectedRef, Protected};
 
 use super::record::{record, Event, Owned, Record};
-use super::{Encrypt, EncryptRef, TakesPassthrough, Tee};
+use super::{Encrypt, EncryptNull, EncryptRef, TakesPassthrough, Tee};
 
 /// Generic over a borrowed plaintext, bounded on `EncryptRef` alone.
 fn lent<T: ?Sized + EncryptRef>(value: &T) -> Vec<Event> {
@@ -46,17 +46,20 @@ fn a_lent_value_walks_as_its_borrow() {
 }
 
 #[test]
-fn the_borrowed_constants_are_the_borrows() {
+fn the_borrowed_depth_is_the_depth_of_the_borrow() {
     fn agree<T: ?Sized + EncryptRef>()
     where
         for<'a> &'a T: Encrypt,
     {
-        assert_eq!(T::REF_DEPTH, <&T as Encrypt>::DEPTH);
-        assert_eq!(T::REF_SEALED_NULL, <&T as Encrypt>::SEALED_NULL);
-        assert_eq!(<super::Lent<'_, T> as Encrypt>::DEPTH, T::REF_DEPTH);
         assert_eq!(
-            <super::Lent<'_, T> as Encrypt>::SEALED_NULL,
-            T::REF_SEALED_NULL
+            T::REF_DEPTH,
+            <&T as Encrypt>::DEPTH,
+            "REF_DEPTH should be the depth of the borrow"
+        );
+        assert_eq!(
+            <super::Lent<'_, T> as Encrypt>::DEPTH,
+            T::REF_DEPTH,
+            "a Lent should have the depth of the borrow"
         );
     }
     agree::<i64>();
@@ -64,10 +67,30 @@ fn the_borrowed_constants_are_the_borrows() {
     agree::<Option<i32>>();
     agree::<Vec<Option<String>>>();
     agree::<Protected<u32>>();
-    assert_eq!(i64::REF_SEALED_NULL, <&i64 as Encrypt>::SEALED_NULL);
+}
+
+#[test]
+fn a_borrow_and_a_lent_have_the_null_of_the_type() {
+    fn agree<T: ?Sized + EncryptRef>() {
+        assert_eq!(
+            <&T as EncryptNull>::SEALED_NULL,
+            T::SEALED_NULL,
+            "a borrow should have the null of the type that it borrows"
+        );
+        assert_eq!(
+            <super::Lent<'_, T> as EncryptNull>::SEALED_NULL,
+            T::SEALED_NULL,
+            "a Lent should have the null of the type that it lends"
+        );
+    }
+    agree::<i64>();
+    agree::<str>();
+    agree::<Option<i32>>();
+    agree::<Vec<Option<String>>>();
+    agree::<Protected<u32>>();
     assert!(
-        i64::REF_SEALED_NULL.is_some(),
-        "a fixed-width scalar keeps its type"
+        <&i64 as EncryptNull>::SEALED_NULL.is_some(),
+        "a borrowed fixed-width scalar should keep its typed null"
     );
 }
 
@@ -82,8 +105,9 @@ fn a_lent_value_can_be_lent_again() {
     );
     assert_eq!(lent(&Some(text.lend())), lent(&Some(text.clone())));
     assert_eq!(
-        <&super::Lent<'_, Option<i64>> as Encrypt>::SEALED_NULL,
-        <&Option<i64> as Encrypt>::SEALED_NULL
+        <&super::Lent<'_, Option<i64>> as EncryptNull>::SEALED_NULL,
+        <&Option<i64> as EncryptNull>::SEALED_NULL,
+        "a borrowed Lent should have the null of the borrow that it lends"
     );
     assert_eq!(
         <&super::Lent<'_, Vec<u32>> as Encrypt>::DEPTH,
@@ -108,6 +132,8 @@ fn a_tee_lends_a_passthrough_it_cannot_clone() {
             self.0.visit(sink)
         }
     }
+
+    impl crate::EncryptNull for NotClone {}
 
     let (mut left, mut right) = (Vec::new(), Vec::new());
     Tee(Record(&mut left), Record(&mut right))

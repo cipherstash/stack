@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`stack_encrypt::EncryptNull`.** The crate re-exports the trait of
+  `recipher-aead` that says how a null of a type is sealed. A type that
+  implements `Encrypt` needs an impl of it. With the re-export, a caller
+  who imports `Encrypt` from `stack_encrypt` can write that impl too.
+
 - **A declaration encrypts and decrypts a value or a record, under a
   context.** A declaration says how a value is sealed, and under which
   context. The value is walked once.
@@ -525,7 +530,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any sealed value of the type, so its length showed that the value was a
   null. An index beside it wrote the term of the null under `eq`. Each
   label of the context was written too. The rule of `recipher-aead`
-  (`Encrypt::SEALED_NULL`) now says which nulls are sealed. Stack Encrypt
+  (`EncryptNull::SEALED_NULL`) now says which nulls are sealed. Stack Encrypt
   has no list of types.
   - The `None` of a fixed-width type, such as `Option<u32>`, is sealed as
     a typed null, as long as a value of the type, as before. So is the

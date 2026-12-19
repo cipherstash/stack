@@ -133,7 +133,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         item_check,
         visit_check,
     } = depth(krate, &input, &shape, attrs.recursive);
-    let (sealed_null, ref_sealed_null) = sealed_null(krate, &input, &shape, attrs.recursive);
+    let encrypt_null = encrypt_null(krate, &input, &shape, attrs.recursive);
 
     // A type with a shape writes its walk in the method of that shape's
     // trait, which takes a sink of that shape only. Its `visit` calls that
@@ -143,7 +143,6 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #impl_generics #krate::Encrypt for #name #ty_generics #where_clause {
                 #depth
-                #sealed_null
 
                 fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
@@ -167,7 +166,6 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #ref_impl_generics #krate::Encrypt for &#r #name #ty_generics #ref_where_clause {
                 #ref_depth
-                #ref_sealed_null
 
                 fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
@@ -192,7 +190,6 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #impl_generics #krate::Encrypt for #name #ty_generics #where_clause {
                 #depth
-                #sealed_null
 
                 fn visit<#sink>(#receiver, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
@@ -206,7 +203,6 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #[automatically_derived]
             impl #ref_impl_generics #krate::Encrypt for &#r #name #ty_generics #ref_where_clause {
                 #ref_depth
-                #ref_sealed_null
 
                 fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
@@ -242,6 +238,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 
     Ok(quote! {
         #impls
+
+        #encrypt_null
 
         #newtype_transparent
 
@@ -499,36 +497,51 @@ fn depth(krate: &syn::Path, input: &DeriveInput, shape: &Shape, recursive: bool)
     }
 }
 
-/// The `SEALED_NULL` constants for both impls: how an absent value of the
-/// type is sealed. A newtype is transparent, so it has its inner type's (by
-/// value and by reference, as `DEPTH` does). A fieldless enum is always a
-/// `u32` scalar, so it has the typed null of `ValueKind::UInt32`. A struct
-/// is a map, and the null of a map is not sealed. A recursive newtype keeps
-/// the default rather than name its own constant in a cycle. The default is
-/// `None`: a null that is not stored.
-fn sealed_null(
+/// The impl of `EncryptNull`: how an absent value of the type is sealed.
+/// `recipher_aead` gives a borrow of the type the same answer. So the
+/// derive writes one impl, for the type alone.
+///
+/// - A newtype is transparent, so it has its inner type's answer.
+/// - A fieldless enum is always a `u32` scalar, so it has the typed null
+///   of `ValueKind::UInt32`.
+/// - A struct is a map. The null of a map is not sealed.
+/// - A recursive newtype keeps the default rather than name its own
+///   answer in a cycle.
+///
+/// The default is `None`: a null that is not stored.
+///
+/// The impl has the generics of the input and none of the derive's bounds.
+/// So it applies wherever the by-value impl or the by-reference impl does.
+/// A newtype bounds its inner type on `EncryptNull`. Both impls meet that
+/// bound.
+fn encrypt_null(
     krate: &syn::Path,
     input: &DeriveInput,
     shape: &Shape,
     recursive: bool,
-) -> (TokenStream, TokenStream) {
+) -> TokenStream {
+    let name = &input.ident;
     let decl = |value: TokenStream| quote!(const SEALED_NULL: ::core::option::Option<#krate::SealedNull> = #value;);
-    match shape {
-        Shape::Newtype(_) if recursive || names_itself(&input.ident, shape) => {
-            (TokenStream::new(), TokenStream::new())
-        }
+    let mut generics = input.generics.clone();
+    let body = match shape {
+        Shape::Newtype(_) if recursive || names_itself(name, shape) => TokenStream::new(),
         Shape::Newtype(field) => {
             let ty = &field.ty;
-            (
-                decl(quote!(<#ty as #krate::Encrypt>::SEALED_NULL)),
-                decl(quote!(<#ty as #krate::EncryptRef>::REF_SEALED_NULL)),
-            )
+            generics
+                .make_where_clause()
+                .predicates
+                .push(parse_quote!(#ty: #krate::EncryptNull));
+            decl(quote!(<#ty as #krate::EncryptNull>::SEALED_NULL))
         }
-        Shape::Enum(_) => {
-            let u32 = decl(quote!(#krate::ValueKind::UInt32.sealed_null()));
-            (u32.clone(), u32)
+        Shape::Enum(_) => decl(quote!(#krate::ValueKind::UInt32.sealed_null())),
+        Shape::Map(_) | Shape::Empty => TokenStream::new(),
+    };
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+    quote! {
+        #[automatically_derived]
+        impl #impl_generics #krate::EncryptNull for #name #ty_generics #where_clause {
+            #body
         }
-        Shape::Map(_) | Shape::Empty => (TokenStream::new(), TokenStream::new()),
     }
 }
 
@@ -1426,8 +1439,9 @@ mod tests {
     }
 
     /// What an absent value of the type is sealed as: a newtype's inner
-    /// type's, by value and by reference; a `u32` leaf for a fieldless
-    /// enum; nothing for a struct, which is a map.
+    /// type's; a `u32` leaf for a fieldless enum; nothing for a struct.
+    /// The derive writes one impl of `EncryptNull`, for the type, and none
+    /// for a borrow of it. A borrow takes the type's answer.
     #[test]
     fn sealed_null_follows_the_shape() {
         let out = expand(parse_quote!(
@@ -1436,17 +1450,16 @@ mod tests {
         assert_contains(
             &out,
             quote!(
-                const SEALED_NULL: ::core::option::Option<::recipher_aead::SealedNull> =
-                    <u32 as ::recipher_aead::Encrypt>::SEALED_NULL;
+                impl ::recipher_aead::EncryptNull for Age
+                where
+                    u32: ::recipher_aead::EncryptNull
+                {
+                    const SEALED_NULL: ::core::option::Option<::recipher_aead::SealedNull> =
+                        <u32 as ::recipher_aead::EncryptNull>::SEALED_NULL;
+                }
             ),
         );
-        assert_contains(
-            &out,
-            quote!(
-                const SEALED_NULL: ::core::option::Option<::recipher_aead::SealedNull> =
-                    <u32 as ::recipher_aead::EncryptRef>::REF_SEALED_NULL;
-            ),
-        );
+        assert_lacks(&out, quote!(EncryptNull for &));
 
         let out = expand(parse_quote! {
             enum Status {
@@ -1466,7 +1479,26 @@ mod tests {
                 id: u32,
             }
         });
+        assert_contains(&out, quote!(impl ::recipher_aead::EncryptNull for User {}));
         assert_lacks(&out, quote!(const SEALED_NULL));
+    }
+
+    /// A generic newtype bounds its inner type on `EncryptNull`, and on
+    /// nothing else. So the impl holds for the by-reference impl too, whose
+    /// parameter is bounded on `EncryptRef` and not on `Encrypt`.
+    #[test]
+    fn a_generic_newtype_bounds_only_its_inner_type_on_encrypt_null() {
+        let out = expand(parse_quote!(
+            struct Wrapper<T>(Vec<T>);
+        ));
+        assert_contains(
+            &out,
+            quote!(
+                impl<T> ::recipher_aead::EncryptNull for Wrapper<T>
+                where
+                    Vec<T>: ::recipher_aead::EncryptNull
+            ),
+        );
     }
 
     /// A recursive newtype keeps the default `SEALED_NULL` rather than name its

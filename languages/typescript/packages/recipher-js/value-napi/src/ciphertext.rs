@@ -530,6 +530,8 @@ mod tests {
                 seq.end()
             }
         }
+
+        impl recipher_aead::EncryptNull for Arrays {}
         let frame = to_frame(Arrays(levels)).expect("within the frame's own bound");
         CipherText::Passthrough(PassthroughFrame(frame.risky_ref().to_vec()))
     }

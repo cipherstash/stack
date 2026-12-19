@@ -8,7 +8,8 @@
 use recipher_aead::plaintext::AnySink;
 use recipher_aead::{
     decrypt, decrypt_into, encrypt, tags, to_frame, CipherText, Context, DecodeError, Decrypt,
-    DecryptError, Encrypt, FixedType, Frame, FrameWriter, IntoAad, Node, SealedNull, Width,
+    DecryptError, Encrypt, EncryptNull, FixedType, Frame, FrameWriter, IntoAad, Node, SealedNull,
+    Width,
 };
 use vitaminc_protected::{Controlled, Protected};
 
@@ -141,17 +142,17 @@ fn a_derived_enum_and_newtype_hide_absence() {
     let u32 = FixedType::plain(Width::U32);
     let sealed_u32 = u32.map(SealedNull::Typed);
     assert_eq!(
-        <Age as Encrypt>::SEALED_NULL,
+        <Age as EncryptNull>::SEALED_NULL,
         sealed_u32,
         "a newtype has its inner type's null"
     );
     assert_eq!(
-        <&Age as Encrypt>::SEALED_NULL,
+        <&Age as EncryptNull>::SEALED_NULL,
         sealed_u32,
         "by reference too"
     );
     assert_eq!(
-        <Status as Encrypt>::SEALED_NULL,
+        <Status as EncryptNull>::SEALED_NULL,
         sealed_u32,
         "an enum is a u32"
     );
@@ -386,6 +387,8 @@ impl Encrypt for AbsentMillis {
     }
 }
 
+impl EncryptNull for AbsentMillis {}
+
 /// A target that declares a millisecond timestamp's null reads its `None`
 /// back from the nanosecond null it is sealed as, and from a millisecond
 /// null sealed before timestamps were sealed in nanoseconds.
@@ -436,4 +439,62 @@ fn a_millisecond_target_reads_its_none_in_either_unit() {
     )
     .expect("decrypts");
     assert_eq!(read, Some(Millis(5)));
+}
+
+mod given_a_hand_written_fixed_width_type {
+    use super::*;
+    use recipher_aead::plaintext::{depth, Physical};
+    use recipher_aead::{EncryptRef, ValueKind};
+
+    /// A temperature, sealed as an `i32`. Its author writes the null of the
+    /// type once, for the type.
+    struct Celsius(i32);
+
+    impl EncryptNull for Celsius {
+        const SEALED_NULL: Option<SealedNull> = ValueKind::Int32.sealed_null();
+    }
+
+    impl Encrypt for Celsius {
+        const DEPTH: Option<usize> = depth::SCALAR;
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            sink.scalar(None, Physical::Int(self.0.into()))
+        }
+    }
+
+    impl Encrypt for &Celsius {
+        const DEPTH: Option<usize> = depth::SCALAR;
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            sink.scalar(None, Physical::Int(self.0.into()))
+        }
+    }
+
+    #[test]
+    fn a_borrowed_none_seals_to_the_bytes_of_an_owned_none() {
+        let owned = sealed(None::<Celsius>);
+        assert_eq!(
+            owned.len(),
+            sealed(Celsius(21)).len(),
+            "an owned None should be as long as a value"
+        );
+        assert_eq!(
+            owned.first(),
+            Some(&tags::TYPED_NULL),
+            "an owned None should be a typed null"
+        );
+        assert_eq!(
+            sealed(&None::<Celsius>),
+            owned,
+            "a borrowed None should seal to the bytes of an owned None"
+        );
+        assert_eq!(
+            sealed(None::<&Celsius>),
+            owned,
+            "a None of a borrow should seal to the bytes of an owned None"
+        );
+        assert_eq!(
+            sealed(None::<Celsius>.lend()),
+            owned,
+            "a lent None should seal to the bytes of an owned None"
+        );
+    }
 }

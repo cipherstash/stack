@@ -7,7 +7,8 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 use crate::decrypt::FromScalar;
 use crate::plaintext::kinds::jiff as conv;
 use crate::plaintext::{
-    depth, AnySink, Encrypt, Int, Logical, Physical, Scalar, SealedNull, TakesScalar, ValueKind,
+    depth, AnySink, Encrypt, EncryptNull, Int, Logical, Physical, Scalar, SealedNull, TakesScalar,
+    ValueKind,
 };
 
 /// A calendar date, held as its count of days since 1970-01-01 and wiped
@@ -72,10 +73,13 @@ impl From<Date> for civil::Date {
 /// The same leaf as `jiff::civil::Date`: a date over its day count.
 impl Encrypt for Date {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const SEALED_NULL: Option<SealedNull> = <&Date as Encrypt>::SEALED_NULL;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+impl EncryptNull for Date {
+    const SEALED_NULL: Option<SealedNull> = ValueKind::Date.sealed_null();
 }
 
 impl Scalar for Date {
@@ -86,7 +90,6 @@ impl Scalar for Date {
 
 impl Encrypt for &Date {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Date.sealed_null();
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -139,12 +142,12 @@ mod tests {
             assert_eq!(civil::Date::from(Date::from(date)), date);
         }
         assert_eq!(
-            <Date as Encrypt>::SEALED_NULL,
-            <civil::Date as Encrypt>::SEALED_NULL
+            <Date as EncryptNull>::SEALED_NULL,
+            <civil::Date as EncryptNull>::SEALED_NULL
         );
         assert_eq!(
-            <&Date as Encrypt>::SEALED_NULL,
-            <civil::Date as Encrypt>::SEALED_NULL
+            ValueKind::Date.sealed_null(),
+            <civil::Date as EncryptNull>::SEALED_NULL
         );
         assert_eq!(Date::default().to_jiff(), day(1970, 1, 1));
         let decoded =

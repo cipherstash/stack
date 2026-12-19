@@ -654,7 +654,7 @@ mod the_ciphertext {
     use recipher_aead::plaintext::AnySink;
     use stack_encrypt::context::{AeadContext, RequiredContext};
     use stack_encrypt::target::EncryptTarget;
-    use stack_encrypt::{nonempty, Encrypt};
+    use stack_encrypt::{nonempty, Encrypt, EncryptNull};
     use zeroize::Zeroize;
 
     /// A `String` that counts its clones.
@@ -676,6 +676,8 @@ mod the_ciphertext {
             self.text.visit(sink)
         }
     }
+
+    impl EncryptNull for Counted {}
     /// Sealing a borrowed value reads the text in place.
     impl Encrypt for &Counted {
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {

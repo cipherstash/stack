@@ -371,7 +371,7 @@ A source with a fixed shape writes its walk in the trait of that shape. The sour
 
 ```rust
 use recipher_aead::plaintext::{AnySink, TakesMap};
-use recipher_aead::{Encrypt, EncryptMap, MapSink};
+use recipher_aead::{Encrypt, EncryptMap, EncryptNull, MapSink};
 
 /// A record whose fields are not all one type, so no `BTreeMap` fits.
 struct Reading { sensor: String, values: Vec<f64>, ok: bool }
@@ -391,6 +391,9 @@ impl Encrypt for Reading {
         self.visit_map(sink)
     }
 }
+
+// A map takes the default answer: no sealed null of its own.
+impl EncryptNull for Reading {}
 
 let frame = recipher_aead::to_frame(Reading { sensor: "a".into(), values: vec![1.5], ok: true })?;
 assert!(recipher_aead::Frame::parse(vitaminc_protected::Controlled::risky_ref(&frame)).is_ok());

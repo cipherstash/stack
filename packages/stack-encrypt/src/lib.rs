@@ -796,8 +796,8 @@ pub use target::{
 // derivations see the same bytes. `Seq` makes an iterator a sequence, so a
 // caller can give `sequence()` an iterator with no `collect` first.
 pub use recipher_aead::{
-    CipherText, Context, ContextPiece, DecodeError, Decrypt, Encrypt, EncryptRef, IntoAad,
-    IntoContext, Node, PassthroughFrame, ScalarTarget, Seq, Term, Unspecified,
+    CipherText, Context, ContextPiece, DecodeError, Decrypt, Encrypt, EncryptNull, EncryptRef,
+    IntoAad, IntoContext, Node, PassthroughFrame, ScalarTarget, Seq, Term, Unspecified,
 };
 /// A type with an order target of its own: what an order index
 /// ([`Ore`], [`Ope`], [`OreBlock`]), an order term ([`index::OreTerm`],

@@ -177,6 +177,8 @@ impl Encrypt for Counted {
     }
 }
 
+impl EncryptNull for Counted {}
+
 impl Encrypt for &Counted {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Null)
@@ -348,6 +350,8 @@ impl Encrypt for Tracked {
         sink.scalar(None, Physical::Null)
     }
 }
+
+impl EncryptNull for Tracked {}
 
 impl Encrypt for &Tracked {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -675,6 +679,8 @@ impl Encrypt for Failing {
     }
 }
 
+impl EncryptNull for Failing {}
+
 #[test]
 fn a_source_can_stop_the_walk_with_its_own_error() {
     let err = record(Failing).expect_err("should fail");
@@ -946,7 +952,7 @@ mod given_an_iterator_in_a_seq {
         type Rows = Seq<std::vec::IntoIter<Vec<u32>>>;
 
         assert_eq!(<Rows as Encrypt>::DEPTH, <Vec<Vec<u32>> as Encrypt>::DEPTH);
-        assert_eq!(<Rows as Encrypt>::SEALED_NULL, None);
+        assert_eq!(<Rows as EncryptNull>::SEALED_NULL, None);
     }
 
     #[test]
@@ -1046,6 +1052,8 @@ impl Encrypt for Item {
         }
     }
 }
+
+impl EncryptNull for Item {}
 
 /// What a walk of four items did: how many items were walked, how many
 /// element sinks the sink gave out, and the error.

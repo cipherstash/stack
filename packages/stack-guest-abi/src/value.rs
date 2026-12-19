@@ -13,8 +13,9 @@
 //! through a [`Sink`]. The tests use `decode` to check what a host is given.
 
 use recipher_aead::plaintext::{
-    visit_map, visit_seq, AnySink, Encrypt, FixedType, Float, Logical, MapSink, Physical, SeqSink,
-    Sink, SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    visit_map, visit_seq, AnySink, Encrypt, EncryptNull, FixedType, Float, Logical, MapSink,
+    Physical, SeqSink, Sink, SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar,
+    TakesSeq,
 };
 use recipher_aead::typed::Never;
 use recipher_frame::{to_frame, Frame, FrameError, FrameWriteError};
@@ -172,6 +173,8 @@ impl Encrypt for &HostValue {
         }
     }
 }
+
+impl EncryptNull for HostValue {}
 
 /// Where a finished value goes: back to the caller, or into its parent.
 trait Put {

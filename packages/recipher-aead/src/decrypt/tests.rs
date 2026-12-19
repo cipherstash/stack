@@ -1,8 +1,8 @@
 use super::*;
 use crate::encrypt;
 use crate::plaintext::{
-    AnySink, Checked, Encrypt, MapOnly, TakesMap, TakesNull, TakesPassthrough, TakesScalar,
-    TakesSeq,
+    AnySink, Checked, Encrypt, EncryptNull, MapOnly, TakesMap, TakesNull, TakesPassthrough,
+    TakesScalar, TakesSeq,
 };
 use crate::plaintext::{
     EncryptRef, FixedType, Logical, MapSink, Physical, SealedNull, SeqSink, Sink,
@@ -115,6 +115,8 @@ impl Encrypt for Null {
     }
 }
 
+impl EncryptNull for Null {}
+
 fn plain(width: Width) -> FixedType {
     FixedType::plain(width).expect("fixed")
 }
@@ -205,7 +207,7 @@ fn a_protected_option_reads_its_typed_null() {
 #[test]
 fn every_target_reads_its_own_sources_none() {
     fn own<T: Encrypt + Decrypt>() {
-        let Some(SealedNull::Typed(ty)) = <T as Encrypt>::SEALED_NULL else {
+        let Some(SealedNull::Typed(ty)) = <T as EncryptNull>::SEALED_NULL else {
             panic!("a fixed-width source should seal a typed null");
         };
         assert!(<T as Decrypt>::reads_null(ty), "{ty:?}");
@@ -327,6 +329,8 @@ fn a_scalar_target_refuses_a_map_and_a_passthrough() {
             seq.end()
         }
     }
+
+    impl EncryptNull for Clear {}
     assert_eq!(expected(round_trip::<Vec<u16>>(Clear)), "u16");
     assert_eq!(expected(round_trip::<Vec<Option<u16>>>(Clear)), "u16");
 }
@@ -354,6 +358,8 @@ fn a_list_target_refuses_a_passthrough() {
             vec![1u16].visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for Clear {}
     assert_eq!(expected(round_trip::<Vec<u16>>(Clear)), "sequence");
 }
 
@@ -559,6 +565,8 @@ fn a_map_target_refuses_a_passthrough() {
             map.visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for Clear {}
     assert_eq!(expected(round_trip::<HashMap<String, u16>>(Clear)), "map");
     assert_eq!(expected(round_trip::<BTreeMap<String, u16>>(Clear)), "map");
 }
@@ -735,6 +743,8 @@ fn protected_containers_refuse_what_their_bare_forms_refuse() {
             vec![1u32].visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for Clear {}
     assert_eq!(
         expected(round_trip::<Protected<Vec<u32>>>(Clear)),
         "sequence"
@@ -793,6 +803,8 @@ impl Encrypt for Unsized {
         seq.end()
     }
 }
+
+impl EncryptNull for Unsized {}
 
 #[test]
 fn a_protected_list_grows_by_doubling_into_a_fresh_buffer() {

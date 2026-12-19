@@ -175,7 +175,7 @@ pub trait Encrypts<V>: EncryptFold {
     /// The type is [`StackCipherText`] for a value that is always stored.
     /// For a value that can be a null, a ciphertext and an index give
     /// `Option<StackCipherText>`. The rule of `recipher-aead`
-    /// ([`Encrypt::SEALED_NULL`](crate::Encrypt::SEALED_NULL)) says which
+    /// ([`EncryptNull::SEALED_NULL`](crate::EncryptNull::SEALED_NULL)) says which
     /// nulls are sealed:
     ///
     /// | The value | `encrypt` gives |

@@ -326,6 +326,8 @@ fn a_document_with_no_leaves_makes_no_cipher_call() {
             "public".visit_ref(sink.passthrough()?)
         }
     }
+
+    impl crate::EncryptNull for Pass {}
     /// Counts seals and opens.
     struct Calls(core::cell::Cell<usize>);
     impl Cipher for Calls {

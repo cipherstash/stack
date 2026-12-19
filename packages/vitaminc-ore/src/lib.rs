@@ -43,6 +43,6 @@ pub use target::{FitsIn, FixedWidth, Orderable, StaticTarget, Supports, Target};
 // The types in this crate's signatures, so a caller needs no second import:
 // a scheme encrypts values of the data model, and a typed scalar goes in
 // as `Raw(ty, physical)`, without depending on vitaminc-aead.
-pub use vitaminc_aead::{Encrypt, Float, Int, Logical, Physical, Raw, TimeUnit};
+pub use vitaminc_aead::{Encrypt, EncryptNull, Float, Int, Logical, Physical, Raw, TimeUnit};
 pub use vitaminc_context::{Context, IntoContext};
 pub use vitaminc_normalize::{NormalizeError, Term, TermsError};

@@ -524,7 +524,7 @@ fn the_space_refuses_before_the_scheme_and_passes_the_schemes_failure_through() 
 #[test]
 fn a_container_or_a_failing_source_has_no_single_term() {
     use vitaminc_aead::plaintext::SourceError;
-    use vitaminc_ore::Encrypt;
+    use vitaminc_ore::{Encrypt, EncryptNull};
 
     /// A source whose getter throws.
     struct Throws;
@@ -535,6 +535,8 @@ fn a_container_or_a_failing_source_has_no_single_term() {
             ))
         }
     }
+
+    impl EncryptNull for Throws {}
     /// A value that hands its contents on as a passthrough.
     struct Passed;
     impl Encrypt for Passed {
@@ -542,6 +544,8 @@ fn a_container_or_a_failing_source_has_no_single_term() {
             "public".visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for Passed {}
 
     let mock = Mock::new(key());
     let space = mock.target(T::U16);

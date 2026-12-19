@@ -195,6 +195,8 @@ mod tests {
         }
     }
 
+    impl crate::EncryptNull for Walked {}
+
     #[tokio::test]
     async fn a_refused_context_still_walks_an_owned_source() {
         let cipher = StackCipher::builder()

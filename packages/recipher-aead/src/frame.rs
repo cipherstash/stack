@@ -31,8 +31,8 @@ pub use owned::{OwnedFrame, OwnedFrameContainer, OwnedFrameSink};
 
 use crate::leaf::{self, Form, Item, ScalarError};
 use crate::plaintext::{
-    AnySink, Encrypt, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError,
-    TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq, ValueKind,
+    AnySink, Encrypt, EncryptNull, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink,
+    SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq, ValueKind,
 };
 
 /// Framing tag for a sequence: `ARRAY`, `u32` count, then the elements.
@@ -430,6 +430,8 @@ impl Encrypt for Frame<'_> {
     }
 }
 
+impl EncryptNull for Frame<'_> {}
+
 /// A borrowed frame is the same frame: it is a view, and `Copy`.
 impl Encrypt for &Frame<'_> {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -495,6 +497,8 @@ impl Encrypt for PassthroughFrame {
             .visit(sink)
     }
 }
+
+impl EncryptNull for PassthroughFrame {}
 
 impl Encrypt for &PassthroughFrame {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {

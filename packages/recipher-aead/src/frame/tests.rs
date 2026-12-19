@@ -3,6 +3,7 @@ use crate::plaintext::record::{record, Event, Owned};
 use crate::plaintext::{
     visit_seq, AnySink, EncryptRef, Int, TakesMap, TakesPassthrough, TakesScalar, TakesSeq,
 };
+use crate::EncryptNull;
 use std::collections::BTreeMap;
 
 fn frame_of<P: Encrypt>(p: P) -> Vec<u8> {
@@ -77,6 +78,8 @@ impl Encrypt for DropsAChild {
     }
 }
 
+impl EncryptNull for DropsAChild {}
+
 /// A source that opens a passthrough in a child, then drops the sink of
 /// the subtree without writing to it. With `nested`, the source opens a
 /// second passthrough inside the first. The frame gets the passthrough
@@ -117,6 +120,8 @@ impl Encrypt for DropsAPassthrough {
     }
 }
 
+impl EncryptNull for DropsAPassthrough {}
+
 #[test]
 fn a_dropped_child_sink_is_refused_not_framed() {
     for map in [false, true] {
@@ -147,6 +152,8 @@ fn a_dropped_child_sink_is_refused_not_framed() {
             seq.end()
         }
     }
+
+    impl EncryptNull for Doc {}
     assert!(matches!(
         crate::plan::<_, ()>(Doc),
         Err(crate::EncryptError::Shape(_))
@@ -169,6 +176,8 @@ fn passthrough_is_framed_in_the_clear() {
             "public".visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for Pass {}
     let bytes = frame_of(Pass);
     assert_eq!(
         bytes,
@@ -207,6 +216,8 @@ fn unknown_lengths_are_patched_in() {
             visit_seq(sink, None, self.0)
         }
     }
+
+    impl EncryptNull for Unsized {}
     assert_eq!(frame_of(Unsized(vec![1, 2, 3])), frame_of(vec![1u32, 2, 3]));
 }
 
@@ -218,6 +229,8 @@ fn a_wrong_length_hint_is_refused() {
             visit_seq(sink, Some(5), vec![1u32])
         }
     }
+
+    impl EncryptNull for Lies {}
     assert!(matches!(
         to_frame(Lies),
         Err(FrameWriteError::CountMismatch)
@@ -235,6 +248,8 @@ fn duplicate_keys_are_refused_both_ways() {
             map.end()
         }
     }
+
+    impl EncryptNull for Dup {}
     assert!(matches!(to_frame(Dup), Err(FrameWriteError::DuplicateKey)));
     let bytes = [
         OBJECT, 2, 0, 0, 0, 1, 0, 0, 0, b'k', 0x00, 1, 0, 0, 0, b'k', 0x00,
@@ -259,6 +274,8 @@ fn a_repeated_key_is_found_apart_and_only_in_its_own_map() {
             map.end()
         }
     }
+
+    impl EncryptNull for Keys {}
     assert!(matches!(
         to_frame(Keys(&["b", "a", "c", "b"])),
         Err(FrameWriteError::DuplicateKey)
@@ -329,6 +346,8 @@ impl Encrypt for Nest {
     }
 }
 
+impl EncryptNull for Nest {}
+
 #[test]
 fn depth_is_bounded_both_ways() {
     for kind in [Kind::Seq, Kind::Map, Kind::Pass] {
@@ -361,6 +380,8 @@ fn depth_is_bounded_both_ways() {
             seq.end()
         }
     }
+
+    impl EncryptNull for Deep {}
     assert!(to_frame(Deep(MAX_DEPTH)).is_ok());
     assert!(matches!(
         to_frame(Deep(MAX_DEPTH + 1)),
@@ -455,6 +476,8 @@ impl<T: EncryptRef> Encrypt for Pass<T> {
         self.0.visit_ref(sink.passthrough()?)
     }
 }
+
+impl<T: EncryptRef> EncryptNull for Pass<T> {}
 
 /// A frame names its kind: a container's, a scalar's, or none for a
 /// null, `undefined`, a passthrough or an unknown logical type.
@@ -590,6 +613,8 @@ fn a_passthrough_is_found_at_any_depth() {
             }
         }
     }
+
+    impl EncryptNull for Inside {}
     let has = |bytes: Vec<u8>| Frame::parse(&bytes).expect("parses").has_passthrough();
     assert!(has(frame_of(Pass("p"))));
     assert!(has(frame_of(Inside(true))));

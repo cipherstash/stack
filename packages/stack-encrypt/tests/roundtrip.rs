@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use recipher_aead::plaintext::{AnySink, MapSink, Sink, TakesPassthrough};
 use recipher_aead::Decrypt;
-use stack_encrypt::{CipherText, Encrypt, PassthroughFrame, SealedValue, StackCipher};
+use stack_encrypt::{CipherText, Encrypt, EncryptNull, PassthroughFrame, SealedValue, StackCipher};
 use stack_kms::FakeDataKeySource;
 use vitaminc_protected::{Controlled, Protected};
 
@@ -296,6 +296,8 @@ impl Encrypt for Row {
         map.end()
     }
 }
+
+impl EncryptNull for Row {}
 
 /// A passthrough payload: the frame of `value`, in the clear.
 fn clear(value: u32) -> PassthroughFrame {

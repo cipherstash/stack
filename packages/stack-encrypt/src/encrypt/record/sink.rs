@@ -112,7 +112,7 @@ mod tests {
     use crate::encrypt::{
         ciphertext, record, sequence, Declaration as _, EncryptFold, RecordDeclaration as _,
     };
-    use crate::{segment, Encrypt};
+    use crate::{segment, Encrypt, EncryptNull};
 
     /// A value that is stored in the clear: a passthrough.
     struct InTheClear;
@@ -123,6 +123,8 @@ mod tests {
         }
     }
 
+    impl EncryptNull for InTheClear {}
+
     /// Text that says it is a date. The text is not a valid date.
     struct NotADate;
 
@@ -131,6 +133,8 @@ mod tests {
             sink.scalar(Some(Logical::Date), Physical::Text("not a date"))
         }
     }
+
+    impl EncryptNull for NotADate {}
 
     /// Why the record refuses `value`, if it does. The record has one
     /// field, `tags`. The field is a sequence of ciphertexts.

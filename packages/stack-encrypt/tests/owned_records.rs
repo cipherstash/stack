@@ -325,6 +325,8 @@ impl stack_encrypt::Encrypt for Probe {
         std::mem::take(&mut self.value).visit(sink)
     }
 }
+
+impl stack_encrypt::EncryptNull for Probe {}
 impl stack_encrypt::Encrypt for &Probe {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.value).visit(sink)

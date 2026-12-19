@@ -38,7 +38,7 @@ use stack_encrypt::dynamic::{
     Output, TargetDescriptor, TargetError, TargetOptions, TargetResolver, ValueKind,
 };
 use stack_encrypt::{
-    Encrypt, KeysetCipher, Label, PassthroughFrame, Pending, SealedValue, StackCipher,
+    Encrypt, EncryptNull, KeysetCipher, Label, PassthroughFrame, Pending, SealedValue, StackCipher,
     StackCipherText, Term,
 };
 use uuid::Uuid;
@@ -64,6 +64,8 @@ impl Encrypt for Object {
         visit_map(sink, len, self.0.iter().map(|(key, value)| (*key, value)))
     }
 }
+
+impl EncryptNull for Object {}
 
 /// The resolver plans parse under: one producible type, `TextEq` over
 /// strings, and nothing that runs — `check_record` never reaches a cipher.

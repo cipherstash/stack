@@ -1,7 +1,7 @@
 error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `User`
-  --> tests/ui/wrong_shape_to_encrypt.rs:46:29
+  --> tests/ui/wrong_shape_to_encrypt.rs:48:29
    |
-46 |     let _ = email().encrypt(user(), keyset);
+48 |     let _ = email().encrypt(user(), keyset);
    |                             ^^^^^^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<User>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
@@ -31,9 +31,9 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
 error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Vec<u64>`
-  --> tests/ui/wrong_shape_to_encrypt.rs:49:29
+  --> tests/ui/wrong_shape_to_encrypt.rs:51:29
    |
-49 |     let _ = email().encrypt(vec![1u64, 2], keyset);
+51 |     let _ = email().encrypt(vec![1u64, 2], keyset);
    |                             ^^^^^^^^^^^^^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<Vec<u64>>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
@@ -63,9 +63,9 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
 error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `OfAnyShape`
-  --> tests/ui/wrong_shape_to_encrypt.rs:53:29
+  --> tests/ui/wrong_shape_to_encrypt.rs:55:29
    |
-53 |     let _ = email().encrypt(OfAnyShape, keyset);
+55 |     let _ = email().encrypt(OfAnyShape, keyset);
    |                             ^^^^^^^^^^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<OfAnyShape>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
@@ -95,9 +95,9 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
 error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>` does not encrypt a `&str`
-  --> tests/ui/wrong_shape_to_encrypt.rs:56:29
+  --> tests/ui/wrong_shape_to_encrypt.rs:58:29
    |
-56 |     let _ = users().encrypt("ada@example.com", keyset);
+58 |     let _ = users().encrypt("ada@example.com", keyset);
    |                             ^^^^^^^^^^^^^^^^^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<&str>` is not implemented for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>`
@@ -124,9 +124,9 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
 error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>` does not encrypt a `Option<User>`
-  --> tests/ui/wrong_shape_to_encrypt.rs:60:29
+  --> tests/ui/wrong_shape_to_encrypt.rs:62:29
    |
-60 |     let _ = users().encrypt(Some(user()), keyset);
+62 |     let _ = users().encrypt(Some(user()), keyset);
    |                             ^^^^^^^^^^^^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<Option<User>>` is not implemented for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>`
@@ -153,9 +153,9 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
 error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `recipher_aead::Seq<std::array::IntoIter<&str, 1>>`
-  --> tests/ui/wrong_shape_to_encrypt.rs:64:29
+  --> tests/ui/wrong_shape_to_encrypt.rs:66:29
    |
-64 |     let _ = email().encrypt(Seq(["ada@example.com"].into_iter()), keyset);
+66 |     let _ = email().encrypt(Seq(["ada@example.com"].into_iter()), keyset);
    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<recipher_aead::Seq<std::array::IntoIter<&str, 1>>>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
@@ -185,9 +185,9 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
 error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>` does not encrypt a `recipher_aead::Seq<std::array::IntoIter<User, 1>>`
-  --> tests/ui/wrong_shape_to_encrypt.rs:67:29
+  --> tests/ui/wrong_shape_to_encrypt.rs:69:29
    |
-67 |     let _ = users().encrypt(Seq([user()].into_iter()), keyset);
+69 |     let _ = users().encrypt(Seq([user()].into_iter()), keyset);
    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^ this value has a shape that the declaration does not take
    |
    = help: the trait `Encrypts<recipher_aead::Seq<std::array::IntoIter<User, 1>>>` is not implemented for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>`

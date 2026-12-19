@@ -1587,9 +1587,21 @@ impl ValueKind {
     pub const fn sealed_null(self) -> Option<SealedNull>;
 }
 
-pub trait Encrypt {
+pub trait EncryptNull {
     /// The kind's answer: `ValueKind::Int32.sealed_null()` for an `i32`.
     const SEALED_NULL: Option<SealedNull> = None;
+}
+
+/// A borrow has the answer of the type that it borrows.
+impl<T: ?Sized + EncryptNull> EncryptNull for &T {
+    const SEALED_NULL: Option<SealedNull> = T::SEALED_NULL;
+}
+
+pub trait Encrypt: EncryptNull {
+    // ...
+}
+
+pub trait EncryptRef: EncryptNull {
     // ...
 }
 
@@ -1659,3 +1671,42 @@ ZeroKMS can count the values of a column that are not null. When a bind
 is the ID of a row, it can name the rows too.
 
 A null of those types sealed before this change still decrypts to `None`.
+
+### A borrow has the null of the type
+
+The first form of this rule put `SEALED_NULL` on `Encrypt`, and
+`EncryptRef` had a copy, `REF_SEALED_NULL`. The copy was `SEALED_NULL` of
+the impl for `&T`. So a type had two answers, one in the impl for `T` and
+one in the impl for `&T`. The borrowed and protected forms of an `Option`
+read the second.
+
+A hand-written type could set the first answer and forget the second. A
+temperature that is sealed as an `i32` then had two nulls:
+
+- `None::<Celsius>` sealed as a typed null of five bytes;
+- `&None::<Celsius>` sealed as the null leaf of one byte.
+
+The length of the second shows that the value is absent.
+
+The answer is now on a trait of its own, `EncryptNull`. It is a supertrait
+of `Encrypt` and of `EncryptRef`. This crate implements it for `&T` once,
+for every `T`, with the answer of `T`. So no impl can give a borrow an
+answer of its own. `REF_SEALED_NULL` is gone.
+
+Every form of an
+`Option<T>` reads the answer of `T`: `Option<T>`, `&Option<T>`,
+`Option<&T>`, `Protected<Option<T>>`, `ProtectedRef<Option<T>>`, and a
+`Lent` of one.
+
+A type with no owned impl of `Encrypt`, such as `str`, implements
+`EncryptNull` too. Its borrow is a source, and the borrow takes its
+answer.
+
+What it costs: every type that implements `Encrypt` needs an impl of
+`EncryptNull`. The derive writes it. A hand-written type that takes the
+default writes one line, `impl EncryptNull for Blob {}`. A type that
+leaves it out does not compile, and the error names the missing trait.
+
+`DEPTH` keeps its two forms: `DEPTH` for `T`, and `REF_DEPTH` for `&T`. The depth of `&T`
+may differ from the depth of `T`. A wrong depth fails a compile check or
+a walk. It cannot change the length of a stored value.

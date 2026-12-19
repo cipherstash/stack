@@ -14,7 +14,7 @@ use stack_encrypt::encrypt::{
     RecordDeclaration as _,
 };
 use stack_encrypt::{
-    segment, Decrypt, Encrypt, KeysetCipher, Protected, StackCipher, StackCipherText,
+    segment, Decrypt, Encrypt, EncryptNull, KeysetCipher, Protected, StackCipher, StackCipherText,
 };
 use vitaminc_protected::AsProtectedRef;
 use zeroize::Zeroize;
@@ -34,6 +34,8 @@ impl Encrypt for OfAnyShape {
         7u64.visit(sink)
     }
 }
+
+impl EncryptNull for OfAnyShape {}
 
 fn user() -> User {
     User {

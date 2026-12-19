@@ -201,6 +201,7 @@ mod given_a_newtype_whose_drop_impl_panics {
     use std::panic::catch_unwind;
 
     use recipher_aead::plaintext::{AnySink, TakesScalar};
+    use recipher_aead::EncryptNull;
 
     use super::*;
 
@@ -230,6 +231,8 @@ mod given_a_newtype_whose_drop_impl_panics {
             self.visit_scalar(sink)
         }
     }
+
+    impl EncryptNull for Witness {}
 
     impl Scalar for Witness {
         fn visit_scalar<S: TakesScalar>(mut self, sink: S) -> Result<S::Ok, S::Error> {

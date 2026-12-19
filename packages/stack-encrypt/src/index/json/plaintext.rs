@@ -8,7 +8,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use super::text::{nests_within, parse_text, to_wiped_text, MAX_DEPTH};
 use super::{plain, JsonTextError};
-use crate::Encrypt;
+use crate::{Encrypt, EncryptNull};
 
 /// A JSON document that is wiped when it is dropped.
 ///
@@ -396,7 +396,6 @@ const TOO_DEEP: &str = "a JSON document nested deeper than 127 levels";
 /// that would not open is a source error here and is never sealed.
 impl Encrypt for &JsonPlaintext {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Json.sealed_null();
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -432,10 +431,13 @@ impl Scalar for &JsonPlaintext {
 /// wiped.
 impl Encrypt for JsonPlaintext {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Json.sealed_null();
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+impl EncryptNull for JsonPlaintext {
+    const SEALED_NULL: Option<SealedNull> = ValueKind::Json.sealed_null();
 }
 
 impl Scalar for JsonPlaintext {
@@ -478,12 +480,12 @@ mod tests {
         assert_eq!(text(document), sealed, "the owned form");
         assert_eq!(<&JsonPlaintext as Encrypt>::DEPTH, depth::SCALAR);
         assert_eq!(
-            <JsonPlaintext as Encrypt>::SEALED_NULL,
+            <JsonPlaintext as EncryptNull>::SEALED_NULL,
             ValueKind::Json.sealed_null(),
             "a document seals its null as the JSON kind says"
         );
         assert_eq!(
-            <JsonPlaintext as Encrypt>::SEALED_NULL,
+            <JsonPlaintext as EncryptNull>::SEALED_NULL,
             None,
             "the null of a document is not sealed"
         );

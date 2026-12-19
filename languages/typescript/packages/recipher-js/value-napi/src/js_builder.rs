@@ -434,6 +434,8 @@ mod tests {
                 }
             }
         }
+
+        impl recipher_aead::EncryptNull for Probe {}
         let env = Env::from_raw(std::ptr::null_mut());
         let error = JsBuilder::at_depth(&env, MAX_DEPTH)
             .passthrough()

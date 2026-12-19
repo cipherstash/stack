@@ -54,7 +54,7 @@
 //! AES-GCM keeps the length of the plaintext. So a null is sealed only
 //! when its sealed form is as long as a value of its type. The rule of
 //! `recipher-aead` says which nulls those are
-//! ([`Encrypt::SEALED_NULL`](crate::Encrypt::SEALED_NULL)). Stack Encrypt
+//! ([`EncryptNull::SEALED_NULL`](crate::EncryptNull::SEALED_NULL)). Stack Encrypt
 //! has no list of types.
 //!
 //! | The value | What a `ciphertext()` stores | An index | In a record |

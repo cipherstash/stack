@@ -6494,6 +6494,8 @@ mod every_refusal_names_its_field_and_reason {
                 ))
             }
         }
+
+        impl crate::EncryptNull for Fails {}
         let error = check_source(&Fails, &the_plan()).expect_err("the source failed");
         assert!(
             matches!(&error, Error::SourceFailed { .. }),

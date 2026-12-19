@@ -11,8 +11,8 @@ use napi::{Env, Error, Result, Status, Task};
 use napi_derive::napi;
 use recipher_aead::plaintext::{AnySink, TakesScalar};
 use recipher_aead::{
-    to_frame, CipherText, Encrypt, EncryptRef, Float, Frame, Int, Logical, MapSink, Node,
-    OwnedFrame, PassthroughFrame, Physical, SeqSink, TimeUnit,
+    to_frame, CipherText, Encrypt, EncryptNull, EncryptRef, Float, Frame, Int, Logical, MapSink,
+    Node, OwnedFrame, PassthroughFrame, Physical, SeqSink, TimeUnit,
 };
 use recipher_value_napi::{JsBuilder, JsCipherText, JsRef, Refusal, Wrapper, Wrappers};
 use stack_encrypt::kms::FakeDataKeySource;
@@ -416,6 +416,8 @@ impl Encrypt for Nest {
         }
     }
 }
+
+impl EncryptNull for Nest {}
 
 /// `levels` ciphertext containers of one `wrap` kind ("seq" or "map")
 /// around one sealed leaf.

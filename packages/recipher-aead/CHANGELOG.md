@@ -58,13 +58,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Breaking:** one rule says whether a null of a type is sealed.
   AES-GCM keeps the length of the plaintext. A sealed null of text, of bytes, or of a container is shorter than a sealed value of the type. So its length shows that the value is absent.
-  - `Encrypt::SEALED_NULL`, an `Option<SealedNull>`, takes the place of `Encrypt::NULL_TYPE`. `EncryptRef::REF_SEALED_NULL` takes the place of `EncryptRef::REF_NULL_TYPE`.
+  - `EncryptNull::SEALED_NULL`, an `Option<SealedNull>`, takes the place of `Encrypt::NULL_TYPE` and of `EncryptRef::REF_NULL_TYPE`.
     The value is `ValueKind::sealed_null()` of the type's kind:
     - a typed null for an int, a float, a decimal, a date, a timestamp, or a UUID;
     - the plain null for a bool;
     - `None` for text, bytes, a container, or a JSON document.
     Before, `NULL_TYPE` was the `FixedType` of the typed null, and `None` meant the plain null. A bool had `None`, as text did.
-    Change `const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::I32);` to `const SEALED_NULL: Option<SealedNull> = ValueKind::Int32.sealed_null();`. A hand-written impl with no `NULL_TYPE` needs no change. A sink that decides what is stored now stores nothing for the null of that type.
+    Change `const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::I32);` to `const SEALED_NULL: Option<SealedNull> = ValueKind::Int32.sealed_null();`, and move it into an impl of `EncryptNull`. A sink that decides what is stored now stores nothing for the null of a type with no answer.
+  - `EncryptNull` is a new trait, and a supertrait of `Encrypt` and of `EncryptRef`. Its one item is `SEALED_NULL`. This crate implements it for `&T`, for every `T`, with the answer of `T`. So a borrow has no answer of its own. `None::<T>`, `&None::<T>`, `None::<&T>`, `Protected<Option<T>>`, and a lent `Option<T>` seal their `None` alike.
+    Before, a type had two answers: `NULL_TYPE` in its impl of `Encrypt` for `T`, and `NULL_TYPE` in its impl of `Encrypt` for `&T`. `REF_NULL_TYPE` was the second, and a borrowed or protected `Option<T>` read it. A hand-written type could set only the first. Its borrowed `None` was then a one-byte null, and its owned `None` a typed null as long as a value.
+    Every hand-written impl of `Encrypt` for an owned type compiled before with no other impl. It now needs an impl of `EncryptNull` for that type: `impl EncryptNull for Blob {}` for a type with no sealed null. So does a type whose only impl is for its borrow. Remove each `NULL_TYPE` from an impl of `Encrypt` for `&T`. The constant is not a member of `Encrypt` any more. The borrow takes the answer of `T`.
   - `TakesNull` has a third method, `omitted_null`, with no default. `Option<T>` walks its `None` there when `T::SEALED_NULL` is `None`. Before, it walked that `None` as `null`.
     A sink that decides what is stored stores nothing for it. Every other sink treats it as a null: write `self.null()`. A sink that forwards to another sink forwards it as `omitted_null`.
   - The sinks of this crate treat `omitted_null` as `null`. So `encrypt`, `plan`, the frame, and the decrypt sinks give the same bytes and the same values as before.
