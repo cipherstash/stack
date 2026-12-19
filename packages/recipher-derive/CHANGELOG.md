@@ -42,7 +42,10 @@
   - The by-value method of `Transparent` moves the field out and passes it to the walk, as `visit` does. A field with `#[aead(take)]` is taken with `mem::take`, so a newtype with a `Drop` impl is dropped holding an empty value.
     The newtype is dropped after the walk of the value, as after `visit`. So a `Drop` impl that panics runs after the walk has taken the value. The taken value is not dropped unwiped while the stack unwinds.
   - A newtype with a type parameter bounds the parameter as `Encrypt` does. A newtype over a newtype has the shape of the innermost type.
+  - Only the impl for the newtype writes the field's type. The impl for a borrow names the inner type through that impl: `type Inner = &'r <Email as Transparent>::Inner`.
+    So the impl for a borrow of a newtype with a type parameter has the bounds of both impls. `&Wrapper<T>` has the shape of `&T` only when `Wrapper<T>` implements `Encrypt`.
   - A newtype that names itself, such as `struct Forest(Vec<Forest>)` or `struct Forest(Vec<Self>)`, gets the same impls.
+  - A field type that passes `Self` to a macro, such as `struct Handle(text!(Self))`, reaches the macro as written.
   - The ciphertext of a derived newtype does not change.
 
 ### Changed

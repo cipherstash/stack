@@ -194,6 +194,17 @@ struct Forest(Vec<Forest>);
 #[derive(Encrypt, Debug, Clone)]
 struct Nested(Vec<Self>);
 
+/// A macro that reads `Self` as a token of its own, not as a type.
+macro_rules! text {
+    (Self) => {
+        String
+    };
+}
+
+/// A newtype whose field type passes `Self` to a macro.
+#[derive(Encrypt, Decrypt, Debug, Clone, PartialEq, Zeroize)]
+struct Handle(text!(Self));
+
 /// Two newtypes that name each other.
 #[derive(Encrypt, Debug, Clone)]
 #[aead(recursive)]
@@ -716,6 +727,44 @@ mod given_a_newtype_that_names_itself {
     }
 }
 
+mod given_a_field_type_that_passes_self_to_a_macro {
+    use super::*;
+
+    fn handle() -> Handle {
+        Handle("ada".into())
+    }
+
+    #[test]
+    fn it_walks_as_the_scalar_that_the_macro_names() {
+        assert_eq!(
+            handle().visit_scalar(Handle::sink()).ok(),
+            Some(handle()),
+            "the sink of the newtype should read the scalar back"
+        );
+        assert_eq!(
+            walked(|sink| handle().visit_scalar(sink)),
+            frame_of(String::from("ada")),
+            "the newtype should write the frame of the `String` that the macro names"
+        );
+    }
+
+    #[test]
+    fn it_walks_by_reference_as_the_same_scalar() {
+        let owned = handle();
+
+        assert_eq!(
+            (&owned).visit_scalar(Handle::sink()).ok(),
+            Some(handle()),
+            "a borrowed newtype should walk as the same scalar"
+        );
+        assert_eq!(
+            walked(|sink| (&owned).visit_scalar(sink)),
+            frame_of(String::from("ada")),
+            "a borrowed newtype should write the frame of the `String` that the macro names"
+        );
+    }
+}
+
 /// A bound of each shape, so that the compiler checks the impls by name.
 mod given_a_bound_of_each_shape {
     use super::*;
@@ -737,6 +786,8 @@ mod given_a_bound_of_each_shape {
         is_a_scalar::<Label<'static>>();
         is_a_scalar::<&Label<'static>>();
         is_a_scalar::<Token>();
+        is_a_scalar::<Handle>();
+        is_a_scalar::<&Handle>();
         is_a_scalar_or_a_null::<Email>();
         is_a_scalar_or_a_null::<Option<Email>>();
         is_a_scalar_or_a_null::<&Option<Email>>();

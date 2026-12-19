@@ -306,7 +306,7 @@ struct NewtypeImpl<'a> {
 /// The impls of `Transparent` for a newtype, for the type and for a borrow
 /// of it.
 ///
-/// Each impl names the type inside the newtype once, as `Inner`.
+/// The impl for the newtype names the type inside it once, as `Inner`.
 /// `recipher-aead` has a blanket impl of `Scalar`, `EncryptSeq`, and
 /// `EncryptMap` over `Transparent`. Each blanket impl has a bound on
 /// `Inner`. So the newtype has the shape of the type inside, and no other,
@@ -321,6 +321,11 @@ struct NewtypeImpl<'a> {
 /// The closure of each method takes `Self::Inner`, as the trait does. So
 /// no type of the input is written inside the scope of the parameter
 /// `ret`.
+///
+/// Only the by-value impl writes the field's type. There, `Self` is the
+/// newtype, as in the field. In the impl for a borrow, `Self` is the
+/// borrow. So the impl for a borrow names the inner type through the
+/// by-value impl, and has the bounds of the by-value impl too.
 fn newtype_transparent(
     krate: &syn::Path,
     input: &DeriveInput,
@@ -338,10 +343,22 @@ fn newtype_transparent(
     } = parts;
     let name = &input.ident;
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+    let newtype = quote!(#name #ty_generics);
+    // The bounds of both impls. A where clause of `Name: Transparent`
+    // would hide the value of `Inner` that the by-value impl gives.
+    let mut ref_generics = ref_generics.clone();
+    ref_generics.make_where_clause().predicates.extend(
+        generics
+            .type_params()
+            .filter(|param| !param.bounds.is_empty())
+            .map(|param| -> syn::WherePredicate {
+                let ident = &param.ident;
+                let bounds = &param.bounds;
+                parse_quote!(#ident: #bounds)
+            }),
+    );
     let (ref_impl_generics, _, ref_where_clause) = ref_generics.split_for_impl();
-    // `Self` in the field's type is the newtype. In the impl for a borrow,
-    // `Self` is the borrow, so `Inner` names the newtype instead.
-    let inner = replace_self(&field.ty, &quote!(#name #ty_generics));
+    let inner = &field.ty;
     let value = value(field);
     let member = &field.member;
 
@@ -361,7 +378,7 @@ fn newtype_transparent(
 
         #[automatically_derived]
         impl #ref_impl_generics #krate::Transparent for &#r #name #ty_generics #ref_where_clause {
-            type Inner = &#r #inner;
+            type Inner = &#r <#newtype as #krate::Transparent>::Inner;
 
             fn __with_inner<#ret>(
                 self,
@@ -372,29 +389,6 @@ fn newtype_transparent(
             }
         }
     }
-}
-
-/// `ty` with each `Self` in it replaced by `with`.
-fn replace_self(ty: &syn::Type, with: &TokenStream) -> TokenStream {
-    fn replace(tokens: TokenStream, with: &TokenStream) -> TokenStream {
-        let mut out = TokenStream::new();
-        for token in tokens {
-            match token {
-                proc_macro2::TokenTree::Ident(ident) if ident == "Self" => {
-                    out.extend(with.clone());
-                }
-                proc_macro2::TokenTree::Group(group) => {
-                    let mut replaced =
-                        proc_macro2::Group::new(group.delimiter(), replace(group.stream(), with));
-                    replaced.set_span(group.span());
-                    out.extend([proc_macro2::TokenTree::Group(replaced)]);
-                }
-                other => out.extend([other]),
-            }
-        }
-        out
-    }
-    replace(quote::ToTokens::to_token_stream(ty), with)
 }
 
 /// The `DEPTH` constants for both impls, and the check that the type fits
@@ -914,9 +908,10 @@ mod tests {
         assert_lacks(&out, quote!(EncryptMap));
     }
 
-    /// A newtype names its inner type once, in an impl of `Transparent`,
-    /// for the type and for a borrow of it. The by-value method moves the
-    /// field out, and the by-reference method lends it. The derive writes
+    /// A newtype names its inner type once, in its impl of `Transparent`.
+    /// The impl for a borrow names the inner type through that impl. The
+    /// by-value method moves the field out, and the by-reference method
+    /// lends it. The derive writes
     /// no shape trait for a newtype: `recipher-aead` has a blanket impl of
     /// each over `Transparent`.
     #[rustfmt::skip]
@@ -939,13 +934,14 @@ mod tests {
         assert_contains(
             &out,
             quote!(impl<'__r> ::recipher_aead::Transparent for &'__r Email {
-                type Inner = &'__r String;
+                type Inner = &'__r <Email as ::recipher_aead::Transparent>::Inner;
                 fn __with_inner<__R>(
                     self,
                     __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
                 ) -> __R { __walk(&self.0) }
             }),
         );
+        assert_lacks(&out, quote!(&'__r String));
         assert_lacks(&out, quote!(::recipher_aead::Scalar));
         assert_lacks(&out, quote!(EncryptSeq));
         assert_lacks(&out, quote!(EncryptMap));
@@ -953,8 +949,9 @@ mod tests {
     }
 
     /// A newtype with a type parameter bounds the parameter as `Encrypt`
-    /// does, and names the parameter as its inner type. The bound on the
-    /// inner type is on the blanket impls in `recipher-aead`.
+    /// does, and names the parameter as its inner type. The impl for a
+    /// borrow has the bounds of both impls. The bound on the inner type is
+    /// on the blanket impls in `recipher-aead`.
     #[rustfmt::skip]
     #[test]
     fn a_generic_newtype_names_its_parameter_as_its_inner_type() {
@@ -970,9 +967,14 @@ mod tests {
         assert_contains(
             &out,
             quote!(impl<'__r, T> ::recipher_aead::Transparent for &'__r Wrapper<T>
-                where T: ::recipher_aead::EncryptRef),
+                where
+                    T: ::recipher_aead::EncryptRef,
+                    T: ::recipher_aead::Encrypt),
         );
-        assert_contains(&out, quote!(type Inner = &'__r T;));
+        assert_contains(
+            &out,
+            quote!(type Inner = &'__r <Wrapper<T> as ::recipher_aead::Transparent>::Inner;),
+        );
     }
 
     /// Each parameter that the derive writes has a name that the input
@@ -996,7 +998,10 @@ mod tests {
             &out,
             quote!(impl<'__r1, '__r, __S, __R> ::recipher_aead::Transparent for &'__r1 Wrapper<'__r, __S, __R>),
         );
-        assert_contains(&out, quote!(type Inner = &'__r1 &'__r (__S, __R);));
+        assert_contains(
+            &out,
+            quote!(type Inner = &'__r1 <Wrapper<'__r, __S, __R> as ::recipher_aead::Transparent>::Inner;),
+        );
         assert_contains(
             &out,
             quote!(fn __with_inner<__R1>(
@@ -1101,27 +1106,30 @@ mod tests {
         );
     }
 
-    /// A newtype that names itself as `Self` names the newtype in its
-    /// inner type. In the impl for a borrow, `Self` is the borrow, so the
-    /// derive writes the name of the newtype there.
+    /// A field type with `Self` in it is written as it is, in the impl for
+    /// the newtype only. There, `Self` is the newtype, as in the field. In
+    /// the impl for a borrow, `Self` is the borrow, so that impl does not
+    /// write the field type. A macro in the field type gets its arguments
+    /// as written.
     #[rustfmt::skip]
     #[test]
-    fn a_newtype_that_names_itself_as_self_is_named_in_its_inner_type() {
+    fn a_field_type_with_self_is_written_as_it_is_in_the_impl_for_the_newtype_only() {
         let out = expand(parse_quote!(
             struct Nested(Vec<Self>);
         ));
 
-        assert_contains(&out, quote!(type Inner = Vec<Nested>;));
-        assert_contains(&out, quote!(type Inner = &'__r Vec<Nested>;));
-        assert_lacks(&out, quote!(Vec<Self>;));
+        assert_contains(&out, quote!(type Inner = Vec<Self>;));
+        assert_contains(
+            &out,
+            quote!(type Inner = &'__r <Nested as ::recipher_aead::Transparent>::Inner;),
+        );
+        assert_lacks(&out, quote!(Vec<Nested>));
 
-        // Inside a tuple, `Self` sits in a delimited group of tokens. The
-        // group is searched too.
         let out = expand(parse_quote!(
-            struct Paired(Vec<(u32, Self)>);
+            struct Handle(text!(Self));
         ));
-        assert_contains(&out, quote!(type Inner = &'__r Vec<(u32, Paired)>;));
-        assert_lacks(&out, quote!((u32, Self)));
+        assert_contains(&out, quote!(type Inner = text!(Self);));
+        assert_lacks(&out, quote!(text!(Handle)));
     }
 
     /// A newtype with a lifetime of its own keeps it in its inner type.
@@ -1146,7 +1154,7 @@ mod tests {
         assert_contains(
             &out,
             quote!(impl<'__r, 'a> ::recipher_aead::Transparent for &'__r Label<'a> {
-                type Inner = &'__r &'a str;
+                type Inner = &'__r <Label<'a> as ::recipher_aead::Transparent>::Inner;
                 fn __with_inner<__R>(
                     self,
                     __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
