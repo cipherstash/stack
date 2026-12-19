@@ -208,8 +208,37 @@ where
 /// value that is present. A caller that takes an absent value too bounds on
 /// [`ScalarOrNull`].
 ///
-/// The trait is open: a hand-written scalar, such as a newtype that encodes
-/// itself to one byte string, implements it:
+/// A newtype that derives `Encrypt` has the shape of the type inside it. So
+/// `#[derive(Encrypt)] struct Email(String)` is a `Scalar`, with no other
+/// code. The derive writes an impl of [`Transparent`] for every newtype.
+/// That impl names the type inside. A blanket impl makes a `Transparent`
+/// type a `Scalar` when the type inside is one:
+///
+/// ```
+/// use recipher_aead::{Encrypt, Scalar};
+///
+/// #[derive(Encrypt)]
+/// struct Email(String);
+///
+/// fn seals_one_scalar<S: Scalar>(value: S) -> S {
+///     value
+/// }
+///
+/// seals_one_scalar(Email(String::from("ada@example.com")));
+/// ```
+///
+/// So a newtype that derives `Encrypt` needs no impl of `Scalar`,
+/// `EncryptSeq`, or `EncryptMap`. A hand-written impl can conflict with a
+/// blanket impl (E0119). The compiler reports the conflict when the inner
+/// type has that shape, or comes from another crate. Change such an impl
+/// only when the compiler reports E0119. A hand-written impl that compiles
+/// needs no change.
+/// Do not implement `Transparent` by hand either. Only the derive and this
+/// crate implement it.
+///
+/// The trait is open. A type that does not derive `Encrypt`, such as a type
+/// that encodes itself to one byte string, implements it by hand, with
+/// `Encrypt`:
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, AnySink, TakesScalar};
@@ -324,7 +353,8 @@ pub trait ScalarOrNull: Encrypt {
 /// [`visit`](Encrypt::visit) calls it. Each value in the map is walked with
 /// `visit` into the sink of its entry, which takes any shape.
 ///
-/// `#[derive(Encrypt)]` writes this impl for a struct. `HashMap<K, V>` and
+/// `#[derive(Encrypt)]` writes this impl for a struct. A newtype over a
+/// map has the impl through [`Transparent`]. `HashMap<K, V>` and
 /// `BTreeMap<K, V>` have the impl. A `Protected` or a `ProtectedRef` of a
 /// map has the impl too.
 ///
@@ -368,7 +398,9 @@ pub trait EncryptMap: Encrypt {
 /// `Vec<T>`, `&Vec<T>`, and `&[T]` are sequences. A `Vec<u8>` is not a
 /// sequence. A `Vec<u8>` is a byte string, so `Vec<u8>` is a [`Scalar`]. A
 /// sequence inside a `Protected` or a `ProtectedRef` is a sequence too. An
-/// iterator is a sequence when it is wrapped in a [`Seq`].
+/// iterator is a sequence when it is wrapped in a [`Seq`]. A newtype that
+/// derives `Encrypt` over a sequence is a sequence, through
+/// [`Transparent`].
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, visit_seq, AnySink, TakesSeq};
@@ -399,6 +431,176 @@ pub trait EncryptMap: Encrypt {
 pub trait EncryptSeq: Encrypt {
     /// Describe `self` to a sink that takes a sequence, consuming it.
     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+/// A value that is walked as the one value that it wraps.
+///
+/// A newtype such as `struct Email(String)` is stored as the `String`
+/// inside it. `Transparent` names that type once, in
+/// [`Inner`](Self::Inner). The shape of the newtype follows from it:
+///
+/// - When `Inner` is a [`Scalar`], the newtype is a `Scalar`.
+/// - When `Inner` is an [`EncryptSeq`], the newtype is an `EncryptSeq`.
+/// - When `Inner` is an [`EncryptMap`], the newtype is an `EncryptMap`.
+///
+/// A newtype of a scalar is a [`ScalarOrNull`] too, as every `Scalar` is.
+/// A blanket impl of this crate gives each of those traits. So a newtype
+/// has exactly the shape of the type inside it, and no other. The one
+/// exception is a newtype over an `Option`, as the last section says.
+///
+/// ```
+/// use recipher_aead::{Encrypt, EncryptSeq, Scalar, Transparent};
+///
+/// /// An email address, stored as the text inside it.
+/// #[derive(Encrypt)]
+/// struct Email(String);
+///
+/// /// The tags of a user, stored as a sequence.
+/// #[derive(Encrypt)]
+/// struct Tags(Vec<String>);
+///
+/// fn wraps<T: Transparent<Inner = I>, I>() {}
+/// fn one_scalar<S: Scalar>(_: S) {}
+/// fn a_sequence<S: EncryptSeq>(_: S) {}
+///
+/// wraps::<Email, String>();
+/// wraps::<&'static Email, &'static String>();
+/// one_scalar(Email(String::from("ada@example.com")));
+/// a_sequence(Tags(vec![String::from("admin")]));
+/// ```
+///
+/// A newtype of a sequence is not a `Scalar`:
+///
+/// ```compile_fail,E0277
+/// use recipher_aead::{Encrypt, Scalar};
+///
+/// #[derive(Encrypt)]
+/// struct Tags(Vec<String>);
+///
+/// fn one_scalar<S: Scalar>(_: S) {}
+/// one_scalar(Tags(vec![String::from("admin")]));
+/// ```
+///
+/// `#[derive(Encrypt)]` implements `Transparent` for a newtype, and for a
+/// borrow of one. Code outside this crate does not implement it by hand.
+/// Code outside this crate bounds on `Transparent`, and reads `Inner`.
+///
+/// `Inner` names the type inside a newtype. So that type has to be at
+/// least as visible as the newtype. A `pub` newtype over a private type
+/// does not compile (E0446). A type that other crates should not name can
+/// be `pub` inside a private module.
+///
+/// The method of `Transparent` is hidden. The method is not part of the
+/// API. The method gives the value that the blanket impls walk. A
+/// hand-written impl could give a value that differs from the value that
+/// [`visit`](Encrypt::visit) walks.
+///
+/// The blanket impls give a derived newtype the trait of its shape. So a
+/// hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for such
+/// a newtype can conflict with a blanket impl (E0119). The compiler
+/// reports the conflict when the inner type has that shape, or comes from
+/// another crate. Change such an impl only when the compiler reports
+/// E0119. A hand-written impl that compiles needs no change.
+///
+/// In this crate, a shape impl for a generic borrow, `Box`, or `Pin`, such
+/// as `impl<T: Scalar> Scalar for Box<T>`, does not compile beside the
+/// blanket impls. A crate downstream may implement `Transparent` for
+/// `Box<Local>`, so the two impls could both apply. Such a type implements
+/// `Transparent` instead, as `&&T` does: a borrow of a borrow wraps the
+/// borrow.
+///
+/// # A newtype over an `Option`
+///
+/// `Option<String>` is a [`ScalarOrNull`]. A newtype over it is not.
+/// So code that takes a scalar or a null does not take
+/// `struct Nickname(Option<String>)`:
+///
+/// ```compile_fail,E0277
+/// use recipher_aead::{Encrypt, ScalarOrNull};
+///
+/// #[derive(Encrypt)]
+/// struct Nickname(Option<String>);
+///
+/// fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
+/// seals_a_scalar_or_a_null(Nickname(Some(String::from("ada"))));
+/// ```
+///
+/// Rust cannot tell a blanket impl of `ScalarOrNull` for such a newtype
+/// apart from the impl for every `Scalar`. So this crate has no such impl.
+/// Write the `Option` outside the newtype: `Option<Nickname>`, with
+/// `struct Nickname(String)`. That value walks as the same value, so it is
+/// stored as the same value.
+///
+/// ```
+/// use recipher_aead::{Encrypt, ScalarOrNull};
+///
+/// #[derive(Encrypt)]
+/// struct Nickname(String);
+///
+/// fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
+/// seals_a_scalar_or_a_null(Some(Nickname(String::from("ada"))));
+/// seals_a_scalar_or_a_null(None::<Nickname>);
+/// ```
+pub trait Transparent: Encrypt {
+    /// The type of the value that this type wraps. For a borrow of a
+    /// newtype, a borrow of that type.
+    type Inner;
+
+    /// Not an API. Calls `walk` with the value that this type wraps,
+    /// moved out of `self`, and returns what `walk` returns.
+    ///
+    /// A newtype with a `Drop` impl gives the value with `mem::take`
+    /// (`#[aead(take)]`), as its `visit` does. So the newtype that is
+    /// dropped has an empty value. The newtype is dropped after `walk`
+    /// returns, as after `visit`. So a `Drop` impl that panics runs after
+    /// the walk has taken the value. The value is not dropped unwiped
+    /// while the stack unwinds.
+    // Hidden, and not sealed. The derive writes this impl in the crate of
+    // the newtype. A seal would stop the derive too: any path that the
+    // derive's code names, code written by hand names as well.
+    #[doc(hidden)]
+    fn __with_inner<R>(self, walk: impl FnOnce(Self::Inner) -> R) -> R;
+}
+
+// Without `do_not_recommend`, the compiler reports a type that is not a
+// scalar against `Transparent`. The error then says that the type does not
+// implement `Transparent`, or that its `Inner` is not a scalar. With the
+// attribute, the error says that the type is not a `Scalar`, and lists the
+// types that are. The same goes for the two impls below.
+/// A value that wraps a scalar is a scalar.
+#[diagnostic::do_not_recommend]
+impl<T> Scalar for T
+where
+    T: Transparent,
+    T::Inner: Scalar,
+{
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.__with_inner(|inner| inner.visit_scalar(sink))
+    }
+}
+
+/// A value that wraps a sequence is a sequence.
+#[diagnostic::do_not_recommend]
+impl<T> EncryptSeq for T
+where
+    T: Transparent,
+    T::Inner: EncryptSeq,
+{
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.__with_inner(|inner| inner.visit_seq(sink))
+    }
+}
+
+/// A value that wraps a map is a map.
+#[diagnostic::do_not_recommend]
+impl<T> EncryptMap for T
+where
+    T: Transparent,
+    T::Inner: EncryptMap,
+{
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.__with_inner(|inner| inner.visit_map(sink))
+    }
 }
 
 /// A shape that a sink takes, or that a source gives. It is what a refusal
