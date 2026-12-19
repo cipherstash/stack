@@ -54,8 +54,8 @@ pub(crate) fn with_labels(
 }
 
 /// One node for each label, then `outputs`: the frame of the value of each
-/// label, under its key. A query writes the label of its path before its
-/// term.
+/// label, under its key. A query writes the labels of its context before
+/// its term.
 ///
 /// `outputs` is a map of the outputs of one query. A query returns a map,
 /// so another value is returned as it is.

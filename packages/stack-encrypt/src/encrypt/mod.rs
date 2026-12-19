@@ -68,7 +68,7 @@
 //! |---|---|
 //! | [`encrypt`](EncryptionDeclaration::encrypt) | `c`, then the term under `eq`. When the path is a [label](crate::context::label()), the `path` node is after `c` |
 //! | [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt) | The value. The term is not read, so a value with no term decrypts |
-//! | [`query::<op::Eq>()`](Declaration::query) | A declaration of the term that a query for `op::Eq` sends. Its output is the term under `eq`. When the path is a label, the `path` node of the stored value comes first |
+//! | [`query::<op::Eq>()`](Declaration::query) | A declaration of the term that a query for `op::Eq` sends. Its output is the term under `eq`. The label nodes of the stored value come first: `path` when the path is a label, then each labelled partition |
 //!
 //! ```
 //! use stack_encrypt::context::{given, TenantId, UniqueId};

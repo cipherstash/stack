@@ -10,7 +10,6 @@ use recipher_aead::{
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::frame_of;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::{
@@ -257,7 +256,8 @@ impl Under {
     ///   too long.
     /// - `label_kind` when the value of a label has no frame. No public
     ///   call reaches this refusal: the compiler refuses a label whose
-    ///   value has no frame. See [`frame_of`].
+    ///   value has no frame. See
+    ///   [`OuterContext::label_frames`].
     fn new(outer: &OuterContext) -> Result<Self, Error> {
         outer.check()?;
         let context = outer
@@ -266,11 +266,7 @@ impl Under {
         let descriptor = Descriptor::from_piece(&context);
         descriptor.check()?;
         let aad = context.clone().into_aad().into_owned();
-        let labels = outer
-            .labels()
-            .into_iter()
-            .map(|(key, value)| frame_of(&value).map(|frame| (key, frame)))
-            .collect::<Result<_, _>>()?;
+        let labels = outer.label_frames()?;
         Ok(Self {
             context,
             descriptor,

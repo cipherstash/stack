@@ -7,6 +7,7 @@
 //! | `equality().path(users).path(email)`, a term alone | `eq` | `(users, email)` |
 //! | `.query::<op::Eq>()` of a declaration with the equality index | `eq` | The context of the term of the declaration |
 //! | The same, when the path is a label | `path`, then `eq` | The context of the term of the declaration |
+//! | The same, when the path and a partition are labels | `path`, then `tenant_id`, then `eq` | The context of the term of the declaration |
 //!
 //! The term is derived as every other equality term is. So the term of a
 //! declaration is the term that the older code derives for a field with
@@ -50,6 +51,34 @@ fn term(encrypted: &StackCipherText) -> Vec<u8> {
             _ => None,
         })
         .unwrap_or_else(|| panic!("expected a term node under `eq`, got: {encrypted:?}"))
+}
+
+/// The bytes of the label node under `key`.
+fn label_node(encrypted: &StackCipherText, key: &str) -> Vec<u8> {
+    let CipherText::Map(outputs) = encrypted else {
+        panic!("expected a map of outputs, got: {encrypted:?}");
+    };
+    outputs
+        .iter()
+        .find_map(|(found, node)| match node {
+            CipherText::Label(frame) if found == key => Some(frame.0.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("expected a label node under `{key}`, got: {encrypted:?}"))
+}
+
+/// Each label node of `encrypted`, in order: its key and its bytes.
+fn label_nodes(encrypted: &StackCipherText) -> Vec<(String, Vec<u8>)> {
+    let CipherText::Map(outputs) = encrypted else {
+        panic!("expected a map of outputs, got: {encrypted:?}");
+    };
+    outputs
+        .iter()
+        .filter_map(|(key, node)| match node {
+            CipherText::Label(frame) => Some((key.clone(), frame.0.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The outputs of the field `name` of an encrypted record.
@@ -460,7 +489,7 @@ mod given_a_query_of_eq {
         assert_eq!(
             keys(&query),
             ["eq"],
-            "a query of a path that is not a label should write the term only"
+            "a query with no label in its context should write the term only"
         );
         assert_eq!(
             term(&query),
@@ -573,7 +602,7 @@ mod given_a_query_under_a_segment_that_a_label_refuses {
             assert_eq!(
                 keys(&query),
                 ["eq"],
-                "a query of a path that is not a label should write the term only"
+                "a query with no label in its context should write the term only"
             );
             assert_eq!(
                 term(&query),
@@ -690,20 +719,6 @@ mod given_a_query_under_a_segment_that_a_label_refuses {
 mod given_a_query_of_a_labelled_path {
     use super::*;
 
-    /// The bytes of the label node under `key`.
-    fn label_node(encrypted: &StackCipherText, key: &str) -> Vec<u8> {
-        let CipherText::Map(outputs) = encrypted else {
-            panic!("expected a map of outputs, got: {encrypted:?}");
-        };
-        outputs
-            .iter()
-            .find_map(|(found, node)| match node {
-                CipherText::Label(frame) if found == key => Some(frame.0.clone()),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("expected a label node under `{key}`, got: {encrypted:?}"))
-    }
-
     #[tokio::test]
     async fn writes_the_path_node_then_the_term() {
         let cipher = stack_cipher().await;
@@ -770,7 +785,7 @@ mod given_a_query_of_a_labelled_path {
     }
 
     #[tokio::test]
-    async fn takes_a_given_partition_on_the_call() {
+    async fn takes_a_given_partition_that_is_not_a_label_on_the_call() {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let email = ciphertext()
@@ -821,6 +836,155 @@ mod given_a_query_of_a_labelled_path {
             keys(&query),
             ["eq"],
             "a path that is not a label should write no node"
+        );
+    }
+}
+
+/// A partition that is a label: the query writes the node of the partition,
+/// as the stored value does, before the term. So the query has every label
+/// of its context. A query has no bind.
+mod given_a_query_under_a_labelled_partition {
+    use super::*;
+
+    #[tokio::test]
+    async fn writes_the_partition_node_of_the_stored_value_then_the_term() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let email = ciphertext()
+            .index(equality())
+            .path(segment!("users"))
+            .path(segment!("email"))
+            .partition(label(given::<TenantId<u64>>()));
+
+        let stored = email
+            .encrypt(EMAIL, &keyset)
+            .with_partition(TenantId(7))
+            .await
+            .expect("the value should be sealed");
+        let query = email
+            .query::<op::Eq>()
+            .encrypt(EMAIL, &keyset)
+            .with_partition(TenantId(7))
+            .await
+            .expect("the query should be derived");
+
+        assert_eq!(
+            keys(&query),
+            ["tenant_id", "eq"],
+            "a query should write the label of its partition, then the term"
+        );
+        assert_eq!(
+            label_node(&query, "tenant_id"),
+            label_node(&stored, "tenant_id"),
+            "the `tenant_id` node of the query should have the bytes of the stored one"
+        );
+        assert_eq!(
+            term(&query),
+            term(&stored),
+            "the query should send the term that is stored"
+        );
+    }
+
+    #[tokio::test]
+    async fn writes_the_partition_node_of_a_value_in_the_declaration() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let email = ciphertext()
+            .index(equality())
+            .path(segment!("users"))
+            .path(segment!("email"))
+            .partition(label(TenantId(7u64)));
+
+        let stored = email
+            .encrypt(EMAIL, &keyset)
+            .await
+            .expect("the value should be sealed");
+        let query = email
+            .query::<op::Eq>()
+            .encrypt(EMAIL, &keyset)
+            .await
+            .expect("the query should be derived");
+
+        assert_eq!(
+            label_nodes(&query),
+            label_nodes(&stored),
+            "the query should write the `tenant_id` node of the stored value"
+        );
+        assert_eq!(
+            keys(&query),
+            ["tenant_id", "eq"],
+            "the label node should come before the term"
+        );
+    }
+
+    #[tokio::test]
+    async fn writes_a_partition_node_with_the_value_of_the_call() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let email = ciphertext()
+            .index(equality())
+            .path(segment!("users"))
+            .path(segment!("email"))
+            .partition(label(given::<TenantId<u64>>()));
+
+        let seven = email
+            .query::<op::Eq>()
+            .encrypt(EMAIL, &keyset)
+            .with_partition(TenantId(7))
+            .await
+            .expect("the query should be derived");
+        let eight = email
+            .query::<op::Eq>()
+            .encrypt(EMAIL, &keyset)
+            .with_partition(TenantId(8))
+            .await
+            .expect("the query should be derived");
+
+        assert_ne!(
+            label_node(&seven, "tenant_id"),
+            label_node(&eight, "tenant_id"),
+            "the `tenant_id` node should have the value of the partition of each call"
+        );
+    }
+
+    #[tokio::test]
+    async fn writes_the_path_node_then_the_partition_node_then_the_term() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let email = ciphertext()
+            .index(equality())
+            .path(label(segment!("users")))
+            .path(label(segment!("email")))
+            .partition(label(given::<TenantId<u64>>()));
+
+        let stored = email
+            .encrypt(EMAIL, &keyset)
+            .with_partition(TenantId(7))
+            .await
+            .expect("the value should be sealed");
+        let query = email
+            .query::<op::Eq>()
+            .encrypt(EMAIL, &keyset)
+            .with_partition(TenantId(7))
+            .await
+            .expect("the query should be derived");
+
+        assert_eq!(
+            keys(&query),
+            ["path", "tenant_id", "eq"],
+            "a query should write the label of its path, then the label of its partition, \
+             then the term"
+        );
+        assert_eq!(
+            label_nodes(&query),
+            label_nodes(&stored),
+            "the query should write the label nodes of the stored value, with the same bytes \
+             and in the same order"
+        );
+        assert_eq!(
+            term(&query),
+            term(&stored),
+            "the query should send the term that is stored"
         );
     }
 }
