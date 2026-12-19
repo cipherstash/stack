@@ -490,6 +490,10 @@ where
         Self::named(self.name, self.sink.null())
     }
 
+    fn omitted_null(self) -> Result<S::Ok, WalkError> {
+        Self::named(self.name, self.sink.omitted_null())
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<S::Ok, WalkError> {
         Self::named(self.name, self.sink.typed_null(ty))
     }
@@ -581,10 +585,15 @@ where
         let WithField(record, name, field) = self;
         let (before, staged) = staged;
         let outer = record.fold_encrypt_fields(before, cipher, outer, fields);
-        fields.push((
-            name,
-            field.fold_encrypt(staged.staged, cipher, outer.clone()),
-        ));
+        // A field whose value is a null that is not stored has no entry. A
+        // database query that selects some of the columns of a row leaves
+        // out a field in the same way. So the field reads back as `None`.
+        if !D::is_omitted(&staged.staged) {
+            fields.push((
+                name,
+                field.fold_encrypt(staged.staged, cipher, outer.clone()),
+            ));
+        }
         outer
     }
 }
@@ -877,6 +886,11 @@ where
         let (names, pending) = names_and_pending(fields);
         Pending::collect(cipher, pending).map(move |outputs| map_of(names, outputs))
     }
+
+    /// A record is always stored, even with no entry.
+    fn is_omitted(_: &Self::StagedPlaintext) -> bool {
+        false
+    }
 }
 
 /// A record has a path. So each ciphertext in it has a context.
@@ -896,7 +910,7 @@ where
         self,
         value: V,
         cipher: &'a KeysetCipher<'_, K>,
-    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
+    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds, V>
     where
         Self: Encrypts<V>,
         V: Encrypt,
@@ -928,6 +942,8 @@ where
     Self: RecordEncryptFold + RecordFields,
     V: EncryptMap,
 {
+    type Encrypted = StackCipherText;
+
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         value.visit_map(self.sink(staged))
     }

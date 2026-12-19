@@ -16,7 +16,18 @@ fn a_frame_round_trips_through_write_and_walk() {
     value.insert("empty", vec![]);
     let bytes = frame_of(value.clone());
     let frame = Frame::parse(&bytes).expect("parses");
-    assert_eq!(record(frame).expect("walks"), record(value).expect("walks"));
+    // A frame has one null leaf. So the omitted null of `None::<&str>` comes
+    // back as the plain null, and a reader of the frame decides by the kind
+    // it declares.
+    let walked: Vec<Event> = record(value)
+        .expect("walks")
+        .into_iter()
+        .map(|event| match event {
+            Event::OmittedNull => Event::Scalar(None, Owned::Null),
+            event => event,
+        })
+        .collect();
+    assert_eq!(record(frame).expect("walks"), walked);
     // A borrowed frame walks as the frame itself.
     let borrowed: &Frame<'_> = &frame;
     assert_eq!(

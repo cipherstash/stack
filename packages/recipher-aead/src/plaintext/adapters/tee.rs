@@ -56,6 +56,12 @@ impl<A: TakesNull, B: TakesNull<Error = A::Error>> TakesNull for Tee<A, B> {
         a.null().and_then(|a| b.null().map(|b| (a, b)))
     }
 
+    fn omitted_null(self) -> Result<Self::Ok, A::Error> {
+        let (a, b) = (self.0, self.1);
+        a.omitted_null()
+            .and_then(|a| b.omitted_null().map(|b| (a, b)))
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<Self::Ok, A::Error> {
         let (a, b) = (self.0, self.1);
         a.typed_null(ty)
@@ -285,6 +291,10 @@ mod tests {
         impl TakesNull for Refuse {
             fn null(self) -> Result<(), RecordError> {
                 self.scalar(None, Physical::Null)
+            }
+
+            fn omitted_null(self) -> Result<(), RecordError> {
+                self.null()
             }
 
             fn typed_null(self, _: FixedType) -> Result<(), RecordError> {

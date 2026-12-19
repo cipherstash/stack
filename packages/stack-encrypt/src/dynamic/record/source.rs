@@ -403,6 +403,10 @@ impl<'f> TakesNull for SourceSink<'f> {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
+        self.null()
+    }
+
     fn typed_null(self, _: FixedType) -> Result<OneOrMany<RawRecord>, FrameWriteError> {
         Ok(OneOrMany::One(Err(NotARecord(Found::Null))))
     }
@@ -519,6 +523,10 @@ impl<'f, 's> TakesNull for ElementSink<'f, 's> {
         self.scalar(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<(), FrameWriteError> {
+        self.null()
+    }
+
     fn typed_null(self, _: FixedType) -> Result<(), FrameWriteError> {
         self.record.put(Err(NotARecord(Found::Null)));
         Ok(())
@@ -608,6 +616,10 @@ impl<O: PutRecord> TakesScalar for PassthroughNotARecord<O> {
 impl<O: PutRecord> TakesNull for PassthroughNotARecord<O> {
     fn null(self) -> Result<O::Ok, FrameWriteError> {
         Ok(self.done())
+    }
+
+    fn omitted_null(self) -> Result<O::Ok, FrameWriteError> {
+        self.null()
     }
 
     fn typed_null(self, _: FixedType) -> Result<O::Ok, FrameWriteError> {
@@ -760,6 +772,12 @@ impl<'s, 'f> TakesScalar for FieldWriter<'s, 'f> {
 impl<'s, 'f> TakesNull for FieldWriter<'s, 'f> {
     fn null(self) -> Result<(), FrameWriteError> {
         self.scalar(None, Physical::Null)
+    }
+
+    fn omitted_null(self) -> Result<(), FrameWriteError> {
+        self.writer.omitted_null()?;
+        self.cursor.field_done();
+        Ok(())
     }
 
     fn typed_null(self, ty: FixedType) -> Result<(), FrameWriteError> {

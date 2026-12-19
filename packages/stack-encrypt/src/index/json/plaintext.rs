@@ -1,7 +1,7 @@
 //! A JSON document as a plaintext: [`JsonPlaintext`].
 
 use recipher_aead::plaintext::{depth, AnySink, Error as _, Scalar, SourceError, TakesScalar};
-use recipher_aead::{FixedType, FromScalar, Logical, Physical};
+use recipher_aead::{FromScalar, Logical, Physical, SealedNull, ValueKind};
 use serde_json::Value;
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -396,7 +396,7 @@ const TOO_DEEP: &str = "a JSON document nested deeper than 127 levels";
 /// that would not open is a source error here and is never sealed.
 impl Encrypt for &JsonPlaintext {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = None;
+    const SEALED_NULL: Option<SealedNull> = ValueKind::Json.sealed_null();
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -432,7 +432,7 @@ impl Scalar for &JsonPlaintext {
 /// wiped.
 impl Encrypt for JsonPlaintext {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = None;
+    const SEALED_NULL: Option<SealedNull> = ValueKind::Json.sealed_null();
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -477,7 +477,16 @@ mod tests {
         assert_eq!(sealed, r#"{"a":"é","b":[1,2.5,null]}"#);
         assert_eq!(text(document), sealed, "the owned form");
         assert_eq!(<&JsonPlaintext as Encrypt>::DEPTH, depth::SCALAR);
-        assert_eq!(<JsonPlaintext as Encrypt>::NULL_TYPE, None);
+        assert_eq!(
+            <JsonPlaintext as Encrypt>::SEALED_NULL,
+            ValueKind::Json.sealed_null(),
+            "a document seals its null as the JSON kind says"
+        );
+        assert_eq!(
+            <JsonPlaintext as Encrypt>::SEALED_NULL,
+            None,
+            "the null of a document is not sealed"
+        );
     }
 
     #[test]

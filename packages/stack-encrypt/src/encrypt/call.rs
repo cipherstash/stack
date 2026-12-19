@@ -4,8 +4,8 @@ use std::future::IntoFuture;
 use std::marker::PhantomData;
 
 use crate::context::{GivenValues, OuterContext};
-use crate::encrypt::EncryptFold;
-use crate::{Error, KeysetCipher, Pending, StackCipherText};
+use crate::encrypt::{EncryptFold, EncryptOutput, Encrypts};
+use crate::{Error, KeysetCipher, Pending};
 
 /// One call of
 /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt), before it
@@ -79,8 +79,13 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 ///
 /// `P` and `B` are the lists of the partitions and the binds that the call
 /// still needs. Each is `()` when the call needs none.
+///
+/// `T` is the type of the value. The call gives what `D` gives for that
+/// type: [`StackCipherText`](crate::StackCipherText), or
+/// `Option<StackCipherText>` for an `Option`. See
+/// [`Encrypts::Encrypted`].
 #[must_use = "an `EncryptCall` does nothing until it is awaited, or until its `Pending` is"]
-pub struct EncryptCall<'a, D, K, P, B>
+pub struct EncryptCall<'a, D, K, P, B, T>
 where
     D: EncryptFold,
 {
@@ -91,9 +96,11 @@ where
     /// The values that the caller has given so far.
     outer: OuterContext,
     needs: PhantomData<fn() -> (P, B)>,
+    /// The type of the value, which says what the call gives.
+    value: PhantomData<fn() -> T>,
 }
 
-impl<'a, D, K> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds>
+impl<'a, D, K, T> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds, T>
 where
     D: EncryptFold,
 {
@@ -109,11 +116,12 @@ where
             cipher,
             outer: OuterContext::empty(),
             needs: PhantomData,
+            value: PhantomData,
         }
     }
 }
 
-impl<'a, D, K, P, B> EncryptCall<'a, D, K, P, B>
+impl<'a, D, K, P, B, T> EncryptCall<'a, D, K, P, B, T>
 where
     D: EncryptFold,
 {
@@ -224,7 +232,7 @@ where
     /// The value of a label needs a form beside the ciphertext. The
     /// compiler checks that, with [`LabelValue`](crate::context::LabelValue).
     /// So no call is refused for it when the call runs.
-    pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
+    pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B, T>
     where
         V: GivenValues<P>,
     {
@@ -311,7 +319,7 @@ where
     /// [`with_partition`](Self::with_partition). One is a value that does
     /// not match the declaration. The other is a value for a declaration
     /// with no given bind.
-    pub fn with_bind<V>(self, values: V) -> EncryptCall<'a, D, K, P, ()>
+    pub fn with_bind<V>(self, values: V) -> EncryptCall<'a, D, K, P, (), T>
     where
         V: GivenValues<B>,
     {
@@ -323,20 +331,21 @@ where
     fn with_outer<P2, B2>(
         self,
         change: impl FnOnce(OuterContext) -> OuterContext,
-    ) -> EncryptCall<'a, D, K, P2, B2> {
+    ) -> EncryptCall<'a, D, K, P2, B2, T> {
         EncryptCall {
             declaration: self.declaration,
             staged: self.staged,
             cipher: self.cipher,
             outer: change(self.outer),
             needs: PhantomData,
+            value: PhantomData,
         }
     }
 }
 
-impl<'a, D, K> EncryptCall<'a, D, K, (), ()>
+impl<'a, D, K, T> EncryptCall<'a, D, K, (), (), T>
 where
-    D: EncryptFold,
+    D: Encrypts<T>,
     K: 'static,
 {
     /// This call as a [`Pending`], to merge with other calls.
@@ -381,25 +390,31 @@ where
     /// # Ok::<(), stack_encrypt::Error>(())
     /// # }).unwrap();
     /// ```
-    pub fn pending(self) -> Pending<'a, StackCipherText, K> {
+    ///
+    /// A value that is a null that is not stored makes no key request. Its
+    /// `Pending` gives `None`.
+    pub fn pending(self) -> Pending<'a, D::Encrypted, K> {
         match self.staged {
-            Ok(staged) => self
-                .declaration
-                .fold_encrypt(staged, self.cipher, self.outer),
+            Ok(staged) => {
+                let omitted = D::is_omitted(&staged);
+                self.declaration
+                    .fold_encrypt(staged, self.cipher, self.outer)
+                    .map(move |outputs| D::Encrypted::from_outputs(outputs, omitted))
+            }
             Err(error) => Pending::failed(self.cipher, error),
         }
     }
 }
 
 /// A call that has every value can be awaited.
-impl<'a, D, K> IntoFuture for EncryptCall<'a, D, K, (), ()>
+impl<'a, D, K, T> IntoFuture for EncryptCall<'a, D, K, (), (), T>
 where
-    D: EncryptFold,
+    D: Encrypts<T>,
     K: 'static,
-    Pending<'a, StackCipherText, K>: IntoFuture,
+    Pending<'a, D::Encrypted, K>: IntoFuture,
 {
-    type Output = <Pending<'a, StackCipherText, K> as IntoFuture>::Output;
-    type IntoFuture = <Pending<'a, StackCipherText, K> as IntoFuture>::IntoFuture;
+    type Output = <Pending<'a, D::Encrypted, K> as IntoFuture>::Output;
+    type IntoFuture = <Pending<'a, D::Encrypted, K> as IntoFuture>::IntoFuture;
 
     fn into_future(self) -> Self::IntoFuture {
         self.pending().into_future()

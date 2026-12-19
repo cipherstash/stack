@@ -88,6 +88,9 @@ pub trait IndexDeclaration:
     /// `outer`. A value that the index refuses is refused here, before any
     /// key is requested.
     ///
+    /// The term is `None` when the walk gave a null that is not stored.
+    /// No key is requested for it.
+    ///
     /// The method checks `outer` after the refusals of the index. A query
     /// checks `outer` before it calls this method, so a query checks
     /// `outer` twice. The query checks first to keep the order of its
@@ -99,7 +102,7 @@ pub trait IndexDeclaration:
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
         outer: &OuterContext,
-    ) -> Pending<'a, Self::Term, K>
+    ) -> Pending<'a, Option<Self::Term>, K>
     where
         K: 'static;
 }
@@ -212,6 +215,12 @@ where
             .zip(self.1.fold_encrypt(staged.1, cipher, outer))
             .try_map(|(first, second)| outputs::join(first, second))
     }
+
+    /// The walk gives both sides the same value. So a null that is not
+    /// stored is one for both, and the ciphertext says so.
+    fn is_omitted(staged: &Self::StagedPlaintext) -> bool {
+        A::is_omitted(&staged.0)
+    }
 }
 
 /// The compiler checks the value against `A` and against the index. A
@@ -224,6 +233,9 @@ where
     I: Encrypts<V> + IndexDeclaration,
     V: Encrypt,
 {
+    /// What the ciphertext gives.
+    type Encrypted = A::Encrypted;
+
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         stage_any_shape(self, value, staged)
     }

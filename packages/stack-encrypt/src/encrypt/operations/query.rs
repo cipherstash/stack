@@ -181,9 +181,18 @@ where
             Err(error) => return Pending::failed(cipher, error),
         };
         let key = self.index.spec().key();
+        // A null that is not stored has no term to find. The query then
+        // writes nothing: no label and no term.
         self.index
             .derive_term(index, cipher, &outer)
-            .map(move |term| outputs::after_labels(labels, outputs::term(key, term.into())))
+            .map(move |term| match term {
+                Some(term) => outputs::after_labels(labels, outputs::term(key, term.into())),
+                None => outputs::nothing(),
+            })
+    }
+
+    fn is_omitted(staged: &Self::StagedPlaintext) -> bool {
+        I::is_omitted(&staged.index)
     }
 }
 
@@ -208,6 +217,11 @@ where
         + Supports<Op, V::Value, Verifier = (), Query = <I as IndexDeclaration>::Term>
         + Index<V::Value, Term = <I as IndexDeclaration>::Term>,
 {
+    /// What the index gives for the value: an `Option` of the outputs for
+    /// an `Option`. A query of `None::<String>` gives `None`: a stored
+    /// value of the declaration has no term for that null.
+    type Encrypted = <I as Encrypts<V::Value>>::Encrypted;
+
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         let mut owned = value.into_value();
         match Supports::<Op, V::Value>::prepare(&self.index, &owned) {

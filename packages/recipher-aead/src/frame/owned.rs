@@ -230,6 +230,10 @@ impl TakesNull for OwnedFrameSink {
         self.node(|writer| writer.null())
     }
 
+    fn omitted_null(self) -> Result<OwnedFrame, DecodeError> {
+        self.node(|writer| writer.omitted_null())
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<OwnedFrame, DecodeError> {
         self.node(|writer| writer.typed_null(ty))
     }

@@ -20,11 +20,11 @@
 //!
 //! | Operation | What it writes |
 //! |---|---|
-//! | [`ciphertext()`] | One output under `c`: the sealed value, one scalar or a null |
+//! | [`ciphertext()`] | One output under `c`: the sealed value, one scalar or a null. Nothing for a null whose sealed length would show it. See [A null](#a-null) |
 //! | [`passthrough()`] | One output under `passthrough`: the value in the clear, not authenticated |
 //! | [`sequence()`] | A sequence: what the declaration inside writes, for each element |
 //! | [`record()`] | A map: what each field's declaration writes, under the field's name |
-//! | [`equality()`] | One output under `eq`: the equality term of the value. See [An index](#an-index) |
+//! | [`equality()`] | One output under `eq`: the equality term of the value. See [An index](#an-index). Nothing for a null that a ciphertext does not store |
 //!
 //! A [`ciphertext()`] also writes one node for each
 //! [label](crate::context::label()) of its context, after its own output:
@@ -48,6 +48,34 @@
 //! A [`record()`] and a [`sequence()`] contain other declarations. A
 //! record has one declaration for each field. A `sequence()` has one
 //! declaration for every element.
+//!
+//! # A null
+//!
+//! AES-GCM keeps the length of the plaintext. So a null is sealed only
+//! when its sealed form is as long as a value of its type. The rule of
+//! `recipher-aead` says which nulls those are
+//! ([`Encrypt::SEALED_NULL`](crate::Encrypt::SEALED_NULL)). Stack Encrypt
+//! has no list of types.
+//!
+//! | The value | What a `ciphertext()` stores | An index | In a record |
+//! |---|---|---|---|
+//! | `None::<u32>`, or the `None` of another fixed-width type | A typed null under `c`, as long as a value of the type | The term of the null | An entry for the field |
+//! | `None::<bool>` | The null leaf under `c`, as short as a bool | The term of the null | An entry for the field |
+//! | `None::<String>`, or the `None` of bytes or a JSON document | Nothing: no `c`, and no label | No term | No entry for the field |
+//!
+//! For a value that can be a null,
+//! [`encrypt`](EncryptionDeclaration::encrypt) gives
+//! `Option<StackCipherText>`. The `Option` is `None` when nothing is
+//! stored. A record and a sequence give
+//! [`StackCipherText`](crate::StackCipherText). See
+//! [`Encrypts::Encrypted`].
+//!
+//! A field with no entry decrypts into `None`, as a column that a query
+//! did not select does. So these three cases look the same:
+//!
+//! - a null;
+//! - a column that was not selected;
+//! - an entry that was deleted.
 //!
 //! # An index
 //!
@@ -562,4 +590,6 @@ pub use operations::{
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
 };
-pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Queries, WalkError};
+pub use traits::{
+    Declaration, EncryptFold, EncryptOutput, EncryptionDeclaration, Encrypts, Queries, WalkError,
+};

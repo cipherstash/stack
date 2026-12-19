@@ -86,8 +86,14 @@ pub(crate) mod sealed {
 /// A `None` of a fixed-width type, such as `Option<i64>`, is encrypted as a
 /// null that is padded to the type's width. So its ciphertext is as long as
 /// the ciphertext of a `Some`, and the length does not show whether a value
-/// was present. Text has no fixed width, so the ciphertext of an
-/// `Option<String>` that is `None` is shorter than one that is `Some`.
+/// was present. Text has no fixed width. `encrypt_tree` seals the `None` of
+/// an `Option<String>` as a one-byte null, so its ciphertext is shorter than
+/// the ciphertext of a `Some`. The same holds for bytes and a JSON document.
+///
+/// A [`ciphertext()`](crate::encrypt::ciphertext) declaration stores
+/// nothing for such a null. Its `encrypt` gives `None`, and the database
+/// column has no value. A record leaves out the field. See
+/// [`Encrypts::Encrypted`](crate::encrypt::Encrypts::Encrypted).
 ///
 /// ```
 /// # async fn example() -> Result<(), stack_encrypt::Error> {

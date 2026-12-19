@@ -52,18 +52,21 @@ fn the_borrowed_constants_are_the_borrows() {
         for<'a> &'a T: Encrypt,
     {
         assert_eq!(T::REF_DEPTH, <&T as Encrypt>::DEPTH);
-        assert_eq!(T::REF_NULL_TYPE, <&T as Encrypt>::NULL_TYPE);
+        assert_eq!(T::REF_SEALED_NULL, <&T as Encrypt>::SEALED_NULL);
         assert_eq!(<super::Lent<'_, T> as Encrypt>::DEPTH, T::REF_DEPTH);
-        assert_eq!(<super::Lent<'_, T> as Encrypt>::NULL_TYPE, T::REF_NULL_TYPE);
+        assert_eq!(
+            <super::Lent<'_, T> as Encrypt>::SEALED_NULL,
+            T::REF_SEALED_NULL
+        );
     }
     agree::<i64>();
     agree::<str>();
     agree::<Option<i32>>();
     agree::<Vec<Option<String>>>();
     agree::<Protected<u32>>();
-    assert_eq!(i64::REF_NULL_TYPE, <&i64 as Encrypt>::NULL_TYPE);
+    assert_eq!(i64::REF_SEALED_NULL, <&i64 as Encrypt>::SEALED_NULL);
     assert!(
-        i64::REF_NULL_TYPE.is_some(),
+        i64::REF_SEALED_NULL.is_some(),
         "a fixed-width scalar keeps its type"
     );
 }
@@ -79,8 +82,8 @@ fn a_lent_value_can_be_lent_again() {
     );
     assert_eq!(lent(&Some(text.lend())), lent(&Some(text.clone())));
     assert_eq!(
-        <&super::Lent<'_, Option<i64>> as Encrypt>::NULL_TYPE,
-        <&Option<i64> as Encrypt>::NULL_TYPE
+        <&super::Lent<'_, Option<i64>> as Encrypt>::SEALED_NULL,
+        <&Option<i64> as Encrypt>::SEALED_NULL
     );
     assert_eq!(
         <&super::Lent<'_, Vec<u32>> as Encrypt>::DEPTH,

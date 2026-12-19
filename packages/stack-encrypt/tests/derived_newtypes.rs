@@ -121,7 +121,8 @@ mod given_a_newtype_over_a_scalar {
         let some = address()
             .encrypt(Some(email()), &keyset)
             .await
-            .expect("a `Some` of the newtype should encrypt");
+            .expect("a `Some` of the newtype should encrypt")
+            .expect("a `Some` of the newtype should be stored");
         let none = address()
             .encrypt(None::<Email>, &keyset)
             .await
@@ -131,15 +132,11 @@ mod given_a_newtype_over_a_scalar {
             .decrypt(some, &cipher)
             .await
             .expect("the ciphertext of a `Some` should decrypt");
-        let opened_none: Option<Email> = address()
-            .decrypt(none, &cipher)
-            .await
-            .expect("the ciphertext of a `None` should decrypt");
 
         assert_eq!(
-            (opened_some, opened_none),
-            (Some(email()), None),
-            "a `Some` and a `None` should each decrypt back into itself"
+            (opened_some, none.is_none()),
+            (Some(email()), true),
+            "a `Some` should decrypt back into itself, and a `None` of a text newtype should not be stored"
         );
     }
 
@@ -360,7 +357,8 @@ mod given_an_option_outside_a_newtype_over_a_scalar {
         let some = field()
             .encrypt(Some(nickname()), &keyset)
             .await
-            .expect("a `Some` of the nickname should encrypt");
+            .expect("a `Some` of the nickname should encrypt")
+            .expect("a `Some` of the nickname should be stored");
         let none = field()
             .encrypt(None::<Nickname>, &keyset)
             .await
@@ -370,15 +368,11 @@ mod given_an_option_outside_a_newtype_over_a_scalar {
             .decrypt(some, &cipher)
             .await
             .expect("the ciphertext of a `Some` should decrypt");
-        let opened_none: Option<Nickname> = field()
-            .decrypt(none, &cipher)
-            .await
-            .expect("the ciphertext of a `None` should decrypt");
 
         assert_eq!(
-            (opened_some, opened_none),
-            (Some(nickname()), None),
-            "a `Some` and a `None` of the nickname should each decrypt back into itself"
+            (opened_some, none.is_none()),
+            (Some(nickname()), true),
+            "a `Some` of the nickname should decrypt back into itself, and a `None` should not be stored"
         );
     }
 
@@ -481,27 +475,17 @@ mod given_an_option_outside_a_newtype_over_a_scalar {
         let some = field()
             .encrypt(Some(nickname()), &keyset)
             .await
-            .expect("a `Some` of the nickname should encrypt");
-        let none = field()
-            .encrypt(None::<Nickname>, &keyset)
-            .await
-            .expect("a `None` of the nickname should encrypt");
+            .expect("a `Some` of the nickname should encrypt")
+            .expect("a `Some` of the nickname should be stored");
 
         let opened_some: MaybeNickname = field()
             .decrypt(some, &cipher)
             .await
             .expect("the ciphertext of a `Some` should decrypt into the newtype over an `Option`");
-        let opened_none: MaybeNickname = field()
-            .decrypt(none, &cipher)
-            .await
-            .expect("the ciphertext of a `None` should decrypt into the newtype over an `Option`");
 
         assert_eq!(
-            (opened_some, opened_none),
-            (
-                MaybeNickname(Some(String::from("ada"))),
-                MaybeNickname(None)
-            ),
+            opened_some,
+            MaybeNickname(Some(String::from("ada"))),
             "`ciphertext()` should decrypt the `Option` outside into the `Option` inside"
         );
     }

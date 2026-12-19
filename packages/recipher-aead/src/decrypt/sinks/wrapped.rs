@@ -54,6 +54,10 @@ impl<S: TakesNull<Error = DecodeError>, W: Rewrap<S::Ok>> TakesNull for Wrapped<
         self.0.null().and_then(W::rewrap)
     }
 
+    fn omitted_null(self) -> Result<W::Output, DecodeError> {
+        self.0.omitted_null().and_then(W::rewrap)
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<W::Output, DecodeError> {
         self.0.typed_null(ty).and_then(W::rewrap)
     }

@@ -245,6 +245,10 @@ impl<E, O: Slot> TakesNull for EncryptSink<E, O> {
         self.leaf(None, Physical::Null)
     }
 
+    fn omitted_null(self) -> Result<O::Ok, Self::Error> {
+        self.null()
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<O::Ok, Self::Error> {
         self.typed_null_leaf(ty)
     }
@@ -465,6 +469,10 @@ impl<E: Error, O: Slot> TakesNull for PassthroughSink<E, O> {
         self.node(|writer| writer.null())
     }
 
+    fn omitted_null(self) -> Result<O::Ok, Self::Error> {
+        self.node(|writer| writer.omitted_null())
+    }
+
     fn typed_null(self, ty: FixedType) -> Result<O::Ok, Self::Error> {
         self.node(|writer| writer.typed_null(ty))
     }
@@ -615,6 +623,12 @@ impl<E: Error> TakesNull for PassthroughWriter<'_, E> {
     fn null(self) -> Result<(), Self::Error> {
         self.writer
             .null()
+            .map_err(|error| shape::passthrough_error(error, self.at, self.refused))
+    }
+
+    fn omitted_null(self) -> Result<(), Self::Error> {
+        self.writer
+            .omitted_null()
             .map_err(|error| shape::passthrough_error(error, self.at, self.refused))
     }
 

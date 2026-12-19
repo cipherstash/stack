@@ -56,6 +56,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Every type that was a `ScalarOrNull` through this crate's impls still is one. `Scalar`, `EncryptSeq`, and `EncryptMap` stay open.
   The first decision record of the crate has an amendment for the traits of each shape.
 
+- **Breaking:** one rule says whether a null of a type is sealed.
+  AES-GCM keeps the length of the plaintext. A sealed null of text, of bytes, or of a container is shorter than a sealed value of the type. So its length shows that the value is absent.
+  - `Encrypt::SEALED_NULL`, an `Option<SealedNull>`, takes the place of `Encrypt::NULL_TYPE`. `EncryptRef::REF_SEALED_NULL` takes the place of `EncryptRef::REF_NULL_TYPE`.
+    The value is `ValueKind::sealed_null()` of the type's kind:
+    - a typed null for an int, a float, a decimal, a date, a timestamp, or a UUID;
+    - the plain null for a bool;
+    - `None` for text, bytes, a container, or a JSON document.
+    Before, `NULL_TYPE` was the `FixedType` of the typed null, and `None` meant the plain null. A bool had `None`, as text did.
+    Change `const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::I32);` to `const SEALED_NULL: Option<SealedNull> = ValueKind::Int32.sealed_null();`. A hand-written impl with no `NULL_TYPE` needs no change. A sink that decides what is stored now stores nothing for the null of that type.
+  - `TakesNull` has a third method, `omitted_null`, with no default. `Option<T>` walks its `None` there when `T::SEALED_NULL` is `None`. Before, it walked that `None` as `null`.
+    A sink that decides what is stored stores nothing for it. Every other sink treats it as a null: write `self.null()`. A sink that forwards to another sink forwards it as `omitted_null`.
+  - The sinks of this crate treat `omitted_null` as `null`. So `encrypt`, `plan`, the frame, and the decrypt sinks give the same bytes and the same values as before.
+  - `ScalarOrNull` has a generic associated type, `Nullable<T>`: `T` for a `Scalar`, and `Option<T>` for an `Option` of one. A caller whose result is absent for some nulls names its result with it.
+  - A test checks the constant of each Rust type of this crate against the rule of its kind.
+  - `FromScalar::NULL_TYPE` does not change. The constant says which typed null a target reads as `None`.
+  - No stored byte changes. A null sealed before, such as the one-byte null of a `None::<String>`, still decrypts to `None`.
+
 ### Added
 
 - `Seq<I>` makes an iterator a sequence: `Seq(rows.map(..))`. `Seq` takes a value that has `into_iter`. Each item is one element, in the order of the iterator. `Seq` is an `Encrypt` and an `EncryptSeq`, and nothing else. The walk of a `Seq` gives the elements that a `Vec` of the same items gives, so the stored form is the same (#2123).

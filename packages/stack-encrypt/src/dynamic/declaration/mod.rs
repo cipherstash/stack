@@ -244,6 +244,11 @@ impl EncryptFold for DynamicDeclaration {
             Self::Passthrough => passthrough().fold_encrypt(staged.1, cipher, outer),
         }
     }
+
+    /// Only the walk into a ciphertext can give a null that is not stored.
+    fn is_omitted(staged: &Self::StagedPlaintext) -> bool {
+        DynamicCiphertext::is_omitted(&staged.0)
+    }
 }
 
 /// The step of the operation that the data says.
@@ -289,6 +294,9 @@ impl<V> Encrypts<V> for DynamicDeclaration
 where
     V: Encrypt,
 {
+    /// As for a ciphertext in the data: the outputs, not an `Option`.
+    type Encrypted = StackCipherText;
+
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         stage_any_shape(self, value, staged)
     }
