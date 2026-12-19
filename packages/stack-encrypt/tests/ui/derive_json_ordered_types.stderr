@@ -16,11 +16,11 @@ error[E0277]: `bool` is not a type an ordered path can hold
              u16
              u32
            and $N others
-note: required by a bound in `ordered`
+note: required by a bound in `ordered_path`
   --> tests/ui/derive_json_ordered_types.rs:13:10
    |
 13 | #[derive(EncryptTarget)]
-   |          ^^^^^^^^^^^^^ required by this bound in `ordered`
+   |          ^^^^^^^^^^^^^ required by this bound in `ordered_path`
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `f32` is not a type an ordered path can hold
@@ -41,11 +41,11 @@ error[E0277]: `f32` is not a type an ordered path can hold
              u32
              u64
              u8
-note: required by a bound in `ordered`
+note: required by a bound in `ordered_path`
   --> tests/ui/derive_json_ordered_types.rs:13:10
    |
 13 | #[derive(EncryptTarget)]
-   |          ^^^^^^^^^^^^^ required by this bound in `ordered`
+   |          ^^^^^^^^^^^^^ required by this bound in `ordered_path`
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Vec<std::string::String>` is not a type an ordered path can hold
@@ -66,9 +66,9 @@ error[E0277]: `Vec<std::string::String>` is not a type an ordered path can hold
              u16
              u32
            and $N others
-note: required by a bound in `ordered`
+note: required by a bound in `ordered_path`
   --> tests/ui/derive_json_ordered_types.rs:13:10
    |
 13 | #[derive(EncryptTarget)]
-   |          ^^^^^^^^^^^^^ required by this bound in `ordered`
+   |          ^^^^^^^^^^^^^ required by this bound in `ordered_path`
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

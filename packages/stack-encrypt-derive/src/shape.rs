@@ -187,6 +187,9 @@ pub(crate) struct Written {
     /// The type of the plaintext field that `query = ..` is checked
     /// against: `__F`.
     pub(crate) query_field: Ident,
+    /// The function that checks `query = ..` against the plaintext field:
+    /// `__query_field`.
+    pub(crate) query_check: Ident,
     /// The lifetime of an encryption: `'__source`.
     pub(crate) source_lifetime: Lifetime,
     /// The plaintext, in a closure of an encryption: `__source`.
@@ -232,6 +235,7 @@ impl Written {
             source: names.ident("__S"),
             query: names.ident("__V"),
             query_field: names.ident("__F"),
+            query_check: names.ident("__query_field"),
             source_lifetime: names.lifetime("__source"),
             source_value: names.ident("__source"),
             parts: names.ident("__parts"),

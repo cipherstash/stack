@@ -438,10 +438,14 @@ fn struct_derive(input: &DeriveInput, record: &Record) -> TokenStream {
                     let check = query.as_ref().map(|query| {
                         let v = &written.query;
                         let f = &written.query_field;
+                        // A compile error points at `query = ..` through
+                        // the span of the function's name.
+                        let mut check = written.query_check.clone();
+                        check.set_span(query.span());
                         quote_spanned! {query.span()=>
                             let _ = |#source_arg: &#source| {
-                                fn __query_field<#v, #f: #krate::__private::QueryField<#v> + ?Sized>(_: &#f) {}
-                                __query_field::<#query, _>(&#source_arg.#from);
+                                fn #check<#v, #f: #krate::__private::QueryField<#v> + ?Sized>(_: &#f) {}
+                                #check::<#query, _>(&#source_arg.#from);
                             };
                         }
                     });
@@ -824,6 +828,7 @@ mod tests {
                 const __K: usize,
                 const __V: usize,
                 const __F: usize,
+                const __query_field: usize,
                 const __source: usize,
                 const __parts: usize,
                 const __field_0: usize,
@@ -839,7 +844,8 @@ mod tests {
             "| __source1 : & User |",
             "| __parts1 |",
             "__field1_0",
-            "fn __query_field < __V1 , __F1 :",
+            "fn __query_field1 < __V1 , __F1 :",
+            "__query_field1 :: < String , _ >",
         ] {
             assert!(
                 text.contains(fragment),
@@ -899,6 +905,8 @@ mod tests {
                 const reference: usize,
                 const members: usize,
                 const query: usize,
+                const ordered_path: usize,
+                const equality_path: usize,
             > {
                 #[stash(json(
                     ordered = { "$.age": T, "$.visits[*].at": Q, "$.score": V },
@@ -914,7 +922,10 @@ mod tests {
             "type Accessor < W1 , T1 , C1 , P1 > =",
             "DeclaredPath < W1 , T1 , C1 , P1 , T ,",
             "ElementMember < Q1 , Q >",
-            "fn ordered < V1 :",
+            "fn ordered_path1 < V1 :",
+            "fn equality_path1 < V1 :",
+            "let _ = ordered_path1 :: < T > ;",
+            "let _ = equality_path1 :: < W > ;",
             "(reference1 :",
             "(members1 :",
             "(query1 : Q1)",

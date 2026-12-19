@@ -2590,6 +2590,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     when the path started with one of these names. So
     `use stack_encrypt as __S;` with `#[stash(crate = "__S")]` failed to
     compile.
+  - The derive checks each declared type of a JSON path with a function
+    named `ordered` or `unordered`, and checks `query = ..` with one named
+    `__query_field`. A declared type that named a constant of one of
+    these names, as in `Number<{ ordered }>`, named the function in place
+    of the constant (E0308). The checks of a declared type are now named
+    `ordered_path` and `equality_path`, and a compile error about a
+    declared type names them.
 
   Now a name that the record uses has a number after it, as in `__K1`.
   The lifetime of an encryption is `'__source1` when the record has a

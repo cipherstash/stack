@@ -2293,3 +2293,60 @@ mod given_a_crate_path_with_the_name_of_a_parameter {
         );
     }
 }
+
+/// A document field whose declared types name constants. The constants
+/// have the names of the functions that check the declared types, so the
+/// derive picks other names for those functions. The record round-trips,
+/// and its accessors derive a query.
+mod given_constants_with_the_names_of_the_type_checks {
+    // The constants have the names of the checks, in lower case.
+    #![allow(non_upper_case_globals)]
+
+    use super::*;
+
+    const ordered_path: usize = 1;
+    const equality_path: usize = 2;
+
+    /// A `u32`, whatever the number.
+    type Number<const N: usize> = u32;
+    /// A `String`, whatever the number.
+    type Text<const N: usize> = String;
+
+    #[derive(EncryptTarget, DecryptSource)]
+    #[stash(struct = Customer, scope = "customers")]
+    struct CheckedCustomer {
+        name: stack_encrypt::StackCipherText,
+        #[stash(json(
+            ordered = { "$.age": Number<{ ordered_path }> },
+            paths = { "$.name": Text<{ equality_path }> }
+        ))]
+        profile: JsonDocument,
+    }
+
+    #[tokio::test]
+    async fn the_record_round_trips_and_its_accessors_derive_a_query() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let encrypted: CheckedCustomer = customer().encrypt_into(&keyset).await.expect("seals");
+
+        let name = CheckedCustomer::PROFILE
+            .at()
+            .name()
+            .eq("Ada".to_string())
+            .encrypt(&keyset)
+            .await
+            .expect("derives");
+        assert!(
+            name.matches(encrypted.profile.selector_set()),
+            "the query should find the name that the document stores"
+        );
+        let opened = Customer::decrypt_from(encrypted, &keyset)
+            .await
+            .expect("opens");
+        assert_eq!(
+            opened.profile.value(),
+            &profile(),
+            "the document should open"
+        );
+    }
+}

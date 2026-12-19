@@ -78,6 +78,8 @@ pub(crate) fn accessors(
         reference,
         members,
         query,
+        ordered_check,
+        equality_check,
     } = accessor_names;
     let field_name = unraw(field);
     let prefix = format!("{}{}", record, pascal(&field_name));
@@ -106,15 +108,15 @@ pub(crate) fn accessors(
     let types = json.ordered.iter().chain(&json.paths).map(|entry| {
         let ty = &entry.ty;
         if entry.ordered {
-            quote_spanned! {ty.span()=> let _ = ordered::<#ty>; }
+            quote_spanned! {ty.span()=> let _ = #ordered_check::<#ty>; }
         } else {
-            quote_spanned! {ty.span()=> let _ = unordered::<#ty>; }
+            quote_spanned! {ty.span()=> let _ = #equality_check::<#ty>; }
         }
     });
     let checks = quote! {
         const _: () = {
-            fn ordered<#v: #json_mod::JsonPathType>() {}
-            fn unordered<#v: #json_mod::JsonScalarType>() {}
+            fn #ordered_check<#v: #json_mod::JsonPathType>() {}
+            fn #equality_check<#v: #json_mod::JsonScalarType>() {}
             #(#types)*
         };
     };
@@ -421,6 +423,13 @@ pub(crate) struct AccessorNames {
     members: Ident,
     /// The query that the members of an array are built from: `query`.
     query: Ident,
+    /// The function that checks the declared type of an ordered path:
+    /// `ordered_path`. A compile error names it, so its name is not
+    /// `ordered`: the key `ordered = {..}` would take that name.
+    ordered_check: Ident,
+    /// The function that checks the declared type of a path that equality
+    /// alone compares: `equality_path`.
+    equality_check: Ident,
 }
 
 impl AccessorNames {
@@ -437,6 +446,8 @@ impl AccessorNames {
             reference: names.ident("reference"),
             members: names.ident("members"),
             query: names.ident("query"),
+            ordered_check: names.ident("ordered_path"),
+            equality_check: names.ident("equality_path"),
         }
     }
 }
