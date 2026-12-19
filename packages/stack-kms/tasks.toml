@@ -1,6 +1,7 @@
 # Fuzz stack-kms's public client-key material decoder
 # (`ClientKey::from_encoded_v1`, hex or base64 then CBOR keyset decoding), via
-# libFuzzer/cargo-fuzz. Requires the nightly toolchain. Runs 60s by default;
+# libFuzzer/cargo-fuzz. Runs on the Rust that mise.toml pins, as
+# `fuzz:access-key` in stack-auth does. Runs 60s by default;
 # override by appending a libFuzzer flag, e.g.
 # `mise run fuzz:client-key -- -max_total_time=300` (the last repeated value
 # wins). `--sanitizer none` is safe — the decode path is pure safe Rust.
@@ -9,9 +10,9 @@
 # misdetects the target). The fuzz crate lives in `packages/stack-kms/fuzz/`
 # (detached).
 ["fuzz:client-key"]
-description = "Fuzz stack-kms's client-key material decoder (libFuzzer, nightly, 60s default)"
+description = "Fuzz stack-kms's client-key material decoder (libFuzzer, 60s default)"
 dir = "{{config_root}}/packages/stack-kms"
-run = "mise x --env test -- cargo +nightly fuzz run client_key_encoded --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+run = "mise x --env test -- cargo fuzz run client_key_encoded --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
 
 # Rustdoc with warnings as errors: a broken intra-doc link or a rustdoc
 # warning fails the build. It builds twice. The first build documents

@@ -3,7 +3,7 @@ name: Fuzz
 # libFuzzer fuzzing for the stack crates' untrusted-input parsers (the
 # detached `packages/*/fuzz/` crates and the `fuzz:*` mise tasks). Ported from
 # cipherstash-suite's `fuzz.yml`, for the six targets in the imported set; the
-# suite keeps its three cts-common targets. Two jobs with different roles:
+# suite keeps its three cts-common targets. The jobs have different roles:
 #
 #   * fuzz-regression (pull_request and manual, blocking on PRs): builds every harness, which
 #     catches harness and API drift, and replays the committed seed corpus with
@@ -20,9 +20,13 @@ name: Fuzz
 #     decoders of the frame codec. Their regression replay is plain
 #     `go test`, in tests-golang.yml.
 #
-# cargo-fuzz needs nightly; the tasks run `cargo +nightly fuzz`. Pull requests
-# are the only filtered event, so `push` has no filter to mirror; recorded in
-# scripts/__tests__/workflow-paths-filter-parity.test.mjs.
+# The cargo-fuzz jobs run on the Rust that the root mise.toml pins, as the
+# other Rust jobs do. The tasks pass `--sanitizer none`, and with no
+# sanitizer cargo-fuzz passes no flag that needs a nightly. A sanitizer run
+# needs a nightly; docs/fuzzing.md says how to run one by hand.
+#
+# Pull requests are the only filtered event, so `push` has no filter to
+# mirror; recorded in scripts/__tests__/workflow-paths-filter-parity.test.mjs.
 
 on:
   pull_request:
@@ -112,8 +116,8 @@ jobs:
 
   fuzz-regression:
     name: fuzz regression (${{ matrix.slug }})
-    # Not on the nightly schedule, which is the campaign's. A manual dispatch
-    # runs both jobs.
+    # The nightly schedule runs the campaign, not this job. A manual dispatch
+    # runs every job.
     if: github.event_name != 'schedule'
     runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
     timeout-minutes: 30
@@ -145,9 +149,6 @@ jobs:
           cache: true
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2404
-
-      - name: Install the nightly toolchain (cargo-fuzz requires it)
-        run: rustup toolchain install nightly --profile minimal
 
       # Each fuzz crate is its own workspace with its own target/.
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
@@ -198,9 +199,6 @@ jobs:
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2404
 
-      - name: Install the nightly toolchain (cargo-fuzz requires it)
-        run: rustup toolchain install nightly --profile minimal
-
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           workspaces: ${{ matrix.dir }}/fuzz
@@ -223,13 +221,14 @@ jobs:
         run: mise run ${{ matrix.task }} -- "-max_total_time=$MAX_TOTAL_TIME"
 
       # Drops inputs that add no coverage, so the saved corpus stays small.
-      # Skipped when the fuzz step found a crash.
+      # Skipped when the fuzz step found a crash. mise-action sets
+      # RUSTUP_TOOLCHAIN, so cargo-fuzz runs on the pinned Rust here too.
       - name: Minimise the corpus (${{ matrix.slug }})
         working-directory: ${{ matrix.dir }}
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          cargo +nightly fuzz cmin "$TARGET" --sanitizer none --target "$(rustc -vV | sed -n 's/^host: //p')"
+          cargo fuzz cmin "$TARGET" --sanitizer none --target "$(rustc -vV | sed -n 's/^host: //p')"
 
       # Saved even on a crash: the grown corpus is still worth keeping, and the
       # crash input lives in artifacts/, not corpus/.
