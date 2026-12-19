@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use serde::de::{self, Deserializer, SeqAccess, Unexpected, Visitor};
+use serde::de::{self, DeserializeSeed, Deserializer, SeqAccess, Unexpected, Visitor};
 use serde::Deserialize;
 
 use recipher_aead::frame::{Frame, OwnedFrame};
@@ -117,21 +117,64 @@ pub(super) fn non_empty(
 /// A visitor rather than a derive: an untagged enum would buffer the value
 /// through serde's own content type, which lets a text variant take bytes,
 /// and would read an integer at whichever variant's width it fits first.
+///
+/// The reader takes an integer of 32 or 64 bits only. The data form of a
+/// declaration reads every width with [`ContextReader`] and
+/// [`Widths::Every`].
 pub(super) struct Context(pub(super) ContextPiece<'static>);
 
 impl<'de> Deserialize<'de> for Context {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_any(ContextVisitor).map(Context)
+        ContextReader(Widths::ThirtyTwoAndSixtyFour)
+            .deserialize(d)
+            .map(Context)
     }
 }
 
-struct ContextVisitor;
+/// The widths of an integer that a [`ContextReader`] takes.
+#[derive(Clone, Copy)]
+pub(super) enum Widths {
+    /// 32 and 64 bits. The context of a dynamic call and the older plan
+    /// take these widths.
+    ThirtyTwoAndSixtyFour,
+    /// 8, 16, 32, 64, and 128 bits. The value of a partition or a bind in
+    /// the data form of a declaration takes these widths.
+    Every,
+}
 
-impl<'de> Visitor<'de> for ContextVisitor {
+/// Reads one context, and each context in a list, with the integers of
+/// its [`Widths`].
+#[derive(Clone, Copy)]
+pub(super) struct ContextReader(pub(super) Widths);
+
+impl ContextReader {
+    /// Whether this reader takes an integer of 8, 16, or 128 bits.
+    fn takes_every_width(self) -> bool {
+        matches!(self.0, Widths::Every)
+    }
+}
+
+impl<'de> DeserializeSeed<'de> for ContextReader {
+    type Value = ContextPiece<'static>;
+
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for ContextReader {
     type Value = ContextPiece<'static>;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a context: a string, bytes, an i32, i64, u32 or u64, or a list of contexts")
+        match self.0 {
+            Widths::ThirtyTwoAndSixtyFour => f.write_str(
+                "a context: a string, bytes, an i32, i64, u32 or u64, or a list of contexts",
+            ),
+            Widths::Every => f.write_str(
+                "a context: a string, bytes, an integer of 8, 16, 32, 64, or 128 bits, \
+                 or a list of contexts",
+            ),
+        }
     }
 
     fn visit_str<E>(self, text: &str) -> Result<Self::Value, E> {
@@ -160,25 +203,56 @@ impl<'de> Visitor<'de> for ContextVisitor {
 
     // serde forwards the narrow widths to the 64-bit methods by default,
     // which would read a `u8` as a `u64` context: a different identity.
+    // So each narrow width is read at its own width, or refused.
     fn visit_i8<E: de::Error>(self, v: i8) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::I8(v));
+        }
         Err(E::invalid_type(Unexpected::Signed(v.into()), &self))
     }
 
     fn visit_i16<E: de::Error>(self, v: i16) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::I16(v));
+        }
         Err(E::invalid_type(Unexpected::Signed(v.into()), &self))
     }
 
     fn visit_u8<E: de::Error>(self, v: u8) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::U8(v));
+        }
         Err(E::invalid_type(Unexpected::Unsigned(v.into()), &self))
     }
 
     fn visit_u16<E: de::Error>(self, v: u16) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::U16(v));
+        }
         Err(E::invalid_type(Unexpected::Unsigned(v.into()), &self))
+    }
+
+    // serde refuses 128 bits by default. The older reader gives the
+    // message of serde.
+    fn visit_i128<E: de::Error>(self, v: i128) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::I128(v));
+        }
+        let found = format!("integer `{v}` as i128");
+        Err(E::invalid_type(Unexpected::Other(&found), &self))
+    }
+
+    fn visit_u128<E: de::Error>(self, v: u128) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::U128(v));
+        }
+        let found = format!("integer `{v}` as u128");
+        Err(E::invalid_type(Unexpected::Other(&found), &self))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let mut parts = Vec::with_capacity(reserved(seq.size_hint()));
-        while let Some(Context(part)) = seq.next_element()? {
+        while let Some(part) = seq.next_element_seed(self)? {
             parts.push(part);
         }
         Ok(ContextPiece::List(parts))

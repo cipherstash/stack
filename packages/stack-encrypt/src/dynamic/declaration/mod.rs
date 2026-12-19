@@ -91,8 +91,8 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// | A label can be `given`. At decryption, the encrypted value then gives its value, and [`expect`](crate::decrypt::DecryptCall::expect) says what the caller expects | A label has its value in the data. At decryption, the label must be that value. `expect` does not compile on the data | The data has no `given` value yet. So the value in the data is what the caller expects |
 /// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |
 /// | The walk stages the value for the one operation | The staged value has a place for each operation, and the walk fills one | The data says its operation only when the program runs |
-/// | A value has a type, and the type gives its form in a context | serde reads the value. JSON has no width for an integer, so a JSON number is read as 64 bits wide. A frame keeps the width. A value is written only in a form that reads back as the same value: see [`DynamicValue`] | The data has no Rust type |
-/// | A partition or a bind takes an integer of any width | An integer of 8, 16 or 128 bits has no form as data. [`from_declaration`](DynamicDeclaration::from_declaration) refuses it with [`NotDynamic::Value`] | Which widths the data takes is not decided |
+/// | A value has a type, and the type gives its form in a context | serde reads the value. A frame keeps the width of an integer: 8, 16, 32, 64 or 128 bits. JSON has no width for an integer, so a JSON number is read as 64 bits wide. A value is written only in a form that reads back as the same value: see [`DynamicValue`] | The data has no Rust type |
+/// | A partition or a bind that is not a label takes a type of the caller's own | The data takes text, bytes, an integer, or a list of those. A declaration whose value has a part with no form as data, such as the unit context `()` in a tuple, is refused when it is written | A frame and JSON have no form for such a part |
 ///
 /// # The form of the data
 ///

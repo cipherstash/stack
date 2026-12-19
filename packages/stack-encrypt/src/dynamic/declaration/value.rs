@@ -1,16 +1,17 @@
 //! The value of a partition or a bind, as data: [`DynamicValue`].
 
-use serde::de::Error as _;
+use serde::de::{DeserializeSeed as _, Error as _};
 use serde::ser::{Error as _, SerializeSeq as _};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
-use crate::dynamic::context::Context;
+use crate::dynamic::context::{ContextReader, Widths};
 use crate::{ContextPiece, IntoNonEmpty, NonEmpty};
 
 /// The value of a partition or a bind, as data: text, bytes, an integer
-/// of 32 or 64 bits, or a list of those. It is never empty.
+/// of 8, 16, 32, 64, or 128 bits, or a list of those. The value is never
+/// empty.
 ///
 /// An integer keeps its width. A `u32` and a `u64` with the same number
 /// are two values, and they give two contexts. A frame keeps the width.
@@ -25,9 +26,23 @@ use crate::{ContextPiece, IntoNonEmpty, NonEmpty};
 /// | Text | Yes | Yes |
 /// | A `u64` | Yes | Yes |
 /// | A negative `i64` | Yes | Yes |
-/// | An `i64` that is not negative, an `i32`, a `u32`, or bytes | Yes | No. JSON would read it back as another value |
-/// | An integer of 8, 16 or 128 bits | No | No. The reader does not take these widths |
+/// | An `i64` that is not negative | Yes | No. JSON would read it back as a `u64` |
+/// | A `u8`, `u16`, `u32`, or `u128`, or an `i8`, `i16`, `i32`, or `i128` | Yes | No. JSON would read it back as a `u64` or an `i64` |
+/// | Bytes | Yes | No. JSON has no bytes |
 /// | A list | When each value in it is written | When each value in it is written |
+///
+/// A `u128` is never written to JSON, even when its number is at most
+/// `u64::MAX`. JSON would read it back as a `u64`.
+///
+/// JSON has no number above `u64::MAX` or below `i64::MIN` that serde
+/// reads as an integer. serde reads such a number as a float. So a value
+/// with such a number is refused when the JSON is read. Write it to a
+/// frame.
+///
+/// A partition or a bind in Rust takes a type of the caller's own too.
+/// The context of that type can have a part with no form as data. The
+/// unit context `()` in a tuple is one. A declaration with such a value
+/// is refused when it is written, to a frame and to JSON.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug)]
 pub struct DynamicValue(#[non_sensitive] NonEmpty<ContextPiece<'static>>);
 
@@ -38,27 +53,12 @@ impl DynamicValue {
     }
 }
 
-/// Whether `piece` has a form as data that reads back as `piece`: text,
-/// bytes, an integer of 32 or 64 bits, or a list of those. A frame keeps
-/// each of these. The reader takes no other kind.
-pub(super) fn has_a_form(piece: &ContextPiece<'_>) -> bool {
-    match piece {
-        ContextPiece::Text(_)
-        | ContextPiece::Bytes(_)
-        | ContextPiece::U32(_)
-        | ContextPiece::U64(_)
-        | ContextPiece::I32(_)
-        | ContextPiece::I64(_) => true,
-        ContextPiece::List(pieces) => pieces.iter().all(has_a_form),
-        _ => false,
-    }
-}
-
 impl PrivateTrait for DynamicValue {}
 
 /// A value read from data has a form beside the ciphertext. The reader
-/// takes text, bytes, an integer, or a list of those, and each of them has
-/// a form there. So a labelled partition or bind in Rust takes it.
+/// takes text, bytes, an integer of each width, or a list of those, and
+/// each of them has a form there. So a labelled partition or bind in Rust
+/// takes it.
 impl crate::context::LabelValue for DynamicValue {}
 
 /// The value was checked when it was read. So a partition or a bind in
@@ -71,12 +71,14 @@ impl IntoNonEmpty for DynamicValue {
     }
 }
 
+/// The value is read with every width of an integer. The context of a
+/// dynamic call and the older plan read only 32 and 64 bits.
 impl<'de> Deserialize<'de> for DynamicValue {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
-        let Context(piece) = Context::deserialize(deserializer)?;
+        let piece = ContextReader(Widths::Every).deserialize(deserializer)?;
         NonEmpty::new(piece)
             .map(Self)
             .map_err(|_| D::Error::custom("the value of a partition or a bind is empty"))
@@ -98,7 +100,14 @@ impl Serialize for DynamicValue {
 /// A format that is human readable, such as JSON, is taken to have no
 /// width for an integer, and no bytes. Any other format, such as a frame,
 /// is taken to keep both.
+///
+/// The writer of a piece is the one place that refuses a piece with no
+/// form as data.
 struct Piece<'a>(&'a ContextPiece<'static>);
+
+/// The refusal of a piece that a frame keeps, and JSON does not.
+const NOT_IN_JSON: &str = "this value of a partition or a bind has no form in JSON: \
+                           it would be read back as another value. Write it to a frame";
 
 impl Serialize for Piece<'_> {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
@@ -112,9 +121,6 @@ impl Serialize for Piece<'_> {
             ContextPiece::I64(value) if keeps_widths || *value < 0 => {
                 serializer.serialize_i64(*value)
             }
-            ContextPiece::Bytes(bytes) if keeps_widths => serializer.serialize_bytes(bytes),
-            ContextPiece::U32(value) if keeps_widths => serializer.serialize_u32(*value),
-            ContextPiece::I32(value) if keeps_widths => serializer.serialize_i32(*value),
             ContextPiece::List(pieces) => {
                 let mut list = serializer.serialize_seq(Some(pieces.len()))?;
                 for piece in pieces {
@@ -122,10 +128,27 @@ impl Serialize for Piece<'_> {
                 }
                 list.end()
             }
-            piece if has_a_form(piece) => Err(S::Error::custom(
-                "this value of a partition or a bind has no form in JSON: \
-                 it would be read back as another value. Write it to a frame",
-            )),
+            ContextPiece::Bytes(bytes) if keeps_widths => serializer.serialize_bytes(bytes),
+            ContextPiece::U8(value) if keeps_widths => serializer.serialize_u8(*value),
+            ContextPiece::U16(value) if keeps_widths => serializer.serialize_u16(*value),
+            ContextPiece::U32(value) if keeps_widths => serializer.serialize_u32(*value),
+            ContextPiece::U128(value) if keeps_widths => serializer.serialize_u128(*value),
+            ContextPiece::I8(value) if keeps_widths => serializer.serialize_i8(*value),
+            ContextPiece::I16(value) if keeps_widths => serializer.serialize_i16(*value),
+            ContextPiece::I32(value) if keeps_widths => serializer.serialize_i32(*value),
+            ContextPiece::I128(value) if keeps_widths => serializer.serialize_i128(*value),
+            ContextPiece::Bytes(_)
+            | ContextPiece::U8(_)
+            | ContextPiece::U16(_)
+            | ContextPiece::U32(_)
+            | ContextPiece::U128(_)
+            | ContextPiece::I8(_)
+            | ContextPiece::I16(_)
+            | ContextPiece::I32(_)
+            | ContextPiece::I64(_)
+            | ContextPiece::I128(_) => Err(S::Error::custom(NOT_IN_JSON)),
+            // The unit context, an encoded context, and a kind that
+            // vitaminc adds later.
             _ => Err(S::Error::custom(
                 "this value of a partition or a bind has no form as data",
             )),
@@ -141,6 +164,22 @@ mod tests {
 
     fn read(data: serde_json::Value) -> Result<DynamicValue, String> {
         serde_json::from_value(data).map_err(|refused| refused.to_string())
+    }
+
+    /// The integer 7 at each width, signed and unsigned.
+    fn seven_at_each_width() -> [ContextPiece<'static>; 10] {
+        [
+            ContextPiece::U8(7),
+            ContextPiece::U16(7),
+            ContextPiece::U32(7),
+            ContextPiece::U64(7),
+            ContextPiece::U128(7),
+            ContextPiece::I8(7),
+            ContextPiece::I16(7),
+            ContextPiece::I32(7),
+            ContextPiece::I64(7),
+            ContextPiece::I128(7),
+        ]
     }
 
     mod given_a_value_as_data {
@@ -165,6 +204,15 @@ mod tests {
         }
 
         #[test]
+        fn reads_a_negative_json_number_as_an_i64() {
+            assert_eq!(
+                read(json!(-42)).ok(),
+                DynamicValue::new(&ContextPiece::I64(-42)),
+                "JSON has no width, so a negative number should be an `i64`"
+            );
+        }
+
+        #[test]
         fn reads_a_list() {
             let list =
                 ContextPiece::List(vec![ContextPiece::Text("eu".into()), ContextPiece::U64(7)]);
@@ -183,6 +231,38 @@ mod tests {
             assert!(
                 refused.is_err(),
                 "an empty value should be refused, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_a_json_number_above_the_largest_u64() {
+            // serde reads this number as a float.
+            let refused = serde_json::from_str::<DynamicValue>("18446744073709551616");
+
+            assert!(
+                refused.is_err(),
+                "a number above `u64::MAX` should be refused in JSON, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_a_json_number_below_the_smallest_i64() {
+            // serde reads this number as a float.
+            let refused = serde_json::from_str::<DynamicValue>("-9223372036854775809");
+
+            assert!(
+                refused.is_err(),
+                "a number below `i64::MIN` should be refused in JSON, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_a_json_number_with_a_fraction() {
+            let refused = read(json!(7.5));
+
+            assert!(
+                refused.is_err(),
+                "a number that is not an integer should be refused, got: {refused:?}"
             );
         }
     }
@@ -261,8 +341,11 @@ mod tests {
         #[test]
         fn writes_an_unsigned_integer_at_its_width() {
             let cases = [
+                (ContextPiece::U8(7), Tree::UInt8(7)),
+                (ContextPiece::U16(7), Tree::UInt16(7)),
                 (ContextPiece::U32(7), Tree::UInt32(7)),
                 (ContextPiece::U64(7), Tree::UInt64(7)),
+                (ContextPiece::U128(7), Tree::UInt128(7)),
             ];
 
             for (piece, expected) in cases {
@@ -277,8 +360,11 @@ mod tests {
         #[test]
         fn writes_a_signed_integer_at_its_width() {
             let cases = [
+                (ContextPiece::I8(-7), Tree::Int8(-7)),
+                (ContextPiece::I16(-7), Tree::Int16(-7)),
                 (ContextPiece::I32(-7), Tree::Int32(-7)),
                 (ContextPiece::I64(-7), Tree::Int64(-7)),
+                (ContextPiece::I128(-7), Tree::Int128(-7)),
             ];
 
             for (piece, expected) in cases {
@@ -292,12 +378,19 @@ mod tests {
 
         #[test]
         fn writes_a_list_as_an_array_of_its_values() {
-            let list =
-                ContextPiece::List(vec![ContextPiece::Text("eu".into()), ContextPiece::U32(7)]);
+            let list = ContextPiece::List(vec![
+                ContextPiece::Text("eu".into()),
+                ContextPiece::U32(7),
+                ContextPiece::U8(7),
+            ]);
 
             assert_eq!(
                 written(list),
-                Tree::Array(vec![Tree::String("eu".into()), Tree::UInt32(7)]),
+                Tree::Array(vec![
+                    Tree::String("eu".into()),
+                    Tree::UInt32(7),
+                    Tree::UInt8(7),
+                ]),
                 "each value of a list should be written as it is alone"
             );
         }
@@ -313,23 +406,58 @@ mod tests {
             DynamicValue::new(&piece).expect("the piece is not empty")
         }
 
-        /// Each value that has a form as data, of each kind and width.
+        /// `piece`, written to a frame and read back.
+        fn from_a_frame(piece: ContextPiece<'static>) -> Result<DynamicValue, String> {
+            let frame = recipher_frame::serde::to_vec(&value(piece))
+                .map_err(|refused| refused.to_string())?;
+            recipher_frame::serde::from_slice(frame.risky_ref())
+                .map_err(|refused| refused.to_string())
+        }
+
+        /// Each value that has a form as data, of each kind and width,
+        /// with the smallest and the largest integer of each width.
         fn every_kind() -> Vec<ContextPiece<'static>> {
             vec![
                 ContextPiece::Text("acme".into()),
                 ContextPiece::Bytes(vec![1, 2, 3].into()),
-                ContextPiece::U32(7),
+                ContextPiece::U8(0),
+                ContextPiece::U8(u8::MAX),
+                ContextPiece::U16(0),
+                ContextPiece::U16(u16::MAX),
+                ContextPiece::U32(0),
                 ContextPiece::U32(u32::MAX),
-                ContextPiece::U64(7),
+                ContextPiece::U64(0),
                 ContextPiece::U64(u64::MAX),
-                ContextPiece::I32(7),
-                ContextPiece::I32(-7),
-                ContextPiece::I64(7),
+                ContextPiece::U128(0),
+                ContextPiece::U128(u128::from(u64::MAX) + 1),
+                ContextPiece::U128(u128::MAX),
+                ContextPiece::I8(i8::MIN),
+                ContextPiece::I8(0),
+                ContextPiece::I8(i8::MAX),
+                ContextPiece::I16(i16::MIN),
+                ContextPiece::I16(0),
+                ContextPiece::I16(i16::MAX),
+                ContextPiece::I32(i32::MIN),
+                ContextPiece::I32(0),
+                ContextPiece::I32(i32::MAX),
                 ContextPiece::I64(i64::MIN),
+                ContextPiece::I64(0),
+                ContextPiece::I64(i64::MAX),
+                ContextPiece::I128(i128::MIN),
+                ContextPiece::I128(i128::from(i64::MIN) - 1),
+                ContextPiece::I128(0),
+                ContextPiece::I128(i128::from(u64::MAX) + 1),
+                ContextPiece::I128(i128::MAX),
                 ContextPiece::List(vec![
                     ContextPiece::Text("eu".into()),
-                    ContextPiece::U32(7),
+                    ContextPiece::U8(7),
+                    ContextPiece::U128(7),
+                    ContextPiece::I16(-7),
                     ContextPiece::Bytes(vec![9].into()),
+                ]),
+                ContextPiece::List(vec![
+                    ContextPiece::List(vec![]),
+                    ContextPiece::List(vec![ContextPiece::I8(-7)]),
                 ]),
             ]
         }
@@ -337,16 +465,44 @@ mod tests {
         #[test]
         fn is_the_same_value_from_a_frame_for_each_kind_and_width() {
             for piece in every_kind() {
-                let written = value(piece.clone());
-                let frame = recipher_frame::serde::to_vec(&written).expect("the value has a frame");
-                let read: Result<DynamicValue, _> =
-                    recipher_frame::serde::from_slice(frame.risky_ref());
-
                 assert_eq!(
-                    read.ok(),
-                    Some(written),
+                    from_a_frame(piece.clone()).ok(),
+                    Some(value(piece.clone())),
                     "{piece:?} should be read back from a frame as itself"
                 );
+            }
+        }
+
+        #[test]
+        fn is_the_type_that_was_written_for_each_width() {
+            for piece in seven_at_each_width() {
+                let read = from_a_frame(piece.clone())
+                    .expect("the value should be read back from a frame")
+                    .into_non_empty()
+                    .into_inner();
+
+                assert_eq!(
+                    std::mem::discriminant(&read),
+                    std::mem::discriminant(&piece),
+                    "{piece:?} should be read back as its own type, not as {read:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn is_another_value_for_each_width_of_one_number() {
+            let read: Vec<DynamicValue> = seven_at_each_width()
+                .into_iter()
+                .map(|piece| from_a_frame(piece).expect("the value should be read back"))
+                .collect();
+
+            for (index, one) in read.iter().enumerate() {
+                for other in &read[index + 1..] {
+                    assert_ne!(
+                        one, other,
+                        "the number 7 at two widths should be two values"
+                    );
+                }
             }
         }
 
@@ -354,8 +510,10 @@ mod tests {
         fn is_the_same_value_from_json_for_text_a_u64_and_a_negative_i64() {
             let pieces = [
                 ContextPiece::Text("acme".into()),
+                ContextPiece::U64(0),
                 ContextPiece::U64(7),
                 ContextPiece::U64(u64::MAX),
+                ContextPiece::I64(-1),
                 ContextPiece::I64(-7),
                 ContextPiece::I64(i64::MIN),
                 ContextPiece::List(vec![ContextPiece::Text("eu".into()), ContextPiece::U64(7)]),
@@ -376,107 +534,67 @@ mod tests {
 
         #[test]
         fn is_not_written_as_json_when_json_would_read_another_value() {
-            let pieces = [
-                ContextPiece::U32(7),
-                ContextPiece::I32(-7),
-                ContextPiece::I32(7),
-                ContextPiece::I64(7),
+            let mut pieces = vec![
                 ContextPiece::I64(0),
+                ContextPiece::I64(i64::MAX),
+                ContextPiece::I32(-7),
+                ContextPiece::I8(-7),
+                ContextPiece::I16(-7),
+                ContextPiece::I128(-7),
+                ContextPiece::I128(i128::MIN),
+                ContextPiece::U128(u128::MAX),
                 ContextPiece::Bytes(vec![1, 2, 3].into()),
                 ContextPiece::List(vec![ContextPiece::Text("eu".into()), ContextPiece::U32(7)]),
+                ContextPiece::List(vec![ContextPiece::Text("eu".into()), ContextPiece::U8(7)]),
             ];
+            pieces.extend(
+                seven_at_each_width()
+                    .into_iter()
+                    .filter(|piece| *piece != ContextPiece::U64(7)),
+            );
 
             for piece in pieces {
                 let refused = serde_json::to_string(&value(piece.clone())).err();
 
                 assert!(
-                    refused.is_some_and(|refused| refused.to_string().contains("no form in JSON")),
-                    "{piece:?} should not be written as JSON"
+                    refused.is_some_and(|refused| {
+                        let refused = refused.to_string();
+                        refused.contains("no form in JSON")
+                            && refused.contains("Write it to a frame")
+                    }),
+                    "{piece:?} should not be written as JSON, and the error should name a frame"
                 );
             }
         }
 
         #[test]
-        fn is_not_written_for_an_integer_of_8_or_16_bits() {
+        fn is_not_written_with_a_part_that_has_no_form_as_data() {
+            // The unit context and an encoded context are empty alone. In
+            // a list with an integer, they are a part of a value.
             let pieces = [
-                ContextPiece::U8(7),
-                ContextPiece::U16(7),
-                ContextPiece::I8(-7),
-                ContextPiece::I16(-7),
+                ContextPiece::List(vec![ContextPiece::U64(7), ContextPiece::Unit]),
+                ContextPiece::List(vec![
+                    ContextPiece::U64(7),
+                    ContextPiece::Encoded(vec![1, 2].into()),
+                ]),
             ];
 
             for piece in pieces {
                 let value = value(piece.clone());
                 let as_json = serde_json::to_string(&value).err().map(|e| e.to_string());
-                let as_a_frame = recipher_frame::serde::to_vec(&value).is_err();
+                // A frame does not print the message of the value.
+                let as_a_frame = recipher_frame::serde::to_vec(&value).err();
 
-                assert_eq!(
-                    as_json.as_deref(),
-                    Some("this value of a partition or a bind has no form as data"),
-                    "{piece:?} should not be written as JSON"
+                assert!(
+                    as_json.as_deref().is_some_and(|refused| refused
+                        .contains("this value of a partition or a bind has no form as data")),
+                    "{piece:?} should not be written as JSON, got: {as_json:?}"
                 );
-                assert!(as_a_frame, "{piece:?} should not be written to a frame");
+                assert!(
+                    as_a_frame.is_some(),
+                    "{piece:?} should not be written to a frame"
+                );
             }
-        }
-
-        #[test]
-        fn has_a_form_for_each_kind_that_the_reader_takes() {
-            for piece in every_kind() {
-                assert!(has_a_form(&piece), "{piece:?} should have a form as data");
-            }
-            for piece in [
-                ContextPiece::U8(7),
-                ContextPiece::U16(7),
-                ContextPiece::U128(7),
-                ContextPiece::I8(-7),
-                ContextPiece::I16(-7),
-                ContextPiece::I128(-7),
-                ContextPiece::List(vec![ContextPiece::Text("eu".into()), ContextPiece::U8(7)]),
-            ] {
-                assert!(!has_a_form(&piece), "{piece:?} should have no form as data");
-            }
-        }
-    }
-
-    mod given_an_integer_of_128_bits {
-        use super::*;
-
-        /// The error of writing `piece` as data.
-        fn refusal(piece: ContextPiece<'static>) -> Option<String> {
-            let value = DynamicValue::new(&piece).expect("an integer is not empty");
-            serde_json::to_value(&value)
-                .err()
-                .map(|refused| refused.to_string())
-        }
-
-        #[test]
-        fn has_no_form_as_data_when_it_is_unsigned() {
-            assert_eq!(
-                refusal(ContextPiece::U128(7)).as_deref(),
-                Some("this value of a partition or a bind has no form as data"),
-                "a `u128` should not be written as data"
-            );
-        }
-
-        #[test]
-        fn has_no_form_as_data_when_it_is_signed() {
-            assert_eq!(
-                refusal(ContextPiece::I128(-7)).as_deref(),
-                Some("this value of a partition or a bind has no form as data"),
-                "an `i128` should not be written as data"
-            );
-        }
-
-        #[test]
-        fn has_no_form_as_data_in_a_list() {
-            let list =
-                ContextPiece::List(vec![ContextPiece::Text("eu".into()), ContextPiece::U128(7)]);
-
-            assert_eq!(
-                refusal(list).as_deref(),
-                Some("this value of a partition or a bind has no form as data"),
-                "a list with a `u128` in it should not be written as data"
-            );
         }
     }
 }
