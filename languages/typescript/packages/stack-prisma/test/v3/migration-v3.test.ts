@@ -173,11 +173,16 @@ const PUBLISHED_MIGRATIONS = [
     // The baseline is the ONE migration whose baked digest tracks the
     // pinned release rather than a historical one, which is why the
     // lockstep test below has something to match.
+
+    // Both 3.1.0 directories were emitted a second time before 3.1.0 was
+    // published. More EQL changes had merged after the bake. So the bundle
+    // on the Version Packages branch was different from the baked one. The
+    // hash below moved from `74443423…`. The digest moved from `c9404de3…`.
     createdAt: '2026-07-14T20:10:24.325Z',
     migrationHash:
-      '744434233eeca3b6bfc7debd77a97d50d0ee37fb9e6c0bd9b882c8700805f980',
+      '69d43c211eab8f8fe30b433742a35ad21709496f023b0c09e09837c9c228a2c6',
     installSqlSha256:
-      'c9404de3dccd6702c7addf9fa748402e7de2ac11fb2b0f6a751d7ec3813d870a',
+      'fd5f49b83b2da6ea964bca14ca28bb1b7f3e1b3e2c5fb510c79b12d3a65a22d9',
   },
   {
     dirName: CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME,
@@ -186,13 +191,17 @@ const PUBLISHED_MIGRATIONS = [
 
     // This edge was re-emitted a third time before 3.1.0 published. It
     // gained the two steps that record and rebuild the customer's indexes.
-    // Its hash moved from `f7dba722…` to this one. The baseline did not
+    // Its hash moved from `f7dba722…` to `5e2c8b17…`. The baseline did not
     // change.
+    //
+    // It was re-emitted a fourth time with the baseline, from the bundle on
+    // the Version Packages branch. Its hash moved from `5e2c8b17…` to this
+    // one, and its steps did not change.
     createdAt: '2026-10-05T06:28:35.158Z',
     migrationHash:
-      '5e2c8b1719dc55187f2df6680358aab81ee2a099d5f5a18a6e91c4e05feaa8c3',
+      'ea0630613f8a2f82f85dbeaa99a34f71ab255d4bfe9ab6562d353ee9b229033b',
     installSqlSha256:
-      'c9404de3dccd6702c7addf9fa748402e7de2ac11fb2b0f6a751d7ec3813d870a',
+      'fd5f49b83b2da6ea964bca14ca28bb1b7f3e1b3e2c5fb510c79b12d3a65a22d9',
   },
   {
     dirName: CIPHERSTASH_V3_306_UPGRADE_MIGRATION_NAME,
@@ -699,10 +708,9 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
   })
 
   it('the 3.1.0 upgrade edge and the genesis edge both bake eql-3.1.0', () => {
-    // 3.1.0's SQL changes nothing but the version stamp (the release is for
-    // the Rust crate), so the stamp is what each edge's postcheck reads
-    // back — assert it in the baked bytes of both edges that install this
-    // release, and that no 3.0.6 stamp is left behind.
+    // Each edge's postcheck reads the version stamp back. So assert the
+    // stamp in the baked bytes of both edges that install this release.
+    // Also assert that no 3.0.6 stamp is left behind.
     for (const [name, ops] of [
       [CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME, v3Upgrade310Ops],
       [CIPHERSTASH_V3_BASELINE_MIGRATION_NAME, v3Ops],

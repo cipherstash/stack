@@ -174,7 +174,7 @@ const STALE_1_2_BASELINE_HASH =
  * only to show the fixtures are NOT the current artefact.
  */
 const SHIPPED_BASELINE_HASH =
-  '744434233eeca3b6bfc7debd77a97d50d0ee37fb9e6c0bd9b882c8700805f980'
+  '69d43c211eab8f8fe30b433742a35ad21709496f023b0c09e09837c9c228a2c6'
 
 /**
  * What `@cipherstash/stack-prisma@1.0.0` stored for the same directory. The

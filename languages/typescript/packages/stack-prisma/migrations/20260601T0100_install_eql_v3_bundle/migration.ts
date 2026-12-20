@@ -36,8 +36,8 @@
  * a new upgrade migration directory (see
  * `20260720T0000_upgrade_eql_v3_3_0_2`), never as an edit here.
  *
- * So far there have been four authorised re-emits, and one rewrite by
- * Prisma's upgrade scripts. This list records all five in full:
+ * So far there have been five authorised re-emits, and one rewrite by
+ * Prisma's upgrade scripts. This list records all six in full:
  *
  *   1. The first re-emit was before general availability (GA), on the 1.0
  *      release branch. The re-emit changed the class of the install
@@ -113,13 +113,27 @@
  *
  *      Every `migrationHash` changed in that rewrite, because the hash
  *      covers the stored envelope. This one changed from `cd203837…` to
- *      the current hash.
+ *      `74443423…`.
  *
  *      A consumer runs the same scripts, as Prisma's upgrade guide directs.
  *      The scripts turn the published 1.1.x and 1.2.x directories into the
  *      Prisma 8 form of what those releases contained. So a vendored copy
  *      still matches the record of that copy in a database. A run of the
  *      scripts confirmed this. Nothing in CI repeats that run.
+ *   6. The fifth re-emit was also for eql-3.1.0, before its release. More
+ *      EQL changes had merged after (4). The bundle now has about 1,060
+ *      more functions. Each one raises when a query operand is from
+ *      another domain. The comparison functions now name the schema of
+ *      their operator.
+ *
+ *      Encrypted JSON arrays also got fixes. The bundle grew from about
+ *      2.6 MB to about 3.5 MB.
+ *
+ *      Both 3.1.0 directories were emitted again, from the bundle on the
+ *      Version Packages branch. The embedded `installSqlSha256` changed
+ *      from `c9404de3…` to `fd5f49b8…`. This hash changed from `74443423…`
+ *      to the current hash. No published bytes changed, because (4) never
+ *      reached npm.
  *
  * Every re-emit changed the `migrationHash` and the embedded
  * `installSqlSha256`. To get a re-emitted install migration, a consumer
@@ -203,7 +217,7 @@ export default class M extends Migration {
         invariantId: CIPHERSTASH_V3_INVARIANTS.installBundle,
         target: { id: 'postgres' },
         precheck: [],
-        // The full ~1.7 MB install SQL, read from the installed
+        // The full install SQL, about 3.5 MB, read from the installed
         // `@cipherstash/eql` and digest-verified against its release
         // manifest at emit time. Baked so the migration hash covers the
         // exact bytes every consumer's apply will execute.

@@ -2,14 +2,18 @@
 /**
  * Upgrade an existing EQL v3 installation to the pinned 3.1.0 bundle.
  *
- * 3.1.0's install SQL changes two things. The first is the version stamp:
- * `eql_v3.version()` and the comment on the `eql_v3` schema. The second is
- * the ORE block comparator.
+ * 3.1.0's install SQL changes the version stamp: `eql_v3.version()` and the
+ * comment on the `eql_v3` schema. It also changes the ORE block comparator.
  *
  * The comparator now runs a constant number of operations, whatever two
  * values share. Ordering results are unchanged for well-formed values. A
  * block-ORE text value with a malformed term now raises on every
  * comparison. EQL's upgrade note U-001 describes that change.
+ *
+ * The bundle has the other SQL changes of EQL 3.1.0 too. A comparison of a
+ * column with a query operand from another domain now raises. The
+ * comparison functions name the schema of their operator. Encrypted JSON
+ * arrays have fixes. The EQL changelog lists each change.
  *
  * This edge was first emitted when only the stamp changed. It was re-emitted
  * before publication to bake the comparator.
@@ -21,6 +25,11 @@
  * matches the contract. The older upgrade edges are published, so they do
  * not have these steps.
  *
+ * This edge was re-emitted a fourth time before publication, with the
+ * baseline. More EQL changes had merged, so the bundle on the Version
+ * Packages branch was different from the baked one. The steps of this edge
+ * did not change.
+ *
  * A database that already recorded the earlier upgrade invariants must
  * still traverse this edge, or it stays on an older EQL surface. Fresh
  * databases never walk it. The baseline bakes 3.1.0 and carries this
@@ -31,10 +40,11 @@
  * A database that 1.0.0 or 1.1.x built is on eql-3.0.4. It walks the 3.0.5,
  * 3.0.6, and 3.1.0 edges, so one `migrate` installs the bundle three times.
  *
- * That longer walk has two limits. Each install holds about 6,500 locks
- * until the transaction commits. A PostgreSQL server with default settings
- * has enough lock memory for one install. The walk therefore stops with
- * `out of shared memory` until someone raises `max_locks_per_transaction`.
+ * That longer walk has two limits. This edge alone holds about 10,800
+ * locks until the transaction commits, and the three-edge walk holds about
+ * 30,000. A PostgreSQL server with default settings reserves memory for
+ * 6,400 locks. The walk therefore stops with `out of shared memory` until
+ * someone raises `max_locks_per_transaction`.
  *
  * The 3.0.5 and 3.0.6 edges also drop the customer's indexes. This edge
  * runs after them, so it finds no index to record. The README covers both
