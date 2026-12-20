@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { EncryptionClient } from '@cipherstash/stack/encryption'
-import { detectPrismaNext } from '@/commands/db/detect.js'
+import { detectPrismaProject } from '@/commands/db/detect.js'
 import {
   loadStashConfig,
   type ResolvedStashConfig,
@@ -200,16 +200,24 @@ async function tryLoadPrismaNextContext(
   stashConfig: ResolvedStashConfig,
 ): Promise<EncryptionContext | undefined> {
   const cwd = process.cwd()
-  if (!detectPrismaNext(cwd)) return undefined
+  const prismaKind = detectPrismaProject(cwd)
+  if (prismaKind === false) return undefined
+  // A project still on the Prisma Next preview has `prisma-next`, not
+  // `prisma`: name the command its install really has.
+  const prismaName = prismaKind === 'preview' ? 'Prisma Next' : 'Prisma 8'
+  const emitCommand =
+    prismaKind === 'preview'
+      ? '`prisma-next contract emit`'
+      : '`prisma contract emit`'
 
   const contractPath = PRISMA_NEXT_CONTRACT_CANDIDATES.map((candidate) =>
     path.resolve(cwd, candidate),
   ).find((candidate) => fs.existsSync(candidate))
   if (!contractPath) {
     console.error(
-      `Error: This looks like a Prisma 8 project, but no emitted contract was found.\n` +
+      `Error: This looks like a ${prismaName} project, but no emitted contract was found.\n` +
         `Searched: ${PRISMA_NEXT_CONTRACT_CANDIDATES.join(', ')}\n\n` +
-        'Run `prisma contract emit` first. (Or point "client" in stash.config.ts at an encryption client file to skip contract derivation.)',
+        `Run ${emitCommand} first. (Or point "client" in stash.config.ts at an encryption client file to skip contract derivation.)`,
     )
     process.exit(1)
   }
@@ -237,7 +245,7 @@ async function tryLoadPrismaNextContext(
   } catch (error) {
     console.error(
       'Error: Failed to load @cipherstash/stack-prisma / @cipherstash/stack from this project.\n' +
-        'Both must be installed to run encrypt commands against a Prisma 8 contract.\n',
+        `Both must be installed to run encrypt commands against a ${prismaName} contract.\n`,
     )
     console.error(error)
     process.exit(1)
@@ -274,7 +282,7 @@ async function tryLoadPrismaNextContext(
   if (schemas.length === 0) {
     console.error(
       `Error: No cipherstash-encrypted columns found in ${contractPath}.\n\n` +
-        'Declare at least one `cipherstash.*()` column in your contract and re-run `prisma contract emit`.',
+        `Declare at least one \`cipherstash.*()\` column in your contract and re-run ${emitCommand}.`,
     )
     process.exit(1)
   }

@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { messages } from '../../../../messages.js'
 import { createPrismaProvider } from '../prisma.js'
 
 describe('createPrismaProvider', () => {
@@ -9,6 +13,37 @@ describe('createPrismaProvider', () => {
     // referrer and what build-schema/install-eql branch on to force the
     // Prisma 8 integration.
     expect(provider.name).toBe('prisma')
+  })
+
+  it('leads with the upgrade for a project still on Prisma Next', () => {
+    // None of the Prisma 8 commands below exist on the preview.
+    const dir = mkdtempSync(join(tmpdir(), 'prisma-provider-'))
+    writeFileSync(join(dir, 'prisma-next.config.ts'), 'export default {}')
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir)
+    try {
+      const steps = provider.getNextSteps({}, 'pnpm')
+      expect(steps[0]).toContain('Upgrade to Prisma 8 first')
+      expect(steps[0]).toContain(messages.eql.prismaPreviewUpgrade)
+    } finally {
+      cwd.mockRestore()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('adds no upgrade step for a Prisma 8 project', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'prisma-provider-'))
+    writeFileSync(
+      join(dir, 'prisma.config.ts'),
+      "import { definePrismaConfig } from 'prisma/config'\nexport default definePrismaConfig({})\n",
+    )
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(dir)
+    try {
+      const steps = provider.getNextSteps({}, 'pnpm')
+      expect(steps.join('\n')).not.toContain('Upgrade to Prisma 8 first')
+    } finally {
+      cwd.mockRestore()
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('points at prisma migration plan + apply rather than stash eql install', () => {

@@ -1,3 +1,5 @@
+import { messages } from '../../../messages.js'
+import { detectPrismaProject } from '../../db/detect.js'
 import type { InitProvider } from '../types.js'
 import { execCommand, type PackageManager, runnerCommand } from '../utils.js'
 
@@ -25,7 +27,16 @@ export function createPrismaProvider(): InitProvider {
       // to run when its copy of the ORM packages is not the project's
       // (`CLI.SECOND_PACKAGE_COPY`), which a `pnpm dlx` copy never is.
       const prisma = `${execCommand(pm)} prisma`
+      // A project still on the Prisma Next preview has none of the commands
+      // below. Lead with the upgrade, which the rest depends on.
+      const upgradeFirst =
+        detectPrismaProject(process.cwd()) === 'preview'
+          ? [
+              `Upgrade to Prisma 8 first: this project is still on Prisma Next. ${messages.eql.prismaPreviewUpgrade}`,
+            ]
+          : []
       return [
+        ...upgradeFirst,
         'Declare encrypted columns in prisma/schema.prisma using cipherstash.TextSearch(), cipherstash.DateOrd(), …',
         'Register the extension: add `cipherstash` to `extensions` in prisma.config.ts',
         `Generate the contract: ${prisma} contract emit`,

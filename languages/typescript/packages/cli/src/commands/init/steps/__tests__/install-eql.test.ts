@@ -17,6 +17,8 @@ vi.mock('../../../db/detect.js', async (importOriginal) => ({
   // detectSupabase / detectDrizzle / detectPrismaNext undefined for anything
   // else that imports it. Nothing needs them today; this keeps it that way.
   ...(await importOriginal<typeof import('../../../db/detect.js')>()),
+  // Not a Prisma Next preview project unless a test says so.
+  detectPrismaProject: vi.fn(() => false),
   detectSupabaseProject: vi.fn(() => ({
     hasConfigToml: false,
     hasMigrationsDir: false,
@@ -52,9 +54,13 @@ vi.mock('@clack/prompts', () => ({
 import * as p from '@clack/prompts'
 import { CliExit } from '../../../../cli/exit.js'
 import { isInteractive } from '../../../../config/tty.js'
+import { messages } from '../../../../messages.js'
 import { ensureEncryptionClient } from '../../../db/client-scaffold.js'
 import { offerStashConfig } from '../../../db/config-scaffold.js'
-import { detectSupabaseProject } from '../../../db/detect.js'
+import {
+  detectPrismaProject,
+  detectSupabaseProject,
+} from '../../../db/detect.js'
 import { installCommand } from '../../../db/install.js'
 import { eqlMigrationCommand } from '../../../eql/migration.js'
 import { findExistingEqlMigration } from '../../../eql/supabase-migration.js'
@@ -198,6 +204,26 @@ describe('installEqlStep', () => {
       expect(installCommand).not.toHaveBeenCalled()
       expect(eqlMigrationCommand).not.toHaveBeenCalled()
       expect(result.eqlInstalled).toBe(false)
+    })
+
+    it('tells a project still on Prisma Next to upgrade before `prisma db migrate`', async () => {
+      // The preview has no `prisma db migrate`. Reporting the skip as a
+      // success and naming that command would send it to a dead end.
+      vi.mocked(detectPrismaProject).mockReturnValueOnce('preview')
+
+      const result = await installEqlStep.run(
+        { integration: 'prisma-next' } as unknown as InitState,
+        { name: 'prisma' } as unknown as InitProvider,
+      )
+
+      expect(installCommand).not.toHaveBeenCalled()
+      expect(result.eqlInstalled).toBe(false)
+      expect(p.log.success).not.toHaveBeenCalled()
+      const warning = String(vi.mocked(p.log.warn).mock.calls[0]?.[0])
+      expect(warning).toContain(messages.eql.prismaPreviewUpgrade)
+      expect(warning.indexOf('Upgrading from Prisma Next 0.17')).toBeLessThan(
+        warning.indexOf('prisma db migrate'),
+      )
     })
   })
 

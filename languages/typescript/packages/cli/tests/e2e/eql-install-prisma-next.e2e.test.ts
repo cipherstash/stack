@@ -35,4 +35,18 @@ describe('stash eql install — Prisma 8 guard', () => {
     expect(out).toContain('prisma db migrate')
     expect(out).toContain('--force')
   })
+
+  it('names the preview command and the upgrade for a project still on Prisma Next', async () => {
+    writeFileSync(join(dir, 'prisma-next.config.ts'), 'export default {}\n')
+
+    const r = await runPiped(['eql', 'install'], { cwd: dir, timeoutMs: 15000 })
+
+    expect(r.timedOut).toBe(false)
+    expect(r.exitCode).toBe(1)
+    const out = r.stdout + r.stderr
+    expect(out).toContain(messages.eql.prismaPreviewDetected)
+    expect(out).toContain('prisma-next migrate')
+    expect(out).toContain('Upgrading from Prisma Next 0.17')
+    expect(out).not.toContain('prisma db migrate')
+  })
 })

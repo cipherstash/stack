@@ -104,6 +104,19 @@ export const messages = {
      * actionable command + `--force` note are appended at the call site.
      */
     prismaNextDetected: 'This looks like a Prisma 8 project',
+    /**
+     * The same guard's leader for a project still on Prisma Next, the preview
+     * Prisma 8 grew out of. It has the `prisma-next` command and none of
+     * Prisma 8's, so the call site names that command and points at the
+     * upgrade.
+     */
+    prismaPreviewDetected: 'This looks like a Prisma Next project',
+    /**
+     * Where a Prisma Next project is sent to move to Prisma 8. Appended
+     * wherever the CLI recognises one.
+     */
+    prismaPreviewUpgrade:
+      'Prisma Next is now Prisma 8, and current releases of @cipherstash/stack-prisma need Prisma 8. To move, follow "Upgrading from Prisma Next 0.17" in the @cipherstash/stack-prisma README.',
     /** `stash eql migration` with no `--drizzle`/`--supabase`/`--prisma` target. */
     migrationNeedsTarget:
       'Specify a target: `stash eql migration --drizzle` for a Drizzle project, or `stash eql migration --supabase` to write into supabase/migrations/ (or `--prisma`).',

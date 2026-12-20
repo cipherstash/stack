@@ -8,7 +8,7 @@ import {
   quoteIdent,
 } from '@cipherstash/migrate'
 import * as p from '@clack/prompts'
-import { detectDrizzle, detectPrismaNext } from '@/commands/db/detect.js'
+import { detectDrizzle, detectPrismaProject } from '@/commands/db/detect.js'
 import { BackfillConfigError } from '@/commands/encrypt/backfill.js'
 import { fetchPhysicalColumns } from '@/commands/encrypt/lib/db-readers.js'
 import {
@@ -225,7 +225,8 @@ export async function decryptPlanCommand(options: DecryptPlanOptions = {}) {
     }
 
     const sql = buildAddPlaintextSql(options.table, toAdd)
-    if (detectPrismaNext(cwd)) {
+    const prismaKind = detectPrismaProject(cwd)
+    if (prismaKind !== false) {
       p.note(
         toAdd
           .map(
@@ -233,7 +234,9 @@ export async function decryptPlanCommand(options: DecryptPlanOptions = {}) {
               `  ${pair.plaintextColumn}: a plain (non-cipherstash) field mapping to Postgres ${pair.mapping.sqlType}, optional`,
           )
           .join('\n'),
-        'Prisma 8 contract change',
+        prismaKind === 'preview'
+          ? 'Prisma Next contract change'
+          : 'Prisma 8 contract change',
       )
     }
 

@@ -13,9 +13,11 @@ const fsMocks = vi.hoisted(() => ({
 }))
 vi.mock('node:fs', () => ({ default: fsMocks }))
 
-const detectPrismaNextMock = vi.hoisted(() => vi.fn(() => false))
+const detectPrismaProjectMock = vi.hoisted(() =>
+  vi.fn<() => 'prisma8' | 'preview' | false>(() => false),
+)
 vi.mock('@/commands/db/detect.js', () => ({
-  detectPrismaNext: detectPrismaNextMock,
+  detectPrismaProject: detectPrismaProjectMock,
   detectDrizzle: vi.fn(() => false),
 }))
 
@@ -130,7 +132,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   fsMocks.existsSync.mockImplementation(() => false)
   fsMocks.readFileSync.mockImplementation(() => '{}')
-  detectPrismaNextMock.mockReturnValue(false)
+  detectPrismaProjectMock.mockReturnValue(false)
   deriveStackSchemasV3Mock.mockReturnValue([])
 })
 
@@ -150,7 +152,7 @@ describe('loadEncryptionContext — Prisma 8 contract derivation', () => {
   })
 
   it('derives tables and client from contract.json in a Prisma 8 project', async () => {
-    detectPrismaNextMock.mockReturnValue(true)
+    detectPrismaProjectMock.mockReturnValue('prisma8')
     fsMocks.existsSync.mockImplementation((p: string) =>
       p.endsWith('src/prisma/contract.json'),
     )
@@ -167,7 +169,7 @@ describe('loadEncryptionContext — Prisma 8 contract derivation', () => {
   })
 
   it('errors with `contract emit` guidance when no contract.json exists', async () => {
-    detectPrismaNextMock.mockReturnValue(true)
+    detectPrismaProjectMock.mockReturnValue('prisma8')
     const exit = spyExit()
     const consoleError = spyConsoleError()
 
@@ -180,11 +182,28 @@ describe('loadEncryptionContext — Prisma 8 contract derivation', () => {
     consoleError.mockRestore()
   })
 
+  // A project still on the Prisma Next preview has no `prisma` command. It
+  // must be handed the command its install has, as it was before Prisma 8.
+  it('names `prisma-next contract emit` for a project still on the preview', async () => {
+    detectPrismaProjectMock.mockReturnValue('preview')
+    const exit = spyExit()
+    const consoleError = spyConsoleError()
+
+    await expect(loadEncryptionContext()).rejects.toThrow('process.exit:1')
+    const message = String(consoleError.mock.calls[0]?.[0])
+    expect(message).toContain('This looks like a Prisma Next project')
+    expect(message).toContain('`prisma-next contract emit`')
+    expect(message).not.toContain('`prisma contract emit`')
+
+    exit.mockRestore()
+    consoleError.mockRestore()
+  })
+
   // `deriveStackSchemasV3` comes from a jiti import, so its array return type
   // is an assertion. A version skew that reshaped the export must not reach the
   // `.length` read as a bare TypeError (#819 review).
   it('errors when deriveStackSchemasV3 returns a non-array', async () => {
-    detectPrismaNextMock.mockReturnValue(true)
+    detectPrismaProjectMock.mockReturnValue('prisma8')
     fsMocks.existsSync.mockImplementation((p: string) =>
       p.endsWith('src/prisma/contract.json'),
     )
@@ -206,7 +225,7 @@ describe('loadEncryptionContext — Prisma 8 contract derivation', () => {
   // escape as a raw stack trace rather than this function's guided message
   // (#819 review).
   it('errors with a credentials hint when Encryption() throws', async () => {
-    detectPrismaNextMock.mockReturnValue(true)
+    detectPrismaProjectMock.mockReturnValue('prisma8')
     fsMocks.existsSync.mockImplementation((p: string) =>
       p.endsWith('src/prisma/contract.json'),
     )
@@ -226,7 +245,7 @@ describe('loadEncryptionContext — Prisma 8 contract derivation', () => {
   })
 
   it('errors when the contract has no cipherstash columns', async () => {
-    detectPrismaNextMock.mockReturnValue(true)
+    detectPrismaProjectMock.mockReturnValue('prisma8')
     fsMocks.existsSync.mockImplementation((p: string) =>
       p.endsWith('prisma/contract.json'),
     )
@@ -246,7 +265,7 @@ describe('loadEncryptionContext — Prisma 8 contract derivation', () => {
 
 describe('backfillCommand — cs_migrations bootstrap', () => {
   it('installs the migrations schema before running the backfill', async () => {
-    detectPrismaNextMock.mockReturnValue(true)
+    detectPrismaProjectMock.mockReturnValue('prisma8')
     fsMocks.existsSync.mockImplementation((p: string) =>
       p.endsWith('src/prisma/contract.json'),
     )
@@ -272,7 +291,7 @@ describe('backfillCommand — cs_migrations bootstrap', () => {
   // which deliberately prints only "Backfill failed (…)" — the opaque message
   // the bootstrap exists to remove (#819 review).
   it('explains a bootstrap failure instead of the generic "Backfill failed"', async () => {
-    detectPrismaNextMock.mockReturnValue(true)
+    detectPrismaProjectMock.mockReturnValue('prisma8')
     fsMocks.existsSync.mockImplementation((p: string) =>
       p.endsWith('src/prisma/contract.json'),
     )
