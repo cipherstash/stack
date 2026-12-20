@@ -33,10 +33,11 @@
  *      `encryptQuery({ queryType })` instead of the storage
  *      `bulkEncrypt` path;
  *   3. binds the envelope as a `pg/text@1` `ParamRef`. Deliberately NOT
- *      the column's own v3 codec: the Postgres renderer emits
- *      `$N::<nativeType>` for any codec-bound param, and the column
- *      codec's nativeType is the STORAGE domain (`public.eql_v3_*`) —
- *      whose CHECK a query term fails. `pg/text@1` renders a bare `$N`
+ *      the column's own v3 codec: that codec's data type is the STORAGE
+ *      domain (`public.eql_v3_*`), and a param bound to it is sent
+ *      uncast for Postgres to parse with the domain's own input
+ *      function (see `../extension-metadata/data-types.ts`), whose
+ *      CHECK a query term fails. `pg/text@1` also renders a bare `$N`
  *      (text is planner-inferrable), the template supplies the
  *      `::eql_v3.query_<domain>` cast, and the driver value at execute
  *      time is the query term's JSONB text — a string, so the codec is

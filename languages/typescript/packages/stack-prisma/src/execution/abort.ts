@@ -5,15 +5,15 @@
  * components/runtime`) constructs the canonical `RUNTIME.ABORTED`
  * envelope (`code === 'RUNTIME.ABORTED'`, `category === 'RUNTIME'`,
  * `details.phase`, `cause`) but its `phase` parameter is typed as
- * the framework`s closed `RuntimeAbortedPhase` union — `encode`,
- * `decode`, `stream`, `beforeExecute`, `afterExecute`, `onRow`. Those
+ * the framework`s `RuntimeAbortedPhase` union — `encode`, `decode`,
+ * `stream`, `beforeEncode`, `onRow` in Prisma 8. Those
  * tags describe phases of `runtime.execute()` itself (see ADR 207`s
  * "Where the runtime observes abort" table); cipherstash`s async
  * observation points sit one layer outside the framework runtime:
  *
  *   - `bulk-encrypt`  — the bulk-encrypt middleware`s SDK round-trip
- *     inside `beforeExecute`. Conceptually a sub-phase of the
- *     framework`s `beforeExecute`, but tag-wise distinct so callers
+ *     inside `beforeEncode`. Conceptually a sub-phase of the
+ *     framework`s `beforeEncode`, but tag-wise distinct so callers
  *     can attribute the abort to the cipherstash SDK call rather
  *     than to a generic middleware step.
  *   - `decrypt`       — the single-cell `EncryptedString#decrypt()`

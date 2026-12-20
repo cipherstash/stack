@@ -165,7 +165,7 @@ describe('CipherstashV3CellCodec — toWire (plain JSONB)', () => {
     expect(encoded as string).not.toMatch(/^\(/)
   })
 
-  it('passes a pre-serialised JSONB string through unchanged (middleware two-pass)', async () => {
+  it('passes the JSONB string the middleware left through unchanged', async () => {
     const codec = codecFor(
       createV3CodecDescriptors(emptySdk()),
       'cipherstash/eql-v3/eql_v3_text_eq@1',
@@ -173,18 +173,36 @@ describe('CipherstashV3CellCodec — toWire (plain JSONB)', () => {
     expect(await codec.toWire('{"c":"enc"}', callCtx)).toBe('{"c":"enc"}')
   })
 
-  it('returns the envelope unchanged when it has no ciphertext yet (pre-encrypt sentinel)', async () => {
+  it('throws when an unencrypted envelope arrives although the middleware exists', async () => {
     const sdk = emptySdk()
-    // The sentinel path is only legitimate once the middleware is wired
-    // against this SAME sdk — that is what promises a second pass will
-    // fill in the ciphertext. Register it the way production does.
+    // The middleware runs in `beforeEncode`, before `toWire`, and leaves a
+    // string behind. An envelope with no ciphertext here means it did not
+    // run for this statement: left out of `postgres({ middleware })`, or a
+    // caller that encodes without middleware, as `planContentHash` does.
+    // Returning the envelope would send its `toJSON` placeholder.
     bulkEncryptMiddlewareV3(sdk)
     const codec = codecFor(
       createV3CodecDescriptors(sdk),
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
     const preEncrypt = EncryptedString.from('plaintext')
-    expect(await codec.toWire(preEncrypt, callCtx)).toBe(preEncrypt)
+
+    const error = await codec.toWire(preEncrypt, callCtx).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    )
+
+    expect(error).toMatchObject({
+      code: 'RUNTIME.ENCODE_FAILED',
+      details: {
+        codecId: 'cipherstash/eql-v3/eql_v3_text_eq@1',
+        reason: 'cipherstash-bulk-encrypt-middleware-did-not-run',
+      },
+    })
+    const message = String((error as Error).message)
+    expect(message).toContain('middleware: cipherstash.middleware')
+    expect(message).toContain('planContentHash')
+    expect(message).not.toContain('plaintext')
   })
 
   it('throws a wiring diagnostic when the sdk has no bulk-encrypt middleware registered', async () => {

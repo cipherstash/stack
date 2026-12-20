@@ -1,8 +1,10 @@
 /**
  * What happens to a consumer who keeps a `migrations/cipherstash/` directory
  * generated against `@cipherstash/stack-prisma@1.0.0`, `@1.1.x` or `@1.2.x`
- * and upgrades the package underneath it, instead of deleting the directory
- * and running `prisma migration plan` again as the README says.
+ * and upgrades the package underneath it. That is the supported path: the
+ * README's "Keeping `migrations/cipherstash/` current" says to keep the
+ * directory and run `prisma contract emit`, which copies in the migrations
+ * the new package adds (`prisma migration plan` does the same copy).
  *
  * The baseline (`20260601T0100_install_eql_v3_bundle`) has been re-emitted
  * after publication twice. 1.0.0, 1.1.0 and 1.1.1 ship the eql-3.0.4

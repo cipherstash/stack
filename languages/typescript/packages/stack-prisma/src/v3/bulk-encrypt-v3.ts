@@ -66,9 +66,11 @@ import { v3ToDriver } from './wire-v3'
  * (v3) runtime extension is the expected pattern.
  */
 export function bulkEncryptMiddlewareV3(sdk: CipherstashSdk): SqlMiddleware {
-  // Mark this sdk as wired up so the codec's `encode` can distinguish
-  // "happy path: middleware will run later and fill in the ciphertext"
-  // from "misconfig: this sdk has no middleware registered". See
+  // Mark this sdk as wired up. `beforeEncode` below runs before the codec's
+  // `toWire`, so on a statement this middleware sees, the codec only ever
+  // gets the JSONB text. When the codec does get an unencrypted envelope,
+  // this mark tells it which mistake to report: no middleware for the sdk
+  // at all, or one that did not run. See
   // `../execution/middleware-registry.ts`.
   markBulkEncryptMiddlewareRegistered(sdk)
   return {

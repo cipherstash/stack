@@ -121,10 +121,6 @@ export class CipherstashV3CellCodec<
 > extends CodecImpl<string, readonly CodecTrait[], unknown, E> {
   readonly #sdk: CipherstashSdk
   readonly #fromInternal: FromInternal
-  // Memo: once this SDK is known-registered it can never become
-  // unregistered (the registry is add-only), so the WeakSet lookup is
-  // paid once per codec rather than once per encoded cell.
-  #middlewareCheckPassed = false
   // Distinct `payload-identifier → projected-column` mismatches already
   // warned about, so the routing-disagreement diagnostic fires once per
   // distinct mismatch rather than once per decoded cell (see `decode`).
@@ -141,11 +137,11 @@ export class CipherstashV3CellCodec<
   }
 
   async toWire(value: E, _ctx: SqlCodecCallContext): Promise<unknown> {
-    // The v3 bulk-encrypt middleware runs in `beforeEncode` and has
-    // already replaced the param with the JSONB text by the time the
-    // runtime encodes it — pass a pre-serialised string through.
-    // If we still hold an envelope, serialise its stamped ciphertext, or
-    // return the envelope itself as the not-encrypted-yet sentinel.
+    // The v3 bulk-encrypt middleware runs in `beforeEncode`, before the
+    // runtime encodes anything, and has already replaced the param with the
+    // JSONB text: pass a pre-serialised string through. An envelope that
+    // still carries its ciphertext (decoded from a `SELECT`, or encrypted by
+    // an earlier statement) is serialised from that.
     if (typeof value === 'string') {
       return value
     }
@@ -153,38 +149,56 @@ export class CipherstashV3CellCodec<
       return value
     }
     const handle = value.expose()
-    if (handle.ciphertext === undefined) {
-      // Misconfig diagnostic: an SDK-bound codec seeing an envelope with
-      // no ciphertext means no `bulkEncryptMiddlewareV3(sdk)` was
-      // constructed against this same SDK, so nothing encrypts it. Throw at the
-      // codec boundary with a copy-pasteable wiring snippet rather than
-      // letting the envelope reach the pg driver, where it surfaces as
-      // an opaque serialise error.
-      if (!this.#middlewareCheckPassed) {
-        if (!isBulkEncryptMiddlewareRegistered(this.#sdk)) {
-          throw runtimeError(
-            'RUNTIME.ENCODE_FAILED',
-            `cipherstash ${this.descriptor.codecId}: encrypted column value has not been encrypted, ` +
-              'and no `bulkEncryptMiddlewareV3(sdk)` has been registered with this SDK. ' +
-              'Wire it up alongside the extension descriptor:\n\n' +
-              '  postgres({\n' +
-              '    contract,\n' +
-              '    extensions: [createCipherstashV3RuntimeDescriptor({ sdk })],\n' +
-              '    middleware:  [bulkEncryptMiddlewareV3(sdk)],\n' +
-              '  });\n\n' +
-              'Both must close over the SAME `sdk` reference. See the @cipherstash/stack-prisma README for the full wiring example.',
-            {
-              codecId: this.descriptor.codecId,
-              reason: 'cipherstash-bulk-encrypt-middleware-not-registered',
-              envelopeRouting: { table: handle.table, column: handle.column },
-            },
-          )
-        }
-        this.#middlewareCheckPassed = true
-      }
-      return value
+    if (handle.ciphertext !== undefined) {
+      return v3ToDriver(handle.ciphertext)
     }
-    return v3ToDriver(handle.ciphertext)
+    // An envelope with no ciphertext has no wire form, and nothing runs
+    // after this to give it one. Returning it would hand the driver the
+    // envelope's opaque `toJSON` placeholder: Postgres refuses that with a
+    // domain error that names neither the cause nor the fix, and a content
+    // hash taken over it would be the same for every plaintext. So throw
+    // here, and say which of the two causes it is.
+    const details = {
+      codecId: this.descriptor.codecId,
+      envelopeRouting: { table: handle.table, column: handle.column },
+    }
+    if (!isBulkEncryptMiddlewareRegistered(this.#sdk)) {
+      throw runtimeError(
+        'RUNTIME.ENCODE_FAILED',
+        `cipherstash ${this.descriptor.codecId}: encrypted column value has not been encrypted, ` +
+          'and no `bulkEncryptMiddlewareV3(sdk)` has been registered with this SDK. ' +
+          'Wire it up alongside the extension descriptor:\n\n' +
+          '  postgres({\n' +
+          '    contract,\n' +
+          '    extensions: [createCipherstashV3RuntimeDescriptor({ sdk })],\n' +
+          '    middleware:  [bulkEncryptMiddlewareV3(sdk)],\n' +
+          '  });\n\n' +
+          'Both must close over the SAME `sdk` reference. See the @cipherstash/stack-prisma README for the full wiring example.',
+        {
+          ...details,
+          reason: 'cipherstash-bulk-encrypt-middleware-not-registered',
+        },
+      )
+    }
+    throw runtimeError(
+      'RUNTIME.ENCODE_FAILED',
+      `cipherstash ${this.descriptor.codecId}: encrypted column value has not been encrypted. ` +
+        'The bulk-encrypt middleware for this SDK exists but did not run for this statement. ' +
+        'Pass it to the runtime that sends the statement:\n\n' +
+        '  const cipherstash = await cipherstashFromStack({ contractJson });\n' +
+        '  postgres({\n' +
+        '    contract,\n' +
+        '    extensions: cipherstash.extensions,\n' +
+        '    middleware: cipherstash.middleware,\n' +
+        '  });\n\n' +
+        'A statement encoded without its middleware fails the same way. ' +
+        "Prisma's `planContentHash(plan)` is one: it encodes without `beforeEncode`, " +
+        'so a plan holding a value that is not encrypted yet has no content hash.',
+      {
+        ...details,
+        reason: 'cipherstash-bulk-encrypt-middleware-did-not-run',
+      },
+    )
   }
 
   /**

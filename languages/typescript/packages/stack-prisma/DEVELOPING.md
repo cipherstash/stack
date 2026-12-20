@@ -98,7 +98,7 @@ bijection, never a prettified transform. It exports:
   codec layer still decodes);
 - `EXPOSED_DOMAIN_ENTRIES` — the catalog minus `*_ord_ore` (the domains
   that get an authoring constructor);
-- `V3_FACTORY_BY_NATIVE_TYPE` / `toV3CodecId` — the `(codec id) ⟺
+- `V3_FACTORY_BY_CODEC_ID` / `toV3CodecId` — the `(codec id) ⟺
   (public.* domain)` bijection used by schema derivation;
 - `envelopeTypeNameForCastAs` — maps a domain's `cast_as` to the envelope
   class name that decodes it (numeric family → `EncryptedNumber`, bigint
@@ -175,7 +175,7 @@ that define the v3 wire:
   per-column option.
 
 The params shape matches the static `{ castAs, capabilities }` block v3
-authoring emits. `encode` reads the ciphertext off the handle; `decode`
+authoring emits. `toWire` reads the ciphertext off the handle; `fromWire`
 constructs the per-`castAs` envelope via `envelopeTypeNameForCastAs`.
 
 ### v3 data types — `cipherstashV3DataTypes`
@@ -252,40 +252,48 @@ without importing the operator registry into the middleware/SDK:
    back as JSONB and is NOT stamped onto the envelope's ciphertext slot
    (a query term is not the cell's storage ciphertext).
 
-## Write-path lifecycle — two-pass codec encode + middleware rewrite
+## Write-path lifecycle — the middleware encrypts, then the codec passes it through
 
-The SQL family runtime calls `encode` (in `lower`/`encodeParams`)
-**before** the `beforeExecute` middleware chain, so the codec cannot read
-`handle.ciphertext` during `encode` on the write path — the envelope only
-carries plaintext at that point. The package handles this as a deliberate
-two-pass design:
+Prisma 8 runs a statement's `beforeEncode` middleware chain **before** it
+encodes any parameter (`prepareOperation` in the SQL runtime), so the write
+path is one pass in two steps:
 
-1. **First pass — `CipherstashV3CellCodec#encode`.** With
-   `handle.ciphertext === undefined` the codec returns the envelope
-   itself as the pre-encrypt sentinel (a bare string or `null`/`undefined`
-   passes straight through); the second-pass middleware fills in the
-   ciphertext. That sentinel is only legitimate if a second pass is
-   actually coming, so `encode` first consults the per-SDK
-   `middleware-registry` WeakSet that `bulkEncryptMiddlewareV3(sdk)`
-   marks its SDK in. An unregistered SDK means the two-pass flow can
-   never complete, so the codec raises `RUNTIME.ENCODE_FAILED` with a
-   copy-pasteable wiring snippet rather than letting the envelope reach
-   the pg driver as an opaque serialise error. The check is memoised per
-   codec (the registry is add-only), so it costs one WeakSet lookup, not
-   one per cell.
-2. **Second pass — `bulkEncryptMiddlewareV3#beforeExecute`.** Walks the
-   lowered AST to stamp `(table, column)` routing keys
-   (`stampRoutingKeysFromAst`, version-neutral, shared from
-   `src/execution/routing.ts`), collects every v3-codec'd envelope and
-   every marked query term, groups by `(table, column)`, issues one
-   `sdk.bulkEncrypt(...)` per group, and calls `params.replaceValues(...)`
-   with the plain-JSONB wire text. Storage envelopes get their ciphertext
-   slot stamped (plaintext retained) for follow-on reuse; query terms do
-   not.
+1. **`bulkEncryptMiddlewareV3#beforeEncode`.** Walks the lowered AST to stamp
+   `(table, column)` routing keys (`stampRoutingKeysFromAst`,
+   version-neutral, shared from `src/execution/routing.ts`), collects every
+   v3-codec'd envelope and every marked query term, groups by
+   `(table, column)`, issues one `sdk.bulkEncrypt(...)` per group, and calls
+   `params.replaceValues(...)` with the plain-JSONB wire text. Storage
+   envelopes get their ciphertext slot stamped (plaintext retained) for
+   follow-on reuse; query terms do not.
+2. **`CipherstashV3CellCodec#toWire`.** Receives the JSONB text the
+   middleware put there and passes it through, as it does `null` and
+   `undefined`. An envelope that still carries ciphertext (just decoded from a
+   `SELECT`, or encrypted by an earlier statement) is serialised from it.
 
-The read path degenerates to a single pass — when `handle.ciphertext` is
-already set (just decoded from a `SELECT`, or carried across queries),
-`encode` returns the wire format directly.
+An envelope that reaches `toWire` with **no** ciphertext has no wire form, and
+nothing runs afterwards to give it one. The codec throws
+`RUNTIME.ENCODE_FAILED` and never returns the envelope: the driver would send
+its opaque `toJSON` placeholder, which Postgres refuses with a domain error
+that names neither cause nor fix. The per-SDK `middleware-registry` WeakSet,
+which `bulkEncryptMiddlewareV3(sdk)` marks its SDK in, picks the message:
+
+- **Not registered** (`reason:
+  'cipherstash-bulk-encrypt-middleware-not-registered'`): no middleware was
+  ever built for this SDK. The message carries the wiring snippet.
+- **Registered, but did not run**
+  (`reason: 'cipherstash-bulk-encrypt-middleware-did-not-run'`): the app built
+  one, as `cipherstashFromStack` does, and left it out of
+  `postgres({ middleware })`; or the statement was encoded without its
+  middleware. Prisma's `planContentHash(plan)` is the one such caller: it is
+  documented to encode "without `beforeEncode`". A plan holding a value that
+  is not encrypted yet therefore has no content hash, which is deliberate. A
+  hash over the placeholder would be the same for every plaintext.
+
+Until Prisma 8 the order was the other way round (`encode` ran before a
+`beforeExecute` chain), and the codec returned the bare envelope as a
+"not encrypted yet" marker for a second pass to fill in. No second pass
+exists any more.
 
 Tests pin both halves and the jurisdiction split:
 `test/v3/bulk-encrypt-v3.test.ts` covers the wire-format `replaceValues`
@@ -297,7 +305,7 @@ params are invisible to the middleware.
 `cipherstashFromStack({ contractJson })` (`src/stack/from-stack-v3.ts`) is
 the one-call factory: it derives the v3 encryption schemas from the
 contract (`deriveStackSchemasV3` — one `public.eql_v3_*` domain per
-column, selected by `nativeType` via `V3_FACTORY_BY_NATIVE_TYPE`),
+column, selected by codec id via `V3_FACTORY_BY_CODEC_ID`),
 constructs the `@cipherstash/stack` `Encryption` client, adapts it to
 `CipherstashSdk` (`src/v3/sdk-adapter-v3.ts`), and returns ready-to-spread
 `extensions` / `middleware` for `postgres({...})`. It rejects a
@@ -366,12 +374,17 @@ bump (`PN-MIG-5002`).
 **Published migration directories are immutable — DO NOT re-emit them.**
 Their bytes live in consumers' repos and database ledgers; `migration-v3.test.ts`
 freezes each one's `migrationHash` and baked-SQL digest, and re-emitting
-would rewrite content-addressed history. The one rewrite there has been is the
-move to Prisma 8, which reads none of the Prisma Next 0.17 files: Prisma's own
-upgrade scripts rewrote every directory here, and they rewrite a consumer's
+would rewrite content-addressed history. The install directory has been
+rewritten five times all the same, and its `migration.ts` header records each
+one. Four were re-emits that moved the baked EQL bundle (to eql-3.0.4, 3.0.5,
+3.0.6 and 3.1.0). The fifth is the move to Prisma 8, and it is the only one
+that touched all six directories and the only one not made by this package's
+own emit: Prisma 8 reads none of the Prisma Next 0.17 files, so Prisma's own
+upgrade scripts rewrote every directory here. They rewrite a consumer's
 vendored copy to the same bytes, so the two still agree
-(`test/v3/stale-vendored-space.test.ts` records the run that showed it). The
-baked SQL did not change. An EQL version bump ships as a NEW
+(`test/v3/stale-vendored-space.test.ts` records the run that showed it; no
+test in CI repeats it). The baked SQL did not change, and neither did any
+`installSqlSha256`. An EQL version bump ships as a NEW
 `migrations/<ts>_upgrade_eql_v3_<x>_<y>_<z>/` directory carrying a fresh
 invariant (modelled on `20260720T0000_upgrade_eql_v3_3_0_2`), never as an
 edit to an existing one.
@@ -433,7 +446,7 @@ stays free of upstream-specific types.
 
 ### `decryptAll(rows, opts?)` — opt-in read-side amortisation
 
-`decode` returns envelopes that defer their SDK round-trip until
+`fromWire` returns envelopes that defer their SDK round-trip until
 `.decrypt()` is awaited, keeping SELECT plans cheap. `decryptAll(rows)`
 (`src/execution/decrypt-all.ts`) is the read-side amortisation: it walks
 the result graph (arrays, objects, nested envelopes; cycle-safe; skips
@@ -518,9 +531,9 @@ alongside.
 
 ### Codec runtime & operators
 
-- One v3 codec descriptor per catalog domain, each targeting its concrete
-  `public.eql_v3_*` native type, wired to the plain-JSONB wire — never a
-  composite literal. `decode` builds the right envelope via
+- One v3 codec descriptor per catalog domain, each bound to the data type
+  of its `public.eql_v3_*` domain and wired to the plain-JSONB wire — never
+  a composite literal. `fromWire` builds the right envelope via
   `envelopeTypeNameForCastAs`. No v3 descriptor advertises a framework
   built-in trait (`test/equality-trait-removal.test.ts`,
   `test/v3/runtime-v3.test.ts`).

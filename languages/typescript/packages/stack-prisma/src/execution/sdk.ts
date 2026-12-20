@@ -11,7 +11,7 @@
  *   - `decrypt`     — single-cell read used by `EncryptedString#decrypt()`
  *                     when the user opts out of bulk decryption.
  *   - `bulkEncrypt` — write-side coalesced encrypt; the bulk-encrypt
- *                     middleware calls this from `beforeExecute`.
+ *                     middleware calls this from `beforeEncode`.
  *   - `bulkDecrypt` — read-side coalesced decrypt; `decryptAll` calls
  *                     this from a recursive walker.
  *

@@ -26,7 +26,8 @@
  * copy. An EQL version bump ships as a NEW upgrade migration directory
  * (see `20260720T0000_upgrade_eql_v3_3_0_2`), never as an edit here.
  *
- * FOUR authorized re-emits have happened, all recorded here in full:
+ * FOUR authorized re-emits have happened, and one rewrite by Prisma's
+ * upgrade scripts, all recorded here in full:
  *
  *   1. Pre-GA, on the 1.0 release branch: the install op was reclassified
  *      `data` → `additive`, the baked bundle was bumped to eql-3.0.4, and
@@ -73,12 +74,26 @@
  *      to bake it (`f92f5be5…` → the current hash). A 1.2.x database walks
  *      the 3.1.0 self-edge only; a 1.0.0 / 1.1.x one walks 3.0.5, 3.0.6
  *      and 3.1.0.
+ *   5. For Prisma 8, and NOT a re-emit: the baked bundle and its
+ *      `installSqlSha256` did not move. Prisma 8 reads none of the files
+ *      Prisma Next 0.17 stored, so Prisma's own extension upgrade scripts
+ *      rewrote this directory and the five upgrade directories into its
+ *      format, and the contract was then emitted on Prisma 8. Every
+ *      `migrationHash` changed with it (this one `cd203837…` → the current
+ *      hash), since the hash covers the stored envelope. The same scripts,
+ *      run by a consumer as Prisma's upgrade guide directs, turn the
+ *      published 1.1.x and 1.2.x directories into the Prisma 8 form of
+ *      what those releases shipped, which is how a vendored copy and a
+ *      database's record of it stay in step. That was checked by running
+ *      them; nothing in CI repeats the run.
  *
  * Every re-emit changed the `migrationHash` and the baked
- * `installSqlSha256`. Consumers must delete `migrations/cipherstash/` and
- * re-run `prisma-next migration plan` to pick up the re-emitted artefacts;
- * databases keep their markers, so already-applied invariants are not
- * re-run.
+ * `installSqlSha256`. To pick up a re-emitted install migration, a consumer
+ * deletes `migrations/cipherstash/` and runs `prisma contract emit`, once
+ * every existing database has migrated; databases keep their record of the
+ * invariants they applied, so none is re-run. A project coming from Prisma
+ * Next 0.17 follows "Upgrading from Prisma Next 0.17" in the README first:
+ * it has to sign each database before its first emit.
  *
  * No re-emit moved `createdAt`, and none should have. It reads like
  * provenance — new bytes under a July timestamp looks like an oversight, and
