@@ -357,19 +357,28 @@ Deploy 3 merge (dual-write removal) is live**, so nothing still writes the
 plaintext column when it disappears:
 
 ```bash
-# 1. Mint a one-time connection URL for the PRODUCTION database
+# 1. Create a one-time connection URL for the PRODUCTION database.
+# `connection create` prints the URL once, so save it. Step 2 uses it as
+# <connection-url-from-step-1>. The URL is a secret: do not log or commit it.
 prisma postgres list                        # identify the target — see below
 prisma postgres connection create <db_id> --name one-off-migration
 
 # 2. Apply the authored migration out-of-band, BEFORE merging the Deploy 4 PR
 # `db update` refuses to lose data until you name what goes. Preview with
 # --dry-run, then pass --delete once for each dropped field it lists.
-prisma db update --db "<one-time-url>" --dry-run
-prisma db update --db "<one-time-url>" --delete <Model.field>
+prisma db update --db "<connection-url-from-step-1>" --dry-run
+prisma db update --db "<connection-url-from-step-1>" --delete <Model.field>
 
 # 3. Remove the connection, then merge. `db init` sees no drift and passes.
+# `connection list` shows the id of the connection named one-off-migration.
+# `connection delete` asks you to confirm that id. With nobody at the
+# terminal, add: --confirm <connection_id>
+prisma postgres connection list <db_id>
 prisma postgres connection delete <connection_id>
 ```
+
+`connection create` prints the URL and not the connection id. Read the id from
+`connection list`, which shows each connection's name and id and no secret.
 
 Applying *before* the merge is strictly better than merging and recovering: the
 build passes on the first try. The deploy ordering is what makes the window
