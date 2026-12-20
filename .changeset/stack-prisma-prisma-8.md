@@ -43,11 +43,9 @@ tracks an upstream surface that has not reached its stable release yet.
   connection Prisma migrates with, as it is by default.
 - **Indexes on encrypted columns.** An `@@index` expression is now a `sql`
   literal: ``expression: sql`eql_v3.eq_term(email)` ``. Prisma 8 also checks the
-  database against the contract after it migrates, so it refuses an EQL upgrade
-  (`MIGRATION.SCHEMA_VERIFY_FAILED`, nothing changed) while such indexes are
-  declared, because the upgrade drops them. The upgrade steps in the README say
-  how to carry the indexes through this upgrade and later ones. Under Prisma
-  Next the indexes were dropped without a word.
+  database against the contract after it migrates. An EQL upgrade drops these
+  indexes, so the EQL 3.1.0 upgrade now builds them again itself: see the
+  `stack-prisma-rebuild-eql-indexes` changeset.
 - **A value that was never encrypted is refused before it reaches Postgres.**
   The codec now throws `RUNTIME.ENCODE_FAILED` whenever an encrypted column
   value arrives without ciphertext, and says whether the bulk-encrypt middleware
