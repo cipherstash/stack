@@ -33,14 +33,14 @@ help: the following other types implement trait `GivenValues<Slots>`
    | |     3
    | | );
    | |_- in this macro invocation
-note: required by a bound in `EncryptCall::<'a, D, K, P, B, T>::with_partition`
+note: required by a bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
   --> src/encrypt/call.rs
    |
-   |     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B, T>
+   |     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
    |            -------------- required by a bound in this associated function
    |     where
    |         V: GivenValues<P>,
-   |            ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B, T>::with_partition`
+   |            ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `TenantId<std::string::String>` does not match the components that the declaration takes from the caller

@@ -171,10 +171,6 @@ impl<'s> TakesNull for Slot<'s> {
         self.scalar(None, Physical::Null)
     }
 
-    fn omitted_null(self) -> Result<(), DecodeError> {
-        self.null()
-    }
-
     fn typed_null(self, _: FixedType) -> Result<(), DecodeError> {
         Err(DecodeError::Expected(EXPECTED))
     }

@@ -20,7 +20,7 @@ impl<T: ?Sized + EncryptRef> Encrypt for Lent<'_, T> {
 
 /// A `Lent` has the null of what it lends.
 impl<T: ?Sized + EncryptNull> EncryptNull for Lent<'_, T> {
-    const SEALED_NULL: Option<SealedNull> = T::SEALED_NULL;
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
 }
 
 /// A borrow of a `Lent` walks as the `Lent` does, so a `Lent` is itself

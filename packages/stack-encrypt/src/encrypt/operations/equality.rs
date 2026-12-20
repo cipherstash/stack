@@ -11,8 +11,8 @@ use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::operations::not_a_scalar;
 use crate::encrypt::{
-    outputs, Declaration, EncryptFold, EncryptOutput, Encrypts, PartitionDeclaration, Path,
-    PathDeclaration, PathLabelling, WalkError,
+    outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
+    PathLabelling, WalkError,
 };
 use crate::index::{EqualityTerm, TermError};
 use crate::target::{Equality, IndexSpec};
@@ -47,11 +47,7 @@ use crate::{EmptyError, Error, KeysetCipher, Pending, StackCipherText};
 /// term equals the term that the same context stores beside a ciphertext.
 ///
 /// The value is one scalar, or a null, as a
-/// [`ciphertext()`](crate::encrypt::ciphertext) takes. A null is given a
-/// term when a ciphertext seals it: a typed null, and the null of a bool.
-/// A null of text, of bytes, or of a JSON document is not stored, so no
-/// term is written for it. See [`ciphertext()`](crate::encrypt::ciphertext)
-/// for the rule. A value with no
+/// [`ciphertext()`](crate::encrypt::ciphertext) takes. A value with no
 /// equality term, such as a boolean, is refused with
 /// [`TermError::NoEqualityTerm`]. Text with a code point that Unicode 16
 /// does not assign is refused with [`TermError::Normalize`]. No key is
@@ -88,9 +84,6 @@ pub struct EqualityStaged {
     terms: Vec<recipher_normalize::Term>,
     /// Why the index refused the value: text that it cannot normalize.
     refused: Option<TermError>,
-    /// Whether the walk gave a null that is not stored. No term is
-    /// written for it.
-    omitted: bool,
 }
 
 /// The sink of an equality term: one scalar, or a null.
@@ -103,7 +96,6 @@ pub struct EqualityStaged {
 pub struct EqualitySink<'s> {
     terms: Terms<'s, WalkError>,
     refused: &'s mut Option<TermError>,
-    omitted: &'s mut bool,
 }
 
 /// Keep in `refused` why the index refused a scalar, when `result` is the
@@ -150,13 +142,6 @@ impl TakesNull for EqualitySink<'_> {
         keep(self.refused, self.terms.null())
     }
 
-    /// No term is written for a null that is not stored. The ciphertext
-    /// beside the index stores nothing for it either.
-    fn omitted_null(self) -> Result<(), WalkError> {
-        *self.omitted = true;
-        Ok(())
-    }
-
     fn typed_null(self, ty: FixedType) -> Result<(), WalkError> {
         keep(self.refused, self.terms.typed_null(ty))
     }
@@ -170,7 +155,6 @@ impl EncryptFold for Equality {
         EqualitySink {
             terms: Terms::new(&mut staged.terms),
             refused: &mut staged.refused,
-            omitted: &mut staged.omitted,
         }
     }
 
@@ -185,14 +169,7 @@ impl EncryptFold for Equality {
     {
         let output_key = self.spec().key();
         self.derive_term(staged, cipher, &outer)
-            .map(move |term| match term {
-                Some(term) => outputs::term(output_key, term.into()),
-                None => outputs::nothing(),
-            })
-    }
-
-    fn is_omitted(staged: &Self::StagedPlaintext) -> bool {
-        staged.omitted
+            .map(move |term| outputs::term(output_key, term.into()))
     }
 }
 
@@ -204,11 +181,7 @@ impl EncryptFold for Equality {
 impl<V> Encrypts<V> for Equality
 where
     V: ScalarOrNull,
-    V::Nullable<StackCipherText>: EncryptOutput,
 {
-    /// As for a ciphertext: an `Option` of the outputs for an `Option`.
-    type Encrypted = V::Nullable<StackCipherText>;
-
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         value.visit_scalar_or_null(self.sink(staged)).map(drop)
     }
@@ -226,47 +199,30 @@ impl IndexDeclaration for Equality {
         staged: Self::StagedPlaintext,
         cipher: &'a KeysetCipher<'_, K>,
         outer: &OuterContext,
-    ) -> Pending<'a, Option<EqualityTerm>, K>
+    ) -> Pending<'a, EqualityTerm, K>
     where
         K: 'static,
     {
-        let EqualityStaged {
-            terms,
-            refused,
-            omitted,
-        } = staged;
-        // A null that is not stored has no term to derive.
-        let terms = (!omitted).then_some(terms);
-        // The context is checked once, for a value and for a null that is
-        // not stored. So a declaration is refused for the same reasons,
-        // whatever its value.
-        refused
-            .map_or(Ok(()), |refused| Err(refused.into()))
-            .and_then(|()| outer.check())
+        let EqualityStaged { terms, refused } = staged;
+        // The context is checked once, before the term of the value. So a
+        // declaration is refused for its context whatever its value.
+        outer
+            .check()
             // The paths and the partitions. A bind is never in it.
             .and_then(|()| {
                 outer
                     .term()
                     .ok_or_else(|| Error::Other(Box::new(EmptyError)))
             })
-            .and_then(|context| {
-                terms
-                    .map(one_term)
-                    .transpose()
-                    .map(|normalized| (normalized, context))
-            })
-            .map(|(normalized, context)| match normalized {
+            .and_then(|context| refused.map_or(Ok(context), |refused| Err(refused.into())))
+            .and_then(|context| one_term(terms).map(|normalized| (normalized, context)))
+            .map(|(normalized, context)| {
                 // The view of the call shows the term's context beside the
                 // context of the ciphertext that it is stored with.
-                Some(normalized) => {
-                    let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
-                    cipher
-                        .equality_term_under(normalized, context.clone())
-                        .under_context(context, stored)
-                        .map(Some)
-                }
-                // No key is requested.
-                None => Pending::ready(cipher, Ok(None)),
+                let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
+                cipher
+                    .equality_term_under(normalized, context.clone())
+                    .under_context(context, stored)
             })
             .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
@@ -274,8 +230,8 @@ impl IndexDeclaration for Equality {
 
 /// The normalized scalar of the one term of a value: a term at the root.
 /// A value with an equality domain is one scalar, and gives one term. A
-/// boolean gives no term. The rule is the one that every other equality
-/// term follows (`index::normalized`).
+/// null gives the term of a null. A boolean gives no term. The rule is the
+/// one that every other equality term follows (`index::normalized`).
 fn one_term(mut terms: Vec<recipher_normalize::Term>) -> Result<Normalized, Error> {
     match (terms.pop(), terms.is_empty()) {
         (Some(term), true) if term.path.steps().is_empty() => Ok(term.normalized),
@@ -298,7 +254,7 @@ mod tests {
         cipher: &StackCipher<FakeDataKeySource>,
         value: impl Encrypt,
         outer: OuterContext,
-    ) -> Result<Option<EqualityTerm>, Error> {
+    ) -> Result<EqualityTerm, Error> {
         let mut staged = EqualityStaged::default();
         let walked = value.visit(equality().sink(&mut staged).checked()).is_ok();
         assert!(walked, "the walk should take the value");
@@ -328,7 +284,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn refuses_a_null_that_is_not_stored() {
+        async fn refuses_a_null_of_text() {
             let cipher = cipher().await;
 
             let refused = derive(&cipher, None::<String>, OuterContext::empty()).await;
@@ -338,20 +294,46 @@ mod tests {
                 "a declaration should be refused for its context whatever its value, got: {refused:?}"
             );
         }
+
+        #[tokio::test]
+        async fn refuses_a_bool_for_its_context_first() {
+            let cipher = cipher().await;
+
+            let refused = derive(&cipher, true, OuterContext::empty()).await;
+
+            assert!(
+                has_no_component(&refused),
+                "the context should be checked before the term of the value, got: {refused:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_text_that_it_cannot_normalize_for_its_context_first() {
+            let cipher = cipher().await;
+
+            // Unicode 16 assigns no character to U+0378.
+            let refused = derive(&cipher, "\u{0378}", OuterContext::empty()).await;
+
+            assert!(
+                has_no_component(&refused),
+                "the context should be checked before the text is normalized, got: {refused:?}"
+            );
+        }
     }
 
-    mod given_a_null_that_is_not_stored {
+    mod given_a_null_of_text {
         use super::*;
 
         #[tokio::test]
-        async fn derives_no_term() {
+        async fn derives_the_term_of_a_null() {
             let cipher = cipher().await;
 
-            let derived = derive(&cipher, None::<String>, with_paths(["users"])).await;
+            let text = derive(&cipher, None::<String>, with_paths(["users"])).await;
+            let number = derive(&cipher, None::<u32>, with_paths(["users"])).await;
 
             assert!(
-                matches!(derived, Ok(None)),
-                "a null that is not stored should have no term, got: {derived:?}"
+                matches!((&text, &number), (Ok(text), Ok(number)) if text == number),
+                "a null of text should have the term of every other null, got: {text:?} and {number:?}"
             );
         }
     }

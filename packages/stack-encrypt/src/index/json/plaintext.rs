@@ -437,7 +437,7 @@ impl Encrypt for JsonPlaintext {
 }
 
 impl EncryptNull for JsonPlaintext {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Json.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Json.sealed_null();
 }
 
 impl Scalar for JsonPlaintext {
@@ -486,9 +486,28 @@ mod tests {
         );
         assert_eq!(
             <JsonPlaintext as EncryptNull>::SEALED_NULL,
-            None,
-            "the null of a document is not sealed"
+            SealedNull::Plain,
+            "the null of a document is the null leaf"
         );
+    }
+
+    /// The length of the one leaf that `value` seals to.
+    fn sealed_len<P: Encrypt>(value: P) -> usize {
+        use vitaminc_protected::Controlled as _;
+        match recipher_aead::plan::<_, core::convert::Infallible>(value) {
+            Ok(recipher_aead::CipherText::Single(leaf)) => leaf.risky_ref().len(),
+            _ => panic!("not one leaf"),
+        }
+    }
+
+    /// The null of a document is the one-byte null leaf. The shortest
+    /// document is one character of JSON text, such as `0`, and its leaf
+    /// is the text tag and that character: two bytes. So the length of a
+    /// sealed null of a document is one byte shorter than any document.
+    #[test]
+    fn the_null_of_a_document_is_one_byte_shorter_than_the_shortest_document() {
+        assert_eq!(sealed_len(None::<JsonPlaintext>), 1);
+        assert_eq!(sealed_len(JsonPlaintext::from(json!(0))), 2);
     }
 
     #[test]

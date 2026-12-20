@@ -185,10 +185,6 @@ impl EncryptFold for DynamicCiphertext {
         let (inside, outer) = self.inside(outer);
         inside.fold_encrypt(staged, cipher, outer)
     }
-
-    fn is_omitted(staged: &Self::StagedPlaintext) -> bool {
-        <Ciphertext as EncryptFold>::is_omitted(staged)
-    }
 }
 
 impl DecryptFold for DynamicCiphertext {
@@ -233,12 +229,6 @@ impl<V> Encrypts<V> for DynamicCiphertext
 where
     V: Encrypt,
 {
-    /// The data says no type, so the outputs are not an `Option`. For a
-    /// null that is not stored, they are the empty map. Only a Rust value
-    /// gives such a null. A frame and a host value give a null that the
-    /// rule of their kind decides.
-    type Encrypted = StackCipherText;
-
     fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
         stage_any_shape(self, value, staged)
     }

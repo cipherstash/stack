@@ -417,9 +417,9 @@ impl FieldPlan {
         {
             return Some(Reason::SealedNullIndex);
         }
-        match self.field_type.and_then(ValueKind::sealed_null) {
-            Some(_) => None,
-            None => Some(Reason::SealedNullType),
+        match self.field_type {
+            Some(kind) if kind.is_fixed_width() => None,
+            _ => Some(Reason::SealedNullType),
         }
     }
 

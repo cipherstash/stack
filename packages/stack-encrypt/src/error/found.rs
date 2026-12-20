@@ -156,10 +156,6 @@ impl TakesNull for FoundReader<'_> {
         self.scalar(None, Physical::Null)
     }
 
-    fn omitted_null(self) -> Result<(), FrameWriteError> {
-        self.null()
-    }
-
     fn typed_null(self, _: FixedType) -> Result<(), FrameWriteError> {
         self.record(Found::Null);
         Ok(())
@@ -253,10 +249,6 @@ impl TakesScalar for FoundFieldReader<'_, '_> {
 impl TakesNull for FoundFieldReader<'_, '_> {
     fn null(self) -> Result<(), FrameWriteError> {
         self.scalar(None, Physical::Null)
-    }
-
-    fn omitted_null(self) -> Result<(), FrameWriteError> {
-        self.null()
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), FrameWriteError> {

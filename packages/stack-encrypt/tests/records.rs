@@ -35,7 +35,7 @@ fn ada() -> User {
 
 /// The record `users`, for the tenant of each call.
 fn users() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-       + Encrypts<User, Encrypted = StackCipherText>
+       + Encrypts<User>
        + DecryptionDeclaration<DecryptPartitions = (TenantId<u64>, ()), DecryptBinds = ()>
        + Decrypts<User> {
     record()
@@ -142,7 +142,7 @@ mod given_a_labelled_unique_id_from_the_caller {
     /// The record `users`. The caller gives the unique ID to encrypt. The
     /// encrypted record has it as a label.
     fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (UniqueId<u128>, ())>
-           + Encrypts<User, Encrypted = StackCipherText>
+           + Encrypts<User>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<User>
            + ExpectsBind<UniqueId<u128>> {
@@ -237,7 +237,7 @@ mod given_a_record_of_two_ciphertext_fields {
     }
 
     fn contacts() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + Encrypts<Contact, Encrypted = StackCipherText>
+           + Encrypts<Contact>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Contact> {
         record()
@@ -337,7 +337,7 @@ mod given_a_record_that_cannot_run {
 
     /// Two fields of one context, `(users, pii)`.
     fn one_context() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + Encrypts<Pii, Encrypted = StackCipherText>
+           + Encrypts<Pii>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Pii> {
         record()
@@ -348,10 +348,8 @@ mod given_a_record_that_cannot_run {
 
     /// Two fields of one name.
     fn one_name() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + Encrypts<
-        std::collections::BTreeMap<&'static str, &'static str>,
-        Encrypted = StackCipherText,
-    > + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+           + Encrypts<std::collections::BTreeMap<&'static str, &'static str>>
+           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Pii> {
         record()
             .path(segment!("users"))
@@ -479,7 +477,7 @@ mod given_an_encrypted_record_that_lacks_a_field {
 
     /// The record `contacts`, of two ciphertext fields.
     fn contacts() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + Encrypts<Contact, Encrypted = StackCipherText>
+           + Encrypts<Contact>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Contact>
            + Decrypts<Email>
@@ -768,7 +766,7 @@ mod given_fields_that_can_be_a_null {
     }
 
     fn profiles() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + Encrypts<Profile, Encrypted = StackCipherText>
+           + Encrypts<Profile>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Profile> {
         record()
@@ -803,7 +801,7 @@ mod given_fields_that_can_be_a_null {
     }
 
     #[tokio::test]
-    async fn writes_no_entry_for_a_null_of_text() {
+    async fn writes_an_entry_for_every_field() {
         let (cipher, _) = recording_cipher().await;
 
         let encrypted = profiles()
@@ -813,13 +811,62 @@ mod given_fields_that_can_be_a_null {
 
         assert_eq!(
             field_names(&encrypted),
-            ["email", "age", "verified"],
-            "a null of text should have no entry, because its sealed length would show that it is a null"
+            ["email", "phone", "age", "verified"],
+            "every null should be sealed, so every field should have an entry"
         );
     }
 
     #[tokio::test]
-    async fn decrypts_a_field_with_no_entry_into_none() {
+    async fn seals_a_null_of_text_as_long_as_an_empty_text() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let with_nulls = profiles()
+            .encrypt(no_answers(), &keyset)
+            .await
+            .expect("the record should encrypt");
+        let with_empty_text = profiles()
+            .encrypt(
+                Profile {
+                    phone: Some(String::new()),
+                    ..no_answers()
+                },
+                &keyset,
+            )
+            .await
+            .expect("the record should encrypt");
+
+        assert_eq!(
+            sealed_len(&with_nulls, "phone"),
+            sealed_len(&with_empty_text, "phone"),
+            "the null of text should be sealed as long as an empty text"
+        );
+    }
+
+    #[tokio::test]
+    async fn requests_a_key_for_each_null_as_for_a_value() {
+        let (with_nulls, sent_for_nulls) = recording_cipher().await;
+        let (with_values, sent_for_values) = recording_cipher().await;
+
+        profiles()
+            .encrypt(no_answers(), &with_nulls.default_keyset())
+            .await
+            .expect("the record should encrypt");
+        profiles()
+            .encrypt(answers(), &with_values.default_keyset())
+            .await
+            .expect("the record should encrypt");
+
+        let for_nulls = sent_for_nulls.lock().expect("lock").generated();
+        let for_values = sent_for_values.lock().expect("lock").generated();
+        assert_eq!(
+            for_nulls, for_values,
+            "a null should request a key under the descriptor of its field, as a value does"
+        );
+        assert_eq!(for_nulls.len(), 4, "one key for each field");
+    }
+
+    #[tokio::test]
+    async fn decrypts_each_null_into_none() {
         let (cipher, _) = recording_cipher().await;
         let encrypted = profiles()
             .encrypt(no_answers(), &cipher.default_keyset())
@@ -899,7 +946,7 @@ mod given_fields_that_can_be_a_null {
     }
 }
 
-mod given_a_field_whose_null_is_not_stored {
+mod given_a_field_that_is_a_null {
     use stack_encrypt::{Descriptor, NonEmpty, Protected};
     use vitaminc_protected::Controlled as _;
 
@@ -920,8 +967,7 @@ mod given_a_field_whose_null_is_not_stored {
     /// A record whose field `phone` has a unique ID of `len` characters.
     fn profiles(
         len: usize,
-    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + Encrypts<Profile, Encrypted = StackCipherText> {
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<Profile> {
         let unique = NonEmpty::new("u".repeat(len)).expect("the unique ID is not empty");
         record()
             .path(segment!("profiles"))
@@ -956,7 +1002,7 @@ mod given_a_field_whose_null_is_not_stored {
         );
         assert!(
             matches!(with_a_null, Some(Error::DescriptorTooLong { .. })),
-            "a null that is not stored should be refused for the context of its field too, got: {with_a_null:?}"
+            "a null should be refused for the context of its field too, got: {with_a_null:?}"
         );
         assert!(
             sent.lock().expect("lock").generated().is_empty(),
@@ -991,7 +1037,7 @@ mod given_a_field_whose_null_is_not_stored {
 
         assert!(
             matches!(opened, Ok(true)),
-            "a protected null with no entry should decrypt back into a protected `None`, got: {opened:?}"
+            "a protected null should decrypt back into a protected `None`, got: {opened:?}"
         );
     }
 }

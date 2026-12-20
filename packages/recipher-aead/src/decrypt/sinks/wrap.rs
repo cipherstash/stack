@@ -59,10 +59,6 @@ where
         self.0.null().map(Protected::new)
     }
 
-    fn omitted_null(self) -> Result<Self::Ok, DecodeError> {
-        self.0.omitted_null().map(Protected::new)
-    }
-
     fn typed_null(self, ty: FixedType) -> Result<Self::Ok, DecodeError> {
         self.0.typed_null(ty).map(Protected::new)
     }

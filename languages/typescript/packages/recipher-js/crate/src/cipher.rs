@@ -485,8 +485,9 @@ fn one_value(
 /// null, which is already as long as a boolean. Returns `None` for any
 /// other `null`, which is refused.
 pub(crate) fn typed_null(declared: Option<Declared>) -> Option<OwnedFrame> {
-    let declared = declared.filter(|declared| declared.nullable)?;
-    match declared.kind.sealed_null()? {
+    let declared =
+        declared.filter(|declared| declared.nullable && declared.kind.is_fixed_width())?;
+    match declared.kind.sealed_null() {
         SealedNull::Typed(ty) => Some(OwnedFrame::typed_null(ty)),
         SealedNull::Plain => Some(OwnedFrame::null()),
     }

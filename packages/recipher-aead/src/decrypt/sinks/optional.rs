@@ -69,10 +69,6 @@ where
         Ok(None)
     }
 
-    fn omitted_null(self) -> Result<Option<T>, DecodeError> {
-        Ok(None)
-    }
-
     fn typed_null(self, ty: FixedType) -> Result<Option<T>, DecodeError> {
         if T::reads_null(ty) {
             return Ok(None);
@@ -140,10 +136,6 @@ impl<T, Q: TakesScalar<Ok = T>> TakesScalar for Some_<T, Q> {
 impl<T, Q: TakesNull<Ok = T>> TakesNull for Some_<T, Q> {
     fn null(self) -> Result<Option<T>, Q::Error> {
         self.0.null().map(Some)
-    }
-
-    fn omitted_null(self) -> Result<Option<T>, Q::Error> {
-        self.0.omitted_null().map(Some)
     }
 
     fn typed_null(self, ty: FixedType) -> Result<Option<T>, Q::Error> {

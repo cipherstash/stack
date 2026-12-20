@@ -504,11 +504,11 @@ fn depth(krate: &syn::Path, input: &DeriveInput, shape: &Shape, recursive: bool)
 /// - A newtype is transparent, so it has its inner type's answer.
 /// - A fieldless enum is always a `u32` scalar, so it has the typed null
 ///   of `ValueKind::UInt32`.
-/// - A struct is a map. The null of a map is not sealed.
+/// - A struct is a map. It keeps the default.
 /// - A recursive newtype keeps the default rather than name its own
 ///   answer in a cycle.
 ///
-/// The default is `None`: a null that is not stored.
+/// The default is `SealedNull::Plain`: the null leaf.
 ///
 /// The impl has the generics of the input and none of the derive's bounds.
 /// So it applies wherever the by-value impl or the by-reference impl does.
@@ -521,7 +521,7 @@ fn encrypt_null(
     recursive: bool,
 ) -> TokenStream {
     let name = &input.ident;
-    let decl = |value: TokenStream| quote!(const SEALED_NULL: ::core::option::Option<#krate::SealedNull> = #value;);
+    let decl = |value: TokenStream| quote!(const SEALED_NULL: #krate::SealedNull = #value;);
     let mut generics = input.generics.clone();
     let body = match shape {
         Shape::Newtype(_) if recursive || names_itself(name, shape) => TokenStream::new(),
@@ -1439,7 +1439,7 @@ mod tests {
     }
 
     /// What an absent value of the type is sealed as: a newtype's inner
-    /// type's; a `u32` leaf for a fieldless enum; nothing for a struct.
+    /// type's; a `u32` leaf for a fieldless enum; the default for a struct.
     /// The derive writes one impl of `EncryptNull`, for the type, and none
     /// for a borrow of it. A borrow takes the type's answer.
     #[test]
@@ -1454,7 +1454,7 @@ mod tests {
                 where
                     u32: ::recipher_aead::EncryptNull
                 {
-                    const SEALED_NULL: ::core::option::Option<::recipher_aead::SealedNull> =
+                    const SEALED_NULL: ::recipher_aead::SealedNull =
                         <u32 as ::recipher_aead::EncryptNull>::SEALED_NULL;
                 }
             ),
@@ -1469,7 +1469,7 @@ mod tests {
         assert_contains(
             &out,
             quote!(
-                const SEALED_NULL: ::core::option::Option<::recipher_aead::SealedNull> =
+                const SEALED_NULL: ::recipher_aead::SealedNull =
                     ::recipher_aead::ValueKind::UInt32.sealed_null();
             ),
         );

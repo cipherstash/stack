@@ -660,7 +660,7 @@ mod given_a_type_of_another_crate {
     }
 
     impl EncryptNull for Celsius {
-        const SEALED_NULL: Option<SealedNull> = <i32 as EncryptNull>::SEALED_NULL;
+        const SEALED_NULL: SealedNull = <i32 as EncryptNull>::SEALED_NULL;
     }
 
     #[test]

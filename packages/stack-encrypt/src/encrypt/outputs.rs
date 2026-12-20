@@ -91,23 +91,6 @@ fn label_nodes(
         .map(|(key, frame)| (key.to_owned(), CipherText::Label(frame)))
 }
 
-/// The outputs of a null that is not stored: the empty map.
-///
-/// A null of text, of bytes, or of a JSON document is not stored, because
-/// its sealed form would be shorter than a sealed value. A `ciphertext()`
-/// and an index then write no output, and no label. The record leaves out
-/// the field. An element of a sequence keeps its place with this empty
-/// map, and a `ciphertext()` opens the element as a null.
-pub(crate) fn nothing() -> StackCipherText {
-    CipherText::Map(Vec::new())
-}
-
-/// Whether `outputs` is the empty map: the outputs of a null that is not
-/// stored, for a `ciphertext()`.
-pub(crate) fn is_nothing(outputs: &StackCipherText) -> bool {
-    matches!(outputs, CipherText::Map(nodes) if nodes.is_empty())
-}
-
 /// A map of one output.
 fn one(key: &str, node: StackCipherText) -> StackCipherText {
     CipherText::Map(vec![(key.to_owned(), node)])

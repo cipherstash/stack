@@ -120,7 +120,7 @@ impl Encrypt for Timestamp {
 }
 
 impl EncryptNull for Timestamp {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Timestamp.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Timestamp.sealed_null();
 }
 
 impl Scalar for Timestamp {

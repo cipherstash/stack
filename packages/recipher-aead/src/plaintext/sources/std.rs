@@ -31,7 +31,7 @@ macro_rules! int {
             }
 
             impl EncryptNull for $ty {
-                const SEALED_NULL: Option<SealedNull> = ValueKind::$kind.sealed_null();
+                const SEALED_NULL: SealedNull = ValueKind::$kind.sealed_null();
             }
 
             impl Scalar for $ty {
@@ -69,7 +69,7 @@ impl Encrypt for bool {
 }
 
 impl EncryptNull for bool {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Bool.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Bool.sealed_null();
 }
 
 impl Scalar for bool {
@@ -86,7 +86,7 @@ impl Encrypt for f32 {
 }
 
 impl EncryptNull for f32 {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Float32.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Float32.sealed_null();
 }
 
 impl Scalar for f32 {
@@ -103,7 +103,7 @@ impl Encrypt for f64 {
 }
 
 impl EncryptNull for f64 {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Float64.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Float64.sealed_null();
 }
 
 impl Scalar for f64 {
@@ -138,7 +138,7 @@ by_ref!(bool, f32, f64);
 /// A `str` is text. Only its borrow is a source. The borrow takes this
 /// answer.
 impl EncryptNull for str {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::String.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::String.sealed_null();
 }
 
 impl Encrypt for &str {
@@ -166,7 +166,7 @@ impl Encrypt for String {
 }
 
 impl EncryptNull for String {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::String.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::String.sealed_null();
 }
 
 impl Scalar for String {
@@ -191,7 +191,7 @@ impl Scalar for &String {
 /// A `[u8]` is bytes. Only its borrow is a source. The borrow takes this
 /// answer.
 impl EncryptNull for [u8] {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Bytes.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Bytes.sealed_null();
 }
 
 impl Encrypt for &[u8] {
@@ -217,7 +217,7 @@ impl Encrypt for Vec<u8> {
 }
 
 impl EncryptNull for Vec<u8> {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Bytes.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Bytes.sealed_null();
 }
 
 impl Scalar for Vec<u8> {
@@ -234,7 +234,7 @@ impl<const N: usize> Encrypt for [u8; N] {
 }
 
 impl<const N: usize> EncryptNull for [u8; N] {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Bytes.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Bytes.sealed_null();
 }
 
 impl<const N: usize> Scalar for [u8; N] {
@@ -284,7 +284,7 @@ impl Encrypt for Bytes<'_> {
 }
 
 impl EncryptNull for Bytes<'_> {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Bytes.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Bytes.sealed_null();
 }
 
 impl Scalar for Bytes<'_> {
@@ -407,14 +407,9 @@ impl<'b, T: ?Sized + EncryptRef> Transparent for &&'b T {
 /// - For an int, a float, a date, a timestamp, a decimal, or a UUID, it is a
 ///   typed null. The encrypting sink pads it to the length of a `Some`. So
 ///   the length does not show which values are absent.
-/// - For a bool, it is the plain null, the same leaf as a host null. The
-///   plain null is as short as a bool's leaf.
-/// - For text, bytes and a container, it is an omitted null
-///   ([`TakesNull::omitted_null`]). A sealed null of these types would be
-///   shorter than a value. So a sink that decides what is stored, such as
-///   a declaration of `stack-encrypt`, stores nothing for it. The
-///   encrypting sink of this crate seals it as the plain null, the form
-///   that it has always had.
+/// - For a bool, text, bytes and a container, it is the plain null, the
+///   same leaf as a host null. The plain null is one byte: as long as a
+///   bool's leaf, and as long as the leaf of an empty text or bytes.
 ///
 /// An `Option<Option<T>>` has `T`'s null too, so its two `None`s seal
 /// alike, as they always have.
@@ -460,14 +455,15 @@ impl<'b, T: ?Sized + EncryptRef> Transparent for &&'b T {
 ///
 /// // `Option<String>` and `Option<Vec<u8>>`: a `String` or a `Vec<u8>` is
 /// // a text or bytes leaf, the tag and the bytes, and so is a `Some`. A
-/// // `None` is an omitted null. This sink plans it as the one-byte plain
-/// // null; there is no width to hide.
+/// // `None` is the one-byte plain null, as long as an empty text or bytes.
 /// assert!(leaf(String::from("hi"))? == shape(tags::STRING, 3));
 /// assert!(leaf(Some(String::from("hi")))? == shape(tags::STRING, 3));
 /// assert!(leaf(vec![1u8, 2])? == shape(tags::BYTES, 3));
 /// assert!(leaf(Some(vec![1u8, 2]))? == shape(tags::BYTES, 3));
 /// assert!(leaf(None::<String>)? == shape(tags::NULL, 1));
+/// assert!(leaf(String::new())? == shape(tags::STRING, 1));
 /// assert!(leaf(None::<Vec<u8>>)? == shape(tags::NULL, 1));
+/// assert!(leaf(Vec::<u8>::new())? == shape(tags::BYTES, 1));
 ///
 /// // `Option<Vec<i32>>`: a `Some` is a sequence with one int leaf per
 /// // element, two here, and a `None` is still the one plain null leaf.
@@ -494,7 +490,7 @@ impl<T: Encrypt> Encrypt for Option<T> {
 
 /// An `Option<T>` has the null of `T`, so its two `None`s seal alike.
 impl<T: EncryptNull> EncryptNull for Option<T> {
-    const SEALED_NULL: Option<SealedNull> = T::SEALED_NULL;
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
 }
 
 impl<T: EncryptRef> Encrypt for &Option<T> {
@@ -512,13 +508,11 @@ fn null<T: Encrypt, S: TakesNull>(sink: S) -> Result<S::Ok, S::Error> {
     null_of(T::SEALED_NULL, sink)
 }
 
-/// The null that `sealed` names: a typed null or the plain null. `None`
-/// says that no null of the type can be sealed. The null is then omitted.
-fn null_of<S: TakesNull>(sealed: Option<SealedNull>, sink: S) -> Result<S::Ok, S::Error> {
+/// The null that `sealed` names: a typed null or the plain null.
+fn null_of<S: TakesNull>(sealed: SealedNull, sink: S) -> Result<S::Ok, S::Error> {
     match sealed {
-        Some(SealedNull::Typed(ty)) => sink.typed_null(ty),
-        Some(SealedNull::Plain) => sink.null(),
-        None => sink.omitted_null(),
+        SealedNull::Typed(ty) => sink.typed_null(ty),
+        SealedNull::Plain => sink.null(),
     }
 }
 
@@ -529,7 +523,6 @@ impl<T: Scalar> Sealed for T {}
 
 /// A scalar that is present is a scalar or a null.
 impl<T: Scalar> ScalarOrNull for T {
-    type Nullable<U> = U;
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -540,7 +533,6 @@ impl<T: Scalar> Sealed for Option<T> {}
 /// An `Option` of a scalar is a scalar or a null. Its `None` is the null
 /// that an `Option<T>` always walks as: typed if `T` is fixed width.
 impl<T: Scalar> ScalarOrNull for Option<T> {
-    type Nullable<U> = Option<U>;
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             Some(value) => value.visit_scalar(sink),
@@ -563,7 +555,6 @@ where
     T: EncryptRef,
     &'a T: Scalar,
 {
-    type Nullable<U> = Option<U>;
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             Some(value) => value.visit_scalar(sink),
@@ -585,7 +576,7 @@ impl<T: Zeroize + EncryptRef> Encrypt for Protected<T> {
 
 /// A protected value has the null of what it wraps.
 impl<T: Zeroize + EncryptNull> EncryptNull for Protected<T> {
-    const SEALED_NULL: Option<SealedNull> = T::SEALED_NULL;
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
 }
 
 /// A protected scalar is the scalar it wraps, walked as a borrow.
@@ -648,7 +639,7 @@ impl<T: ?Sized + EncryptRef> Encrypt for ProtectedRef<'_, T> {
 
 /// A protected borrow has the null of what it borrows.
 impl<T: ?Sized + EncryptNull> EncryptNull for ProtectedRef<'_, T> {
-    const SEALED_NULL: Option<SealedNull> = T::SEALED_NULL;
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
 }
 
 /// A protected borrow of a scalar is that scalar.
@@ -705,7 +696,6 @@ where
     T: Zeroize + EncryptRef,
     for<'a> &'a T: Scalar,
 {
-    type Nullable<U> = Option<U>;
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_scalar_or_null(sink)
         // `self` drops here and zeroizes the whole value.
@@ -724,7 +714,6 @@ where
     T: Zeroize + EncryptRef,
     &'a T: Scalar,
 {
-    type Nullable<U> = Option<U>;
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_scalar_or_null(sink)
     }
@@ -742,7 +731,6 @@ where
     T: EncryptRef,
     &'a T: Scalar,
 {
-    type Nullable<U> = Option<U>;
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_scalar_or_null(sink)
     }
@@ -760,7 +748,6 @@ where
     T: EncryptRef,
     &'a T: Scalar,
 {
-    type Nullable<U> = Option<U>;
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_scalar_or_null(sink)
     }
@@ -938,10 +925,6 @@ impl<E: crate::plaintext::Error> TakesScalar for Discard<E> {
 
 impl<E: crate::plaintext::Error> TakesNull for Discard<E> {
     fn null(self) -> Result<(), E> {
-        Ok(())
-    }
-
-    fn omitted_null(self) -> Result<(), E> {
         Ok(())
     }
 
@@ -1220,7 +1203,7 @@ mod jiff_sources {
     }
 
     impl EncryptNull for Date {
-        const SEALED_NULL: Option<SealedNull> = ValueKind::Date.sealed_null();
+        const SEALED_NULL: SealedNull = ValueKind::Date.sealed_null();
     }
 
     impl Scalar for Date {
@@ -1245,7 +1228,7 @@ mod jiff_sources {
     }
 
     impl EncryptNull for Timestamp {
-        const SEALED_NULL: Option<SealedNull> = ValueKind::Timestamp.sealed_null();
+        const SEALED_NULL: SealedNull = ValueKind::Timestamp.sealed_null();
     }
 
     impl Scalar for Timestamp {
@@ -1302,7 +1285,7 @@ impl Encrypt for rust_decimal::Decimal {
 #[cfg(feature = "rust_decimal")]
 #[cfg_attr(docsrs, doc(cfg(feature = "rust_decimal")))]
 impl EncryptNull for rust_decimal::Decimal {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Decimal.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Decimal.sealed_null();
 }
 
 #[cfg(feature = "rust_decimal")]
@@ -1351,7 +1334,7 @@ impl Encrypt for uuid::Uuid {
 #[cfg(feature = "uuid")]
 #[cfg_attr(docsrs, doc(cfg(feature = "uuid")))]
 impl EncryptNull for uuid::Uuid {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Uuid.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Uuid.sealed_null();
 }
 
 #[cfg(feature = "uuid")]

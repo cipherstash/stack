@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use vitaminc_protected::{AsProtectedRef, Protected};
 
 use super::record::{record, Event, Owned, Record};
-use super::{Encrypt, EncryptNull, EncryptRef, TakesPassthrough, Tee};
+use super::{Encrypt, EncryptNull, EncryptRef, SealedNull, TakesPassthrough, Tee};
 
 /// Generic over a borrowed plaintext, bounded on `EncryptRef` alone.
 fn lent<T: ?Sized + EncryptRef>(value: &T) -> Vec<Event> {
@@ -89,7 +89,7 @@ fn a_borrow_and_a_lent_have_the_null_of_the_type() {
     agree::<Vec<Option<String>>>();
     agree::<Protected<u32>>();
     assert!(
-        <&i64 as EncryptNull>::SEALED_NULL.is_some(),
+        matches!(<&i64 as EncryptNull>::SEALED_NULL, SealedNull::Typed(_)),
         "a borrowed fixed-width scalar should keep its typed null"
     );
 }

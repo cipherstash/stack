@@ -392,7 +392,7 @@ impl Encrypt for Reading {
     }
 }
 
-// A map takes the default answer: no sealed null of its own.
+// A map takes the default: its null is the one-byte null leaf.
 impl EncryptNull for Reading {}
 
 let frame = recipher_aead::to_frame(Reading { sensor: "a".into(), values: vec![1.5], ok: true })?;

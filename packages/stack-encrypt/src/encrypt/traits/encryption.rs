@@ -124,7 +124,7 @@ pub trait EncryptionDeclaration: EncryptFold {
         self,
         value: V,
         cipher: &'a KeysetCipher<'_, K>,
-    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds, V>
+    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
     where
         Self: Encrypts<V>,
         V: Encrypt,
@@ -140,7 +140,7 @@ pub(crate) fn walk<'a, D, V, K>(
     declaration: D,
     value: V,
     cipher: &'a KeysetCipher<'_, K>,
-) -> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds, V>
+) -> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds>
 where
     D: Encrypts<V>,
     K: 'static,
@@ -342,10 +342,6 @@ mod tests {
         {
             self.0.fold_encrypt(staged, cipher, outer)
         }
-
-        fn is_omitted(staged: &Self::StagedPlaintext) -> bool {
-            A::is_omitted(staged)
-        }
     }
 
     impl<A> EncryptionDeclaration for Unchecked<A> where A: EncryptFold {}
@@ -357,8 +353,6 @@ mod tests {
         A: EncryptFold,
         V: Encrypt,
     {
-        type Encrypted = StackCipherText;
-
         fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
             stage_any_shape(self, value, staged)
         }

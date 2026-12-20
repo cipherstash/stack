@@ -465,10 +465,6 @@ impl<E: Error, N: Normalize> TakesNull for Terms<'_, E, N> {
         self.scalar(None, Physical::Null)
     }
 
-    fn omitted_null(self) -> Result<(), E> {
-        self.null()
-    }
-
     /// Indexed as a plain null. Equality has no width, so the type adds
     /// nothing: under [`Equality`] a typed null is the same term as a
     /// plain one.

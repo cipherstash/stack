@@ -63,8 +63,7 @@ mod given_a_ciphertext {
         let encrypted = email()
             .encrypt(Some(EMAIL), &cipher.default_keyset())
             .await
-            .expect("an `Option` with a scalar should encrypt")
-            .expect("a `Some` should be stored");
+            .expect("an `Option` with a scalar should encrypt");
 
         let opened: Option<String> = email()
             .decrypt(encrypted, &cipher)
@@ -75,21 +74,45 @@ mod given_a_ciphertext {
     }
 
     #[tokio::test]
-    async fn stores_nothing_for_an_option_of_text_that_has_no_value() {
-        let (cipher, recorder) = recording_cipher().await;
+    async fn decrypts_an_option_that_has_no_value_into_an_option_with_none() {
+        let (cipher, _) = recording_cipher().await;
         let email = || ciphertext().path(segment!("users")).path(segment!("email"));
         let encrypted = email()
             .encrypt(None::<String>, &cipher.default_keyset())
             .await
             .expect("an `Option` with no value should encrypt");
 
-        assert!(
-            encrypted.is_none(),
-            "a null of text should not be stored, because its length would show that it is a null"
+        let opened: Option<String> = email()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the ciphertext should decrypt into an `Option`");
+
+        assert_eq!(opened, None);
+    }
+
+    #[tokio::test]
+    async fn seals_an_option_of_text_that_has_no_value_as_long_as_an_empty_text() {
+        let (cipher, recorder) = recording_cipher().await;
+        let email = || ciphertext().path(segment!("users")).path(segment!("email"));
+        let keyset = cipher.default_keyset();
+        let encrypted = email()
+            .encrypt(None::<String>, &keyset)
+            .await
+            .expect("an `Option` with no value should encrypt");
+        let empty = email()
+            .encrypt(Some(String::new()), &keyset)
+            .await
+            .expect("an empty text should encrypt");
+
+        assert_eq!(
+            sealed_len(&encrypted),
+            sealed_len(&empty),
+            "the null of text should be as long as an empty text"
         );
-        assert!(
-            recorder.lock().expect("lock").generate.is_empty(),
-            "nothing should be sealed, so no data key should be generated"
+        assert_eq!(
+            recorder.lock().expect("lock").generated().len(),
+            2,
+            "the null should request a key, as the empty text does"
         );
     }
 
@@ -101,13 +124,11 @@ mod given_a_ciphertext {
         let encrypted = age()
             .encrypt(None::<u32>, &keyset)
             .await
-            .expect("an `Option` with no value should encrypt")
-            .expect("a typed null should be stored");
+            .expect("an `Option` with no value should encrypt");
         let a_value = age()
             .encrypt(Some(7u32), &keyset)
             .await
-            .expect("an `Option` with a value should encrypt")
-            .expect("a `Some` should be stored");
+            .expect("an `Option` with a value should encrypt");
 
         assert_eq!(
             sealed_len(&encrypted),
@@ -133,13 +154,11 @@ mod given_a_ciphertext {
         let encrypted = verified()
             .encrypt(None::<bool>, &keyset)
             .await
-            .expect("an `Option` with no value should encrypt")
-            .expect("the null of a bool should be stored");
+            .expect("an `Option` with no value should encrypt");
         let a_value = verified()
             .encrypt(Some(true), &keyset)
             .await
-            .expect("an `Option` with a value should encrypt")
-            .expect("a `Some` should be stored");
+            .expect("an `Option` with a value should encrypt");
 
         assert_eq!(
             sealed_len(&encrypted),
@@ -163,8 +182,7 @@ mod given_a_ciphertext {
         let from_a_value = email()
             .encrypt(&has_a_value, &keyset)
             .await
-            .expect("an `Option` by reference should encrypt")
-            .expect("a `Some` by reference should be stored");
+            .expect("an `Option` by reference should encrypt");
         let from_none = email()
             .encrypt(&has_none, &keyset)
             .await
@@ -174,12 +192,12 @@ mod given_a_ciphertext {
             .decrypt(from_a_value, &cipher)
             .await
             .expect("the ciphertext should decrypt");
+        let opened_none: Option<String> = email()
+            .decrypt(from_none, &cipher)
+            .await
+            .expect("the ciphertext should decrypt");
 
-        assert_eq!(
-            (opened_value, from_none.is_none()),
-            (has_a_value, true),
-            "a `Some` by reference should round trip, and a `None` of text should not be stored"
-        );
+        assert_eq!((opened_value, opened_none), (has_a_value, has_none));
     }
 
     #[tokio::test]
@@ -190,8 +208,7 @@ mod given_a_ciphertext {
         let from_a_value = email()
             .encrypt(Protected::new(Some(String::from(EMAIL))), &keyset)
             .await
-            .expect("a protected `Option` should encrypt")
-            .expect("a protected `Some` should be stored");
+            .expect("a protected `Option` should encrypt");
         let from_none = email()
             .encrypt(Protected::new(None::<String>), &keyset)
             .await
@@ -201,11 +218,15 @@ mod given_a_ciphertext {
             .decrypt(from_a_value, &cipher)
             .await
             .expect("the ciphertext should decrypt");
+        let opened_none: Option<String> = email()
+            .decrypt(from_none, &cipher)
+            .await
+            .expect("the ciphertext should decrypt");
 
         assert_eq!(
-            (opened_value.as_deref(), from_none.is_none()),
-            (Some(EMAIL), true),
-            "a protected `Some` should decrypt as the `Option` inside it, and a protected `None` of text should not be stored"
+            (opened_value.as_deref(), opened_none),
+            (Some(EMAIL), None),
+            "a protected `Option` should decrypt as the `Option` inside it"
         );
     }
 

@@ -124,7 +124,7 @@ impl Encrypt for Decimal {
 }
 
 impl EncryptNull for Decimal {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Decimal.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Decimal.sealed_null();
 }
 
 impl Scalar for Decimal {

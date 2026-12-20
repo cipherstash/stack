@@ -84,26 +84,6 @@ pub trait EncryptFold: Declaration {
     where
         K: 'static;
 
-    /// Whether the walk staged a null that is not stored.
-    ///
-    /// The rule of `recipher-aead` says which nulls those are
-    /// ([`EncryptNull::SEALED_NULL`](crate::EncryptNull::SEALED_NULL)): the null
-    /// of text, of bytes, or of a JSON document. A sealed null of those
-    /// types would be shorter than a sealed value. The walk gives such a
-    /// null to [`TakesNull::omitted_null`](recipher_aead::plaintext::TakesNull::omitted_null).
-    ///
-    /// | Declaration | `true` when |
-    /// |---|---|
-    /// | A `ciphertext()`, an index | The walk gave an omitted null |
-    /// | An adapter | The declaration inside it says `true` |
-    /// | A `passthrough()`, a record, a sequence | Never. A passthrough keeps a null in the clear. A record and a sequence are always stored |
-    ///
-    /// A record leaves out a field that says `true`, so the stored record
-    /// has no entry for the field. [`encrypt`](super::EncryptionDeclaration::encrypt)
-    /// gives `None` for it when the value is an `Option`.
-    #[doc(hidden)]
-    fn is_omitted(staged: &Self::StagedPlaintext) -> bool;
-
     /// The row that the call was reading when it refused the value, for a
     /// declaration that encrypts many rows in one call.
     ///

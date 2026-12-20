@@ -277,10 +277,6 @@ impl<'b> TakesNull for JsonText<'b> {
         self.scalar(None, Physical::Null)
     }
 
-    fn omitted_null(self) -> Result<(), JsFault> {
-        self.null()
-    }
-
     /// An absent value is JSON's `null`, whatever its type.
     fn typed_null(self, _: FixedType) -> Result<(), JsFault> {
         self.scalar(None, Physical::Null)

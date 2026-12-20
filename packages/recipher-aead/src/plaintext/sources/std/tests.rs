@@ -286,7 +286,7 @@ fn a_protected_ref_walks_as_the_borrowed_protected_value() {
 /// The borrow carries the borrowed type's depth and fixed type.
 #[test]
 fn a_protected_ref_keeps_the_borrowed_metadata() {
-    fn meta<P: Encrypt>() -> (Option<usize>, Option<SealedNull>) {
+    fn meta<P: Encrypt>() -> (Option<usize>, SealedNull) {
         (P::DEPTH, P::SEALED_NULL)
     }
     type R<'a, T> = ProtectedRef<'a, T>;
@@ -304,7 +304,7 @@ fn a_protected_ref_keeps_the_borrowed_metadata() {
     assert_eq!(meta::<R<'_, [u8]>>(), meta::<&[u8]>());
     assert_eq!(
         meta::<R<'_, u32>>().1,
-        FixedType::plain(Width::U32).map(SealedNull::Typed),
+        SealedNull::Typed(FixedType::plain(Width::U32).expect("fixed")),
         "fixed width survives the borrow"
     );
     assert_eq!(meta::<R<'_, Vec<Vec<u8>>>>().0, Some(1));
@@ -388,10 +388,6 @@ impl TakesScalar for StopAfter {
 impl TakesNull for StopAfter {
     fn null(self) -> Result<(), RecordError> {
         self.scalar(None, Physical::Null)
-    }
-
-    fn omitted_null(self) -> Result<(), RecordError> {
-        self.null()
     }
 
     fn typed_null(self, _: FixedType) -> Result<(), RecordError> {
@@ -535,7 +531,7 @@ fn borrowed_containers_are_sources() {
             FixedType::plain(Width::I8).expect("fixed")
         )]
     );
-    assert_eq!(record(&None::<&str>).expect("ok"), [Event::OmittedNull]);
+    assert_eq!(record(&None::<&str>).expect("ok"), [scalar(Owned::Null)]);
     // A borrowed `Vec<u8>` is still a byte leaf, not a sequence.
     assert_eq!(
         record(&vec![1u8, 2]).expect("ok"),
@@ -558,17 +554,17 @@ fn borrowed_containers_are_sources() {
 
 #[test]
 fn option_none_is_null() {
-    assert_eq!(record(None::<String>).expect("ok"), [Event::OmittedNull]);
+    assert_eq!(record(None::<String>).expect("ok"), [scalar(Owned::Null)]);
     assert_eq!(
         record(None::<bool>).expect("ok"),
         [scalar(Owned::Null)],
         "a bool's null is as short as a bool"
     );
-    assert_eq!(record(None::<Vec<u32>>).expect("ok"), [Event::OmittedNull]);
-    assert_eq!(record(None::<Vec<u8>>).expect("ok"), [Event::OmittedNull]);
+    assert_eq!(record(None::<Vec<u32>>).expect("ok"), [scalar(Owned::Null)]);
+    assert_eq!(record(None::<Vec<u8>>).expect("ok"), [scalar(Owned::Null)]);
     assert_eq!(
         record(None::<BTreeMap<String, i32>>).expect("ok"),
-        [Event::OmittedNull]
+        [scalar(Owned::Null)]
     );
     assert_eq!(
         record(Some(1u32)).expect("ok"),
@@ -618,7 +614,7 @@ fn an_option_of_a_scalar_walks_as_a_scalar_or_a_null() {
             FixedType::plain(Width::U32).expect("fixed")
         )]
     );
-    assert_eq!(walked(None::<&str>), [Event::OmittedNull]);
+    assert_eq!(walked(None::<&str>), [Event::Scalar(None, Owned::Null)]);
     assert_eq!(walked(None::<bool>), [Event::Scalar(None, Owned::Null)]);
     assert_eq!(walked(Some(7u32)), record(7u32).expect("ok"));
     assert_eq!(walked(7u32), record(7u32).expect("ok"));
@@ -757,7 +753,7 @@ mod given_a_kind_of_value {
 
     /// `SEALED_NULL` of each Rust type that this crate gives of `kind`.
     /// A kind with no such type here gives an empty list.
-    fn sealed_nulls_of(kind: ValueKind) -> Vec<Option<SealedNull>> {
+    fn sealed_nulls_of(kind: ValueKind) -> Vec<SealedNull> {
         match kind {
             ValueKind::Bool => vec![bool::SEALED_NULL, <&bool>::SEALED_NULL],
             ValueKind::Int8 => vec![i8::SEALED_NULL],
@@ -952,7 +948,7 @@ mod given_an_iterator_in_a_seq {
         type Rows = Seq<std::vec::IntoIter<Vec<u32>>>;
 
         assert_eq!(<Rows as Encrypt>::DEPTH, <Vec<Vec<u32>> as Encrypt>::DEPTH);
-        assert_eq!(<Rows as EncryptNull>::SEALED_NULL, None);
+        assert_eq!(<Rows as EncryptNull>::SEALED_NULL, SealedNull::Plain);
     }
 
     #[test]

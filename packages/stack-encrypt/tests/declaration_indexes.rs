@@ -1033,11 +1033,11 @@ mod given_a_function_that_returns_a_declaration {
     /// A field with the equality index. The return type names the query
     /// of `op::Eq`, and what the query encrypts.
     fn email() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-           + Encrypts<&'static str, Encrypted = StackCipherText>
+           + Encrypts<&'static str>
            + Queries<
         op::Eq,
         Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-                   + Encrypts<&'static str, Encrypted = StackCipherText>,
+                   + Encrypts<&'static str>,
     > + Clone {
         ciphertext()
             .index(equality())
@@ -1164,11 +1164,11 @@ mod given_a_null {
 
     /// `phone`, with an equality term, under a labelled path.
     fn phone() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + Encrypts<Option<&'static str>, Encrypted = Option<StackCipherText>>
+           + Encrypts<Option<&'static str>>
            + Queries<
         op::Eq,
         Query: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-                   + Encrypts<Option<&'static str>, Encrypted = Option<StackCipherText>>,
+                   + Encrypts<Option<&'static str>>,
     > + Clone {
         ciphertext()
             .index(equality())
@@ -1177,7 +1177,7 @@ mod given_a_null {
     }
 
     #[tokio::test]
-    async fn writes_no_term_and_no_label_for_a_null_of_text() {
+    async fn writes_a_ciphertext_a_label_and_a_term_for_a_null_of_text() {
         let cipher = stack_cipher().await;
 
         let encrypted = phone()
@@ -1185,26 +1185,10 @@ mod given_a_null {
             .await
             .expect("the null should encrypt");
 
-        assert!(
-            encrypted.is_none(),
-            "a null of text should have no ciphertext, no term, and no label, got: {encrypted:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn writes_the_term_of_a_value_beside_its_ciphertext() {
-        let cipher = stack_cipher().await;
-
-        let encrypted = phone()
-            .encrypt(Some("+61 400 000 000"), &cipher.default_keyset())
-            .await
-            .expect("the value should encrypt")
-            .expect("a `Some` should be stored");
-
         assert_eq!(
             keys(&encrypted),
             ["c", "path", "eq"],
-            "a value should have its ciphertext, the label of its path, and its term"
+            "a null of text should be sealed, with the label of its path and its term, as a value is"
         );
     }
 
@@ -1218,46 +1202,34 @@ mod given_a_null {
             .path(segment!("age"))
             .encrypt(None::<u32>, &cipher.default_keyset())
             .await
-            .expect("the typed null should encrypt")
-            .expect("a typed null should be stored");
+            .expect("the typed null should encrypt");
 
         assert_eq!(
             keys(&encrypted),
             ["c", "eq"],
-            "a typed null should be sealed, and its term written, as before"
+            "a typed null should be sealed, and its term written"
         );
     }
 
     #[tokio::test]
-    async fn gives_no_term_alone_for_a_null_of_text() {
+    async fn gives_a_query_that_matches_the_term_of_a_stored_null() {
         let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
 
-        let term = equality()
-            .path(segment!("users"))
-            .path(segment!("phone"))
-            .encrypt(None::<&str>, &cipher.default_keyset())
+        let stored = phone()
+            .encrypt(None, &keyset)
             .await
             .expect("the null should encrypt");
-
-        assert!(
-            term.is_none(),
-            "a null of text should have no term, got: {term:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn gives_no_query_for_a_null_of_text() {
-        let cipher = stack_cipher().await;
-
         let query = phone()
             .query::<op::Eq>()
-            .encrypt(None::<&str>, &cipher.default_keyset())
+            .encrypt(None::<&str>, &keyset)
             .await
             .expect("the query of a null should encrypt");
 
-        assert!(
-            query.is_none(),
-            "a stored null of text has no term, so a query of it should write nothing, got: {query:?}"
+        assert_eq!(
+            term(&query),
+            term(&stored),
+            "the query of a null should find a stored null of text"
         );
     }
 
@@ -1281,18 +1253,21 @@ mod given_a_null {
 
         assert_eq!(
             each,
-            [vec!["c".to_owned(), "eq".to_owned()], Vec::new()],
-            "a null of text should keep its place, with no output"
+            [
+                vec!["c".to_owned(), "eq".to_owned()],
+                vec!["c".to_owned(), "eq".to_owned()]
+            ],
+            "a null of text should be sealed in its place, with its term"
         );
         assert_eq!(
             opened,
             [Some("admin".to_owned()), None],
-            "the element with no output should decrypt into `None`"
+            "the null should decrypt into `None`"
         );
     }
 
     #[tokio::test]
-    async fn writes_no_entry_for_a_null_of_text_in_a_record() {
+    async fn writes_an_entry_for_a_null_of_text_in_a_record() {
         #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
         struct User {
             email: String,
@@ -1328,12 +1303,9 @@ mod given_a_null {
 
         assert_eq!(
             names,
-            ["email"],
-            "an indexed field whose value is a null of text should have no entry"
+            ["email", "phone"],
+            "an indexed field whose value is a null of text should have an entry"
         );
-        assert_eq!(
-            opened, user,
-            "the field with no entry should open as `None`"
-        );
+        assert_eq!(opened, user, "the null should open as `None`");
     }
 }

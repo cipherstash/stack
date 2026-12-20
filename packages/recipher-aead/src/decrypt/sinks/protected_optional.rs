@@ -70,10 +70,6 @@ where
         Ok(Protected::new(None))
     }
 
-    fn omitted_null(self) -> Result<Self::Ok, DecodeError> {
-        Ok(Protected::new(None))
-    }
-
     fn typed_null(self, ty: FixedType) -> Result<Self::Ok, DecodeError> {
         if T::reads_null(ty) {
             return Ok(Protected::new(None));
@@ -159,10 +155,6 @@ where
 {
     fn null(self) -> Result<Self::Ok, DecodeError> {
         self.0.null().map(some)
-    }
-
-    fn omitted_null(self) -> Result<Self::Ok, DecodeError> {
-        self.0.omitted_null().map(some)
     }
 
     fn typed_null(self, ty: FixedType) -> Result<Self::Ok, DecodeError> {

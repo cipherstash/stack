@@ -207,7 +207,7 @@ fn a_protected_option_reads_its_typed_null() {
 #[test]
 fn every_target_reads_its_own_sources_none() {
     fn own<T: Encrypt + Decrypt>() {
-        let Some(SealedNull::Typed(ty)) = <T as EncryptNull>::SEALED_NULL else {
+        let SealedNull::Typed(ty) = <T as EncryptNull>::SEALED_NULL else {
             panic!("a fixed-width source should seal a typed null");
         };
         assert!(<T as Decrypt>::reads_null(ty), "{ty:?}");

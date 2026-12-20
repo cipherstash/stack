@@ -13,8 +13,7 @@ use common::{recording_cipher, RecordingSource};
 use stack_encrypt::decrypt::{DecryptionDeclaration, Decrypts};
 use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration, Encrypts};
 use stack_encrypt::{
-    nonempty, segment, CipherText, EncryptInto as _, Error, PassthroughFrame, StackCipher,
-    StackCipherText,
+    nonempty, segment, CipherText, EncryptInto as _, Error, StackCipher, StackCipherText,
 };
 
 /// The value that every test seals.
@@ -23,10 +22,9 @@ const EMAIL: &str = "ada@example.com";
 /// The declaration that seals [`EMAIL`]: a ciphertext under
 /// `(users, email)`.
 fn users_email() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-       + Encrypts<&'static str, Encrypted = StackCipherText>
+       + Encrypts<&'static str>
        + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
        + Decrypts<String>
-       + Decrypts<Option<String>>
        + Decrypts<u64> {
     ciphertext().path(segment!("users")).path(segment!("email"))
 }
@@ -186,12 +184,7 @@ mod given_outputs_with_no_ciphertext {
     #[tokio::test]
     async fn refuses_before_any_key_is_retrieved() {
         let (cipher, sent) = recording_cipher().await;
-        // A label with no `c`. Outputs with no node at all are the outputs
-        // of a null that is not stored: see `given_no_outputs`.
-        let outputs = CipherText::Map(vec![(
-            String::from("path"),
-            CipherText::Label(PassthroughFrame(vec![0])),
-        )]);
+        let outputs = CipherText::Map(Vec::new());
 
         let opened: Result<String, _> = users_email().decrypt(outputs, &cipher).await;
 
@@ -203,41 +196,6 @@ mod given_outputs_with_no_ciphertext {
         assert!(
             sent.lock().expect("lock").retrieved().is_empty(),
             "no key should be retrieved for outputs that are refused"
-        );
-    }
-}
-
-mod given_no_outputs {
-    use super::*;
-
-    #[tokio::test]
-    async fn opens_a_null_without_retrieving_a_key() {
-        let (cipher, sent) = recording_cipher().await;
-        let outputs = CipherText::Map(Vec::new());
-
-        let opened: Result<Option<String>, _> = users_email().decrypt(outputs, &cipher).await;
-
-        assert_eq!(
-            opened.ok(),
-            Some(None),
-            "no outputs are a null that is not stored, so they should open as `None`"
-        );
-        assert!(
-            sent.lock().expect("lock").retrieved().is_empty(),
-            "no key should be retrieved, because nothing is sealed"
-        );
-    }
-
-    #[tokio::test]
-    async fn refuses_a_type_that_cannot_be_null() {
-        let (cipher, _) = recording_cipher().await;
-        let outputs = CipherText::Map(Vec::new());
-
-        let opened: Result<String, _> = users_email().decrypt(outputs, &cipher).await;
-
-        assert!(
-            opened.is_err(),
-            "a null should not decrypt into a `String`, got: {opened:?}"
         );
     }
 }

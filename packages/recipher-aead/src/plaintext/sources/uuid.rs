@@ -69,7 +69,7 @@ impl Encrypt for Uuid {
 }
 
 impl EncryptNull for Uuid {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Uuid.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Uuid.sealed_null();
 }
 
 impl Scalar for Uuid {

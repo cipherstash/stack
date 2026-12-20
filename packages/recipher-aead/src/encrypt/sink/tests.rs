@@ -243,10 +243,6 @@ impl<E: Error> TakesNull for Count<'_, E> {
         self.scalar(None, Physical::Null)
     }
 
-    fn omitted_null(self) -> Result<(), E> {
-        self.null()
-    }
-
     fn typed_null(self, _: FixedType) -> Result<(), E> {
         *self.0 += 1;
         Ok(())

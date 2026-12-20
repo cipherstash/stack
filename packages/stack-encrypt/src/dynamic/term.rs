@@ -886,10 +886,6 @@ where
         self.scalar(None, Physical::Null)
     }
 
-    fn omitted_null(self) -> Result<T, Refused> {
-        self.null()
-    }
-
     /// A typed null is a null to a term: its type hides its length when
     /// sealed, which a term does not seal.
     fn typed_null(self, _: FixedType) -> Result<T, Refused> {

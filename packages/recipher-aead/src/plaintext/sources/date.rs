@@ -79,7 +79,7 @@ impl Encrypt for Date {
 }
 
 impl EncryptNull for Date {
-    const SEALED_NULL: Option<SealedNull> = ValueKind::Date.sealed_null();
+    const SEALED_NULL: SealedNull = ValueKind::Date.sealed_null();
 }
 
 impl Scalar for Date {
