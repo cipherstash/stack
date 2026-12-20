@@ -79,20 +79,24 @@ import {
   CIPHERSTASH_V3_INVARIANTS,
 } from '../../src/extension-metadata/constants-v3'
 import { assertInstallSqlDigest } from '../../src/migration/eql-bundle-v3'
+import {
+  CAPTURE_EQL_DEPENDENT_INDEXES_SQL,
+  REBUILD_CAPTURED_EQL_INDEXES_SQL,
+} from '../../src/migration/eql-index-rebuild-v3'
+import { onlyEqlBundleSqlOf } from './eql-bundle-step.helpers'
 
 function sha256Hex(input: string): string {
   return createHash('sha256').update(input).digest('hex')
 }
 
-function firstExecuteSql(ops: unknown): string {
+/** The EQL bundle that the first operation of `ops` installs. */
+function bundleSql(ops: unknown): string {
   const op = (
     ops as ReadonlyArray<{
       readonly execute?: ReadonlyArray<{ readonly sql?: unknown }>
     }>
   )[0]
-  const sql = op?.execute?.[0]?.sql
-  if (typeof sql !== 'string') throw new Error('op carries no execute[0].sql')
-  return sql
+  return onlyEqlBundleSqlOf(op)
 }
 
 /**
@@ -169,21 +173,35 @@ const PUBLISHED_MIGRATIONS = [
     // The baseline is the ONE migration whose baked digest tracks the
     // pinned release rather than a historical one, which is why the
     // lockstep test below has something to match.
+
+    // Both 3.1.0 directories were emitted a second time before 3.1.0 was
+    // published. More EQL changes had merged after the bake. So the bundle
+    // on the Version Packages branch was different from the baked one. The
+    // hash below moved from `74443423…`. The digest moved from `c9404de3…`.
     createdAt: '2026-07-14T20:10:24.325Z',
     migrationHash:
-      '744434233eeca3b6bfc7debd77a97d50d0ee37fb9e6c0bd9b882c8700805f980',
+      '69d43c211eab8f8fe30b433742a35ad21709496f023b0c09e09837c9c228a2c6',
     installSqlSha256:
-      'c9404de3dccd6702c7addf9fa748402e7de2ac11fb2b0f6a751d7ec3813d870a',
+      'fd5f49b83b2da6ea964bca14ca28bb1b7f3e1b3e2c5fb510c79b12d3a65a22d9',
   },
   {
     dirName: CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME,
     metadata: v3Upgrade310Metadata,
     ops: v3Upgrade310Ops,
+
+    // This edge was re-emitted a third time before 3.1.0 published. It
+    // gained the two steps that record and rebuild the customer's indexes.
+    // Its hash moved from `f7dba722…` to `5e2c8b17…`. The baseline did not
+    // change.
+    //
+    // It was re-emitted a fourth time with the baseline, from the bundle on
+    // the Version Packages branch. Its hash moved from `5e2c8b17…` to this
+    // one, and its steps did not change.
     createdAt: '2026-10-05T06:28:35.158Z',
     migrationHash:
-      'f7dba722b60f27a6c512cbdc35ca9ce777c7674f71f31ddd4de244cad75a74df',
+      'ea0630613f8a2f82f85dbeaa99a34f71ab255d4bfe9ab6562d353ee9b229033b',
     installSqlSha256:
-      'c9404de3dccd6702c7addf9fa748402e7de2ac11fb2b0f6a751d7ec3813d870a',
+      'fd5f49b83b2da6ea964bca14ca28bb1b7f3e1b3e2c5fb510c79b12d3a65a22d9',
   },
   {
     dirName: CIPHERSTASH_V3_306_UPGRADE_MIGRATION_NAME,
@@ -313,7 +331,7 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
       expect(m.metadata.migrationHash, `${m.dirName} migrationHash`).toBe(
         m.migrationHash,
       )
-      const sql = firstExecuteSql(m.ops)
+      const sql = bundleSql(m.ops)
       expect(sha256Hex(sql), `${m.dirName} baked SQL digest`).toBe(
         m.installSqlSha256,
       )
@@ -560,7 +578,7 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
     // would now fail against the published bundle — so assert the SHAPE
     // instead: exactly two alias definitions, both delegating to the new
     // name, and no remaining call site that still routes through the old one.
-    const sql = firstExecuteSql(v3Upgrade305Ops)
+    const sql = bundleSql(v3Upgrade305Ops)
     expect(sql).toContain('eql_v3.jsonb_document_contains')
 
     const aliasDefs = sql.match(/CREATE FUNCTION eql_v3\.ste_vec_contains\(/g)
@@ -616,7 +634,7 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
     // the schema comment. So the stamp IS the behavioural content, and it is
     // what the edge's postcheck reads back — assert it in the baked bytes,
     // and that no 3.0.5 stamp is left behind.
-    const sql = firstExecuteSql(v3Upgrade306Ops)
+    const sql = bundleSql(v3Upgrade306Ops)
     expect(sql).toContain("SELECT '3.0.6';")
     expect(sql).toContain("COMMENT ON SCHEMA eql_v3 IS '3.0.6';")
     expect(sql).not.toContain("SELECT '3.0.5';")
@@ -659,16 +677,45 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
     expect(runtimeUpgrade.ops).toEqual(v3Upgrade310Ops)
   })
 
+  it('the 3.1.0 upgrade edge records the indexes before the bundle and rebuilds them after it', () => {
+    // The bundle drops the `eql_v3` schema with CASCADE, and PostgreSQL drops
+    // every customer index on an `eql_v3.*` function with it. Prisma 8 then
+    // rolls the migration back, because the database no longer matches the
+    // contract. The order of the three steps is the fix, so it is pinned.
+    const [op] = v3Upgrade310Ops as Array<{
+      execute: ReadonlyArray<{ description: string; sql: string }>
+    }>
+    expect(op?.execute.map((step) => step.description)).toEqual([
+      'record the indexes that depend on the eql_v3 schema',
+      'Upgrade EQL v3 bundle to eql-3.1.0',
+      'rebuild the recorded indexes',
+    ])
+    expect(op?.execute[0]?.sql).toBe(CAPTURE_EQL_DEPENDENT_INDEXES_SQL)
+    expect(op?.execute[1]?.sql).toBe(bundleSql(v3Upgrade310Ops))
+    expect(op?.execute[2]?.sql).toBe(REBUILD_CAPTURED_EQL_INDEXES_SQL)
+  })
+
+  it('the older upgrade edges are published, so they keep their single bundle step', () => {
+    for (const ops of [
+      v3UpgradeOps,
+      v3Upgrade304Ops,
+      v3Upgrade305Ops,
+      v3Upgrade306Ops,
+    ]) {
+      const [op] = ops as Array<{ execute: ReadonlyArray<unknown> }>
+      expect(op?.execute).toHaveLength(1)
+    }
+  })
+
   it('the 3.1.0 upgrade edge and the genesis edge both bake eql-3.1.0', () => {
-    // 3.1.0's SQL changes nothing but the version stamp (the release is for
-    // the Rust crate), so the stamp is what each edge's postcheck reads
-    // back — assert it in the baked bytes of both edges that install this
-    // release, and that no 3.0.6 stamp is left behind.
+    // Each edge's postcheck reads the version stamp back. So assert the
+    // stamp in the baked bytes of both edges that install this release.
+    // Also assert that no 3.0.6 stamp is left behind.
     for (const [name, ops] of [
       [CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME, v3Upgrade310Ops],
       [CIPHERSTASH_V3_BASELINE_MIGRATION_NAME, v3Ops],
     ] as const) {
-      const sql = firstExecuteSql(ops)
+      const sql = bundleSql(ops)
       expect(sql, `${name} version()`).toContain("SELECT '3.1.0';")
       expect(sql, `${name} schema comment`).toContain(
         "COMMENT ON SCHEMA eql_v3 IS '3.1.0';",

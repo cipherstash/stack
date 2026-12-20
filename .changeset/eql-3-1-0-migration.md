@@ -13,6 +13,13 @@ comparison against it. Check your `_ore` text columns before migrating; see
 [U-001](../../../../packages/eql/docs/upgrading/v3.1.md#u-001-block-ore-text-comparisons-check-every-term).
 No domain, wire format or index term changes.
 
+The bundle also has the other SQL changes of EQL 3.1.0. The
+`@cipherstash/eql` changelog lists them. One change can affect a query. A
+comparison of an encrypted column with a query operand from another domain
+now raises. Before, that comparison returned no rows.
+
+The bundle is now about 3.5 MB. It was about 2.6 MB.
+
 Two artefacts carry the new bundle:
 
 - A new upgrade edge, `20261005T0000_upgrade_eql_v3_3_1_0`, carrying the
@@ -28,10 +35,17 @@ Two artefacts carry the new bundle:
 **A 1.2.x database walks one edge. A 1.0.0 or 1.1.x database walks three.**
 1.2.x shipped eql-3.0.6, so `migrate` walks only the 3.1.0 edge. 1.0.0 and
 1.1.x shipped eql-3.0.4, so `migrate` walks the 3.0.5, 3.0.6 and 3.1.0 edges in
-one transaction, re-installing the ~2.6 MB bundle three times. As with every EQL
+one transaction, re-installing the bundle three times. As with every EQL
 upgrade, each re-install opens with `DROP SCHEMA IF EXISTS eql_v3 CASCADE`:
-re-run your grant script, and recreate functional indexes and anything else
-depending on `eql_v3`.
+re-run your grant script. The 3.1.0 edge rebuilds indexes on encrypted columns
+itself. The 3.0.5 and 3.0.6 edges do not. So a database that walks three edges
+still needs the extra index step in the package README.
+
+**The upgrade needs lock memory.** The 3.1.0 edge holds about 10,800 locks
+until `prisma db migrate` commits, and the three-edge walk holds about 30,000.
+PostgreSQL with default settings reserves memory for 6,400. If the run stops
+with `out of shared memory`, the database is unchanged: set
+`max_locks_per_transaction` to `512`, restart PostgreSQL, and run it again.
 
 **Action required, including on 1.2.x: the baseline changed again.** 1.2.0
 and 1.2.1 shipped the baseline at eql-3.0.6, and this release changes those
@@ -61,7 +75,7 @@ numbers at each bump. Unlike the 3.0.6 re-emit, this one changes a published
 baseline. The team chose it on these numbers: `@cipherstash/stack-prisma` had
 481 npm downloads in the 30 days to 3 October 2026, and 384 in the last 7 of
 those days, 305 of them on the 1.2.0 release day. The append-only alternative,
-a second `from: null` genesis edge, would add another permanent ~2.6 MB copy of
-the bundle. That choice was made when 3.1.0 changed only the version stamp; the
-comparator change came after it and does not alter the trade, since every
+a second `from: null` genesis edge, would add another permanent copy of the
+bundle. That choice was made when 3.1.0 changed only the version stamp. The
+other SQL changes came after it. They do not alter the trade, because every
 database reaches the same bundle either way.

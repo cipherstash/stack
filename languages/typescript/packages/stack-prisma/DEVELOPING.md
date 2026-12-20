@@ -48,7 +48,8 @@ languages/typescript/packages/stack-prisma/
 │   ├── stack/
 │   │   └── from-stack-v3.ts             cipherstashFromStack({ contractJson })
 │   ├── migration/
-│   │   └── eql-bundle-v3.ts             digest-verified EQL v3 install-SQL reader (baked at emit)
+│   │   ├── eql-bundle-v3.ts             digest-verified EQL v3 install-SQL reader (baked at emit)
+│   │   └── eql-index-rebuild-v3.ts      SQL that records the customer's EQL indexes and rebuilds them
 │   ├── extension-metadata/
 │   │   ├── constants.ts                 shared ids: space id, version, cipherstash:* traits
 │   │   ├── constants-v3.ts              v3 codec-id tuple, invariants, baseline name, guards
@@ -357,8 +358,9 @@ integrity checker rejects it.
 
 ### The install SQL is baked at emit and digest-verified — NOT injected
 
-Each migration's `ops.json` embeds the full ~2.6 MB EQL install SQL. The
-self-emit script reads it from the installed `@cipherstash/eql` via
+Each migration's `ops.json` embeds the full EQL install SQL (~3.5 MB at
+eql-3.1.0). The self-emit script reads it from the installed
+`@cipherstash/eql` via
 `readVerifiedInstallSql()` (`src/migration/eql-bundle-v3.ts`), which refuses
 any bytes whose sha256 does not match the release manifest's
 `installSqlSha256`. The descriptor (`control.ts`) then wires the committed
@@ -395,6 +397,47 @@ hand-edited, then `ops.json` / `migration.json` are emitted via
 artefacts (`src/contract.{json,d.ts}`) are re-emitted via
 `pnpm exec prisma contract emit`; `refs/head.json` is hand-pinned to
 the head migration's `to` hash and its invariants.
+
+### An upgrade edge records the customer's indexes and rebuilds them
+
+The install SQL starts with `DROP SCHEMA IF EXISTS eql_v3 CASCADE`. PostgreSQL
+drops every customer object that depends on an `eql_v3.*` function with the
+schema. The usual case is an index such as `CREATE INDEX … (eql_v3.eq_term(email))`.
+Prisma 8 checks the database against the contract after it migrates. A project
+that declares those indexes with `@@index` therefore got
+`MIGRATION.SCHEMA_VERIFY_FAILED`, and the upgrade rolled back.
+
+From the 3.1.0 edge, an upgrade op has three `execute` steps. The SQL for the
+first and the third is in `src/migration/eql-index-rebuild-v3.ts`:
+
+1. `CAPTURE_EQL_DEPENDENT_INDEXES_SQL` walks `pg_depend` from the two EQL
+   schemas. It writes each dependent index to a temporary table. It raises
+   when a dependant is not an ordinary index, so the op stops before the
+   install.
+2. `readVerifiedInstallSql()` is the EQL bundle, as before.
+3. `REBUILD_CAPTURED_EQL_INDEXES_SQL` runs each recorded `pg_get_indexdef`
+   definition. It restores the comment, the statistics targets, the `CLUSTER`
+   mark, and the replica identity. It runs `ANALYZE`, and it raises when an
+   index is missing or different.
+
+The three steps depend on Prisma's runner. The runner sends every step of a
+`migrate` on one connection, inside one transaction, so the temporary table
+lasts from step 1 to step 3. A failure in any step rolls back all three. The
+CLI does the same job for `stash eql upgrade` in
+`packages/cli/src/installer/derived-search-index-restoration.ts`, and the
+dependency query here was ported from it.
+
+**Model every new upgrade edge on the 3.1.0 edge, with all three steps.** The
+3.0.2 to 3.0.6 edges are published with the single bundle step, and they stay
+that way. A database that walks one of them loses its indexes before the 3.1.0
+edge can record them. Tests find the bundle step by its content
+(`test/v3/eql-bundle-step.helpers.ts`), not by its position.
+
+`test/live/migration-apply-live-pg.test.ts` runs the 3.1.0 edge against a
+database with indexes, and against one with a view. That suite needs
+`DATABASE_URL` and is not part of CI. Its three-edge walk from eql-3.0.4 needs
+`max_locks_per_transaction` above the default: three installs in one
+transaction hold about 30,000 locks. The suite passes at `512`.
 
 **An EQL bump's migration lands BEFORE the bump.** The Version Packages PR
 moves `@cipherstash/eql`, and its CI runs the lockstep test, so the migration

@@ -192,6 +192,10 @@ That re-emit is the part worth recording, because the append-only rule says not 
 
 **Then 3.1.0 grew a SQL change before it shipped.** The constant-operation ORE block comparator landed after the bake, so the 3.1.0 bundle moved again (`af316179…` → `c9404de3…`) while the Version Packages PR was still open. Both 3.1.0 directories were re-emitted from that bundle, keeping their `createdAt`, and the changeset now names the comparator change instead of claiming a stamp-only release. Nothing had published, so this is a re-pin, not a third break. The lesson: a bake made ahead of a Version Packages PR assumes nothing else changes the bundle before it merges, and nothing checks that assumption except the lockstep test on the release PR itself.
 
+**It moved a second time, for the same reason.** More EQL changes merged while the Version Packages PR stayed open. They were the blockers for mismatched query domains, comparison functions that name the schema of their operator, and fixes for encrypted JSON arrays. The bundle digest changed from `c9404de3…` to `fd5f49b8…`, and the bundle grew from about 2.6 MB to about 3.5 MB. Both 3.1.0 directories were emitted again from the bundle on the Version Packages branch, and they kept their `createdAt`.
+
+Nothing had published. Any further EQL SQL change before that PR merges needs the same emit again. The lock numbers in the README were also measured again, as the rows in `pg_locks` just before the commit. One upgrade takes about 10,800 locks with the new bundle, and about 9,750 with the earlier one. So the README's first figure of 6,500 was too low.
+
 The narrower lesson for the absorption: **absorbing a repo swaps "last published release" for "current HEAD" across every consumer**, and nothing in the dependency graph announces that. Only a digest pin caught it here. Any other package this repo absorbs by workspace link deserves the same check — diff the built artefact against the published tarball — before the link is treated as neutral.
 
 ### Three imported release workflows violate the no-caching rule — by omission, not by setting

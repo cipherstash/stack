@@ -295,21 +295,31 @@ two things change:
   `expression: "eql_v3.eq_term(email)"` is now
   ``expression: sql`eql_v3.eq_term(email)` ``. Prisma refuses the quoted form
   with `PSL_VALUE_TYPE_INCOMPATIBLE` and prints the literal to write.
-- Step 7 fails as written. The EQL upgrade drops those indexes, Prisma checks
-  the database against your contract after it migrates, finds them missing and
-  rolls the run back with `MIGRATION.SCHEMA_VERIFY_FAILED`. Nothing has changed
-  when that happens. Between steps 6 and 7, open the `migration.ts` that step 6
-  wrote and make its `operations` return one `this.createIndex({...})` for each
-  of those indexes. Copy each call unchanged from the migration that first
-  created the index, so that it keeps its name. Then run the file with Node, as
-  Prisma prints, to rewrite `ops.json`:
+- Step 7 depends on the EQL version in the database. Read it with
+  `SELECT eql_v3.version();`.
+  - **`3.0.6`** (version 1.2 of the package built the database): step 7 needs
+    no change. The EQL upgrade records the indexes, installs EQL 3.1.0, and
+    builds each index again from the recorded definition.
+  - **`3.0.4` or `3.0.5`** (an earlier version built it): step 7 applies more
+    than one EQL upgrade, and the earlier upgrades do not rebuild indexes.
+    Prisma checks the database against your contract after it migrates, finds
+    the indexes missing, and rolls the run back with
+    `MIGRATION.SCHEMA_VERIFY_FAILED`. Nothing has changed when that happens.
+    Between steps 6 and 7, open the `migration.ts` that step 6 wrote and make
+    its `operations` return one `this.createIndex({...})` for each of those
+    indexes. Copy each call unchanged from the migration that first created
+    the index, so that it keeps its name. Then run the file with Node, as
+    Prisma prints, to rewrite `ops.json`:
 
-  ```bash
-  node migrations/app/<the-directory-step-6-wrote>/migration.ts
-  ```
+    ```bash
+    node migrations/app/<the-directory-step-6-wrote>/migration.ts
+    ```
 
-  Prisma applies the EQL upgrade before your migration, so step 7 then upgrades
-  EQL and rebuilds the indexes in one run.
+    Prisma applies the EQL upgrades before your migration, so step 7 then
+    upgrades EQL and builds the indexes in one run. These databases also apply
+    two or three EQL upgrades in one transaction. PostgreSQL with default
+    settings then stops with `out of shared memory`: see "Indexing encrypted
+    columns" below.
 
 For every EQL upgrade after this one, see "Indexing encrypted columns" below.
 
@@ -466,61 +476,48 @@ predicates written as raw SQL rather than through the `cipherstash:*`
 operators — operand casts to `eql_v3.query_*`, per-driver parameter binding —
 see the `stash-postgres` skill.
 
-**An EQL upgrade drops every index above, and Prisma refuses the upgrade
-because of it.** Installing a new bundle begins with `DROP SCHEMA IF EXISTS
-eql_v3 CASCADE`, which drops every index over an `eql_v3.*` function. Prisma
-checks the database against the contract after it applies migrations, finds the
-declared indexes missing, and rolls the whole run back:
+**An EQL upgrade rebuilds these indexes itself.** Installing a new bundle
+begins with `DROP SCHEMA IF EXISTS eql_v3 CASCADE`, and PostgreSQL drops every
+index over an `eql_v3.*` function with the schema. From EQL 3.1.0, each EQL
+upgrade in `@cipherstash/stack-prisma` does three things in one transaction:
 
-```
-[MIGRATION.SCHEMA_VERIFY_FAILED] Database schema does not satisfy contract
-  why: The schema check after apply found: missing:
-       database/public/users/index:users_email_eq_adef23ad. The failed apply
-       changed nothing.
-```
+1. It records every index that depends on the `eql_v3` schema.
+2. It installs the new EQL version, which drops those indexes.
+3. It builds each index again from the recorded definition, and runs `ANALYZE`
+   on each table.
 
-The database keeps the EQL version and the indexes it had, so nothing is lost,
-and nothing is upgraded either. To get an EQL upgrade through, take the indexes
-out of the contract for the length of it:
+So keep the `@@index` lines in `schema.prisma`, and upgrade as usual:
+`prisma contract emit`, then `prisma db migrate`. Each index keeps its name,
+definition, comment, and statistics targets. The upgrade reads the indexes from
+the database, so an index created by a `rawSql` operation is rebuilt too.
 
-1. **Before you upgrade `@cipherstash/stack-prisma`**, remove the `@@index`
-   lines over `eql_v3.*` from `schema.prisma`, then drop the indexes on every
-   database:
+Three things to plan for:
 
-   ```bash
-   prisma contract emit
-   prisma migration plan --name drop_eql_indexes
-   prisma db migrate
-   ```
+- **The table is locked while the upgrade runs.** Reads and writes on a table
+  with such an index wait until `prisma db migrate` finishes, and PostgreSQL
+  builds each index from every row. Run the upgrade when the application is
+  quiet.
+- **Only ordinary indexes are rebuilt.** When another kind of object depends on
+  the `eql_v3` schema (a view, a row security policy, or a generated column
+  that calls an `eql_v3.*` function), the upgrade stops before it changes the
+  database. The error starts with `cipherstash: the EQL upgrade stopped before
+  it changed the database` and lists each object. Drop each listed object, run
+  `prisma db migrate` again, and then create the object again.
+- **The upgrade needs lock memory.** The EQL 3.1.0 upgrade holds about 10,800
+  locks until the run commits. PostgreSQL with default settings reserves
+  memory for 6,400 locks and can use spare shared memory for more. An idle
+  server with default settings completed one upgrade in our test, but a busy
+  server can stop the run with `out of shared memory`. A database on EQL
+  `3.0.4` applies three upgrades in one run (about 30,000 locks), and a
+  database on `3.0.5` applies two (about 20,400). Default settings do not
+  have enough lock memory for either. PostgreSQL changes nothing when it
+  stops the run. Set `max_locks_per_transaction` to `512` (the default is
+  `64`), restart PostgreSQL, and run `prisma db migrate` again. The upgrades
+  before EQL 3.1.0 also do not rebuild indexes: see "Upgrading from Prisma
+  Next 0.17" above for the extra step.
 
-   Encrypted queries keep working and sequential-scan until step 2 is done.
-2. Upgrade the package, put the `@@index` lines back, and migrate:
-
-   ```bash
-   prisma contract emit       # also copies the EQL upgrade into migrations/cipherstash/
-   prisma migration plan --name add_eql_indexes
-   prisma db migrate
-   ```
-
-   Prisma applies the extension's migrations before yours, so this one run
-   upgrades EQL and then builds the indexes on it. `prisma db verify` passes
-   afterwards.
-
-Two things that look like they should work do not. Changing an index's `name:`
-plans a rename, and the rename fails its own check because the index is already
-gone when it runs (`MIGRATION.PRECHECK_FAILED`). A hand-written migration that
-changes nothing in the contract is refused (`MIGRATION.NO_CHANGES`, or
-`MIGRATION.CONTRACT_SPACE_VIOLATION` when given `--from`).
-
-An index created by a `rawSql` operation is not in the contract, so Prisma does
-not miss it: the EQL upgrade goes through and the index is silently gone, with
-queries sequential-scanning again. Declare an index with `@@index` wherever PSL
-can express it. For one it cannot, re-issue the `CREATE INDEX`, under a new
-operation `id` and with its own `ANALYZE`, in the migration step 2 plans. See
-`stash-indexing` § "When to Create Indexes During an Encryption Rollout" for
-the `EXPLAIN` check that confirms an index is used. Having the upgrade put the
-indexes back itself is tracked in
-[cipherstash/stack#918](https://github.com/cipherstash/stack/issues/918).
+See `stash-indexing` § "When to Create Indexes During an Encryption Rollout"
+for the `EXPLAIN` check that confirms an index is used.
 
 ## Writing and reading encrypted values
 

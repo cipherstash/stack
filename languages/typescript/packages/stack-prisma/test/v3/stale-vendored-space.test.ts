@@ -141,6 +141,7 @@ import {
   CIPHERSTASH_V3_BASELINE_MIGRATION_NAME,
   CIPHERSTASH_V3_INVARIANTS,
 } from '../../src/extension-metadata/constants-v3'
+import { eqlBundleSqlOf, onlyEqlBundleSqlOf } from './eql-bundle-step.helpers'
 
 /**
  * The `migrationHash` of a vendored pre-3.0.5
@@ -173,7 +174,7 @@ const STALE_1_2_BASELINE_HASH =
  * only to show the fixtures are NOT the current artefact.
  */
 const SHIPPED_BASELINE_HASH =
-  '744434233eeca3b6bfc7debd77a97d50d0ee37fb9e6c0bd9b882c8700805f980'
+  '69d43c211eab8f8fe30b433742a35ad21709496f023b0c09e09837c9c228a2c6'
 
 /**
  * What `@cipherstash/stack-prisma@1.0.0` stored for the same directory. The
@@ -815,7 +816,7 @@ describe('stale vendored migrations/cipherstash/ (generated against 1.0.0 or 1.1
     ])
     expect(ops[0]?.execute[0]?.sql).toContain('eql_v3.jsonb_document_contains')
     expect(ops[1]?.execute[0]?.sql).toContain("SELECT '3.0.6';")
-    expect(ops[2]?.execute[0]?.sql).toContain("SELECT '3.1.0';")
+    expect(onlyEqlBundleSqlOf(ops[2])).toContain("SELECT '3.1.0';")
   })
 
   it('a database already at 3.0.5 (built from main) walks only the 3.0.6 and 3.1.0 edges', async () => {
@@ -917,9 +918,7 @@ describe('fresh database: both install paths must converge on eql-3.1.0', () => 
     expect(outcome.providedInvariants).toEqual([...headRef.invariants].sort())
 
     const ops = asSqlOps(outcome.pathOps)
-    const bundleSql = ops
-      .flatMap((op) => op.execute.map((step) => step.sql))
-      .filter((sql) => sql.length > 0)
+    const bundleSql = ops.flatMap((op) => eqlBundleSqlOf(op))
     expect(bundleSql).toHaveLength(4)
     expect(bundleSql[0]).toContain('ste_vec_contains')
     expect(bundleSql[0]).not.toContain('jsonb_document_contains')
@@ -1157,7 +1156,7 @@ describe('stale vendored migrations/cipherstash/ (generated against 1.2.x)', () 
     expect(ops.map((op) => op.id)).toEqual([
       'cipherstash.upgrade-eql-v3-bundle-3.1.0',
     ])
-    expect(ops[0]?.execute[0]?.sql).toContain("SELECT '3.1.0';")
+    expect(onlyEqlBundleSqlOf(ops[0])).toContain("SELECT '3.1.0';")
   })
 
   it('…and identically for a 1.2.x consumer who DID follow the instruction', async () => {
@@ -1194,9 +1193,9 @@ describe('stale vendored migrations/cipherstash/ (generated against 1.2.x)', () 
       CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME,
     ])
     expect(outcome.providedInvariants).toEqual([...headRef.invariants].sort())
-    const bundleSql = asSqlOps(outcome.pathOps)
-      .flatMap((op) => op.execute.map((step) => step.sql))
-      .filter((sql) => sql.length > 0)
+    const bundleSql = asSqlOps(outcome.pathOps).flatMap((op) =>
+      eqlBundleSqlOf(op),
+    )
     expect(bundleSql).toHaveLength(2)
     expect(bundleSql[0]).toContain("SELECT '3.0.6';")
     expect(bundleSql[1]).toContain("SELECT '3.1.0';")
