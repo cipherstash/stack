@@ -9,7 +9,7 @@ use serde::ser::Error as _;
 use serde::{Serialize, Serializer};
 
 use super::DynamicDeclaration;
-use crate::context::OuterContext;
+use crate::context::{OuterContext, SegmentError};
 use crate::encrypt::{Bind, Declaration, Partition, Passthrough, Path};
 
 /// Why a declaration in Rust has no form as data.
@@ -22,6 +22,19 @@ pub enum NotDynamic {
     /// The declaration has a ciphertext with no path.
     #[error("a ciphertext with no path has no form as data")]
     NoPath,
+    /// A segment of the path breaks the rule of a segment, so the data
+    /// would not read back. `index` is the place of the segment in the
+    /// path, counting from zero. [`segment!`](crate::segment) refuses such
+    /// text when the program compiles, so only a segment made without the
+    /// macro is refused here.
+    #[error("segment {index} of the path has no form as data: {why}")]
+    Segment {
+        /// The place of the segment in the path, counting from zero.
+        index: usize,
+        /// The rule that the segment breaks.
+        #[source]
+        why: SegmentError,
+    },
     /// The data has no form for this kind of declaration yet.
     #[error("this kind of declaration has no form as data yet")]
     Kind,
@@ -229,6 +242,27 @@ mod tests {
             assert!(
                 matches!(refused, Some(NotDynamic::NoPath)),
                 "expected `NotDynamic::NoPath`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn says_that_a_segment_that_breaks_the_rule_has_none() {
+            // `segment!` refuses this text when the program compiles. A
+            // segment made without the macro is the only way to get here.
+            let email = crate::context::PathSegment::__checked(crate::nonempty!("email "));
+            let in_rust = ciphertext().path(segment!("users")).path(email);
+
+            let refused = DynamicDeclaration::from_declaration(in_rust).err();
+
+            assert!(
+                matches!(
+                    refused,
+                    Some(NotDynamic::Segment {
+                        index: 1,
+                        why: SegmentError::LeadingOrTrailingWhitespace
+                    })
+                ),
+                "expected `NotDynamic::Segment` for the second segment, got: {refused:?}"
             );
         }
 

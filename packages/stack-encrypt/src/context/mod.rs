@@ -58,5 +58,7 @@ pub use legacy::*;
 pub use outer::OuterContext;
 pub use partition::{IntoPartition, TenantId};
 #[cfg(feature = "dynamic")]
+pub use path::SegmentError;
+#[cfg(feature = "dynamic")]
 pub(crate) use path::{labelled_segment_preceding, segment_preceding, PATH};
 pub use path::{IntoPath, PathSegment};

@@ -104,6 +104,11 @@ by hand.
 `label_segments.json` beside this file is a different fixture: the one rule
 for a plain label segment, read by the Rust, derive and Go tests.
 
+`path_segments.json` is the rule for a path segment: text that is not
+empty, has no control character, and does not begin or end with
+whitespace. The data form of a declaration and `segment!` each read it in
+their tests.
+
 # Query fixture: `query_operators.json`
 
 Queries named by operator through the data path

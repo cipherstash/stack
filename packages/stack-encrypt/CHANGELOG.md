@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     component to one: `path`, then `partition`, then `bind`. The compiler
     refuses another order, and a ciphertext with no path.
   - A path segment is a `context::PathSegment`, which the `segment!` macro
-    makes. A segment is any text that is not empty. A partition is a
+    makes. A segment is text that is not empty, with no control
+    character and no whitespace at its start or end. A partition is a
     `context::TenantId`, and a bind is a `context::UniqueId`. Each is a
     pair of its name and its value in the context.
   - A value in a declaration is never empty: an integer, or a value that
@@ -207,15 +208,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     check where each field of a stored record came from. The code, the
     message, and the payload do not change.
   - Encryption does not change, and no stored byte changes.
-- **A path segment is any text that is not empty (#2132).** `segment!`
+- **A path segment is any text that is not empty, with no control
+  character and no whitespace at its start or end (#2132).** `segment!`
   took only text that the key descriptor prints as it is. Now it takes
-  `segment!("2fa_secret")`, `segment!("a/b")`, and
-  `segment!("users (old)")` too. So the table and the column of every EQL
+  `segment!("2fa_secret")`, `segment!("a/b")`, `segment!("users (old)")`,
+  and `segment!("first name")` too. So the table and the column of an EQL
   value have a path.
   - `segment!("")` still does not compile. A value that is not a string
     literal does not compile either.
+  - A segment with a control character does not compile. A NUL byte, a
+    tab, and a newline are control characters. PostgreSQL refuses a NUL
+    byte in a name.
+  - A segment that begins or ends with whitespace does not compile
+    either. `"email "` looks like `"email"`, but it is another context. A
+    value encrypted under one does not decrypt under the other.
+  - A space inside a segment is allowed. The message of a refusal names
+    the rule that the text breaks.
   - The data form of a declaration takes the same segments. The data form
-    refuses an empty segment when the data is read.
+    refuses text that breaks the rule when the data is read, and the
+    message names the segment by its place and the rule that it breaks.
+    The new `context::SegmentError` (with the `dynamic` feature) is that
+    rule.
   - The key descriptor does not change. The descriptor prints some text as
     `b64:` and the base64 of the text, for a segment as for any text piece
     of a context. So the path `users`, then `2fa_secret`, has the
@@ -223,9 +236,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     pair `("users", "2fa_secret")`, the context of an EQL value for that
     table and column.
   - No stored byte changes for a path that was accepted before.
-  - A declaration no longer returns `PlanError::ContextLabel`, and
-    `dynamic::NotDynamic::Path` is removed. Neither can happen now. The
-    older plan code still returns `PlanError::ContextLabel`.
+  - A declaration no longer returns `PlanError::ContextLabel`. The older
+    plan code still returns it.
+  - `dynamic::NotDynamic::Path` is replaced by `NotDynamic::Segment`,
+    with the place of the segment and its `SegmentError`. `segment!`
+    refuses such text when the program compiles, so only a segment made
+    without the macro gets it.
   - `Label`, and the `scope` and `identity` attributes of the older
     derive, keep the rule of the key descriptor.
 - **Breaking: a sink has one trait for each shape that it takes.**

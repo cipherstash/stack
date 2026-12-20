@@ -1,17 +1,41 @@
 error: a path segment cannot be empty: name the data, such as `segment!("users")`
- --> tests/ui/segment_misuse.rs:8:22
-  |
-8 |     let _ = segment!("");
-  |                      ^^
+  --> tests/ui/segment_misuse.rs:14:22
+   |
+14 |     let _ = segment!("");
+   |                      ^^
+
+error: a path segment cannot have a control character, such as a NUL byte, a tab, or a newline
+  --> tests/ui/segment_misuse.rs:17:22
+   |
+17 |     let _ = segment!("users\0");
+   |                      ^^^^^^^^^
+
+error: a path segment cannot have a control character, such as a NUL byte, a tab, or a newline
+  --> tests/ui/segment_misuse.rs:20:22
+   |
+20 |     let _ = segment!("first\tname");
+   |                      ^^^^^^^^^^^^^
+
+error: a path segment cannot begin or end with whitespace. A space inside it is allowed, such as `segment!("first name")`
+  --> tests/ui/segment_misuse.rs:24:22
+   |
+24 |     let _ = segment!(" email");
+   |                      ^^^^^^^^
+
+error: a path segment cannot begin or end with whitespace. A space inside it is allowed, such as `segment!("first name")`
+  --> tests/ui/segment_misuse.rs:25:22
+   |
+25 |     let _ = segment!("email ");
+   |                      ^^^^^^^^
 
 error: `segment!` takes one string literal, such as `segment!("users")`
-  --> tests/ui/segment_misuse.rs:13:22
+  --> tests/ui/segment_misuse.rs:30:22
    |
-13 |     let _ = segment!(name);
+30 |     let _ = segment!(name);
    |                      ^^^^
 
 error: `segment!` takes one string literal, such as `segment!("users")`
-  --> tests/ui/segment_misuse.rs:16:22
+  --> tests/ui/segment_misuse.rs:33:22
    |
-16 |     let _ = segment!(42);
+33 |     let _ = segment!(42);
    |                      ^^

@@ -16,7 +16,8 @@ pub trait IntoPath: PrivateTrait {
     fn preceding(self, outer: OuterContext) -> OuterContext;
 }
 
-/// One segment of a path: text that is not empty.
+/// One segment of a path: text that is not empty, with no control
+/// character, and with no whitespace at its start or end.
 ///
 /// [`segment!`](crate::segment) makes it. That macro checks the text when
 /// the program compiles. The segment is in the context as its text.
@@ -25,11 +26,65 @@ pub struct PathSegment(NonEmpty<&'static str>);
 
 impl PathSegment {
     /// For the expansion of [`segment!`](crate::segment) only. The macro
-    /// has checked that `text` is a string literal.
+    /// has checked that `text` is a string literal that follows the rule
+    /// of a segment.
     #[doc(hidden)]
     pub const fn __checked(text: NonEmpty<&'static str>) -> Self {
         Self(text)
     }
+
+    /// Whether `text` is a path segment, as the rule that it breaks when it
+    /// is not one.
+    ///
+    /// This is the rule that the data form of a declaration reads its
+    /// segments with. `segment!` applies a copy of it when the program
+    /// compiles, because a proc-macro crate cannot depend on this crate.
+    /// Both read `tests/fixtures/path_segments.json` in their tests, so the
+    /// two cannot drift apart.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn check(text: &str) -> Result<(), SegmentError> {
+        if text.is_empty() {
+            Err(SegmentError::Empty)
+        } else if text.chars().any(char::is_control) {
+            Err(SegmentError::ControlCharacter)
+        } else if text.starts_with(char::is_whitespace) || text.ends_with(char::is_whitespace) {
+            Err(SegmentError::LeadingOrTrailingWhitespace)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Why text is not a path segment.
+///
+/// A segment names data, such as a table or a column. It often ends up as
+/// the name of a PostgreSQL table or column, or of a DynamoDB attribute.
+/// So a segment is refused when it could not be such a name, or when it
+/// looks like another segment:
+///
+/// - a NUL byte is never part of a PostgreSQL name;
+/// - `"email "` and `"email"` look the same, but are two different
+///   contexts. A value encrypted under one does not decrypt under the
+///   other.
+///
+/// A space inside a segment is allowed: `first name` is a segment.
+///
+/// The message names the rule that the text breaks. It does not quote
+/// the text.
+#[cfg(feature = "dynamic")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SegmentError {
+    /// The segment is empty.
+    #[error("a path segment is empty")]
+    Empty,
+    /// The segment has a control character, such as a NUL byte, a tab,
+    /// or a newline.
+    #[error("a path segment has a control character, such as a NUL byte, a tab, or a newline")]
+    ControlCharacter,
+    /// The segment begins or ends with whitespace, such as a space.
+    #[error("a path segment begins or ends with whitespace")]
+    LeadingOrTrailingWhitespace,
 }
 
 impl PrivateTrait for PathSegment {}
@@ -78,8 +133,15 @@ impl PathSegment {
 
 /// One segment of a path, checked when the program compiles.
 ///
-/// The segment is a string literal that is not empty. Any other text is a
-/// segment: `2fa_secret`, `a/b`, and `users (old)` are each one segment.
+/// The segment is a string literal. The text of a segment:
+///
+/// - is not empty;
+/// - has no control character, such as a NUL byte, a tab, or a newline;
+/// - does not begin or end with whitespace.
+///
+/// Any other text is a segment. A space inside it is allowed. So
+/// `first name`, `2fa_secret`, `a/b`, and `users (old)` are each one
+/// segment.
 ///
 /// ```
 /// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
@@ -87,8 +149,18 @@ impl PathSegment {
 ///
 /// let email = ciphertext().path(segment!("users")).path(segment!("email"));
 /// let secret = ciphertext().path(segment!("users")).path(segment!("2fa_secret"));
-/// # let _ = (email, secret);
+/// let name = ciphertext().path(segment!("users")).path(segment!("first name"));
+/// # let _ = (email, secret, name);
 /// ```
+///
+/// A segment often ends up as the name of a table or a column. PostgreSQL
+/// refuses a NUL byte in a name. And `"email "` looks like `"email"`, but
+/// the two are different contexts: a value encrypted under one does not
+/// decrypt under the other. So the macro refuses both.
+///
+/// The data form of a declaration takes the same segments. It refuses the
+/// same text when the data is read. The data form is
+/// `dynamic::DynamicDeclaration`, with the `dynamic` feature.
 ///
 /// # The key descriptor
 ///
@@ -105,6 +177,18 @@ impl PathSegment {
 ///
 /// ```compile_fail
 /// let users = stack_encrypt::segment!("");
+/// ```
+///
+/// A segment with a control character does not compile:
+///
+/// ```compile_fail
+/// let users = stack_encrypt::segment!("users\0");
+/// ```
+///
+/// A segment that begins or ends with whitespace does not compile:
+///
+/// ```compile_fail
+/// let email = stack_encrypt::segment!("email ");
 /// ```
 ///
 /// A value that is not a string literal does not compile:

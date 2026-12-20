@@ -1,4 +1,6 @@
-//! A path segment is any text that is not empty.
+//! A path segment is text that is not empty, with no control character,
+//! and with no whitespace at its start or end. A space inside it is
+//! allowed.
 //!
 //! The key descriptor prints some of these segments as `b64:` and the
 //! base64 of the text. A segment does not have to be text that the
@@ -24,6 +26,9 @@ fn main() {
 
     // A segment with a space and parentheses.
     runs(ciphertext().path(segment!("users (old)")));
+
+    // A segment with a space inside it.
+    runs(ciphertext().path(segment!("users")).path(segment!("first name")));
 
     // A segment that begins with `-`, and one that begins with `b64:`.
     runs(ciphertext().path(segment!("-1")).path(segment!("b64:dXNlcnM")));

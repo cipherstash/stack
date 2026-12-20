@@ -1,4 +1,5 @@
-//! A path segment is any text that is not empty.
+//! A path segment is text that is not empty, with no control character,
+//! and with no whitespace at its start or end.
 //!
 //! The key descriptor prints a segment as it is, or as `b64:` and the
 //! base64 of its text. The descriptor does that for every text piece of a

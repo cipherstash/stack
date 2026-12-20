@@ -5,12 +5,13 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::context::{
-    labelled_segment_preceding, segment_preceding, IntoPath, Labelled, OuterContext, PATH,
+    labelled_segment_preceding, segment_preceding, IntoPath, Labelled, OuterContext, PathSegment,
+    SegmentError, PATH,
 };
-use crate::LabelError;
 
 /// The paths of a context, as a list of segments: one segment or more,
-/// each of them text that is not empty.
+/// each of them a segment by the rule of [`PathSegment`]. `segment!`
+/// applies the same rule when the program compiles.
 ///
 /// A declaration in Rust has one segment for each call of `path`, and
 /// each call changes the type of the declaration. The data has a list
@@ -21,17 +22,33 @@ use crate::LabelError;
 pub(super) struct Paths(#[non_sensitive] Vec<String>);
 
 impl TryFrom<Vec<String>> for Paths {
-    type Error = LabelError;
+    type Error = PathsError;
 
-    fn try_from(segments: Vec<String>) -> Result<Self, LabelError> {
+    fn try_from(segments: Vec<String>) -> Result<Self, PathsError> {
         if segments.is_empty() {
-            return Err(LabelError::Empty);
+            return Err(PathsError::NoSegment);
         }
-        match segments.iter().position(String::is_empty) {
-            Some(index) => Err(LabelError::EmptySegment { index }),
-            None => Ok(Self(segments)),
-        }
+        segments
+            .iter()
+            .enumerate()
+            .try_for_each(|(index, segment)| {
+                PathSegment::check(segment).map_err(|why| PathsError::Segment { index, why })
+            })?;
+        Ok(Self(segments))
     }
+}
+
+/// Why a list of segments is not the paths of a context. serde gives the
+/// message when it refuses the data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub(super) enum PathsError {
+    /// The list has no segment.
+    #[error("a path needs at least one segment")]
+    NoSegment,
+    /// A segment breaks the rule of a segment. `index` is its place in
+    /// the list, counting from zero.
+    #[error("segment {index} of the path is refused: {why}")]
+    Segment { index: usize, why: SegmentError },
 }
 
 impl From<Paths> for Vec<String> {
@@ -90,7 +107,7 @@ mod tests {
     use crate::tests::{pair, text, with_paths};
 
     fn paths<const N: usize>(segments: [&str; N]) -> Paths {
-        Paths::try_from(segments.map(str::to_owned).to_vec()).expect("no segment is empty")
+        Paths::try_from(segments.map(str::to_owned).to_vec()).expect("each text is a segment")
     }
 
     mod given_a_list_of_segments {
@@ -161,20 +178,151 @@ mod tests {
         fn refuses_an_empty_list() {
             let refused = Paths::try_from(Vec::new()).err();
 
-            assert!(
-                matches!(refused, Some(LabelError::Empty)),
-                "expected `LabelError::Empty`, got: {refused:?}"
+            assert_eq!(
+                refused,
+                Some(PathsError::NoSegment),
+                "a list with no segment should be refused"
             );
+        }
+    }
+
+    mod given_text_that_breaks_the_rule_of_a_segment {
+        use super::*;
+
+        /// Why the data refuses the path `users`, then `text`.
+        fn refusal(text: &str) -> Option<PathsError> {
+            Paths::try_from(vec!["users".to_owned(), text.to_owned()]).err()
         }
 
         #[test]
         fn refuses_an_empty_segment() {
-            let refused = Paths::try_from(vec!["users".to_owned(), String::new()]).err();
-
-            assert!(
-                matches!(refused, Some(LabelError::EmptySegment { index: 1 })),
-                "expected `LabelError::EmptySegment` for the second segment, got: {refused:?}"
+            assert_eq!(
+                refusal(""),
+                Some(PathsError::Segment {
+                    index: 1,
+                    why: SegmentError::Empty
+                }),
+                "the second segment should be refused as empty"
             );
+        }
+
+        #[test]
+        fn refuses_a_control_character() {
+            for text in ["a\0b", "a\tb", "a\nb", "\0"] {
+                assert_eq!(
+                    refusal(text),
+                    Some(PathsError::Segment {
+                        index: 1,
+                        why: SegmentError::ControlCharacter
+                    }),
+                    "{text:?} should be refused for its control character"
+                );
+            }
+        }
+
+        #[test]
+        fn refuses_whitespace_at_the_start_or_the_end() {
+            for text in [" name", "name ", " ", "\u{3000}name", "name\u{a0}"] {
+                assert_eq!(
+                    refusal(text),
+                    Some(PathsError::Segment {
+                        index: 1,
+                        why: SegmentError::LeadingOrTrailingWhitespace
+                    }),
+                    "{text:?} should be refused for its whitespace"
+                );
+            }
+        }
+
+        #[test]
+        fn names_the_segment_and_the_rule_in_the_message() {
+            let refused = refusal("name ").expect("a trailing space should be refused");
+
+            assert_eq!(
+                refused.to_string(),
+                "segment 1 of the path is refused: a path segment begins or ends with whitespace",
+                "the message should name the segment by its place and name the rule"
+            );
+        }
+
+        #[test]
+        fn is_refused_when_the_data_is_read() {
+            let refused = serde_json::from_value::<Paths>(serde_json::json!(["users", "a\tb"]))
+                .err()
+                .map(|error| error.to_string());
+
+            assert_eq!(
+                refused.as_deref(),
+                Some(
+                    "segment 1 of the path is refused: a path segment has a control character, \
+                     such as a NUL byte, a tab, or a newline"
+                ),
+                "serde should refuse the data with the message of the rule"
+            );
+        }
+    }
+
+    mod given_text_that_follows_the_rule_of_a_segment {
+        use super::*;
+
+        #[test]
+        fn takes_a_space_inside_a_segment() {
+            assert_eq!(
+                Vec::from(paths(["users", "first name"])),
+                ["users", "first name"],
+                "a space inside a segment should be taken"
+            );
+        }
+
+        #[test]
+        fn takes_a_segment_that_begins_with_a_digit() {
+            assert_eq!(
+                Vec::from(paths(["users", "2fa_secret"])),
+                ["users", "2fa_secret"],
+                "`2fa_secret` is a quoted PostgreSQL name, and should be taken"
+            );
+        }
+    }
+
+    /// `segment!` copies the rule, because a proc-macro crate cannot
+    /// depend on this crate. The derive's test reads the same file, so the
+    /// rule and its copy cannot drift apart.
+    mod given_the_shared_fixture {
+        use super::*;
+
+        fn list(key: &str) -> Vec<String> {
+            let fixture: serde_json::Value =
+                serde_json::from_str(include_str!("../../../tests/fixtures/path_segments.json"))
+                    .expect("the fixture should be JSON");
+            let list: Vec<String> = fixture[key]
+                .as_array()
+                .unwrap_or_else(|| panic!("the fixture should have the list {key:?}"))
+                .iter()
+                .map(|text| text.as_str().expect("each entry should be text").to_owned())
+                .collect();
+            assert!(!list.is_empty(), "the list {key:?} should not be empty");
+            list
+        }
+
+        #[test]
+        fn takes_each_segment() {
+            for text in list("segments") {
+                assert_eq!(
+                    PathSegment::check(&text),
+                    Ok(()),
+                    "{text:?} should be a segment"
+                );
+            }
+        }
+
+        #[test]
+        fn refuses_each_text_that_is_not_a_segment() {
+            for text in list("not_segments") {
+                assert!(
+                    PathSegment::check(&text).is_err(),
+                    "{text:?} should not be a segment"
+                );
+            }
         }
     }
 

@@ -84,7 +84,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 ///
 /// | In Rust | With the data | Why |
 /// |---|---|---|
-/// | A rule is checked when the program compiles: the order of the context, the kind of a partition or a bind, a segment that is not empty, a value that is not empty | The same rules are checked when the data is read. serde refuses data that breaks one | The data does not exist before the program runs |
+/// | A rule is checked when the program compiles: the order of the context, the kind of a partition or a bind, a segment that follows the rule of [`segment!`](crate::segment), a value that is not empty | The same rules are checked when the data is read. serde refuses data that breaks one | The data does not exist before the program runs |
 /// | `path`, `partition` and `bind` add to the context | Those methods do not compile on the data | The data has its whole context. A method would add its value after the bind |
 /// | A declaration with a ciphertext is a side of a `zip` | `zip` does not compile on this type. It compiles on a [`DynamicCiphertext`] | The data says its operation only when the program runs, and it can be a passthrough |
 /// | A [`given`](crate::context::given()) value comes with each call. Its type cannot be empty | Each value is in the data | The data has no form yet for a value that comes with a call. That form is not built |
@@ -112,7 +112,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 ///
 /// | Key | Needed | What it is |
 /// |---|---|---|
-/// | `path` | Yes | One or more segments, each of them text that is not empty |
+/// | `path` | Yes | One or more segments. A segment is text that is not empty, with no control character, and with no whitespace at its start or end |
 /// | `partition` | No | One kind of partition, by its name, with its value |
 /// | `bind` | No | One kind of bind, by its name, with its value |
 ///

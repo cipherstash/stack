@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
 
 use super::maybe_labelled::MaybeLabelled;
-use super::path::Paths;
+use super::path::{Paths, PathsError};
 use super::value::has_a_form;
 use super::{DynamicDeclaration, DynamicValue, NotDynamic};
 use crate::__private::PrivateTrait;
@@ -29,7 +29,7 @@ use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
 ///
 /// | Key | Needed | What it is |
 /// |---|---|---|
-/// | `path` | Yes | One or more segments, each of them text that is not empty |
+/// | `path` | Yes | One or more segments. A segment is text that is not empty, with no control character, and with no whitespace at its start or end |
 /// | `partition` | No | A [`TenantId`], under its name `tenant_id` |
 /// | `bind` | No | A [`UniqueId`], under its name `unique_id` |
 ///
@@ -96,9 +96,12 @@ impl DynamicCiphertext {
             }
         }
         // Each segment comes from a `PathSegment` or from the data, and
-        // neither is empty. So the one list that is refused here has no
-        // segment.
-        let path = Paths::try_from(segments).map_err(|_| NotDynamic::NoPath)?;
+        // both follow the rule of a segment. Only a segment made without
+        // `segment!` can break it. Its data would not read back.
+        let path = Paths::try_from(segments).map_err(|why| match why {
+            PathsError::NoSegment => NotDynamic::NoPath,
+            PathsError::Segment { index, why } => NotDynamic::Segment { index, why },
+        })?;
         Ok(Self {
             path: MaybeLabelled::new(path, is_a_label(<Labelled<Paths> as Label>::KEY)),
             partition: partition.map(|partition| {
