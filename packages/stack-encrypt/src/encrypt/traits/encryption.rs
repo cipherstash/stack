@@ -209,9 +209,7 @@ mod tests {
     use super::*;
     use crate::context::OuterContext;
     use crate::encrypt::traits::stage_any_shape;
-    use crate::encrypt::{
-        ciphertext, outputs, passthrough, record, Declaration, RecordDeclaration as _,
-    };
+    use crate::encrypt::{ciphertext, passthrough, record, Declaration, RecordDeclaration as _};
     use crate::tests::cipher;
     use crate::{segment, CipherText, Encrypt};
     use crate::{Pending, StackCipherText};
@@ -385,7 +383,7 @@ mod tests {
         async fn starts_with_no_component_in_the_contexts() {
             let cipher = cipher().await;
 
-            let mut encrypted = ciphertext()
+            let encrypted = ciphertext()
                 .path(segment!("users"))
                 .encrypt(7u64, &cipher.default_keyset())
                 .await
@@ -393,7 +391,7 @@ mod tests {
 
             // A component that `encrypt` added would make the context a pair.
             // Then `users` alone would not open the ciphertext.
-            let sealed = outputs::take_ciphertext(&mut encrypted).expect("a node under `c`");
+            let sealed = crate::tests::sealed_node(encrypted);
             let opened: Result<u64, _> = cipher.decrypt(sealed, "users").await;
             assert_eq!(
                 opened.expect("`users` alone should open the ciphertext"),

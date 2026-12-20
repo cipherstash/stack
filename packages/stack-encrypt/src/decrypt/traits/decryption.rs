@@ -109,7 +109,7 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// // Nothing is sent.
     /// let call = email().decrypt::<String, _>(encrypted, &cipher);
     ///
-    /// // The declaration is folded: the ciphertext is taken out of
+    /// // The declaration is folded: the ciphertext is split from
     /// // `encrypted`, the context is `(users, email)`, and one key request
     /// // is made. Then the key is requested, and the ciphertext is opened.
     /// let opened = call.await?;

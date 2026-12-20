@@ -103,6 +103,11 @@ impl DeclaredRecord {
         self
     }
 
+    /// The name of each field, in the order of the declaration.
+    pub(crate) fn field_names(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.fields.iter().map(|field| field.name)
+    }
+
     /// Refuse a record whose fields repeat a name, or that has two
     /// ciphertext fields of one context.
     ///

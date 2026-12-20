@@ -51,13 +51,17 @@ pub trait DecryptFold: Declaration {
     /// has the key requests, and the step that opens the output when the
     /// keys arrive.
     ///
+    /// `encrypted` is taken by value. Each declaration splits it and hands
+    /// each part to the declaration inside it, so nothing is copied. An
+    /// output that no declaration opens is dropped.
+    ///
     /// | Declaration | What its `fold_decrypt` does |
     /// |---|---|
     /// | An adapter | Adds its own component to `outer`, and calls `fold_decrypt` of the declaration inside it |
-    /// | A `ciphertext()` | Takes its own output out of `encrypted`. Reads its context from `outer` and its labels from that output, and makes the key request for the one sealed scalar |
-    /// | A `passthrough()` | Takes its own output out of `encrypted`, and reads the value in the clear. Does not read `outer`, and makes no key request |
-    /// | A record | Takes the outputs of each field out of `encrypted`, by the name of the field. For each field, calls `fold_decrypt` of the declaration of the field, under the context of the record |
-    /// | A sequence | Takes the elements out of `encrypted`. For each element, calls `fold_decrypt` of the declaration given to `each(..)`, with `outer` unchanged |
+    /// | A `ciphertext()` | Splits `encrypted` into its sealed value and the copies of its labels. Reads its context from `outer` and its labels from those copies, and makes the key request for the one sealed scalar |
+    /// | A `passthrough()` | Reads the value in the clear from `encrypted`. Does not read `outer`, and makes no key request |
+    /// | A record | Splits `encrypted` into the outputs of each field, by the name of the field. For each field, calls `fold_decrypt` of the declaration of the field with its outputs, under the context of the record |
+    /// | A sequence | Splits `encrypted` into its elements. For each element, calls `fold_decrypt` of the declaration given to `each(..)`, with `outer` unchanged |
     ///
     /// A refusal that `fold_decrypt` finds is in the `Pending`. An
     /// `encrypted` that does not have the output is one. Awaiting that
@@ -83,7 +87,7 @@ pub trait DecryptFold: Declaration {
     /// ```
     fn fold_decrypt<'a, K>(
         self,
-        encrypted: &mut StackCipherText,
+        encrypted: StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K>

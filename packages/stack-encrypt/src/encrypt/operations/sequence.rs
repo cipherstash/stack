@@ -453,23 +453,23 @@ where
     /// - the error of the first element that fails.
     fn fold_decrypt<'a, K>(
         self,
-        encrypted: &mut StackCipherText,
+        encrypted: StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K>
     where
         K: 'a,
     {
-        let elements = match outputs::take_elements(encrypted) {
-            Ok(elements) => elements,
-            Err(error) => return Pending::failed(cipher, error),
-        };
         let Each(each) = self;
-        let opened = elements.into_iter().map(|mut element| {
-            each.clone()
-                .fold_decrypt(&mut element, cipher.clone(), outer.clone())
-        });
-        Pending::collect(cipher.clone(), opened).map(sequence_of)
+        outputs::into_elements(encrypted)
+            .map(|elements| {
+                let opened = elements.into_iter().map(|element| {
+                    each.clone()
+                        .fold_decrypt(element, cipher.clone(), outer.clone())
+                });
+                Pending::collect(cipher.clone(), opened).map(sequence_of)
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
 

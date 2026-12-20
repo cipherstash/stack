@@ -117,7 +117,7 @@ where
 
     fn fold_decrypt<'a, K>(
         self,
-        encrypted: &mut StackCipherText,
+        encrypted: StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K>

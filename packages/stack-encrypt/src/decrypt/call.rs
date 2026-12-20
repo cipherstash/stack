@@ -395,9 +395,9 @@ where
     /// The `Pending` is marked as plaintext. When it is merged with other
     /// calls and a later one fails, the value that this call decrypted is
     /// wiped before the error is returned.
-    pub fn pending(mut self) -> Pending<'a, T, K> {
+    pub fn pending(self) -> Pending<'a, T, K> {
         self.declaration
-            .fold_decrypt(&mut self.encrypted, self.cipher, self.outer)
+            .fold_decrypt(self.encrypted, self.cipher, self.outer)
             .try_map(walk_opened)
             .wiping()
     }

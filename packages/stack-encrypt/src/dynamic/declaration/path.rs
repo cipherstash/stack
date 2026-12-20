@@ -86,9 +86,9 @@ impl IntoPath for Labelled<Paths> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encrypt::outputs::StoredLabels;
     use crate::segment;
     use crate::tests::{pair, text, with_paths};
-    use crate::StackCipherText;
 
     fn paths<const N: usize>(segments: [&str; N]) -> Paths {
         Paths::try_from(segments.map(str::to_owned).to_vec()).expect("the segments are plain")
@@ -207,20 +207,19 @@ mod tests {
     mod given_a_labelled_list_of_segments {
         use super::*;
         use crate::context::label;
-        use crate::encrypt::outputs;
         use crate::error::refusal::Reason;
         use crate::{ContextPiece, Error};
 
         /// An encrypted value with the label of the path `segments`.
-        fn with_the_label<const N: usize>(segments: [&'static str; N]) -> StackCipherText {
+        fn with_the_label<const N: usize>(segments: [&'static str; N]) -> StoredLabels {
             let label = crate::context::frame_of(&ContextPiece::List(
                 segments.iter().map(|segment| text(segment)).collect(),
             ))
             .expect("a list of text has a frame");
-            outputs::with_labels(
-                recipher_aead::CipherText::Map(Vec::new()),
-                vec![("path", label)],
-            )
+            StoredLabels::from(vec![(
+                "path".to_owned(),
+                recipher_aead::CipherText::Label(label),
+            )])
         }
 
         #[test]
@@ -256,11 +255,11 @@ mod tests {
 
         #[test]
         fn reads_its_segments_from_the_label_at_decryption() {
-            let mut encrypted = with_the_label(["users", "email"]);
+            let labels = with_the_label(["users", "email"]);
 
             let outer = Labelled(paths(["users", "email"]))
                 .preceding(OuterContext::empty().at_decryption())
-                .with_labels_read(&mut encrypted);
+                .with_labels_read(labels);
 
             assert!(
                 outer.check().is_ok(),
@@ -275,11 +274,11 @@ mod tests {
 
         #[test]
         fn refuses_a_label_with_another_segment() {
-            let mut encrypted = with_the_label(["users", "name"]);
+            let labels = with_the_label(["users", "name"]);
 
             let outer = Labelled(paths(["users", "email"]))
                 .preceding(OuterContext::empty().at_decryption())
-                .with_labels_read(&mut encrypted);
+                .with_labels_read(labels);
 
             let refused = outer.check();
             assert!(
@@ -290,11 +289,11 @@ mod tests {
 
         #[test]
         fn refuses_a_label_with_more_segments_than_the_data() {
-            let mut encrypted = with_the_label(["app", "users", "email"]);
+            let labels = with_the_label(["app", "users", "email"]);
 
             let outer = Labelled(paths(["users", "email"]))
                 .preceding(OuterContext::empty().at_decryption())
-                .with_labels_read(&mut encrypted);
+                .with_labels_read(labels);
 
             let refused = outer.check();
             assert!(
@@ -305,11 +304,9 @@ mod tests {
 
         #[test]
         fn refuses_an_encrypted_value_with_no_label() {
-            let mut encrypted = recipher_aead::CipherText::Map(Vec::new());
-
             let outer = Labelled(paths(["users"]))
                 .preceding(OuterContext::empty().at_decryption())
-                .with_labels_read(&mut encrypted);
+                .with_labels_read(StoredLabels::from(Vec::new()));
 
             let reason = match outer.check() {
                 Err(Error::Input(refusal)) => refusal.reason(),

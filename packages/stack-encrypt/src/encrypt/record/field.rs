@@ -16,7 +16,7 @@ use crate::context::{
     TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
-use crate::encrypt::outputs::{CheckedRecord, StoredRecord};
+use crate::encrypt::outputs::{StoredFields, StoredRecord};
 use crate::encrypt::record::sink::RecordSink;
 use crate::encrypt::record::{
     DeclaredRecord, Has, HasNot, IsALabel, NotALabel, RecordBase, RecordPaths, TakesAField,
@@ -27,7 +27,7 @@ use crate::encrypt::{
     EncryptionDeclaration, Encrypts, Partition, PartitionDeclaration, Passthrough, Path,
     PathLabelling, WalkError,
 };
-use crate::{CipherText, ContextPiece, Encrypt, Error, KeysetCipher, Pending, StackCipherText};
+use crate::{CipherText, ContextPiece, Encrypt, KeysetCipher, Pending, StackCipherText};
 
 /// A record with one more field.
 /// [`field`](crate::encrypt::RecordDeclaration::field) returns it.
@@ -341,6 +341,24 @@ impl<'a, T, K> FoldedFields<'a, T, K> {
     }
 }
 
+impl<'a, K> FoldedFields<'a, StackCipherText, K> {
+    /// The stored record: the outputs of each field under its name, once
+    /// every field is sealed.
+    fn into_stored(self, cipher: impl Into<CipherRef<'a, K>>) -> Pending<'a, StackCipherText, K> {
+        let Self { names, pending, .. } = self;
+        Pending::collect(cipher, pending).map(move |outputs| map_of(names, outputs))
+    }
+}
+
+impl<'a, K> FoldedFields<'a, Node<Plaintext>, K> {
+    /// The opened record: each opened field under its name, once every
+    /// field is opened. See [`opened_map_of`].
+    fn into_opened(self, cipher: impl Into<CipherRef<'a, K>>) -> Pending<'a, Node<Plaintext>, K> {
+        let Self { names, pending, .. } = self;
+        Pending::collect(cipher, pending).map(move |opened| opened_map_of(names, opened))
+    }
+}
+
 /// The steps of encryption for a record. Only this crate implements this
 /// trait, and only this crate calls its methods.
 #[doc(hidden)]
@@ -616,21 +634,17 @@ pub trait RecordDecryptFold: Declaration {
     type DecryptBinds: AtMostFour;
 
     /// Fold each field of the declaration that `stored` has, in the order
-    /// of the declaration. A field that `stored` lacks is not folded. So no
-    /// key is requested for it. The opened map has no entry for it either.
+    /// of the declaration. `stored` has the outputs of each field, in that
+    /// order. A field that `stored` lacks is not folded. So no key is
+    /// requested for it. The opened map has no entry for it either.
     ///
     /// The folded fields have `outer` as each field gets it.
-    ///
-    /// # Errors
-    ///
-    /// - `not_an_object` when `stored` is not a map.
-    /// - `repeated_key` when `stored` has a field twice.
     fn fold_decrypt_fields<'a, K>(
         self,
-        stored: &mut CheckedRecord<'_>,
+        stored: StoredFields,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> Result<FoldedFields<'a, Node<Plaintext>, K>, Error>
+    ) -> FoldedFields<'a, Node<Plaintext>, K>
     where
         K: 'a;
 }
@@ -644,14 +658,14 @@ where
 
     fn fold_decrypt_fields<'a, K>(
         self,
-        _: &mut CheckedRecord<'_>,
+        _: StoredFields,
         _: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> Result<FoldedFields<'a, Node<Plaintext>, K>, Error>
+    ) -> FoldedFields<'a, Node<Plaintext>, K>
     where
         K: 'a,
     {
-        Ok(FoldedFields::empty(self.for_a_field(outer)))
+        FoldedFields::empty(self.for_a_field(outer))
     }
 }
 
@@ -665,25 +679,26 @@ where
 
     fn fold_decrypt_fields<'a, K>(
         self,
-        stored: &mut CheckedRecord<'_>,
+        stored: StoredFields,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> Result<FoldedFields<'a, Node<Plaintext>, K>, Error>
+    ) -> FoldedFields<'a, Node<Plaintext>, K>
     where
         K: 'a,
     {
         let WithField(record, name, field) = self;
-        let folded = record.fold_decrypt_fields(stored, cipher.clone(), outer)?;
+        let (before, outputs) = stored.split_last();
+        let folded = record.fold_decrypt_fields(before, cipher.clone(), outer);
         // A database query can select some of the columns of a row. So a
         // stored record can lack a field. The record opens the fields that
         // it has. The type that the caller names decides what a missing
         // field means.
-        match stored.take_field(name)? {
-            Some(mut outputs) => {
-                let pending = field.fold_decrypt(&mut outputs, cipher, folded.outer.clone());
-                Ok(folded.with_field(name, pending))
+        match outputs {
+            Some(outputs) => {
+                let pending = field.fold_decrypt(outputs, cipher, folded.outer.clone());
+                folded.with_field(name, pending)
             }
-            None => Ok(folded),
+            None => folded,
         }
     }
 }
@@ -797,11 +812,13 @@ where
     where
         K: 'static,
     {
-        if let Err(error) = self.declared().check_fields() {
-            return Pending::failed(cipher, error);
-        }
-        let FoldedFields { names, pending, .. } = self.fold_encrypt_fields(staged, cipher, outer);
-        Pending::collect(cipher, pending).map(move |outputs| map_of(names, outputs))
+        self.declared()
+            .check_fields()
+            .map(|()| {
+                self.fold_encrypt_fields(staged, cipher, outer)
+                    .into_stored(cipher)
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
 
@@ -874,8 +891,8 @@ where
     ///
     /// - `duplicate_field` when two fields have one name;
     /// - `shared_identity` when two ciphertext fields have one context;
-    /// - [`Error::ContextMismatch`] when two copies of one label of the
-    ///   record differ;
+    /// - [`Error::ContextMismatch`](crate::Error::ContextMismatch) when two
+    ///   copies of one label of the record differ;
     /// - `not_an_object` when the encrypted value is not a map;
     /// - `repeated_key` when the map has a field twice;
     /// - what a field fails with.
@@ -885,7 +902,7 @@ where
     /// for that field.
     fn fold_decrypt<'a, K>(
         self,
-        encrypted: &mut StackCipherText,
+        encrypted: StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K>
@@ -893,19 +910,15 @@ where
         K: 'a,
     {
         let declared = self.declared();
-        let checked = declared
+        declared
             .check_fields()
-            .and_then(|()| StoredRecord::new(encrypted).check_label_copies(&declared));
-        let mut stored = match checked {
-            Ok(stored) => stored,
-            Err(error) => return Pending::failed(cipher, error),
-        };
-        match self.fold_decrypt_fields(&mut stored, cipher.clone(), outer) {
-            Ok(FoldedFields { names, pending, .. }) => {
-                Pending::collect(cipher, pending).map(move |opened| opened_map_of(names, opened))
-            }
-            Err(error) => Pending::failed(cipher, error),
-        }
+            .and_then(|()| StoredRecord::new(encrypted).check_label_copies(&declared))
+            .and_then(|checked| checked.into_fields(&declared))
+            .map(|stored| {
+                self.fold_decrypt_fields(stored, cipher.clone(), outer)
+                    .into_opened(cipher.clone())
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
 
@@ -989,6 +1002,7 @@ mod tests {
     use crate::error::refusal::Reason;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, sealed_node};
+    use crate::Error;
     use crate::{segment, Encrypt, StackCipher};
 
     /// A value with the two fields `email` and `id`.
@@ -1074,14 +1088,14 @@ mod tests {
     async fn decrypt<D>(
         cipher: &StackCipher<FakeDataKeySource>,
         declaration: D,
-        mut encrypted: StackCipherText,
+        encrypted: StackCipherText,
     ) -> Result<Vec<(String, Node<Plaintext>)>, Error>
     where
         D: DecryptFold,
     {
         let outer = OuterContext::empty().at_decryption();
         let opened = declaration
-            .fold_decrypt(&mut encrypted, cipher.into(), outer)
+            .fold_decrypt(encrypted, cipher.into(), outer)
             .await?;
         Ok(entries(opened))
     }
@@ -1099,22 +1113,39 @@ mod tests {
         entries(node).into_iter().map(|(key, _)| key).collect()
     }
 
-    /// Take the field `name` out of an encrypted record. The record has no
-    /// label.
-    fn take_field(
-        encrypted: &mut StackCipherText,
-        name: &str,
-    ) -> Result<Option<StackCipherText>, Error> {
-        StoredRecord::new(encrypted)
-            .check_label_copies(&DeclaredRecord::empty())?
-            .take_field(name)
+    /// The outputs of the field `name` of an encrypted record.
+    fn field_of(encrypted: StackCipherText, name: &str) -> StackCipherText {
+        entries(encrypted)
+            .into_iter()
+            .find(|(field, _)| field == name)
+            .map(|(_, outputs)| outputs)
+            .expect("the encrypted record should have the field")
     }
 
-    /// The outputs of the field `name` of an encrypted record.
-    fn field_of(encrypted: &mut StackCipherText, name: &str) -> StackCipherText {
-        take_field(encrypted, name)
-            .expect("the encrypted record should be a map")
-            .expect("the encrypted record should have the field")
+    /// The outputs of each field of `names` of an encrypted record, in the
+    /// order of `names`.
+    fn fields_of<const N: usize>(
+        encrypted: StackCipherText,
+        names: [&str; N],
+    ) -> [StackCipherText; N] {
+        let mut fields = entries(encrypted);
+        names.map(|name| {
+            let place = fields
+                .iter()
+                .position(|(field, _)| field == name)
+                .expect("the encrypted record should have the field");
+            fields.remove(place).1
+        })
+    }
+
+    /// An encrypted record without its field `name`.
+    fn without_field(encrypted: StackCipherText, name: &str) -> StackCipherText {
+        CipherText::Map(
+            entries(encrypted)
+                .into_iter()
+                .filter(|(field, _)| field != name)
+                .collect(),
+        )
     }
 
     /// The reason of a refusal of the caller's input.
@@ -1145,12 +1176,11 @@ mod tests {
         async fn writes_the_outputs_of_each_field() {
             let cipher = cipher().await;
 
-            let mut encrypted = encrypt(&cipher, users(), ada())
+            let encrypted = encrypt(&cipher, users(), ada())
                 .await
                 .expect("the record should encrypt");
 
-            let email = keys(field_of(&mut encrypted, "email"));
-            let id = keys(field_of(&mut encrypted, "id"));
+            let [email, id] = fields_of(encrypted, ["email", "id"]).map(keys);
             assert_eq!(
                 email,
                 ["c"],
@@ -1167,13 +1197,13 @@ mod tests {
         async fn seals_a_field_under_the_path_of_the_record_then_its_own() {
             let cipher = cipher().await;
 
-            let mut encrypted = encrypt(&cipher, users(), ada())
+            let encrypted = encrypt(&cipher, users(), ada())
                 .await
                 .expect("the record should encrypt");
 
             let opened: Result<String, _> = cipher
                 .decrypt(
-                    sealed_node(field_of(&mut encrypted, "email")),
+                    sealed_node(field_of(encrypted, "email")),
                     ("users", "email"),
                 )
                 .await;
@@ -1224,13 +1254,13 @@ mod tests {
                 .path(segment!("users"))
                 .field("email", ciphertext().path(segment!("email")));
 
-            let mut encrypted = encrypt(&cipher, users, OnlyEmail)
+            let encrypted = encrypt(&cipher, users, OnlyEmail)
                 .await
                 .expect("the record should encrypt");
 
             let opened: Result<String, _> = cipher
                 .decrypt(
-                    sealed_node(field_of(&mut encrypted, "email")),
+                    sealed_node(field_of(encrypted, "email")),
                     (("org", "users"), "email"),
                 )
                 .await;
@@ -1259,13 +1289,13 @@ mod tests {
             // In the context, they are after the path of the field.
             let cipher = cipher().await;
 
-            let mut encrypted = encrypt(&cipher, users(), ada())
+            let encrypted = encrypt(&cipher, users(), ada())
                 .await
                 .expect("the record should encrypt");
 
             let opened: Result<String, _> = cipher
                 .decrypt(
-                    sealed_node(field_of(&mut encrypted, "email")),
+                    sealed_node(field_of(encrypted, "email")),
                     (
                         (("users", "email"), ("tenant_id", 42u64)),
                         ("unique_id", 9u64),
@@ -1311,17 +1341,18 @@ mod tests {
         async fn writes_each_label_in_the_outputs_of_each_ciphertext_field() {
             let cipher = cipher().await;
 
-            let mut encrypted = encrypt(&cipher, users(), ada())
+            let encrypted = encrypt(&cipher, users(), ada())
                 .await
                 .expect("the record should encrypt");
 
+            let [email, id] = fields_of(encrypted, ["email", "id"]).map(keys);
             assert_eq!(
-                keys(field_of(&mut encrypted, "email")),
+                email,
                 ["c", "tenant_id", "unique_id"],
                 "the field should have its ciphertext and both labels"
             );
             assert_eq!(
-                keys(field_of(&mut encrypted, "id")),
+                id,
                 ["passthrough"],
                 "a field in the clear has no context, so it should have no label"
             );
@@ -1380,7 +1411,7 @@ mod tests {
                 )
                 .field("name", ciphertext().path(segment!("name")));
 
-            let mut encrypted = encrypt(
+            let encrypted = encrypt(
                 &cipher,
                 users,
                 std::collections::BTreeMap::from([("email", "ada@example.com"), ("name", "Ada")]),
@@ -1388,18 +1419,15 @@ mod tests {
             .await
             .expect("the record should encrypt");
 
+            let [email, name] = fields_of(encrypted, ["email", "name"]);
             let email: Result<String, _> = cipher
                 .decrypt(
-                    sealed_node(field_of(&mut encrypted, "email")),
+                    sealed_node(email),
                     (("users", "email"), ("unique_id", 9u64)),
                 )
                 .await;
-            let name: Result<String, _> = cipher
-                .decrypt(
-                    sealed_node(field_of(&mut encrypted, "name")),
-                    ("users", "name"),
-                )
-                .await;
+            let name: Result<String, _> =
+                cipher.decrypt(sealed_node(name), ("users", "name")).await;
             assert!(email.is_ok(), "`email` should be under its own bind");
             assert!(name.is_ok(), "`name` should be under no bind");
         }
@@ -1418,12 +1446,12 @@ mod tests {
         async fn writes_the_whole_path_as_a_label_of_the_field() {
             let cipher = cipher().await;
 
-            let mut encrypted = encrypt(&cipher, users(), OnlyEmail)
+            let encrypted = encrypt(&cipher, users(), OnlyEmail)
                 .await
                 .expect("the record should encrypt");
 
             assert_eq!(
-                keys(field_of(&mut encrypted, "email")),
+                keys(field_of(encrypted, "email")),
                 ["c", "path"],
                 "the field should have its ciphertext and the label of its path"
             );
@@ -1705,10 +1733,10 @@ mod tests {
         #[tokio::test]
         async fn opens_the_fields_that_it_has() {
             let cipher = cipher().await;
-            let mut encrypted = encrypt(&cipher, users(), ada())
+            let encrypted = encrypt(&cipher, users(), ada())
                 .await
                 .expect("the record should encrypt");
-            drop(take_field(&mut encrypted, "id"));
+            let encrypted = without_field(encrypted, "id");
 
             let opened = decrypt(&cipher, users(), encrypted)
                 .await
@@ -1744,10 +1772,10 @@ mod tests {
         #[tokio::test]
         async fn does_not_decrypt_a_value_that_is_not_a_map() {
             let cipher = cipher().await;
-            let mut encrypted = encrypt(&cipher, users(), ada())
+            let encrypted = encrypt(&cipher, users(), ada())
                 .await
                 .expect("the record should encrypt");
-            let not_a_map = sealed_node(field_of(&mut encrypted, "email"));
+            let not_a_map = sealed_node(field_of(encrypted, "email"));
 
             let opened = decrypt(&cipher, users(), not_a_map).await;
 

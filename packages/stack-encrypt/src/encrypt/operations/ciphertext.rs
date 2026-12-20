@@ -160,18 +160,20 @@ impl EncryptFold for Ciphertext {
     where
         K: 'static,
     {
-        let Some(plaintext) = staged else {
-            return Pending::failed(cipher, Error::Aead);
-        };
-        // Sealing takes a tree. A ciphertext gives it a tree of one leaf.
-        let tree = CipherText::Single(plaintext);
-        let under = match Under::new(&outer) {
-            Ok(under) => under,
-            Err(error) => return Pending::failed(cipher, error),
-        };
-        seal_pending(cipher, tree, under.aad, under.descriptor)
-            .under_context(under.context.clone(), under.context)
-            .map(move |sealed| outputs::with_labels(outputs::ciphertext(sealed), under.labels))
+        staged
+            .ok_or(Error::Aead)
+            // Sealing takes a tree. A ciphertext gives it a tree of one leaf.
+            .and_then(|plaintext| {
+                Under::new(outer).map(|under| (CipherText::Single(plaintext), under))
+            })
+            .map(|(tree, under)| {
+                seal_pending(cipher, tree, under.aad, under.descriptor)
+                    .under_context(under.context.clone(), under.context)
+                    .map(move |sealed| {
+                        outputs::with_labels(outputs::ciphertext(sealed), under.labels)
+                    })
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
 
@@ -208,23 +210,22 @@ impl DecryptFold for Ciphertext {
 
     fn fold_decrypt<'a, K>(
         self,
-        encrypted: &mut StackCipherText,
+        encrypted: StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K>
     where
         K: 'a,
     {
-        let sealed = match outputs::take_ciphertext(encrypted) {
-            Ok(sealed) => sealed,
-            Err(error) => return Pending::failed(cipher, error),
-        };
-        let under = match Under::new(&outer.with_labels_read(encrypted)) {
-            Ok(under) => under,
-            Err(error) => return Pending::failed(cipher, error),
-        };
-        open_plaintext_pending(cipher, sealed, under.aad, under.descriptor)
-            .under_context(under.context.clone(), under.context)
+        outputs::split_ciphertext(encrypted)
+            .and_then(|(sealed, labels)| {
+                Under::new(outer.with_labels_read(labels)).map(|under| (sealed, under))
+            })
+            .map(|(sealed, under)| {
+                open_plaintext_pending(cipher.clone(), sealed, under.aad, under.descriptor)
+                    .under_context(under.context.clone(), under.context)
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
 
@@ -254,7 +255,7 @@ impl Under {
     /// - `label_kind` when the value of a label has no frame. No public
     ///   call reaches this refusal: the compiler refuses a label whose
     ///   value has no frame. See [`frame_of`].
-    fn new(outer: &OuterContext) -> Result<Self, Error> {
+    fn new(outer: OuterContext) -> Result<Self, Error> {
         outer.check()?;
         let context = outer
             .ciphertext()
@@ -339,11 +340,11 @@ mod tests {
         async fn seals_under_the_ciphertext_context() {
             let cipher = cipher().await;
 
-            let mut encrypted = seal(&cipher, users())
+            let encrypted = seal(&cipher, users())
                 .await
                 .expect("the value should be sealed");
 
-            let sealed = outputs::take_ciphertext(&mut encrypted).expect("a node under `c`");
+            let sealed = crate::tests::sealed_node(encrypted);
             let opened: Result<u64, _> = cipher.decrypt(sealed, "users").await;
             assert_eq!(
                 opened.expect("`users` should open the ciphertext"),
@@ -427,12 +428,12 @@ mod tests {
             let plain = Partition((), TenantId(42u64)).inside(plain).1;
             let plain = segment!("email").preceding(plain);
             let plain = segment!("users").preceding(plain);
-            let mut encrypted = seal(&cipher, labelled())
+            let encrypted = seal(&cipher, labelled())
                 .await
                 .expect("the value should be sealed");
 
             let opened = ciphertext()
-                .fold_decrypt(&mut encrypted, (&cipher).into(), plain)
+                .fold_decrypt(encrypted, (&cipher).into(), plain)
                 .await
                 .and_then(walk_opened::<u64>);
 
@@ -539,12 +540,12 @@ mod tests {
         #[tokio::test]
         async fn refuses_to_open() {
             let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, users())
+            let encrypted = seal(&cipher, users())
                 .await
                 .expect("the value should be sealed");
 
             let refused = ciphertext()
-                .fold_decrypt(&mut encrypted, (&cipher).into(), OuterContext::empty())
+                .fold_decrypt(encrypted, (&cipher).into(), OuterContext::empty())
                 .await
                 .err();
 
@@ -561,12 +562,12 @@ mod tests {
         #[tokio::test]
         async fn opens_the_value_that_was_sealed() {
             let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, users())
+            let encrypted = seal(&cipher, users())
                 .await
                 .expect("the value should be sealed");
 
             let opened = ciphertext()
-                .fold_decrypt(&mut encrypted, (&cipher).into(), users())
+                .fold_decrypt(encrypted, (&cipher).into(), users())
                 .await
                 .expect("the same context should open the value");
 
@@ -581,34 +582,19 @@ mod tests {
         #[tokio::test]
         async fn does_not_open_under_another_context() {
             let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, users())
+            let encrypted = seal(&cipher, users())
                 .await
                 .expect("the value should be sealed");
             let teams = with_paths(["teams"]);
 
             let refused = ciphertext()
-                .fold_decrypt(&mut encrypted, (&cipher).into(), teams)
+                .fold_decrypt(encrypted, (&cipher).into(), teams)
                 .await
                 .err();
 
             assert!(
                 matches!(refused, Some(Error::Aead)),
                 "expected `Error::Aead`, got: {refused:?}"
-            );
-        }
-
-        #[tokio::test]
-        async fn takes_the_ciphertext_out_of_it() {
-            let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, users())
-                .await
-                .expect("the value should be sealed");
-
-            let _ = ciphertext().fold_decrypt(&mut encrypted, (&cipher).into(), users());
-
-            assert!(
-                matches!(&encrypted, CipherText::Map(outputs) if outputs.is_empty()),
-                "the operation should take the output that it opens"
             );
         }
     }
@@ -619,10 +605,10 @@ mod tests {
         #[tokio::test]
         async fn refuses_to_open() {
             let cipher = cipher().await;
-            let mut encrypted = CipherText::Map(Vec::new());
+            let encrypted = CipherText::Map(Vec::new());
 
             let refused = ciphertext()
-                .fold_decrypt(&mut encrypted, (&cipher).into(), users())
+                .fold_decrypt(encrypted, (&cipher).into(), users())
                 .await
                 .err();
 
